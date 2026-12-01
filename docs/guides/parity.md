@@ -1,7 +1,7 @@
 # Protocol implementation parity: coverage and remaining gaps
 
 This capability inventory began with the Scala, Rust and TypeScript implementations on `unify/base` at
-`958dc34e`. Every citation, row count and gap was re-checked against `unify/base` at `4c5f0d7b` on 2026-11-30. Each row is one capability the specs define (an operation, an encoding,
+`958dc34e`. Every citation, row count and gap was re-checked against `unify/base` at `3ab5deff` on 2026-12-01. Each row is one capability the specs define (an operation, an encoding,
 a refusal family or a limit), or one section of a vector file in `shared/vectors`. Each cell gives the public entry
 point, the test that runs it against the shared vectors, and any known difference. Gaps are marked **GAP-n** and
 ranked in [section 8](#8-gaps-ranked-by-risk). `porting.md` says how a new language reaches every row.
@@ -105,14 +105,14 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `vectors` (4): keys, signatures, every period | gated, `lang/scala/crypto/t/kes/KesVectors.scala:269` | gated, `rs/signing/tests/kes_vectors.rs:164` (verification), `:197` (keys, signing, loading, evolution). Guest: verification (`rs/zk/cases/src/vectors.rs:322`) | gated, `ts/signing/test/kes.test.ts:129` |
+| `vectors` (4): keys, signatures, every period | gated, `lang/scala/crypto/t/kes/KesVectors.scala:269` | gated, `rs/signing/tests/kes_vectors.rs:164` (verification), `:197` (keys, signing, loading, evolution). Guest: verification (`rs/zk/cases/src/vectors.rs:322`) | gated, `ts/signing/test/kes.test.ts:134` |
 | `refusals` (66): every `KesError` kind | gated, `lang/scala/crypto/t/kes/KesVectors.scala:269`. Coverage: `lang/scala/crypto/t/CryptoRefusalCoverageSuite.scala:195` | gated, `rs/signing/tests/kes_vectors.rs:118`. Coverage: `:140`. Guest: every verification row and the refused parameter rows (`rs/zk/cases/src/vectors.rs:338`) | gated, `ts/signing/test/kes.test.ts:110`. Coverage: `:119` |
 
 ### `merkle_v1.json` (`merkle.md`)
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `leaves` (8), `leafHashes` (8), `trees` (9): roots, inclusion and consistency proofs, both profiles | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:133` | gated, `rs/proofs/tests/merkle.rs:88`. Guest: none (only JLVM `merkle_*` cases) | gated, `ts/proofs/test/merkle.test.ts:31` |
+| `leaves` (8), `leafHashes` (8), `trees` (9): roots, inclusion and consistency proofs, both profiles | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:133` | gated, `rs/proofs/tests/merkle.rs:88`. Guest: none (only JLVM `merkle_*` cases) | gated, `ts/proofs/test/merkle.test.ts:31`; tagged roots and proofs are built from the fixtures' `leafHashes`, RFC 6962 ones from the raw `leaves`; Rust checks each raw leaf against its recorded tagged hash (`rs/proofs/tests/merkle.rs:96`), and Scala writes each tagged hash from the raw leaf when it regenerates the vectors (`lang/scala/accumulators/t/merkle/MerkleVectors.scala:104`) |
 | `valueCommitments` (12): `commit(v)` | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:133` | gated, `rs/proofs/tests/merkle.rs:142`; `rs/core/tests/conformance.rs:370` | gated, `ts/proofs/test/merkle.test.ts:74`; `ts/core/test/conformance.test.ts:175` |
 | `malformed` (12): `MerkleError` kinds | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:133`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/merkle.rs:273`. Coverage: `rs/proofs/tests/refusals.rs:292` | gated, `ts/proofs/test/merkle.test.ts:174`. Coverage: `ts/proofs/test/refusals.test.ts:200` |
 
@@ -121,14 +121,14 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 | Section | Scala | Rust | TS |
 |---|---|---|---|
 | `poseidon` (5): hashes of 1 to 4 inputs | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:102` | gated, `rs/proofs/tests/poseidon.rs:53`. Guest: yes (`rs/zk/cases/src/vectors.rs:426`) | gated, `ts/proofs/test/poseidon.test.ts:16` |
-| `merkle`: a depth-16 tree's root and three proofs | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:102` | gated, `rs/proofs/tests/poseidon.rs:324`. Guest: proofs | gated, `ts/proofs/test/poseidon.test.ts:30`, `:34` |
+| `merkle`: a depth-16 tree's root and three proofs | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:102` | proofs gated through the library, `rs/proofs/tests/poseidon.rs:334`; the root is checked only against the test's own `sparse_root` (`:332`), as for `builds`: **GAP-9**. Guest: proofs | gated, `ts/proofs/test/poseidon.test.ts:30`, `:34` |
 | `builds` (5): trees built from ordered entries | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:102` | the test reimplements the build (`sparse_root`) and checks that, at `rs/proofs/tests/poseidon.rs:304`. The SDK has no builder: **GAP-9** | gated, `ts/proofs/test/poseidon.test.ts:20`, through `treeRoot` |
 
 ### `refusals_v1.json` (`conformance.md` §5, §6)
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (66): one call per check of `conformance.md` §6 and its outcome | gated, `lang/scala/accumulators/t/RefusalVectors.scala:759`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169`, row families at `:147` | gated, `rs/proofs/tests/refusals.rs:261`. Coverage: `:292` | gated, `ts/proofs/test/refusals.test.ts:171`. Coverage: `:200` |
+| `cases` (66): calls to the 15 checks of `conformance.md` §6, several per check, and their outcomes | gated, `lang/scala/accumulators/t/RefusalVectors.scala:759`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169`, row families at `:147` | gated, `rs/proofs/tests/refusals.rs:261`. Coverage: `:292` | gated, `ts/proofs/test/refusals.test.ts:171`. Coverage: `:200` |
 
 The checks are those of `shared/schemas/refusal-vectors.cddl`. There is no `trie-range-verify` check and no
 boolean `merkle-consistency-verify` check, so no shared vector pins the native refusal order of those two entry points.
@@ -197,7 +197,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `suites` (3): keys, proofs, outputs for TAI, ELL2 and draft-03 | gated, `lang/scala/crypto/t/vrf/VrfVectors.scala:54` | gated, `rs/signing/tests/vrf_vectors.rs:86`. Guest: verification (`rs/zk/cases/src/vectors.rs:463`) | gated, `ts/signing/test/vrf.test.ts:36` |
+| `suites` (3): keys, proofs, outputs for TAI, ELL2 and draft-03 | gated, `lang/scala/crypto/t/vrf/VrfVectors.scala:54` | gated, `rs/signing/tests/vrf_vectors.rs:86`. Guest: verification (`rs/zk/cases/src/vectors.rs:463`) | gated, `ts/signing/test/vrf.test.ts:41` |
 | `rejections` (33) | gated, `lang/scala/crypto/t/vrf/VrfVectors.scala:54` | gated, `rs/signing/tests/vrf_vectors.rs:111`. Coverage: `:160`. Guest: yes | gated, `ts/signing/test/vrf.test.ts:60`. Coverage: `:79` |
 | `keyDecoding` (13): signing keys | gated, `lang/scala/crypto/t/vrf/VrfVectors.scala:54` | gated, `rs/signing/tests/vrf_vectors.rs:133`. Guest: not run (`sign` feature) | gated, `ts/signing/test/vrf.test.ts:69` |
 
@@ -564,7 +564,7 @@ The guest still samples the corpus, so that gate does not establish exhaustive e
 | GAP-21 | 3 | Rust has no content hash or value commitment within a caller's byte limit, which Scala (`valueWithin`, `bytesWithin`) and TS (`contentWithin`, `valueCommitmentWithin`) have. A Rust caller can bound a content hash by measuring first (`encoded_len_within`). A value commitment frames its value (one tag byte, then a byte string's raw bytes or any other value's CBOR; `rs/core/src/commitment.rs:38`), so bounding one means accounting for that framing, not measuring the value's CBOR against the whole limit. Neither is one call, and no vector row runs these forms with a caller's budget (TS's plain content hash and commitment delegate to them at the default ceiling, so shared vectors reach them only there). | `lang/scala/core/m/hash/TaggedHash.scala:71`; `lang/scala/accumulators/m/ValueCommitment.scala:61`; `ts/core/src/hash.ts:492`; `ts/core/src/commitment.ts:41`; `rs/core/src/hash.rs:368` (no limit) | add the two budgeted forms to Rust, and `limits` rows that run them in all three |
 | GAP-7 | 3 | The Rust JLVM cannot render a program's surface. Python inherits the gap. | `rs/jlvm/src/ast.rs:27` (crate-private, `var` paths only) | port `render.ts`, gated by the TS round trip over every vector program that parses |
 | GAP-8 | 3 | Merkle and trie proofs are produced only by Scala; Java, which binds it, exposes the Merkle producers (`lang/java/src/main/java/xyz/kd5ujc/dilf4s/Merkle.java:150`, `:165`) but no trie producer. Rust and TS build roots, but not proofs. | `lang/scala/accumulators/m/merkle/MerkleTree.scala:122`, `lang/scala/accumulators/m/trie/TrieProof.scala:246` | producers in Rust (and so Python), gated on `merkle_v1.json` `trees` and `trie_v1.json` `fixtures` byte for byte |
-| GAP-9 | 3 | Rust has no Poseidon tree builder. Its `builds` gate checks a test-local reimplementation. | `rs/proofs/tests/poseidon.rs:304`; Scala `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:104`; TS `ts/proofs/src/poseidon.ts:326` | a library builder, the test calling it |
+| GAP-9 | 3 | Rust has no Poseidon tree builder. Its `builds` gate, and the `merkle` root check, use a test-local reimplementation. | `rs/proofs/tests/poseidon.rs:304`, `:332`; Scala `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:104`; TS `ts/proofs/src/poseidon.ts:326` | a library builder, the test calling it |
 | GAP-10 | 3 | No JLVM SDK library computes or checks a proved call's statement. Each client reimplements the input, binding and result digests; only the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:130`). | section 3.12 | a `statement(call)` and `checkStatement` in the JLVM SDKs, gated on `zk_jlvm_v1.json` |
 | GAP-11 | Closed | The SP1 guest's coverage test enumerates the generated `JlvmOp::ALL` and fails when an operation has no `jlvm_v1.json` row returning a value, or lacks a negative-verdict or refusal row where it gives one. The vector file is shared, so this one gate covers every language; Scala's `OpCoverageCases` also sweeps every `Op`. It runs in the path-filtered `sp1-guest` CI job. | `rs/zk/host/tests/guest_matches_native.rs:464`; `lang/scala/jlvm/t/OpCoverageCases.scala:76` | Resolved by #139 |
 | GAP-12 | Closed | `jlvm_v1.json` records each warning's kind and path preview, in order, and Scala, Rust, TS and the SP1 guest compare them exactly. | `lang/scala/jlvm/t/JlvmVectors.scala:275` (the whole file), `:246` (exact warning cases); `rs/jlvm/tests/vectors.rs:160`; `ts/jlvm/test/conformance.test.ts:83`; `rs/zk/cases/src/vectors.rs:77` | Resolved by #163 (reaching `unify/base` in #168) |
