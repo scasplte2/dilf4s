@@ -21,6 +21,18 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
     case Bridged(result: Either[CanonicalError, CanonicalValue])
   }
 
+  // circe's parser (jawn) refusal, as its typed cause holds it
+  private enum JawnCause {
+    case Parse(index: Int, line: Int, column: Int)
+    case Incomplete
+  }
+
+  private def jawnCause(failure: ParsingFailure): Option[JawnCause] = failure.underlying match {
+    case e: org.typelevel.jawn.ParseException           => Some(JawnCause.Parse(e.index, e.line, e.col))
+    case _: org.typelevel.jawn.IncompleteParseException => Some(JawnCause.Incomplete)
+    case _                                              => None
+  }
+
   private def viaCirce(text: String): ViaCirce =
     parser.parse(text).fold(ViaCirce.Unparsed(_), json => ViaCirce.Bridged(CanonicalCirce.fromCirce(json)))
 
@@ -55,22 +67,23 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
 
   pureTest("circe-parsed numbers are read from their source text, exactly as the parser reads them") {
     val numbers = CanonicalVectors.jsonInputs.filter(t => t.headOption.exists(c => c == '-' || c.isDigit))
-    // rows circe's own parser refuses never reach the bridge: each is pinned, with the parser's refusal of it
-    val unparsed = List(
-      "01"      -> InvalidNumber(Some(2L), Some(0L), None),
-      "1."      -> InvalidNumber(Some(2L), Some(0L), None),
-      "1e"      -> InvalidNumber(Some(2L), Some(0L), None),
-      "1\u000c" -> JsonSyntax(1L, JsonSyntaxReason.TrailingContent),
-      "-"       -> InvalidNumber(Some(1L), Some(0L), None),
-      "1 2"     -> JsonSyntax(2L, JsonSyntaxReason.TrailingContent)
+    // rows circe's own parser refuses never reach the bridge: each is pinned, with circe's typed cause and the parser's
+    // refusal of it
+    val unparsed: List[(String, (JawnCause, CanonicalError))] = List(
+      "01"      -> (JawnCause.Parse(1, 1, 2), InvalidNumber(Some(2L), Some(0L), None)),
+      "1."      -> (JawnCause.Incomplete, InvalidNumber(Some(2L), Some(0L), None)),
+      "1e"      -> (JawnCause.Incomplete, InvalidNumber(Some(2L), Some(0L), None)),
+      "1\u000c" -> (JawnCause.Parse(1, 1, 2), JsonSyntax(1L, JsonSyntaxReason.TrailingContent)),
+      "-"       -> (JawnCause.Incomplete, InvalidNumber(Some(1L), Some(0L), None)),
+      "1 2"     -> (JawnCause.Parse(2, 1, 3), JsonSyntax(2L, JsonSyntaxReason.TrailingContent))
     )
     val results = numbers.map(t => t -> viaCirce(t))
-    val refused = results.collect { case (t, ViaCirce.Unparsed(_)) => t }
+    val refused = results.collect { case (t, ViaCirce.Unparsed(f)) => t -> jawnCause(f) }
     val bridged = results.collect { case (t, ViaCirce.Bridged(r)) => t -> r }
     val zeroExponent = "0e" + "1" * 10001
-    unparsed.map { case (t, refusal) => expect.same(Left(refusal), parse(t)) }
+    unparsed.map { case (t, (_, refusal)) => expect.same(Left(refusal), parse(t)) }
       .foldLeft(expect.same((65, 6, 59), (numbers.size, refused.size, bridged.size)))(_ and _)
-      .and(expect.same(unparsed.map(_._1), refused))
+      .and(expect.same(unparsed.map { case (t, (cause, _)) => t -> Some(cause) }, refused))
       .and(bridged.map { case (t, r) => expect.same(parse(t), r) }.reduce(_ and _))
       .and(
         expect.same(

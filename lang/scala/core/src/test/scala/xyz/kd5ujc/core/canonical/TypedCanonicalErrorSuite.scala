@@ -8,6 +8,11 @@ import scodec.bits.ByteVector
 import weaver.FunSuite
 
 object TypedCanonicalErrorSuite extends FunSuite {
+
+  // a BigInteger subclass carrying a payload beside its value: an integer bound must not keep it reachable
+  private final class Heavy extends java.math.BigInteger("18446744073709551616") {
+    val payload: Array[Byte] = new Array[Byte](1 << 20)
+  }
   private inline def typedField[T]: Boolean = inline erasedValue[T] match {
     case _: String                                  => false
     case _: Boolean | _: Int | _: Long | _: Preview => true
@@ -182,6 +187,37 @@ object TypedCanonicalErrorSuite extends FunSuite {
           SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(wide))).message
         )
       )
+  }
+
+  test("an oversized pattern is held as a bounded preview by the encoder and the decoder") {
+    val regex = "a" * (1 << 20)
+    val codec = Codec.matching(regex.r)
+    val pattern = Preview.of(regex)
+    val encoded = codec.encode("b")
+    val decoded = codec.decoder.decode(CanonicalValue.text("b").toOption.get)
+    val held = Vector(encoded, decoded).flatMap {
+      case Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(p))) => Vector(p)
+      case Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(p, _)))       => Vector(p)
+      case _                                                                  => Vector.empty
+    }
+    expect
+      .same(Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(pattern))), encoded)
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(pattern, Preview.of("b")))), decoded))
+      .and(expect.same(Vector.fill(2)(("a" * Preview.MaxCodePoints, 1L << 20, true)), held.map(p => (p.head, p.length, p.truncated))))
+  }
+
+  test("an exact integer bound is a fresh copy, never the instance a codec was given") {
+    val supplied = BigInt(new Heavy)
+    val refused = Codec.intRange(Some(supplied), None).encode(BigInt(0))
+    val held = refused match {
+      case Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(_, Some(IntegerBound.Exact(v)), None))) => Some(v)
+      case _                                                                                                  => None
+    }
+    expect
+      .same(Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1) << 64)), None))), refused)
+      .and(expect.same(Some(BigInt(1) << 64), held))
+      .and(expect.same(Some(false), held.map(_.bigInteger.isInstanceOf[Heavy])))
+      .and(expect.same(1 << 20, new Heavy().payload.length))
   }
 
   test("schema and canonical validation retain their refusal precedence") {

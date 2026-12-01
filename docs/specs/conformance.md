@@ -272,11 +272,15 @@ also expose hex decoding itself (`hex::decode`, `fromHex`), refusing with the sa
 hex reader private to the digest.
 
 **The codec families.** `shared/schemas/codec-errors.cddl` defines `canonical-error` (`CanonicalError`) and
-`state-key-error` (`StateKeyError`) as `crypto-errors.cddl` defines the crypto families, so each is generated in
-every language with the same kinds and fields (Scala `xyz.kd5ujc.core.canonical.CanonicalError` and
+`state-key-error` (`StateKeyError`) as `crypto-errors.cddl` defines the crypto families, so each has the same kinds
+and fields in every language, generated except where noted (Scala `xyz.kd5ujc.core.canonical.CanonicalError` and
 `xyz.kd5ujc.accumulators.versioned.StateKeyError`, Rust `dilf4s_core::CanonicalError` and
 `dilf4s_proofs::versioned::StateKeyError`, TypeScript `CanonicalError` and `StateKeyError`); the vector schemas name
-their kinds (`canonical-error-kind`, `state-key-error-kind`). A canonical refusal's reasons are closed types too:
+their kinds (`canonical-error-kind`, `state-key-error-kind`). Scala's `CanonicalError` is a native ADT with the
+generated kind enum: its `TypeMismatch` holds a typed `SchemaReason` (sizes and bounds, a range's ends exact within
+128 bits and a wider end by its sign and bit length, a previewed pattern, or a circe decoder's refusal projected to
+bounded typed details, `JsonDecoderRefusal`, §8) where the generated type and the other SDKs hold text; adapters
+render it as text, and compiler-negative tests and payload guards check its constructors. A canonical refusal's reasons are closed types too:
 `JsonSyntax`'s `reason` (`json-syntax-reason`), `NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s
 `what` (`not-json`), and two families nested in it, `InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or
 the `Scale` saturated at the 32-bit range, each with its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a
@@ -302,11 +306,6 @@ represented in every language with the same normative kinds and fields (Scala un
 refusal (`store-errors.cddl`'s `store-error`, the reference store's `StoreError`, which no SDK raises); Rust converts
 each into its kind with `From`. A versioned-trie refusal names a version by its key's full lowercase hex
 (`version-key-hex`, at most 2048 characters) and a recomputed root by a closed `component` (`vt-root-component`).
-Scala's native `CanonicalError.TypeMismatch` holds a typed schema reason: exact numeric bounds and sizes, a previewed
-pattern, or a circe decoder's refusal projected to bounded typed details (`JsonDecoderRefusal`, §8). Its generated
-kind enum and normative refusals are unchanged; adapters render its diagnostic reason as text. Native reason
-constructors are checked by compiler-negative tests and payload guards.
-
 Scala's native `VersionedTrieError` and `StoreError` retain typed reasons and causes while using the generated kind enums.
 Absent roots are `None` internally; the Java boundary renders the documented `none` representation. Diagnostic messages
 are presentation output and do not select failures or control flow.

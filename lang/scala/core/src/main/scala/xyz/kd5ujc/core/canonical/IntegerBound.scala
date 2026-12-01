@@ -23,7 +23,10 @@ object IntegerBound {
     def short: String = s"${if (negative) "-" else ""}<$bits-bit integer>"
   }
 
+  /** `end` as a refusal holds it: an exact end is a fresh copy of its bytes, never the caller's own instance. */
   def of(end: BigInt): IntegerBound =
-    if (end.bitLength <= MaxExactBits) new Exact(end) {}
-    else Wide(end.signum < 0, end.bitLength)
+    Option
+      .when(end.bitLength <= MaxExactBits)(BigInt(end.toByteArray))
+      .filter(_.bitLength <= MaxExactBits)
+      .fold[IntegerBound](Wide(end.signum < 0, end.bitLength))(fresh => new Exact(fresh) {})
 }
