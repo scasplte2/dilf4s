@@ -129,22 +129,45 @@ public class JlvmVectorsTest {
     return new Labels.Cause(family, family.kind(text(only.getValue())));
   }
 
+  /**
+   * Why the JSON surface does not show a value, as the binding's {@code Malformed} refusal says it: the binding gives
+   * the reason only as that message, so the exact message is the reason's payload here.
+   */
+  private enum SurfaceOmission {
+    NON_TERMINATING_RATIONAL("Canonical(NotJsonRepresentable(NonTerminatingRational))"),
+    OVER_LONG_NUMBER("Canonical(NotJsonRepresentable(OverLongNumber))"),
+    HEX_TEXT("a value with 0x-hex text has no JSON surface form");
+
+    private final String message;
+
+    SurfaceOmission(String message) {
+      this.message = message;
+    }
+
+    JlvmError refusal() {
+      return new JlvmError.Malformed(message);
+    }
+  }
+
+  /** The values the JSON surface does not show, by case, each with its reason. */
+  private static final Map<String, SurfaceOmission> OMITTED = Map.of(
+    "metakit JsonLogicSpec: division handles repeating decimals without exception", SurfaceOmission.NON_TERMINATING_RATIONAL,
+    "dilf4s hex: 1 × bytes", SurfaceOmission.HEX_TEXT,
+    "dilf4s +: two 700-bit rationals", SurfaceOmission.NON_TERMINATING_RATIONAL,
+    "dilf4s *: two 700-bit rationals", SurfaceOmission.NON_TERMINATING_RATIONAL,
+    "dilf4s /: two 700-bit rationals", SurfaceOmission.NON_TERMINATING_RATIONAL,
+    "dilf4s %: two 700-bit rationals", SurfaceOmission.NON_TERMINATING_RATIONAL,
+    "dilf4s min: two 700-bit rationals", SurfaceOmission.NON_TERMINATING_RATIONAL,
+    "dilf4s max: two 700-bit rationals", SurfaceOmission.NON_TERMINATING_RATIONAL,
+    "dilf4s abs: a 700-bit rational", SurfaceOmission.NON_TERMINATING_RATIONAL
+  );
+
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
     assertEquals(3371, rows.size(), "the cases");
     assertEquals(
-      java.util.Set.of(
-        "metakit JsonLogicSpec: division handles repeating decimals without exception",
-        "dilf4s hex: 1 × bytes",
-        "dilf4s +: two 700-bit rationals",
-        "dilf4s *: two 700-bit rationals",
-        "dilf4s /: two 700-bit rationals",
-        "dilf4s %: two 700-bit rationals",
-        "dilf4s min: two 700-bit rationals",
-        "dilf4s max: two 700-bit rationals",
-        "dilf4s abs: a 700-bit rational"
-      ),
+      OMITTED.keySet(),
       rows.stream()
         .filter(c -> map(get(c, "outcome")).get("cbor").isPresent() && map(get(c, "outcome")).get("json").isEmpty())
         .map(c -> str(c, "name"))
@@ -167,10 +190,10 @@ public class JlvmVectorsTest {
       switch (o.result()) {
         case Result.Ok<Value, JlvmError> v -> {
           assertEquals(opt(expected, "cbor").map(V::text), Optional.of(hex(ok(Cbor.encode(v.value()), "encode"))), name + ": the value's CBOR");
-          // a value without "json" is one the surface does not show, which it refuses as Malformed
+          // a value without "json" is one the surface does not show, refused for its case's exact reason
           assertEquals(
-            opt(expected, "json").<Result<String, JlvmErrorKind>>map(x -> Result.ok(text(x))).orElseGet(() -> Result.err(kind(JlvmErrorKind::fromWire, "Malformed"))),
-            Jlvm.renderValue(v.value()).mapErr(x -> kind(JlvmErrorKind::fromWire, x.kind())),
+            opt(expected, "json").<Result<String, JlvmError>>map(x -> Result.ok(text(x))).orElseGet(() -> Result.err(OMITTED.get(name).refusal())),
+            Jlvm.renderValue(v.value()),
             name + ": the value's JSON surface"
           );
         }

@@ -356,6 +356,40 @@ final class Labels {
     public String wire() {
       return wire;
     }
+
+    /** The name the binding's {@code CryptoError.InvalidEncoding} gives this scheme's {@code part} ({@code what}). */
+    String subject(Part part) {
+      final String keys = switch (this) {
+        case ED25519, ED25519_LIBSODIUM -> "Ed25519";
+        case P256 -> "P-256";
+        case RISTRETTO255 -> "ristretto255";
+        case SECP256K1 -> "secp256k1";
+        case BIP340 -> "BIP-340";
+        case TAGGED_SCHNORR -> "secp256k1-tagged-Schnorr";
+        case BLS_POP -> "BLS";
+      };
+      return switch (part) {
+        case VERIFYING_KEY -> this == BLS_POP ? "BLS public key" : keys + " verifying key";
+        case SIGNATURE -> keys + " signature";
+      };
+    }
+  }
+
+  /** The input a verification refusal names ({@code verification-part} of signing-vectors.cddl). */
+  enum Part implements V.Wire {
+    VERIFYING_KEY("verifyingKey"),
+    SIGNATURE("signature");
+
+    private final String wire;
+
+    Part(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
   }
 
   /** A trie lookup's text result in {@code trie_v1.json}; a present value is a map instead. */

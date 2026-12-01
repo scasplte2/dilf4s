@@ -406,7 +406,18 @@ object ParserSuite extends SimpleIOSuite with Checkers {
     forall(Gen.zip(wildRefs, Gen.option(lit), Gen.option(lit))) {
       case (ref, d1, d2) =>
         val e = Expr.Arr(Vector(Expr.Var(ref, d1), Expr.VarAt(text("a"), d2)))
-        Program.from(e).fold(_ => success, prog => expect.same(Right(prog), Parser.encode(prog).flatMap(Parser.decode)))
+        // the refusal each input has, in the order the checks meet them: none, for one the program must accept
+        val refusal = List(
+          Option.when(d1.contains(CNull))(Malformed(MalformedReason.NullDefault)),
+          Option.when(!VarRef.parse(ref.render).contains(ref))(Malformed(MalformedReason.UnspellablePath(Preview.of(ref.render)))),
+          Option.when(d2.contains(CNull))(Malformed(MalformedReason.NullDefault))
+        ).flatten.headOption
+        val built = Program.from(e)
+        refusal.fold(
+          expect
+            .same(Right(e), built.map(_.expr))
+            .and(expect.same(built, built.flatMap(prog => Parser.encode(prog).flatMap(Parser.decode))))
+        )(r => expect.same(Left(r), built))
     }
   }
 

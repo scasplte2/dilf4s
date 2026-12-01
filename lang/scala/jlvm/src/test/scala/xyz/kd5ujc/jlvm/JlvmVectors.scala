@@ -6,7 +6,9 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp, Resource}
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, Preview}
+import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
+import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, NotJson, Preview}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
@@ -97,22 +99,31 @@ object JlvmVectors {
       v =>
         Json
           .obj("cbor" -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson)
-          .deepMerge(surface(v).fold(Json.obj())(t => Json.obj("json" -> t.asJson)))
+          .deepMerge(surface(v).fold(_ => Json.obj(), t => Json.obj("json" -> t.asJson)))
     )
 
-  /**
-   * A value's JSON surface, or none for one the surface does not show: a rational with no short terminating decimal, or
-   * text that reads as hex. Any other refusal is a broken generator.
-   */
-  private def surface(v: CanonicalValue): Option[String] =
+  /** Why the JSON surface does not show a vector's value: the only refusals a value's surface may have. */
+  enum SurfaceOmission {
+
+    /** A rational with no terminating decimal. */
+    case NonTerminatingRational
+
+    /** A rational whose terminating decimal is past the digits the JSON surface writes. */
+    case OverLongNumber
+
+    /** Text that reads as hex, which would read back as bytes. */
+    case HexText
+  }
+
+  /** A value's JSON surface, or why the surface does not show it. Any other refusal is a broken generator. */
+  def surface(v: CanonicalValue): Either[SurfaceOmission, String] =
     JsonSurface.render(v) match {
-      case Right(t) => Some(t)
-      case Left(
-            Malformed(
-              MalformedReason.Render(xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.Canonical(_)) | MalformedReason.HexTextSurface
-            )
-          ) =>
-        None
+      case Right(t)                                        => Right(t)
+      case Left(Malformed(MalformedReason.HexTextSurface)) => Left(SurfaceOmission.HexText)
+      case Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(NotJson.NonTerminatingRational))))) =>
+        Left(SurfaceOmission.NonTerminatingRational)
+      case Left(Malformed(MalformedReason.Render(RenderError.Canonical(NotJsonRepresentable(NotJson.OverLongNumber))))) =>
+        Left(SurfaceOmission.OverLongNumber)
       case Left(other) => Left(other).fixtureAt("a value's JSON surface")
     }
 
@@ -296,6 +307,33 @@ object JlvmVectorsSuite extends IOSuite {
               )
             expect.same(name -> Some(warnings), name -> actual)
         }.and(expect.same(3371, in.cases.size))
+      }
+  }
+
+  test("the values the JSON surface does not show, each with its exact reason") {
+    case (jlvm, in) =>
+      IO {
+        import JlvmVectors.SurfaceOmission._
+        // a refusal's outcome has no value to show
+        val omitted = in.cases.flatMap { c =>
+          JlvmVectors.run(jlvm, c).result.fold(_ => None, v => JlvmVectors.surface(v).fold(o => Some(c.name -> o), _ => None))
+        }
+        expect
+          .same(
+            Map(
+              "metakit JsonLogicSpec: division handles repeating decimals without exception" -> NonTerminatingRational,
+              "dilf4s hex: 1 × bytes"                                                        -> HexText,
+              "dilf4s +: two 700-bit rationals"                                              -> NonTerminatingRational,
+              "dilf4s *: two 700-bit rationals"                                              -> NonTerminatingRational,
+              "dilf4s /: two 700-bit rationals"                                              -> NonTerminatingRational,
+              "dilf4s %: two 700-bit rationals"                                              -> NonTerminatingRational,
+              "dilf4s min: two 700-bit rationals"                                            -> NonTerminatingRational,
+              "dilf4s max: two 700-bit rationals"                                            -> NonTerminatingRational,
+              "dilf4s abs: a 700-bit rational"                                               -> NonTerminatingRational
+            ),
+            omitted.toMap
+          )
+          .and(expect.same(9, omitted.size))
       }
   }
 

@@ -38,15 +38,6 @@ object OttochainCorpusSuite extends IOSuite {
     case Data(cause: JlvmError)
     case Evaluation(at: At, cause: JlvmError)
     case UnknownBindings(names: Set[String])
-
-    def message: String = this match {
-      case Pipeline(stage, cause)         => s"$stage: ${cause.message}"
-      case ChangedProgram(representation) => s"$representation round-trip changed the program"
-      case MissingExpression(at)          => s"missing expression $at"
-      case Data(cause)                    => s"data: ${cause.message}"
-      case Evaluation(at, cause)          => s"$at: ${cause.message}"
-      case UnknownBindings(names)         => s"reads ${names.toList.sorted.mkString(", ")}"
-    }
   }
 
   final case class Source(repo: String, commit: String, file: String)
@@ -60,9 +51,7 @@ object OttochainCorpusSuite extends IOSuite {
   private given Decoder[CorpusFile] = Decoder.forProduct2("source", "expressions")(CorpusFile.apply)
 
   /** One located expression: the corpus file it is in, and where the source has it. */
-  final case class Located(file: String, entry: Entry) {
-    def where: String = s"$file ${entry.path}${entry.line.fold("")(n => s" (line $n)")}"
-  }
+  final case class Located(file: String, entry: Entry)
 
   final case class Corpus(jlvm: Jlvm, files: List[(String, CorpusFile)]) {
     val entries: List[Located] = files.flatMap { case (name, f) => f.expressions.map(Located(name, _)) }
@@ -109,10 +98,9 @@ object OttochainCorpusSuite extends IOSuite {
       _     <- Either.cond(dec == p, (), Error.ChangedProgram(Representation.Canonical))
     } yield p
 
-  private def failures(c: Corpus)(f: Located => Option[Error]): Expectations = {
-    val bad = c.entries.flatMap(l => f(l).map(m => s"${l.where}: ${m.message}"))
-    expect(bad.isEmpty, s"${bad.size} failing, first: ${bad.take(10).mkString("; ")}")
-  }
+  /** Every expression `f` refuses, each with its typed error: none. */
+  private def failures(c: Corpus)(f: Located => Option[Error]): Expectations =
+    expect.same(List.empty[(Located, Error)], c.entries.flatMap(l => f(l).map(l -> _)))
 
   test("every expression parses strictly, compiles, renders back to the same program, and round-trips its encoding") { c =>
     IO(failures(c)(l => strict(l.entry).left.toOption))

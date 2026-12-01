@@ -310,19 +310,44 @@ object DiffFuzzSuite extends IOSuite {
       }
   }
 
-  test("every operation is the root of a generated case") { res =>
+  test("every operation is the root of a generated case, and the reader refuses exactly these cases, by source and kind") { res =>
     IO {
       val gen = res.generator
-      val roots = (0L until 4000L).flatMap { i =>
-        gen(seed + 3, i).c.source match {
-          case FuzzCase.Source.Surface(t) => xyz.kd5ujc.jlvm.Parser.parse(t).toOption.map(_.expr)
-          case FuzzCase.Source.Form(b)    => xyz.kd5ujc.jlvm.Parser.decode(b).toOption.map(_.expr)
+      val read = (0L until 4000L).map { i =>
+        val g = gen(seed + 3, i)
+        g.source -> (g.c.source match {
+          case FuzzCase.Source.Surface(t) => xyz.kd5ujc.jlvm.Parser.parse(t).map(_.expr)
+          case FuzzCase.Source.Form(b)    => xyz.kd5ujc.jlvm.Parser.decode(b).map(_.expr)
+        })
+      }
+      val roots = read
+        .flatMap(_._2.toOption)
+        .collect {
+          case xyz.kd5ujc.jlvm.Expr.Apply(op, _)  => op
+          case xyz.kd5ujc.jlvm.Expr.Spread(op, _) => op
         }
-      }.collect {
-        case xyz.kd5ujc.jlvm.Expr.Apply(op, _)  => op
-        case xyz.kd5ujc.jlvm.Expr.Spread(op, _) => op
-      }.toSet
-      expect.same(Set.empty[Op], Op.values.toSet -- roots)
+        .toSet
+      // every refusal, counted by the source that made it and its kind: none is dropped unseen
+      val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
+      expect
+        .same(Set.empty[Op], Op.values.toSet -- roots)
+        .and(
+          expect.same(
+            Map(
+              (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 75,
+              (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 4,
+              (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 6,
+              (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 153,
+              (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
+              (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 6,
+              (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
+              (CaseSource.Text, JlvmErrorKind.Malformed)         -> 205,
+              (CaseSource.Form, JlvmErrorKind.Malformed)         -> 322,
+              (CaseSource.Form, JlvmErrorKind.Limit)             -> 35
+            ),
+            refused
+          )
+        )
     }
   }
 

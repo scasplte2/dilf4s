@@ -26,6 +26,7 @@ import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
 import xyz.kd5ujc.dilf4s.error.PathRefusal;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
+import xyz.kd5ujc.dilf4s.error.TypeMismatch;
 import xyz.kd5ujc.dilf4s.error.VrfError;
 import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind;
 import xyz.kd5ujc.models.crypto_errors.KesErrorKind;
@@ -79,9 +80,31 @@ public class SigningVectorsTest {
       if (result instanceof Value.Text t) {
         assertEquals(label(Labels.Verdict.values(), t.value()).holds(), ok(got, what), what);
       } else {
-        assertEquals(kind(CryptoErrorKind::fromWire, str(map(result), "kind")), kind(CryptoErrorKind::fromWire, err(got, what).kind()), what);
+        final Value.Map expected = map(result);
+        final CryptoError e = err(got, what);
+        assertEquals(
+          new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), kind(CryptoErrorKind::fromWire, str(expected, "kind"))),
+          new Refusal(part(scheme(r), e), kind(CryptoErrorKind::fromWire, e.kind())),
+          what
+        );
       }
     }));
+  }
+
+  /** A verification refusal: the input it names (none for one that names no input), and its kind. */
+  private record Refusal(Optional<Labels.Part> part, CryptoErrorKind kind) {}
+
+  /**
+   * The input a refusal names: an encoding refusal's subject, read as this scheme's verifying key or signature (none
+   * for another subject); a key refusal's, the verifying key, the only key verification takes.
+   */
+  private static Optional<Labels.Part> part(Labels.Scheme scheme, CryptoError e) {
+    return switch (e) {
+      case CryptoError.InvalidEncoding x -> Arrays.stream(Labels.Part.values()).filter(p -> scheme.subject(p).equals(x.what())).findFirst();
+      case CryptoError.InvalidKey x -> Optional.of(Labels.Part.VERIFYING_KEY);
+      case CryptoError.BackendFailure x -> Optional.empty();
+      case TypeMismatch x -> Optional.empty();
+    };
   }
 
   private record Scheme(Function<byte[], Result<Signing.KeyPair, CryptoError>> fromSeed, BiFunction<byte[], byte[], Result<byte[], CryptoError>> sign) {}

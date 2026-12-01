@@ -507,17 +507,15 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
       .and(expect(isType(run(Op.Sub, i(1), False)), "1 - false"))
   }
 
-  test("max and min bound their arguments, are among them, and are idempotent") {
+  test("max and min are their greatest and least arguments, and are idempotent") {
     forall(Gen.nonEmptyListOf(number).map(_.toVector)) { xs =>
-      val rs = xs.map(x => Values.number(x).get)
-      val mx = run(Op.Max, xs*)
-      val mn = run(Op.Min, xs*)
-      val top = mx.toOption.flatMap(Values.number)
-      val bottom = mn.toOption.flatMap(Values.number)
-      expect(top.exists(hi => rs.forall(_ <= hi)), s"max $mx bounds $xs")
-        .and(expect(bottom.exists(b => rs.forall(b <= _)), s"min $mn bounds $xs"))
-        .and(expect(mx.exists(xs.contains), "max is one of the arguments"))
-        .and(expect(mn.exists(xs.contains), "min is one of the arguments"))
+      // each number has one canonical form, so the greatest and least arguments are single values
+      val valued = xs.map(x => x -> Values.number(x).getOrElse(unexpected(x, "a number")))
+      val greatest = valued.reduce((a, b) => if (b._2.compare(a._2) > 0) b else a)._1
+      val least = valued.reduce((a, b) => if (b._2.compare(a._2) < 0) b else a)._1
+      expect
+        .same(ok(greatest), run(Op.Max, xs*))
+        .and(expect.same(ok(least), run(Op.Min, xs*)))
         .and(expect.same(ok(xs.head), run(Op.Max, xs.head, xs.head)))
         .and(expect.same(ok(xs.head), run(Op.Min, xs.head, xs.head)))
     }
@@ -530,12 +528,14 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  test("abs is non-negative, idempotent, and either x or -x") {
+  test("abs is the magnitude, idempotent, and either x or -x") {
     forall(number) { x =>
+      val magnitude = CanonicalValue.number(Values.number(x).getOrElse(unexpected(x, "a number")).abs).fixture
       val r = run(Op.Abs, x)
-      expect(r.toOption.flatMap(Values.number).exists(Ratio.integer(0) <= _), s"abs($x) = $r")
+      expect
+        .same(ok(magnitude), r)
         .and(expect.same(r, r.flatMap(run(Op.Abs, _))))
-        .and(expect(r == ok(x) || r == run(Op.Sub, x), s"abs($x) is x or -x, got $r"))
+        .and(expect(r == ok(x) || r == run(Op.Sub, x), s"abs($x) is x or -x"))
     }
   }
 

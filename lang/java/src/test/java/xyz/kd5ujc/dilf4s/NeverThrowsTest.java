@@ -3,6 +3,7 @@ package xyz.kd5ujc.dilf4s;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -81,19 +82,22 @@ public class NeverThrowsTest {
     check(calls);
   }
 
+  /** A record constructor that failed on nulls, kept whole: the exception it threw, or the reflective call's own. */
+  private record Constructed(Constructor<?> constructor, Throwable thrown) {}
+
   @Test
   void recordConstructorsWithNulls() throws Exception {
-    final List<String> threw = Api.publicClasses().stream()
+    final List<Constructed> threw = Api.publicClasses().stream()
       .filter(Class::isRecord)
       .flatMap(c -> Arrays.stream(c.getDeclaredConstructors()).filter(k -> Modifier.isPublic(k.getModifiers())).flatMap(k -> {
         final Object[] args = Arrays.stream(k.getParameterTypes()).map(NeverThrowsTest::zero).toArray();
         try {
           k.newInstance(args);
-          return Stream.<String>empty();
+          return Stream.<Constructed>empty();
         } catch (InvocationTargetException e) {
-          return Stream.of(c.getName() + " threw " + e.getCause());
+          return Stream.of(new Constructed(k, e.getCause()));
         } catch (ReflectiveOperationException e) {
-          return Stream.of(c.getName() + ": " + e);
+          return Stream.of(new Constructed(k, e));
         }
       }))
       .toList();

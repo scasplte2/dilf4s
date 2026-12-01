@@ -363,28 +363,37 @@ object EvaluatorSuite extends IOSuite with Checkers {
     }
   }
 
+  /** The operations listing a map's members, each listing them as its own kind of element. */
+  private enum Listing(val op: Op) {
+    case Keys extends Listing(Op.Keys)
+    case Values extends Listing(Op.Values)
+    case Entries extends Listing(Op.Entries)
+  }
+
   // The singleton is metakit's {"only": null}: null values are dropped (jlvm.md 8 #18), so it is the empty map.
   check("keys, values and entries ignore insertion order, on every driver, at equal gas") {
     def text(s: String): CanonicalValue = CanonicalValue.text(s).fixture
-    def expected(op: String, sorted: List[(String, Int)]): CanonicalValue =
+    def expected(listing: Listing, sorted: List[(String, Int)]): CanonicalValue =
       CanonicalValue
         .array(sorted.toVector.map {
           case (k, n) =>
-            op match {
-              case "keys"   => text(k)
-              case "values" => CInt(n)
-              case _        => CanonicalValue.array(Vector(text(k), CInt(n))).fixture
+            listing match {
+              case Listing.Keys    => text(k)
+              case Listing.Values  => CInt(n)
+              case Listing.Entries => CanonicalValue.array(Vector(text(k), CInt(n))).fixture
             }
         })
         .fixture
-    def runAll(op: String, input: CanonicalValue): List[Outcome] = {
+    def runAll(listing: Listing, input: CanonicalValue): List[Outcome] = {
       val data = CanonicalValue.map(List("input" -> input)).fixture
-      val p = program(s"""{"$op": {"var": "input"}}""")
+      val p = program(s"""{"${listing.op.wire}": {"var": "input"}}""")
       Config.Driver.values.toList.map(d => summon[Jlvm].evaluate(p, data, Map.empty, Config(driver = d)))
     }
-    def orders(op: String, sorted: List[(String, Int)], perms: List[List[(String, Int)]]): Expectations = {
-      val outcomes = perms.flatMap(p => runAll(op, CanonicalValue.map(p.map { case (k, n) => k -> CInt(n) }).fixture))
-      expect(outcomes.forall(_.result == Right(expected(op, sorted))), s"$op: every order gives the sorted result")
+    // every order gives the sorted result
+    def orders(listing: Listing, sorted: List[(String, Int)], perms: List[List[(String, Int)]]): Expectations = {
+      val outcomes = perms.flatMap(p => runAll(listing, CanonicalValue.map(p.map { case (k, n) => k -> CInt(n) }).fixture))
+      expect
+        .same(outcomes.map(_ => Right(expected(listing, sorted))), outcomes.map(_.result))
         .and(expect.same(1, outcomes.map(_.gasUsed).distinct.size))
     }
     val five = List("alpha" -> 50, "bravo" -> 10, "charlie" -> 40, "delta" -> 20, "echo" -> 30)
@@ -393,12 +402,13 @@ object EvaluatorSuite extends IOSuite with Checkers {
       val r = wide.drop(i) ++ wide.take(i)
       List(r, r.reverse)
     }
-    List("keys", "values", "entries").foldLeft(expect.same(120, five.permutations.size)) { (acc, op) =>
+    val drivers = Config.Driver.values.toList
+    Listing.values.toList.foldLeft(expect.same(120, five.permutations.size)) { (acc, listing) =>
       acc
-        .and(orders(op, five, five.permutations.toList))
-        .and(orders(op, wide, rotations))
-        .and(expect(runAll(op, value("{}")).forall(_.result == ok("[]")), s"$op of {}"))
-        .and(expect(runAll(op, value("""{"only": null}""")).forall(_.result == ok("[]")), s"$op of {\"only\": null}"))
+        .and(orders(listing, five, five.permutations.toList))
+        .and(orders(listing, wide, rotations))
+        .and(expect.same(drivers.map(_ => ok("[]")), runAll(listing, value("{}")).map(_.result)))
+        .and(expect.same(drivers.map(_ => ok("[]")), runAll(listing, value("""{"only": null}""")).map(_.result)))
     }
   }
 

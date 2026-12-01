@@ -144,17 +144,15 @@ object DiagnosticsSuite extends SimpleIOSuite {
   }
 
   pureTest("an invalid domain tag is previewed") {
-    DomainTag("X" * Huge) match {
-      case Left(e @ HashError.InvalidDomainTag(p)) => kept(p).and(bounded("InvalidDomainTag", e.toString))
-      case other                                   => failure(s"expected an invalid tag, got ${other.isRight}")
-    }
+    val refusal = HashError.InvalidDomainTag(Preview.of("X" * Huge))
+    val r = DomainTag("X" * Huge)
+    expect.same(Left(refusal), r).and(kept(refusal.tag)).and(bounded("InvalidDomainTag", r.fold(_.toString, _ => "")))
   }
 
   pureTest("an unknown hash function's name is previewed") {
-    Hasher.named("X" * Huge) match {
-      case Left(e @ HashError.UnknownAlgorithm(p)) => kept(p).and(bounded("UnknownAlgorithm", e.toString))
-      case other                                   => failure(s"expected an unknown algorithm, got ${other.isRight}")
-    }
+    val refusal = HashError.UnknownAlgorithm(Preview.of("X" * Huge))
+    val r = Hasher.named("X" * Huge)
+    expect.same(Left(refusal), r).and(kept(refusal.name)).and(bounded("UnknownAlgorithm", r.fold(_.toString, _ => "")))
   }
 
   pureTest("a 1 MiB digest hex is refused by its width, holding sizes only") {
