@@ -9,11 +9,14 @@ on:
       - 'shared/vectors/**'
       - '.github/workflows/lean.yml'
   push:
-    branches: [main, unify/base]
+    branches: [main]
     paths:
       - 'formal/**'
       - 'shared/vectors/**'
       - '.github/workflows/lean.yml'
+
+permissions:
+  contents: read
 
 jobs:
   lean:
