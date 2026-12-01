@@ -153,7 +153,7 @@ const NEG_GY: &str = "b7c52588d95c3b9aa25b0403f1eef75702e84bb7597aabe663b82f6f04
 const P: &str = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f";
 
 /// A key is a 33-byte `02`/`03` or a 65-byte `04` encoding of a point of the curve, or the `sec1` crate's compact form
-/// (`05 || x`, 33 bytes), which the reference refuses (parity.md GAP-22). SEC 1's identity (`00`), X9.62's hybrid forms
+/// (`05 || x`, 33 bytes), which the reference refuses (parity.md GAP-24). SEC 1's identity (`00`), X9.62's hybrid forms
 /// (`06`/`07`) and every other length are refused, with the one refusal.
 #[test]
 fn an_address_is_of_a_compressed_uncompressed_or_compact_key() {
@@ -196,7 +196,7 @@ fn an_address_is_of_a_compressed_uncompressed_or_compact_key() {
         assert_eq!(address_of_key(&b(&key)), Err(refused.clone()), "{key}");
     }
     // the `sec1` crate's compact form (`05 || x`, not a SEC 1 encoding) is accepted here, as the even-y key: the
-    // reference refuses it (parity.md GAP-22)
+    // reference refuses it (parity.md GAP-24)
     assert_eq!(hex::encode(&address_of_key(&b(&format!("05{GX}"))).unwrap()), generator);
     // the generator's odd-y twin is another key
     let odd_twin = "80c0dbf239224071c59dd8970ab9d542e3414ab2";
