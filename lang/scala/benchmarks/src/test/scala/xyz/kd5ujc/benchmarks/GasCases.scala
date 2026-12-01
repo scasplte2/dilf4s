@@ -10,8 +10,8 @@ import cats.syntax.all._
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieHashing, TrieProofs}
-import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
 import xyz.kd5ujc.core.hash.{Hasher, Sha256, Sha512}
 import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaProp, SigmaProver}
@@ -19,7 +19,7 @@ import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
 import xyz.kd5ujc.jlvm._
 
-import cafe.cryptography.curve25519.CompressedEdwardsY
+import cafe.cryptography.curve25519.{CompressedEdwardsY, InvalidEncodingException}
 import io.circe.syntax._
 import io.circe.{Json, parser}
 import scodec.bits.ByteVector
@@ -46,13 +46,13 @@ object GasCases {
   val ReferenceName: String = "reference: sha256, 1024 bytes"
 
   private val schedule = GasSchedule.V1
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
-  private def t(s:      String): CanonicalValue = get(CanonicalValue.text(s))
-  private def a(vs:     Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
-  private def m(kvs:    (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs.toVector))
-  private def int(n:    BigInt): CanonicalValue = get(CanonicalValue.int(n))
-  private def b(bs:     ByteVector): CanonicalValue = CBytes(bs)
-  private def render(v: CanonicalValue): String = get(JsonSurface.render(v))
+  private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
+  private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
+  private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
+  private def m(kvs:                               (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs.toVector))
+  private def int(n:                               BigInt): CanonicalValue = get(CanonicalValue.int(n))
+  private def b(bs:                                ByteVector): CanonicalValue = CBytes(bs)
+  private def render(v:                            CanonicalValue): String = get(JsonSurface.render(v))
 
   private def reads(n: Int): Vector[Json] = Vector.tabulate(n)(i => Json.obj("var" -> s"a$i".asJson))
 
@@ -254,7 +254,7 @@ object GasCases {
       unary(o, if (Set(Op.Keys, Op.Values, Op.Entries)(o)) map else ints, 4, 8000)
     ) ++
     List(Op.Merge, Op.Intersect).flatMap(binary(_, ints, 4, 4000)) ++
-    binary(Op.Merge, map, 4, 8000) ++
+    List(4, 8000).map(n => op(s"maps of $n, twice", Op.Merge, map(n), map(n))) ++
     List(
       op("size 4", Op.Slice, ints(4), int(1), int(3)),
       op("size 8000", Op.Slice, ints(8000), int(1), int(7000)),
@@ -496,8 +496,9 @@ object GasCases {
   /** The challenge input of TAI hash-to-curve counter `ctr`, and whether it decodes (RFC 8032 strict) to a point. */
   private def taiDecodes(pk: ByteVector, alpha: ByteVector, ctr: Int): Boolean = {
     val h = Hasher[Sha512].digest(ByteVector(0x03, 0x01) ++ pk ++ alpha ++ ByteVector(ctr, 0x00)).bytes.take(32)
+    // only a failure to decode is a miss; any other exception is a fixture failure, not a counter
     Either
-      .catchNonFatal(new CompressedEdwardsY(h.toArray).decompress())
+      .catchOnly[InvalidEncodingException](new CompressedEdwardsY(h.toArray).decompress())
       .toOption
       .exists(p => ByteVector.view(p.compress().toByteArray) == h)
   }
@@ -564,23 +565,55 @@ object GasCases {
     }
   }
 
+  /** What a committed vector's program does: evaluates to `false`, to another value, or fails. */
+  private enum VectorOutcome {
+    case False
+    case Value
+    case Refused
+  }
+
+  /**
+   * A vector's outcome, from its canonical encoding (`f4` is `false`): its JSON rendering need not be strict JSON. A
+   * refusal names its error kind as text; a value's encoding is hex.
+   */
+  private def vectorOutcome(c: Json): Either[Exception, VectorOutcome] = {
+    val outcome = c.hcursor.downField("outcome")
+    if (outcome.downField("error").succeeded) outcome.get[String]("error").as(VectorOutcome.Refused)
+    else
+      outcome
+        .get[String]("cbor")
+        .flatMap(hex => ByteVector.fromHex(hex).toRight(FixtureFailure(FixtureInvariant.MalformedVector(Preview.of(hex)))))
+        .map(cbor => if (cbor == ByteVector(0xf4)) VectorOutcome.False else VectorOutcome.Value)
+  }
+
   /** groth16 and the BN254 family from the committed vectors: their inputs are fixed points and proofs. */
   private def zk: IO[List[GasCase]] =
     IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "jlvm_v1.json")), UTF_8)).flatMap { s =>
-      IO.fromEither(parser.parse(s).flatMap(_.hcursor.downField("cases").as[Vector[Json]])).map { cases =>
-        def valid(o: String): Option[Vector[Json]] =
-          cases.collectFirst {
-            case c
-                if c.hcursor
-                  .get[String]("outcome")
-                  .isLeft && c.hcursor.downField("outcome").get[String]("json").toOption.exists(_ != "false") &&
-                c.hcursor.get[String]("program").exists(_.startsWith(s"""{"$o":["0x""")) =>
-              c.hcursor
-                .get[String]("program")
-                .toOption
-                .flatMap(p => parser.parse(p).toOption)
-                .flatMap(_.hcursor.get[Vector[Json]](o).toOption)
-          }.flatten
+      // the programs of every committed vector that evaluates to a value other than false, decoded: such a vector that
+      // does not decode fails the cases (a refused vector's program need not parse)
+      IO.fromEither(
+        parser
+          .parse(s)
+          .flatMap(_.hcursor.downField("cases").as[Vector[Json]])
+          .leftWiden[Exception]
+          .flatMap(_.traverseFilter { c =>
+            vectorOutcome(c).flatMap {
+              case VectorOutcome.Value => c.hcursor.get[String]("program").flatMap(parser.parse).map(Some(_)).leftWiden[Exception]
+              case VectorOutcome.False | VectorOutcome.Refused => Right(None)
+            }
+          })
+      ).flatMap { programs =>
+        // the first with a program `{op: [bytes, ...]}`; a missing one fails the cases, typed
+        def valid(o: Op): Either[FixtureFailure, Vector[Json]] =
+          programs
+            .collectFirst(Function.unlift { (program: Json) =>
+              program.asObject
+                .filter(_.keys.toList == List(o.wire))
+                .flatMap(_(o.wire))
+                .flatMap(_.asArray)
+                .filter(_.headOption.flatMap(_.asString).exists(_.startsWith("0x")))
+            })
+            .toRight(FixtureFailure(FixtureInvariant.MissingVector(o)))
         def literal(o: Op, name: String, args: Vector[Json]): GasCase =
           GasCase(
             s"${o.wire}: $name",
@@ -590,28 +623,31 @@ object GasCases {
             "null",
             schedule.literal.value * (1 + args.size) + schedule.element.value * args.size
           )
-        val groth = valid("groth16_verify").map(literal(Op.Groth16Verify, "SP1 proof", _)).toList
-        val add = valid("bn254_add").map(literal(Op.Bn254Add, "two points", _)).toList
-        val mul = valid("bn254_mul").map(literal(Op.Bn254Mul, "a point and a scalar", _)).toList :+
-          op("G1 times a 250-bit scalar", Op.Bn254Mul, CBytes(ByteVector.fromValidHex("00" * 31 + "01" + "00" * 31 + "02")), fe(77))
-        val g1 = "0x" + "00" * 31 + "01" + "00" * 31 + "02"
-        val g2 = "0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2" +
-          "1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed" +
-          "090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b" +
-          "12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa"
-        val pairings = List(1, 2, 8, ZkOps.MaxPairs).map(n =>
-          GasCase(
-            s"bn254_pairing: $n pairs",
-            "bn254_pairing",
-            Json.obj("bn254_pairing" -> Json.arr(Json.fromValues(Vector.fill(n)(Json.arr(g1.asJson, g2.asJson))))).noSpaces,
-            Json.arr(Json.fromValues(Vector.fill(n)(Json.arr(g1.asJson, g2.asJson)))).noSpaces,
-            "null",
-            schedule.literal.value * (2 + 3 * n) + schedule.element.value * (1 + 3 * n)
+        IO.fromEither((valid(Op.Groth16Verify), valid(Op.Bn254Add), valid(Op.Bn254Mul)).tupled).map { (grothArgs, addArgs, mulArgs) =>
+          val groth = List(literal(Op.Groth16Verify, "SP1 proof", grothArgs))
+          val add = List(literal(Op.Bn254Add, "two points", addArgs))
+          val mul = List(literal(Op.Bn254Mul, "a point and a scalar", mulArgs)) :+
+            op("G1 times a 250-bit scalar", Op.Bn254Mul, CBytes(ByteVector.fromValidHex("00" * 31 + "01" + "00" * 31 + "02")), fe(77))
+          val g1 = "0x" + "00" * 31 + "01" + "00" * 31 + "02"
+          val g2 = "0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2" +
+            "1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed" +
+            "090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b" +
+            "12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa"
+          val pairings = List(1, 2, 8, ZkOps.MaxPairs).map(n =>
+            GasCase(
+              s"bn254_pairing: $n pairs",
+              "bn254_pairing",
+              Json.obj("bn254_pairing" -> Json.arr(Json.fromValues(Vector.fill(n)(Json.arr(g1.asJson, g2.asJson))))).noSpaces,
+              Json.arr(Json.fromValues(Vector.fill(n)(Json.arr(g1.asJson, g2.asJson)))).noSpaces,
+              "null",
+              schedule.literal.value * (2 + 3 * n) + schedule.element.value * (1 + 3 * n)
+            )
           )
-        )
-        val poseidon = List(1, 2, 4).map(n => op(s"$n inputs", Op.Poseidon, fes(n)*))
-        val pmt = List(8, 64, ZkOps.MaxSiblings).distinct.map(d => op(s"$d siblings", Op.PmtVerify, fe(1000), fe(1001), int(5), a(fes(d))))
-        groth ++ add ++ mul ++ pairings ++ poseidon ++ pmt
+          val poseidon = List(1, 2, 4).map(n => op(s"$n inputs", Op.Poseidon, fes(n)*))
+          val pmt =
+            List(8, 64, ZkOps.MaxSiblings).distinct.map(d => op(s"$d siblings", Op.PmtVerify, fe(1000), fe(1001), int(5), a(fes(d))))
+          groth ++ add ++ mul ++ pairings ++ poseidon ++ pmt
+        }
       }
     }
 
@@ -647,7 +683,7 @@ object GasCases {
           mode,
           keys.zipWithIndex.map {
             case (k, i) =>
-              k -> TrieHashing[Sha256].valueOf(ValueCommitment.source(CBytes(value(i))).fold(e => sys.error(e.toString), identity))
+              k -> TrieHashing[Sha256].valueOf(get(ValueCommitment.source(CBytes(value(i)))))
           }
         )
       )
@@ -679,7 +715,7 @@ object GasCases {
           mode,
           keys.zipWithIndex.map {
             case (k, i) =>
-              k -> TrieHashing[Sha256].valueOf(ValueCommitment.source(CBytes(value(i))).fold(e => sys.error(e.toString), identity))
+              k -> TrieHashing[Sha256].valueOf(get(ValueCommitment.source(CBytes(value(i)))))
           }
         )
       )
@@ -716,7 +752,7 @@ object GasCases {
         val keys = List.tabulate(n)(i => ByteVector.fill((i * step).toLong)(1) :+ 0.toByte)
         val target = ByteVector.fill((n * step).toLong)(1)
         def commit(i: Int) =
-          TrieHashing[Sha256].valueOf(ValueCommitment.source(CBytes(ByteVector.fromInt(i))).fold(e => sys.error(e.toString), identity))
+          TrieHashing[Sha256].valueOf(get(ValueCommitment.source(CBytes(ByteVector.fromInt(i)))))
         val trie = get(Trie.fromEntries[Sha256](mode, (target -> commit(n)) :: keys.zipWithIndex.map { case (k, i) => k -> commit(i) }))
         val proof = get(trie.prove(List(target)).flatMap(TrieProofs.encode(_)))
         op(

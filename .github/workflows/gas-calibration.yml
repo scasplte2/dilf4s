@@ -1,0 +1,106 @@
+name: gas-calibration
+
+# A unique/intersect calibration campaign on GitHub-hosted runners (tools/gas/README.md). It runs only when a branch
+# named calibration/<name> is pushed, from that branch's tools/gas/campaign.json: never on ordinary pushes or pull
+# requests. Every job is an independent runner VM; each uploads its raw rounds, checks, collector logs, machine record
+# and summary, and the summary job combines them per shape, backend and CPU model.
+on:
+  push:
+    branches: ['calibration/**']
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: python3 tools/gas/plan.py tools/gas/campaign.json >> "$GITHUB_OUTPUT"
+
+  # built on the oldest runner image a plan names, so its Rust harness runs against either image's glibc
+  bundle:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      # the same version as lang/rust/rust-toolchain.toml and ci.yml
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: lang/rust/native
+      - run: python3 tools/gas/ratios.py --selftest && python3 tools/gas/plan.py --selftest && python3 tools/gas/campaign.py --selftest
+      - run: tools/gas/bundle.sh "$RUNNER_TEMP/bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gas-bundle
+          path: ${{ runner.temp }}/bundle
+          retention-days: 3
+
+  measure:
+    needs: [plan, bundle]
+    runs-on: ${{ matrix.runner }}
+    # the job's six hours less setup and upload: the check and every process share 330 minutes (job.sh's timeouts)
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: gas-bundle
+          path: ${{ runner.temp }}/bundle
+      - run: chmod +x "$RUNNER_TEMP/bundle/gas_ratios"
+      - env:
+          JOB_ID: ${{ matrix.id }}
+          CHECK_TIMEOUT: 2400
+          PROCESSES: ${{ matrix.processes }}
+        run: |
+          # what remains of 330 minutes after the check, shared by the processes
+          export PROCESS_TIMEOUT=$(( (330 - 40) * 60 / (PROCESSES > 0 ? PROCESSES : 1) ))
+          tools/gas/job.sh "$RUNNER_TEMP/bundle" "gas/${{ matrix.id }}" ${{ matrix.mode }} ${{ matrix.backend }} \
+            ${{ matrix.kind }} ${{ matrix.count }} ${{ matrix.order }} ${{ matrix.op }} ${{ matrix.rounds }} \
+            ${{ matrix.processes }} ${{ matrix.heap }}
+      - if: always()
+        env:
+          DIR: gas/${{ matrix.id }}
+        run: mkdir -p "$DIR" && printf '%s\n' "$RUNNER_NAME" > "$DIR/runner"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gas-${{ matrix.id }}
+          path: gas/${{ matrix.id }}
+          retention-days: 14
+
+  summary:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gas-[0-9]*
+          path: ${{ runner.temp }}/jobs
+      - run: python3 tools/gas/campaign.py "$RUNNER_TEMP/jobs" tools/gas/campaign.json > campaign.tsv
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gas-summary
+          path: campaign.tsv
+          retention-days: 14

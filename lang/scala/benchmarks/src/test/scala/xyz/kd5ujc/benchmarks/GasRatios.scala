@@ -1,6 +1,6 @@
 package xyz.kd5ujc.benchmarks
 
-import java.lang.management.ManagementFactory
+import java.lang.management.{GarbageCollectorMXBean, ManagementFactory}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 import java.util.concurrent.Executors
@@ -32,14 +32,17 @@ import GasCases.GasCase
  * `probe, s1, s2, reference, s2, s1, probe`, with `(s1, s2)` either (anchor, case) or (case, anchor), chosen at random,
  *
  * so it is a palindrome: drift that is linear across the round cancels in every ratio (case/anchor, case/reference,
- * reference/anchor). Each of anchor, case and reference is timed net of its baseline (the same argument reads) in
- * batches of about [[Target]] ns, so a round lasts a few milliseconds. The probe is a fixed compute-bound kernel: it
- * shows the core's speed during the round, so rounds on a throttled or migrated core can be rejected, and rounds on
- * performance and efficiency cores told apart.
+ * reference/anchor). Each occurrence of anchor, case and reference times its program once and its baseline (the same
+ * argument reads) twice, in batches of about [[Target]] ns, and prints the three gross batches ([[Protocol]]), each
+ * with the collections that ran inside it. The probe is a fixed compute-bound kernel: it shows the core's speed during
+ * the round, so rounds on a throttled or migrated core can be rejected, and rounds on performance and efficiency
+ * cores told apart.
  *
- * The harness prints raw rounds; `tools/gas/ratios.py` does the statistics (probe rejection, clustering by core speed,
- * medians with bootstrap intervals, the cross-check against the reference, agreement across processes). The Rust
- * harness (`lang/rust/jlvm/examples/gas_ratios.rs`) reads the same cases (`export`) and runs the same rounds.
+ * The harness prints raw rounds; `tools/gas/ratios.py` does the statistics (nets, baseline agreement, probe
+ * rejection, clustering by core speed, medians with bootstrap intervals, the cross-check against the reference,
+ * agreement across processes). The Rust harness (`lang/rust/jlvm/examples/gas_ratios.rs`) reads the same cases
+ * (`export`) and runs the same rounds; it also times the allocator's deferred work after each batch, which the JVM
+ * leaves to its collector.
  *
  * `tools/sbt "benchmarks/Test/runMain xyz.kd5ujc.benchmarks.GasRatios export <file>"`;
  * `... GasRatios measure [rounds] [regex]`, in the reference configuration ([[Reference]]) and several processes:
@@ -61,7 +64,12 @@ object GasRatios extends IOApp {
     case FieldCount(actual: Int)
     case Preparation(name: String, cause: JlvmError)
     case Input(name: String, cause: DedupInputs.Error)
+    case DedupGroup(name: String, group: Preview)
     case UnexpectedDedup(name: String, expected: Either[JlvmError, CanonicalValue], actual: Either[JlvmError, CanonicalValue])
+    case HeapArgument(value: Preview)
+    case RoundsArgument(value: Preview)
+    case MissingUnits(cases: Int)
+    case DuplicateNames(names: List[String])
   }
 
   final case class Failure(error: Error) extends RuntimeException(error.toString)
@@ -76,16 +84,20 @@ object GasRatios extends IOApp {
   /** Each batch of a unit takes at least this long. */
   val Target: Double = 2.5e5
 
+  /** The raw format `ratios.py` reads (`PROTOCOL` in `gas_ratios.rs`). */
+  val Protocol: String = "gross 2"
+
   /**
    * The JVM configuration prices are derived under (docs/specs/jlvm.md §7): one CPU, a fixed 4 GiB heap touched in
    * full at start, and the serial collector, so every collection runs on the measuring core, inside the round of the
-   * allocation that caused it. `measure` refuses to run in any other.
+   * allocation that caused it. `measure` refuses to run in any other. A capacity measurement may declare another fixed
+   * heap ([[Heap]]); its output then names that heap, never the reference's.
    */
   object Reference {
-    val Heap: Long = 4L << 30
-    val Flags: List[String] = List("-Xms4g", "-Xmx4g", "-XX:+UseSerialGC", "-XX:+AlwaysPreTouch")
+    val Heap: Heap = GasRatios.Heap(4)
     val Collectors: Set[String] = Set("Copy", "MarkSweepCompact")
     val JavaFeature: Int = 21
+    def flags(heap: Heap): List[String] = List(s"-Xms${heap.gib}g", s"-Xmx${heap.gib}g", "-XX:+UseSerialGC", "-XX:+AlwaysPreTouch")
 
     /**
      * What the configuration check reads: the JVM's effective settings (whatever flags set them, in whatever order),
@@ -118,24 +130,24 @@ object GasRatios extends IOApp {
 
     enum Violation {
       case JavaVersion(actual: Int)
-      case HeapSize(initial: Long, maximum: Long)
+      case HeapSize(expected: Long, initial: Long, maximum: Long)
       case HeapNotPretouched
       case Collector(serial: Boolean, actual: Set[String])
       case ProcessorOverride(actual: Long)
       case CpuAffinity(actual: Option[Int])
 
       def message: String = this match {
-        case JavaVersion(actual)        => s"Java $actual, not $JavaFeature"
-        case HeapSize(initial, maximum) => s"heap $initial to $maximum bytes, not fixed at $Heap"
-        case HeapNotPretouched          => "the heap is not touched at start (AlwaysPreTouch is off)"
-        case Collector(_, actual)       => s"collectors ${actual.toList.sorted.mkString(", ")}, not serial"
-        case ProcessorOverride(actual)  => s"ActiveProcessorCount $actual overrides the CPU count"
-        case CpuAffinity(actual)        => s"allowed CPUs ${actual.fold("unknown")(_.toString)}, not pinned to one"
+        case JavaVersion(actual)                  => s"Java $actual, not $JavaFeature"
+        case HeapSize(expected, initial, maximum) => s"heap $initial to $maximum bytes, not fixed at $expected"
+        case HeapNotPretouched                    => "the heap is not touched at start (AlwaysPreTouch is off)"
+        case Collector(_, actual)                 => s"collectors ${actual.toList.sorted.mkString(", ")}, not serial"
+        case ProcessorOverride(actual)            => s"ActiveProcessorCount $actual overrides the CPU count"
+        case CpuAffinity(actual)                  => s"allowed CPUs ${actual.fold("unknown")(_.toString)}, not pinned to one"
       }
     }
 
-    case object Verified {
-      val label: String = s"${Flags.mkString(" ")}; Java $JavaFeature; collectors ${Collectors.toList.sorted.mkString(", ")}; 1 CPU"
+    final case class Verified(heap: Heap) {
+      def label: String = s"${flags(heap).mkString(" ")}; Java $JavaFeature; collectors ${Collectors.toList.sorted.mkString(", ")}; 1 CPU"
     }
 
     final case class Rejected(violations: NonEmptyList[Violation])
@@ -143,16 +155,16 @@ object GasRatios extends IOApp {
           s"not the reference configuration: ${violations.toList.map(_.message).mkString("; ")}"
         )
 
-    def verify(s: Settings): Either[NonEmptyList[Violation], Verified.type] = {
+    def verify(s: Settings, heap: Heap = Heap): Either[NonEmptyList[Violation], Verified] = {
       val wrong = List(
         Option.when(s.javaFeature != JavaFeature)(Violation.JavaVersion(s.javaFeature)),
-        Option.when(s.initialHeap != Heap || s.maxHeap != Heap)(Violation.HeapSize(s.initialHeap, s.maxHeap)),
+        Option.when(s.initialHeap != heap.bytes || s.maxHeap != heap.bytes)(Violation.HeapSize(heap.bytes, s.initialHeap, s.maxHeap)),
         Option.when(!s.preTouch)(Violation.HeapNotPretouched),
         Option.when(!s.serial || s.collectors != Collectors)(Violation.Collector(s.serial, s.collectors)),
         Option.when(s.activeProcessorCount != -1L)(Violation.ProcessorOverride(s.activeProcessorCount)),
         Option.when(!s.allowedCpus.contains(1))(Violation.CpuAffinity(s.allowedCpus))
       ).flatten
-      NonEmptyList.fromList(wrong).toLeft(Verified)
+      NonEmptyList.fromList(wrong).toLeft(Verified(heap))
     }
 
     /** This JVM's effective settings: the HotSpot values the flags resolved to, and the process's CPU affinity. */
@@ -176,23 +188,50 @@ object GasRatios extends IOApp {
       )
     }
 
-    val check: IO[Either[NonEmptyList[Violation], Verified.type]] = current.map(verify)
+    def check(heap: Heap): IO[Either[NonEmptyList[Violation], Verified]] = current.map(verify(_, heap))
+  }
+
+  /** A fixed heap of whole GiB, from 1 to 64. */
+  final case class Heap private (gib: Int) {
+    def bytes: Long = gib.toLong << 30
+  }
+
+  object Heap {
+    def apply(gib: Int): Heap = new Heap(gib)
+    def parse(text: String): Either[Error, Heap] =
+      text.toIntOption.filter(g => g >= 1 && g <= 64).map(new Heap(_)).toRight(Error.HeapArgument(Preview.of(text)))
   }
 
   /** Iterations of the probe: xorshift64, a dependent chain of shifts and xors, so its time is the core's speed. */
   val ProbeSteps: Int = 1 << 17
 
-  final case class Prepared(c: GasCase, program: Compiled, baseline: Compiled, data: CanonicalValue) {
+  /**
+   * What a deduplication case's program must evaluate to, from its operation: `unique` its first occurrences (the
+   * baseline's value), `intersect` true.
+   */
+  enum Expectation { case FirstOccurrences, Holds }
+
+  final case class Prepared(c: GasCase, program: Compiled, baseline: Compiled, data: CanonicalValue, dedup: Option[Expectation]) {
     def gas(jlvm:     Jlvm, p: Compiled): Long = jlvm.evaluate(p, data, Map.empty, unlimited).gasUsed.value
     def charged(jlvm: Jlvm): Long = gas(jlvm, program) - gas(jlvm, baseline) + c.adjust
   }
 
-  private def prepare(c: GasCase): Either[Error, Prepared] =
+  private def expectation(c: GasCase): Either[Error, Expectation] =
+    Op.fromWire(c.group) match {
+      case Some(Op.Unique)    => Right(Expectation.FirstOccurrences)
+      case Some(Op.Intersect) => Right(Expectation.Holds)
+      case _                  => Left(Error.DedupGroup(c.name, Preview.of(c.group)))
+    }
+
+  private[benchmarks] def prepare(c: GasCase): Either[Error, Prepared] =
     (
       Parser.parse(c.program).flatMap(Compiled(_)).leftMap(Error.Preparation(c.name, _)),
       Parser.parse(c.baseline).flatMap(Compiled(_)).leftMap(Error.Preparation(c.name, _)),
-      DedupInputs.read(c.data).leftMap(Error.Input(c.name, _))
-    ).mapN(Prepared(c, _, _, _))
+      DedupInputs.parse(c.data).leftMap(Error.Input(c.name, _)).flatMap {
+        case DedupInputs.Input.Recipe(_, _, _, value) => expectation(c).map(e => (value, Some(e)))
+        case DedupInputs.Input.Surface(value)         => Right((value, None))
+      }
+    ).mapN { case (program, baseline, (data, dedup)) => Prepared(c, program, baseline, data, dedup) }
 
   @tailrec private def xorshift(k: Int, x: Long): Long =
     if (k == 0) x
@@ -210,8 +249,36 @@ object GasRatios extends IOApp {
   private def timed(work: => Long): IO[(Long, Long)] =
     IO(work).timed.map { case (duration, sink) => (duration.toNanos, sink) }
 
-  /** Nanoseconds per evaluation over a batch of `n`. */
-  private def batch(jlvm: Jlvm, c: Prepared, p: Compiled, n: Int): IO[Double] = timed(loop(jlvm, c, p, n)).map(_._1.toDouble / n)
+  /** The JVM's collectors, looked up once: reading their counts is then two calls, cheap enough to time. */
+  final case class Collectors(beans: List[GarbageCollectorMXBean]) {
+    def count: IO[Long] = IO(beans.foldLeft(0L)(_ + _.getCollectionCount))
+  }
+
+  private val collectors: IO[Collectors] = IO(Collectors(ManagementFactory.getGarbageCollectorMXBeans.asScala.toList))
+
+  /** The evaluator and the collectors every batch reads. */
+  final case class Bench(jlvm: Jlvm, collectors: Collectors)
+
+  /** One timed batch: nanoseconds per evaluation, and how many collections ran inside it. */
+  final case class Batch(perEval: Double, collections: Long) {
+
+    /** `program settle collections`, as `ratios.py` reads it: the JVM leaves deferred work to its collector, so no settle. */
+    def columns: String = f"$perEval%.1f\t0.0\t$collections"
+  }
+
+  /**
+   * A batch of `n`: nanoseconds per evaluation, and the collections inside it. The counts are read inside the timed
+   * window, so every collection counted against a batch is in its time; one timed but not counted shows in the round's
+   * own count as a collection between batches.
+   */
+  private def batch(b: Bench, c: Prepared, p: Compiled, n: Int): IO[Batch] =
+    for {
+      start  <- IO.monotonic
+      before <- b.collectors.count
+      _      <- IO(loop(b.jlvm, c, p, n))
+      after  <- b.collectors.count
+      end    <- IO.monotonic
+    } yield Batch((end - start).toNanos.toDouble / n, after - before)
 
   private def probe: IO[Double] = timed(xorshift(ProbeSteps, 0x9e3779b97f4a7c15L)).map(_._1.toDouble)
 
@@ -220,65 +287,82 @@ object GasRatios extends IOApp {
    * size (`tries`): one batch slowed by an interruption cannot stop the doubling early, and leave a case timed one
    * evaluation at a time (its timer and cold caches with it). The warm-up only needs the work done, once per size.
    */
-  private def size(jlvm: Jlvm, c: Prepared, p: Compiled, target: Double, tries: Int = 3): IO[Int] = {
+  private def size(b: Bench, c: Prepared, p: Compiled, target: Double, tries: Int = 3): IO[Int] = {
     def go(n: Int): IO[Int] =
-      List.fill(tries)(batch(jlvm, c, p, n)).sequence.map(_.min).flatMap { ns =>
+      List.fill(tries)(batch(b, c, p, n).map(_.perEval)).sequence.map(_.min).flatMap { ns =>
         if (ns * n >= target || n >= (1 << 24)) IO.pure(n) else go(n * 2)
       }
     go(1)
   }
 
-  /** A case and its baseline, each with its batch size: timed as one net unit. */
-  final case class Timed(c: Prepared, n: Int, nBase: Int) {
-    def net(jlvm: Jlvm): IO[Double] = (batch(jlvm, c, c.program, n), batch(jlvm, c, c.baseline, nBase)).mapN(_ - _)
+  /** One occurrence of a unit in a round: its program, then its baseline twice. */
+  final case class Occurrence(program: Batch, baseline1: Batch, baseline2: Batch) {
+    def columns: String = List(program, baseline1, baseline2).map(_.columns).mkString("\t")
   }
 
-  private def unit(jlvm: Jlvm, c: Prepared): IO[Timed] =
-    (size(jlvm, c, c.program, Target), size(jlvm, c, c.baseline, Target)).mapN(Timed(c, _, _))
+  /** A case and its baseline, each with its batch size. */
+  final case class Timed(c: Prepared, n: Int, nBase: Int) {
+    def occurrence(b: Bench): IO[Occurrence] =
+      (batch(b, c, c.program, n), batch(b, c, c.baseline, nBase), batch(b, c, c.baseline, nBase)).mapN(Occurrence(_, _, _))
+  }
+
+  private def unit(b: Bench, c: Prepared): IO[Timed] =
+    (size(b, c, c.program, Target), size(b, c, c.baseline, Target)).mapN(Timed(c, _, _))
 
   /** The next order bit and state of a xorshift64 generator (fixed seed: runs are repeatable in their orders). */
   private def coin(state: Long): (Boolean, Long) = { val s = xorshift(1, state); ((s >>> 33 & 1L) == 1L, s) }
 
-  /** One round: `S, index, round, order, probe1, probe2, anchor1, anchor2, case1, case2, reference` (ns). */
-  private def round(jlvm: Jlvm, a: Timed, x: Timed, r: Timed, anchorFirst: Boolean): IO[Vector[Double]] = {
+  /**
+   * One round: the probes (ns), then the occurrences anchor1, anchor2, case1, case2, reference, then the collections
+   * over the whole round, so those that ran between batches are seen too.
+   */
+  private def round(b: Bench, a: Timed, x: Timed, r: Timed, anchorFirst: Boolean): IO[String] = {
     val (s1, s2) = if (anchorFirst) (a, x) else (x, a)
     for {
+      c0 <- b.collectors.count
       p1 <- probe
-      u1 <- s1.net(jlvm)
-      u2 <- s2.net(jlvm)
-      rf <- r.net(jlvm)
-      v2 <- s2.net(jlvm)
-      v1 <- s1.net(jlvm)
+      u1 <- s1.occurrence(b)
+      u2 <- s2.occurrence(b)
+      rf <- r.occurrence(b)
+      v2 <- s2.occurrence(b)
+      v1 <- s1.occurrence(b)
       p2 <- probe
+      c1 <- b.collectors.count
     } yield {
-      val (aa, xx) = if (anchorFirst) ((u1, v1), (u2, v2)) else ((u2, v2), (u1, v1))
-      Vector(p1, p2, aa._1, aa._2, xx._1, xx._2, rf)
+      val (anchor, cs) = if (anchorFirst) (List(u1, v1), List(u2, v2)) else (List(u2, v2), List(u1, v1))
+      (List(f"$p1%.1f", f"$p2%.1f") ++ (anchor ++ cs :+ rf).map(_.columns) :+ (c1 - c0).toString).mkString("\t")
     }
   }
 
-  private def measure(jlvm: Jlvm, a: Timed, r: Timed, index: Int, c: Prepared, rounds: Int, seed: Long): IO[Long] =
-    unit(jlvm, c).flatMap { x =>
-      IO.println(List("C", index.toString, c.c.name, c.c.group, c.charged(jlvm).toString, x.n.toString, x.nBase.toString).mkString("\t")) *>
+  private def measure(b: Bench, a: Timed, r: Timed, index: Int, c: Prepared, rounds: Int, seed: Long): IO[Long] =
+    // the charge evaluates the case outside any batch: before sizing, so whatever it leaves is collected there
+    (IO(c.charged(b.jlvm)), unit(b, c)).flatMapN { (charged, x) =>
+      IO.println(List("C", index.toString, c.c.name, c.c.group, charged.toString, x.n.toString, x.nBase.toString).mkString("\t")) *>
       (0 until rounds).toList.foldLeftM(seed) { (state, i) =>
         val (anchorFirst, next) = coin(state)
-        round(jlvm, a, x, r, anchorFirst).flatMap { v =>
-          IO.println((List("S", index.toString, i.toString, if (anchorFirst) "AXA" else "XAX") ++ v.map(d => f"$d%.1f")).mkString("\t"))
-            .as(next)
+        round(b, a, x, r, anchorFirst).flatMap { row =>
+          IO.println(List("G", index.toString, i.toString, if (anchorFirst) "AXA" else "XAX", row).mkString("\t")).as(next)
         }
       }
     }
 
   /** Every case and baseline run for at least `nanos`: the JIT sees every operation before anything is timed. */
-  private def warm(jlvm: Jlvm, cs: List[Prepared], nanos: Double): IO[Unit] =
-    cs.traverse_(c => size(jlvm, c, c.program, nanos, 1) *> size(jlvm, c, c.baseline, nanos, 1).void)
+  private def warm(b: Bench, cs: List[Prepared], nanos: Double): IO[Unit] =
+    cs.traverse_(c => size(b, c, c.program, nanos, 1) *> size(b, c, c.baseline, nanos, 1).void)
 
   private def readCases(path: String): IO[(Jlvm, List[GasCase])] =
     (
       Jlvm.load[IO],
       IO.blocking(Files.readAllLines(Paths.get(path), UTF_8).asScala.toList).flatMap { lines =>
-        lines.filter(_.nonEmpty).traverse(line => parseCase(line).leftMap(Failure(_)).liftTo[IO])
+        lines.filter(_.nonEmpty).traverse(parseCase).flatMap(distinct).leftMap(Failure(_)).liftTo[IO]
       }
     ).tupled
+
+  /** Every case's name is its identity in the analysis and against a schedule's charges: no two may share one. */
+  private[benchmarks] def distinct(cases: List[GasCase]): Either[Error, List[GasCase]] =
+    NonEmptyList
+      .fromList(cases.groupBy(_.name).collect { case (name, cs) if cs.size > 1 => name }.toList.sorted)
+      .fold(cases.asRight[Error])(names => Error.DuplicateNames(names.toList).asLeft)
 
   private def load: IO[(Jlvm, List[GasCase])] =
     for {
@@ -286,7 +370,8 @@ object GasRatios extends IOApp {
       secp  <- Secp256k1.load[IO]
       bls   <- Bls12381.load[IO]
       rnd   <- SecureRandom.javaSecuritySecureRandom[IO]
-      cases <- GasCases.all(secp, bls, rnd)
+      all   <- GasCases.all(secp, bls, rnd)
+      cases <- distinct(all).leftMap(Failure(_)).liftTo[IO]
     } yield (jlvm, cases)
 
   def run(args: List[String]): IO[ExitCode] =
@@ -305,9 +390,9 @@ object GasRatios extends IOApp {
                     e => s"error ${e.kind.wire}",
                     v => if (v == CanonicalValue.CBool(false)) "false" else "ok"
                   )
-                  val expected = Option.when(c.c.data.startsWith("dedup:")) {
-                    if (c.c.group == "unique") jlvm.evaluate(c.baseline, c.data, Map.empty, unlimited).result
-                    else Right(CanonicalValue.CBool(true))
+                  val expected = c.dedup.map {
+                    case Expectation.FirstOccurrences => jlvm.evaluate(c.baseline, c.data, Map.empty, unlimited).result
+                    case Expectation.Holds            => Right(CanonicalValue.CBool(true))
                   }
                   expected.traverse_(wanted =>
                     IO.raiseWhen(wanted != o.result)(Failure(Error.UnexpectedDedup(c.c.name, wanted, o.result)))
@@ -320,33 +405,45 @@ object GasRatios extends IOApp {
           case (_, cases) => IO.blocking(Files.write(Paths.get(path), cases.map(_.line).mkString("", "\n", "\n").getBytes(UTF_8)))
         }.as(ExitCode.Success)
       case "measure" :: rest =>
-        val rounds = rest.headOption.flatMap(_.toIntOption).getOrElse(101)
         val filter = rest.drop(1).headOption.filter(_.nonEmpty).map(_.r)
-        (
-          Reference.check.flatMap(_.leftMap(Reference.Rejected(_)).liftTo[IO]),
-          rest.drop(2).headOption.fold(load)(readCases)
-        ).flatMapN {
-          case (configuration, (jlvm, cases)) =>
-            for {
-              prepared <- IO.fromEither(cases.traverse(prepare).leftMap(Failure(_)))
-              (anchor, reference) = (prepared(0), prepared(1))
-              chosen = prepared.zipWithIndex.drop(2).filter { case (c, _) => filter.forall(_.findFirstIn(c.c.name).isDefined) }
-              _ <- IO.println(
-                s"# backend JVM ${System.getProperty("java.version")}; ${chosen.size} cases; $rounds rounds; probe $ProbeSteps steps"
-              )
-              _ <- IO.println(s"# configuration ${configuration.label}")
-              _ <- IO.println(s"# anchor ${anchor.charged(jlvm)}; reference ${reference.charged(jlvm)}")
-              _ <- dedicated.use { ec =>
-                (for {
-                  _ <- warm(jlvm, anchor :: reference :: chosen.map(_._1), 2e8)
-                  _ <- size(jlvm, anchor, anchor.program, 3e9, 1)
-                  a <- unit(jlvm, anchor)
-                  r <- unit(jlvm, reference)
-                  _ <- chosen.foldLeftM(0x2545f4914f6cdd1dL) { case (seed, (c, i)) => measure(jlvm, a, r, i, c, rounds, seed) }
-                } yield ()).evalOn(ec)
-              }
-            } yield ExitCode.Success
-        }
-      case _ => IO.println("usage: GasRatios export <file> | measure [rounds] [regex]").as(ExitCode.Error)
+        for {
+          rounds <- rest.headOption
+            .fold(101.asRight[Error])(r => r.toIntOption.filter(_ > 0).toRight(Error.RoundsArgument(Preview.of(r))))
+            .leftMap(Failure(_))
+            .liftTo[IO]
+          heap          <- rest.drop(3).headOption.fold(Reference.Heap.asRight[Error])(Heap.parse).leftMap(Failure(_)).liftTo[IO]
+          configuration <- Reference.check(heap).flatMap(_.leftMap(Reference.Rejected(_)).liftTo[IO])
+          loaded        <- rest.drop(2).headOption.filter(_.nonEmpty).fold(load)(readCases)
+          (jlvm, cases) = loaded
+          prepared <- IO.fromEither(cases.traverse(prepare).leftMap(Failure(_)))
+          units <- (prepared match {
+            case anchor :: reference :: _ => Right((anchor, reference))
+            case fewer                    => Left(Failure(Error.MissingUnits(fewer.size)))
+          }).liftTo[IO]
+          (anchor, reference) = units
+          chosen = prepared.zipWithIndex.drop(2).filter { case (c, _) => filter.forall(_.findFirstIn(c.c.name).isDefined) }
+          _ <- IO.println(
+            s"# backend JVM ${System.getProperty("java.version")}; ${chosen.size} cases; $rounds rounds; probe $ProbeSteps steps"
+          )
+          _ <- IO.println(s"# configuration ${configuration.label}")
+          _ <- IO.println(
+            f"# protocol $Protocol; target $Target%.0f ns; program, baseline, baseline per occurrence; no settle, collections counted per batch"
+          )
+          _ <- IO.println(s"# anchor ${anchor.charged(jlvm)}; reference ${reference.charged(jlvm)}")
+          _ <- dedicated.use { ec =>
+            (for {
+              g <- collectors
+              b = Bench(jlvm, g)
+              _ <- warm(b, anchor :: reference :: chosen.map(_._1), 2e8)
+              _ <- size(b, anchor, anchor.program, 3e9, 1)
+              a <- unit(b, anchor)
+              r <- unit(b, reference)
+              _ <- IO.println(s"U\tanchor\t${a.n}\t${a.nBase}") *> IO.println(s"U\treference\t${r.n}\t${r.nBase}")
+              _ <- chosen.foldLeftM(0x2545f4914f6cdd1dL) { case (seed, (c, i)) => measure(b, a, r, i, c, rounds, seed) }
+            } yield ()).evalOn(ec)
+          }
+        } yield ExitCode.Success
+      case _ =>
+        IO.println("usage: GasRatios export <file> | check [cases] | measure [rounds] [regex] [cases] [heap GiB]").as(ExitCode.Error)
     }
 }
