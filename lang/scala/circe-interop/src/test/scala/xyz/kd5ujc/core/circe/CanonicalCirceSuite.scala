@@ -2,7 +2,21 @@ package xyz.kd5ujc.core.circe
 
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalGens, CanonicalJson, CanonicalValue, Cbor, NumberBound}
+import xyz.kd5ujc.core.canonical.{
+  CanonicalError,
+  CanonicalGens,
+  CanonicalJson,
+  CanonicalValue,
+  Cbor,
+  DecodeFailure,
+  DecodeReason,
+  JsonDecoderPath,
+  JsonDecoderReason,
+  JsonKind,
+  NumberBound,
+  Preview,
+  SchemaReason
+}
 import xyz.kd5ujc.core.vectors.CanonicalVectors
 import xyz.kd5ujc.numerics.Ratio
 
@@ -125,45 +139,21 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  pureTest("a circe decoder refusal preserves the original typed foreign cause") {
-    val original = io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.MissingField, Nil)
-    implicit val decoder: io.circe.Decoder[Unit] = io.circe.Decoder.instance(_ => Left(original))
-    CanonicalCirce.decode[Unit](CNull) match {
-      case Left(TypeMismatch(xyz.kd5ujc.core.canonical.SchemaReason.DecoderFailure(cause: CirceDecodeFailure))) =>
-        expect
-          .same(true, cause.original eq original)
-          .and(expect.same(original, cause.getCause))
-          .and(expect.same(io.circe.DecodingFailure.Reason.MissingField, cause.original.reason))
-      case other => failure(s"expected the original circe refusal, got $other")
-    }
-  }
-
-  pureTest("foreign decoder diagnostics bound custom reasons, expected types and paths while retaining causes") {
-    val large = "x" * (1 << 20)
-    val path = List(io.circe.CursorOp.DownField(large))
-    val originals = Vector(
-      io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.WrongTypeExpectation(large, io.circe.Json.fromString(large)), path),
-      io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.MissingField, path),
-      io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.CustomReason(large), path)
-    )
-    originals.foldLeft(expect.same(3, originals.size)) { (acc, original) =>
-      val wrapped = CirceDecodeFailure(original)
-      val error = TypeMismatch(xyz.kd5ujc.core.canonical.SchemaReason.DecoderFailure(wrapped))
-      acc.and(expect.same(true, wrapped.original eq original))
-        .and(expect.same(original, wrapped.getCause))
-        .and(expect.same(original.reason, wrapped.original.reason))
-        .and(expect.same(path, wrapped.original.history))
-        .and(expect(wrapped.getMessage.length <= 3 * (32 * 6 + 64), "foreign diagnostic preview bound"))
-        .and(expect(error.toString.length <= 32 * 6 + 128, "canonical diagnostic preview bound"))
-    }
-  }
-
   pureTest("a circe decoding failure names the value by kind, never by its text (conformance.md §8)") {
     val huge = CanonicalValue.text("x" * (1 << 20)).toOption.get
     val r = CanonicalCirce.decode[Int](huge)
     val rendered = r.left.toOption.fold("")(_.toString)
-    // a preview renders as at most 32 code points escaped, quotes, a mark and a length; the message adds a little
-    expect(r.isLeft, "text is not an int").and(expect(rendered.length <= 2 * (32 * 6 + 64) + 256, s"renders ${rendered.length} characters"))
+    expect
+      .same(
+        Left(
+          TypeMismatch(
+            // circe's numeric decoders refuse with their type's name as a custom reason
+            SchemaReason.JsonDecoderRefusal(JsonDecoderReason.Custom(Preview.of("Int")), Some(JsonDecoderPath.of(Nil)))
+          )
+        ),
+        r
+      )
+      .and(expect.same("TypeMismatch(JSON decoder refusal: \"Int\" (UTF-8 length 3) at <root>)", rendered))
   }
 
   pureTest("a value that is not the type is a decoding failure") {
@@ -171,12 +161,17 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
     implicit val dec: io.circe.Decoder[Point] = io.circe.generic.semiauto.deriveDecoder[Point]
     implicit val enc: io.circe.Encoder[Point] = io.circe.generic.semiauto.deriveEncoder[Point]
     val text = CanonicalValue.text("a point").toOption.get
-    expect(CanonicalCirce.decode[Point](text).left.exists(_.isInstanceOf[TypeMismatch]), "decode refuses text")
-      .and(expect(CanonicalCirce.codec[Point].decoder.decode(text).isLeft, "and so does the codec"))
+    val refusal =
+      TypeMismatch(
+        SchemaReason.JsonDecoderRefusal(JsonDecoderReason.WrongType(Preview.of("object"), JsonKind.String), Some(JsonDecoderPath.of(Nil)))
+      )
+    expect
+      .same(Left(refusal), CanonicalCirce.decode[Point](text))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.Canonical(refusal))), CanonicalCirce.codec[Point].decoder.decode(text)))
       .and(
-        expect(
-          CanonicalCirce.decode[Point](CBytes(scodec.bits.ByteVector(1))).left.exists(_.isInstanceOf[NotJsonRepresentable]),
-          "bytes have no JSON"
+        expect.same(
+          Left(NotJsonRepresentable(xyz.kd5ujc.models.codec_errors.NotJson.Bytes)),
+          CanonicalCirce.decode[Point](CBytes(scodec.bits.ByteVector(1)))
         )
       )
   }

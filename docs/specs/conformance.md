@@ -302,9 +302,10 @@ represented in every language with the same normative kinds and fields (Scala un
 refusal (`store-errors.cddl`'s `store-error`, the reference store's `StoreError`, which no SDK raises); Rust converts
 each into its kind with `From`. A versioned-trie refusal names a version by its key's full lowercase hex
 (`version-key-hex`, at most 2048 characters) and a recomputed root by a closed `component` (`vt-root-component`).
-Scala's native `CanonicalError.TypeMismatch` retains a typed schema reason, including numeric bounds or the original
-foreign decoder cause. Its generated kind enum and normative refusals are unchanged; adapters render its diagnostic
-reason as text. Native reason constructors are checked by compiler-negative tests and payload guards.
+Scala's native `CanonicalError.TypeMismatch` holds a typed schema reason: exact numeric bounds and sizes, a previewed
+pattern, or a circe decoder's refusal projected to bounded typed details (`JsonDecoderRefusal`, §8). Its generated
+kind enum and normative refusals are unchanged; adapters render its diagnostic reason as text. Native reason
+constructors are checked by compiler-negative tests and payload guards.
 
 Scala's native `VersionedTrieError` and `StoreError` retain typed reasons and causes while using the generated kind enums.
 Absent roots are `None` internally; the Java boundary renders the documented `none` representation. Diagnostic messages
@@ -418,6 +419,7 @@ is a fresh copy, never a view of the caller's text (an engine may keep a slice's
 | canonical `UnpairedSurrogate` | none | the kind alone |
 | `DecodeFailure` | `path` | each segment (a map key, possibly the caller's, or `[i]`), previewed |
 | `DecodeFailure` | `reason` | unknown keys as their count and the first in canonical order (shorter UTF-8 first, then by code point), previewed; a map no alternative fits as its key count; a text that is not the literal, pattern or alternative expected, previewed |
+| Scala canonical `TypeMismatch` from circe (`JsonDecoderRefusal`) | `reason`, `path` | the decoder's expected type name and custom reason, previewed; the refused value by its JSON kind alone; the path's first 16 segments (member names previewed, indices as numbers) and its depth |
 | hash `InvalidDomainTag`, `UnknownAlgorithm` | `tag`, `name` | previewed: the generated field is the SDK's `Preview` (§6) |
 | hash `InvalidHex`, `InvalidLength` | `offset`, `actual` | a position and a size, never the text |
 | key `InvalidWordList` | `separator` | a phrase separator parsing does not split on, previewed; a separator of more than one character by its length alone, in `reason` |
@@ -432,6 +434,15 @@ is a fresh copy, never a view of the caller's text (an engine may keep a slice's
 | trie and versioned-trie `RootMismatch` | `expected` | the trusted root's hex at the digest's width; any other width by its length |
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
 | signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
+
+**Foreign decoder refusals.** A refusal raised by a foreign library is retained as the typed cause of the error that
+reports it, with one exception. circe's `DecodingFailure` is not retained: its wrong-type reason holds the whole
+rejected JSON value, and its custom reason and cursor history hold the decoder's and the caller's text, all unbounded.
+Scala's `CanonicalCirce.decode` projects it instead into a closed typed `SchemaReason.JsonDecoderRefusal`: the reason
+(`WrongType`, with the decoder's expected type name previewed and the value's JSON kind; `MissingField`; or `Custom`,
+the decoder's text previewed) and the path, read from the cursor history as circe reads it (`None` when the history
+names no path from the root), as at most 16 segments and the path's depth. Nothing of circe's is reachable from the
+error. Every other foreign exception stays a retained cause.
 
 **Refused before converting.** An input over a length limit is refused by its length before it is split, decoded as
 text or hex-encoded: a state key over 256 characters before it is split into segments, trie-key bytes over 256 before
@@ -453,7 +464,8 @@ checked wrapper of a caller's key) before a refusal names it.
 **Exemptions.** Three things are outside the guarantee, each for a stated reason.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). Generated decoders pass their own messages as
-  text, so `DecodeFailure.reason`, `TypeMismatch.reason` and the other free-text fields, and raw-string fields such as
+  text, so `DecodeFailure.reason`, `TypeMismatch.reason` (in every SDK but Scala, whose reason is typed) and the other
+  free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length),
   stay strings: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A

@@ -36,9 +36,10 @@ Go independently implements the canonical core. The inventory below is not a cla
 | Kind coverage | Each error type's cases are listed through the compiler (`Mirror.SumOf`); a kind with no row and no exemption fails. | Each generated kind enum's `ALL` must have a row. | A `Record` keyed by each generated kind union, so a new kind does not compile until it is listed. |
 | Not regenerated | `sigma_v1.json` is Ergo's: each case is verified (`lang/scala/crypto/t/sigma/SigmaVectorsSuite.scala:21`). `sigma_dilf4s_v1.json` is our prover's, re-proved from its seeds (`:30`). `zk_jlvm_v1.json` is the SP1 guest's: each statement is recomputed (`lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:126`). | | |
 
-**Native Scala errors.** `CanonicalError.TypeMismatch` carries a typed `SchemaReason` with exact bounds or a retained
-foreign decoder cause. Rust, TypeScript, Go and Java expose the diagnostic reason as text; the Java adapter renders
-Scala's reason at that boundary. The shared protocol kind remains `TypeMismatch`, and the same vector and kind-coverage
+**Native Scala errors.** `CanonicalError.TypeMismatch` carries a typed `SchemaReason` with exact bounds, a previewed
+pattern, or a circe decoder refusal projected to bounded typed details (`JsonDecoderRefusal`; circe's own
+`DecodingFailure` is not retained, `conformance.md` §8). Rust, TypeScript, Go and Java expose the diagnostic reason as
+text; the Java adapter renders Scala's reason at that boundary. The shared protocol kind remains `TypeMismatch`, and the same vector and kind-coverage
 gates apply. Scala's compiler tests reject the former string constructor and check the native reason payloads.
 
 **SP1 guest.** `rs/zk/host/tests/guest_matches_native.rs` runs families of cases inside an SP1 v6 guest (execute mode

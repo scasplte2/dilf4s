@@ -9,9 +9,9 @@ import weaver.FunSuite
 
 object TypedCanonicalErrorSuite extends FunSuite {
   private inline def typedField[T]: Boolean = inline erasedValue[T] match {
-    case _: String                                                                                                        => false
-    case _: Int | _: Long | _: BigInt | _: Preview                                                                        => true
-    case _: Throwable                                                                                                     => true
+    case _: String                                 => false
+    case _: Int | _: Long | _: BigInt | _: Preview => true
+    case _: JsonDecoderPath                        => typedField[Vector[JsonPathSegment]]
     case _: SchemaReason | _: JsonSyntaxReason | _: NonCanonicalReason | _: NotJson | _: NumberBound | _: UnsupportedItem => true
     case _: Option[t]                                                                                                     => typedField[t]
     case _: List[t]                                                                                                       => typedField[t]
@@ -49,6 +49,11 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect(typedPayloads[NotJson], "JSON representation reasons"))
       .and(expect(typedPayloads[NumberBound], "number bounds"))
       .and(expect(typedPayloads[UnsupportedItem], "unsupported CBOR items"))
+      .and(expect(typedPayloads[JsonDecoderReason], "JSON decoder reasons"))
+      .and(expect(typedPayloads[JsonPathSegment], "JSON decoder path segments"))
+      .and(expect(typedPayloads[JsonKind], "JSON kinds"))
+      .and(expect.same(false, typedField[Throwable]))
+      .and(expect.same(false, typedField[Option[Throwable]]))
       .and(expect.same(false, typedField[String]))
       .and(expect.same(false, typedField[Option[String]]))
       .and(expect.same(false, typedField[List[String]]))
@@ -84,13 +89,38 @@ object TypedCanonicalErrorSuite extends FunSuite {
     }
   }
 
-  test("foreign decoder exceptions remain intact while canonical rendering is bounded") {
-    val original = new IllegalArgumentException("x" * (1 << 20))
-    val reason: SchemaReason.DecoderFailure = SchemaReason.DecoderFailure(original)
-    val error = CanonicalError.TypeMismatch(reason)
-    expect.same("decoder failure: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"… (UTF-8 length 1048576)", reason.message)
-      .and(expect.same(true, reason.cause eq original))
-      .and(expect.same(s"TypeMismatch(${reason.message})", error.toString))
+  test("JSON decoder refusals hold bounded previews, a JSON kind and a bounded path") {
+    val large = "x" * (1 << 20)
+    val segments = Vector.tabulate(40)(i => if (i % 2 == 0) JsonPathSegment.Key(Preview.of(large)) else JsonPathSegment.Index(i.toLong))
+    val path = JsonDecoderPath.of(segments)
+    val reasons = Vector(
+      JsonDecoderReason.WrongType(Preview.of(large), JsonKind.Object),
+      JsonDecoderReason.MissingField,
+      JsonDecoderReason.Custom(Preview.of(large))
+    )
+    val head = "x" * Preview.MaxCodePoints
+    val rendered = Vector(
+      s"JSON decoder refusal: expected $head…, got object at ",
+      "JSON decoder refusal: missing field at ",
+      s"JSON decoder refusal: \"$head\"… (UTF-8 length 1048576) at "
+    ).map(_ + Vector.tabulate(16)(i => if (i % 2 == 0) s".$head…" else s"[$i]").mkString + "… (depth 40)")
+    reasons
+      .zip(rendered)
+      .foldLeft(
+        expect
+          .same(segments.take(JsonDecoderPath.MaxSegments), path.segments)
+          .and(expect.same(40, path.depth))
+          .and(expect.same(true, path.truncated))
+          .and(expect.same(16, JsonDecoderPath.MaxSegments))
+          .and(expect.same((false, "<root>"), (JsonDecoderPath.of(Nil).truncated, JsonDecoderPath.of(Nil).short)))
+          .and(expect.same(3, reasons.size))
+      ) {
+        case (acc, (reason, message)) =>
+          val schema = SchemaReason.JsonDecoderRefusal(reason, Some(path))
+          acc
+            .and(expect.same(message, schema.message))
+            .and(expect.same(s"TypeMismatch($message)", CanonicalError.TypeMismatch(schema).toString))
+      }
   }
 
   test("schema and canonical validation retain their refusal precedence") {

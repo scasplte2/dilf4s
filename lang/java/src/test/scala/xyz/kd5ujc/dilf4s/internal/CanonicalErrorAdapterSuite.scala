@@ -1,6 +1,6 @@
 package xyz.kd5ujc.dilf4s.internal
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, Preview, SchemaReason}
+import xyz.kd5ujc.core.canonical.{CanonicalError, JsonDecoderPath, JsonDecoderReason, JsonKind, JsonPathSegment, Preview, SchemaReason}
 import xyz.kd5ujc.dilf4s.error.TypeMismatch
 
 import weaver.FunSuite
@@ -14,8 +14,11 @@ object CanonicalErrorAdapterSuite extends FunSuite {
       SchemaReason.TextSize(7, 2, Some(4))                                        -> "text of 7 UTF-8 bytes outside the schema size",
       SchemaReason.ArraySize(0, 1, None)                                          -> "array of 0 elements outside the schema size",
       SchemaReason.ScaleBound(-1, 10000)                                          -> "the scale bound is not an integer from 0 to 10000",
-      SchemaReason.PatternMismatch(Preview.of("[a-z]+")) -> "text does not match [a-z]+",
-      SchemaReason.DecoderFailure(new IllegalArgumentException("foreign decode")) -> "decoder failure: \"foreign decode\" (UTF-8 length 14)"
+      SchemaReason.PatternMismatch(Preview.of("[a-z]+"))                          -> "text does not match [a-z]+",
+      SchemaReason.JsonDecoderRefusal(
+        JsonDecoderReason.WrongType(Preview.of("Int"), JsonKind.String),
+        Some(JsonDecoderPath.of(Vector(JsonPathSegment.Key(Preview.of("n")), JsonPathSegment.Index(2))))
+      ) -> "JSON decoder refusal: expected Int, got string at .n[2]"
     )
     cases.foldLeft(expect.same(8, cases.size)) {
       case (acc, (reason, message)) =>
