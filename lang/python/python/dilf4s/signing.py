@@ -8,9 +8,8 @@ Randomised signers take their randomness explicitly.
 
 Nonce reuse reveals a ristretto255 signing key. `SigningKey.sign` for "ristretto255-Schnorr" derives its nonce from the
 32 bytes of `randomness` and the signing key only, not from the message (docs/specs/signing.md section 1.5). Pass new
-bytes from `secrets.token_bytes(32)` on every call and keep them secret: the same randomness used by one key for two
-different messages gives both signatures the same nonce, and anyone who sees both computes the signing key. Never
-reuse a value, and never derive it from a counter, a timestamp or the message.
+bytes from `secrets.token_bytes(32)` on every call: the same randomness used by one key for two different messages
+gives both signatures the same nonce, and anyone who sees both computes the signing key. Never reuse a value.
 """
 
 from typing import Final

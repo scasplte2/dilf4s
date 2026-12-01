@@ -68,7 +68,7 @@ the ones `Backends.load()` returns.
   **`Ristretto255.sign` needs new randomness for every signature.** Its nonce is derived from the randomness and the
   signing key only, not from the message (`docs/specs/signing.md` §1.5), so the same 32 bytes used by one key for two
   different messages reveal that key to anyone who sees both signatures. Draw the bytes from `SecureRandom` on each
-  call, and keep them secret.
+  call.
 - **BN254 on gnark**: `Zk` runs on the reference's pure engine (`Bn254Engine.reference`); the native one also loads
   only in an effect (`Bn254Engine.gnark[F]`). The JLVM's BN254 operations run on gnark, inside the loaded evaluator.
 - **BIP-39 word lists**: the reference reads its bundled lists in `WordList.load[F]`. Pass the 2048 words to
