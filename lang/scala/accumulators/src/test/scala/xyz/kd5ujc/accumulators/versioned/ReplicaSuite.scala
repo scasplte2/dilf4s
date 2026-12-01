@@ -3,6 +3,8 @@ package xyz.kd5ujc.accumulators.versioned
 import cats.effect.IO
 import cats.syntax.all._
 
+import scala.collection.immutable.TreeMap
+
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
 import xyz.kd5ujc.core.canonical.CanonicalValue
@@ -152,12 +154,19 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
       case (_, deltas) =>
         val r1 = get(Replica.applyDelta(empty, deltas.head))
         val d = deltas(1)
+        // version 2 writes a = 3 and removes b; each tampered state's root is hashed here from its entries
+        def recomputed(entries: (StateKey, CanonicalValue)*) =
+          VersionedTrieError.RootMismatch(
+            VtRootComponent.State,
+            Some(d.head.stateRoot.bytes),
+            Some(get(Projection.stateRoot[H](TreeMap(entries*))).bytes)
+          )
         List(
-          d.copy(upserts = d.upserts.map { case (k, _) => k -> int(99) }),
-          d.copy(removes = Nil),
-          d.copy(upserts = d.upserts :+ (key("z") -> int(0))),
-          d.copy(upserts = d.upserts :+ (key("b") -> int(0)))
-        ).foldMap(t => expect(Replica.applyDelta(r1, t).isLeft, s"$t"))
+          d.copy(upserts = d.upserts.map { case (k, _) => k -> int(99) }) -> recomputed(key("a") -> int(99)),
+          d.copy(removes = Nil)                                           -> recomputed(key("a") -> int(3), key("b") -> int(2)),
+          d.copy(upserts = d.upserts :+ (key("z") -> int(0)))             -> recomputed(key("a") -> int(3), key("z") -> int(0)),
+          d.copy(upserts = d.upserts :+ (key("b") -> int(0))) -> VersionedTrieError.Malformed(MalformedReason.WriteRemoveOverlap)
+        ).foldMap { case (t, refusal) => expect.same(Left(refusal), Replica.applyDelta(r1, t).map(_ => ())) }
     }
   }
 
