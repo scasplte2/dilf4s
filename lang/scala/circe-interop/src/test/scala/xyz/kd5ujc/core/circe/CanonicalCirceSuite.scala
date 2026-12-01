@@ -2,21 +2,7 @@ package xyz.kd5ujc.core.circe
 
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{
-  CanonicalError,
-  CanonicalGens,
-  CanonicalJson,
-  CanonicalValue,
-  Cbor,
-  DecodeFailure,
-  DecodeReason,
-  JsonDecoderPath,
-  JsonDecoderReason,
-  JsonKind,
-  NumberBound,
-  Preview,
-  SchemaReason
-}
+import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.vectors.CanonicalVectors
 import xyz.kd5ujc.numerics.Ratio
 
