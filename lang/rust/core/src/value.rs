@@ -1198,7 +1198,7 @@ mod fraction_tests {
     use num_integer::Integer;
     use num_traits::{One, Signed, Zero};
 
-    use super::{BigInt, Fraction, NumberError, Value};
+    use super::{BigInt, Fraction, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, NumberError, Rational, Value};
 
     /// `n / d` reduced by num-bigint's binary gcd alone: the reference [`Fraction::reduce`] must equal.
     fn by_gcd(n: &BigInt, d: &BigInt) -> (BigInt, BigInt) {
@@ -1209,6 +1209,16 @@ mod fraction_tests {
 
     fn parts(f: &Fraction) -> (BigInt, BigInt) {
         (f.numerator().clone(), f.denominator().clone())
+    }
+
+    /// The value of reduced parts, built by the checked constructors, not through [`Fraction`]: an integer over one,
+    /// otherwise a [`Rational`] (whose constructor checks lowest terms and the width itself).
+    fn value_of((n, d): (BigInt, BigInt)) -> Result<Value, NumberError> {
+        if d.is_one() {
+            Value::integer(n).map_err(NumberError::from)
+        } else {
+            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide)
+        }
     }
 
     /// Wide over narrow, narrow over wide, equal widths, shared factors, signs and zero: the Euclidean step first
@@ -1239,7 +1249,8 @@ mod fraction_tests {
             for d in numbers.iter().filter(|d| !d.is_zero()) {
                 let f = Fraction::reduce(n, d).unwrap();
                 assert_eq!(parts(&f), by_gcd(n, d), "{n} / {d}");
-                assert_eq!(f.to_value(), Value::number(n, d), "{n} / {d}");
+                assert_eq!(f.to_value(), value_of(by_gcd(n, d)), "{n} / {d}");
+                assert_eq!(Value::number(n, d), f.to_value(), "{n} / {d}");
                 let inverse = (!n.is_zero()).then(|| by_gcd(d, n));
                 assert_eq!(f.inverse().ok().map(|i| parts(&i)), inverse, "1 / ({n} / {d})");
                 for e in [0usize, 1, 2, 3] {
@@ -1254,6 +1265,38 @@ mod fraction_tests {
             Fraction::reduce(&BigInt::zero(), &BigInt::from(-3)).unwrap().inverse(),
             Err(NumberError::DivisionByZero)
         );
+    }
+
+    /// At the data model's bounds a fraction's value is the rational or integer, and one bit past them the exact
+    /// refusal, whichever part is wide and whatever its sign.
+    #[test]
+    fn a_fraction_past_the_bounds_is_refused_by_width() {
+        let widest = (BigInt::one() << MAX_RATIONAL_BITS) - BigInt::one();
+        let past = BigInt::one() << MAX_RATIONAL_BITS;
+        let widest_integer = (BigInt::one() << MAX_INTEGER_BITS) - BigInt::one();
+        let three = BigInt::from(3u8);
+        let value = |n: &BigInt, d: &BigInt| Fraction::reduce(n, d).unwrap().to_value();
+        let rational = |n: &BigInt, d: &BigInt| Value::Rational(Rational::new(n.clone(), d.clone()).unwrap());
+        assert_eq!(value(&widest, &three), Ok(rational(&widest, &three)));
+        assert_eq!(value(&-&widest, &three), Ok(rational(&-&widest, &three)));
+        assert_eq!(value(&three, &widest), Ok(rational(&three, &widest)));
+        assert_eq!(value(&three, &-&widest), Ok(rational(&-&three, &widest)));
+        // `2^bound + 1` is odd, so over 2 it stays one bit too wide
+        let (odd_past, two) = (&past + BigInt::one(), BigInt::from(2u8));
+        assert_eq!(value(&odd_past, &two), Err(NumberError::RationalTooWide));
+        assert_eq!(value(&-&odd_past, &two), Err(NumberError::RationalTooWide));
+        assert_eq!(value(&two, &odd_past), Err(NumberError::RationalTooWide));
+        assert_eq!(value(&two, &-&odd_past), Err(NumberError::RationalTooWide));
+        // reduced first: a numerator and denominator with a common factor, wider together, are within the bounds
+        assert_eq!(value(&(&widest * &three), &(&three * &three)), Ok(rational(&widest, &three)));
+        assert_eq!(
+            Fraction::integer(widest_integer.clone()).to_value(),
+            Ok(Value::integer(widest_integer.clone()).unwrap())
+        );
+        assert_eq!(Fraction::integer(-&widest_integer).to_value(), Ok(Value::integer(-&widest_integer).unwrap()));
+        let past_integer = BigInt::one() << MAX_INTEGER_BITS;
+        assert_eq!(value(&(&past_integer * &three), &three), Err(NumberError::IntegerTooWide));
+        assert_eq!(Fraction::integer(past_integer).to_value(), Err(NumberError::IntegerTooWide));
     }
 }
 

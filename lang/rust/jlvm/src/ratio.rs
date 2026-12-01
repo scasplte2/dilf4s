@@ -178,7 +178,7 @@ impl Ratio {
 mod tests {
     #![allow(clippy::unwrap_used, reason = "tests fail by panicking")]
 
-    use dilf4s_core::{MAX_RATIONAL_BITS, NumberError, Value};
+    use dilf4s_core::{MAX_RATIONAL_BITS, NumberError, Rational, Value};
     use num_bigint::BigInt;
     use num_integer::Integer;
     use num_traits::{One, Signed, Zero};
@@ -208,13 +208,22 @@ mod tests {
         if d.is_negative() { (super::sub(&BigInt::zero(), &n), super::sub(&BigInt::zero(), &d)) } else { (n, d) }
     }
 
+    /// The value of reduced parts, built by the checked constructors, not through [`dilf4s_core::Fraction`].
+    fn value_of((n, d): (BigInt, BigInt)) -> Result<Value, NumberError> {
+        if d.is_one() {
+            Value::integer(n).map_err(NumberError::from)
+        } else {
+            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide)
+        }
+    }
+
     fn parts(r: &Ratio) -> (BigInt, BigInt) {
         (r.numerator().clone(), r.denominator().clone())
     }
 
     /// Sums, differences, products, quotients and powers of a wide integer and a narrow rational (the red-team's R1
     /// shape), of two wide rationals and of narrow ones equal the plain gcd reduction of their cross products, and
-    /// their values equal [`Value::number`]'s.
+    /// their values are those of the reference parts.
     #[test]
     fn the_operations_reduce_as_the_plain_gcd_does() {
         let wide = (BigInt::one() << 4095u32) - BigInt::from(1u8);
@@ -241,8 +250,8 @@ mod tests {
                 assert_eq!(parts(&a.sub(b)), difference, "{a:?} - {b:?}");
                 assert_eq!(parts(&a.mul(b)), product, "{a:?} * {b:?}");
                 assert_eq!(a.div(b).map(|q| parts(&q)), (!bn.is_zero()).then(|| by_gcd(&(an * bd), &(ad * bn))));
-                for r in [a.add(b), a.sub(b), a.mul(b)] {
-                    assert_eq!(r.to_value(), Value::number(r.numerator(), r.denominator()), "{r:?}");
+                for (r, expected) in [(a.add(b), sum), (a.sub(b), difference), (a.mul(b), product)] {
+                    assert_eq!(r.to_value(), value_of(expected), "{r:?}");
                 }
             }
             for e in [0i64, 1, 2, 3, -1, -2] {
