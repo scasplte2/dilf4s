@@ -72,7 +72,7 @@ object KesError {
     }
   }
 
-  /** The sum tree whose active leaf a signature needs: a sum key's own, or a product key's super or sub tree. */
+  /** A sum tree whose active leaf is meant: a sum key's own, or a product key's super or sub tree. */
   enum TreeRole(val label: String) {
     case Sum extends TreeRole("active")
     case Super extends TreeRole("super")
@@ -94,6 +94,9 @@ object KesError {
     /** A leaf's seed does not give its stored verifying key. */
     case LeafKey
 
+    /** A leaf that must be erased, in this tree, still holds a seed. */
+    case LeafNotErased(tree: TreeRole)
+
     /** The leaf a signature needs is erased. */
     case ErasedLeaf(tree: TreeRole)
 
@@ -105,6 +108,7 @@ object KesError {
       case RightSeedState(period, height) => s"right seed state does not match period $period at height $height"
       case ActiveSubtree(height)          => s"active subtree root mismatch at height $height"
       case LeafKey                        => "leaf seed and verifying key disagree"
+      case LeafNotErased(tree)            => s"the ${tree.label} leaf holds a seed it must have erased"
       case ErasedLeaf(tree)               => s"the ${tree.label} leaf is erased"
       case UncertifiedSubtree             => "the super signature does not certify the sub tree"
     }

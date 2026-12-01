@@ -1,8 +1,11 @@
 package xyz.kd5ujc.crypto.vrf
 
+import cats.syntax.all._
+
 import xyz.kd5ujc.crypto.vrf.VrfError.{HashToCurveReason, Subject}
 import xyz.kd5ujc.models.crypto_errors.VrfErrorKind
 
+import cafe.cryptography.curve25519.{CompressedEdwardsY, EdwardsPoint}
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
 
@@ -37,6 +40,21 @@ object VrfErrorSuite extends SimpleIOSuite {
       .and(expect.same(Left(VrfError.Malformed(Subject.Seed, 32, 33)), Vrf.fromSeed[EcVrfDraft03](bytes(33))))
   }
 
+  pureTest("the prover's point decoding retains the decoder's own exception as the cause") {
+    def decoder(b: ByteVector): Either[Throwable, EdwardsPoint] = Either.catchNonFatal(new CompressedEdwardsY(b.toArray).decompress())
+    // the first small y whose encoding is not a curve point
+    val offCurve = (2 until 64).iterator.map(y => ByteVector(y.toByte).padRight(32)).find(decoder(_).isLeft)
+    def retained(b: ByteVector) = (decoder(b), Vrf.decompress(b)) match {
+      case (Left(expected), Left(VrfError.HashToCurveFailed(HashToCurveReason.PointDecode(cause)))) =>
+        expect.same(expected.getClass, cause.getClass).and(expect.same(expected.getMessage, cause.getMessage))
+      case other => failure(s"expected the decoder's exception retained, got $other")
+    }
+    offCurve
+      .fold(failure("no y in 2..63 is off the curve"))(retained)
+      .and(retained(ByteVector.low(31)))
+      .and(expect(Vrf.decompress(ByteVector(1).padRight(32)).isRight, "y = 1 is the identity, a curve point"))
+  }
+
   pureTest("each case has its generated kind, and presentation renders the subject, widths and hash-to-curve reason") {
     val cause = new IllegalArgumentException("not a point")
     val cases = Vector(
@@ -51,11 +69,6 @@ object VrfErrorSuite extends SimpleIOSuite {
     )
     expect
       .same(VrfErrorKind.values.toVector, cases.map(_.kind))
-      .and(cases.last match {
-        case VrfError.HashToCurveFailed(HashToCurveReason.PointDecode(retained)) =>
-          expect(retained eq cause, "the decoder's exception is the cause")
-        case other => failure(s"expected a retained decoding cause, got $other")
-      })
       .and(
         expect.same(
           "ECVRF-ED25519-SHA512-Elligator2 (draft-03) signing key: expected 64 bytes, got 63",

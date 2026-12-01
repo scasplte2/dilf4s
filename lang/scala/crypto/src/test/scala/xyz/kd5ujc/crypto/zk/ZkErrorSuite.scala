@@ -80,7 +80,7 @@ object ZkErrorSuite extends SimpleIOSuite {
       .and(expect.same(invalidProof(InvalidReason.InputNotInField(1)), verify(proof, inputs.updated(1, BigInt(-1)).updated(3, Bn254.R))))
       .and(
         expect.same(
-          invalidProof(InvalidReason.Curve(PointReason.NotOnCurve(Group.G1))),
+          invalidProof(InvalidReason.Curve(ZkError.InvalidPoint(PointReason.NotOnCurve(Group.G1)))),
           verify(proof.patch(192, word(1) ++ word(3)), inputs)
         )
       )
@@ -92,21 +92,91 @@ object ZkErrorSuite extends SimpleIOSuite {
       )
   }
 
-  pureTest("a BN254 refusal inside Groth16 keeps its reason and its side: malformed stays malformed, invalid is an invalid proof") {
-    val width = MalformedReason.Width(Encoding.G1Point, 64, 1)
-    expect
-      .same(Groth16Error.Malformed(Groth16Error.MalformedReason.Curve(width)), Groth16Error.of(ZkError.Malformed(width)))
-      .and(
-        expect.same(
-          Groth16Error.InvalidProof(InvalidReason.Curve(PointReason.NotInSubgroup)),
-          Groth16Error.of(ZkError.InvalidPoint(PointReason.NotInSubgroup))
-        )
-      )
+  /** An engine whose every operation returns `refusal`, the same instance each time. */
+  private def refusing(refusal: ZkError): Bn254Engine = new Bn254Engine {
+    def add(a:      ByteVector, b: ByteVector): Either[ZkError, ByteVector] = Left(refusal)
+    def mul(p:      ByteVector, k: ByteVector): Either[ZkError, ByteVector] = Left(refusal)
+    def pairing(ps: Vector[(ByteVector, ByteVector)]): Either[ZkError, Boolean] = Left(refusal)
   }
 
-  pureTest("each case has its generated kind, and presentation renders the structured reason and the retained cause") {
-    val cause = new IllegalStateException("native detail")
-    val native = ZkError.Malformed(MalformedReason.GnarkFailure(cause))
+  pureTest("Groth16 retains the engine's own BN254 refusal: a malformed encoding is malformed, an invalid point an invalid proof") {
+    val vk = Sp1Groth16.VerifyingKey
+    val proof = Bn254.encodeG1(Some(Bn254.G1(1, 2))) ++ g2 ++ Bn254.encodeG1(Some(Bn254.G1(1, 2)))
+    val inputs = Vector.fill(vk.publicInputs)(BigInt(0))
+    val detail = new IllegalStateException("native detail")
+    val malformed: ZkError.Malformed = ZkError.Malformed(MalformedReason.GnarkFailure(detail))
+    val invalid: ZkError.InvalidPoint = ZkError.InvalidPoint(PointReason.NotInSubgroup)
+    val retained = (Groth16.verify(refusing(malformed))(vk, proof, inputs), Groth16.verify(refusing(invalid))(vk, proof, inputs)) match {
+      case (
+            Left(Groth16Error.Malformed(Groth16Error.MalformedReason.Curve(m))),
+            Left(Groth16Error.InvalidProof(InvalidReason.Curve(i)))
+          ) =>
+        expect(m eq malformed, "the malformed refusal is the engine's").and(expect(i eq invalid, "the invalid refusal is the engine's"))
+      case other => failure(s"expected both refusals retained, got $other")
+    }
+    retained
+      .and(
+        expect.same(
+          Left(Groth16Error.Malformed(Groth16Error.MalformedReason.Curve(malformed))),
+          Groth16.verify(refusing(malformed))(vk, proof, inputs)
+        )
+      )
+      .and(expect.same(Groth16Error.InvalidProof(InvalidReason.Curve(invalid)), Groth16Error.of(invalid)))
+  }
+
+  pureTest("gnark's statuses map to their exact refusals per operation, and a failure it throws is retained as the cause") {
+    def status(code: Int): Bn254Engine.Perform = (_, _, _, _) => code
+    val thrown = new IllegalStateException("native detail")
+    val throwing = Bn254Engine.native((_, _, _, _) => Left[Throwable, Int](thrown).toTry.get)
+    def onEach(engine: Bn254Engine) =
+      (engine.add(g1, g1), engine.mul(g1, word(2)), engine.pairing(Vector(g1 -> g2)))
+    def all(e: ZkError) = (Left(e), Left(e), Left(e))
+    val notInField = ZkError.Malformed(MalformedReason.GnarkNonCanonical)
+    expect
+      .same(all(notInField), onEach(Bn254Engine.native(status(2))))
+      .and(expect.same(all(ZkError.InvalidPoint(PointReason.NotInSubgroup)), onEach(Bn254Engine.native(status(3)))))
+      .and(
+        expect.same(
+          (
+            Left(ZkError.InvalidPoint(PointReason.NotOnCurve(Group.G1))),
+            Left(ZkError.InvalidPoint(PointReason.NotOnCurve(Group.G1))),
+            Left(ZkError.InvalidPoint(PointReason.GnarkNotOnCurve))
+          ),
+          onEach(Bn254Engine.native(status(4)))
+        )
+      )
+      .and(
+        expect.same(
+          (
+            Left(ZkError.Malformed(MalformedReason.PairingInputWidth(128))),
+            Left(ZkError.Malformed(MalformedReason.PairingInputWidth(96))),
+            Left(ZkError.Malformed(MalformedReason.PairingInputWidth(192)))
+          ),
+          onEach(Bn254Engine.native(status(1)))
+        )
+      )
+      .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkPairingError)), onEach(Bn254Engine.native(status(5)))))
+      .and(
+        expect.same(
+          (
+            Left(ZkError.Malformed(MalformedReason.GnarkOutputLength(64))),
+            Left(ZkError.Malformed(MalformedReason.GnarkOutputLength(64))),
+            Left(ZkError.Malformed(MalformedReason.GnarkOutputLength(32)))
+          ),
+          onEach(Bn254Engine.native(status(6)))
+        )
+      )
+      .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkCode(99))), onEach(Bn254Engine.native(status(99)))))
+      .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkFailure(thrown))), onEach(throwing)))
+      .and(throwing.add(g1, g1) match {
+        case Left(ZkError.Malformed(MalformedReason.GnarkFailure(retained))) =>
+          expect(retained eq thrown, "the thrown failure is the cause")
+        case other => failure(s"expected the thrown failure retained, got $other")
+      })
+      .and(expect.same(Right(true), Bn254Engine.native(status(2)).pairing(Vector.empty)))
+  }
+
+  pureTest("each case has its generated kind, and presentation renders the structured reason") {
     val zk = Vector(ZkError.Malformed(MalformedReason.GnarkNonCanonical), ZkError.InvalidPoint(PointReason.GnarkNotOnCurve))
     val groth16 = Vector(
       Groth16Error.Malformed(Groth16Error.MalformedReason.EmptyIc),
@@ -117,19 +187,26 @@ object ZkErrorSuite extends SimpleIOSuite {
     expect
       .same(ZkErrorKind.values.toVector, zk.map(_.kind))
       .and(expect.same(Groth16ErrorKind.values.toVector, groth16.map(_.kind)))
-      .and(expect.same("gnark: native detail", native.message))
-      .and(native match {
-        case ZkError.Malformed(MalformedReason.GnarkFailure(retained)) =>
-          expect(retained eq cause, "the native failure is the cause itself")
-        case other => failure(s"expected a retained native failure, got $other")
-      })
+      .and(
+        expect.same(
+          "gnark: native detail",
+          ZkError.Malformed(MalformedReason.GnarkFailure(new IllegalStateException("native detail"))).message
+        )
+      )
       .and(expect.same("gnark failed with code 7", ZkError.Malformed(MalformedReason.GnarkCode(7)).message))
+      .and(expect.same("gnark refused a 32-byte output buffer", ZkError.Malformed(MalformedReason.GnarkOutputLength(32)).message))
       .and(
         expect
           .same("G2 x.imag is not a canonical field element", ZkError.Malformed(MalformedReason.NonCanonical(Coordinate.G2XImag)).message)
       )
       .and(expect.same("a scalar must be 32 bytes, got 31", ZkError.Malformed(MalformedReason.Width(Encoding.Scalar, 32, 31)).message))
       .and(expect.same("G2 point is not in the order-r subgroup", ZkError.InvalidPoint(PointReason.NotInSubgroup).message))
+      .and(
+        expect.same(
+          "G1 point is not on the curve",
+          Groth16Error.InvalidProof(InvalidReason.Curve(ZkError.InvalidPoint(PointReason.NotOnCurve(Group.G1)))).message
+        )
+      )
       .and(expect.same("A is the identity", groth16(1).message))
       .and(expect.same("wrong VK root", groth16(3).message))
       .and(expect.same("public input 2 is not in Fr", Groth16Error.InvalidProof(InvalidReason.InputNotInField(2)).message))

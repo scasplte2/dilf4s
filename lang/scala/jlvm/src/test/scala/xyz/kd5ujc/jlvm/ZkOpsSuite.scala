@@ -53,18 +53,31 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
 
   // ---- metakit conformance vectors (lang/scala/jlvm/src/test/resources/vectors/jlvm_zk_from_metakit.json)
 
+  /** Whether a metakit case is reproduced as metakit gives it, or adapted to dilf4s's definition. */
+  private enum Provenance(val wire: String) {
+    case Ported extends Provenance("ported")
+    case Adapted extends Provenance("adapted")
+  }
+
   final private case class Case(
     category: String,
-    op:       String,
+    op:       Op,
     args:     Json,
     expected: Option[Json],
     error:    Option[JlvmErrorKind],
-    status:   String,
+    status:   Provenance,
     note:     Option[String]
   )
 
   private given Decoder[JlvmErrorKind] = Decoder.instance(c =>
     c.as[String].flatMap(s => JlvmErrorKind.fromWire(s).toRight(io.circe.DecodingFailure(s"unknown JLVM error kind: $s", c.history)))
+  )
+
+  private given Decoder[Op] =
+    Decoder.instance(c => c.as[String].flatMap(s => Op.fromWire(s).toRight(io.circe.DecodingFailure(s"unknown operation: $s", c.history))))
+
+  private given Decoder[Provenance] = Decoder.instance(c =>
+    c.as[String].flatMap(s => Provenance.values.find(_.wire == s).toRight(io.circe.DecodingFailure(s"unknown status: $s", c.history)))
   )
 
   private given Decoder[Case] =
@@ -80,11 +93,11 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
 
   private def check(c: Case)(using zk: ZkOps) = {
     val clue = s"${c.category} ${c.op} ${c.note.getOrElse("")}"
-    val (op, args) = JlvmFixtureFailure.value((Op.fromWire(c.op), surface(c.args)) match {
-      case (Some(op), CArray(args)) => Right((op, args))
-      case (op, other)              => Left(FixtureShape.ZkVector(op, ValueKind.of(other)))
+    val args = JlvmFixtureFailure.value(surface(c.args) match {
+      case CArray(args) => Right(args)
+      case other        => Left(FixtureShape.ZkVector(c.op, ValueKind.of(other)))
     })
-    val result = zk(op, args)
+    val result = zk(c.op, args)
     (c.expected, c.error) match {
       case (Some(e), None) => expect(result == Some(Right(surface(e))), s"$clue: expected ${e.noSpaces}, got $result")
       case (None, Some(k)) => expect(result.flatMap(kind).contains(k), s"$clue: expected a $k error, got $result")
@@ -97,9 +110,9 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
     cases.map { cs =>
       cs.map(check)
         .foldLeft(expect.same(54, cs.size))(_ and _)
-        .and(expect.same(48, cs.count(_.status == "ported")))
-        .and(expect.same(6, cs.count(_.status == "adapted")))
-        .and(expect.same(zkOps.map(_.wire), cs.map(_.op).toSet))
+        .and(expect.same(48, cs.count(_.status == Provenance.Ported)))
+        .and(expect.same(6, cs.count(_.status == Provenance.Adapted)))
+        .and(expect.same(zkOps, cs.map(_.op).toSet))
     }
   }
 
@@ -196,8 +209,13 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .and(expect.same(Right(infinity), run(Op.Bn254Mul, g1Gen, b(ByteVector.low(32)))))
       .and(expect.same(Right(g1Gen), run(Op.Bn254Add, infinity, g1Gen)))
       .and(expect(run(Op.Bn254Mul, g1Gen, b(ByteVector.high(32))).isRight, "mul takes any 256-bit scalar"))
-      .and(expect.same(Some(JlvmErrorKind.Arity), kind(run(Op.Bn254Add, g1Gen))))
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.Bn254Mul, g1Gen, CInt(2)))))
+      .and(expect.same(Left(JlvmError.Arity(Op.Bn254Add, ArgumentCount.Exactly(2), 1)), run(Op.Bn254Add, g1Gen)))
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.Bn254Mul, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Int, Role.Scalar))),
+          run(Op.Bn254Mul, g1Gen, CInt(2))
+        )
+      )
   }
 
   zkTest("pmt_verify: a depth-0 proof checks leaf == root; shapes and bounds are typed errors") {
@@ -244,8 +262,13 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
           run(Op.EcvrfVerify, pk, b(ByteVector.empty), b(ByteVector.low(79)))
         )
       )
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.EcvrfVerify, pk, CInt(1), proof))))
-      .and(expect.same(Some(JlvmErrorKind.Arity), kind(run(Op.EcvrfVerify, pk, proof))))
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.EcvrfVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Int, Role.Alpha))),
+          run(Op.EcvrfVerify, pk, CInt(1), proof)
+        )
+      )
+      .and(expect.same(Left(JlvmError.Arity(Op.EcvrfVerify, ArgumentCount.Exactly(3), 2)), run(Op.EcvrfVerify, pk, proof)))
       .and(
         expect.same(
           Left(

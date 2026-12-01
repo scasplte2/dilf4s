@@ -34,6 +34,12 @@ private[kes] object MerkleKes {
 
   def leafVk(seed: ByteVector): ByteVector = Ed25519.publicKeyOf.verifyingKey(new SigningKey[Ed25519](seed)).bytes
 
+  /** What a stored tree's active leaf must be: live, or erased (a product's super tree once it has certified). */
+  enum LeafState {
+    case Live
+    case Erased(role: KesError.TreeRole)
+  }
+
   def width(subject: KesError.Subject, expected: Long, actual: Long): KesError =
     KesError.Malformed(KesError.MalformedReason.Width(subject, expected, actual))
 
@@ -144,16 +150,17 @@ private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
 
   /**
    * Decodes a tree of height `d` at `period`: the period says which right seeds must already be used (and so zero),
-   * and whether the leaf may be erased. Every stored root is checked against the subtree it describes.
+   * and `leaf` whether the active leaf is live or erased. Every stored root is checked against the subtree it describes.
    */
-  def decode(b: ByteVector, d: Int, period: Long, leafErased: Boolean): Either[KesError, Tree] =
+  def decode(b: ByteVector, d: Int, period: Long, leaf: LeafState): Either[KesError, Tree] =
     if (d == 0) {
       val (seed, vk) = (b.take(32), b.drop(32))
-      (leafErased, seed == Zero32) match {
-        case (true, true) => (Leaf(None, vk): Tree).asRight
+      (leaf, seed == Zero32) match {
+        case (LeafState.Erased(_), true)     => (Leaf(None, vk): Tree).asRight
+        case (LeafState.Erased(role), false) => KesError.InconsistentKey(KesError.Inconsistency.LeafNotErased(role)).asLeft
         // an active leaf is checked against its key, never by its bytes: an all-zero seed is a valid Ed25519 seed
-        case (false, _) if leafVk(seed) == vk => (Leaf(Some(seed), vk): Tree).asRight
-        case _                                => KesError.InconsistentKey(KesError.Inconsistency.LeafKey).asLeft
+        case (LeafState.Live, _) if leafVk(seed) == vk => (Leaf(Some(seed), vk): Tree).asRight
+        case (LeafState.Live, _)                       => KesError.InconsistentKey(KesError.Inconsistency.LeafKey).asLeft
       }
     } else {
       val half = 1L << (d - 1)
@@ -161,7 +168,7 @@ private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
       val at = encodedLength(d - 1)
       val (seed, l, r) = (b.slice(at, at + 32), b.slice(at + 32, at + 32 + n), b.drop(at + 32 + n))
       for {
-        active <- decode(inner, d - 1, period % half, leafErased)
+        active <- decode(inner, d - 1, period % half, leaf)
         _ <- Either.cond(
           (period < half) == (seed != Zero32),
           (),
@@ -198,7 +205,7 @@ final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
     for {
       _ <- Either.cond(raw.size == keyLength, (), width(KesError.Subject.SigningKey, keyLength, raw.size))
       _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
-      t <- decode(raw, height, period, leafErased = false)
+      t <- decode(raw, height, period, LeafState.Live)
     } yield new Key(t, period)
 
   /** The root: fixed for the key's lifetime. */
@@ -317,8 +324,8 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
     for {
       _   <- Either.cond(raw.size == keyLength, (), width(KesError.Subject.SigningKey, keyLength, raw.size))
       _   <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
-      sup <- decode(raw.take(supLen), superHeight, tSup, leafErased = true)
-      sub <- decode(raw.slice(supLen, supLen + subLen), subHeight, tSub, leafErased = false)
+      sup <- decode(raw.take(supLen), superHeight, tSup, LeafState.Erased(KesError.TreeRole.Super))
+      sub <- decode(raw.slice(supLen, supLen + subLen), subHeight, tSub, LeafState.Live)
       (next, sig) = (raw.slice(supLen + subLen, supLen + subLen + 32), raw.drop(supLen + subLen + 32))
       _ <- Either.cond(
         ops.verify(root(sup), superHeight, tSup, productMessage(root(sub)), sig),

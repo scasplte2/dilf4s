@@ -193,4 +193,30 @@ object TypedCryptoErrorSuite extends FunSuite {
     )
     rejected.foldLeft(expect.same(6, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
+
+  test("no generated crypto family type or companion exists beside the native ones") {
+    // each family's type and its companion, probed apart: the generated module holds only their kind enums
+    val probes = List(
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KesError"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KesError"),
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.ZkError"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkError"),
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.Groth16Error"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.Groth16Error")
+    )
+    // the same probe forms compile for the kind enums the module does hold
+    val controls = List(
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind")
+    )
+    probes
+      .foldLeft(expect.same(12, probes.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+      .and(expect.same(List(List.empty, List.empty), controls))
+  }
 }

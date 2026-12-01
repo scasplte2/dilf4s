@@ -405,7 +405,8 @@ object JlvmVectorsSuite extends IOSuite {
       val coordinate = zk(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X)))
       val gnark = (m: String) => zk(ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(new IllegalStateException(m))))
       val decode = (m: String) => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(new IllegalArgumentException(m)))
-      val groth16 = (r: ZkError.PointReason) => refused(CryptoCause.Groth16(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(r))))
+      val groth16 = (r: ZkError.PointReason) =>
+        refused(CryptoCause.Groth16(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(ZkError.InvalidPoint(r)))))
       val vrf = (s: Vrf.Suite) => refused(CryptoCause.Vrf(VrfError.Malformed(VrfError.Subject.PublicKey(s), 32, 31)))
       expect
         .same(true, same(coordinate, zk(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X)))))
@@ -427,6 +428,21 @@ object JlvmVectorsSuite extends IOSuite {
         )
         .and(expect.same(true, same(gnark("native"), gnark("native"))))
         .and(expect.same(false, same(gnark("native"), gnark("other"))))
+        .and(
+          expect.same(
+            false,
+            same(gnark("native"), zk(ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(new IllegalArgumentException("native")))))
+          )
+        )
+        .and(
+          expect.same(
+            false,
+            same(
+              gnark("native"),
+              zk(ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(new IllegalStateException("native", new IllegalStateException()))))
+            )
+          )
+        )
         .and(
           expect.same(
             false,

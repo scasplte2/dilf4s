@@ -49,7 +49,9 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
       ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1)) -> new JZk.InvalidPoint("G1 point is not on the curve")
     )
     val groth16: Vector[(Groth16Error, JGroth16)] = Vector(
-      Groth16Error.Malformed(Groth16Error.MalformedReason.Curve(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1Y))) ->
+      Groth16Error.Malformed(
+        Groth16Error.MalformedReason.Curve(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1Y)))
+      ) ->
       new JGroth16.Malformed("G1 y is not a canonical field element"),
       Groth16Error.InvalidProof(Groth16Error.InvalidReason.InputNotInField(0)) -> new JGroth16.InvalidProof("public input 0 is not in Fr"),
       Groth16Error.PairingCheckFailed                                          -> new JGroth16.PairingCheckFailed(),

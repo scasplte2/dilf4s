@@ -84,7 +84,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
             badG1.flatMap(r => cause(r))
           )
         )
-        .and(expect(shortG1.exists(r => crypto(r) && cause(r).isEmpty), s"a width the operation checks itself: $shortG1"))
+        .and(expect.same(Some(Left(JlvmError.Crypto(Op.Bn254Add, JlvmError.CryptoReason.ByteWidth(JlvmError.Role.A, 64, 63)))), shortG1))
     }
   }
 
@@ -429,18 +429,23 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   private def text(s: String): CanonicalValue = JlvmFixtureFailure.value(CanonicalValue.text(s))
 
   /** The arguments of the first metakit zk vector of `op` whose expected result is `true`. */
-  private def validArgs(op: String): IO[Vector[Json]] =
+  private def validArgs(op: Op): IO[Vector[Json]] =
     Resource
       .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream("/vectors/jlvm_zk_from_metakit.json")))
       .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
       .flatMap(t => IO.fromEither(parser.parse(t).flatMap(_.hcursor.downField("cases").as[Vector[Json]])))
       .flatMap { cases =>
-        val found = cases.find(c => c.hcursor.get[String]("op").contains(op) && c.hcursor.downField("expected").focus.contains(Json.True))
-        IO.fromOption(found.flatMap(_.hcursor.get[Vector[Json]]("args").toOption))(new NoSuchElementException(s"no valid $op vector"))
+        val found = cases.find(c =>
+          c.hcursor.get[String]("op").toOption.flatMap(Op.fromWire).contains(op) && c.hcursor
+            .downField("expected")
+            .focus
+            .contains(Json.True)
+        )
+        IO.fromOption(found.flatMap(_.hcursor.get[Vector[Json]]("args").toOption))(JlvmFixtureFailure(FixtureShape.NoValidVector(op)))
       }
 
   test("a policy over verified facts: granted only when the Groth16 proof and the Merkle path both verify") { b =>
-    (validArgs("groth16_verify"), validArgs("pmt_verify")).mapN { (groth16, pmt) =>
+    (validArgs(Op.Groth16Verify), validArgs(Op.PmtVerify)).mapN { (groth16, pmt) =>
       val program =
         """{"if": [{"and": [
           |  {"groth16_verify": [{"var": "vkey"}, {"var": "publicValues"}, {"var": "proof"}]},

@@ -6,8 +6,11 @@ import xyz.kd5ujc.crypto.sigma.SigmaError
 /** A test fixture's own shape that the suite cannot use, by what it is. */
 enum FixtureShape {
 
-  /** A metakit zk vector whose `op` is not an operation or whose `args` is not an array. */
-  case ZkVector(op: Option[Op], args: xyz.kd5ujc.core.canonical.ValueKind)
+  /** A metakit zk vector whose `args` is not an array. */
+  case ZkVector(op: Op, args: xyz.kd5ujc.core.canonical.ValueKind)
+
+  /** No metakit zk vector of this operation verifies. */
+  case NoValidVector(op: Op)
 }
 
 /**

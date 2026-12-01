@@ -65,7 +65,7 @@ abstract class Sp1Groth16Checks extends IOSuite {
       def frameWord(i: Int, v: BigInt) = f.proofBytes.patch(4L + 32L * i, Bn254.be32(v))
       expect
         .same(
-          Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(offCurveInPairing))),
+          Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(ZkError.InvalidPoint(offCurveInPairing)))),
           Sp1Groth16.verify(engine)(f.vkey, f.publicValues, flip(f.proofBytes, f.proofBytes.size - 1))
         )
         .and(expect.same(Left(Groth16Error.PairingCheckFailed), Sp1Groth16.verify(engine)(f.vkey, flip(f.publicValues, 0), f.proofBytes)))
@@ -128,7 +128,7 @@ abstract class Sp1Groth16Checks extends IOSuite {
       val identityA = setWord(setWord(f.proofBytes, 0, 0), 1, 0)
       expect
         .same(
-          Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(offCurveInPairing))),
+          Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(ZkError.InvalidPoint(offCurveInPairing)))),
           Sp1Groth16.verify(engine)(f.vkey, f.publicValues, offCurve)
         )
         .and(expect(Bn254.onCurveG2(planted) && !Bn254.inSubgroupG2(planted), "the planted point isolates the subgroup check"))
@@ -137,7 +137,7 @@ abstract class Sp1Groth16Checks extends IOSuite {
         .and(expect.same(Left(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X))), Bn254.G1.from(Bn254.P, 2)))
         .and(
           expect.same(
-            Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(ZkError.PointReason.NotInSubgroup))),
+            Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)))),
             Sp1Groth16.verify(engine)(f.vkey, f.publicValues, nonSub)
           )
         )

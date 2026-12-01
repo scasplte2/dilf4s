@@ -15,72 +15,158 @@ import weaver.SimpleIOSuite
 /** Replays the libsodium (Cardano) oracle corpus against [[Vrf.draft03]]; see the corpus README for provenance. */
 object Draft03CorpusSuite extends SimpleIOSuite {
 
+  /** The corpus files this suite reads, by their names in the corpus directory. */
+  enum CorpusFile(val name: String) {
+    case Vectors extends CorpusFile("vectors.tsv")
+    case Expected extends CorpusFile("expected.tsv")
+    case Additional extends CorpusFile("additional.tsv")
+    case AdditionalResults extends CorpusFile("additional-results.tsv")
+    case Helpers extends CorpusFile("helpers.tsv")
+    case HelperResults extends CorpusFile("helper-results.tsv")
+  }
+
+  /** A corpus line this suite cannot read, by file and 0-based line: the corpus is not what the suite was written for. */
+  final case class CorpusViolation(file: CorpusFile, line: Int) extends RuntimeException {
+    override def getMessage: String = s"${file.name} line $line"
+  }
+
+  /** A verification row's input: bytes, or the oracle's null pointer. */
+  enum Cell {
+    case Bytes(value: ByteVector)
+    case Null
+  }
+
+  final case class Row(id: String, publicKey: Cell, proof: Cell, alpha: Cell)
+
+  /** The oracle's verdict on a row, as its result files write it (`VALID:<beta>`, `INVALID`, `MALFORMED`). */
+  enum Verdict {
+    case Valid(beta: ByteVector)
+    case Invalid, Malformed
+  }
+
+  /** The oracle helper's intermediate steps, by the tag its rows carry. */
+  enum Step(val tag: String) {
+    case Decode extends Step("d")
+    case Uniform extends Step("u")
+    case Equation extends Step("e")
+    case Transcript extends Step("t")
+  }
+
+  final case class HelperRow(id: String, step: Step, inputs: Vector[ByteVector])
+
+  /** A helper's result: a decoded point (small order or not), bytes, or `INVALID`. */
+  enum StepResult {
+    case Small(point: ByteVector)
+    case PointOf(point: ByteVector)
+    case Bytes(value: ByteVector)
+    case Invalid
+  }
+
   private val dir = Paths.get("docs", "test-vectors", "vrf", "draft03-corpus")
-  private def raw(name:   String): Array[Byte] = Files.readAllBytes(dir.resolve(name))
-  private def lines(name: String): Vector[String] = new String(raw(name), UTF_8).linesIterator.toVector
-  private def cols(line:  String): Vector[String] = line.split("\t", -1).toVector
-  private def hex(s:      String): ByteVector = ByteVector.fromValidHex(s)
+  private def raw(name:  String): Array[Byte] = Files.readAllBytes(dir.resolve(name))
+  private def cols(line: String): Vector[String] = line.split("\t", -1).toVector
+
+  /** Each line of `file` parsed, or the suite fails naming the first line it cannot read. */
+  private def read[A](file: CorpusFile)(parse: Vector[String] => Option[A]): Vector[A] =
+    new String(raw(file.name), UTF_8).linesIterator.toVector.zipWithIndex.traverse {
+      case (line, i) => parse(cols(line)).toRight(CorpusViolation(file, i))
+    }.toTry.get
+
+  private def bytes(cell: String): Option[ByteVector] = ByteVector.fromHex(cell)
+
+  private def rows(file: CorpusFile): Vector[Row] = read(file) {
+    case Vector(id, pk, proof, alpha) =>
+      def cell(c: String) = if (c == "NULL") Some(Cell.Null) else bytes(c).map(Cell.Bytes(_))
+      (cell(pk), cell(proof), cell(alpha)).mapN(Row(id, _, _, _))
+    case _ => None
+  }
+
+  private def verdicts(file: CorpusFile): Vector[(String, Verdict)] = read(file) {
+    case Vector(id, "INVALID")                           => Some(id -> Verdict.Invalid)
+    case Vector(id, "MALFORMED")                         => Some(id -> Verdict.Malformed)
+    case Vector(id, valid) if valid.startsWith("VALID:") => bytes(valid.stripPrefix("VALID:")).map(b => id -> Verdict.Valid(b))
+    case _                                               => None
+  }
 
   /** `NULL` cells are the oracle's null-pointer envelopes; a typed API cannot receive null, so they are malformed. */
-  private def outcome(row: String): String = {
-    val c = cols(row)
-    if (c.contains("NULL")) "MALFORMED"
-    else
-      Vrf.draft03.verifyBytes(hex(c(1)), hex(c(3)), hex(c(2))) match {
-        case Right(beta)                       => s"VALID:${beta.bytes.toHex}"
-        case Left(VrfError.Malformed(_, _, _)) => "MALFORMED"
-        case Left(_)                           => "INVALID"
+  private def outcome(row: Row): Verdict = (row.publicKey, row.proof, row.alpha) match {
+    case (Cell.Bytes(pk), Cell.Bytes(proof), Cell.Bytes(alpha)) =>
+      Vrf.draft03.verifyBytes(pk, alpha, proof) match {
+        case Right(beta)                       => Verdict.Valid(beta.bytes)
+        case Left(VrfError.Malformed(_, _, _)) => Verdict.Malformed
+        case Left(_)                           => Verdict.Invalid
       }
+    case _ => Verdict.Malformed
   }
 
   test("corpus files match their recorded SHA-256 sums") {
-    cats.effect.IO(lines("SHA256SUMS")).map { sums =>
+    cats.effect.IO(new String(raw("SHA256SUMS"), UTF_8).linesIterator.toVector).map { sums =>
       expect
         .same(6, sums.size)
         .and(sums.foldMap { l =>
           val Array(sum, name) = l.split("  ", 2)
           expect.same(sum, Hasher[Sha256].digest(ByteVector.view(raw(name))).hex)
         })
+        .and(expect.same(CorpusFile.values.map(_.name).toSet, sums.map(_.split("  ", 2)(1)).toSet))
     }
   }
 
-  private def replay(name: String, rowsFile: String, expectedFile: String, count: Int, valid: Int, malformed: Int) =
+  private def replay(name: String, rowsFile: CorpusFile, expectedFile: CorpusFile, count: Int, valid: Int, malformed: Int) =
     test(s"$name: $count oracle verdicts") {
-      cats.effect.IO((lines(rowsFile), lines(expectedFile))).map {
-        case (rows, expected) =>
-          val actual = rows.map(r => s"${cols(r).head}\t${outcome(r)}")
+      cats.effect.IO((rows(rowsFile), verdicts(expectedFile))).map {
+        case (rs, expected) =>
+          val actual = rs.map(r => r.id -> outcome(r))
           val mismatches = actual.zip(expected).filter { case (a, e) => a != e }
           expect
-            .same(count, rows.size)
+            .same(count, rs.size)
             .and(expect.same(count, expected.size))
-            .and(expect.same(count, rows.map(cols(_).head).distinct.size))
-            .and(expect.same(valid, expected.count(_.contains("\tVALID:"))))
-            .and(expect.same(malformed, expected.count(_.endsWith("\tMALFORMED"))))
+            .and(expect.same(count, rs.map(_.id).distinct.size))
+            .and(expect.same(valid, expected.count { case (_, Verdict.Valid(_)) => true; case _ => false }))
+            .and(expect.same(malformed, expected.count(_._2 == Verdict.Malformed)))
             .and(expect(mismatches.isEmpty, s"${mismatches.size} mismatches, first: ${mismatches.take(3).mkString("; ")}"))
       }
     }
 
-  replay("original corpus", "vectors.tsv", "expected.tsv", 2048, 3, 27)
-  replay("additional corpus", "additional.tsv", "additional-results.tsv", 2338, 3, 0)
+  replay("original corpus", CorpusFile.Vectors, CorpusFile.Expected, 2048, 3, 27)
+  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0)
 
   private val profile = Vrf.Draft03Profile
   private def b(pt: Point) = Curve25519Maps.bytes(pt)
 
-  /** The four helper kinds, evaluated with the production functions (same output formats as the oracle helper). */
-  private def helper(row: String): String = {
-    val c = cols(row)
-    val in = hex(c(2))
-    c(1) match {
-      case "d" =>
-        Curve25519Maps.decodeDraft03(in).fold("INVALID")(p => (if (Curve25519Maps.isSmallOrder(p)) "SMALL:" else "POINT:") + b(p).toHex)
-      case "u" => Curve25519Maps.fromUniformDraft03(in).fold("INVALID")(p => b(p).toHex)
-      case "e" =>
-        (Curve25519Maps.decodeDraft03(in), Curve25519Maps.decodeDraft03(hex(c(3))))
-          .mapN((p, q) => b(profile.equation(p, q, Vrf.scalar16(hex(c(4))), Scalar.fromBytesModOrder(hex(c(5)).toArray))).toHex)
-          .getOrElse("INVALID")
-      case _ =>
-        val (pi, alpha) = (hex(c(3)), hex(c(4)))
-        val (gb, cb, sb) = (pi.take(32), pi.slice(32, 48), pi.drop(48))
+  private def helperRows: Vector[HelperRow] = read(CorpusFile.Helpers) {
+    case id +: tag +: inputs => (Step.values.find(_.tag == tag), inputs.traverse(bytes)).mapN(HelperRow(id, _, _))
+    case _                   => None
+  }
+
+  private def stepResults: Vector[(String, StepResult)] = read(CorpusFile.HelperResults) {
+    case Vector(id, "INVALID") => Some(id -> StepResult.Invalid)
+    case Vector(id, result) =>
+      val parsed =
+        if (result.startsWith("SMALL:")) bytes(result.stripPrefix("SMALL:")).map(StepResult.Small(_))
+        else if (result.startsWith("POINT:")) bytes(result.stripPrefix("POINT:")).map(StepResult.PointOf(_))
+        else bytes(result).map(StepResult.Bytes(_))
+      parsed.map(id -> _)
+    case _ => None
+  }
+
+  /** The four helper steps, evaluated with the production functions; a row of the wrong arity for its step is unread. */
+  private def helper(row: HelperRow): Option[StepResult] = (row.step, row.inputs) match {
+    case (Step.Decode, Vector(in)) =>
+      Some(
+        Curve25519Maps
+          .decodeDraft03(in)
+          .fold(StepResult.Invalid)(p => if (Curve25519Maps.isSmallOrder(p)) StepResult.Small(b(p)) else StepResult.PointOf(b(p)))
+      )
+    case (Step.Uniform, Vector(in)) => Some(Curve25519Maps.fromUniformDraft03(in).fold(StepResult.Invalid)(p => StepResult.Bytes(b(p))))
+    case (Step.Equation, Vector(in, q, c, s)) =>
+      Some(
+        (Curve25519Maps.decodeDraft03(in), Curve25519Maps.decodeDraft03(q))
+          .mapN((p, q) => StepResult.Bytes(b(profile.equation(p, q, Vrf.scalar16(c), Scalar.fromBytesModOrder(s.toArray)))))
+          .getOrElse(StepResult.Invalid)
+      )
+    case (Step.Transcript, Vector(in, pi, alpha)) =>
+      val (gb, cb, sb) = (pi.take(32), pi.slice(32, 48), pi.drop(48))
+      Some(
         (for {
           y     <- Curve25519Maps.decodeDraft03(in).filterNot(Curve25519Maps.isSmallOrder)
           gamma <- Curve25519Maps.decodeDraft03(gb)
@@ -89,21 +175,24 @@ object Draft03CorpusSuite extends SimpleIOSuite {
           u = profile.equation(y, Point.Basepoint, Vrf.scalar16(cb), s)
           v = profile.equation(gamma, h, Vrf.scalar16(cb), s)
         } yield
-          (b(h) ++ b(u) ++ b(v) ++ profile.challenge(in, b(h), gb, b(u), b(v)) ++
-          Hasher[xyz.kd5ujc.core.hash.Sha512].digest(ByteVector(0x04, 0x03) ++ b(gamma.multiplyByCofactor())).bytes).toHex)
-          .getOrElse("INVALID")
-    }
+          StepResult.Bytes(
+            b(h) ++ b(u) ++ b(v) ++ profile.challenge(in, b(h), gb, b(u), b(v)) ++
+            Hasher[xyz.kd5ujc.core.hash.Sha512].digest(ByteVector(0x04, 0x03) ++ b(gamma.multiplyByCofactor())).bytes
+          )).getOrElse(StepResult.Invalid)
+      )
+    case _ => None
   }
 
-  List("d" -> 612, "u" -> 519, "e" -> 240, "t" -> 2055).foreach {
-    case (op, count) =>
-      test(s"helper '$op': $count intermediate-step comparisons") {
-        cats.effect.IO((lines("helpers.tsv"), lines("helper-results.tsv"))).map {
+  List(Step.Decode -> 612, Step.Uniform -> 519, Step.Equation -> 240, Step.Transcript -> 2055).foreach {
+    case (step, count) =>
+      test(s"helper '${step.tag}': $count intermediate-step comparisons") {
+        cats.effect.IO((helperRows, stepResults)).map {
           case (all, expected) =>
-            val rows = all.zip(expected).filter { case (r, _) => cols(r)(1) == op }
-            val mismatches = rows.filter { case (r, e) => s"${cols(r).head}\t${helper(r)}" != e }
+            val rows = all.zip(expected).filter { case (r, _) => r.step == step }
+            val mismatches = rows.filter { case (r, (id, e)) => r.id != id || !helper(r).contains(e) }
             expect
               .same(3426, all.size)
+              .and(expect.same(3426, expected.size))
               .and(expect.same(count, rows.size))
               .and(expect(mismatches.isEmpty, s"${mismatches.size} mismatches, first: ${mismatches.take(2).mkString("; ")}"))
         }

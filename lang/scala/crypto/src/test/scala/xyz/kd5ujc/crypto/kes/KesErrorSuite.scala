@@ -137,6 +137,7 @@ object KesErrorSuite extends SimpleIOSuite {
       .and(expect.same(inconsistent(Inconsistency.ActiveSubtree(1)), one.load(flip(h1, 96), 0)))
       .and(expect.same(inconsistent(Inconsistency.RightSeed(1)), one.load(flip(h1, 64), 0).flatMap(one.evolve)))
       .and(expect.same(inconsistent(Inconsistency.UncertifiedSubtree), product.load(flip(p0, p0.size - 1), 0)))
+      .and(expect.same(inconsistent(Inconsistency.LeafNotErased(TreeRole.Super)), product.load(flip(p0, 0), 0)))
   }
 
   pureTest("each case has its generated kind, and presentation renders what was refused and where keys disagree") {
@@ -150,6 +151,12 @@ object KesErrorSuite extends SimpleIOSuite {
       .same(KesErrorKind.values.toVector, cases.map(_.kind))
       .and(expect.same("KES seed: expected 32 bytes, got 0", cases.head.message))
       .and(expect.same("the sub leaf is erased", cases.last.message))
+      .and(
+        expect.same(
+          "the super leaf holds a seed it must have erased",
+          KesError.InconsistentKey(Inconsistency.LeafNotErased(TreeRole.Super)).message
+        )
+      )
       .and(expect.same("the active leaf is erased", KesError.InconsistentKey(Inconsistency.ErasedLeaf(TreeRole.Sum)).message))
       .and(
         expect.same(

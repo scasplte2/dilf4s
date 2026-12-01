@@ -81,7 +81,7 @@ object Bn254Suite extends IOSuite with Checkers {
       .and(expect.same(Bn254.negG1(generator), Bn254.mulG1(generator, Bn254.R - 1)))
   }
 
-  test("both engines refuse with the same exact reasons, except what gnark leaves unnamed: a coordinate, a pairing's curve") { gnark =>
+  test("one fault: both engines give the same exact refusal, except what gnark leaves unnamed (a coordinate, a pairing's curve)") { gnark =>
     IO {
       import ZkError.{Coordinate, Encoding, Group, MalformedReason, PointReason}
       def word(x: BigInt) = Bn254.be32(x)
@@ -117,6 +117,19 @@ object Bn254Suite extends IOSuite with Checkers {
         )
         .and(refusals(_.pairing(Vector(offCurve -> g2)))(invalid(PointReason.NotOnCurve(Group.G1)), invalid(PointReason.GnarkNotOnCurve)))
         .and(refusals(_.pairing(Vector(g1 -> offTwist)))(invalid(PointReason.NotOnCurve(Group.G2)), invalid(PointReason.GnarkNotOnCurve)))
+        // two faults: the reference decodes each argument in turn, gnark checks every width before it reads a point
+        .and(
+          refusals(_.add(offCurve, g1.drop(1)))(
+            invalid(PointReason.NotOnCurve(Group.G1)),
+            malformed(MalformedReason.Width(Encoding.G1Point, 64, 63))
+          )
+        )
+        .and(
+          refusals(_.pairing(Vector(offCurve -> g2, g1 -> g2.drop(1))))(
+            invalid(PointReason.NotOnCurve(Group.G1)),
+            malformed(MalformedReason.Width(Encoding.G2Point, 128, 127))
+          )
+        )
     }
   }
 

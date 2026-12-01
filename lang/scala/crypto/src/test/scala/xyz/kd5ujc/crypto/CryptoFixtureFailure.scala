@@ -24,7 +24,12 @@ private[crypto] enum FixtureInvariant {
   )
   case Derivation(expected: xyz.kd5ujc.models.crypto_errors.KeyErrorKind, actual: Option[xyz.kd5ujc.models.crypto_errors.KeyErrorKind])
   case Vrf(expected: Option[xyz.kd5ujc.models.crypto_errors.VrfErrorKind], actual: Option[xyz.kd5ujc.models.crypto_errors.VrfErrorKind])
-  case Kes(construction: KesConstruction, check: KesCheck, expected: KesOutcome, actual: KesOutcome)
+  case Kes(
+    construction: KesConstruction,
+    check:        KesCheck,
+    expected:     Either[KesError, KesOutcome.Literal],
+    actual:       Either[KesError, KesOutcome.Literal]
+  )
   case MissingKesKey(period: Long)
   case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch
 }

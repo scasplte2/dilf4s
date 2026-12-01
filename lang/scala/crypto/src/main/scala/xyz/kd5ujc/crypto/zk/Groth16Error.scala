@@ -60,8 +60,8 @@ object Groth16Error {
     case NonCanonical(coordinate: ProofCoordinate)
     case InputCount(expected: Int, actual: Int)
 
-    /** A malformed BN254 encoding met by the engine. */
-    case Curve(cause: ZkError.MalformedReason)
+    /** A malformed BN254 encoding met by the engine: its refusal, retained. */
+    case Curve(cause: ZkError.Malformed)
 
     def message: String = this match {
       case Width(subject, expected, actual) => s"${subject.label} must be $expected bytes, got $actual"
@@ -78,8 +78,8 @@ object Groth16Error {
     /** The first public input, by its index, that is not in Fr. */
     case InputNotInField(index: Int)
 
-    /** An invalid BN254 point met by the engine. */
-    case Curve(cause: ZkError.PointReason)
+    /** An invalid BN254 point met by the engine: its refusal, retained. */
+    case Curve(cause: ZkError.InvalidPoint)
 
     def message: String = this match {
       case Identity(point)        => s"${point.label} is the identity"
@@ -97,7 +97,7 @@ object Groth16Error {
 
   /** A BN254 refusal inside a Groth16 check: a malformed encoding is malformed, an invalid point an invalid proof. */
   def of(e: ZkError): Groth16Error = e match {
-    case ZkError.Malformed(reason)    => Malformed(MalformedReason.Curve(reason))
-    case ZkError.InvalidPoint(reason) => InvalidProof(InvalidReason.Curve(reason))
+    case malformed: ZkError.Malformed  => Malformed(MalformedReason.Curve(malformed))
+    case invalid: ZkError.InvalidPoint => InvalidProof(InvalidReason.Curve(invalid))
   }
 }

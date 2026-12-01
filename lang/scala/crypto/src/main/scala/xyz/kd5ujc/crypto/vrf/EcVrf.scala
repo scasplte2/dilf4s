@@ -169,6 +169,12 @@ object Vrf {
     (Scalar.fromBytesModOrder(a.update(0, (a(0) & 0xf8).toByte).update(31, ((a(31) & 0x7f) | 0x40).toByte).toArray), h.drop(32))
   }
 
+  /** The hashed point, carried to elisabeth through its encoding; a decoder failure is retained as the cause. */
+  private[vrf] def decompress(encoding: ByteVector): Either[VrfError, EdwardsPoint] =
+    Either
+      .catchNonFatal(new CompressedEdwardsY(encoding.toArray).decompress())
+      .leftMap(e => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(e)))
+
   private def encoded(pt: EdwardsPoint): ByteVector = ByteVector.view(pt.compress().toByteArray)
 
   private def publicFromSeed(seed: ByteVector): ByteVector = encoded(Constants.ED25519_BASEPOINT_TABLE.multiply(expand(seed)._1))
@@ -222,9 +228,7 @@ object Vrf {
       for {
         point <- profile.hashToCurve(pk, alpha)
         hb = Curve25519Maps.bytes(point)
-        h <- Either
-          .catchNonFatal(new CompressedEdwardsY(hb.toArray).decompress())
-          .leftMap(e => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(e)))
+        h <- decompress(hb)
       } yield {
         val gamma = h.multiply(x)
         val gb = encoded(gamma)

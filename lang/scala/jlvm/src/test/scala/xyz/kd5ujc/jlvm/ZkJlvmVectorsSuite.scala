@@ -122,10 +122,23 @@ object ZkJlvmVectorsSuite extends IOSuite {
     (json, value)
   }
 
+  /** The file's calls, by name, and the one of them with a pinned SP1 Groth16 proof. */
+  private val callNames = Vector(
+    "contract multisig_wallet: 2 of 3 owners sign",
+    "contract multisig_wallet: an unrecoverable signature is an error",
+    "contract erc721: mint with too little gas",
+    "contract threshold_treasury: 2 of 3 sign",
+    "contract vesting: release at 1333",
+    "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)",
+    "metakit JsonLogicSpec: division by zero should throw error for integer division",
+    "metakit gas vector 203"
+  )
+  private val provedNames = Vector("contract multisig_wallet: 2 of 3 owners sign")
+
   test("each statement is its call's, and the public values are its canonical CBOR") {
     case (jlvm, file) =>
       IO {
-        file.calls.foldLeft(expect(file.calls.nonEmpty, "zk_jlvm_v1.json has calls")) { (acc, c) =>
+        file.calls.foldLeft(expect.same(callNames, file.calls.map(_.name).toVector)) { (acc, c) =>
           val (json, value) = statement(jlvm, c)
           val public = ByteVector.fromValidHex(c.publicValues)
           val decoded = right(Cbor.decode(public))
@@ -148,26 +161,23 @@ object ZkJlvmVectorsSuite extends IOSuite {
   test("each pinned Groth16 proof verifies through groth16_verify under the guest's key, and only for its public values") {
     case (jlvm, file) =>
       val proved = file.calls.flatMap(c => c.proofBytes.map(c -> _))
-      if (proved.isEmpty)
-        IO.pure(failure("zk_jlvm_v1.json pins no Groth16 proof: prove one on euler (lang/rust/zk/README.md, \"On euler\")"))
-      else
-        IO {
-          proved.foldLeft(Expectations.Helpers.success) {
-            case (acc, (c, proof)) =>
-              val flipped = {
-                val b = ByteVector.fromValidHex(c.publicValues)
-                b.update(b.size - 1, (b.last ^ 1).toByte).toHex
-              }
-              val otherKey = {
-                val k = ByteVector.fromValidHex(file.programVKey)
-                k.update(31, (k(31) ^ 1).toByte).toHex
-              }
-              acc
-                .and(expect(verify(jlvm, file.programVKey, c.publicValues, proof) == Right(CBool(true)), s"${c.name}: verifies"))
-                .and(expect(verify(jlvm, file.programVKey, flipped, proof) == Right(CBool(false)), s"${c.name}: not other bytes"))
-                .and(expect(verify(jlvm, otherKey, c.publicValues, proof) == Right(CBool(false)), s"${c.name}: not under another key"))
-          }
+      IO {
+        proved.foldLeft(expect.same(provedNames, proved.map(_._1.name).toVector)) {
+          case (acc, (c, proof)) =>
+            val flipped = {
+              val b = ByteVector.fromValidHex(c.publicValues)
+              b.update(b.size - 1, (b.last ^ 1).toByte).toHex
+            }
+            val otherKey = {
+              val k = ByteVector.fromValidHex(file.programVKey)
+              k.update(31, (k(31) ^ 1).toByte).toHex
+            }
+            acc
+              .and(expect(verify(jlvm, file.programVKey, c.publicValues, proof) == Right(CBool(true)), s"${c.name}: verifies"))
+              .and(expect(verify(jlvm, file.programVKey, flipped, proof) == Right(CBool(false)), s"${c.name}: not other bytes"))
+              .and(expect(verify(jlvm, otherKey, c.publicValues, proof) == Right(CBool(false)), s"${c.name}: not under another key"))
         }
+      }
   }
 
   test("docs/specs/zk-jlvm.md embeds shared/schemas/zk-jlvm.cddl verbatim") {
