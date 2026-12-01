@@ -29,7 +29,7 @@ describe("rendering", { timeout: 120_000 }, () => {
       expect(expectOk(render(back), "renders again")).toBe(surface);
       rendered++;
     }
-    expect(rendered).toBe(3312);
+    expect(rendered).toBe(3346);
   });
 
   it("writes single-key maps as object, quotes data headed by a call's name, and bytes as 0x text", () => {

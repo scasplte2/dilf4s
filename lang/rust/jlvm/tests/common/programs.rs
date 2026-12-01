@@ -26,6 +26,6 @@ pub fn read<P>(vectors: &JlvmVectors, parse: impl Fn(&str) -> Result<P, String>)
             programs.push(parse(text).unwrap_or_else(|e| panic!("{}: {e}", alias.alias)));
         }
     }
-    assert_eq!(programs.len(), 3312, "programs including aliases");
+    assert_eq!(programs.len(), 3346, "programs including aliases");
     programs
 }

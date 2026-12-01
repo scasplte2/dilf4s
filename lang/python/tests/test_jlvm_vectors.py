@@ -170,7 +170,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3312, f"{programs} programs round-trip"
+    assert programs == 3346, f"{programs} programs round-trip"
 
 
 def test_compiled_programs_evaluate_alike() -> None:

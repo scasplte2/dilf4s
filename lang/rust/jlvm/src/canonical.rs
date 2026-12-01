@@ -386,7 +386,7 @@ mod tests {
     fn the_reader_reads_every_form_as_the_generated_decoder_does() {
         let (programs, aliases) = vector_programs();
         assert_eq!(aliases.len(), 8, "both spellings of each alias are mutated");
-        assert_eq!(programs.len(), 3312, "vector programs including aliases");
+        assert_eq!(programs.len(), 3346, "vector programs including aliases");
         let mut forms: Vec<Value> = programs.iter().map(|p| p.canonical().unwrap()).collect();
         for p in programs.iter().step_by(20).chain(&aliases) {
             let f = p.canonical().unwrap();
