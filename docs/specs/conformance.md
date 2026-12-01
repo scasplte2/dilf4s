@@ -14,6 +14,9 @@ a refusal is compared across implementations, and how much work may come before 
   `TooLarge`). A refusal that wraps another names both, outer first: `Trie.Encoding` is a versioned-trie refusal
   carrying a trie `Encoding`. A vector records the inner one as the outer one's `cause`, by its family and kind
   (`{"versionedTrie": "Trie", "cause": {"trie": "Encoding"}}`), never as text.
+  The store family's kinds are those of its schema (`shared/schemas/store-errors.cddl`). A reference case the schema
+  does not name reports the kind it is filed under: Scala's `StoreError.InvalidConfig`, a backend setting refused at
+  open, is a `Backend`.
 - Implementations must use the same kinds. A language may spell them its own way (Rust enum variants, TS `kind`
   strings), but each must map one-to-one onto the reference's names.
 - A spec that defines a refusal names its kind. A malformed input is a refusal; a well-formed input that proves

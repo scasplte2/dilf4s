@@ -96,8 +96,14 @@ object Namespace {
 
 /** The byte-level store every backend implements. Batches are atomic; scans are ordered and see one snapshot. */
 trait RawStore[F[_]] {
-  def get(key:     ByteVector): F[Option[ByteVector]]
+  def get(key: ByteVector): F[Option[ByteVector]]
+
+  /**
+   * The values of `keys`, in their order, all as of one moment: no batch is ever seen half applied, and none lands
+   * between two of the keys. Stores read their version records with one call and rely on it to compare revisions.
+   */
   def getAll(keys: List[ByteVector]): F[List[Option[ByteVector]]]
+
   def write(batch: RawBatch): F[Unit]
 
   /**

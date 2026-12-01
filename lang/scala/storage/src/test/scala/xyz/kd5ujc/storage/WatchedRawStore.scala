@@ -18,6 +18,9 @@ final class WatchedRawStore private (
   getHook:    Ref[IO, Option[(ByteVector, IO[Unit])]]
 ) extends RawStore[IO] {
 
+  /** The backend itself, for another writer whose reads and writes this store neither counts nor hooks. */
+  def underlyingStore: RawStore[IO] = underlying
+
   /** `(write, writeIf)` calls so far, crashed ones included. */
   def writes: IO[(Int, Int)] = counts.get
   def crashNextWrites(on: Boolean): IO[Unit] = crashing.set(on)

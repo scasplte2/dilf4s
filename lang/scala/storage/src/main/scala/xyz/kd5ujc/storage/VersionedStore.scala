@@ -220,9 +220,10 @@ object VersionedStore {
     def get(key: K): F[Option[V]] = raw.get(dataKey(K.encode(key))).flatMap(decodeValue)
 
     /**
-     * Several reads of one revision: the version records are taken first and compared afterwards, so a mutation landing
-     * between the reads is a `VersionConflict`, never a value assembled from two states. Generations never repeat, so
-     * equal records mean the store was not mutated.
+     * Several reads of one revision: the version records are taken first and compared after the last read, so a
+     * mutation landing between the reads is a `VersionConflict`, never a value assembled from two states. Generations
+     * never repeat, so equal records mean the store was not mutated. Nothing read is decoded until the comparison has
+     * passed: a decoding failure is then of bytes this revision holds, not of ones a racing mutation put there.
      */
     def getAt(key: K, version: Version): F[Option[V]] = {
       val ek = K.encode(key)
@@ -234,10 +235,11 @@ object VersionedStore {
         _       <- readable(version, current, f)
         // the earliest change after `version` holds the value as of it; a key unchanged since still has it
         change <- raw.scan(ByteRange(Some(prefix ++ ver(version.value + 1)), ByteRange.successor(prefix))).head.compile.last
-        value  <- change.fold(get(key)) { case (_, r) => readRecord(r).flatMap { case (before, _) => decodeValue(before) } }
+        stored <- change.fold(raw.get(dataKey(ek)).map(_.asRight[ByteVector])) { case (_, r) => r.asLeft[Option[ByteVector]].pure[F] }
         after  <- versionRecords
         now    <- parseVersion(after.latest)
         _      <- fail[Unit](StoreError.VersionConflict(current, now)).whenA(after.guards != records.guards)
+        value  <- stored.fold(readRecord(_).flatMap { case (before, _) => decodeValue(before) }, decodeValue)
       } yield value
     }
 
