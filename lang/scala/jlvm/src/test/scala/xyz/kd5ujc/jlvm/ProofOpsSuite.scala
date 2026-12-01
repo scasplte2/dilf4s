@@ -8,7 +8,7 @@ import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleErrorKind
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieErrorKind, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
-import xyz.kd5ujc.core.hash.{HashError, Sha256}
+import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 import io.circe.Json
@@ -44,16 +44,6 @@ object ProofOpsSuite extends IOSuite {
   /** Not covered is a `Crypto` error (jlvm.md §6) carrying the typed `TrieError.NotCovered` of the query. */
   private def notCovered(op: Op, query: TrieError.Query): Either[JlvmError, CanonicalValue] = trieRefused(op, TrieError.NotCovered(query))
 
-  /** The kind of the structure's refusal a `Crypto` error carries, if it carries one. */
-  private def merkleKind(r: Either[JlvmError, CanonicalValue]): Option[MerkleErrorKind] = r match {
-    case Left(JlvmError.Crypto(_, CryptoReason.Refused(CryptoCause.Merkle(e), Role.Argument))) => Some(e.kind)
-    case _                                                                                     => scala.None
-  }
-  private def trieKind(r: Either[JlvmError, CanonicalValue]): Option[TrieErrorKind] = r match {
-    case Left(JlvmError.Crypto(Op.TrieVerify, CryptoReason.Refused(CryptoCause.Trie(e), Role.Argument))) => Some(e.kind)
-    case _                                                                                               => scala.None
-  }
-
   // ---- Merkle
 
   test("merkle_verify: every inclusion proof of merkle_v1 verifies against its head; other leaves and sizes do not") { f =>
@@ -84,35 +74,96 @@ object ProofOpsSuite extends IOSuite {
     }
   }
 
-  test("every malformed proof of merkle_v1 and trie_v1 is a Crypto error caused by the row's kind") { f =>
+  test("every malformed proof of merkle_v1 and trie_v1 is a Crypto error caused by the reference's exact refusal") { f =>
     IO {
       val emptyRoot = str(f.trie.hcursor.downField("emptyRoot"))
-      val merkle = get(f.merkle.hcursor.downField("malformed").as[List[Json]]).foldMap { c =>
+      val merkleRows = get(f.merkle.hcursor.downField("malformed").as[List[Json]])
+      val trieRows = get(f.trie.hcursor.downField("malformed").as[List[Json]])
+      val short = HashError.InvalidLength("SHA-256", 32L, 31L)
+      // rows whose refusal the fixture fixes outright, beside the reference decoder's for every row
+      val pinned: Map[String, MerkleError] = Map(
+        "index-equals-size" -> MerkleError.IndexOutOfRange(3, 3),
+        "short-digest"      -> MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.Path(0), short))
+      )
+      val merkle = merkleRows.foldMap { c =>
         val (name, proof) = (str(c.hcursor.downField("name")), cbor(str(c.hcursor.downField("cbor"))))
-        val r = str(c.hcursor.downField("kind")) match {
-          case "inclusion" => call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
-          case _           => call(f.jlvm, Op.MerkleConsistencyVerify, headOf(emptyRoot, 1), headOf(emptyRoot, 3), proof)
+        val (op, reference, r) = str(c.hcursor.downField("kind")) match {
+          case "inclusion" =>
+            (
+              Op.MerkleVerify,
+              MerkleCodec.decodeInclusion[Sha256](proof).map(_ => ()),
+              call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
+            )
+          case _ =>
+            (
+              Op.MerkleConsistencyVerify,
+              MerkleCodec.decodeConsistency[Sha256](proof).map(_ => ()),
+              call(f.jlvm, Op.MerkleConsistencyVerify, headOf(emptyRoot, 1), headOf(emptyRoot, 3), proof)
+            )
         }
-        val kind = MerkleErrorKind.fromWire(str(c.hcursor.downField("error")))
-        expect(kind.isDefined, s"merkle $name names a kind").and(expect.same(kind, merkleKind(r)))
+        val refusal = reference.swap.toOption
+        expect
+          .same(MerkleErrorKind.fromWire(str(c.hcursor.downField("error"))), refusal.map(_.kind))
+          .and(expect.same(refusal.map(merkleRefused(op, _)), Some(r)))
+          .and(pinned.get(name).foldMap(e => expect.same(Some(e), refusal)))
       }
-      val trie = get(f.trie.hcursor.downField("malformed").as[List[Json]]).foldMap { c =>
+      val trie = trieRows.foldMap { c =>
         val md = get(c.hcursor.downField("mode").as[Json])
+        val (root, proof) = (hex(str(c.hcursor.downField("root"))), cbor(str(c.hcursor.downField("cbor"))))
         // a key the mode accepts: all zeros in fixed mode, empty in variable mode
         val key = md.hcursor.get[Int]("fixed").fold(_ => ByteVector.empty, n => ByteVector.low(n.toLong))
-        val r = call(
-          f.jlvm,
-          Op.TrieVerify,
-          mode(md),
-          CBytes(hex(str(c.hcursor.downField("root")))),
-          CBytes(key),
-          CNull,
-          cbor(str(c.hcursor.downField("cbor")))
-        )
-        val kind = TrieErrorKind.fromWire(str(c.hcursor.downField("error")))
-        expect(kind.isDefined, s"trie ${str(c.hcursor.downField("name"))} names a kind").and(expect.same(kind, trieKind(r)))
+        val r = call(f.jlvm, Op.TrieVerify, mode(md), CBytes(root), CBytes(key), CNull, proof)
+        val refusal = (for {
+          d <- Digest
+            .fromBytes[Sha256](root)
+            .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, e)))
+          p <- TrieProofs.decode[Sha256](proof)
+          _ <- TrieProofs.verify(keyMode(c), d, p)
+        } yield ()).swap.toOption
+        expect
+          .same(TrieErrorKind.fromWire(str(c.hcursor.downField("error"))), refusal.map(_.kind))
+          .and(expect.same(refusal.map(trieRefused(Op.TrieVerify, _)), Some(r)))
       }
-      merkle |+| trie
+      expect
+        .same(
+          List(
+            "index-equals-size",
+            "index-above-size",
+            "empty-tree",
+            "short-digest",
+            "negative-index",
+            "index-2-63",
+            "missing-size",
+            "old-above-new",
+            "old-above-empty",
+            "long-digest",
+            "negative-old",
+            "extra-field"
+          ),
+          merkleRows.map(c => str(c.hcursor.downField("name")))
+        )
+        .and(
+          expect.same(
+            List(
+              "branch-one-child-no-value",
+              "branch-one-child-no-value-fixed",
+              "branch-no-children",
+              "non-zero-padding",
+              "segment-length-mismatch",
+              "short-digest",
+              "trailing-record",
+              "unfinished-branch",
+              "fixed-leaf-too-short",
+              "fixed-leaf-too-long",
+              "fixed-branch-value",
+              "fixed-branch-too-deep",
+              "variable-leaf-unaligned",
+              "variable-leaf-too-long",
+              "variable-branch-value-unaligned"
+            ),
+            trieRows.map(c => str(c.hcursor.downField("name")))
+          )
+        ) |+| merkle |+| trie
     }
   }
 

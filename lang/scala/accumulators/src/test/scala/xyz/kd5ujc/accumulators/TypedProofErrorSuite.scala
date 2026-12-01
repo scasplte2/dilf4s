@@ -176,13 +176,28 @@ object TypedProofErrorSuite extends FunSuite {
     }
   }
 
+  test("the generated kinds remain, as a positive control for the absent family types") {
+    val accepted = List(
+      typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.MerkleErrorKind"),
+      typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.TrieErrorKind"),
+      typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind"),
+      typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.VersionedTrieErrorKind")
+    )
+    expect.same(4, accepted.size).and(expect.same(List.empty, accepted.flatten))
+  }
+
   test("generated string error families cannot bypass native errors") {
     val rejected = List(
       typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.MerkleError.InvalidProof("bad")"""),
       typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.TrieError.InvalidKey("bad")"""),
       typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.Encoding("bad")"""),
-      typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.VersionedTrieError.Malformed("bad")""")
+      typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.VersionedTrieError.Malformed("bad")"""),
+      // the generated family types themselves are gone, not merely retyped: each name fails in type position
+      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.MerkleError"),
+      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.TrieError"),
+      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError"),
+      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.VersionedTrieError")
     )
-    rejected.foldLeft(expect.same(4, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+    rejected.foldLeft(expect.same(8, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 }

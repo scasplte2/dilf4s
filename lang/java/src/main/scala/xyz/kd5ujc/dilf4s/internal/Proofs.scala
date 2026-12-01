@@ -54,7 +54,7 @@ object Proofs {
   private def digests[H](subject: Int => MerkleError.DigestSubject)(ds: java.util.List[Array[Byte]])(
     using h: Hasher[H]
   ): Either[MerkleError, Vector[Digest[H]]] =
-    ds.asScala.toVector.zipWithIndex.traverse { case (d, i) => digest[H](d, subject(i)) }
+    ds.asScala.toVector.foldLeftM(Vector.empty[Digest[H]])((done, d) => digest[H](d, subject(done.size)).map(done :+ _))
 
   private def digest[H](d: Array[Byte], subject: MerkleError.DigestSubject)(using h: Hasher[H]): Either[MerkleError, Digest[H]] =
     digestOf[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))

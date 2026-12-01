@@ -23,11 +23,11 @@ object MerkleCodec {
   private def digest[H: Hasher](subject: MerkleError.DigestSubject)(d: ByteVector): Either[MerkleError, Digest[H]] =
     Digest.fromBytes[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
 
-  /** Each of `ds` as a digest of `H`, the first that is not named by `subject` of its index. */
+  /** Each of `ds` as a digest of `H`, stopping at the first that is not, named by `subject` of its index. */
   private def digests[H: Hasher](subject: Int => MerkleError.DigestSubject)(
     ds: Vector[ByteVector]
   ): Either[MerkleError, Vector[Digest[H]]] =
-    ds.zipWithIndex.traverse { case (d, i) => digest[H](subject(i))(d) }
+    ds.foldLeftM(Vector.empty[Digest[H]])((done, d) => digest[H](subject(done.size))(d).map(done :+ _))
 
   private def inclusionValue[H](p: InclusionProof[H]): Either[CanonicalError, CanonicalValue] =
     MerkleInclusion.codec.encode(MerkleInclusion(p.index, p.size, p.path.map(_.bytes)))
