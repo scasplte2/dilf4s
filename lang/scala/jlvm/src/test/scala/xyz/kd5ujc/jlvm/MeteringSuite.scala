@@ -887,4 +887,52 @@ object MeteringSuite extends IOSuite {
           .and(expect.same(before + sizedAt(1000) + per * 1000, all._1.gasUsed.value))
     }
   }
+
+  /** [[S]], counting in `rates` each time `op`'s rate for an argument position is read: once per argument it sizes. */
+  private def countingRates(op: Op, rates: AtomicLong): GasSchedule = {
+    val cost = S.cost(op)
+    val byArgument = new scala.collection.immutable.AbstractMap[Int, Rate] {
+      def get(position: Int): Option[Rate] = {
+        rates.incrementAndGet(): Unit
+        cost.byArgument.get(position)
+      }
+      def iterator: Iterator[(Int, Rate)] = cost.byArgument.iterator
+      def removed(position:             Int): Map[Int, Rate] = cost.byArgument.removed(position)
+      def updated[V1 >: Rate](position: Int, rate: V1): Map[Int, V1] = cost.byArgument.updated(position, rate)
+    }
+    S.copy(ops = S.ops.updated(op, cost.copy(byArgument = byArgument)))
+  }
+
+  test("the evaluator sizes exactly the spread elements the gas left pays for, and one more: never the rest of a million") { jlvm =>
+    val p = program("""{"max": {"var": "xs"}}""")
+    val per = S.sized(Op.Max, Vector(CInt(1))).value
+    def data(elements: Int) = obj("xs" -> arr(Vector.fill(elements)(CInt(1))))
+    val before = eval(jlvm, p, data(0)).gasUsed.value
+    def counted(elements: Int) = before + S.element.value * elements
+    val n = 1000000
+    val million = data(n)
+    def sizing(d: Config.Driver, limit: Long, over: CanonicalValue): IO[(Outcome, Long)] =
+      IO(new AtomicLong).flatMap { rates =>
+        IO {
+          val out =
+            jlvm.evaluate(p, over, Map.empty, Config(limit = GasLimit.of(limit), schedule = countingRates(Op.Max, rates), driver = d))
+          (out, rates.get)
+        }
+      }
+    Config.Driver.values.toList.foldMapM { d =>
+      for {
+        ten  <- sizing(d, counted(n) + per * 10, million)
+        none <- sizing(d, counted(n), million)
+        all  <- sizing(d, counted(1000) + per * 1000, data(1000))
+      } yield
+        expect
+          .same(11L, ten._2)
+          .and(expect.same(Left(JlvmError.OutOfGas(counted(n) + per * 11, counted(n) + per * 10)), ten._1.result))
+          .and(expect.same(1L, none._2))
+          .and(expect.same(Left(JlvmError.OutOfGas(counted(n) + per, counted(n))), none._1.result))
+          .and(expect.same(1000L, all._2))
+          .and(expect.same(Right(CInt(1)), all._1.result))
+          .and(expect.same(counted(1000) + per * 1000, all._1.gasUsed.value))
+    }
+  }
 }
