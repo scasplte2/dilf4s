@@ -84,20 +84,21 @@ object ProofOpsSuite extends IOSuite {
       // JLVM carries the reference's refusal whole, as the Crypto error's cause
       val merkle = merkleRows.foldMap { c =>
         val (name, proof) = (str(c.hcursor.downField("name")), cbor(str(c.hcursor.downField("cbor"))))
-        val (op, reference, r) = get(MerkleProofKind.fromWire(str(c.hcursor.downField("kind"))).toRight(MissingFixture.Named(name))) match {
-          case MerkleProofKind.Inclusion =>
-            (
-              Op.MerkleVerify,
-              MerkleCodec.decodeInclusion[Sha256](proof).map(_ => ()),
-              call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
-            )
-          case MerkleProofKind.Consistency =>
-            (
-              Op.MerkleConsistencyVerify,
-              MerkleCodec.decodeConsistency[Sha256](proof).map(_ => ()),
-              call(f.jlvm, Op.MerkleConsistencyVerify, headOf(emptyRoot, 1), headOf(emptyRoot, 3), proof)
-            )
-        }
+        val (op, reference, r) =
+          get(MerkleProofKind.fromWire(str(c.hcursor.downField("kind"))).toRight(FixtureIssue.MissingNamed(name))) match {
+            case MerkleProofKind.Inclusion =>
+              (
+                Op.MerkleVerify,
+                MerkleCodec.decodeInclusion[Sha256](proof).map(_ => ()),
+                call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
+              )
+            case MerkleProofKind.Consistency =>
+              (
+                Op.MerkleConsistencyVerify,
+                MerkleCodec.decodeConsistency[Sha256](proof).map(_ => ()),
+                call(f.jlvm, Op.MerkleConsistencyVerify, headOf(emptyRoot, 1), headOf(emptyRoot, 3), proof)
+              )
+          }
         val refusal = reference.swap.toOption
         expect
           .same(MerkleErrorKind.fromWire(str(c.hcursor.downField("error"))), refusal.map(_.kind))
@@ -392,7 +393,7 @@ object ProofOpsSuite extends IOSuite {
   }
 
   private def fixture(f: Fixtures, name: String): Json =
-    get(fixtures(f).find(x => str(x.hcursor.downField("name")) == name).toRight(MissingFixture.Named(name)))
+    get(fixtures(f).find(x => str(x.hcursor.downField("name")) == name).toRight(FixtureIssue.MissingNamed(name)))
   private def text(s: String): CanonicalValue = get(CanonicalValue.text(s))
   private def junk: CanonicalValue = m("nope" -> text("not a proof"))
 

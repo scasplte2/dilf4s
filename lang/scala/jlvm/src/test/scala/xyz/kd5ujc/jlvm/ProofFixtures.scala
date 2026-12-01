@@ -10,7 +10,7 @@ import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle.MerkleTree
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, Preview}
 import xyz.kd5ujc.core.hash.Sha256
 
 import io.circe.{ACursor, Json}
@@ -26,14 +26,15 @@ object ProofFixtures {
   /** A fixture that does not build: its typed refusal, retained for the failure report, never its rendering. */
   final case class FixtureFailure[E](error: E) extends RuntimeException(s"invalid fixture: $error")
 
-  /** A named conformance fixture or spec example that the committed files do not hold. */
-  enum MissingFixture {
-    case Named(name: String)
-    case SpecExample
+  /** Why a committed fixture cannot be read: a named fixture or spec example it lacks, or hex that does not decode. */
+  enum FixtureIssue {
+    case MissingNamed(name: String)
+    case MissingSpecExample
+    case InvalidHex(text: Preview)
   }
 
   def get[E, A](e: Either[E, A]): A = e.fold(err => throw FixtureFailure(err), identity)
-  def hex(s:       String): ByteVector = get(ByteVector.fromHexDescriptive(s))
+  def hex(s:       String): ByteVector = get(ByteVector.fromHex(s).toRight(FixtureIssue.InvalidHex(Preview.of(s))))
   def cbor(s:      String): CanonicalValue = get(Cbor.decode(hex(s)))
   def str(c:       ACursor): String = get(c.as[String])
   def m(kvs:       (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs))

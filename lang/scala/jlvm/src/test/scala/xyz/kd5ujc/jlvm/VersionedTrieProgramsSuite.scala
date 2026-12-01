@@ -29,7 +29,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
   type Res = Jlvm
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
-  import ProofFixtures.{FixtureFailure, MissingFixture, get}
+  import ProofFixtures.{FixtureFailure, FixtureIssue, get}
   private def key(s: String): StateKey = get(StateKey.parse(s))
   private def ns(s:  String): StateNamespace = get(StateNamespace.parse(s))
   private def int(i: Long): CanonicalValue = CInt(i)
@@ -101,7 +101,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
   /** The worked example of versioned-trie.md §9, taken verbatim from the spec. */
   private val specExample: IO[String] =
     IO(new String(Files.readAllBytes(Paths.get("docs", "specs", "versioned-trie.md")), UTF_8)).map { spec =>
-      get("(?s)```json\\n(.*?)```".r.findFirstMatchIn(spec).map(_.group(1)).toRight(MissingFixture.SpecExample))
+      get("(?s)```json\\n(.*?)```".r.findFirstMatchIn(spec).map(_.group(1)).toRight(FixtureIssue.MissingSpecExample))
     }
 
   // ---- proofs as program inputs: the wire record's parts are values the trie operations read directly
@@ -414,7 +414,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
     (specExample, IO(new String(Files.readAllBytes(Paths.get("shared", "vectors", "versioned_trie_v1.json")), UTF_8))).tupled.map {
       case (pastKey, text) =>
         val json = get(io.circe.parser.parse(text))
-        def bytes(s: String) = get(ByteVector.fromHexDescriptive(s))
+        def bytes(s: String) = ProofFixtures.hex(s)
         def value(s: String) = get(Cbor.decode(bytes(s)))
         val root = CBytes(bytes(get(json.hcursor.get[String]("root"))))
         get(json.hcursor.downField("proofs").as[List[Json]]).foldMap { pj =>
@@ -488,7 +488,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
       expect(rows.forall(r => Set("accepted", "InvalidVersion").contains(outcome(r))), "every outcome is accepted or InvalidVersion") |+|
       rows.foldMap { r =>
         val v = get(r.hcursor.get[BigInt]("version"))
-        val key = get(ByteVector.fromHexDescriptive(get(r.hcursor.get[String]("key"))))
+        val key = ProofFixtures.hex(get(r.hcursor.get[String]("key")))
         expect
           .same(
             Right(CBytes(key)),

@@ -399,8 +399,25 @@ object TrieSuite extends SimpleIOSuite with Checkers {
           if (l.segment.isEmpty) l.copy(segment = BitVector.one)
           else l.copy(segment = l.segment.update(l.segment.size - 1, !l.segment(l.segment.size - 1)))
         )
-        val answers = List(stubbed, flipped).map(p => TrieProofs.verify(fixed2, t.root, p).map(_.lookup(a.bits)))
-        expect(answers.forall(_.isLeft), s"forged proofs must not verify: $answers")
+        // a and b differ only in their last bit, so a's leaf has an empty segment at bit 16: one more bit passes fixed(2),
+        // and a stub in its place keeps the shape, so the recomputed root, hashed here from the edited nodes, differs
+        def rootOf(n: ProofNode[Sha256]): Digest[Sha256] = n match {
+          case ProofNode.Stub(h)               => h
+          case ProofNode.PLeaf(seg, v)         => T.leaf(seg, v)
+          case ProofNode.PBranch(seg, v, l, r) => T.branch(seg, v, l.map(rootOf), r.map(rootOf))
+        }
+        val stubbedRoot = stubbed.top.map(rootOf).getOrElse(T.empty)
+        expect(stubbedRoot != t.root, "the stub changes the root")
+          .and(
+            expect
+              .same(Left(TrieError.RootMismatch(t.root.bytes, stubbedRoot.bytes)), TrieProofs.verify(fixed2, t.root, stubbed).map(_ => ()))
+          )
+          .and(
+            expect.same(
+              Left(TrieError.InvalidProof(TrieError.ProofReason.LeafSegment(1L, fixed2))),
+              TrieProofs.verify(fixed2, t.root, flipped).map(_ => ())
+            )
+          )
     }
   }
 
