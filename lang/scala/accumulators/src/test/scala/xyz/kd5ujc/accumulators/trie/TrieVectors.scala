@@ -182,7 +182,10 @@ object TrieVectors {
         "short-digest",
         variable1,
         arrayOf(Vector(record("h" -> CanonicalValue.bytes(ByteVector.low(31))))),
-        EncodingReason.InvalidDigest(TrieError.DigestSubject.Record, HashError.InvalidLength(T.hasher.name, 32L, 31L))
+        EncodingReason.InvalidDigest(
+          TrieError.DigestSubject.Record(0, TrieError.RecordField.StubHash),
+          HashError.InvalidLength(T.hasher.name, 32L, 31L)
+        )
       ),
       refusedByDecoder("trailing-record", variable1, arrayOf(records(both) :+ leafRecord), EncodingReason.TrailingRecords),
       refusedByDecoder("unfinished-branch", variable1, arrayOf(records(both).dropRight(1)), EncodingReason.UnfinishedBranches),

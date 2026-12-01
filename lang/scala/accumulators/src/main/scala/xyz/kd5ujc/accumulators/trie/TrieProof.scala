@@ -516,22 +516,22 @@ object TrieProofs {
       .flatMap(W.TrieProof.codec.decoder.decode(_).leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Decode(e))))
       .flatMap {
         case rs if rs.isEmpty => TrieProof[H](None).asRight
-        case rs               => assembleFlat[H](rs.toList, Nil).map(t => TrieProof(Some(t)))
+        case rs               => assembleFlat[H](rs.toList, 0, Nil).map(t => TrieProof(Some(t)))
       }
 
   @tailrec
-  private def assembleFlat[H: Hasher](records: List[W.TrieRecord], stack: List[Open[H]]): Either[TrieError, ProofNode[H]] =
+  private def assembleFlat[H: Hasher](records: List[W.TrieRecord], index: Int, stack: List[Open[H]]): Either[TrieError, ProofNode[H]] =
     records match {
       case Nil => TrieError.Encoding(TrieError.EncodingReason.UnfinishedBranches).asLeft
       case r :: rest =>
-        record[H](r) match {
+        record[H](r, index) match {
           case Left(e)           => e.asLeft
-          case Right(Left(open)) => assembleFlat(rest, open :: stack)
+          case Right(Left(open)) => assembleFlat(rest, index + 1, open :: stack)
           case Right(Right(done)) =>
             attach(done, stack) match {
               case Left(e)             => e.asLeft
               case Right(Right(top))   => Either.cond(rest.isEmpty, top, TrieError.Encoding(TrieError.EncodingReason.TrailingRecords))
-              case Right(Left(stack2)) => assembleFlat(rest, stack2)
+              case Right(Left(stack2)) => assembleFlat(rest, index + 1, stack2)
             }
         }
     }
@@ -548,20 +548,23 @@ object TrieProofs {
         } else attach(PBranch(o.segment, o.value, o.left, Some(node)), rest)
     }
 
-  /** One typed record: a finished node, or an open branch awaiting children. */
-  private def record[H](r: W.TrieRecord)(implicit H: Hasher[H]): Either[TrieError, Either[Open[H], ProofNode[H]]] = {
-    def digest(b: scodec.bits.ByteVector): Either[TrieError, Digest[H]] =
-      Digest.fromBytes[H](b).leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Record, e)))
+  /** One typed record, the `index`th in pre-order: a finished node, or an open branch awaiting children. */
+  private def record[H](r: W.TrieRecord, index: Int)(implicit H: Hasher[H]): Either[TrieError, Either[Open[H], ProofNode[H]]] = {
+    def digest(field: TrieError.RecordField)(b: scodec.bits.ByteVector): Either[TrieError, Digest[H]] =
+      Digest
+        .fromBytes[H](b)
+        .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Record(index, field), e)))
     r match {
-      case W.TrieStub(h)    => digest(h).map(d => Stub(d).asRight)
-      case W.TrieLeaf(s, v) => (NodeCodec.fromWire(s), digest(v)).mapN((seg, d) => (PLeaf(seg, d): ProofNode[H]).asRight)
+      case W.TrieStub(h) => digest(TrieError.RecordField.StubHash)(h).map(d => Stub(d).asRight)
+      case W.TrieLeaf(s, v) =>
+        (NodeCodec.fromWire(s), digest(TrieError.RecordField.LeafValue)(v)).mapN((seg, d) => (PLeaf(seg, d): ProofNode[H]).asRight)
       case W.TrieBranch(s, v, c) =>
         val (left, right) = c match {
           case W.TrieChildren.Left  => (true, false)
           case W.TrieChildren.Right => (false, true)
           case W.TrieChildren.Both  => (true, true)
         }
-        (NodeCodec.fromWire(s), v.traverse(digest)).tupled.flatMap {
+        (NodeCodec.fromWire(s), v.traverse(digest(TrieError.RecordField.BranchValue))).tupled.flatMap {
           case (seg, value) =>
             Either.cond(
               Node.validBranch(value, (if (left) 1 else 0) + (if (right) 1 else 0)),

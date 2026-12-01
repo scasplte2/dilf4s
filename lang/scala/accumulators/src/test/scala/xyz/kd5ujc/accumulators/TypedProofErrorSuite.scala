@@ -26,7 +26,7 @@ object TypedProofErrorSuite extends FunSuite {
     // Each owned sum is checked separately below to stay within compiler inline depth.
     case _: MerkleError.ProofReason | _: MerkleError.ProofForm | _: MerkleError.DigestSubject | _: MerkleError.EncodingReason => true
     case _: TrieError.KeyReason | _: TrieError.NodeReason | _: TrieError.ProofReason | _: TrieError.DigestSubject             => true
-    case _: TrieError.EncodingReason | _: TrieError.Query                                                                     => true
+    case _: TrieError.EncodingReason | _: TrieError.Query | _: TrieError.RecordField                                          => true
     case _: PoseidonMerkleError.ElementSubject | _: PoseidonMerkleError.EncodingReason                                        => true
     case _: Option[t] => typedField[t]
     case _: Vector[t] => typedField[t]
@@ -82,6 +82,7 @@ object TypedProofErrorSuite extends FunSuite {
       .and(expect(typedPayloads[TrieError.DigestSubject], "trie digest subjects are typed"))
       .and(expect(typedPayloads[TrieError.EncodingReason], "trie encoding reasons retain causes"))
       .and(expect(typedPayloads[TrieError.Query], "trie queries are closed cases"))
+      .and(expect(typedPayloads[TrieError.RecordField], "trie record fields are closed cases"))
       .and(expect(typedPayloads[PoseidonMerkleError], "PoseidonMerkleError payloads must be typed"))
       .and(expect(typedPayloads[PoseidonMerkleError.ElementSubject], "Poseidon element subjects are typed"))
       .and(expect(typedPayloads[PoseidonMerkleError.EncodingReason], "Poseidon encoding reasons retain causes"))

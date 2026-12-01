@@ -7,10 +7,11 @@ import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleErrorKind, MerkleHashing, MerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieErrorKind, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.merkle_vectors.MerkleProofKind
+import xyz.kd5ujc.models.trie_vectors.{TrieRangeEntries, TrieRangeListing, TrieRangeResult}
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -342,19 +343,25 @@ object ProofOpsSuite extends IOSuite {
 
   test("trie_range_verify: every range listing of trie_v1, complete or not covered, and a missing entry is caught") { f =>
     IO {
-      fixtures(f).foldMap { fx =>
+      val results = fixtures(f).flatMap { fx =>
+        get(fx.hcursor.downField("proof").downField("rangeListings").as[List[Json]])
+          .map(l => get(TrieRangeListing.codec.decoder.decode(get(CanonicalJson.parse(l.noSpaces)))).result)
+      }
+      expect.same(15, results.size).and(expect.same(3, results.count(_ == TrieRangeResult.NotCovered))) |+| fixtures(f).foldMap { fx =>
         val c = fx.hcursor
         val (md, root, proof) = (mode(get(c.downField("mode").as[Json])), rootOf(fx), proofOf(fx))
         val vs = values(fx)
         get(c.downField("proof").downField("rangeListings").as[List[Json]]).foldMap { l =>
-          val from = CBytes(hex(str(l.hcursor.downField("from"))))
-          val until = rangeEnd(l).fold[CanonicalValue](CNull)(CBytes(_))
+          // each row read through the generated codec, so its result is one of the schema's two closed forms
+          val row = get(TrieRangeListing.codec.decoder.decode(get(CanonicalJson.parse(l.noSpaces))))
+          val from = CBytes(hex(row.from))
+          val until = row.until.fold[CanonicalValue](CNull)(u => CBytes(hex(u)))
           val entries = (ks: List[String]) => a(ks.map(k => a(CBytes(hex(k)), CBytes(vs(k))))*)
           val run = (ks: List[String]) => call(f.jlvm, Op.TrieRangeVerify, md, root, from, until, entries(ks), proof)
-          l.hcursor.downField("result").as[String].toOption match {
-            case Some(_) => expect.same(notCovered(Op.TrieRangeVerify, TrieError.Query.Range), run(Nil))
-            case None =>
-              val listed = get(l.hcursor.downField("result").downField("entries").as[List[Json]]).map(e => str(e.hcursor.downField("key")))
+          row.result match {
+            case TrieRangeResult.NotCovered => expect.same(notCovered(Op.TrieRangeVerify, TrieError.Query.Range), run(Nil))
+            case TrieRangeEntries(listing) =>
+              val listed = listing.toList.map(_.key)
               expect
                 .same(Right(True), run(listed))
                 .and(expect(listed.isEmpty || run(listed.drop(1)) == Right(False), "an omitted entry"))

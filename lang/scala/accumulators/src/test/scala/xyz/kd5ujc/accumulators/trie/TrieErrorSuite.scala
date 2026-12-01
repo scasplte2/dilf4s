@@ -1,7 +1,7 @@
 package xyz.kd5ujc.accumulators.trie
 
 import xyz.kd5ujc.accumulators.{ProofFixture, ProofInput}
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, ValueKind}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Hasher, Sha256}
 import xyz.kd5ujc.models.{trie => W}
 
@@ -10,7 +10,7 @@ import weaver.FunSuite
 
 /** Each trie refusal is its exact case, with its typed reason, its digests' bytes and its retained cause. */
 object TrieErrorSuite extends FunSuite {
-  import TrieError.{DigestSubject, EncodingReason, ProofReason, Query}
+  import TrieError.{DigestSubject, EncodingReason, ProofReason, Query, RecordField}
 
   private val T = TrieHashing[Sha256]
   private val H = Hasher[Sha256]
@@ -50,17 +50,40 @@ object TrieErrorSuite extends FunSuite {
   test("decoding names the record fault and retains the digest refusal") {
     val heavy = ProofFixture.get(BuiltValues.build(BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1)))
     val notRecords = CanonicalValue.EmptyMap
-    val decodeCause = W.TrieProof.codec.decoder.decode(notRecords).swap.toOption
     expect
       .same(Left(TrieError.Encoding(EncodingReason.ProofWeight(ProofInput.MaxProofWeight))), TrieProofs.decode[Sha256](heavy))
       .and(
-        expect.same(decodeCause.map(c => TrieError.Encoding(EncodingReason.Decode(c))), TrieProofs.decode[Sha256](notRecords).swap.toOption)
+        expect.same(
+          Left(
+            TrieError.Encoding(EncodingReason.Decode(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Array), ValueKind.Map))))
+          ),
+          TrieProofs.decode[Sha256](notRecords)
+        )
       )
-      .and(expect(decodeCause.isDefined, "a map is not a record list"))
       .and(
         expect.same(
-          Left(TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Record, short))),
+          Left(TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Record(0, RecordField.StubHash), short))),
           TrieProofs.decode[Sha256](records(W.TrieStub(ByteVector.fill(31)(1))))
+        )
+      )
+      .and(
+        expect.same(
+          Left(TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Record(0, RecordField.BranchValue), short))),
+          TrieProofs.decode[Sha256](
+            records(W.TrieBranch(W.TrieSegment(0L, ByteVector.empty), Some(ByteVector.fill(31)(1)), W.TrieChildren.Left), stub)
+          )
+        )
+      )
+      .and(
+        expect.same(
+          Left(TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Record(2, RecordField.LeafValue), short))),
+          TrieProofs.decode[Sha256](
+            records(
+              W.TrieBranch(W.TrieSegment(0L, ByteVector.empty), None, W.TrieChildren.Both),
+              stub,
+              W.TrieLeaf(W.TrieSegment(0L, ByteVector.empty), ByteVector.fill(31)(1))
+            )
+          )
         )
       )
       .and(

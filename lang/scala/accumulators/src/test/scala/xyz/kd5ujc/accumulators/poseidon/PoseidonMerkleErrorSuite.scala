@@ -1,9 +1,8 @@
 package xyz.kd5ujc.accumulators.poseidon
 
 import xyz.kd5ujc.accumulators.{ProofFixture, ProofInput}
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, IntegerBound, Preview}
 import xyz.kd5ujc.core.hash.{Fr, PoseidonError}
-import xyz.kd5ujc.models.poseidon.{PoseidonMerkleProof => Wire}
 
 import weaver.FunSuite
 
@@ -27,29 +26,24 @@ object PoseidonMerkleErrorSuite extends FunSuite {
         .flatMap(r => CanonicalValue.array(Vector(CanonicalValue.CInt(0), r)))
         .flatMap(siblings => CanonicalValue.map(List("position" -> CanonicalValue.CInt(1), "siblings" -> siblings)))
     )
-    val cause = Wire.codec.decoder.decode(wire).swap.toOption
-    expect(cause.isDefined, "the schema bounds siblings below r")
-      .and(
-        expect.same(
-          cause.map(c => PoseidonMerkleError.Encoding(EncodingReason.Decode(c))),
-          PoseidonMerkleProof.fromCanonical(wire).swap.toOption
-        )
-      )
+    val bound = DecodeReason.IntegerRange(254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
+    expect.same(
+      Left(PoseidonMerkleError.Encoding(EncodingReason.Decode(DecodeFailure(List(Preview.of("siblings"), Preview.of("[1]")), bound)))),
+      PoseidonMerkleProof.fromCanonical(wire)
+    )
   }
 
   test("a heavy input is refused by the limit and a malformed one retains the decoder's failure") {
     val heavy = ProofFixture.get(BuiltValues.build(BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1)))
-    val cause = Wire.codec.decoder.decode(CanonicalValue.EmptyMap).swap.toOption
     expect
       .same(
         Left(PoseidonMerkleError.Encoding(EncodingReason.ProofWeight(ProofInput.MaxProofWeight))),
         PoseidonMerkleProof.fromCanonical(heavy)
       )
-      .and(expect(cause.isDefined, "an empty map is not a proof"))
       .and(
         expect.same(
-          cause.map(c => PoseidonMerkleError.Encoding(EncodingReason.Decode(c))),
-          PoseidonMerkleProof.fromCanonical(CanonicalValue.EmptyMap).swap.toOption
+          Left(PoseidonMerkleError.Encoding(EncodingReason.Decode(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of("position")))))),
+          PoseidonMerkleProof.fromCanonical(CanonicalValue.EmptyMap)
         )
       )
   }

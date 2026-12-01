@@ -135,17 +135,24 @@ object TrieError {
     /** The trusted root. */
     case Root
 
-    /** A proof record's stub hash or value hash. */
-    case Record
+    /** A proof record's digest, by the record's pre-order index and which field holds it. */
+    case Record(index: Int, field: RecordField)
 
     /** A caller's value hash, by its entry's index. */
     case ValueHash(index: Int)
 
     def label: String = this match {
-      case Root             => "root"
-      case Record           => "a proof record"
-      case ValueHash(index) => s"value hash $index"
+      case Root                 => "root"
+      case Record(index, field) => s"record $index's ${field.label}"
+      case ValueHash(index)     => s"value hash $index"
     }
+  }
+
+  /** The digest field of a proof record. */
+  enum RecordField(val label: String) {
+    case StubHash extends RecordField("stub hash")
+    case LeafValue extends RecordField("leaf value hash")
+    case BranchValue extends RecordField("branch value hash")
   }
 
   /** Records, segments, digests or arguments that do not decode. */
