@@ -350,6 +350,11 @@ object Cbor {
 
   sealed private trait Step
   final private case class Read(pos: Long, stack: List[Frame], depth: Int) extends Step
+
+  /**
+   * A complete value encoded at `start..end`. A closed container's start is not tracked: it is delivered with its end
+   * for both, which is where a container met as a map key is refused, as the other implementations do.
+   */
   final private case class Deliver(value: CanonicalValue, start: Long, end: Long, stack: List[Frame], depth: Int) extends Step
 
   sealed private trait Item
@@ -384,7 +389,7 @@ object Cbor {
         Either.cond(end == in.size, v, TrailingBytes(end))
 
       case Deliver(v, _, end, ArrayFrame(remaining, acc) :: rest, depth) =>
-        if (remaining == 1) run(in, maxDepth, keys, numbers, Deliver(CanonicalValue.decodedArray(acc :+ v), -1, end, rest, depth - 1))
+        if (remaining == 1) run(in, maxDepth, keys, numbers, Deliver(CanonicalValue.decodedArray(acc :+ v), end, end, rest, depth - 1))
         else run(in, maxDepth, keys, numbers, Read(end, ArrayFrame(remaining - 1, acc :+ v) :: rest, depth))
 
       case Deliver(key: CText, start, end, MapFrame(remaining, acc, lastKey, None) :: rest, depth) =>
@@ -401,7 +406,7 @@ object Cbor {
 
       case Deliver(v, _, end, MapFrame(remaining, acc, _, Some((key, keyBytes))) :: rest, depth) =>
         if (remaining == 1)
-          run(in, maxDepth, keys, numbers, Deliver(CanonicalValue.decodedMap(acc :+ (key -> v), keys), -1, end, rest, depth - 1))
+          run(in, maxDepth, keys, numbers, Deliver(CanonicalValue.decodedMap(acc :+ (key -> v), keys), end, end, rest, depth - 1))
         else run(in, maxDepth, keys, numbers, Read(end, MapFrame(remaining - 1, acc :+ (key -> v), Some(keyBytes), None) :: rest, depth))
     }
 

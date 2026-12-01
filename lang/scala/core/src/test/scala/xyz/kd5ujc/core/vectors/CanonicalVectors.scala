@@ -339,6 +339,9 @@ object CanonicalVectors {
     hex"a2616101616102",
     hex"a16161f6",
     hex"a10101",
+    // a key that is a non-empty array, and one that is a non-empty map
+    hex"a1810000",
+    hex"a1a161610000",
     hex"63eda080",
     hex"62c0af",
     hex"0000",

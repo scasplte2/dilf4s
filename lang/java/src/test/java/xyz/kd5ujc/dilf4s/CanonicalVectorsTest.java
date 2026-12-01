@@ -152,7 +152,7 @@ public class CanonicalVectorsTest {
 
   @Test
   void cborRejections() {
-    check("cborRejections", 60, r -> () -> {
+    check("cborRejections", 62, r -> () -> {
       final CanonicalError e = err(Cbor.decode(hex(str(r, "cbor"))), str(r, "cbor"));
       assertEquals(kind(CanonicalErrorKind::fromWire, str(r, "error")), kind(CanonicalErrorKind::fromWire, e.kind()), "the refusal of " + str(r, "cbor"));
       r.get("limit").ifPresent(l -> assertEquals(big(l).longValueExact(), limitOf(e), "the limit"));
