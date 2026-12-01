@@ -771,6 +771,13 @@ object MeteringSuite extends IOSuite {
         .and(expect(required < whole, s"$d: $what: the prefix's sum $required is under the whole list's $whole"))
     }
 
+  /** The exact value and gas used at `limit`, under every driver: a charge that is payable is paid in full. */
+  private def paidAt(jlvm: Jlvm, p: Program, data: CanonicalValue, limit: Long, value: CanonicalValue) =
+    Config.Driver.values.toList.foldMap { d =>
+      val out = jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit.of(limit), driver = d))
+      expect.same(Right(value), out.result).and(expect.same(limit, out.gasUsed.value))
+    }
+
   test("a computed path of a million segments is counted only as far as the gas left pays for") { jlvm =>
     val p = program("""{"var": {"var": "path"}}""")
     val n = 1000000
@@ -780,8 +787,8 @@ object MeteringSuite extends IOSuite {
     val before = eval(jlvm, p, data(0)).gasUsed.value
     val whole = before + per * n
     IO(
-      expect
-        .same(before + per * 10, eval(jlvm, p, data(10), limit = before + per * 10).gasUsed.value)
+      // the data has no key "a": the path reads null
+      paidAt(jlvm, p, data(10), before + per * 10, CNull)
         .and(refusedAfter(jlvm, p, data(n), before + per * 10, before + per * 11, whole, "ten segments payable"))
         .and(refusedAfter(jlvm, p, data(n), before, before + per, whole, "no segment payable"))
         .and(refusedAfter(jlvm, p, data(11), before + per * 10, before + per * 11, before + per * 11 + 1, "one segment short"))
@@ -799,32 +806,85 @@ object MeteringSuite extends IOSuite {
     val whole = counted + per * n
     IO(
       expect(per > 0, s"max sizes each argument: $per")
-        .and(expect.same(Right(CInt(1)), eval(jlvm, p, data(n), limit = whole).result))
-        .and(expect.same(whole, eval(jlvm, p, data(n), limit = whole).gasUsed.value))
+        .and(paidAt(jlvm, p, data(n), whole, CInt(1)))
         .and(refusedAfter(jlvm, p, data(n), counted + per * 10, counted + per * 11, whole, "ten elements payable"))
         .and(refusedAfter(jlvm, p, data(n), counted, counted + per, whole, "no element payable"))
         .and(refusedAfter(jlvm, p, data(n), whole - 1, whole, whole + 1, "one gas short"))
     )
   }
 
-  test("a million keys of missing are priced only as far as the gas left pays for") { jlvm =>
-    val p = program("""{"missing": [{"var": "keys"}]}""")
+  /** `missing` (`{"missing": [keys]}`) and `missing_some` (`{"missing_some": [1, keys]}`) over a caller's key list. */
+  private def missingKeys(jlvm: Jlvm, op: Op, json: String) = {
+    val p = program(json)
     val n = 1000000
     val key = t("k")
     val per = S.pathText(key).value
-    def data(keys:    Int) = obj("keys" -> arr(Vector.fill(keys)(key)))
-    def sizedAt(keys: Int) = S.sized(Op.Missing, Vector(arr(Vector.fill(keys)(key)))).value
-    // no key pays everything but the keys' own charges: the array's size charge is O(1), and comes before any key's
+    def keys(count:    Int) = arr(Vector.fill(count)(key))
+    def data(count:    Int) = obj("keys" -> keys(count))
+    def args(count:    Int) = if (op == Op.MissingSome) Vector(CInt(1), keys(count)) else Vector(keys(count))
+    def sizedAt(count: Int) = S.sized(op, args(count)).value
+    // no key pays everything but the keys' own charges: the arguments' size charge is O(1), and comes before any key's
     val before = eval(jlvm, p, data(0)).gasUsed.value - sizedAt(0)
-    val whole = before + sizedAt(n) + per * n
-    IO(
-      expect(per > 0, s"each key pays for its text: $per")
-        .and(expect.same(whole, eval(jlvm, p, data(n), limit = whole).gasUsed.value))
-        .and(
-          refusedAfter(jlvm, p, data(n), before + sizedAt(n) + per * 10, before + sizedAt(n) + per * 11, whole, "ten keys payable")
-        )
-        .and(refusedAfter(jlvm, p, data(n), before, before + sizedAt(n) + per, whole, "not even the array's size payable"))
-        .and(refusedAfter(jlvm, p, data(n), whole - 1, whole, whole + 1, "one gas short"))
-    )
+    def whole(count: Int) = before + sizedAt(count) + per * count
+    expect(per > 0, s"each key pays for its text: $per")
+      // the data has no key "k": every key is missing
+      .and(paidAt(jlvm, p, data(1000), whole(1000), keys(1000)))
+      .and(
+        refusedAfter(jlvm, p, data(n), before + sizedAt(n) + per * 10, before + sizedAt(n) + per * 11, whole(n), "ten keys payable")
+      )
+      .and(refusedAfter(jlvm, p, data(n), before, before + sizedAt(n) + per, whole(n), "not even the size charge payable"))
+      .and(refusedAfter(jlvm, p, data(1000), whole(1000) - 1, whole(1000), whole(1000) + 1, "one gas short"))
+  }
+
+  test("a million keys of missing are priced only as far as the gas left pays for") { jlvm =>
+    IO(missingKeys(jlvm, Op.Missing, """{"missing": [{"var": "keys"}]}"""))
+  }
+
+  test("a million keys of missing_some are priced only as far as the gas left pays for") { jlvm =>
+    IO(missingKeys(jlvm, Op.MissingSome, """{"missing_some": [1, {"var": "keys"}]}"""))
+  }
+
+  /** [[S]], counting in `splits` each time the rate of `split` is read: once per key a lookup prices. */
+  private def countingSplit(splits: AtomicLong): GasSchedule =
+    S.copy(ops = new scala.collection.immutable.AbstractMap[Op, OpCost] {
+      def get(op: Op): Option[OpCost] = {
+        if (op == Op.Split) splits.incrementAndGet(): Unit
+        S.ops.get(op)
+      }
+      def iterator: Iterator[(Op, OpCost)] = S.ops.iterator
+      def removed(op:               Op): Map[Op, OpCost] = S.ops.removed(op)
+      def updated[V1 >: OpCost](op: Op, cost: V1): Map[Op, V1] = S.ops.updated(op, cost)
+    })
+
+  test("the evaluator prices exactly the keys the gas left pays for, and one more: never the rest of a million") { jlvm =>
+    val p = program("""{"missing": [{"var": "keys"}]}""")
+    val key = t("k")
+    val per = S.pathText(key).value
+    def data(count:    Int) = obj("keys" -> arr(Vector.fill(count)(key)))
+    def sizedAt(count: Int) = S.sized(Op.Missing, Vector(arr(Vector.fill(count)(key)))).value
+    val before = eval(jlvm, p, data(0)).gasUsed.value - sizedAt(0)
+    val n = 1000000
+    val million = data(n)
+    def priced(d: Config.Driver, limit: Long, over: CanonicalValue): IO[(Outcome, Long)] =
+      IO(new AtomicLong).flatMap { splits =>
+        IO {
+          val out = jlvm.evaluate(p, over, Map.empty, Config(limit = GasLimit.of(limit), schedule = countingSplit(splits), driver = d))
+          (out, splits.get)
+        }
+      }
+    Config.Driver.values.toList.foldMapM { d =>
+      for {
+        ten  <- priced(d, before + sizedAt(n) + per * 10, million)
+        none <- priced(d, before, million)
+        all  <- priced(d, before + sizedAt(1000) + per * 1000, data(1000))
+      } yield
+        expect
+          .same(11L, ten._2)
+          .and(expect.same(Left(JlvmError.OutOfGas(before + sizedAt(n) + per * 11, before + sizedAt(n) + per * 10)), ten._1.result))
+          .and(expect.same(1L, none._2))
+          .and(expect.same(Left(JlvmError.OutOfGas(before + sizedAt(n) + per, before)), none._1.result))
+          .and(expect.same(1000L, all._2))
+          .and(expect.same(before + sizedAt(1000) + per * 1000, all._1.gasUsed.value))
+    }
   }
 }

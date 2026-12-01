@@ -147,8 +147,9 @@ object GasSuite extends SimpleIOSuite {
     } yield (op, args)
     val searching = cases.count { case (op, args) => V1.cost(op).search.exists(GasSchedule.searched(_, args).value > 0) }
     val merging = cases.count { case (op, args) => V1.cost(op).merging.exists(GasSchedule.merged(_, args).value > 0) }
-    expect(searching > 0, "some case pays a search")
-      .and(expect(merging > 0, "some case pays a merging"))
+    expect
+      .same(8, searching)
+      .and(expect.same(1, merging))
       .and(cases.foldMap {
         case (op, args) =>
           val c = V1.cost(op)
