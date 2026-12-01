@@ -311,7 +311,11 @@ object Proofs {
       listing(rangeOf(from, Option.when(until.isPresent)(until.orElse(Array.emptyByteArray))))
   }
 
-  /** `TrieProofs.verify`: the proof decoded and its root recomputed under `m`; another root is `RootMismatch`. */
+  /**
+   * `TrieProofs.verify`: the proof decoded and its root recomputed under `m`; another root is `RootMismatch`. The proof
+   * is decoded and its structure checked before the root is read, so a root of another width is no root of this trie:
+   * `RootMismatch` naming it by its length (docs/specs/conformance.md §8), as the TypeScript and Python SDKs answer.
+   */
   def trieCheck(a: Algorithm, m: KeyMode, root: Array[Byte], proof: CanonicalValue): Result[VerifiedTrie, JTrieError] =
     trieCheckOf(Hashes.hasher(a), m, root, proof)
 
@@ -321,11 +325,13 @@ object Proofs {
     def entries(l: List[(scodec.bits.BitVector, Digest[H])]): List[(ByteVector, Array[Byte])] = l.map {
       case (p, d) => p.toByteVector -> d.bytes.toArray
     }
-    trie(
+    Values.result(
       for {
-        r <- digestOf[H](root).leftMap(trieDigest(TrieError.DigestSubject.Root))
-        p <- TrieProofs.decode[H](proof)
-        v <- TrieProofs.verify(m, r, p)
+        p <- TrieProofs.decode[H](proof).leftMap(Errors.trieError)
+        v <- digestOf[H](root).fold(
+          _ => TrieProofs.computedRoot(m, p).leftMap(Errors.trieError).flatMap(Errors.trieRootWidth(root.length, _).asLeft),
+          TrieProofs.verify(m, _, p).leftMap(Errors.trieError)
+        )
       } yield
         new VerifiedTrie(
           key =>

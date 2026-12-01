@@ -29,6 +29,8 @@ pyo3 = { version = "=0.30.1", default-features = false, features = ["macros", "a
 # NFKD, exactly as dilf4s-signing normalises BIP-39 words (the same crate and version, unified by the lockfile), so a
 # word list's duplicates are refused before any word is copied
 unicode-normalization = { version = "0.1", default-features = false }
+# A checked trie proof borrows the proof it checked: the cell holds both, so a proof is hashed once, when it is checked
+self_cell = { version = "1.3", default-features = false }
 
 # lang/rust's lints, as strict
 [lints.rust]

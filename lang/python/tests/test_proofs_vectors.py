@@ -252,6 +252,26 @@ def test_trie_fixtures() -> None:
         assert kind_of(err(trie_check(T, mode, other, proof), "mismatch")) == "RootMismatch"
 
 
+def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
+    """One check, kept: repeated and interleaved queries of one checked proof give the vectors' answers each time."""
+    for f in TRIE["fixtures"]:
+        mode, proof = mode_of(f["mode"]), value_of(f["proof"]["cbor"])
+        checked = ok(trie_check(T, mode, bytes.fromhex(f["root"]), proof), f["name"])
+        for turn in range(3):
+            for row in f["proof"]["lookups"]:
+                got = lookup_hex(ok(checked.lookup(bytes.fromhex(row["key"])), "lookup"))
+                assert got == row["result"], f"{f['name']}: lookup {row['key']}, turn {turn}"
+            for row in f["proof"]["prefixListings"]:
+                got = listing_hex(ok(checked.prefix(bytes.fromhex(row["prefix"])), "prefix"))
+                assert got == row["entries"], f"{f['name']}: prefix {row['prefix']}, turn {turn}"
+            for row in f["proof"]["rangeListings"]:
+                until = None if row.get("until") is None else bytes.fromhex(row["until"])
+                got = listing_hex(ok(checked.range(bytes.fromhex(row["from"]), until), "range"))
+                expected = row["result"] if row["result"] == "notCovered" else row["result"]["entries"]
+                assert got == expected, f"{f['name']}: range from {row['from']}, turn {turn}"
+            assert ok(checked.encode(), "encode") == proof, f"{f['name']}: encode, turn {turn}"
+
+
 def test_trie_malformed_rows() -> None:
     def check(c: Json) -> str | None:
         got = trie_verify_proof(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), value_of(c["cbor"]))

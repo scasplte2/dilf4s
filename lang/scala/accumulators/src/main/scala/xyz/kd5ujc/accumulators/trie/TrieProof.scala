@@ -390,15 +390,17 @@ object TrieProofs {
 
   /** Recomputes the root, enforcing the branch invariant, the mode, and the key-length bound. */
   def verify[H](mode: KeyMode, root: Digest[H], proof: TrieProof[H])(implicit T: TrieHashing[H]): Either[TrieError, VerifiedProof[H]] =
-    proof.top
-      .fold(T.empty.asRight[TrieError])(top =>
-        // one heavier than any decoder accepts (a shared subtree, a lazy segment), refused as decoding would refuse it
-        if (withinProofWeight(top)) hash(mode, top, 0L).value
-        else TrieError.Encoding(TrieError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight)).asLeft
-      )
-      .flatMap(computed =>
-        Either.cond(computed == root, new VerifiedProof[H](proof.top), TrieError.rootMismatch(root.bytes, computed.bytes))
-      )
+    computedRoot(mode, proof).flatMap(computed =>
+      Either.cond(computed == root, new VerifiedProof[H](proof.top), TrieError.rootMismatch(root.bytes, computed.bytes))
+    )
+
+  /** The root the partial trie hashes to, after the structural checks of `verify`: what a trusted root must equal. */
+  def computedRoot[H](mode: KeyMode, proof: TrieProof[H])(implicit T: TrieHashing[H]): Either[TrieError, Digest[H]] =
+    proof.top.fold(T.empty.asRight[TrieError])(top =>
+      // one heavier than any decoder accepts (a shared subtree, a lazy segment), refused as decoding would refuse it
+      if (withinProofWeight(top)) hash(mode, top, 0L).value
+      else TrieError.Encoding(TrieError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight)).asLeft
+    )
 
   private def hash[H](mode: KeyMode, node: ProofNode[H], depth: Long)(implicit T: TrieHashing[H]): Eval[Either[TrieError, Digest[H]]] =
     node match {
