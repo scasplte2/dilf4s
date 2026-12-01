@@ -18,8 +18,7 @@ refusal. An argument of the wrong type is `Err(TypeMismatch(...))`.
 `SigningKey.sign` takes 32 bytes of `randomness` for the randomised schemes. For `"ristretto255-Schnorr"` the nonce is
 derived from that randomness and the signing key only, not from the message (`docs/specs/signing.md` §1.5). Reusing
 the same 32 bytes with one key for two different messages reveals the signing key to anyone who sees both signatures.
-Pass `secrets.token_bytes(32)` on every call, keep it secret, and never derive it from a counter, a timestamp or the
-message.
+Pass `secrets.token_bytes(32)` on every call, and never reuse a value.
 
 ## Building
 

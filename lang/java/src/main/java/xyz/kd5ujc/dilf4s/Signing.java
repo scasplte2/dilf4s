@@ -62,8 +62,8 @@ public final class Signing {
   }
 
   /**
-   * A key and its chain code, for hierarchical derivation. The arrays are copied in and out; {@code toString} never shows
-   * the key.
+   * A key and its chain code, for hierarchical derivation. The arrays are copied in and out; {@code toString} shows
+   * neither: with the chain code and the public key, one soft child's private key gives the parent's.
    *
    * @param key the signing key
    * @param chainCode the chain code
@@ -96,7 +96,7 @@ public final class Signing {
 
     @Override
     public String toString() {
-      return "ExtendedKey(<redacted>, chainCode=" + Bytes.hex(chainCode) + ")";
+      return "ExtendedKey(<redacted>)";
     }
   }
 

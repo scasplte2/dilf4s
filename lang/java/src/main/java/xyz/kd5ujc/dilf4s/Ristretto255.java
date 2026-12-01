@@ -35,13 +35,11 @@ public final class Ristretto255 {
   /**
    * The signature of {@code message} with {@code randomness} for its nonce.
    *
-   * <p><strong>{@code randomness} must be fresh for every signature, uniformly random and secret.</strong> Draw
-   * {@link #RANDOMNESS_LENGTH} new bytes from {@link java.security.SecureRandom} for each call. Never reuse a value,
-   * never derive it from a counter, a timestamp or the message, and never keep one to sign again: the nonce does not
-   * depend on the message, so the same randomness under the same key for two different messages reveals the signing
-   * key to anyone who sees both signatures. Randomness an observer can predict or learn reveals the key from a single
-   * signature. Signing the same message twice with the same randomness gives the same signature and reveals nothing
-   * more.
+   * <p><strong>{@code randomness} must be fresh for every signature.</strong> Draw {@link #RANDOMNESS_LENGTH} new
+   * bytes from {@link java.security.SecureRandom} for each call. Never reuse a value, and never keep one to sign
+   * again: the nonce does not depend on the message, so the same randomness under the same key for two different
+   * messages reveals the signing key to anyone who sees both signatures. Signing the same message twice with the same
+   * randomness gives the same signature and reveals nothing more.
    *
    * @param signingKey 32 bytes
    * @param message the message

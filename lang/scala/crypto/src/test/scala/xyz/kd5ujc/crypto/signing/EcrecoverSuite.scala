@@ -122,6 +122,9 @@ object EcrecoverSuite extends IOSuite with Checkers {
 
   private val gx = hex"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
   private val gy = hex"483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+
+  /** `p - gy`: the odd y of the generator's twin. */
+  private val negGy = hex"b7c52588d95c3b9aa25b0403f1eef75702e84bb7597aabe663b82f6f04ef2777"
   private val fieldPrime = hex"fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"
   private def word(last:  Int): ByteVector = ByteVector.fill(31)(0) :+ last.toByte
   private def tagged(tag: Int, rest: ByteVector*): ByteVector = rest.foldLeft(ByteVector(tag.toByte))(_ ++ _)
@@ -131,10 +134,13 @@ object EcrecoverSuite extends IOSuite with Checkers {
 
   pureTest("an address is of a 33-byte 02/03 key or a 65-byte 04 key") {
     val generator = hex"7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+    val oddTwin = hex"80c0dbf239224071c59dd8970ab9d542e3414ab2"
     expect
       .same(Right(generator), Ecrecover.address(tagged(2, gx)))
       .and(expect.same(Right(generator), Ecrecover.address(tagged(4, gx, gy))))
-      .and(expect(Ecrecover.address(tagged(3, gx)).exists(_ != generator), "the odd-y twin is another key"))
+      // the generator's odd-y twin is another key
+      .and(expect.same(Right(oddTwin), Ecrecover.address(tagged(3, gx))))
+      .and(expect.same(Right(oddTwin), Ecrecover.address(tagged(4, gx, negGy))))
   }
 
   pureTest("a key of another width is refused by its length, whatever its first byte") {
@@ -150,7 +156,7 @@ object EcrecoverSuite extends IOSuite with Checkers {
     ).foldMap(key => refusedFor(key, Length(key.size)))
   }
 
-  pureTest("SEC1's identity, hybrid and compact forms, and a tag at the other form's width, are refused by their tag") {
+  pureTest("the identity's tag, the hybrid and compact forms, and a tag at the other form's width, are refused by their tag") {
     import Ecrecover.KeyFault.Prefix
     List(
       // the identity's tag at a key's width
@@ -158,8 +164,10 @@ object EcrecoverSuite extends IOSuite with Checkers {
       ByteVector.fill(65)(0),
       tagged(0, gx),
       tagged(0, gx, gy),
-      // hybrid: the generator, whose y is even, under either tag (BouncyCastle's decoder reads the first)
+      // hybrid, each tag with the y of its parity (which BouncyCastle's decoder reads) and with the other
       tagged(6, gx, gy),
+      tagged(7, gx, negGy),
+      tagged(6, gx, negGy),
       tagged(7, gx, gy),
       // compact
       tagged(5, gx),

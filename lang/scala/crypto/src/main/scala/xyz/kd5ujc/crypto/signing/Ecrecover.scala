@@ -20,8 +20,8 @@ object Ecrecover {
 
   /**
    * Why bytes are not a public key. A key is SEC1's compressed form (`02` or `03`, then x: 33 bytes) or its uncompressed
-   * form (`04`, then x and y: 65 bytes); the identity (`00`), the hybrid forms (`06`, `07`) and the compact form (`05`)
-   * are not keys.
+   * form (`04`, then x and y: 65 bytes). SEC1's identity (`00`), X9.62's hybrid forms (`06`, `07`) and the compact form
+   * some libraries read (`05`, then x) are not keys.
    */
   enum KeyFault {
 
@@ -120,8 +120,9 @@ object Ecrecover {
 
   /**
    * The address of a public key: SEC1's compressed form (33 bytes, `02` or `03`) or its uncompressed form (65 bytes,
-   * `04`) of a point of the curve. BouncyCastle's decoder also reads the identity (`00`) and the hybrid forms (`06`,
-   * `07`), which are not keys, so the form is checked before it runs; a point it then decodes is never the identity.
+   * `04`) of a point of the curve. BouncyCastle's decoder also reads SEC1's identity (`00`) and X9.62's hybrid forms
+   * (`06`, `07`), which are not keys, so the form is checked before it runs; a point it then decodes is never the
+   * identity.
    */
   def address(key: ByteVector): Either[Error, ByteVector] =
     keyForm(key)

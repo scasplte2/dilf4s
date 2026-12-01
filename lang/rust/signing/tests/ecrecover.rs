@@ -147,11 +147,13 @@ fn an_uncompressed_key_has_the_same_address() {
 }
 
 const GY: &str = "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8";
+/// `p - GY`: the odd y of the generator's twin.
+const NEG_GY: &str = "b7c52588d95c3b9aa25b0403f1eef75702e84bb7597aabe663b82f6f04ef2777";
 /// The field prime `p`: an x-coordinate must be below it.
 const P: &str = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f";
 
-/// A key is exactly a 33-byte `02`/`03` or a 65-byte `04` encoding of a point of the curve: SEC1's identity (`00`) and
-/// hybrid (`06`/`07`) forms and every other length are refused, with the one refusal.
+/// A key is exactly a 33-byte `02`/`03` or a 65-byte `04` encoding of a point of the curve: SEC 1's identity (`00`),
+/// X9.62's hybrid forms (`06`/`07`) and every other length are refused, with the one refusal.
 #[test]
 fn an_address_is_of_a_compressed_or_uncompressed_key_only() {
     let generator = "7e5f4552091a69125d5dfcb7b8c2659029395bdf";
@@ -168,8 +170,10 @@ fn an_address_is_of_a_compressed_or_uncompressed_key_only() {
         zeros(65),
         format!("00{GX}"),
         format!("00{GX}{GY}"),
-        // hybrid: the generator, whose y is even, under either tag
+        // hybrid (X9.62), each tag with the y of its parity and with the other
         format!("06{GX}{GY}"),
+        format!("07{GX}{NEG_GY}"),
+        format!("06{GX}{NEG_GY}"),
         format!("07{GX}{GY}"),
         // a tag at the other form's width
         format!("04{GX}"),
@@ -190,8 +194,12 @@ fn an_address_is_of_a_compressed_or_uncompressed_key_only() {
     ] {
         assert_eq!(address_of_key(&b(&key)), Err(refused.clone()), "{key}");
     }
-    // SEC1's compact form (`05 || x`) is accepted here, as the even-y key: the reference refuses it (parity.md GAP-22)
+    // the `sec1` crate's compact form (`05 || x`, not a SEC 1 encoding) is accepted here, as the even-y key: the
+    // reference refuses it (parity.md GAP-22)
     assert_eq!(hex::encode(&address_of_key(&b(&format!("05{GX}"))).unwrap()), generator);
     // the generator's odd-y twin is another key
-    assert!(address_of_key(&b(&format!("03{GX}"))).is_ok());
+    let odd_twin = "80c0dbf239224071c59dd8970ab9d542e3414ab2";
+    for accepted in [format!("03{GX}"), format!("04{GX}{NEG_GY}")] {
+        assert_eq!(hex::encode(&address_of_key(&b(&accepted)).unwrap()), odd_twin, "{accepted}");
+    }
 }
