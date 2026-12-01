@@ -168,7 +168,16 @@ public class SigningVectorsTest {
     return label(Labels.KeyCheck.values(), str(r, "check"));
   }
 
-  /** Every keyRefusals row the binding can call, each with its exact refusal kind. */
+  /**
+   * The word-list rows' exact refusals. The binding gives the reason only as its message, and names no separator for a
+   * list refused by its size or code points.
+   */
+  private static final Map<String, KeyError> WORD_LIST_REFUSALS = Map.of(
+    "two-words", new KeyError.InvalidWordList("english: expected 2048 words, got 2", Optional.empty()),
+    "unassigned-code-point", new KeyError.InvalidWordList("english: a word holds a code point Unicode 15.0 does not assign", Optional.empty())
+  );
+
+  /** Every keyRefusals row the binding can call, each with its exact refusal kind, and the word-list rows' exact refusals. */
   @Test
   void keyRefusals() throws IOException {
     final Bip39.WordList words = english();
@@ -207,7 +216,15 @@ public class SigningVectorsTest {
         got.failure().map(e -> kind(KeyErrorKind::fromWire, e.kind())),
         str(r, "check") + " " + str(r, "name")
       );
+      if (check(r) == Labels.KeyCheck.WORD_LIST) {
+        assertEquals(Optional.of(WORD_LIST_REFUSALS.get(str(r, "name"))), got.failure(), str(r, "check") + " " + str(r, "name") + ": the refusal");
+      }
     }));
+    assertEquals(
+      WORD_LIST_REFUSALS.keySet(),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.WORD_LIST).map(r -> str(r, "name")).collect(Collectors.toSet()),
+      "the word-list rows"
+    );
     // a lone surrogate, which JSON vectors cannot carry
     final Bip39.Mnemonic m = ok(Bip39.toMnemonic(new byte[16], words), "mnemonic");
     assertEquals(
@@ -354,12 +371,33 @@ public class SigningVectorsTest {
         case EVOLVE -> Kes.load(c, hexAt(r, "key"), num(r, "period")).flatMap(k -> Kes.evolve(c, k)).map(x -> true);
         case VERIFY -> Kes.verify(c, hexAt(r, "verifyingKey"), num(r, "period"), hexAt(r, "message"), hexAt(r, "signature"));
       };
+      final String what = str(r, "check") + " " + str(r, "name");
       assertEquals(
         Labels.KesOutcome.of(str(r, "outcome")),
         got.fold(e -> new Labels.KesOutcome.Refused(kind(KesErrorKind::fromWire, e.kind())), Labels.KesOutcome.Verdict::new),
-        str(r, "check") + " " + str(r, "name")
+        what
       );
+      // a refusal whose payload is typed, exactly: the row's period, and the construction's periods
+      got.failure().ifPresent(e -> {
+        switch (e) {
+          case KesError.PeriodOutOfRange x -> assertEquals(new KesError.PeriodOutOfRange(num(r, "period"), periods(c)), x, what);
+          case KesError.Exhausted x -> assertEquals(new KesError.Exhausted(num(r, "period")), x, what);
+          // the binding gives these reasons only as text
+          case KesError.Malformed x -> {}
+          case KesError.InconsistentKey x -> {}
+          case TypeMismatch x -> {}
+        }
+      });
     }));
+  }
+
+  /** A construction's periods, from its parameters: 2^height, 2^(superHeight + subHeight) or 2^depth. */
+  private static long periods(Kes.Construction c) {
+    return switch (c) {
+      case Kes.Construction.Sum s -> 1L << s.height();
+      case Kes.Construction.Product p -> 1L << (p.superHeight() + p.subHeight());
+      case Kes.Construction.CardanoSum k -> 1L << k.depth();
+    };
   }
 
   private static Kes.Construction construction(String name, Value.Map p) {
