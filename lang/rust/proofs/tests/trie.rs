@@ -633,14 +633,72 @@ fn listings_of_many_keys_behind_a_long_prefix_are_not_expanded() {
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 
-/// No producer emits a proof every verifier refuses: one heavier than `MAX_PROOF_WEIGHT` is `TooLarge` at encoding.
+/// No producer emits a proof every verifier refuses. Every proof is built from records or a value, each bounded by
+/// `MAX_PROOF_WEIGHT`, so the heaviest weighs the limit and encodes; one byte more is refused when it is built
+/// (`Encoding`), before `to_value`'s `TooLarge` could apply. A one-leaf proof weighs `46` and its segment's bytes.
 #[test]
 fn a_proof_over_max_proof_weight_is_never_emitted() {
     let leaf = |bytes: usize| {
         let segment = TrieSegment { n: u64::try_from(bytes * 8).unwrap(), b: vec![0; bytes] };
-        TrieProof::<H>::from_records(&[TrieRecord::TrieLeaf(TrieLeaf { s: segment, v: vec![0; 32] })]).unwrap()
+        TrieProof::<H>::from_records(&[TrieRecord::TrieLeaf(TrieLeaf { s: segment, v: vec![0; 32] })])
     };
     let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
-    assert_eq!(leaf(usize::try_from(limit).unwrap()).to_value(), Err(TrieError::TooLarge { limit }));
-    assert!(leaf(1024).to_value().is_ok_and(|v| v.weight() <= limit));
+    let heaviest = usize::try_from(limit - 46).unwrap();
+    assert_eq!(leaf(heaviest).unwrap().to_value().map(|v| v.weight()), Ok(limit));
+    let over = TrieError::Encoding { reason: format!("{}", dilf4s_core::codec::over_weight(limit)) };
+    assert_eq!(leaf(heaviest + 1), Err(over));
+    assert!(leaf(1024).unwrap().to_value().is_ok_and(|v| v.weight() <= limit));
+}
+
+/// Records with one field `pad` bytes long.
+type Padded = Box<dyn Fn(usize) -> Vec<TrieRecord>>;
+
+/// Records whose value would weigh over `MAX_PROOF_WEIGHT` are refused by `from_records` as `from_value` refuses their
+/// value: `Encoding`, the decoder's over-weight failure (parity.md GAP-22, closed). At exactly the limit both go on to
+/// the same checks and give the same answer. Each shape pads one field so its value weighs the limit, then one more:
+/// a stub's digest, a leaf's value, a branch's segment bytes beside its value and child, and a valid proof's trailing
+/// stub.
+#[test]
+fn records_over_the_proof_weight_are_refused_as_their_value_is() {
+    let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
+    let over = Err(TrieError::Encoding { reason: format!("{}", dilf4s_core::codec::over_weight(limit)) });
+    let segment = |n: u64, b: Vec<u8>| TrieSegment { n, b };
+    let shapes: [(&str, Padded); 4] = [
+        ("stub", Box::new(|pad| vec![TrieRecord::TrieStub(TrieStub { h: vec![7; pad] })])),
+        ("leaf", Box::new(move |pad| vec![TrieRecord::TrieLeaf(TrieLeaf { s: segment(0, vec![]), v: vec![1; pad] })])),
+        (
+            "branch",
+            Box::new(move |pad| {
+                vec![
+                    TrieRecord::TrieBranch(TrieBranch {
+                        s: segment(8, vec![0; pad]),
+                        v: Some(vec![2; 32]),
+                        c: TrieChildren::Left,
+                    }),
+                    TrieRecord::TrieStub(TrieStub { h: vec![3; 32] }),
+                ]
+            }),
+        ),
+        (
+            "trailing",
+            Box::new(|pad| {
+                vec![
+                    TrieRecord::TrieStub(TrieStub { h: vec![4; 32] }),
+                    TrieRecord::TrieStub(TrieStub { h: vec![5; pad] }),
+                ]
+            }),
+        ),
+    ];
+    for (shape, records) in &shapes {
+        let base = TRIE_PROOF.encode(&records(0)).unwrap().weight();
+        let pad = usize::try_from(limit - base).unwrap();
+        let (at, past) = (records(pad), records(pad + 1));
+        let (at_value, past_value) = (TRIE_PROOF.encode(&at).unwrap(), TRIE_PROOF.encode(&past).unwrap());
+        assert_eq!((at_value.weight(), past_value.weight()), (limit, limit + 1), "{shape}");
+        assert_eq!(decode(&at), TrieProof::<H>::from_value(&at_value), "{shape} at the limit");
+        assert_ne!(decode(&at), over, "{shape} at the limit");
+        assert_eq!(decode(&past), over, "{shape} past the limit");
+        assert_eq!(TrieProof::<H>::from_value(&past_value), over, "{shape} past the limit, as a value");
+        assert_eq!(decode(&past).map_err(|e| e.kind()), Err(TrieErrorKind::Encoding), "{shape}");
+    }
 }

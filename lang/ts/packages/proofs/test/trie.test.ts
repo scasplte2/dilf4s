@@ -286,10 +286,42 @@ describe("refusals name a number by its size", () => {
 });
 
 describe("producing proofs", () => {
-  it("a proof over MAX_PROOF_WEIGHT is never emitted: TooLarge at encoding", () => {
-    const leaf = (n: number): trie.TrieProof =>
-      expectOk(trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(n * 8), b: new Uint8Array(n) }, v: new Uint8Array(32) }]), "a one-leaf proof");
-    expect(expectErr(leaf(Number(MAX_PROOF_WEIGHT)).encode(), "over")).toEqual({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
-    expect(expectOk(leaf(1024).encode(), "under").weight <= MAX_PROOF_WEIGHT).toBe(true);
+  // Every proof is built from records or a value, each bounded by MAX_PROOF_WEIGHT, so the heaviest weighs the limit
+  // and encodes; one byte more is refused when it is built (Encoding), before encode's TooLarge could apply. A one-leaf
+  // proof weighs 46 and its segment's bytes.
+  it("a proof over MAX_PROOF_WEIGHT is never emitted: refused when built", () => {
+    const leaf = (n: number): Result<trie.TrieProof, unknown> =>
+      trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(n * 8), b: new Uint8Array(n) }, v: new Uint8Array(32) }]);
+    const heaviest = Number(MAX_PROOF_WEIGHT) - 46;
+    expect(expectOk(expectOk(leaf(heaviest), "the heaviest").encode(), "encodes").weight).toBe(MAX_PROOF_WEIGHT);
+    expect(expectErr(leaf(heaviest + 1), "over")).toEqual({ kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` });
+    expect(expectOk(expectOk(leaf(1024), "under").encode(), "under").weight <= MAX_PROOF_WEIGHT).toBe(true);
+  });
+
+  // Records whose value would weigh over MAX_PROOF_WEIGHT are refused as decode refuses their value (parity.md GAP-22,
+  // closed); at exactly the limit both go on to the same checks. Each shape pads one field: a stub's digest (kept as its
+  // measured length past the digest size), a leaf's value, a branch's segment bytes beside its value and child, and a
+  // valid proof's trailing stub.
+  it("records over MAX_PROOF_WEIGHT are refused as their value is", () => {
+    const limit = Number(MAX_PROOF_WEIGHT);
+    const over = { kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` };
+    const shapes: readonly [string, (pad: number) => models.trie.TrieProof][] = [
+      ["stub", (pad) => [{ h: new Uint8Array(pad) }]],
+      ["leaf", (pad) => [{ s: { n: 0n, b: new Uint8Array() }, v: new Uint8Array(pad) }]],
+      ["branch", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, v: new Uint8Array(32), c: "left" }, { h: new Uint8Array(32) }]],
+      ["trailing", (pad) => [{ h: new Uint8Array(32) }, { h: new Uint8Array(pad) }]],
+    ];
+    for (const [shape, records] of shapes) {
+      const base = Number(expectOk(models.trie.TrieProof.encode(records(0)), shape).weight);
+      const at = records(limit - base);
+      const past = records(limit - base + 1);
+      const atValue = expectOk(models.trie.TrieProof.encode(at), shape);
+      const pastValue = expectOk(models.trie.TrieProof.encode(past), shape);
+      expect([atValue.weight, pastValue.weight], shape).toEqual([MAX_PROOF_WEIGHT, MAX_PROOF_WEIGHT + 1n]);
+      expect(trie.TrieProof.fromRecords(T, at), `${shape} at the limit`).toEqual(trie.TrieProof.decode(T, atValue));
+      expect(trie.TrieProof.fromRecords(T, at), `${shape} at the limit`).not.toEqual({ ok: false, error: over });
+      expect(expectErr(trie.TrieProof.fromRecords(T, past), shape), `${shape} past the limit`).toEqual(over);
+      expect(expectErr(trie.TrieProof.decode(T, pastValue), shape), `${shape} past the limit, as a value`).toEqual(over);
+    }
   });
 });
