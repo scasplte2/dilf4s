@@ -197,6 +197,12 @@ public class SigningVectorsTest {
       all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), kind(KeyErrorKind::fromWire, str(r, "kind")))).toList(),
       "the rows left out"
     );
+    // the word-list rows are exactly the named refusals, checked before any row runs and looks its refusal up by name
+    assertEquals(
+      WORD_LIST_REFUSALS.keySet(),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.WORD_LIST).map(r -> str(r, "name")).collect(Collectors.toSet()),
+      "the word-list rows"
+    );
     assertAll(all.stream().filter(r -> check(r) != Labels.KeyCheck.ICARUS_PUBLIC).map(r -> () -> {
       final Result<?, KeyError> got = switch (check(r)) {
         case BIP39_ENTROPY -> Bip39.toMnemonic(hexAt(r, "entropy"), words);
@@ -220,11 +226,6 @@ public class SigningVectorsTest {
         assertEquals(Optional.of(WORD_LIST_REFUSALS.get(str(r, "name"))), got.failure(), str(r, "check") + " " + str(r, "name") + ": the refusal");
       }
     }));
-    assertEquals(
-      WORD_LIST_REFUSALS.keySet(),
-      all.stream().filter(r -> check(r) == Labels.KeyCheck.WORD_LIST).map(r -> str(r, "name")).collect(Collectors.toSet()),
-      "the word-list rows"
-    );
     // a lone surrogate, which JSON vectors cannot carry
     final Bip39.Mnemonic m = ok(Bip39.toMnemonic(new byte[16], words), "mnemonic");
     assertEquals(

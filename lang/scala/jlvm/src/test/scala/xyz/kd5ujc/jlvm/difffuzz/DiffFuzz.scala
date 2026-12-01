@@ -88,7 +88,7 @@ object Options {
     case "--source" :: s :: rest =>
       CaseSource.fromWire(s) match {
         case Some(c) => parse(rest, o.copy(source = Some(c)))
-        case None    => Left(Error.UnknownSource(s, CaseSource.values.toVector.map(_.wire)))
+        case None    => Left(Error.UnknownSource(s, CaseSource.generated.map(_.wire)))
       }
     case "--vectors" :: rest        => parse(rest, o.copy(vectors = true))
     case "--rust" :: "none" :: rest => parse(rest, o.copy(rust = None))

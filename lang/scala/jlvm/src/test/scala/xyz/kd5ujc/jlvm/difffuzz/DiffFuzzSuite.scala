@@ -193,6 +193,20 @@ object DiffFuzzSuite extends IOSuite {
     }
   }
 
+  test("--source selects exactly the generator's sources: replay is refused while the options are read") { res =>
+    IO {
+      expect
+        .same(res.generator.names.toSet, CaseSource.generated.toSet)
+        .and(
+          expect.same(
+            Left(Options.Error.UnknownSource("replay", CaseSource.generated.map(_.wire))),
+            Options.parse(List("--source", "replay"))
+          )
+        )
+        .and(expect.same(Right(Some(CaseSource.Text)), Options.parse(List("--source", "text")).map(_.source)))
+    }
+  }
+
   test("a seed generates the same cases every time, and each case alone") { res =>
     IO {
       val (a, b) = (res.generator, res.generator)

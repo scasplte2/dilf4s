@@ -25,8 +25,11 @@ enum CaseSource(val wire: String) {
 
 object CaseSource {
 
-  /** The source a `--source` argument names, by its wire name. */
-  def fromWire(name: String): Option[CaseSource] = values.find(_.wire == name)
+  /** The sources the generator draws from, the ones `--source` may select: a replayed case is read, never generated. */
+  val generated: Vector[CaseSource] = values.toVector.filter(_ != Replay)
+
+  /** The generated source a `--source` argument names, by its wire name. */
+  def fromWire(name: String): Option[CaseSource] = generated.find(_.wire == name)
 }
 
 /** A generated case, where it came from, and whether its limit was placed at its exact cost or one below it. */
