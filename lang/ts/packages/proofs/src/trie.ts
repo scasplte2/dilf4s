@@ -416,16 +416,16 @@ export class TrieProof {
    * A proof from its typed records, rebuilt with an explicit stack: trailing records, missing children, a mask
    * inconsistent with the branch invariant, bad segments and digests of the wrong size are `Encoding` errors. The
    * records are the caller's: an array read by index, each record's fields read once (a field of the wrong type is a
-   * `TypeMismatch`), its bytes read through plain views and copied as the proof keeps them. Records whose value would
-   * weigh over `MAX_PROOF_WEIGHT` are `Encoding`, the refusal {@link TrieProof.decode} gives their value, counted
+   * `TypeMismatch`), its bytes read through plain views and copied as the proof keeps them (segment bytes past
+   * `MAX_PROOF_WEIGHT`, which no proof within it holds, kept as their length). Records whose value would weigh over
+   * `MAX_PROOF_WEIGHT` are `Encoding`, the refusal {@link TrieProof.decode} gives their value, counted
    * ({@link withinProofWeight}) once their types are read, before a record is checked or a node built.
    */
   static fromRecords(hashing: TrieHashing, records: models.trie.TrieProof): Result<TrieProof, Refusal> {
     const h = hashingArg(hashing);
     if (!h.ok) return h;
     const rs = readArray(records, "an array of trie records", recordArg(h.value.size));
-    if (!rs.ok) return rs;
-    return withinProofWeight(rs.value) ? fromRecords(h.value, rs.value) : encoding(describeFailure(codec.overWeight(MAX_PROOF_WEIGHT)));
+    return rs.ok ? fromRecords(h.value, rs.value) : rs;
   }
 
   /** The canonical value: pre-order records, each branch followed by its present children, left first. */
@@ -486,8 +486,13 @@ const recordWeight = (r: MeasuredRecord): number => {
   return 13 + r.s.b.length + (r.v === undefined ? 0 : 3 + r.v.length);
 };
 
-/** {@link TrieProof.fromRecords} of checked records: plain arrays, copied where the proof keeps them. */
+/**
+ * {@link TrieProof.fromRecords} of checked records: plain arrays, copied where the proof keeps them. Every entry point
+ * (the static constructor, decoding, the versioned proofs' parts) comes through here, so records over
+ * `MAX_PROOF_WEIGHT` are refused on each before a record is checked.
+ */
 function fromRecords(hashing: TrieHashing, records: readonly MeasuredRecord[]): Result<TrieProof, TrieError> {
+  if (!withinProofWeight(records)) return encoding(describeFailure(codec.overWeight(MAX_PROOF_WEIGHT)));
   if (records.length === 0) return ok(createProof(undefined));
   const stack: Open[] = [];
   for (const [i, r] of records.entries()) {
@@ -537,7 +542,7 @@ const recordArg =
   // kept: copied once, as the segment it becomes keeps it, within the byte width its count allows (bytes past it are
   // refused by their length as segmentBits words it, uncopied; one longer than a mode allows is refused when the proof
   // is checked, and one too heavy to encode when it is encoded)
-  const b = ownCopy(readGuarded(s, "b"), typeof n === "bigint" ? segmentWidth(n) : 0);
+  const b = ownCopy(readGuarded(s, "b"), typeof n === "bigint" ? Math.min(segmentWidth(n), Number(MAX_PROOF_WEIGHT)) : 0);
   if (typeof n !== "bigint" || b === undefined) return bad;
   const v: unknown = readGuarded(r, "v");
   const vb = v === undefined ? undefined : ownCopy(v, size);

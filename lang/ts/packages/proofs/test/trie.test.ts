@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { models, Value, type Result } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, trie } from "../src/index.js";
+import { TRIE } from "../src/trie-internal.js";
 import { boolValue, bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf } from "./vectors.js";
 
 const vectors = loadVectors("trie_v1.json", models.trieVectors.TrieVectors);
@@ -305,23 +306,30 @@ describe("producing proofs", () => {
   it("records over MAX_PROOF_WEIGHT are refused as their value is", () => {
     const limit = Number(MAX_PROOF_WEIGHT);
     const over = { kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` };
-    const shapes: readonly [string, (pad: number) => models.trie.TrieProof][] = [
-      ["stub", (pad) => [{ h: new Uint8Array(pad) }]],
-      ["leaf", (pad) => [{ s: { n: 0n, b: new Uint8Array() }, v: new Uint8Array(pad) }]],
-      ["branch", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, v: new Uint8Array(32), c: "left" }, { h: new Uint8Array(32) }]],
-      ["trailing", (pad) => [{ h: new Uint8Array(32) }, { h: new Uint8Array(pad) }]],
+    const digest = (pad: number): unknown => ({ kind: "Encoding", reason: `a digest is 32 bytes, got ${pad.toString()}` });
+    const segment = (pad: number): unknown => ({ kind: "Encoding", reason: `segment of 8 bits in ${pad.toString()} bytes` });
+    // each shape, and the exact refusal it gets at the limit, from its padded field
+    const shapes: readonly [string, (pad: number) => models.trie.TrieProof, (pad: number) => unknown][] = [
+      ["stub", (pad) => [{ h: new Uint8Array(pad) }], digest],
+      ["leaf", (pad) => [{ s: { n: 0n, b: new Uint8Array() }, v: new Uint8Array(pad) }], digest],
+      ["branch with a value", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, v: new Uint8Array(32), c: "left" }, { h: new Uint8Array(32) }], segment],
+      ["branch with two children", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, c: "both" }, { h: new Uint8Array(32) }, { h: new Uint8Array(32) }], segment],
+      ["trailing", (pad) => [{ h: new Uint8Array(32) }, { h: new Uint8Array(pad) }], () => ({ kind: "Encoding", reason: "trailing proof records" })],
     ];
-    for (const [shape, records] of shapes) {
+    for (const [shape, records, atLimit] of shapes) {
       const base = Number(expectOk(models.trie.TrieProof.encode(records(0)), shape).weight);
       const at = records(limit - base);
       const past = records(limit - base + 1);
       const atValue = expectOk(models.trie.TrieProof.encode(at), shape);
       const pastValue = expectOk(models.trie.TrieProof.encode(past), shape);
       expect([atValue.weight, pastValue.weight], shape).toEqual([MAX_PROOF_WEIGHT, MAX_PROOF_WEIGHT + 1n]);
-      expect(trie.TrieProof.fromRecords(T, at), `${shape} at the limit`).toEqual(trie.TrieProof.decode(T, atValue));
-      expect(trie.TrieProof.fromRecords(T, at), `${shape} at the limit`).not.toEqual({ ok: false, error: over });
+      expect(expectErr(trie.TrieProof.fromRecords(T, at), shape), `${shape} at the limit`).toEqual(atLimit(limit - base));
+      expect(expectErr(trie.TrieProof.decode(T, atValue), shape), `${shape} at the limit, as a value`).toEqual(atLimit(limit - base));
       expect(expectErr(trie.TrieProof.fromRecords(T, past), shape), `${shape} past the limit`).toEqual(over);
       expect(expectErr(trie.TrieProof.decode(T, pastValue), shape), `${shape} past the limit, as a value`).toEqual(over);
+      // the internal rebuilder, which the versioned proofs' parts take, is bounded too
+      expect(expectErr(TRIE.fromRecords(T, past), shape), `${shape} past the limit, internally`).toEqual(over);
+      expect(expectErr(TRIE.fromRecords(T, at), shape), `${shape} at the limit, internally`).toEqual(atLimit(limit - base));
     }
   });
 });
