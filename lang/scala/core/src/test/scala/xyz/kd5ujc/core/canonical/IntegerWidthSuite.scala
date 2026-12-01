@@ -7,6 +7,7 @@ import cats.effect.IO
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.{ByteVector, hex}
 import weaver.SimpleIOSuite
@@ -55,7 +56,7 @@ object IntegerWidthSuite extends SimpleIOSuite {
   }
 
   pureTest("a number that reduces to an integer is checked as one, after reducing") {
-    def built(n: BigInt, d: BigInt) = Ratio.of(n, d).fold(e => sys.error(e.toString), identity)
+    def built(n: BigInt, d: BigInt) = Ratio.of(n, d).fixture
     expect
       .same(Left(tooWide), CanonicalValue.number(built(Edge, 1)))
       .and(expect.same(Left(tooWide), CanonicalValue.number(built(-Edge * 2, 2) - Ratio.integer(1))))
@@ -87,7 +88,7 @@ object IntegerWidthSuite extends SimpleIOSuite {
 
   test("k of the widest integers build exactly k magnitudes, each within the bound, and decode to themselves") {
     val values = (accepted ++ accepted).map(CanonicalGens.int)
-    val array = CanonicalValue.array(values.toVector).fold(e => sys.error(e.toString), identity)
+    val array = CanonicalValue.array(values.toVector).fixture
     val bytes = CanonicalGens.encoded(array)
     counted(bytes).map {
       case (decoded, calls, widest) =>
@@ -146,7 +147,7 @@ object IntegerWidthSuite extends SimpleIOSuite {
 
   pureTest("a rational whose decimal scale is past the bound is refused from its denominator's factors") {
     val overLong = NotJsonRepresentable(NotJson.OverLongNumber)
-    def rational(d: BigInt) = CanonicalValue.number(Ratio.of(1, d).fold(e => sys.error(e.toString), identity))
+    def rational(d: BigInt) = CanonicalValue.number(Ratio.of(1, d).fixture)
     expect
       .same(
         List(Left(CanonicalJson.RenderError.Canonical(overLong)), Left(CanonicalJson.RenderError.Canonical(overLong))),

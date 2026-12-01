@@ -102,16 +102,37 @@ object SdkSources {
         modules.flatTraverse(m => profile.module(m)).flatMap(rules => go(rules.toMap, profile.schema.doc, modules, root, schemas))
     }
 
-  /** Every schema in `dir`; a missing directory, or one with no schemas, is an error (SdkMain would empty its output). */
+  /**
+   * Every schema in `dir`. A path that names nothing, or something other than a directory, a directory that cannot be
+   * listed, and one with no schemas are each their own [[GenError]]: generating from any of them would empty the output.
+   */
   def readSchemas(dir: Path): IO[Vector[(String, String)]] =
-    listFiles(dir, ".cddl")
-      .flatMap(ps =>
-        IO.raiseWhen(ps.isEmpty)(new java.io.FileNotFoundException(s"no .cddl schemas in $dir"))
-          .as(ps)
-      )
-      .flatMap(
-        _.traverse(p => IO.blocking(Files.readString(p, UTF_8)).map(p.getFileName.toString.stripSuffix(".cddl") -> _))
-      )
+    IO.blocking(Files.list(dir))
+      .bracket(s => IO.blocking(s.iterator().asScala.toVector))(s => IO.blocking(s.close()))
+      .adaptError {
+        case e: java.io.IOException          => GenError.Failure(schemaDirRefusal(dir, e))
+        case e: java.io.UncheckedIOException => GenError.Failure(schemaDirRefusal(dir, e))
+      }
+      .map(_.filter(_.toString.endsWith(".cddl")).sortBy(_.toString))
+      .flatMap(ps => IO.raiseWhen(ps.isEmpty)(GenError.Failure(GenError.NoSchemas(dir.toString))).as(ps))
+      .flatMap(_.traverse { p =>
+        IO.blocking(Files.readString(p, UTF_8))
+          .adaptError { case e: java.io.IOException => GenError.Failure(GenError.Io(p.toString, e)) }
+          .map(p.getFileName.toString.stripSuffix(".cddl") -> _)
+      })
+
+  /** Why listing a schema directory failed, read from the `IOException` it threw; each case keeps what was thrown. */
+  def schemaDirRefusal(dir: Path, thrown: GenError.Listing): GenError = {
+    val io = thrown match {
+      case e: java.io.IOException          => e
+      case e: java.io.UncheckedIOException => e.getCause
+    }
+    io match {
+      case _: java.nio.file.NoSuchFileException   => GenError.SchemaDirMissing(dir.toString, thrown)
+      case _: java.nio.file.NotDirectoryException => GenError.SchemaDirNotADirectory(dir.toString, thrown)
+      case _                                      => GenError.SchemaDirUnreadable(dir.toString, thrown)
+    }
+  }
 
   /**
    * Every file under `dir/scope` (recursively) that the Go emitter writes, as its path relative to `dir`, `/`-separated:

@@ -9,6 +9,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.vectors.CanonicalVectors
+import xyz.kd5ujc.test.fixture
 
 import org.bouncycastle.crypto.ExtendedDigest
 import org.bouncycastle.crypto.digests.{Blake2bDigest, KeccakDigest, SHA256Digest, SHA3Digest, SHA512Digest}
@@ -37,7 +38,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
     Algo(Hasher.blake2b512, () => new Blake2bDigest(512))
   )
 
-  private val tag = DomainTag("dilf4s/test/streaming/v1").fold(e => sys.error(e.toString), identity)
+  private val tag = DomainTag("dilf4s/test/streaming/v1").fixture
 
   /** The whole message hashed in one `update`, as `Hasher.digest` did before streaming. */
   private def oneShot(make: () => ExtendedDigest, message: ByteVector): ByteVector = {
@@ -55,7 +56,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
   }
 
   /** A test value's hash or source: every one is far within `Cbor.MaxEncodedBytes`, so a refusal fails the test. */
-  private def ok[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def ok[A](e: Either[?, A]): A = e.fixture
 
   private def same(name: String, v: CanonicalValue): weaver.Expectations = {
     val buffered = BufferedCbor.encode(v)
@@ -71,9 +72,9 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  private def txt(s:   String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
-  private def arr(vs:  Vector[CanonicalValue]): CanonicalValue = CanonicalValue.array(vs).fold(e => sys.error(e.toString), identity)
-  private def obj(kvs: List[(String, CanonicalValue)]): CanonicalValue = CanonicalValue.map(kvs).fold(e => sys.error(e.toString), identity)
+  private def txt(s:   String): CanonicalValue = CanonicalValue.text(s).fixture
+  private def arr(vs:  Vector[CanonicalValue]): CanonicalValue = CanonicalValue.array(vs).fixture
+  private def obj(kvs: List[(String, CanonicalValue)]): CanonicalValue = CanonicalValue.map(kvs).fixture
 
   private def nested(depth: Int, leaf: CanonicalValue, maps: Boolean): CanonicalValue =
     (1 until depth).foldLeft(leaf)((v, i) => if (maps && i % 2 == 0) obj(List("k" -> v)) else arr(Vector(v)))
@@ -121,8 +122,8 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
       "empty map"      -> EmptyMap,
       "non-ascii text" -> txt("é😀￿"),
       "rational" -> CanonicalValue
-        .number(xyz.kd5ujc.numerics.Ratio.of(-7, 3).fold(e => sys.error(e.toString), identity))
-        .fold(e => sys.error(e.toString), identity),
+        .number(xyz.kd5ujc.numerics.Ratio.of(-7, 3).fixture)
+        .fixture,
       "deep arrays"          -> nested(CanonicalValue.MaxDepth, CInt(1), maps = false),
       "deep maps and arrays" -> nested(CanonicalValue.MaxDepth, txt("leaf"), maps = true),
       "keys of every length order" -> obj(List("", "a", "b", "aa", "z", "zz", "é", "😀", "￿", "").zipWithIndex.map {
@@ -148,7 +149,8 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
   pureTest("streamed equals buffered for every canonical vector") {
     val json = CanonicalVectors.jsonInputs.flatMap(in => CanonicalJson.parse(in).toOption.map(in.take(40) -> _))
     val all = json ++ CanonicalVectors.modelInputs
-    all.foldLeft(expect(all.nonEmpty))((acc, c) => acc.and(same(c._1, c._2)))
+    // the inputs JSON reads: the 71 accepted rows of canonical_encoding_v1.json's 138, and its 11 model values
+    all.foldLeft(expect.same((71, 11), (json.size, CanonicalVectors.modelInputs.size)))((acc, c) => acc.and(same(c._1, c._2)))
   }
 
   test("streamed equals buffered for generated values") {
@@ -343,7 +345,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
       "a populated buffer"           -> CBytes(ByteVector(3).bufferBy(n) ++ ByteVector.view(Array.fill[Byte](n - 1)(3))),
       "a buffer inside an append"    -> CBytes(ByteVector(9) ++ (ByteVector(3).bufferBy(n) ++ ByteVector.view(Array.fill[Byte](n - 2)(3)))),
       "concatenated once (JLVM cat)" -> CBytes(FlatBytes.concat(Vector.fill(64)(ByteVector.fill((n / 64).toLong)(5)))),
-      "decoded from a rope buffer"   -> decodedFromRope.fold(e => sys.error(e.toString), identity)
+      "decoded from a rope buffer"   -> decodedFromRope.fixture
     )
   }
 

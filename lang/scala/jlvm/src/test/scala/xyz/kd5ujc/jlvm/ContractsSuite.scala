@@ -6,6 +6,7 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.test.{FixtureFault, fixture}
 
 import weaver.{Expectations, IOSuite}
 
@@ -25,7 +26,7 @@ object ContractsSuite extends IOSuite {
     Resource
       .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream(s"/programs/$name")))
       .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
-      .flatMap(text => IO.fromEither(Parser.parse(text).leftMap(e => new IllegalArgumentException(e.message))))
+      .flatMap(text => IO.fromEither(Parser.parse(text).leftMap(FixtureFault.Refused(_, Some(name)))))
 
   def sharedResource: Resource[IO, Programs] =
     Resource.eval(
@@ -39,7 +40,7 @@ object ContractsSuite extends IOSuite {
       ).mapN(Programs.apply)
     )
 
-  private def value(json: String): CanonicalValue = JsonSurface.parse(json).fold(e => sys.error(e.toString), identity)
+  private def value(json: String): CanonicalValue = JsonSurface.parse(json).fixture
 
   private val content =
     """{"name": "Token", "symbol": "TOK", "totalSupply": 100, "balances": {"alice": 60, "bob": 40},

@@ -14,6 +14,7 @@ import xyz.kd5ujc.jlvm.{Jlvm, JlvmErrorKind, JlvmVectors, Op}
 import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
 import xyz.kd5ujc.models.jlvm_vectors.JlvmSigningCause
 import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
+import xyz.kd5ujc.test.fixtureAt
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -131,7 +132,7 @@ object DiffFuzzSuite extends IOSuite {
   test("a fault during gas-case generation survives a later successful reply") { res =>
     IO {
       val fault = Fault.MissingReply
-      val gen = new Generator(res.corpus, _ => Left(fault), Some("grammar"))
+      val gen = new Generator(res.corpus, _ => Left(fault), Some(CaseSource.Grammar))
       val generated = (0L until 30L).iterator.map(gen(seed, _)).find(_.referenceFault.nonEmpty)
       val result = generated.map { g =>
         val successful = Right(Record(g.c.name, None, Record.Outcome.Value(ByteVector(1)), None, 0L, Vector.empty))
@@ -152,7 +153,7 @@ object DiffFuzzSuite extends IOSuite {
       .use { out =>
         val fault = Fault.MissingReply
         val c = FuzzCase("generation fault", FuzzCase.Source.Surface("1"), "null")
-        val g = Generated(c, "grammar", false, Some(fault))
+        val g = Generated(c, CaseSource.Grammar, false, Some(fault))
         val successful = Right(Record(c.name, None, Record.Outcome.Value(ByteVector(1)), None, 0L, Vector.empty))
         val replies = g.replies(Replies(successful, Vector("rust" -> successful)))
         val options = Options(out = out, shrinkBudget = 1)
@@ -162,7 +163,7 @@ object DiffFuzzSuite extends IOSuite {
           rows  <- saved.linesIterator.toList.traverse(io.circe.parser.parse(_)).liftTo[IO]
         } yield
           expect
-            .same(Vector(Finding(Set(Diff("scala", Field.Fault)), c, c, replies, "grammar")), stats.findings)
+            .same(Vector(Finding(Set(Diff("scala", Field.Fault)), c, c, replies, CaseSource.Grammar)), stats.findings)
             .and(expect.same(List(Right("found")), rows.map(_.hcursor.get[String]("stage"))))
       }
   }
@@ -189,6 +190,20 @@ object DiffFuzzSuite extends IOSuite {
             .and(expect(Some(BigInt(record.gasUsed)) == row.map(_._2), s"${c.name}: gas"))
             .and(expect(Some(warnings) == row.map(_._3), s"${c.name}: complete ordered warnings"))
       }
+    }
+  }
+
+  test("--source selects exactly the generator's sources: replay is refused while the options are read") { res =>
+    IO {
+      expect
+        .same(res.generator.names.toSet, CaseSource.generated.toSet)
+        .and(
+          expect.same(
+            Left(Options.Error.UnknownSource("replay", CaseSource.generated.map(_.wire))),
+            Options.parse(List("--source", "replay"))
+          )
+        )
+        .and(expect.same(Right(Some(CaseSource.Text)), Options.parse(List("--source", "text")).map(_.source)))
     }
   }
 
@@ -260,7 +275,7 @@ object DiffFuzzSuite extends IOSuite {
         Options
           .parse(List("--replay", in, "--out", out))
           .fold(
-            e => acc.and(failure(e.toString)),
+            e => Left(e).fixtureAt(s"--replay $in --out $out"),
             o => {
               val written = Options.findings(o).toAbsolutePath.normalize
               acc.and(expect(written != java.nio.file.Paths.get(in).toAbsolutePath.normalize, s"--replay $in --out $out writes $written"))
@@ -309,19 +324,44 @@ object DiffFuzzSuite extends IOSuite {
       }
   }
 
-  test("every operation is the root of a generated case") { res =>
+  test("every operation is the root of a generated case, and the reader refuses exactly these cases, by source and kind") { res =>
     IO {
       val gen = res.generator
-      val roots = (0L until 4000L).flatMap { i =>
-        gen(seed + 3, i).c.source match {
-          case FuzzCase.Source.Surface(t) => xyz.kd5ujc.jlvm.Parser.parse(t).toOption.map(_.expr)
-          case FuzzCase.Source.Form(b)    => xyz.kd5ujc.jlvm.Parser.decode(b).toOption.map(_.expr)
+      val read = (0L until 4000L).map { i =>
+        val g = gen(seed + 3, i)
+        g.source -> (g.c.source match {
+          case FuzzCase.Source.Surface(t) => xyz.kd5ujc.jlvm.Parser.parse(t).map(_.expr)
+          case FuzzCase.Source.Form(b)    => xyz.kd5ujc.jlvm.Parser.decode(b).map(_.expr)
+        })
+      }
+      val roots = read
+        .flatMap(_._2.toOption)
+        .collect {
+          case xyz.kd5ujc.jlvm.Expr.Apply(op, _)  => op
+          case xyz.kd5ujc.jlvm.Expr.Spread(op, _) => op
         }
-      }.collect {
-        case xyz.kd5ujc.jlvm.Expr.Apply(op, _)  => op
-        case xyz.kd5ujc.jlvm.Expr.Spread(op, _) => op
-      }.toSet
-      expect.same(Set.empty[Op], Op.values.toSet -- roots)
+        .toSet
+      // every refusal, counted by the source that made it and its kind: none is dropped unseen
+      val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
+      expect
+        .same(Set.empty[Op], Op.values.toSet -- roots)
+        .and(
+          expect.same(
+            Map(
+              (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 75,
+              (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 4,
+              (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 6,
+              (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 153,
+              (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
+              (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 6,
+              (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
+              (CaseSource.Text, JlvmErrorKind.Malformed)         -> 205,
+              (CaseSource.Form, JlvmErrorKind.Malformed)         -> 322,
+              (CaseSource.Form, JlvmErrorKind.Limit)             -> 35
+            ),
+            refused
+          )
+        )
     }
   }
 

@@ -6,6 +6,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CText
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Codec}
+import xyz.kd5ujc.test.{FixtureFault, fixture, fixtureAt}
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -28,14 +29,12 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
     Handle.allowF[IO, StoreError](h => f(h).map(_.asRight[StoreError])).rescue(e => IO.pure(e.asLeft[A]))
 
   def expectOk(f: Handle[IO, StoreError] => IO[Expectations]): IO[Expectations] =
-    attempt(f).map(_.fold(e => failure(s"unexpected store error $e"), identity))
+    attempt(f).flatMap(_.leftMap(FixtureFault.Refused(_, Some("a store call the test expects to succeed"))).liftTo[IO])
 
   implicit private val intValue: ValueCodec[Int] = ValueCodec.fromCodec(Codec.intIn(Int.MinValue, Int.MaxValue))
 
-  private final case class FixtureFailure[E](error: E) extends RuntimeException(s"invalid fixture: $error")
-
-  private def ns(name: String): Namespace = Namespace(name).fold(e => throw FixtureFailure(e), identity)
-  private def t(s:     String): CText = CanonicalValue.text(s).fold(e => throw FixtureFailure(e), identity)
+  private def ns(name: String): Namespace = Namespace(name).fixture
+  private def t(s:     String): CText = CanonicalValue.text(s).fixture
 
   // ------------------------------------------------------------------ raw
 
@@ -303,7 +302,7 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
           .and(expect.same(Some(20), at2))
           .and(expect.same(Some(20), at3))
           .and(expect.same(Left(StoreError.Pruned(1L, 2L)), pruned))
-      case Left(e) => failure(s"unexpected $e")
+      case Left(e) => Left(e).fixtureAt("a store call the test expects to succeed")
     }
   }
 
@@ -324,7 +323,7 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
         expect
           .same(List(Change(2, None, Some(5))), above)
           .and(expect.same(Left(StoreError.Pruned(2L, 2L)), at))
-      case Left(e) => failure(s"unexpected $e")
+      case Left(e) => Left(e).fixtureAt("a store call the test expects to succeed")
     }
   }
 
@@ -373,7 +372,11 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
             _       <- raw.crashNextWrites(false)
             after   <- raw.contents
             latest  <- store.latest
-          } yield expect(crashed.isLeft, "the write failed").and(expect(before == after, "no record changed")).and(expect.same(v, latest))
+          } yield
+            expect
+              .same(Left(WatchedRawStore.InjectedCrash), crashed)
+              .and(expect(before == after, "no record changed"))
+              .and(expect.same(v, latest))
         }
       }
     }
@@ -491,7 +494,7 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
     }.map {
       case Right((wrote, now)) =>
         expect.same(Left(StoreError.VersionConflict(2L, 2L)), wrote).and(expect.same((Some(20), None, Version.unsafe(2L)), now))
-      case Left(e) => failure(s"unexpected $e")
+      case Left(e) => Left(e).fixtureAt("a store call the test expects to succeed")
     }
   }
 

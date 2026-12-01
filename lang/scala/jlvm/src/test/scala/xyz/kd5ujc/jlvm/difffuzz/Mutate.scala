@@ -5,8 +5,9 @@ import cats.data.NonEmptyVector
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
-import xyz.kd5ujc.jlvm.{Op, Ops, Parser, Program}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor}
+import xyz.kd5ujc.jlvm.{JlvmError, Op, Ops, Parser, Program}
+import xyz.kd5ujc.test.fixtureAt
 
 import scodec.bits.ByteVector
 
@@ -181,7 +182,17 @@ object Mutate {
 
   // ─── canonical forms ───
 
-  private def text(s: String): CanonicalValue = CanonicalValue.text(s).getOrElse(CNull)
+  /**
+   * A canonical value the generator builds, or `fallback` when the build meets a refusal a random build can meet: a
+   * value nested past the depth bound, or text holding a lone surrogate. Any other refusal is a broken generator.
+   */
+  private def built[A <: CanonicalValue](r: Either[CanonicalError, A], fallback: => CanonicalValue): CanonicalValue = r match {
+    case Right(v)                                                                 => v
+    case Left(CanonicalError.DepthExceeded(_) | CanonicalError.UnpairedSurrogate) => fallback
+    case Left(other)                                                              => Left(other).fixtureAt("a generated canonical value")
+  }
+
+  private def text(s: String): CanonicalValue = built(CanonicalValue.text(s), CNull)
 
   /** Every map in a canonical value, by its path of member names and indices: an explicit stack. */
   private def maps(v: CanonicalValue): Vector[List[Either[Int, String]]] = {
@@ -204,14 +215,14 @@ object Mutate {
     def go(x: CanonicalValue, p: List[Either[Int, String]]): Eval[CanonicalValue] = (p, x) match {
       case (Nil, _) => Eval.now(f(x))
       case (Left(i) :: rest, CArray(xs)) if xs.indices.contains(i) =>
-        Eval.defer(go(xs(i), rest)).map(c => CanonicalValue.array(xs.updated(i, c)).getOrElse(x))
+        Eval.defer(go(xs(i), rest)).map(c => built(CanonicalValue.array(xs.updated(i, c)), x))
       case (Right(k) :: rest, m: CMap) =>
         m.entries
           .get(k)
           .fold(Eval.now(x))(c =>
             Eval
               .defer(go(c, rest))
-              .map(n => CanonicalValue.map(m.entries.iterator.toList.map(e => if (e._1 == k) k -> n else e)).getOrElse(x))
+              .map(n => built(CanonicalValue.map(m.entries.iterator.toList.map(e => if (e._1 == k) k -> n else e)), x))
           )
       case _ => Eval.now(x)
     }
@@ -219,9 +230,9 @@ object Mutate {
   }
 
   private def withEntry(m: CMap, k: String, v: CanonicalValue): CanonicalValue =
-    CanonicalValue.map(m.entries.iterator.toList.filterNot(_._1 == k) :+ (k -> v)).getOrElse(m)
+    built(CanonicalValue.map(m.entries.iterator.toList.filterNot(_._1 == k) :+ (k -> v)), m)
 
-  private def without(m: CMap, k: String): CanonicalValue = CanonicalValue.map(m.entries.iterator.toList.filterNot(_._1 == k)).getOrElse(m)
+  private def without(m: CMap, k: String): CanonicalValue = built(CanonicalValue.map(m.entries.iterator.toList.filterNot(_._1 == k)), m)
 
   /** A node of the form edited: the shapes `jlvm.cddl` and the domain decoder refuse, and some it admits. */
   private def formNode(x: CanonicalValue): G[CanonicalValue] = x match {
@@ -233,20 +244,21 @@ object Mutate {
             4 -> pick(names).map(n => withEntry(m, "op", text(n))),
             1 -> pure(withEntry(m, "args", CInt(1))),
             1 -> pure(
-              CanonicalValue
-                .map(
+              built(
+                CanonicalValue.map(
                   List(
                     "spread" -> m.entries.getOrElse("op", CNull),
-                    "arg"    -> CanonicalValue.map(List("arr" -> CanonicalValue.EmptyArray)).getOrElse(CNull)
+                    "arg"    -> CanonicalValue.map(List("arr" -> CanonicalValue.EmptyArray)).fixtureAt("an empty array form")
                   )
-                )
-                .getOrElse(m)
+                ),
+                m
+              )
             )
           )
         case ks if ks.contains("spread") =>
           weighted(
             2 -> pick(names).map(n => withEntry(m, "spread", text(n))),
-            1 -> pure(withEntry(m, "arg", CanonicalValue.map(List("arr" -> CanonicalValue.EmptyArray)).getOrElse(CNull)))
+            1 -> pure(withEntry(m, "arg", CanonicalValue.map(List("arr" -> CanonicalValue.EmptyArray)).fixtureAt("an empty array form")))
           )
         case ks if ks.contains("var") =>
           weighted(
@@ -337,14 +349,19 @@ object Mutate {
   private val vocabulary: NonEmptyVector[String] =
     NonEmptyVector("op", Vector("args", "spread", "arg", "var", "default", "path", "lit", "arr", "map", "jlvm", "expr", "x"))
 
-  private def value(j: Sj): CanonicalValue = xyz.kd5ujc.jlvm.JsonSurface.parse(Sj.print(j)).getOrElse(CNull)
+  /** A generated value's surface read back; one the surface refuses (malformed, or past a bound) becomes null. */
+  private def value(j: Sj): CanonicalValue = xyz.kd5ujc.jlvm.JsonSurface.parse(Sj.print(j)) match {
+    case Right(v)                                          => v
+    case Left(JlvmError.Malformed(_) | JlvmError.Limit(_)) => CNull
+    case Left(other)                                       => Left(other).fixtureAt("a generated surface value")
+  }
 
   /**
    * A random tree in the vocabulary of `jlvm.cddl`: every node shape, and maps of its keys in any combination, with
    * edge values where values go. Most are refused; the refusal's kind is compared.
    */
   def randomNode(d: Int): G[CanonicalValue] = {
-    def m(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs.toList).getOrElse(CNull)
+    def m(kvs: (String, CanonicalValue)*): CanonicalValue = built(CanonicalValue.map(kvs.toList), CNull)
     val name = weighted(6 -> pick(NonEmptyVector.fromVectorUnsafe(Op.values.toVector)).map(_.wire), 1 -> pick(names))
     val child = if (d <= 0) pure[CanonicalValue](CanonicalValue.EmptyMap) else defer(randomNode(d - 1))
     weighted(
@@ -353,12 +370,12 @@ object Mutate {
       2 -> Grammar.worldPath.map(p => m("var" -> text(p))),
       1 -> (Grammar.worldPath, Edge.scalar).mapN((p, v) => m("var" -> text(p), "default" -> value(v))),
       1 -> (child, Edge.scalar).mapN((c, v) => m("path" -> c, "default" -> value(v))),
-      4 -> (name, upTo(3, child)).mapN((n, xs) => m("op" -> text(n), "args" -> CanonicalValue.array(xs).getOrElse(CNull))),
+      4 -> (name, upTo(3, child)).mapN((n, xs) => m("op" -> text(n), "args" -> built(CanonicalValue.array(xs), CNull))),
       1 -> (name, child).mapN((n, c) => m("spread" -> text(n), "arg" -> c)),
-      1 -> upTo(3, child).map(xs => m("arr" -> CanonicalValue.array(xs).getOrElse(CNull))),
-      1 -> upTo(3, (Edge.key, child).tupled).map(kvs => m("map" -> CanonicalValue.map(kvs.toList.distinctBy(_._1)).getOrElse(CNull))),
+      1 -> upTo(3, child).map(xs => m("arr" -> built(CanonicalValue.array(xs), CNull))),
+      1 -> upTo(3, (Edge.key, child).tupled).map(kvs => m("map" -> built(CanonicalValue.map(kvs.toList.distinctBy(_._1)), CNull))),
       1 -> upTo(3, (pick(vocabulary), choose(child, Edge.scalar.map(value))).tupled).map(kvs =>
-        CanonicalValue.map(kvs.toList.distinctBy(_._1)).getOrElse(CNull)
+        built(CanonicalValue.map(kvs.toList.distinctBy(_._1)), CNull)
       )
     )
   }
@@ -369,26 +386,32 @@ object Mutate {
       weighted(9 -> pure[CanonicalValue](CInt(1)), 1 -> oneOf[CanonicalValue](CInt(2), text("1"), CNull)),
       between(0, 4).flatMap(randomNode)
     ).mapN { (v, e) =>
-      CanonicalValue.map(List("jlvm" -> v, "expr" -> e)).flatMap(Cbor.encode(_)).fold(_ => ByteVector.empty, identity)
+      // a random form nests past the canonical depth bound when an edge value at the bound is wrapped once more: it is
+      // then the empty input, which every implementation refuses; anything else refused is a broken generator
+      CanonicalValue.map(List("jlvm" -> v, "expr" -> e)) match {
+        case Right(form)                           => Cbor.encode(form).fixtureAt("a random form")
+        case Left(CanonicalError.DepthExceeded(_)) => ByteVector.empty
+        case Left(other)                           => Left(other).fixtureAt("a random form")
+      }
     }
 
   /** A program's canonical form, edited at the value level (then encoded canonically) or at the byte level. */
   def form(p: Program): G[ByteVector] =
-    Parser
-      .canonical(p)
-      .fold(
-        _ => pure(ByteVector.empty),
-        v =>
-          weighted(
-            1 -> bounds,
-            2 -> randomForm,
-            2 -> pure(Cbor.encode(v).fold(_ => ByteVector.empty, identity)),
-            4 -> pick(NonEmptyVector(Nil, maps(v))).flatMap(path =>
-              formNode(Mutate.at(v, path)).map(n => Cbor.encode(edit(v, path, _ => n)).fold(_ => ByteVector.empty, identity))
-            ),
-            3 -> bytes(Cbor.encode(v).fold(_ => ByteVector.empty, identity))
-          )
-      )
+    Parser.canonical(p) match {
+      // a program at the canonical depth bound has no canonical form: its form is then the empty input
+      case Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalDepth(_))) => pure(ByteVector.empty)
+      case Left(other)                                                    => Left(other).fixtureAt("a program's canonical form")
+      case Right(v) =>
+        weighted(
+          1 -> bounds,
+          2 -> randomForm,
+          2 -> pure(Cbor.encode(v).fixtureAt("a program's canonical form")),
+          4 -> pick(NonEmptyVector(Nil, maps(v))).flatMap(path =>
+            formNode(Mutate.at(v, path)).map(n => Cbor.encode(edit(v, path, _ => n)).fixtureAt("an edited canonical form"))
+          ),
+          3 -> bytes(Cbor.encode(v).fixtureAt("a program's canonical form"))
+        )
+    }
 
   private def at(v: CanonicalValue, path: List[Either[Int, String]]): CanonicalValue =
     path.foldLeft(v) {

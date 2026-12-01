@@ -1,23 +1,16 @@
 package xyz.kd5ujc.modelsgen
 
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
-
-import scala.jdk.CollectionConverters._
 
 /**
  * `Main <schemaDir> <outDir> <packagePrefix>`: every `<module>.cddl` in `schemaDir` becomes `<outDir>/<module>.scala`
  * in package `<packagePrefix>.<module>`. Any parse error or profile violation fails the build.
  */
 object Main extends IOApp {
-
-  private def cddlFiles(dir: Path): IO[Vector[Path]] =
-    IO.blocking(Files.list(dir))
-      .bracket(s => IO(s.iterator().asScala.toVector))(s => IO(s.close()))
-      .map(_.filter(_.toString.endsWith(".cddl")).sortBy(_.toString))
 
   /** Parses `files` (module = file name without `.cddl`) and emits each module's source. */
   def generate(files: Vector[(String, String)], packagePrefix: String): Either[GenError, Vector[(String, String)]] =
@@ -31,8 +24,8 @@ object Main extends IOApp {
     args match {
       case schemaDir :: outDir :: packagePrefix :: Nil =>
         for {
-          paths <- cddlFiles(Paths.get(schemaDir))
-          texts <- paths.traverse(p => IO.blocking(Files.readString(p, UTF_8)).map(p.getFileName.toString.stripSuffix(".cddl") -> _))
+          // the SDK generator's reader, so both refuse a missing, non-directory, unreadable or empty schema directory alike
+          texts <- SdkSources.readSchemas(Paths.get(schemaDir))
           out   <- IO.fromEither(generate(texts, packagePrefix).leftMap(e => GenError.Failure(e)))
           _     <- IO.blocking(Files.createDirectories(Paths.get(outDir)))
           _ <- out.traverse_ {

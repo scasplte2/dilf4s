@@ -3,8 +3,10 @@ package xyz.kd5ujc.modelsgen
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import cats.effect.IO
+import cats.effect.{IO, Resource}
 import cats.syntax.all._
+
+import xyz.kd5ujc.test.fixtureAt
 
 import weaver.SimpleIOSuite
 
@@ -130,7 +132,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val out = SdkSources.generate(Vector("a" -> a, "b" -> b)).map(_.rust.toMap.getOrElse("b.rs", ""))
     expect(
       out.exists(_.contains("pub const AGAIN: c::VecOf<c::ModelOf<super::a::Item>> = super::a::ITEMS;")),
-      out.fold(_.message, identity)
+      out.map(identity).fixtureAt("the generated sources")
     )
   }
 
@@ -147,7 +149,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
   pureTest("Rust boxes a field that holds its own type, and nothing else") {
     val out =
       gen("e = a / b\na = { \"x\": e, \"y\": f }\nb = { \"z\": uint }\nf = { \"w\": uint }\n").map(_.rust.toMap.getOrElse("t.rs", ""))
-    expect(out.exists(_.contains("pub x: Box<E>,")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("pub x: Box<E>,")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("pub y: F,")), "an acyclic field is held by value"))
   }
 
@@ -172,7 +174,59 @@ object SdkSourcesSuite extends SimpleIOSuite {
   }
 
   test("a missing schema directory is an error, not an empty schema set (SdkMain would delete every model)") {
-    SdkSources.readSchemas(java.nio.file.Paths.get("shared", "no-such-schemas")).attempt.map(r => expect(r.isLeft, r.toString))
+    val dir = java.nio.file.Paths.get("shared", "no-such-schemas")
+    SdkSources.readSchemas(dir).attempt.map {
+      case Left(f @ GenError.Failure(GenError.SchemaDirMissing(d, cause))) =>
+        expect.same(dir.toString, d).and(expect(f.getCause eq cause, "the listing's failure is the cause"))
+      case other => failure(s"expected a missing schema directory, got $other")
+    }
+  }
+
+  private val tempDir: Resource[IO, Path] =
+    Resource.make(IO.blocking(Files.createTempDirectory("dilf4s-schemas"))) { d =>
+      IO.blocking(Files.deleteIfExists(d.resolve("schema.txt"))) >> IO.blocking(Files.delete(d))
+    }
+
+  test("an empty schema directory and a file are each their own refusal") {
+    tempDir.use { d =>
+      val file = d.resolve("schema.txt")
+      for {
+        empty   <- SdkSources.readSchemas(d).attempt
+        _       <- IO.blocking(Files.writeString(file, "not a directory"))
+        notADir <- SdkSources.readSchemas(file).attempt
+      } yield
+        expect
+          .same(Left(GenError.Failure(GenError.NoSchemas(d.toString))), empty)
+          .and(notADir match {
+            case Left(f @ GenError.Failure(GenError.SchemaDirNotADirectory(p, cause))) =>
+              expect.same(file.toString, p).and(expect(f.getCause eq cause, "the listing's failure is the cause"))
+            case other => failure(s"expected a path that is not a directory, got $other")
+          })
+    }
+  }
+
+  pureTest("a listing failure is read by its own exception, which the refusal keeps") {
+    val dir = java.nio.file.Paths.get("schemas")
+    val missing = new java.nio.file.NoSuchFileException("schemas")
+    val notADir = new java.nio.file.NotDirectoryException("schemas")
+    val denied = new java.nio.file.AccessDeniedException("schemas")
+    val other = new java.io.IOException("disk")
+    expect
+      .same(GenError.SchemaDirMissing("schemas", missing), SdkSources.schemaDirRefusal(dir, missing))
+      .and(expect.same(GenError.SchemaDirNotADirectory("schemas", notADir), SdkSources.schemaDirRefusal(dir, notADir)))
+      .and(expect.same(GenError.SchemaDirUnreadable("schemas", denied), SdkSources.schemaDirRefusal(dir, denied)))
+      .and(expect.same(GenError.SchemaDirUnreadable("schemas", other), SdkSources.schemaDirRefusal(dir, other)))
+      .and(expect(GenError.Failure(GenError.SchemaDirUnreadable("schemas", denied)).getCause eq denied, "the cause is kept"))
+  }
+
+  pureTest("a failure while iterating is read by the exception inside, and the refusal keeps the wrapper as thrown") {
+    val dir = java.nio.file.Paths.get("schemas")
+    val gone = new java.io.UncheckedIOException(new java.nio.file.NoSuchFileException("schemas"))
+    val denied = new java.io.UncheckedIOException(new java.nio.file.AccessDeniedException("schemas"))
+    expect
+      .same(GenError.SchemaDirMissing("schemas", gone), SdkSources.schemaDirRefusal(dir, gone))
+      .and(expect.same(GenError.SchemaDirUnreadable("schemas", denied), SdkSources.schemaDirRefusal(dir, denied)))
+      .and(expect(GenError.Failure(GenError.SchemaDirUnreadable("schemas", denied)).getCause eq denied, "the wrapper is the cause"))
   }
 
   pureTest("enumeration wire values beyond CDDL int are rejected in every language") {
@@ -269,8 +323,8 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val record = "export const R: c.Codec<R> = c.record<R>({\n  b: c.required(\"b\", c.uint),\n  a: c.optional(\"a\", c.text),\n});"
     val union =
       "c.union<U>(\"U\", [\n  c.alternative(c.defer(() => R), [[\"b\"], [\"a\", \"b\"]], [[\"b\"], [\"a\", \"b\"]]),\n], [\"x\", \"y\"]);"
-    expect(out.exists(_.contains(record)), out.fold(_.message, identity))
-      .and(expect(out.exists(_.contains(union)), out.fold(_.message, identity)))
+    expect(out.exists(_.contains(record)), out.map(identity).fixtureAt("the generated sources"))
+      .and(expect(out.exists(_.contains(union)), out.map(identity).fixtureAt("the generated sources")))
   }
 
   pureTest("TypeScript: a clash lists only the rules that collide") {
@@ -335,12 +389,18 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   pureTest("Rust imports what the types use, not what names contain") {
     val out = gen("byte-string = bytes\n").map(_.rust.toMap.getOrElse("t.rs", ""))
-    expect(out.exists(s => !s.contains("use alloc::string::String;") && s.contains("use alloc::vec::Vec;")), out.fold(_.message, identity))
+    expect(
+      out.exists(s => !s.contains("use alloc::string::String;") && s.contains("use alloc::vec::Vec;")),
+      out.map(identity).fixtureAt("the generated sources")
+    )
   }
 
   pureTest("keywords become raw identifiers in Rust") {
     val out = gen("r = { \"type\": uint, \"self\": uint }\n").map(_.rust.toMap.getOrElse("t.rs", ""))
-    expect(out.exists(s => s.contains("pub r#type: u64,") && s.contains("pub self_: u64,")), out.fold(_.message, identity))
+    expect(
+      out.exists(s => s.contains("pub r#type: u64,") && s.contains("pub self_: u64,")),
+      out.map(identity).fixtureAt("the generated sources")
+    )
   }
 
   private val constants = "max-depth = 256\nmax-weight = 9223372036854775807\nmax-uint = 18446744073709551615\n"
@@ -350,7 +410,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val rust = out.map(_.rust.toMap.getOrElse("t.rs", ""))
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
     val scala = Main.generate(Vector("t" -> constants), "p").map(_.foldMap(_._2))
-    expect(rust.exists(_.contains("pub const MAX_DEPTH: u64 = 256;")), rust.fold(_.message, identity))
+    expect(rust.exists(_.contains("pub const MAX_DEPTH: u64 = 256;")), rust.map(identity).fixtureAt("the generated sources"))
       .and(expect(rust.exists(_.contains("pub const MAX_UINT: u64 = 18_446_744_073_709_551_615;")), "a uint fits u64"))
       .and(
         expect(
@@ -361,10 +421,10 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect(rust.exists(_.contains("    pub const MAX_DEPTH: u16 = 256;")), "a u16"))
       .and(expect(rust.exists(s => !s.contains("MAX_WEIGHT: u32") && !s.contains("MAX_WEIGHT: usize")), "only where it fits"))
       .and(expect(rust.exists(s => !s.contains("use ")), "a constants module imports nothing"))
-      .and(expect(ts.exists(_.contains("export const MAX_DEPTH = 256;")), ts.fold(_.message, identity)))
+      .and(expect(ts.exists(_.contains("export const MAX_DEPTH = 256;")), ts.map(identity).fixtureAt("the generated sources")))
       .and(expect(ts.exists(_.contains("export const MAX_WEIGHT = 9223372036854775807n;")), "past 2^53 - 1, a bigint"))
       .and(expect(ts.exists(s => !s.contains("import ")), "a constants module imports nothing"))
-      .and(expect(scala.exists(_.contains("final val MaxDepth = 256\n")), scala.fold(_.message, identity)))
+      .and(expect(scala.exists(_.contains("final val MaxDepth = 256\n")), scala.map(identity).fixtureAt("the generated sources")))
       .and(expect(scala.exists(_.contains("final val MaxWeight = 9223372036854775807L\n")), "a Long"))
       .and(expect(scala.exists(_.contains("val MaxUint: BigInt = BigInt(\"18446744073709551615\")")), "past Long, a BigInt"))
       .and(expect(scala.exists(s => !s.contains("import ")), "a constants module imports nothing"))
@@ -372,14 +432,14 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   pureTest("Rust: a choice of text literals lists every alternative in ALL; a choice with records lists its texts") {
     val out = gen("kind = \"a\" / \"b-c\"\nr = { \"x\": uint }\nmixed = r / \"d\"\nrecords = r\n").map(_.rust.toMap.getOrElse("t.rs", ""))
-    expect(out.exists(_.contains("pub const ALL: [Self; 2] = [Self::A, Self::BC];")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("pub const ALL: [Self; 2] = [Self::A, Self::BC];")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("pub const TEXTS: [Self; 1] = [Self::D];")), "the texts beside a record"))
       .and(expect(out.exists(s => !s.contains("pub const ALL: [Self; 1]")), "no ALL for a choice with a record"))
   }
 
   pureTest("a constant bounds a range or a size, and is never a field's type") {
     val bounded = gen("max-n = 1024\nr = { \"n\": 0..max-n, \"b\": bytes .size (0..max-n) }\n").map(_.rust.toMap.getOrElse("t.rs", ""))
-    expect(bounded.exists(_.contains("c::U32In { lo: 0, hi: 1024 }")), bounded.fold(_.message, identity))
+    expect(bounded.exists(_.contains("c::U32In { lo: 0, hi: 1024 }")), bounded.map(identity).fixtureAt("the generated sources"))
       .and(expect(bounded.exists(_.contains("c::SizedBytes { lo: 0, hi: Some(1024) }")), "a size bound"))
       .and(expect(outside(gen("max-n = 1024\nr = { \"n\": max-n }\n")), "a constant as a field type"))
       .and(expect(outside(gen("max-n = 1024\nr = [* max-n]\n")), "a constant as an element type"))
@@ -398,7 +458,10 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val rust = out.map(_.rust.toMap.getOrElse("t.rs", ""))
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
     val scala = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
-    expect(scala.exists(_.contains("sealed trait E extends Product with Serializable {")), scala.fold(_.message, identity))
+    expect(
+      scala.exists(_.contains("sealed trait E extends Product with Serializable {")),
+      scala.map(identity).fixtureAt("the generated sources")
+    )
       .and(
         expect(
           scala.exists(_.contains("final case class Bad(what: String, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
@@ -407,7 +470,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
       .and(expect(scala.exists(_.contains("case object Gone extends E {")), "a kind without fields"))
       .and(expect(scala.exists(s => !s.contains("object E {\n  lazy val codec")), "no Scala codec"))
-      .and(expect(rust.exists(_.contains("pub enum E {")), rust.fold(_.message, identity)))
+      .and(expect(rust.exists(_.contains("pub enum E {")), rust.map(identity).fixtureAt("the generated sources")))
       .and(
         expect(
           rust.exists(
@@ -428,7 +491,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(
         expect(
           ts.exists(_.contains("  | { readonly kind: \"Bad\"; readonly what: string; readonly count?: number }")),
-          ts.fold(_.message, identity)
+          ts.map(identity).fixtureAt("the generated sources")
         )
       )
       .and(expect(ts.exists(_.contains("  | { readonly kind: \"Gone\" }")), "a kind without fields"))
@@ -440,7 +503,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val rust = out.map(_.rust.toMap.getOrElse("t.rs", ""))
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
     val scala = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
-    expect(rust.exists(_.contains("    /// A [`EKind`].\n    EKind(EKind),")), rust.fold(_.message, identity))
+    expect(rust.exists(_.contains("    /// A [`EKind`].\n    EKind(EKind),")), rust.map(identity).fixtureAt("the generated sources"))
       .and(expect(rust.exists(_.contains("c::Alternative::Text(3) => Ok(Self::EKind(EKind::Hit)),")), "its texts select it"))
       .and(
         expect(
@@ -452,8 +515,13 @@ object SdkSourcesSuite extends SimpleIOSuite {
           "ALL"
         )
       )
-      .and(expect(ts.exists(_.contains("export type Outcome = \"fine\" | EKind;")), ts.fold(_.message, identity)))
-      .and(expect(scala.exists(_.contains("type Outcome = p.t.EKind | Outcome.Literal")), scala.fold(_.message, identity)))
+      .and(expect(ts.exists(_.contains("export type Outcome = \"fine\" | EKind;")), ts.map(identity).fixtureAt("the generated sources")))
+      .and(
+        expect(
+          scala.exists(_.contains("type Outcome = p.t.EKind | Outcome.Literal")),
+          scala.map(identity).fixtureAt("the generated sources")
+        )
+      )
       .and(
         expect(
           scala.exists(_.contains("val values: Vector[Outcome] = Vector(Outcome.Fine, p.t.EKind.Bad, p.t.EKind.Gone, p.t.EKind.Hit)")),
@@ -477,10 +545,10 @@ object SdkSourcesSuite extends SimpleIOSuite {
       scala.exists(
         _.contains("final case class Unknown(name: xyz.kd5ujc.core.canonical.Preview, alias: Option[xyz.kd5ujc.core.canonical.Preview])")
       ),
-      scala.fold(_.message, identity)
+      scala.map(identity).fixtureAt("the generated sources")
     )
       .and(expect(scala.exists(s => !s.contains("class Preview") && !s.contains("object Preview")), "no Scala Preview type"))
-      .and(expect(rust.exists(_.contains("        name: c::Preview,\n")), rust.fold(_.message, identity)))
+      .and(expect(rust.exists(_.contains("        name: c::Preview,\n")), rust.map(identity).fixtureAt("the generated sources")))
       .and(expect(rust.exists(_.contains("alias: Option<c::Preview>,")), "an optional preview"))
       .and(
         expect(
@@ -489,7 +557,12 @@ object SdkSourcesSuite extends SimpleIOSuite {
         )
       )
       .and(expect(rust.exists(s => !s.contains("pub struct Preview")), "no Rust Preview type"))
-      .and(expect(ts.exists(_.contains("import type { Preview } from \"../preview.js\";")), ts.fold(_.message, identity)))
+      .and(
+        expect(
+          ts.exists(_.contains("import type { Preview } from \"../preview.js\";")),
+          ts.map(identity).fixtureAt("the generated sources")
+        )
+      )
       .and(
         expect(ts.exists(_.contains("  | { readonly kind: \"Unknown\"; readonly name: Preview; readonly alias?: Preview }")), "TS field")
       )
@@ -531,6 +604,13 @@ object SdkSourcesSuite extends SimpleIOSuite {
           "a type named Preview beside an error holding the imported Preview"
         )
       )
+  }
+
+  pureTest("a kind rule naming a rule that does not resolve keeps that resolution error") {
+    val cddl = "e-kind = \"A\" / missing\ne = { \"kind\": \"A\" // \"kind\": \"B\" }\n"
+    expect
+      .same(Left(GenError.UnresolvedName("t", "missing")), gen(cddl).map(_ => ()))
+      .and(expect.same(Left(GenError.UnresolvedName("t", "missing")), Main.generate(Vector("t" -> cddl), "p").map(_ => ())))
   }
 
   pureTest("an error family's shape is checked in every language") {

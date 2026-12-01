@@ -2,8 +2,9 @@ package xyz.kd5ujc.jlvm
 
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, DecodeFailure, DecodeReason, Preview, ValueKind}
 import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.test.fixtureAt
 import xyz.kd5ujc.test.stack.StackProbe
 
 import weaver.SimpleIOSuite
@@ -18,8 +19,6 @@ object ProgramStackSuite extends SimpleIOSuite {
 
   private def nested(n: Int): String = "{\"var\": " * n + "\"a\"" + "}" * n
 
-  private def kind(r: Either[JlvmError, ?]): Either[JlvmErrorKind, Unit] = r.leftMap(_.kind).void
-
   test("the deepest program parses, and reads back from its canonical form and CBOR as itself") {
     StackProbe.fits("the deepest program") {
       Parser.parse(nested(255)).flatMap { p =>
@@ -31,7 +30,7 @@ object ProgramStackSuite extends SimpleIOSuite {
         }
       }
     } {
-      case Left(e) => failure(s"refused: ${e.message}")
+      case Left(e) => Left(e).fixtureAt("the deepest program")
       case Right((p, depth, fromForm, fromBytes, idBytes)) =>
         expect
           .same(CanonicalValue.MaxDepth, depth)
@@ -42,11 +41,15 @@ object ProgramStackSuite extends SimpleIOSuite {
   }
 
   test("text one level deeper is refused by the bound on its canonical form, not by the stack") {
-    StackProbe.fits("one level deeper")(kind(Parser.parse(nested(256))))(k => expect.same(Left(JlvmErrorKind.Limit), k))
+    StackProbe.fits("one level deeper")(Parser.parse(nested(256)).void)(r =>
+      expect.same(Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalDepth(CanonicalValue.MaxDepth))), r)
+    )
   }
 
   test("an array nested as deep as JSON allows is read, then refused by the bound") {
-    StackProbe.fits("the deepest array")(kind(Parser.parse("[" * 256 + "1" + "]" * 256)))(k => expect.same(Left(JlvmErrorKind.Limit), k))
+    StackProbe.fits("the deepest array")(Parser.parse("[" * 256 + "1" + "]" * 256).void)(r =>
+      expect.same(Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalDepth(CanonicalValue.MaxDepth))), r)
+    )
   }
 
   test("a canonical form as deep as a value nests, refused at its deepest node, names the whole path") {
@@ -57,9 +60,21 @@ object ProgramStackSuite extends SimpleIOSuite {
         case other                     => other
       }
     }
-    StackProbe.fits("the refused form")(form.flatMap(Parser.fromCanonical).leftMap(_.message)) { r =>
-      expect(r.left.exists(_.startsWith("expr.path.path.")), s"a refusal with the path from the root, got ${r.left.map(_.take(80))}")
-        .and(expect(r.left.exists(_.endsWith(": expected text, got int")), s"the leaf's refusal, got ${r.left.map(_.takeRight(80))}"))
+    // the refusal is rendered on the probe's stack too: its path is as deep as the form
+    val refusal = JlvmError.Malformed(
+      JlvmError.MalformedReason.Decode(
+        DecodeFailure(
+          Preview.of("expr") :: List.fill(254)(Preview.of("path")) ::: List(Preview.of("var")),
+          DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Int)
+        )
+      )
+    )
+    StackProbe.fits("the refused form")(form.flatMap(Parser.fromCanonical).leftMap(e => e -> e.message)) { r =>
+      val rendered = r.fold(_._2, _ => "")
+      expect
+        .same(Left(refusal), r.leftMap(_._1))
+        .and(expect(rendered.startsWith("expr.path.path."), s"the rendered path is from the root: ${rendered.take(80)}"))
+        .and(expect(rendered.endsWith(": expected text, got int"), s"the rendered leaf refusal: ${rendered.takeRight(80)}"))
     }
   }
 

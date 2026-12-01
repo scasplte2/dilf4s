@@ -4,12 +4,36 @@ import cats.data.{NonEmptyVector, State}
 import cats.syntax.all._
 
 import xyz.kd5ujc.jlvm.{JlvmErrorKind, Op, Parser}
+import xyz.kd5ujc.test.fixtureAt
 
 import Gen._
 import Sj._
 
+/** Where a fuzz case came from: one of the generator's sources, a vector of the shared files, or a replayed finding. */
+enum CaseSource(val wire: String) {
+  case Grammar extends CaseSource("grammar")
+  case Crypto extends CaseSource("crypto")
+  case FromCorpus extends CaseSource("corpus")
+  case SharedVector extends CaseSource("vector")
+  case Deep extends CaseSource("deep")
+  case Bulk extends CaseSource("bulk")
+  case Weight extends CaseSource("weight")
+  case Text extends CaseSource("text")
+  case Form extends CaseSource("form")
+  case Replay extends CaseSource("replay")
+}
+
+object CaseSource {
+
+  /** The sources the generator draws from, the ones `--source` may select: a replayed case is read, never generated. */
+  val generated: Vector[CaseSource] = values.toVector.filter(_ != Replay)
+
+  /** The generated source a `--source` argument names, by its wire name. */
+  def fromWire(name: String): Option[CaseSource] = generated.find(_.wire == name)
+}
+
 /** A generated case, where it came from, and whether its limit was placed at its exact cost or one below it. */
-final case class Generated(c: FuzzCase, source: String, boundary: Boolean, referenceFault: Option[Fault] = None) {
+final case class Generated(c: FuzzCase, source: CaseSource, boundary: Boolean, referenceFault: Option[Fault] = None) {
   def replies(actual: Replies): Replies = referenceFault.fold(actual)(f => actual.copy(scala = Left(f)))
 }
 
@@ -27,7 +51,7 @@ final case class Generated(c: FuzzCase, source: String, boundary: Boolean, refer
  * A fifth of the cases then take a gas limit at their exact cost or one below it, asked of the reference
  * (`reference`, which is deterministic too), so the `OutOfGas` boundary is hit on every kind of program.
  */
-final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Record], only: Option[String] = None) {
+final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Record], only: Option[CaseSource] = None) {
 
   private val grammar = new Grammar(corpus.crypto)
   private val ops = NonEmptyVector.fromVectorUnsafe(Op.values.toVector)
@@ -70,7 +94,11 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
         case _ => Sj.call("length", Sj.call("keys", Sj.call("set", lit(Obj(Vector.empty)), Str("k"), join)))
       }
       val leaf =
-        xyz.kd5ujc.core.canonical.CanonicalValue.text("k" * l).flatMap(xyz.kd5ujc.core.canonical.Cbor.encode(_)).fold(_ => "f6", _.toHex)
+        xyz.kd5ujc.core.canonical.CanonicalValue
+          .text("k" * l)
+          .flatMap(xyz.kd5ujc.core.canonical.Cbor.encode(_))
+          .map(_.toHex)
+          .fixtureAt("a weight case's leaf")
       FuzzCase(
         "",
         FuzzCase.Source.Surface(Sj.print(program)),
@@ -85,15 +113,16 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
       )
     }
 
+  /** A case's program as JSON to mutate; text that is not JSON (a parse refusal) and a form are mutated otherwise. */
   private def surface(c: FuzzCase): Option[Sj] = c.source match {
-    case FuzzCase.Source.Surface(t) => io.circe.parser.parse(t).toOption.map(Sj.fromCirce)
+    case FuzzCase.Source.Surface(t) => Sj.readJson(t).map(Sj.fromCirce)
     case FuzzCase.Source.Form(_)    => None
   }
 
   private val corpusCase: G[FuzzCase] =
     weighted(40 -> pick(NonEmptyVector.fromVectorUnsafe(corpus.light)), 1 -> pick(NonEmptyVector.fromVectorUnsafe(corpus.all))).flatMap {
       base =>
-        val data = io.circe.parser.parse(base.data).toOption.map(Sj.fromCirce)
+        val data = Sj.readJson(base.data).map(Sj.fromCirce)
         for {
           program <- surface(base).fold(pure(base.source)) { p =>
             weighted(
@@ -146,30 +175,35 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
     weighted(3 -> grammarCase, 2 -> vectorCase, 1 -> cryptoCase).flatMap { c =>
       c.source match {
         case FuzzCase.Source.Surface(t) =>
-          Parser.parse(t).fold(_ => pure(c), p => Mutate.form(p).map(b => c.copy(source = FuzzCase.Source.Form(b))))
+          Parser.parse(t) match {
+            // a case whose text the surface refuses has no form to mutate: it stays text
+            case Left(xyz.kd5ujc.jlvm.JlvmError.Malformed(_) | xyz.kd5ujc.jlvm.JlvmError.Limit(_)) => pure(c)
+            case Left(other) => Left(other).fixtureAt("a case's program")
+            case Right(p)    => Mutate.form(p).map(b => c.copy(source = FuzzCase.Source.Form(b)))
+          }
         case FuzzCase.Source.Form(_) => pure(c)
       }
     }
 
   // in parts per thousand; a bulk case builds about 2^24 bytes in every runner
-  private val all: Vector[(Int, String, G[FuzzCase])] = Vector(
-    (300, "grammar", grammarCase),
-    (140, "crypto", cryptoCase),
-    (275, "corpus", corpusCase),
-    (50, "vector", vectorCase),
-    (20, "deep", deepCase),
-    (3, "bulk", bulkCase),
-    (10, "weight", weightCase),
-    (60, "text", textCase),
-    (152, "form", formCase)
+  private val all: Vector[(Int, CaseSource, G[FuzzCase])] = Vector(
+    (300, CaseSource.Grammar, grammarCase),
+    (140, CaseSource.Crypto, cryptoCase),
+    (275, CaseSource.FromCorpus, corpusCase),
+    (50, CaseSource.SharedVector, vectorCase),
+    (20, CaseSource.Deep, deepCase),
+    (3, CaseSource.Bulk, bulkCase),
+    (10, CaseSource.Weight, weightCase),
+    (60, CaseSource.Text, textCase),
+    (152, CaseSource.Form, formCase)
   )
 
-  /** The sources' names, for `--source`. */
-  val names: Vector[String] = all.map(_._2)
+  /** The sources it draws from, which `--source` can name. */
+  val names: Vector[CaseSource] = all.map(_._2)
 
-  private val sources: G[(String, FuzzCase)] = {
+  private val sources: G[(CaseSource, FuzzCase)] = {
     val chosen = all.filter { case (_, n, _) => only.forall(_ == n) }.map { case (w, n, g) => w -> g.map(n -> _) }
-    chosen.headOption.fold(grammarCase.map("grammar" -> _))(first => weighted(first, chosen.drop(1)*))
+    chosen.headOption.fold(grammarCase.map(CaseSource.Grammar -> _))(first => weighted(first, chosen.drop(1)*))
   }
 
   /** The gas limit: the case's own, a small one, one at the exact cost or below it, or one inside the cost. */
@@ -202,6 +236,6 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
       sources.flatMap { case (s, c) => gas(c).map(g => (s, c) -> g) }
         .run(GenState(Rng.seedOf(seed, index), Vector.empty, Vector.empty))
         .value
-    Generated(cased.copy(name = s"$source $seed/$index"), source, boundary, fault)
+    Generated(cased.copy(name = s"${source.wire} $seed/$index"), source, boundary, fault)
   }
 }

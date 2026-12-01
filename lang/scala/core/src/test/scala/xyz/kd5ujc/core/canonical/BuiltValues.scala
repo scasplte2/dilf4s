@@ -5,6 +5,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.models.refusal_vectors.{BuiltCopies, BuiltStep, BuiltValue, BuiltWrap}
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.ByteVector
 
@@ -34,12 +35,12 @@ object BuiltValues {
   }
 
   /** The text a template marks the value so far with. */
-  val Hole: CanonicalValue = get(CanonicalValue.text("$"))
+  val Hole: CanonicalValue = CanonicalValue.text("$").fixture
 
   def of(leaf: CanonicalValue): Built = Built(leaf, Nil)
 
   /** A template of `[$, $]`: each application doubles the value. */
-  val Pair: CanonicalValue = get(CanonicalValue.array(Vector(Hole, Hole)))
+  val Pair: CanonicalValue = CanonicalValue.array(Vector(Hole, Hole)).fixture
 
   /** `t` with every `"$"` replaced by `v` (shared), stack-safely; templates are small. */
   def fill(t: CanonicalValue, v: CanonicalValue): Either[CanonicalError, CanonicalValue] = {
@@ -72,7 +73,7 @@ object BuiltValues {
     )
 
   /** The recipe as a canonical value: the schemas' `built-value`, for a vector file. */
-  def value(b: Built): CanonicalValue = get(BuiltValue.codec.encode(model(b)))
+  def value(b: Built): CanonicalValue = BuiltValue.codec.encode(model(b)).fixture
 
   /** A recipe from the schemas' `built-value`. */
   def fromModel(m: BuiltValue): Either[ReadError, Built] = {
@@ -101,7 +102,7 @@ object BuiltValues {
    * `2w + 1`) and `[$, $, null]` (`w` to `2w + 2`), one per bit, so the recipe stays O(log target).
    */
   def ofWeight(target: Long): Built = {
-    val pairNull = get(CanonicalValue.array(Vector(Hole, Hole, CNull)))
+    val pairNull = CanonicalValue.array(Vector(Hole, Hole, CNull)).fixture
     @scala.annotation.tailrec
     def back(w: Long, steps: List[Step]): Built =
       if (w <= 2) Built(if (w == 1) CNull else CanonicalValue.bytes(ByteVector(0)), steps)
@@ -109,6 +110,4 @@ object BuiltValues {
       else back((w - 2) / 2, Wrap(pairNull, 1) :: steps)
     back(target, Nil)
   }
-
-  private def get[A](e: Either[CanonicalError, A]): A = e.fold(err => throw new IllegalStateException(err.toString), identity)
 }

@@ -4,6 +4,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 import cats.effect.IO
 
+import xyz.kd5ujc.test.fixture
+
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -16,7 +18,7 @@ import weaver.scalacheck.Checkers
 object DigestOrderSuite extends SimpleIOSuite with Checkers {
 
   private val order = Digest.digestOrdering[Sha256]
-  private def digest(b: ByteVector): Digest[Sha256] = Digest.fromBytes[Sha256](b).fold(e => sys.error(e.toString), identity)
+  private def digest(b: ByteVector): Digest[Sha256] = Digest.fromBytes[Sha256](b).fixture
 
   // digests sharing prefixes often, so the comparison reaches past the first byte
   private val bytes: Gen[ByteVector] = Gen.listOfN(32, Gen.oneOf(0x00, 0x01, 0x7f, 0x80, 0xff)).map(bs => ByteVector(bs.map(_.toByte)))

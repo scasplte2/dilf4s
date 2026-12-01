@@ -2,6 +2,8 @@ package xyz.kd5ujc.numerics
 
 import cats.kernel.laws.discipline.OrderTests
 
+import xyz.kd5ujc.test.fixture
+
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 import weaver.discipline.Discipline
 import weaver.scalacheck.Checkers
@@ -20,7 +22,7 @@ object RatioGens {
     for {
       n <- bigIntGen
       d <- nonZeroGen
-    } yield Ratio.of(n, d).fold(e => sys.error(e.toString), identity)
+    } yield Ratio.of(n, d).fixture
 
   implicit val arbRatio: Arbitrary[Ratio] = Arbitrary(ratioGen)
   implicit val cogenRatio: Cogen[Ratio] = Cogen[(BigInt, BigInt)].contramap(r => (r.numerator, r.denominator))
@@ -44,13 +46,13 @@ object RatioSuite extends SimpleIOSuite with Checkers {
             expect(r.denominator > 0, s"denominator should be positive, got ${r.denominator}")
               .and(expect(r.numerator.gcd(r.denominator) == BigInt(1) || r.numerator == BigInt(0), s"$r should be reduced"))
               .and(expect(r.numerator * d == n * r.denominator, s"$r should equal $n/$d"))
-          case Left(e) => failure(s"unexpected $e")
+          case Left(e) => Left(e).fixture
         }
     }
   }
 
   pureTest("half-even rounding: ties to the even neighbour, everything else to the nearest") {
-    def r(n: Int, d: Int) = Ratio.of(BigInt(n), BigInt(d)).toOption.get.roundHalfEven
+    def r(n: Int, d: Int) = Ratio.of(BigInt(n), BigInt(d)).fixture.roundHalfEven
     expect
       .same(BigInt(2), r(5, 2))
       .and(expect.same(BigInt(4), r(7, 2)))
@@ -65,7 +67,7 @@ object RatioSuite extends SimpleIOSuite with Checkers {
   test("half-even rounding lands within 1/2 of the value") {
     forall(RatioGens.ratioGen) { x =>
       val diff = (Ratio.integer(x.roundHalfEven) - x).abs
-      expect(diff <= Ratio.of(1, 2).toOption.get)
+      expect(diff <= Ratio.of(1, 2).fixture)
     }
   }
 
@@ -112,7 +114,7 @@ object RatioSuite extends SimpleIOSuite with Checkers {
           case Right(r) =>
             expect(r.signum == 0 || r.signum == a.signum, s"rem($a, $b) = $r should follow the dividend's sign")
               .and(expect(r.abs < b.abs, s"|rem($a, $b)| = ${r.abs} should be < ${b.abs}"))
-          case Left(e) => failure(s"unexpected $e")
+          case Left(e) => Left(e).fixture
         }
     }
   }
@@ -163,18 +165,17 @@ object RatioSuite extends SimpleIOSuite with Checkers {
       .and(
         expect.same(
           List(Some(33219), Some(14306), scala.None),
-          List(two.pow(33219), five.pow(14306), five * 3).map(d => Ratio.of(1, d).toOption.flatMap(_.decimalScale))
+          List(two.pow(33219), five.pow(14306), five * 3).map(d => Ratio.of(1, d).fixture.decimalScale)
         )
       )
   }
 
   pureTest("decimal rendering is exact for terminating values and absent otherwise") {
-    val third = Ratio.of(1, 3).toOption
     expect
-      .same(Some("0.1"), Ratio.of(1, 10).toOption.flatMap(_.toDecimalString))
-      .and(expect.same(Some("-0.375"), Ratio.of(-3, 8).toOption.flatMap(_.toDecimalString)))
+      .same(Some("0.1"), Ratio.of(1, 10).fixture.toDecimalString)
+      .and(expect.same(Some("-0.375"), Ratio.of(-3, 8).fixture.toDecimalString))
       .and(expect.same(Some("12"), Ratio.integer(12).toDecimalString))
-      .and(expect.same(None, third.flatMap(_.toDecimalString)))
+      .and(expect.same(None, Ratio.of(1, 3).fixture.toDecimalString))
   }
 
   test("terminating decimals round-trip through their rendering") {

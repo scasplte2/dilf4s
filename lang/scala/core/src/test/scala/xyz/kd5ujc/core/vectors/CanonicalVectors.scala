@@ -8,6 +8,7 @@ import cats.effect.{ExitCode, IO, IOApp}
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalGens, CanonicalJson, CanonicalValue, Cbor}
 import xyz.kd5ujc.core.hash._
 import xyz.kd5ujc.core.vectors.VectorJson.{arr, num, obj, str}
+import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
 import scodec.bits.{ByteVector, hex}
 
@@ -17,7 +18,7 @@ object CanonicalVectors {
   val path: Path = Paths.get("shared", "vectors", "canonical_encoding_v1.json")
 
   private val tagName = "dilf4s/vectors/canonical/v1"
-  private val tag = DomainTag(tagName).fold(e => sys.error(e.toString), identity)
+  private val tag = DomainTag(tagName).fixture
   private val sha256 = TaggedHash[Sha256](tag)
 
   /** JSON text inputs; each yields either an encoding and digest or an error kind. */
@@ -194,18 +195,18 @@ object CanonicalVectors {
     "bytes(empty)"    -> CanonicalValue.bytes(ByteVector.empty),
     "bytes(01020304)" -> CanonicalValue.bytes(hex"01020304"),
     "rational(1/3)" -> CanonicalValue
-      .number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fold(e => sys.error(e.toString), identity))
-      .fold(e => sys.error(e.toString), identity),
+      .number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture)
+      .fixture,
     "rational(-2^70/3)" -> CanonicalValue
       .number(
-        xyz.kd5ujc.numerics.Ratio.of(-(BigInt(1) << 70), 3).fold(e => sys.error(e.toString), identity)
+        xyz.kd5ujc.numerics.Ratio.of(-(BigInt(1) << 70), 3).fixture
       )
-      .fold(e => sys.error(e.toString), identity),
+      .fixture,
     "rational(1/2^64)" -> CanonicalValue
       .number(
-        xyz.kd5ujc.numerics.Ratio.of(1, BigInt(1) << 64).fold(e => sys.error(e.toString), identity)
+        xyz.kd5ujc.numerics.Ratio.of(1, BigInt(1) << 64).fixture
       )
-      .fold(e => sys.error(e.toString), identity),
+      .fixture,
     // the widest parts a rational has (CanonicalValue.MaxRationalBits), for either sign; the last pair
     // is consecutive Fibonacci numbers, coprime and the slowest gcd of its width
     s"rational((2^$RationalBits-1)/2)"                     -> rational(Edge - 1, 2),
@@ -226,8 +227,8 @@ object CanonicalVectors {
 
   private def rational(n: BigInt, d: BigInt): CanonicalValue =
     CanonicalValue
-      .number(xyz.kd5ujc.numerics.Ratio.of(n, d).fold(e => sys.error(e.toString), identity))
-      .fold(e => sys.error(e.toString), identity)
+      .number(xyz.kd5ujc.numerics.Ratio.of(n, d).fixture)
+      .fixture
 
   /** `2^MaxRationalBits`: one bit wider than a rational's part may be. */
   private lazy val Edge: BigInt = BigInt(1) << CanonicalValue.MaxRationalBits
@@ -265,7 +266,7 @@ object CanonicalVectors {
     def at(encoding: String, v: CanonicalValue): List[Long] = {
       val length =
         if (encoding == "cbor") CanonicalGens.encoded(v).size
-        else CanonicalJson.render(v).fold(e => sys.error(s"$v does not render: $e"), _.getBytes(UTF_8).length.toLong)
+        else CanonicalJson.render(v).map(_.getBytes(UTF_8).length.toLong).fixture
       List(length, length - 1)
     }
     val abc = text("abc")
@@ -318,9 +319,9 @@ object CanonicalVectors {
 
   private def tooLarge(limit: Long): List[(String, VectorJson)] = List("kind" -> str("TooLarge"), "limit" -> num(limit))
 
-  private def text(s:      String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
-  private def parsed(json: String): CanonicalValue = CanonicalJson.parse(json).fold(e => sys.error(e.toString), identity)
-  private def array(vs:    CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)
+  private def text(s:      String): CanonicalValue = CanonicalValue.text(s).fixture
+  private def parsed(json: String): CanonicalValue = CanonicalJson.parse(json).fixture
+  private def array(vs:    CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fixture
 
   val cborRejections: List[ByteVector] = List(
     hex"1817",
@@ -590,7 +591,7 @@ object CanonicalVectors {
             "cbor"        -> str(bytes.toHex),
             "contentHash" -> str(sha256(bytes).hex),
             // every value JSON reads renders and reads back (canonical-encoding.md section 3)
-            "render" -> str(CanonicalJson.render(v).fold(e => sys.error(s"$in reads but does not render: $e"), identity))
+            "render" -> str(CanonicalJson.render(v).fixtureAt(in))
           )
         case Left(e) => obj(("json" -> str(in)) :: refusal(e)*)
       }
@@ -604,12 +605,12 @@ object CanonicalVectors {
       CanonicalJson.render(v) match {
         case Left(CanonicalJson.RenderError.Canonical(e)) =>
           obj(("cbor" -> str(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex)) :: refusal(e)*)
-        case other => sys.error(s"$v renders as $other")
+        case other => unexpected(other, "renderRejections")
       }
     }),
     "limits" -> arr(limitCases.flatMap { case (name, encoding, v, limits) => limits.map(limitCase(name, encoding, v, _)) }),
     "cborRejections" -> arr(cborRejections.map { b =>
-      Cbor.decode(b).fold(e => obj(("cbor" -> str(b.toHex)) :: refusal(e)*), v => sys.error(s"${b.toHex} decodes as $v"))
+      Cbor.decode(b).fold(e => obj(("cbor" -> str(b.toHex)) :: refusal(e)*), v => unexpected(v, s"cborRejections ${b.toHex}"))
     }),
     "taggedHash" -> arr(for {
       m <- tagMessages

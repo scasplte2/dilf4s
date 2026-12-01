@@ -14,6 +14,8 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
+import xyz.kd5ujc.models.sigma_vectors.{SigmaKind, SigmaType}
+import xyz.kd5ujc.test.{absent, fixture, fixtureAt, unexpected}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -48,6 +50,36 @@ object OpCoverageCases extends IOApp {
     env:      Map[String, String] = Map.empty
   )
 
+  /** A sweep row, read back from the name [[probe]] gives it: an operation with no arguments, or with 1 to 3 of one kind. */
+  enum Sweep {
+    case NoArguments(op: Op)
+    case Repeated(op: Op, count: Int, kind: Sample)
+  }
+
+  /** The kind of value a sweep row repeats: one of each kind, and a rational. */
+  enum Sample(val wire: String) {
+    case Null extends Sample("null")
+    case Bool extends Sample("boolean")
+    case Integer extends Sample("integer")
+    case Rational extends Sample("rational")
+    case Text extends Sample("string")
+    case Bytes extends Sample("bytes")
+    case Arr extends Sample("array")
+    case Obj extends Sample("object")
+  }
+
+  object Sweep {
+    private val NoArgs = """dilf4s (\S+): no arguments""".r
+    private val Same = """dilf4s (\S+): ([1-3]) \u00d7 (\S+)""".r
+
+    /** The sweep a row's name says it is, or none: the parse of the names [[sweep]] writes, and only those. */
+    def parse(name: String): Option[Sweep] = name match {
+      case NoArgs(op)        => Op.fromWire(op).map(NoArguments(_))
+      case Same(op, n, kind) => (Op.fromWire(op), Sample.values.find(_.wire == kind)).mapN(Repeated(_, n.toInt, _))
+      case _                 => None
+    }
+  }
+
   /** `{"<op>": [{"var": "a0"}, ...]}` over the arguments as data, so a null argument stays null. */
   def probe(name: String, op: Op, args: CanonicalValue*): Case =
     Case(
@@ -56,26 +88,30 @@ object OpCoverageCases extends IOApp {
       m(args.zipWithIndex.map { case (v, i) => s"a$i" -> v }*)
     )
 
-  private def surface(json: String): CanonicalValue = get(JsonSurface.parse(json))
-  private def text(s:       String): CanonicalValue = get(CanonicalValue.text(s))
+  private def surface(json: String): CanonicalValue = JsonSurface.parse(json).fixture
+  private def text(s:       String): CanonicalValue = CanonicalValue.text(s).fixture
   private def int(n:        BigInt): CanonicalValue = xyz.kd5ujc.core.canonical.CanonicalGens.int(n)
   private def bytes(h:      String): CanonicalValue = CBytes(hex(h))
 
   /** One value of each kind, and a rational. */
-  val samples: List[(String, CanonicalValue)] = List(
-    "null"     -> CNull,
-    "boolean"  -> False,
-    "integer"  -> int(7),
-    "rational" -> surface("2.5"),
-    "string"   -> text("ab"),
-    "bytes"    -> bytes("01"),
-    "array"    -> surface("[1, 2]"),
-    "object"   -> surface("""{"k": 1}""")
+  val samples: List[(Sample, CanonicalValue)] = Sample.values.toList.map(k =>
+    k -> (k match {
+      case Sample.Null     => CNull
+      case Sample.Bool     => False
+      case Sample.Integer  => int(7)
+      case Sample.Rational => surface("2.5")
+      case Sample.Text     => text("ab")
+      case Sample.Bytes    => bytes("01")
+      case Sample.Arr      => surface("[1, 2]")
+      case Sample.Obj      => surface("""{"k": 1}""")
+    })
   )
 
   val sweep: List[Case] =
     Op.values.toList.flatMap { op =>
-      probe("no arguments", op) :: (1 to 3).toList.flatMap(n => samples.map { case (k, v) => probe(s"$n × $k", op, List.fill(n)(v)*) })
+      probe("no arguments", op) :: (1 to 3).toList.flatMap(n =>
+        samples.map { case (k, v) => probe(s"$n × ${k.wire}", op, List.fill(n)(v)*) }
+      )
     }
 
   val bytesAndHashing: List[Case] = {
@@ -127,11 +163,11 @@ object OpCoverageCases extends IOApp {
     )
 
   def signatures(secp: Secp256k1): List[Case] = {
-    val ed = get(Ed25519.seedDerivation.fromSeed(seed(1)))
-    val ec = get(secp.ecdsaSeedDerivation.fromSeed(seed(2)))
-    val schnorr = get(secp.bip340SeedDerivation.fromSeed(seed(3)))
+    val ed = Ed25519.seedDerivation.fromSeed(seed(1)).fixture
+    val ec = secp.ecdsaSeedDerivation.fromSeed(seed(2)).fixture
+    val schnorr = secp.bip340SeedDerivation.fromSeed(seed(3)).fixture
     val m32 = ByteVector.fill(32)(7)
-    val bip340 = get(secp.bip340SignWithAux(schnorr.signing, get(Message32.from(m32)), ByteVector.fill(32)(0)))
+    val bip340 = secp.bip340SignWithAux(schnorr.signing, Message32.from(m32).fixture, ByteVector.fill(32)(0)).fixture
     scheme(Op.Ed25519Verify, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
     scheme(Op.Secp256k1Verify, ec.verifying.bytes, secp.ecdsaSigner.sign(ec.signing, message).bytes, message, other) ++
     scheme(Op.Bip340Verify, schnorr.verifying.bytes, bip340.bytes, m32, ByteVector.fill(32)(8)) :+
@@ -162,19 +198,34 @@ object OpCoverageCases extends IOApp {
    * a ZeroJoin mix; `schnorr_verify` on a flipped response; and `ecrecover` on the high-`s` twin of a signature, which
    * EIP-2 refuses. The differential fuzzer's coverage table found these missing (tools/difffuzz/README.md).
    */
+  /** A sigma_v1.json case's kind, read into the generated SigmaKind. */
+  private def sigmaKind(c: Json): SigmaKind = {
+    val wire = c.hcursor.get[String]("kind").fixture
+    SigmaKind.fromWire(wire).getOrElse(unexpected(wire, "a sigma case kind"))
+  }
+
+  /** A sigma_v1.json case's proposition type, read into the generated SigmaType. */
+  private def sigmaType(c: Json): SigmaType = {
+    val wire = c.hcursor.downField("proposition").get[String]("type").fixture
+    SigmaType.fromWire(wire).getOrElse(unexpected(wire, "a sigma proposition type"))
+  }
+
   def rootVerifiers(sigma: Json): List[Case] = {
-    val rows = get(sigma.hcursor.downField("cases").as[List[Json]])
-    def row(name: String, kind: String): Option[Json] =
-      rows.find(r => r.hcursor.get[String]("name").contains(name) && r.hcursor.get[String]("kind").contains(kind))
-    def field(r: Json, k: String): CanonicalValue = get(JsonSurface.parse(get(r.hcursor.get[Json](k)).noSpaces))
+    val rows = sigma.hcursor.downField("cases").as[List[Json]].fixture
+    // a row by its name, an identifier of sigma_v1.json, and its kind, read as a typed SigmaKind
+    def row(name: String, kind: SigmaKind): Json =
+      rows
+        .find(r => r.hcursor.get[String]("name").fixture == name && sigmaKind(r) == kind)
+        .getOrElse(absent(s"sigma_v1.json: the ${kind.wire} row of $name"))
+    def field(r: Json, k: String): CanonicalValue = JsonSurface.parse(r.hcursor.get[Json](k).fixture.noSpaces).fixture
     val sigmaRows = for {
       name <- List("dhtuple", "ring of three, the middle signs", "2-of-3, the outer two", "ZeroJoin half-mix, Bob spends")
-      kind <- List("valid", "other-message")
-      r    <- row(name, kind).toList
-    } yield probe(s"$name, $kind", Op.SigmaVerify, field(r, "proposition"), field(r, "proof"), field(r, "message"))
+      kind <- List(SigmaKind.Valid, SigmaKind.OtherMessage)
+      r = row(name, kind)
+    } yield probe(s"$name, ${kind.wire}", Op.SigmaVerify, field(r, "proposition"), field(r, "proof"), field(r, "message"))
     val schnorrRows = for {
-      r  <- row("dlog", "flipped-response").toList
-      pk <- r.hcursor.downField("proposition").get[String]("pk").toOption.toList
+      r  <- List(row("dlog", SigmaKind.FlippedResponse))
+      pk <- List(r.hcursor.downField("proposition").get[String]("pk").fixture)
     } yield probe("dlog, flipped-response", Op.SchnorrVerify, surface(s"\"$pk\""), field(r, "message"), field(r, "proof"))
     val digest = EthKeys.keccak("transfer 10 to bob")
     val signature = EthKeys.sign(BigInt(7), digest)
@@ -236,19 +287,16 @@ object OpCoverageCases extends IOApp {
    * where it gives one, and a refusal.
    */
   def verdicts(sigma: Json): List[Case] = {
-    val cases = get(sigma.hcursor.downField("cases").as[List[Json]])
+    val cases = sigma.hcursor.downField("cases").as[List[Json]].fixture
     def field(c: Json, name: String): String = str(c.hcursor.downField(name))
-    def valid(ty: String): Json =
+    def valid(ty: SigmaType): Json =
       cases
-        .find(c =>
-          field(c, "kind") == "valid" && str(c.hcursor.downField("proposition").downField("type")) == ty &&
-          c.hcursor.downField("ergo").as[Boolean].contains(true)
-        )
-        .getOrElse(sys.error(s"sigma_v1.json: no valid Ergo-compatible $ty proof"))
-    val dlog = valid("dlog")
-    val threshold = valid("threshold")
+        .find(c => sigmaKind(c) == SigmaKind.Valid && sigmaType(c) == ty && c.hcursor.downField("ergo").as[Boolean].fixture)
+        .getOrElse(absent(s"sigma_v1.json: a valid Ergo-compatible ${ty.wire} proof"))
+    val dlog = valid(SigmaType.Dlog)
+    val threshold = valid(SigmaType.Threshold)
     val pk = hex(str(dlog.hcursor.downField("proposition").downField("pk")))
-    def proposition(c: Json): CanonicalValue = surface(get(c.hcursor.downField("proposition").as[Json]).noSpaces)
+    def proposition(c: Json): CanonicalValue = surface(c.hcursor.downField("proposition").as[Json].fixture.noSpaces)
     val digest = EthKeys.keccak("dilf4s ecrecover")
     List(
       probe("recovers the signer", Op.Ecrecover, CBytes(digest), CBytes(EthKeys.sign(BigInt(7), digest))),
@@ -268,14 +316,14 @@ object OpCoverageCases extends IOApp {
   }
 
   def merkle(v: Json): List[Case] = {
-    val leaves = get(v.hcursor.downField("leaves").as[List[String]]).map(hex)
-    val trees = get(v.hcursor.downField("trees").as[List[Json]])
-    val heads = trees.map(t => (get(t.hcursor.downField("size").as[Long]), str(t.hcursor.downField("root"))))
+    val leaves = v.hcursor.downField("leaves").as[List[String]].fixture.map(hex)
+    val trees = v.hcursor.downField("trees").as[List[Json]].fixture
+    val heads = trees.map(t => (t.hcursor.downField("size").as[Long].fixture, str(t.hcursor.downField("root"))))
     val (n, root) = heads(5)
     val tree = committedTree(leaves, n)
     val head = m("root" -> CBytes(tree.root.bytes), "size" -> int(tree.size))
-    val proof = get(tree.inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)))
-    val consistency = cbor(get(trees(5).hcursor.downField("consistency").as[List[String]])(2))
+    val proof = tree.inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)).fixture
+    val consistency = cbor(trees(5).hcursor.downField("consistency").as[List[String]].fixture(2))
     val (m0, oldRoot) = heads(2)
     List(
       probe(s"leaf 2 of $n", Op.MerkleVerify, head, CBytes(leaves(2)), proof),
@@ -295,16 +343,16 @@ object OpCoverageCases extends IOApp {
    * default limit the size charge, taken first, runs out of gas.
    */
   def proofWeight(v: Json): List[Case] = {
-    val leaf = CBytes(hex(get(v.hcursor.downField("leaves").as[List[String]]).head))
+    val leaf = CBytes(hex(v.hcursor.downField("leaves").as[List[String]].fixture.head))
     val tree = committedTree(List(leaf.value), 1L)
     val digest = CBytes(tree.root.bytes)
     val template = m("index" -> int(0), "size" -> int(1), "path" -> BuiltValues.Hole)
-    val around = get(BuiltValues.fill(template, False)).weight - 1
+    val around = BuiltValues.fill(template, False).fixture.weight - 1
     def padded(copies: Long) = BuiltValues.of(digest).copies(copies.toInt).wrap(template)
     val within = (ProofInput.MaxProofWeight - around - 1) / digest.weight
     val over = within + 1
-    require(get(BuiltValues.build(padded(within))).weight <= ProofInput.MaxProofWeight, "within the cap")
-    require(get(BuiltValues.build(padded(over))).weight > ProofInput.MaxProofWeight, "over the cap")
+    require(BuiltValues.build(padded(within)).fixture.weight <= ProofInput.MaxProofWeight, "within the cap")
+    require(BuiltValues.build(padded(over)).fixture.weight > ProofInput.MaxProofWeight, "over the cap")
     val program = """{"merkle_verify": [{"var": "head"}, {"var": "leaf"}, {"var": "$proof"}]}"""
     val data = m("head" -> m("root" -> CBytes(tree.root.bytes), "size" -> int(1)), "leaf" -> leaf)
     val trie = """{"trie_verify": [{"var": "mode"}, {"var": "root"}, {"var": "key"}, null, {"var": "$proof"}]}"""
@@ -313,7 +361,7 @@ object OpCoverageCases extends IOApp {
     val claimData =
       m("mode" -> m("fixed" -> int(1)), "root" -> CBytes(ByteVector.fill(32)(0)), "key" -> CBytes(ByteVector(1)), "proof" -> a())
     val leafProgram = """{"merkle_verify": [{"var": "head"}, {"var": "$leaf"}, {"var": "proof"}]}"""
-    val inclusion = get(tree.inclusionProof(0L).flatMap(MerkleCodec.encodeInclusion(_)))
+    val inclusion = tree.inclusionProof(0L).flatMap(MerkleCodec.encodeInclusion(_)).fixture
     List(
       Case(
         s"dilf4s proof weight: merkle_verify, $within padded digests, within the cap, is decoded: false",
@@ -369,46 +417,96 @@ object OpCoverageCases extends IOApp {
       Case(
         "dilf4s proof weight: merkle_verify, a text root and a leaf over the cap: the head first, Type",
         leafProgram,
-        m("head" -> m("root" -> get(CanonicalValue.text("x")), "size" -> int(1)), "proof" -> inclusion),
+        m("head" -> m("root" -> CanonicalValue.text("x").fixture, "size" -> int(1)), "proof" -> inclusion),
         Option(1L << 30),
         Map("leaf" -> BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1))
       )
     )
   }
 
+  /** A trie lookup's result in `trie_v1.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
+  enum LookupResult(val wire: String) {
+    case Present extends LookupResult("present")
+    case Absent extends LookupResult("absent")
+    case NotCovered extends LookupResult("notCovered")
+  }
+
+  /** A trie range listing's result: the keys it lists, or `notCovered`. */
+  private enum RangeResult {
+    case Listed(keys: List[String])
+    case NotCovered
+  }
+
+  private def rangeResult(c: io.circe.ACursor): RangeResult = c.focus.flatMap(_.asString) match {
+    case Some(LookupResult.NotCovered.wire) => RangeResult.NotCovered
+    case Some(other)                        => unexpected(other, "a trie range result")
+    case None =>
+      RangeResult.Listed(
+        c.downField("entries").as[List[Json]].fixtureAt("a trie range result's entries").map(e => str(e.hcursor.downField("key")))
+      )
+  }
+
+  private def lookupResult(c: io.circe.ACursor): LookupResult = c.as[String] match {
+    case Right(LookupResult.Absent.wire)     => LookupResult.Absent
+    case Right(LookupResult.NotCovered.wire) => LookupResult.NotCovered
+    case Right(other)                        => unexpected(other, "a trie lookup result")
+    case Left(_) =>
+      c.downField("present").as[String].map(_ => LookupResult.Present).fixtureAt("a trie lookup result's present value")
+  }
+
+  /** A range listing's `until`: absent is unbounded; present, it must be hex, or the fixture is refused. */
+  private def rangeUntil(l: Json): Option[ByteVector] =
+    l.hcursor
+      .downField("until")
+      .focus
+      .map { j =>
+        val text = j.as[String].fixtureAt("a range listing's until")
+        ByteVector.fromHex(text).getOrElse(unexpected(text, "a range listing's until, as hex"))
+      }
+
   def tries(v: Json): List[Case] =
-    get(v.hcursor.downField("fixtures").as[List[Json]]).flatMap { fx =>
+    v.hcursor.downField("fixtures").as[List[Json]].fixture.flatMap { fx =>
       val c = fx.hcursor
       val name = str(c.downField("name"))
-      val (md, root, proof, vs) = (mode(get(c.downField("mode").as[Json])), rootOf(fx), proofOf(fx), values(fx))
+      val (md, root, proof, vs) = (mode(c.downField("mode").as[Json].fixture), rootOf(fx), proofOf(fx), values(fx))
       val entries = (ks: List[String]) => a(ks.map(k => a(bytes(k), CBytes(vs(k))))*)
-      val lookups = get(c.downField("proof").downField("lookups").as[List[Json]])
-        .groupBy(_.hcursor.downField("result").as[String].getOrElse("present"))
+      val lookups = c
+        .downField("proof")
+        .downField("lookups")
+        .as[List[Json]]
+        .fixture
+        .groupBy(l => lookupResult(l.hcursor.downField("result")))
         .toList
-        .sortBy(_._1)
+        .sortBy(_._1.wire)
         .flatMap {
           case (kind, l :: _) =>
             val key = str(l.hcursor.downField("key"))
-            val claimed = if (kind == "present") CBytes(vs(key)) else CNull
+            val claimed = kind match {
+              case LookupResult.Present                          => CBytes(vs(key))
+              case LookupResult.Absent | LookupResult.NotCovered => CNull
+            }
             List(
-              probe(s"$name, $kind $key", Op.TrieVerify, md, root, bytes(key), claimed, proof),
-              probe(s"$name, $kind $key, another value", Op.TrieVerify, md, root, bytes(key), bytes("01"), proof)
+              probe(s"$name, ${kind.wire} $key", Op.TrieVerify, md, root, bytes(key), claimed, proof),
+              probe(s"$name, ${kind.wire} $key, another value", Op.TrieVerify, md, root, bytes(key), bytes("01"), proof)
             )
           case _ => Nil
         }
-      val prefixes = get(c.downField("proof").downField("prefixListings").as[List[Json]]).take(1).flatMap { l =>
+      val prefixes = c.downField("proof").downField("prefixListings").as[List[Json]].fixture.take(1).flatMap { l =>
         val prefix = str(l.hcursor.downField("prefix"))
-        val listed = get(l.hcursor.downField("entries").as[List[Json]]).map(e => str(e.hcursor.downField("key")))
+        val listed = l.hcursor.downField("entries").as[List[Json]].fixture.map(e => str(e.hcursor.downField("key")))
         List(
           probe(s"$name, prefix $prefix", Op.TriePrefixVerify, md, root, bytes(prefix), entries(listed), proof),
           probe(s"$name, prefix $prefix, an entry left out", Op.TriePrefixVerify, md, root, bytes(prefix), entries(listed.drop(1)), proof)
         )
       }
-      val ranges = get(c.downField("proof").downField("rangeListings").as[List[Json]]).take(1).flatMap { l =>
+      val ranges = c.downField("proof").downField("rangeListings").as[List[Json]].fixture.take(1).flatMap { l =>
         val from = str(l.hcursor.downField("from"))
-        val until = rangeEnd(l).fold[CanonicalValue](CNull)(CBytes(_))
-        val listed =
-          l.hcursor.downField("result").downField("entries").as[List[Json]].getOrElse(Nil).map(e => str(e.hcursor.downField("key")))
+        val until = rangeUntil(l).fold[CanonicalValue](CNull)(CBytes(_))
+        val result = l.hcursor.downField("result")
+        val listed = rangeResult(result) match {
+          case RangeResult.NotCovered => Nil
+          case RangeResult.Listed(ks) => ks
+        }
         List(
           probe(s"$name, range from $from", Op.TrieRangeVerify, md, root, bytes(from), until, entries(listed), proof),
           probe(
@@ -538,9 +636,9 @@ object OpCoverageCases extends IOApp {
         )
       )
     val kmp = List(probe("a needle of 1000 a's and a b, in 4000 a's", Op.In, text("a" * 1000 + "b"), text("a" * 4000)))
-    val kp = get(Vrf.fromSeed[EcVrfTai](ByteVector.fill(32)(5)))
+    val kp = Vrf.fromSeed[EcVrfTai](ByteVector.fill(32)(5)).fixture
     val alpha = ByteVector("alpha".getBytes(UTF_8))
-    val (proof, _) = get(Vrf[EcVrfTai].prove(kp.signing, alpha))
+    val (proof, _) = Vrf[EcVrfTai].prove(kp.signing, alpha).fixture
     val vrf = List(
       probe("verifies", Op.EcvrfVerify, CBytes(kp.verifying.bytes), CBytes(alpha), CBytes(proof.bytes)),
       probe("another alpha", Op.EcvrfVerify, CBytes(kp.verifying.bytes), bytes("00"), CBytes(proof.bytes))
@@ -713,9 +811,9 @@ object OpCoverageCases extends IOApp {
         "source" -> "dilf4s: every operation over 0 to 3 arguments of each kind, then real inputs for the operations no other file reaches (OpCoverageCases)".asJson,
         "cases" -> cases.map { c =>
           Json.fromFields(
-            List("name" -> c.name.asJson, "program" -> c.program.asJson, "data" -> get(JsonSurface.render(c.data)).asJson) ++
+            List("name" -> c.name.asJson, "program" -> c.program.asJson, "data" -> JsonSurface.render(c.data).fixture.asJson) ++
             Option.when(c.built.nonEmpty)("built" -> Json.fromFields(c.built.toList.sortBy(_._1).map {
-              case (k, b) => k -> get(CanonicalCirce.toCirce(BuiltValues.value(b)))
+              case (k, b) => k -> CanonicalCirce.toCirce(BuiltValues.value(b)).fixture
             })) ++
             Option.when(c.env.nonEmpty)("env" -> Json.fromFields(c.env.toList.sortBy(_._1).map { case (k, v) => k -> v.asJson })) ++
             c.gasLimit.map(l => "gasLimit" -> l.asJson)

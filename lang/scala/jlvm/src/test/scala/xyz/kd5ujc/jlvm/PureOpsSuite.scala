@@ -5,9 +5,10 @@ import java.nio.charset.StandardCharsets.UTF_8
 import cats.Show
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue, ValueKind}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.{fixture, unexpected}
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -24,12 +25,12 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
       Left(JlvmError.Malformed(MalformedReason.UnsupportedOperation(op, OperationForm.Strict)))
     )
 
-  private def t(s: String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  private def t(s: String): CanonicalValue = CanonicalValue.text(s).fixture
   private def i(n: Long): CanonicalValue = CInt(n)
   private def q(n: Long, d: Long): CanonicalValue =
-    CanonicalValue.number(Ratio.of(n, d).fold(e => sys.error(e.toString), identity)).fold(e => sys.error(e.toString), identity)
-  private def a(vs:  CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)
-  private def m(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.number(Ratio.of(n, d).fixture).fixture
+  private def a(vs:  CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fixture
+  private def m(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs).fixture
   private def ok(v:  CanonicalValue): Either[JlvmError, CanonicalValue] = Right(v)
 
   private def isType(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
@@ -40,7 +41,7 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
   private val number: Gen[CanonicalValue] =
     Gen.oneOf(
       CanonicalGens.bigInt.map(CanonicalGens.int),
-      CanonicalGens.ratio.map(r => CanonicalValue.number(r).fold(e => sys.error(e.toString), identity))
+      CanonicalGens.ratio.map(r => CanonicalValue.number(r).fixture)
     )
 
   private val evaluatorOwned: Set[Op] = {
@@ -154,9 +155,9 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
 
   test("rounding: half-even within 1/2, floor <= x < floor + 1, ceil - 1 < x <= ceil") {
     forall(CanonicalGens.ratio) { r =>
-      val v = CanonicalValue.number(r).fold(e => sys.error(e.toString), identity)
-      val half = Ratio.of(1, 2).toOption.get
-      def n(x: Either[JlvmError, CanonicalValue]): Ratio = x.toOption.flatMap(Values.number).get
+      val v = CanonicalValue.number(r).fixture
+      val half = Ratio.of(1, 2).fixture
+      def n(x: Either[JlvmError, CanonicalValue]): Ratio = { val v = x.fixture; Values.number(v).getOrElse(unexpected(v, "a number")) }
       val (rd, fl, ce) = (n(run(Op.Round, v)), n(run(Op.Floor, v)), n(run(Op.Ceil, v)))
       expect((r - rd).abs <= half, s"round($r) = $rd")
         .and(expect(fl <= r && r < fl + Ratio.integer(1), s"floor($r) = $fl"))
@@ -416,12 +417,6 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
       .and(expect(run(Op.IntToBytes, i(-1)).isLeft, "unsigned"))
   }
 
-  /** The error's kind, or `value`. */
-  private def outcome(r: Either[JlvmError, CanonicalValue]): String = r match {
-    case Left(e)  => e.getClass.getSimpleName
-    case Right(_) => "value"
-  }
-
   pureTest("hex_to_int reads 0x text and bytes alike, unsigned and arbitrarily wide; malformed text is a Domain error") {
     // metakit's HexOpsSuite vectors; text reaches hex_to_int when a program builds it, e.g. with cat
     val vectors = List(
@@ -442,11 +437,16 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
           .and(expect.same(ok(CanonicalGens.int(n)), run(Op.HexToInt, CBytes(ByteVector.fromValidHex(h.drop(2))))))
     }
       .foldLeft(success)(_ and _)
-      .and(expect.same("Domain", outcome(run(Op.HexToInt, t("0xfff")))))
-      .and(expect.same("Domain", outcome(run(Op.HexToInt, t("0xzz")))))
-      .and(expect.same("Type", outcome(run(Op.HexToInt, i(5)))))
-      .and(expect.same("Arity", outcome(run(Op.HexToInt))))
-      .and(expect.same("Arity", outcome(run(Op.HexToInt, t("0x01"), t("0x02")))))
+      .and(expect.same(Left(JlvmError.Domain(Op.HexToInt, JlvmError.DomainReason.InvalidHex)), run(Op.HexToInt, t("0xfff"))))
+      .and(expect.same(Left(JlvmError.Domain(Op.HexToInt, JlvmError.DomainReason.InvalidHex)), run(Op.HexToInt, t("0xzz"))))
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.HexToInt, JlvmError.TypeReason.Expected(Vector(ValueKind.Bytes, ValueKind.Text), ValueKind.Int))),
+          run(Op.HexToInt, i(5))
+        )
+      )
+      .and(expect.same(Left(JlvmError.Arity(Op.HexToInt, JlvmError.ArgumentCount.Exactly(1), 0)), run(Op.HexToInt)))
+      .and(expect.same(Left(JlvmError.Arity(Op.HexToInt, JlvmError.ArgumentCount.Exactly(1), 2)), run(Op.HexToInt, t("0x01"), t("0x02"))))
   }
 
   pureTest("hashes of bytes and of UTF-8 text") {
@@ -507,17 +507,15 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
       .and(expect(isType(run(Op.Sub, i(1), False)), "1 - false"))
   }
 
-  test("max and min bound their arguments, are among them, and are idempotent") {
+  test("max and min are their greatest and least arguments, and are idempotent") {
     forall(Gen.nonEmptyListOf(number).map(_.toVector)) { xs =>
-      val rs = xs.map(x => Values.number(x).get)
-      val mx = run(Op.Max, xs*)
-      val mn = run(Op.Min, xs*)
-      val top = mx.toOption.flatMap(Values.number)
-      val bottom = mn.toOption.flatMap(Values.number)
-      expect(top.exists(hi => rs.forall(_ <= hi)), s"max $mx bounds $xs")
-        .and(expect(bottom.exists(b => rs.forall(b <= _)), s"min $mn bounds $xs"))
-        .and(expect(mx.exists(xs.contains), "max is one of the arguments"))
-        .and(expect(mn.exists(xs.contains), "min is one of the arguments"))
+      // each number has one canonical form, so the greatest and least arguments are single values
+      val valued = xs.map(x => x -> Values.number(x).getOrElse(unexpected(x, "a number")))
+      val greatest = valued.reduce((a, b) => if (b._2.compare(a._2) > 0) b else a)._1
+      val least = valued.reduce((a, b) => if (b._2.compare(a._2) < 0) b else a)._1
+      expect
+        .same(ok(greatest), run(Op.Max, xs*))
+        .and(expect.same(ok(least), run(Op.Min, xs*)))
         .and(expect.same(ok(xs.head), run(Op.Max, xs.head, xs.head)))
         .and(expect.same(ok(xs.head), run(Op.Min, xs.head, xs.head)))
     }
@@ -530,12 +528,14 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  test("abs is non-negative, idempotent, and either x or -x") {
+  test("abs is the magnitude, idempotent, and either x or -x") {
     forall(number) { x =>
+      val magnitude = CanonicalValue.number(Values.number(x).getOrElse(unexpected(x, "a number")).abs).fixture
       val r = run(Op.Abs, x)
-      expect(r.toOption.flatMap(Values.number).exists(Ratio.integer(0) <= _), s"abs($x) = $r")
+      expect
+        .same(ok(magnitude), r)
         .and(expect.same(r, r.flatMap(run(Op.Abs, _))))
-        .and(expect(r == ok(x) || r == run(Op.Sub, x), s"abs($x) is x or -x, got $r"))
+        .and(expect(r == ok(x) || r == run(Op.Sub, x), s"abs($x) is x or -x"))
     }
   }
 

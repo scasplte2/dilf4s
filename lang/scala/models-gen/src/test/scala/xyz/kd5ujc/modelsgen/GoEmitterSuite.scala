@@ -6,6 +6,8 @@ import java.nio.file.{Files, Paths}
 import cats.effect.IO
 import cats.syntax.all._
 
+import xyz.kd5ujc.test.fixtureAt
+
 import weaver.SimpleIOSuite
 
 /**
@@ -96,7 +98,7 @@ object GoEmitterSuite extends SimpleIOSuite {
     val out = go("r = { \"version\": 1, \"content-hash\": bytes, ? \"note\": text, \"n\": uint .le 255 }\n")
     expect(
       out.exists(_.contains("type R struct {\n\t// ContentHash is the `content-hash` entry.\n\tContentHash []byte\n")),
-      out.fold(_.message, identity)
+      out.map(identity).fixtureAt("the generated sources")
     )
       .and(expect(out.exists(_.contains("\tNote core.Optional[string]\n")), "optional"))
       .and(expect(out.exists(_.contains("\tN uint32\n")), "the smallest native integer"))
@@ -110,7 +112,7 @@ object GoEmitterSuite extends SimpleIOSuite {
     val a = "item = { \"x\": uint }\n"
     val b = ";# import a as a\nchoice = a.item / local / \"empty\"\nlocal = { \"y\": uint }\n"
     val out = gen("a" -> a, "b" -> b).map(_.getOrElse(GoEmitter.pathOf("b"), ""))
-    expect(out.exists(_.contains("type Choice interface {\n\tisChoice()\n}")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("type Choice interface {\n\tisChoice()\n}")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("type ChoiceItem struct {\n\t// Value is the alternative.\n\tValue a.Item\n}")), "wrapped"))
       .and(expect(out.exists(_.contains("func (Local) isChoice() {}")), "a record of the package is its own alternative"))
       .and(expect(out.exists(_.contains("type ChoiceEmpty struct{}")), "a text"))
@@ -128,14 +130,14 @@ object GoEmitterSuite extends SimpleIOSuite {
 
   pureTest("a text-keyed map is a core.TextMap, whose keys are compared, never hashed") {
     val out = go("r = { \"m\": { * text => uint } }\nm = { * text => [* uint] }\n")
-    expect(out.exists(_.contains("\tM core.TextMap[uint64]\n")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("\tM core.TextMap[uint64]\n")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("type M = core.TextMap[[]uint64]")), "an alias"))
       .and(expect(out.exists(s => !s.contains("map[string]")), "no Go map"))
   }
 
   pureTest("a choice of texts alone, and named texts, are a string type with a constant per member") {
     val out = go("kind = \"a\" / \"b-c\"\nop = op-not / op-eq\nop-not = \"!\"\nop-eq = \"==\"\n")
-    expect(out.exists(_.contains("type Kind string")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("type Kind string")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("const KindBC Kind = \"b-c\"")), "a member"))
       .and(expect(out.exists(_.contains("const OpNot Op = \"!\"")), "a named text"))
       .and(expect(out.exists(_.contains("func AllOp() []Op {\n\treturn []Op{OpNot, OpEq}\n}")), "every member"))
@@ -143,7 +145,7 @@ object GoEmitterSuite extends SimpleIOSuite {
 
   pureTest("an enumeration is numbered from 1, written as its integers, however wide") {
     val out = go("e = &(low: -18446744073709551616, high: 18446744073709551615, one: 1)\n")
-    expect(out.exists(_.contains("const ELow E = 1")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("const ELow E = 1")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("\tcase EOne:\n\t\treturn core.IntOf(1)")), "a narrow wire"))
       .and(
         expect(
@@ -164,7 +166,7 @@ object GoEmitterSuite extends SimpleIOSuite {
     val out = go(cddl)
     expect(
       out.exists(_.contains("type Outer interface {\n\terror\n\t// Kind is the error's kind.\n\tKind() OuterKind\n\tisOuter()\n}")),
-      out.fold(_.message, identity)
+      out.map(identity).fixtureAt("the generated sources")
     )
       .and(expect(out.exists(_.contains("\tErr Inner\n")), "Err"))
       .and(expect(out.exists(_.contains("func (e OuterWrap) Unwrap() error {\n\treturn e.Err\n}")), "Unwrap"))
@@ -183,7 +185,7 @@ object GoEmitterSuite extends SimpleIOSuite {
 
   pureTest("a field holding its own record by value is a pointer; one held through an interface or slice is not") {
     val out = go("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
-    expect(out.exists(_.contains("\tB *B\n")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("\tB *B\n")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("\tA core.Optional[*A]\n")), "an optional pointer"))
       .and(expect(out.exists(_.contains("\tU U\n")), "a choice is an interface"))
       .and(expect(out.exists(_.contains("\tL []A\n")), "a slice"))
@@ -257,7 +259,7 @@ object GoEmitterSuite extends SimpleIOSuite {
   pureTest("the generated test lists every model with a codec, and no error family") {
     val out = gen("t" -> "r = { \"x\": uint }\nk = \"a\" / \"b\"\ne-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\" // \"kind\": \"B\" }\n")
       .map(_.getOrElse(GoEmitter.RegistryPath, ""))
-    expect(out.exists(_.contains("\t\tmodel(\"t:r\", t.DecodeR, t.EncodeR),")), out.fold(_.message, identity))
+    expect(out.exists(_.contains("\t\tmodel(\"t:r\", t.DecodeR, t.EncodeR),")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("\t\tmodel(\"t:k\", t.DecodeK, t.EncodeK),")), "a text type"))
       .and(expect(out.exists(s => !s.contains("t:e\"")), "no family"))
   }

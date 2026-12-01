@@ -545,6 +545,12 @@ object Grammar {
         ("\u00e9" * 32)       -> Obj(Vector("x" -> Num("32")))
       )
     }
+
+  /** The node a deep program repeats: an operation of one argument, `+` with 1, `if` under true, or an array literal. */
+  enum Nest {
+    case Unary(op: Op)
+    case Plus, If, Literal
+  }
 }
 
 /**
@@ -839,13 +845,23 @@ final class Grammar(seeds: Map[Op, Vector[CryptoSeed]]) {
 
   /** Nested `n` deep around the program's operation bound (127 nested operations, jlvm.md section 1). */
   val deep: G[Sj] =
-    (oneOf("!", "-", "abs", "+", "if", "literal"), oneOf(120, 125, 126, 127, 128, 130)).mapN { (op, n) =>
+    (
+      oneOf[Nest](
+        Nest.Unary(Op.Not),
+        Nest.Unary(Op.Sub),
+        Nest.Unary(Op.Abs),
+        Nest.Plus,
+        Nest.If,
+        Nest.Literal
+      ),
+      oneOf(120, 125, 126, 127, 128, 130)
+    ).mapN { (nest, n) =>
       (1 to n).foldLeft[Sj](Num("1")) { (x, _) =>
-        op match {
-          case "literal" => Arr(Vector(x))
-          case "+"       => call("+", x, Num("1"))
-          case "if"      => call("if", Bool(true), x)
-          case o         => call(o, x)
+        nest match {
+          case Nest.Literal   => Arr(Vector(x))
+          case Nest.Plus      => call(Op.Add.wire, x, Num("1"))
+          case Nest.If        => call(Op.If.wire, Bool(true), x)
+          case Nest.Unary(op) => call(op.wire, x)
         }
       }
     }

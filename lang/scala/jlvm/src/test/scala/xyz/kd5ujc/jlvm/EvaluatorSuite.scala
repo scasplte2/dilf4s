@@ -5,6 +5,7 @@ import cats.effect.{IO, Resource}
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
@@ -20,8 +21,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   private given Show[Expr] = Show.fromToString
 
-  private def program(json: String): Program = Parser.parse(json).fold(e => sys.error(e.toString), identity)
-  private def value(json:   String): CanonicalValue = JsonSurface.parse(json).fold(e => sys.error(e.toString), identity)
+  private def program(json: String): Program = Parser.parse(json).fixture
+  private def value(json:   String): CanonicalValue = JsonSurface.parse(json).fixture
 
   private def eval(
     json:   String,
@@ -362,29 +363,37 @@ object EvaluatorSuite extends IOSuite with Checkers {
     }
   }
 
+  /** The operations listing a map's members, each listing them as its own kind of element. */
+  private enum Listing(val op: Op) {
+    case Keys extends Listing(Op.Keys)
+    case Values extends Listing(Op.Values)
+    case Entries extends Listing(Op.Entries)
+  }
+
   // The singleton is metakit's {"only": null}: null values are dropped (jlvm.md 8 #18), so it is the empty map.
   check("keys, values and entries ignore insertion order, on every driver, at equal gas") {
-    def text(s: String): CanonicalValue = CanonicalValue.text(s).toOption.get
-    def expected(op: String, sorted: List[(String, Int)]): CanonicalValue =
+    def text(s: String): CanonicalValue = CanonicalValue.text(s).fixture
+    def expected(listing: Listing, sorted: List[(String, Int)]): CanonicalValue =
       CanonicalValue
         .array(sorted.toVector.map {
           case (k, n) =>
-            op match {
-              case "keys"   => text(k)
-              case "values" => CInt(n)
-              case _        => CanonicalValue.array(Vector(text(k), CInt(n))).toOption.get
+            listing match {
+              case Listing.Keys    => text(k)
+              case Listing.Values  => CInt(n)
+              case Listing.Entries => CanonicalValue.array(Vector(text(k), CInt(n))).fixture
             }
         })
-        .toOption
-        .get
-    def runAll(op: String, input: CanonicalValue): List[Outcome] = {
-      val data = CanonicalValue.map(List("input" -> input)).toOption.get
-      val p = program(s"""{"$op": {"var": "input"}}""")
+        .fixture
+    def runAll(listing: Listing, input: CanonicalValue): List[Outcome] = {
+      val data = CanonicalValue.map(List("input" -> input)).fixture
+      val p = program(s"""{"${listing.op.wire}": {"var": "input"}}""")
       Config.Driver.values.toList.map(d => summon[Jlvm].evaluate(p, data, Map.empty, Config(driver = d)))
     }
-    def orders(op: String, sorted: List[(String, Int)], perms: List[List[(String, Int)]]): Expectations = {
-      val outcomes = perms.flatMap(p => runAll(op, CanonicalValue.map(p.map { case (k, n) => k -> CInt(n) }).toOption.get))
-      expect(outcomes.forall(_.result == Right(expected(op, sorted))), s"$op: every order gives the sorted result")
+    // every order gives the sorted result
+    def orders(listing: Listing, sorted: List[(String, Int)], perms: List[List[(String, Int)]]): Expectations = {
+      val outcomes = perms.flatMap(p => runAll(listing, CanonicalValue.map(p.map { case (k, n) => k -> CInt(n) }).fixture))
+      expect
+        .same(outcomes.map(_ => Right(expected(listing, sorted))), outcomes.map(_.result))
         .and(expect.same(1, outcomes.map(_.gasUsed).distinct.size))
     }
     val five = List("alpha" -> 50, "bravo" -> 10, "charlie" -> 40, "delta" -> 20, "echo" -> 30)
@@ -393,12 +402,13 @@ object EvaluatorSuite extends IOSuite with Checkers {
       val r = wide.drop(i) ++ wide.take(i)
       List(r, r.reverse)
     }
-    List("keys", "values", "entries").foldLeft(expect.same(120, five.permutations.size)) { (acc, op) =>
+    val drivers = Config.Driver.values.toList
+    Listing.values.toList.foldLeft(expect.same(120, five.permutations.size)) { (acc, listing) =>
       acc
-        .and(orders(op, five, five.permutations.toList))
-        .and(orders(op, wide, rotations))
-        .and(expect(runAll(op, value("{}")).forall(_.result == ok("[]")), s"$op of {}"))
-        .and(expect(runAll(op, value("""{"only": null}""")).forall(_.result == ok("[]")), s"$op of {\"only\": null}"))
+        .and(orders(listing, five, five.permutations.toList))
+        .and(orders(listing, wide, rotations))
+        .and(expect.same(drivers.map(_ => ok("[]")), runAll(listing, value("{}")).map(_.result)))
+        .and(expect.same(drivers.map(_ => ok("[]")), runAll(listing, value("""{"only": null}""")).map(_.result)))
     }
   }
 
@@ -423,7 +433,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
   check("failures report the gas they used; running out uses the whole limit") {
     // "x" weighs 2: one node plus one byte
     val sum = add.base.value + 2 * S.literal.value + addSized(one, two)
-    val x = CanonicalValue.text("x").toOption.get
+    val x = CanonicalValue.text("x").fixture
     val failed = eval("""{"+": [1, "x"]}""")
     val starved = eval("""{"+": [1, 2]}""", limit = sum - 1)
     expect(failed.result.isLeft, "type error")
@@ -569,9 +579,9 @@ object EvaluatorSuite extends IOSuite with Checkers {
   // ---- stack safety
 
   check("long iterations run in constant stack on every driver") {
-    val xs = CanonicalValue.array(Vector.tabulate(20000)(i => CInt(i))).toOption.get
+    val xs = CanonicalValue.array(Vector.tabulate(20000)(i => CInt(i))).fixture
     val p = program("""{"reduce": [{"var": "xs"}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}""")
-    val data = CanonicalValue.map(List("xs" -> xs)).toOption.get
+    val data = CanonicalValue.map(List("xs" -> xs)).fixture
     val outcomes =
       Config.Driver.values.toList.map(d => summon[Jlvm].evaluate(p, data, Map.empty, Config(limit = GasLimit(Gas(10000000L)), driver = d)))
     expect
@@ -586,7 +596,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
       case _                        => false
     }
     val legal = Program.from(nots(127))
-    val text = Parser.render(legal.toOption.get)
+    val text = Parser.render(legal.fixture)
     expect(isLimit(Program.from(nots(100000))), "far too deep")
       .and(expect(isLimit(Program.from(nots(128))), "one operation past the canonical bound"))
       .and(expect(legal.flatMap(Parser.id[xyz.kd5ujc.core.hash.Sha256]).isRight, "the deepest legal program has an identity"))
@@ -604,12 +614,12 @@ object EvaluatorSuite extends IOSuite with Checkers {
       case _                        => false
     }
     val yes = Expr.Lit(True)
-    val one = Expr.Lit(CanonicalValue.array(Vector(CInt(1))).toOption.get)
+    val one = Expr.Lit(CanonicalValue.array(Vector(CInt(1))).fixture)
     // map record (2) over its body: k operations over a var (2k + 1)
     def mapBody(k: Int): Expr = ap(Op.Map, one, nots(k, v("")))
     // the binding list's two arrays (2 each) sit between let and the binding
     def letBinding(k: Int): Expr =
-      ap(Op.Let, Expr.Arr(Vector(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("x").toOption.get), nots(k, yes))))), v("$x"))
+      ap(Op.Let, Expr.Arr(Vector(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("x").fixture), nots(k, yes))))), v("$x"))
     def untaken(k:   Int): Expr = ap(Op.If, yes, lit(1), nots(k, yes))
     def bracketed(k: Int): String = """{"!": [""" * k + "true" + "]}" * k
     val tooDeep = JlvmVectors.run(summon[Jlvm], JlvmVectors.Input("deep", bracketed(128), "null", scala.None, scala.None, Some(1L)))
@@ -631,8 +641,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
   private val dataJson = """{"n": 7, "xs": [3, 1, 4, 1, 5], "name": "jlvm", "o": {"k": 2}, "rs": [{"n": 1}, {"m": 2}, 4]}"""
 
   private def lit(i:  Int): Expr = Expr.Lit(CInt(i))
-  private def text(s: String): Expr = Expr.Lit(CanonicalValue.text(s).toOption.get)
-  private def v(path: String): Expr = Expr.Var(VarRef.parse(path).toOption.get, scala.None)
+  private def text(s: String): Expr = Expr.Lit(CanonicalValue.text(s).fixture)
+  private def v(path: String): Expr = Expr.Var(VarRef.parse(path).fixture, scala.None)
   private def ap(op:  Op, args: Expr*): Expr = Expr.Apply(op, args.toVector)
 
   /** Mostly well-typed numeric programs, with enough ill-typed and failing ones to compare errors too. */
@@ -653,7 +663,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
         2 -> Gen.zip(Gen.oneOf(Op.Lt, Op.Ge, Op.Eq), sub, sub, sub, sub).map { case (o, a, b, t, e) => ap(Op.If, ap(o, a, b), t, e) },
         1 -> Gen.zip(Gen.oneOf(Op.And, Op.Or, Op.Default), sub, sub).map { case (o, a, b) => ap(o, a, b) },
         2 -> Gen.zip(sub, expr(depth - 1, "x" :: bound)).map {
-          case (a, body) => ap(Op.Let, Expr.Arr(Vector(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("x").toOption.get), a)))), body)
+          case (a, body) => ap(Op.Let, Expr.Arr(Vector(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("x").fixture), a)))), body)
         },
         2 -> inner.map(body => ap(Op.Reduce, v("xs"), ap(Op.Add, v("$accumulator"), body), lit(0))),
         1 -> inner.map(body => ap(Op.Count, v("xs"), ap(Op.Gt, body, lit(2)))),
@@ -663,14 +673,14 @@ object EvaluatorSuite extends IOSuite with Checkers {
         1 -> Gen
           .zip(Gen.oneOf(Op.Add, Op.Mul, Op.Min, Op.Max), Gen.oneOf(Gen.const(v("xs")), inner.map(b => ap(Op.Map, v("rs"), b))))
           .map { case (o, a) => Expr.Spread(o, a) },
-        1 -> sub.map(i => Expr.VarAt(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("xs").toOption.get), i)), scala.None)),
+        1 -> sub.map(i => Expr.VarAt(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("xs").fixture), i)), scala.None)),
         // the charge points of the metering fixes: folds of three or more operands, rendering and separators, paths
         // parsed at run time (inside callbacks too, where they search the frames)
         1 -> Gen.zip(Gen.oneOf(Op.Add, Op.Mul), sub, sub, sub).map { case (o, a, b, c) => ap(o, a, b, c) },
         1 -> Gen.zip(sub, sub).map { case (a, b) => ap(Op.Length, ap(Op.Join, Expr.Arr(Vector(a, b, Expr.Lit(CNull))), text(", "))) },
         1 -> Gen
           .oneOf("o.k", "n", "xs.1", "rs.0.n", "$current")
-          .map(p => Expr.VarAt(Expr.Lit(CanonicalValue.text(p).toOption.get), Some(CInt(0)))),
+          .map(p => Expr.VarAt(Expr.Lit(CanonicalValue.text(p).fixture), Some(CInt(0)))),
         1 -> inner.map(body => ap(Op.Count, v("rs"), ap(Op.Gt, ap(Op.Length, ap(Op.Missing, text("n"), text("m"), text("o.k"))), body)))
       )
     }
@@ -679,9 +689,9 @@ object EvaluatorSuite extends IOSuite with Checkers {
   /** Depth at most 5, a few canonical levels per level: far inside Program.from's bounds, by construction. */
   private val programs: Gen[Expr] = Gen.choose(1, 5).flatMap(expr(_, Nil))
 
-  /** A tree Program.from rejects is a failure of the generator: reported with the tree, not thrown. */
+  /** A tree Program.from rejects is a failure of the generator, raised with its refusal (the property reports the tree). */
   private def accepted(e: Expr)(f: Program => Expectations): Expectations =
-    Program.from(e).fold(err => failure(s"the generator built a tree Program.from rejects: $err\n$e"), f)
+    f(Program.from(e).fixtureAt("a generated tree Program.from must accept"))
 
   private val limits: Gen[Long] = Gen.frequency(1 -> Gen.choose(0L, 300L), 1 -> Gen.const(GasLimit.Default.amount.value))
 

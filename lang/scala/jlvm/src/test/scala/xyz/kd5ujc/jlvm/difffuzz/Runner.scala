@@ -23,7 +23,21 @@ object Evaluate {
   enum Error {
     case ResultEncoding(cause: Cbor.TooLarge)
     case Binding(name: String, cause: BuiltValues.ReadError)
+
+    /** A parsed program's canonical encoding refused for a reason other than a bound: a broken parser. */
+    case ProgramEncoding(cause: JlvmError)
   }
+
+  /**
+   * A parsed program's wire identity: its canonical CBOR, or none for one past an encoding bound (depth or size), which
+   * still runs. Any other refusal is an error.
+   */
+  private def identity(program: Program): Either[Error, Option[String]] =
+    Parser.encode(program) match {
+      case Right(b)                 => Right(Some(b.toHex))
+      case Left(JlvmError.Limit(_)) => Right(None)
+      case Left(other)              => Left(Error.ProgramEncoding(other))
+    }
 
   private def error(e: JlvmError): Record.Outcome =
     Record.Outcome.Error(e.kind, e.site, JlvmVectors.causeValue(e))
@@ -47,34 +61,32 @@ object Evaluate {
     }
     parsed.fold(
       e => Right(failed(None, e)),
-      program => {
-        val encoded = Parser.encode(program)
-        // The wire record's identity is optional; an encoding refusal does not prevent evaluation.
-        val form = encoded.toOption.map(_.toHex)
-        val inputs = (JsonSurface.parse(c.data), c.env.traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }).tupled
-        inputs.fold(
-          e => Right(failed(form, e)),
-          {
-            case (data, env) =>
-              c.built.traverse { case (k, b) => built(k, b) }.flatMap { heavy =>
-                val limit = c.gasLimit.fold(GasLimit.Default)(l => GasLimit(Gas(l)))
-                val o = jlvm.evaluate(program, data, (env ++ heavy).toMap, Config(limit = limit))
-                o.result
-                  .fold(e => Right(error(e)), value)
-                  .map(
-                    Record(
-                      c.name,
-                      form,
-                      _,
-                      o.result.left.toOption.collect { case JlvmError.OutOfGas(_, available) => available },
-                      o.gasUsed.value,
-                      o.warnings.map { case Warning.AmbiguousPath(p) => p.head -> p.length }
+      program =>
+        identity(program).flatMap { form =>
+          val inputs = (JsonSurface.parse(c.data), c.env.traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }).tupled
+          inputs.fold(
+            e => Right(failed(form, e)),
+            {
+              case (data, env) =>
+                c.built.traverse { case (k, b) => built(k, b) }.flatMap { heavy =>
+                  val limit = c.gasLimit.fold(GasLimit.Default)(l => GasLimit(Gas(l)))
+                  val o = jlvm.evaluate(program, data, (env ++ heavy).toMap, Config(limit = limit))
+                  o.result
+                    .fold(e => Right(error(e)), value)
+                    .map(
+                      Record(
+                        c.name,
+                        form,
+                        _,
+                        o.result.left.toOption.collect { case JlvmError.OutOfGas(_, available) => available },
+                        o.gasUsed.value,
+                        o.warnings.map { case Warning.AmbiguousPath(p) => p.head -> p.length }
+                      )
                     )
-                  )
-              }
-          }
-        )
-      }
+                }
+            }
+          )
+        }
     )
   }
 

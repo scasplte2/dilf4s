@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.hash
 import cats.Show
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview, ValueKind}
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import weaver.scalacheck.Checkers
@@ -10,16 +11,16 @@ import weaver.{Expectations, SimpleIOSuite}
 
 object PoseidonSuite extends SimpleIOSuite with Checkers {
 
-  private def fr(i: BigInt): Fr = Fr.from(i).toOption.get
+  private def fr(i: BigInt): Fr = Fr.from(i).fixture
   private def h(xs: Int*): Either[PoseidonError, BigInt] = Poseidon.hash(xs.map(i => fr(BigInt(i)))).map(_.value)
 
   pureTest("the circomlib table reader distinguishes malformed shapes, hex and missing tables") {
     import PoseidonCircomlibCheck.{Error, circom, numbers}
-    val emptyMap = CanonicalValue.map(Vector.empty).toOption.get
-    val emptyArray = CanonicalValue.array(Vector.empty).toOption.get
-    val emptyTable = CanonicalValue.map(Vector("C" -> emptyArray)).toOption.get
-    val badHex = CanonicalValue.array(Vector(CanonicalValue.text("zz").toOption.get)).toOption.get
-    val nonText = CanonicalValue.array(Vector(CanonicalValue.CBool(true))).toOption.get
+    val emptyMap = CanonicalValue.map(Vector.empty).fixture
+    val emptyArray = CanonicalValue.array(Vector.empty).fixture
+    val emptyTable = CanonicalValue.map(Vector("C" -> emptyArray)).fixture
+    val badHex = CanonicalValue.array(Vector(CanonicalValue.text("zz").fixture)).fixture
+    val nonText = CanonicalValue.array(Vector(CanonicalValue.CBool(true))).fixture
     val invalidHex = numbers(badHex) match {
       case Left(Error.InvalidHex(input, cause)) =>
         expect.same(Preview.of("zz"), input).and(expect(cause.isInstanceOf[NumberFormatException]))
@@ -150,7 +151,7 @@ object PoseidonSuite extends SimpleIOSuite with Checkers {
     forall(Gen.choose(1, 4).flatMap(n => Gen.listOfN(n, element))) { xs =>
       expect.same(
         PoseidonDerivation.referencePermute(derived(xs.size + 1)._1, BigInt(0) +: xs.toVector),
-        Poseidon.hash(xs.map(fr)).map(_.value).getOrElse(BigInt(-1))
+        Poseidon.hash(xs.map(fr)).map(_.value).fixture
       )
     }
   }

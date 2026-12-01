@@ -70,6 +70,15 @@ object Sj {
   }
 
   /** circe's tree as [[Sj]]: numbers keep their text, member order is kept. */
+  /**
+   * Text read as JSON, or none for text that is not JSON: a fuzz case's text may be any text, and ParsingFailure is the
+   * one refusal parsing gives.
+   */
+  def readJson(t: String): Option[Json] = io.circe.parser.parse(t) match {
+    case Right(j)                         => Some(j)
+    case Left(_: io.circe.ParsingFailure) => None
+  }
+
   def fromCirce(j: Json): Sj = {
     def go(x: Json): Eval[Sj] =
       x.fold(

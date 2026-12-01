@@ -2,7 +2,6 @@ package xyz.kd5ujc.dilf4s;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
@@ -11,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
@@ -24,8 +24,15 @@ import org.junit.jupiter.api.function.Executable;
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
+import xyz.kd5ujc.dilf4s.error.PathRefusal;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
+import xyz.kd5ujc.dilf4s.error.TypeMismatch;
 import xyz.kd5ujc.dilf4s.error.VrfError;
+import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind;
+import xyz.kd5ujc.models.crypto_errors.KesErrorKind;
+import xyz.kd5ujc.models.crypto_errors.KeyErrorKind;
+import xyz.kd5ujc.models.crypto_errors.SigmaErrorKind;
+import xyz.kd5ujc.models.crypto_errors.VrfErrorKind;
 
 /**
  * The signing, VRF, KES and sigma vectors through the Java API: every row of every scheme this layer has. The
@@ -44,37 +51,60 @@ public class SigningVectorsTest {
     Result<Boolean, CryptoError> apply(byte[] key, byte[] message, byte[] signature);
   }
 
-  private static Map<String, Verify> verifiers() {
+  private static Verify verifier(Labels.Scheme scheme) {
     final Backends b = V.backends();
-    return Map.of(
-      "Ed25519", Ed25519::verify,
-      "Ed25519-libsodium", Ed25519::verifyLibsodium,
-      "P-256-ECDSA", P256::verify,
-      "ristretto255-Schnorr", Ristretto255::verify,
-      "secp256k1-ECDSA", (k, m, s) -> Secp256k1.ecdsaVerify(b, k, m, s),
-      "BIP-340", (k, m, s) -> Secp256k1.bip340Verify(b, k, m, s),
-      "secp256k1-tagged-Schnorr", (k, m, s) -> Secp256k1.taggedVerify(b, k, m, s),
-      "BLS12-381-PoP", (k, m, s) -> Bls.verify(b, k, m, s)
-    );
+    return switch (scheme) {
+      case ED25519 -> Ed25519::verify;
+      case ED25519_LIBSODIUM -> Ed25519::verifyLibsodium;
+      case P256 -> P256::verify;
+      case RISTRETTO255 -> Ristretto255::verify;
+      case SECP256K1 -> (k, m, s) -> Secp256k1.ecdsaVerify(b, k, m, s);
+      case BIP340 -> (k, m, s) -> Secp256k1.bip340Verify(b, k, m, s);
+      case TAGGED_SCHNORR -> (k, m, s) -> Secp256k1.taggedVerify(b, k, m, s);
+      case BLS_POP -> (k, m, s) -> Bls.verify(b, k, m, s);
+    };
+  }
+
+  private static Labels.Scheme scheme(Value.Map r) {
+    return label(Labels.Scheme.values(), str(r, "scheme"));
   }
 
   @Test
   void verification() {
-    final Map<String, Verify> verifiers = verifiers();
     final List<Value.Map> rows = rows(signing, "verification");
-    final List<Value.Map> ours = rows.stream().filter(r -> verifiers.containsKey(str(r, "scheme"))).toList();
     assertEquals(453, rows.size());
-    assertEquals(rows.size(), ours.size(), "every row is a scheme here");
-    assertAll(ours.stream().map(r -> () -> {
+    assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
-      final Result<Boolean, CryptoError> got = verifiers.get(str(r, "scheme")).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
+      final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
       final Value result = get(r, "result");
       if (result instanceof Value.Text t) {
-        assertEquals(t.value().equals("valid"), ok(got, what), what);
+        assertEquals(label(Labels.Verdict.values(), t.value()).holds(), ok(got, what), what);
       } else {
-        assertEquals(str(map(result), "kind"), err(got, what).kind(), what);
+        final Value.Map expected = map(result);
+        final CryptoError e = err(got, what);
+        assertEquals(
+          new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), kind(CryptoErrorKind::fromWire, str(expected, "kind"))),
+          new Refusal(part(scheme(r), e), kind(CryptoErrorKind::fromWire, e.kind())),
+          what
+        );
       }
     }));
+  }
+
+  /** A verification refusal: the input it names (none for one that names no input), and its kind. */
+  private record Refusal(Optional<Labels.Part> part, CryptoErrorKind kind) {}
+
+  /**
+   * The input a refusal names: an encoding refusal's subject, read as this scheme's verifying key or signature (none
+   * for another subject); a key refusal's, the verifying key, the only key verification takes.
+   */
+  private static Optional<Labels.Part> part(Labels.Scheme scheme, CryptoError e) {
+    return switch (e) {
+      case CryptoError.InvalidEncoding x -> Arrays.stream(Labels.Part.values()).filter(p -> scheme.subject(p).equals(x.what())).findFirst();
+      case CryptoError.InvalidKey x -> Optional.of(Labels.Part.VERIFYING_KEY);
+      case CryptoError.BackendFailure x -> Optional.empty();
+      case TypeMismatch x -> Optional.empty();
+    };
   }
 
   private record Scheme(Function<byte[], Result<Signing.KeyPair, CryptoError>> fromSeed, BiFunction<byte[], byte[], Result<byte[], CryptoError>> sign) {}
@@ -83,19 +113,21 @@ public class SigningVectorsTest {
   void signing() {
     final byte[] randomness = hexAt(signing, "randomness");
     final Backends b = V.backends();
-    final Map<String, Scheme> schemes = Map.of(
-      "Ed25519", new Scheme(Ed25519::fromSeed, Ed25519::sign),
-      "P-256-ECDSA", new Scheme(P256::fromSeed, P256::sign),
-      "ristretto255-Schnorr", new Scheme(Ristretto255::fromSeed, (k, m) -> Ristretto255.sign(k, m, randomness)),
-      "secp256k1-ECDSA", new Scheme(x -> Secp256k1.ecdsaFromSeed(b, x), (k, m) -> Secp256k1.ecdsaSign(b, k, m)),
-      "BIP-340", new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.bip340Sign(b, k, m, randomness)),
-      "secp256k1-tagged-Schnorr", new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.taggedSign(b, k, m, randomness)),
-      "BLS12-381-PoP", new Scheme(x -> Bls.fromSeed(b, x), (k, m) -> Bls.sign(b, k, m))
-    );
-    final List<Value.Map> rows = rows(signing, "signing").stream().filter(r -> schemes.containsKey(str(r, "scheme"))).toList();
+    final Function<Labels.Scheme, Scheme> schemes = scheme -> switch (scheme) {
+      case ED25519 -> new Scheme(Ed25519::fromSeed, Ed25519::sign);
+      case P256 -> new Scheme(P256::fromSeed, P256::sign);
+      case RISTRETTO255 -> new Scheme(Ristretto255::fromSeed, (k, m) -> Ristretto255.sign(k, m, randomness));
+      case SECP256K1 -> new Scheme(x -> Secp256k1.ecdsaFromSeed(b, x), (k, m) -> Secp256k1.ecdsaSign(b, k, m));
+      case BIP340 -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.bip340Sign(b, k, m, randomness));
+      case TAGGED_SCHNORR -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.taggedSign(b, k, m, randomness));
+      case BLS_POP -> new Scheme(x -> Bls.fromSeed(b, x), (k, m) -> Bls.sign(b, k, m));
+      // the libsodium rule only verifies: signing_v1.json signs nothing under it
+      case ED25519_LIBSODIUM -> throw new MisplacedLabel("signing_v1.json's signing rows", scheme);
+    };
+    final List<Value.Map> rows = rows(signing, "signing");
     assertEquals(7, rows.size());
     assertAll(rows.stream().flatMap(r -> rows(r, "keys").stream().map(k -> (Executable) () -> {
-      final Scheme s = schemes.get(str(r, "scheme"));
+      final Scheme s = schemes.apply(scheme(r));
       final Signing.KeyPair pair = ok(s.fromSeed().apply(hexAt(k, "seed")), str(r, "scheme"));
       same(hexAt(k, "signingKey"), pair.signingKey(), str(r, "scheme") + ": the signing key");
       same(hexAt(k, "verifyingKey"), pair.verifyingKey(), str(r, "scheme") + ": the verifying key");
@@ -128,24 +160,79 @@ public class SigningVectorsTest {
     }));
   }
 
-  /** The keyRefusals rows of BIP-39 phrases and passphrases holding a code point Unicode 15.0 does not assign. */
+  private static Vrf.Suite suite(String wire) {
+    return Arrays.stream(Vrf.Suite.values()).filter(x -> x.wire().equals(wire)).findFirst().orElseThrow(() -> new UnknownLabel("VRF suite", wire));
+  }
+
+  private static Labels.KeyCheck check(Value.Map r) {
+    return label(Labels.KeyCheck.values(), str(r, "check"));
+  }
+
+  /**
+   * The word-list rows' exact refusals. The binding gives the reason only as its message, and names no separator for a
+   * list refused by its size or code points.
+   */
+  private static final Map<String, KeyError> WORD_LIST_REFUSALS = Map.of(
+    "two-words", new KeyError.InvalidWordList("english: expected 2048 words, got 2", Optional.empty()),
+    "unassigned-code-point", new KeyError.InvalidWordList("english: a word holds a code point Unicode 15.0 does not assign", Optional.empty())
+  );
+
+  /** Every keyRefusals row the binding can call, each with its exact refusal kind, and the word-list rows' exact refusals. */
   @Test
-  void bip39Refusals() throws IOException {
+  void keyRefusals() throws IOException {
     final Bip39.WordList words = english();
-    final List<Value.Map> rows = rows(signing, "keyRefusals").stream().filter(r -> str(r, "check").startsWith("bip39-")).toList();
-    assertTrue(rows.stream().anyMatch(r -> str(r, "check").equals("bip39-seed")), "bip39-seed rows");
-    assertAll(rows.stream().map(r -> () -> {
-      final Result<?, KeyError> got = switch (str(r, "check")) {
-        case "bip39-entropy" -> Bip39.toMnemonic(hexAt(r, "entropy"), words);
-        case "bip39-phrase" -> Bip39.toEntropy(str(r, "phrase"), words);
-        case "bip39-seed" -> Bip39.toEntropy(str(r, "phrase"), words).flatMap(d -> Bip39.seed(d.mnemonic(), str(r, "passphrase")));
-        default -> throw new AssertionError("unknown check " + str(r, "check"));
+    final Backends b = V.backends();
+    final List<Value.Map> all = rows(signing, "keyRefusals");
+    assertEquals(
+      Map.of(
+        Labels.KeyCheck.BIP39_ENTROPY, 4L, Labels.KeyCheck.BIP39_PHRASE, 8L, Labels.KeyCheck.BIP39_SEED, 2L, Labels.KeyCheck.WORD_LIST, 2L,
+        Labels.KeyCheck.SLIP10, 3L, Labels.KeyCheck.BIP32, 2L, Labels.KeyCheck.BIP32_PUBLIC, 1L, Labels.KeyCheck.ICARUS_PUBLIC, 1L
+      ),
+      all.stream().collect(Collectors.groupingBy(SigningVectorsTest::check, Collectors.counting())),
+      "the rows of each check"
+    );
+    // the binding has no Icarus public-child derivation: the one such row, by name and the refusal it records
+    assertEquals(
+      List.of(Map.entry("hardened", kind(KeyErrorKind::fromWire, "InvalidDerivation"))),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), kind(KeyErrorKind::fromWire, str(r, "kind")))).toList(),
+      "the rows left out"
+    );
+    // the word-list rows are exactly the named refusals, checked before any row runs and looks its refusal up by name
+    assertEquals(
+      WORD_LIST_REFUSALS.keySet(),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.WORD_LIST).map(r -> str(r, "name")).collect(Collectors.toSet()),
+      "the word-list rows"
+    );
+    assertAll(all.stream().filter(r -> check(r) != Labels.KeyCheck.ICARUS_PUBLIC).map(r -> () -> {
+      final Result<?, KeyError> got = switch (check(r)) {
+        case BIP39_ENTROPY -> Bip39.toMnemonic(hexAt(r, "entropy"), words);
+        case BIP39_PHRASE -> Bip39.toEntropy(str(r, "phrase"), words);
+        case BIP39_SEED -> Bip39.toEntropy(str(r, "phrase"), words).flatMap(d -> Bip39.seed(d.mnemonic(), str(r, "passphrase")));
+        case WORD_LIST -> Bip39.wordList(Bip39.Language.ENGLISH, items(get(r, "words")).stream().map(V::text).toList());
+        case SLIP10 -> Signing.path(str(r, "path")).flatMap(p -> Signing.slip10Ed25519(hexAt(r, "seed"), p));
+        case BIP32 -> Signing.path(str(r, "path")).flatMap(p -> Secp256k1.bip32(b, hexAt(r, "seed"), p));
+        case BIP32_PUBLIC -> Signing.path(str(r, "path")).flatMap(p -> {
+          assertEquals(1, p.size(), str(r, "name") + ": a public child is one step");
+          return Secp256k1.bip32PublicChild(b, hexAt(r, "verifyingKey"), hexAt(r, "chainCode"), p.get(0));
+        });
+        case ICARUS_PUBLIC -> throw new MisplacedLabel("the rows the binding calls", check(r));
       };
-      assertEquals(Optional.of(str(r, "kind")), got.failure().map(KeyError::kind), str(r, "check") + " " + str(r, "name"));
+      assertEquals(
+        Optional.of(kind(KeyErrorKind::fromWire, str(r, "kind"))),
+        got.failure().map(e -> kind(KeyErrorKind::fromWire, e.kind())),
+        str(r, "check") + " " + str(r, "name")
+      );
+      if (check(r) == Labels.KeyCheck.WORD_LIST) {
+        assertEquals(Optional.of(WORD_LIST_REFUSALS.get(str(r, "name"))), got.failure(), str(r, "check") + " " + str(r, "name") + ": the refusal");
+      }
     }));
     // a lone surrogate, which JSON vectors cannot carry
     final Bip39.Mnemonic m = ok(Bip39.toMnemonic(new byte[16], words), "mnemonic");
-    assertEquals(Optional.of("InvalidPassphrase"), Bip39.seed(m, "dilf4s\ud800").failure().map(KeyError::kind), "a lone surrogate");
+    assertEquals(
+      Optional.of(kind(KeyErrorKind::fromWire, "InvalidPassphrase")),
+      Bip39.seed(m, "dilf4s\ud800").failure().map(e -> kind(KeyErrorKind::fromWire, e.kind())),
+      "a lone surrogate"
+    );
   }
 
   /** Icarus's secret, PBKDF2-HMAC-SHA512(passphrase, entropy, 4096, 96), by BouncyCastle's generator (the caller's part). */
@@ -180,8 +267,16 @@ public class SigningVectorsTest {
         final List<Long> serialized = ok(parsed, str(p, "path")).stream().map(i -> i.hardened() ? i.value() | 0x80000000L : i.value()).toList();
         assertEquals(items(get(indices, "indices")).stream().map(i -> big(i).longValueExact()).toList(), serialized, str(p, "path"));
       } else {
-        final var e = err(parsed, str(p, "path"));
-        assertTrue(e instanceof xyz.kd5ujc.dilf4s.error.KeyError.InvalidPath ip && ip.refusal().wire().equals(text(result)), str(p, "path") + ": " + e);
+        final KeyError e = err(parsed, str(p, "path"));
+        final PathRefusal refusal = Arrays.stream(PathRefusal.values())
+          .filter(x -> x.wire().equals(text(result)))
+          .findFirst()
+          .orElseThrow(() -> new UnknownLabel("path refusal", text(result)));
+        assertEquals(
+          Optional.of(refusal),
+          Optional.of(e).filter(KeyError.InvalidPath.class::isInstance).map(KeyError.InvalidPath.class::cast).map(KeyError.InvalidPath::refusal),
+          str(p, "path") + ": " + e
+        );
       }
     }));
   }
@@ -222,12 +317,10 @@ public class SigningVectorsTest {
   @Test
   void vrf() throws IOException {
     final Value.Map vrf = file("vrf_v1.json");
-    final Map<String, Vrf.Suite> suites = Map.of(
-      Vrf.Suite.TAI.wire(), Vrf.Suite.TAI, Vrf.Suite.ELL2.wire(), Vrf.Suite.ELL2, Vrf.Suite.DRAFT03.wire(), Vrf.Suite.DRAFT03);
     final List<Value.Map> rejections = rows(vrf, "rejections");
     assertAll(Stream.concat(
       rows(vrf, "suites").stream().flatMap(s -> rows(s, "keys").stream().flatMap(k -> rows(k, "proofs").stream().map(p -> (Executable) () -> {
-        final Vrf.Suite suite = suites.get(str(s, "suite"));
+        final Vrf.Suite suite = suite(str(s, "suite"));
         final Signing.KeyPair pair = ok(Vrf.fromSeed(suite, hexAt(k, "seed")), "seed");
         same(hexAt(k, "verifyingKey"), pair.verifyingKey(), "the verifying key");
         final Vrf.Proof proof = ok(Vrf.prove(suite, pair.signingKey(), hexAt(p, "alpha")), "prove");
@@ -236,9 +329,12 @@ public class SigningVectorsTest {
         same(hexAt(p, "beta"), ok(Vrf.verify(suite, pair.verifyingKey(), hexAt(p, "alpha"), proof.pi()), "verify"), "verified beta");
       }))),
       rejections.stream().map(r -> (Executable) () -> {
-        final Result<byte[], VrfError> got = Vrf.verify(suites.get(str(r, "suite")), hexAt(r, "verifyingKey"), hexAt(r, "alpha"), hexAt(r, "pi"));
-        final String expected = str(r, "result");
-        assertEquals(expected, got.isOk() ? "valid" : err(got, "vrf").kind(), str(r, "suite") + " " + str(r, "name"));
+        final Result<byte[], VrfError> got = Vrf.verify(suite(str(r, "suite")), hexAt(r, "verifyingKey"), hexAt(r, "alpha"), hexAt(r, "pi"));
+        assertEquals(
+          outcome(str(r, "result"), "valid", VrfErrorKind::fromWire),
+          outcome(got, VrfError::kind, VrfErrorKind::fromWire),
+          str(r, "suite") + " " + str(r, "name")
+        );
       })
     ));
     assertEquals(33, rejections.size());
@@ -260,19 +356,56 @@ public class SigningVectorsTest {
         assertEquals(true, ok(Kes.verify(c, key.verifyingKey(), num(p, "period"), hexAt(v, "message"), sig), "verify"), "verifies");
       }));
     }));
-    final List<Value.Map> parameters = rows(kes, "refusals").stream().filter(r -> str(r, "check").equals("parameters")).toList();
-    assertAll(parameters.stream().map(r -> () -> {
-      final Result<Kes.Shape, KesError> shape = Kes.shape(construction(str(r, "construction"), map(get(r, "parameters"))));
-      assertEquals(str(r, "outcome"), shape.isOk() ? "accepted" : err(shape, "shape").kind(), str(r, "name"));
+    final List<Value.Map> refusals = rows(kes, "refusals");
+    assertEquals(
+      Map.of(Labels.KesCheck.PARAMETERS, 12L, Labels.KesCheck.GENERATE, 6L, Labels.KesCheck.LOAD, 18L, Labels.KesCheck.EVOLVE, 6L, Labels.KesCheck.VERIFY, 24L),
+      refusals.stream().collect(Collectors.groupingBy(r -> label(Labels.KesCheck.values(), str(r, "check")), Collectors.counting())),
+      "the refusal rows of each check"
+    );
+    assertAll(refusals.stream().map(r -> () -> {
+      final Kes.Construction c = construction(str(r, "construction"), map(get(r, "parameters")));
+      // a call that gives a key or a shape is accepted; a verification is accepted or rejected by its verdict
+      final Result<Boolean, KesError> got = switch (label(Labels.KesCheck.values(), str(r, "check"))) {
+        case PARAMETERS -> Kes.shape(c).map(x -> true);
+        case GENERATE -> Kes.generate(c, hexAt(r, "seed")).map(x -> true);
+        case LOAD -> Kes.load(c, hexAt(r, "key"), num(r, "period")).map(x -> true);
+        case EVOLVE -> Kes.load(c, hexAt(r, "key"), num(r, "period")).flatMap(k -> Kes.evolve(c, k)).map(x -> true);
+        case VERIFY -> Kes.verify(c, hexAt(r, "verifyingKey"), num(r, "period"), hexAt(r, "message"), hexAt(r, "signature"));
+      };
+      final String what = str(r, "check") + " " + str(r, "name");
+      assertEquals(
+        Labels.KesOutcome.of(str(r, "outcome")),
+        got.fold(e -> new Labels.KesOutcome.Refused(kind(KesErrorKind::fromWire, e.kind())), Labels.KesOutcome.Verdict::new),
+        what
+      );
+      // a refusal whose payload is typed, exactly: the row's period, and the construction's periods
+      got.failure().ifPresent(e -> {
+        switch (e) {
+          case KesError.PeriodOutOfRange x -> assertEquals(new KesError.PeriodOutOfRange(num(r, "period"), periods(c)), x, what);
+          case KesError.Exhausted x -> assertEquals(new KesError.Exhausted(num(r, "period")), x, what);
+          // the binding gives these reasons only as text
+          case KesError.Malformed x -> {}
+          case KesError.InconsistentKey x -> {}
+          case TypeMismatch x -> {}
+        }
+      });
     }));
   }
 
+  /** A construction's periods, from its parameters: 2^height, 2^(superHeight + subHeight) or 2^depth. */
+  private static long periods(Kes.Construction c) {
+    return switch (c) {
+      case Kes.Construction.Sum s -> 1L << s.height();
+      case Kes.Construction.Product p -> 1L << (p.superHeight() + p.subHeight());
+      case Kes.Construction.CardanoSum k -> 1L << k.depth();
+    };
+  }
+
   private static Kes.Construction construction(String name, Value.Map p) {
-    return switch (name) {
-      case "dilf4s-sum" -> new Kes.Construction.Sum(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "height"));
-      case "dilf4s-product" -> new Kes.Construction.Product(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "superHeight"), (int) num(p, "subHeight"));
-      case "cardano-sum" -> new Kes.Construction.CardanoSum((int) num(p, "depth"));
-      default -> org.junit.jupiter.api.Assertions.fail("no construction " + name);
+    return switch (label(Labels.KesConstruction.values(), name)) {
+      case SUM -> new Kes.Construction.Sum(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "height"));
+      case PRODUCT -> new Kes.Construction.Product(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "superHeight"), (int) num(p, "subHeight"));
+      case CARDANO_SUM -> new Kes.Construction.CardanoSum((int) num(p, "depth"));
     };
   }
 
@@ -283,9 +416,11 @@ public class SigningVectorsTest {
     assertEquals(20, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final Result<Boolean, SigmaError> got = Sigma.verify(cbor(str(r, "proposition")), hexAt(r, "proof"), hexAt(r, "message"));
-      final String outcome = str(r, "outcome");
-      final String actual = got.fold(SigmaError::kind, b -> b ? "accepted" : "rejected");
-      assertEquals(outcome, actual, str(r, "name"));
+      final Labels.SigmaOutcome actual = got.fold(
+        e -> new Labels.SigmaOutcome.Refused(kind(SigmaErrorKind::fromWire, e.kind())),
+        Labels.SigmaOutcome.Verdict::new
+      );
+      assertEquals(Labels.SigmaOutcome.of(str(r, "outcome")), actual, str(r, "name"));
     }));
   }
 }

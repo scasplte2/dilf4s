@@ -50,10 +50,4 @@ object SharedVectorsSuite extends SimpleIOSuite {
         }.map(_.foldLeft(expect.same(19, vectors.limits.size).and(expect.same(9, rows.size)))(_ and _))
       }
   }
-
-  pureTest("no rejection vector is accidentally accepted") {
-    expect(!CanonicalVectors.render.contains("ACCEPTED"), "every cborRejections entry must fail to decode")
-      .and(expect(!CanonicalVectors.render.contains("RENDERED"), "every renderRejections entry must fail to render"))
-      .and(expect(!CanonicalVectors.render.contains("UNRENDERABLE"), "every accepted JSON case must render"))
-  }
 }

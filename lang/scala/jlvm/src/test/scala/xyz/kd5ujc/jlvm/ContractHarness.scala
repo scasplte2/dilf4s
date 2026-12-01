@@ -7,6 +7,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.test.{FixtureFault, fixture, fixtureAt}
 
 /**
  * The calling convention of the example contracts in `resources/programs`: a program reads
@@ -30,10 +31,10 @@ object ContractHarness {
     Resource
       .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream(s"/programs/$name.json")))
       .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
-      .flatMap(text => Parser.parse(text).leftMap(e => new IllegalArgumentException(s"$name: ${e.message}")).liftTo[IO])
+      .flatMap(text => Parser.parse(text).leftMap(FixtureFault.Refused(_, Some(name))).liftTo[IO])
 
-  def value(json: String): CanonicalValue = JsonSurface.parse(json).fold(e => sys.error(s"$e in $json"), identity)
-  def text(s:     String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  def value(json: String): CanonicalValue = JsonSurface.parse(json).fixtureAt(json)
+  def text(s:     String): CanonicalValue = CanonicalValue.text(s).fixture
 
   final case class Contract(jlvm: Jlvm, program: Program, inputs: List[(String, CanonicalValue)] = Nil) {
 
@@ -59,9 +60,9 @@ object ContractHarness {
   }
 
   def data(state: CanonicalValue, call: String, inputs: List[(String, CanonicalValue)]): CanonicalValue =
-    CanonicalValue.map(("state" -> state) :: ("call" -> value(call)) :: inputs).toOption.get
+    CanonicalValue.map(("state" -> state) :: ("call" -> value(call)) :: inputs).fixture
 
-  def render(v: CanonicalValue): String = JsonSurface.render(v).getOrElse(v.toString)
+  def render(v: CanonicalValue): String = JsonSurface.render(v).fixture
 
   def rejected(r: Either[StepError, CanonicalValue]): Boolean = r match {
     case Left(StepError.Rejected(_)) => true

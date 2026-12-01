@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.canonical
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import weaver.SimpleIOSuite
 import weaver.scalacheck.Checkers
@@ -10,12 +11,12 @@ import weaver.scalacheck.Checkers
 object CanonicalJsonSuite extends SimpleIOSuite with Checkers {
 
   private def ratio(n: Int, d: Int): CanonicalValue =
-    CanonicalValue.number(Ratio.of(n, d).toOption.get).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.number(Ratio.of(n, d).fixture).fixture
   private def parse(s: String) = CanonicalJson.parse(s)
 
   pureTest("a refused rational is named by its size, never its digits") {
     def rational(n: BigInt, d: BigInt) =
-      Ratio.of(n, d).fold(e => sys.error(e.toString), r => CanonicalValue.number(r).fold(e => sys.error(e.toString), identity))
+      CanonicalValue.number(Ratio.of(n, d).fixture).fixture
     val third = rational(BigInt(1) << 30000, BigInt(3))
     val refusal = NotJsonRepresentable(NotJson.NonTerminatingRational)
     // a rational that wide is no value (CanonicalValue.MaxRationalBits); the widest integer is, and renders
@@ -23,7 +24,7 @@ object CanonicalJsonSuite extends SimpleIOSuite with Checkers {
     expect
       .same(
         Left(RationalTooWide(CanonicalValue.MaxRationalBits)),
-        Ratio.of(BigInt(1) << 1000000, BigInt(3)).toOption.map(CanonicalValue.number).get
+        CanonicalValue.number(Ratio.of(BigInt(1) << 1000000, BigInt(3)).fixture)
       )
       .and(expect.same(Left(CanonicalJson.RenderError.Canonical(refusal)), CanonicalJson.render(third)))
       .and(expect.same(Right(huge.value.toString), CanonicalJson.render(huge)))
@@ -211,7 +212,7 @@ object CanonicalJsonSuite extends SimpleIOSuite with Checkers {
   test("encoded-key order is a strict total order on distinct keys") {
     forall(org.scalacheck.Gen.zip(CanonicalGens.text, CanonicalGens.text)) {
       case (a, b) =>
-        val enc = (s: String) => CanonicalGens.encoded(CanonicalValue.text(s).toOption.get)
+        val enc = (s: String) => CanonicalGens.encoded(CanonicalValue.text(s).fixture)
         val (ab, ba) = (Cbor.compareBytes(enc(a), enc(b)), Cbor.compareBytes(enc(b), enc(a)))
         expect((a == b) == (ab == 0), s"compare($a, $b) = $ab must be 0 exactly when equal")
           .and(expect(math.signum(ab) == -math.signum(ba), "the order must be antisymmetric"))

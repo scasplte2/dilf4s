@@ -7,6 +7,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue}
+import xyz.kd5ujc.test.{fixture, unexpected}
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -14,7 +15,7 @@ import weaver.SimpleIOSuite
 object ExpandMessageSuite extends SimpleIOSuite {
 
   private val vectors: CanonicalValue =
-    CanonicalJson.parse(new String(Files.readAllBytes(Paths.get("docs", "test-vectors", "vrf", "rfc9380.json")), UTF_8)).toOption.get
+    CanonicalJson.parse(new String(Files.readAllBytes(Paths.get("docs", "test-vectors", "vrf", "rfc9380.json")), UTF_8)).fixture
 
   private def at(v: CanonicalValue, key: String): CanonicalValue =
     v match {
@@ -25,7 +26,7 @@ object ExpandMessageSuite extends SimpleIOSuite {
   private def text(v: CanonicalValue): String =
     v match {
       case CText(s) => s
-      case other    => sys.error(s"expected text, got $other")
+      case other    => unexpected(other, "a text field")
     }
 
   private def check[H: Hasher](section: String, expectedCount: Int) = {

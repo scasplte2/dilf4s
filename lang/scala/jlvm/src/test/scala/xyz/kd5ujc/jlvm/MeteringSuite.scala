@@ -10,6 +10,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import scodec.bits.{BitVector, ByteVector}
 import weaver.{Expectations, IOSuite}
@@ -28,7 +29,7 @@ object MeteringSuite extends IOSuite {
 
   private val S = GasSchedule.V1
 
-  private def get[A](e:     Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e:     Either[?, A]): A = e.fixture
   private def t(s:          String): CanonicalValue = get(CanonicalValue.text(s))
   private def arr(vs:       Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
   private def obj(kvs:      (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs.toVector))
@@ -88,10 +89,10 @@ object MeteringSuite extends IOSuite {
   test("join charges its output, separators included, before building it") { jlvm =>
     val p = program("""{"join": [{"var": "xs"}, {"var": "sep"}]}""")
     val fits = eval(jlvm, p, obj("xs" -> arr(Vector.fill(1000)(CNull)), "sep" -> t("x" * 1000)))
-    val outputWeight = fits.result.map(_.weight).getOrElse(0L)
+    val outputWeight = fits.result.fixtureAt("a join of weight about 10^6").weight
     val oversized = eval(jlvm, p, obj("xs" -> arr(Vector.fill(5000)(CNull)), "sep" -> t("x" * 5000)))
     IO.pure(
-      expect(fits.result.isRight, s"a join of weight about 10^6 fits: ${fits.result.leftMap(_.toString)}")
+      expect(fits.result.map(_ => true).fixtureAt("a join of weight about 10^6"), "a join of weight about 10^6 fits")
         .and(
           expect(
             fits.gasUsed.value >= S.cost(Op.Join).perUnit.value * outputWeight,
@@ -109,16 +110,16 @@ object MeteringSuite extends IOSuite {
   }
 
   test("cat and join charge for rendering numbers, which can be far longer than their weight") { jlvm =>
-    val fifth = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1764)))).fold(e => sys.error(e.toString), identity)
-    val half = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4095))).fold(e => sys.error(e.toString), identity)
+    val fifth = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1764)))).fixture
+    val half = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4095))).fixture
     val cat = program("""{"cat": {"var": "xs"}}""")
     val join = program("""{"join": [{"var": "xs"}, ""]}""")
     // the rendering charge grows with each number's decimal expansion ((6 + bits/64)^2 units), and is taken before it
     def rendersPaid(p: Program, v: CanonicalValue): Expectations = {
       val numbers = Vector.fill(20)(v)
       val o = eval(jlvm, p, obj("xs" -> arr(numbers)))
-      val out = o.result.map(_.weight).getOrElse(0L)
-      expect(o.result.isRight, s"renders: ${o.result.leftMap(_.toString)}")
+      val out = o.result.fixtureAt("the rendering").weight
+      expect(o.result.map(_ => true).fixtureAt("the rendering"), "renders")
         .and(expect(o.gasUsed.value >= out, s"at least 1 gas per output character: ${o.gasUsed.value} for $out"))
         .and(expect(S.rendered(numbers) <= o.gasUsed, s"pays the rendering charge ${S.rendered(numbers)}: ${o.gasUsed}"))
     }
@@ -169,9 +170,19 @@ object MeteringSuite extends IOSuite {
    * attacker-chosen values can be made to collide in (every "Aa"/"BB" string has one Java hash code), and a hash set of
    * colliding values compares each insertion for equality against all the others: quadratic work for linear gas.
    */
+  private enum Touched extends RuntimeException {
+    case Hashed(element: Int)
+    case Compared(element: Int)
+
+    override def getMessage: String = this match {
+      case Hashed(n)   => s"element $n was hashed"
+      case Compared(n) => s"element $n was compared for equality"
+    }
+  }
+
   private final class Opaque(val n: Int) {
-    override def hashCode: Int = sys.error(s"element $n was hashed")
-    override def equals(that: Any): Boolean = sys.error(s"element $n was compared for equality")
+    override def hashCode: Int = throw Touched.Hashed(n)
+    override def equals(that: Any): Boolean = throw Touched.Compared(n)
   }
 
   test("production dedup keys preserve unsigned bytes, Unicode and first occurrences") { jlvm =>
@@ -474,7 +485,7 @@ object MeteringSuite extends IOSuite {
     val (b, bs) = (eval(jlvm, build, data(long, 200)), eval(jlvm, build, data(short, 200)))
     val (l, ls) = (eval(jlvm, lookup, data(long, 200)), eval(jlvm, lookup, data(short, 200)))
     IO(
-      expect(b.result.isRight, s"builds: ${b.result.leftMap(_.toString)}")
+      expect(b.result.map(_ => true).fixtureAt("the build"), "builds")
         .and(expect.same(Right(CInt(200)), l.result))
         .and(expect(sets > 0 && gets > 0, "both search a key per block"))
         .and(expect.same(sets, b.gasUsed.value - bs.gasUsed.value))

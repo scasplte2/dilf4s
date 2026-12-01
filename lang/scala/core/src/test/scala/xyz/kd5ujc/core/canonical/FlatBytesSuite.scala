@@ -1,6 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -45,7 +46,7 @@ object FlatBytesSuite extends SimpleIOSuite {
   }
 
   pureTest("decoding a rope input gives flat byte strings, views of one array") {
-    val value = CanonicalValue.array(Vector(CBytes(ByteVector.fill(5000L)(7)), CBytes(prepended(300)))).toOption.get
+    val value = CanonicalValue.array(Vector(CBytes(ByteVector.fill(5000L)(7)), CBytes(prepended(300)))).fixture
     val encoded = CanonicalGens.encoded(value)
     val rope = encoded.grouped(7L).foldLeft(ByteVector.empty)(_ ++ _)
     Cbor.decode(rope) match {
@@ -58,7 +59,7 @@ object FlatBytesSuite extends SimpleIOSuite {
   }
 
   pureTest("an encoding is one array") {
-    val value = CanonicalValue.array(Vector.fill(100)(CBytes(prepended(50)))).toOption.get
+    val value = CanonicalValue.array(Vector.fill(100)(CBytes(prepended(50)))).fixture
     expect(FlatBytes.isFlat(CanonicalGens.encoded(value)))
   }
 

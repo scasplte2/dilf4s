@@ -8,6 +8,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.hash.{Digest, DomainTag, HashError, Hasher, Sha256}
 import xyz.kd5ujc.models.diagnostic_vectors.DiagnosticVectors
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import weaver.SimpleIOSuite
 
@@ -22,7 +23,7 @@ object DiagnosticsSuite extends SimpleIOSuite {
   private val MessageBound = 2 * PreviewBound + 256
   private val Huge = 1 << 20
 
-  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fixture
 
   private def bounded(what: String, rendered: String, bound: Int = MessageBound) =
     expect(rendered.length <= bound, s"$what renders ${rendered.length} characters, more than $bound")
@@ -41,7 +42,7 @@ object DiagnosticsSuite extends SimpleIOSuite {
 
   pureTest("a preview keeps the first 32 code points and the UTF-8 length, the same in every SDK") {
     vectors.fold(
-      e => failure(s"diagnostics_v1.json: $e"),
+      e => Left(e).fixtureAt("diagnostics_v1.json"),
       v =>
         v.previews.toList.foldMap { c =>
           CanonicalJson.parse(c.json) match {
@@ -95,24 +96,28 @@ object DiagnosticsSuite extends SimpleIOSuite {
     val literal = Codec.literalText("a").decoder.decode(huge)
     val pattern = Codec.matching("[a-z]".r).decoder.decode(txt("X" * Huge))
     val alternative = Codec.selectAlternative[Int](huge, Nil, List("a" -> 1))
-    List("literal" -> literal, "pattern" -> pattern, "alternative" -> alternative).map {
-      case (what, r) =>
-        expect(r.isLeft, s"$what refused").and(bounded(what, r.left.toOption.fold("")(f => f.message + f.toString)))
-    }.reduce(_ and _)
+    expect
+      .same(Left(DecodeFailure(Nil, DecodeReason.TextLiteral(Preview.of("a"), Preview.of("x" * Huge)))), literal)
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(Preview.of("[a-z]"), Preview.of("X" * Huge)))), pattern))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of("x" * Huge)))), alternative))
+      .and(List("literal" -> literal, "pattern" -> pattern, "alternative" -> alternative).map {
+        case (what, r) =>
+          expect(r.isLeft, s"$what refused").and(bounded(what, r.left.toOption.fold("")(f => f.message + f.toString)))
+      }.reduce(_ and _))
   }
 
   pureTest("unknown keys are counted and the first, in canonical order, previewed; never listed") {
     val record = CanonicalDecoder.record[Unit](Set("a"))(_ => ().asRight)
     val small = CanonicalValue.map(List("a" -> CInt(1), "zz" -> CInt(1), "é" -> CInt(1), "aaa" -> CInt(1), "b" -> CInt(1)))
     val many = CanonicalValue.map((0 until 4096).map(i => s"${"u" * 256}$i" -> CInt(i)))
+    val refused = record.decode(small.fixture)
     expect
-      .same(
-        Left("<root>: 4 unknown keys, the first \"b\" (UTF-8 length 1)"),
-        small.leftMap(_.toString).flatMap(record.decode(_).leftMap(_.message))
-      )
-      .and(many.toOption.map(record.decode).fold(failure("a map")) {
+      .same(Left(DecodeFailure(Nil, DecodeReason.UnknownKeys(4, Preview.of("b")))), refused)
+      .and(expect.same(Left("<root>: 4 unknown keys, the first \"b\" (UTF-8 length 1)"), refused.leftMap(_.message)))
+      .and(record.decode(many.fixture) match {
         case Left(f) =>
-          bounded("unknown keys", f.message).and(expect.same(DecodeReason.UnknownKeys(4096, Preview.of("u" * 256 + "0")), f.reason))
+          bounded("unknown keys", f.message)
+            .and(expect.same(DecodeFailure(Nil, DecodeReason.UnknownKeys(4096, Preview.of("u" * 256 + "0"))), f))
         case Right(_) => failure("4096 unknown keys accepted")
       })
   }
@@ -120,30 +125,34 @@ object DiagnosticsSuite extends SimpleIOSuite {
   pureTest("no alternative fitting a map of many keys is a count, never the keys") {
     val many = CanonicalValue.map((0 until 4096).map(i => s"${"u" * 256}$i" -> CInt(i)))
     val one: CanonicalDecoder[Int] = _ => Right(1)
-    val r = many.toOption.map(Codec.selectAlternative[Int](_, List((Set("a"), Set("a"), one))))
-    expect.same(Some(Left("<root>: no alternative fits a map of 4096 keys")), r.map(_.leftMap(_.message)))
+    val r = Codec.selectAlternative[Int](many.fixture, List((Set("a"), Set("a"), one)))
+    expect
+      .same(Left(DecodeFailure(Nil, DecodeReason.NoMapAlternative(4096))), r)
+      .and(expect.same(Left("<root>: no alternative fits a map of 4096 keys"), r.leftMap(_.message)))
   }
 
   pureTest("a 1 MiB caller key on a failure's path is a preview") {
-    val r = CanonicalValue.map(List("k" * Huge -> txt("not an int"))).toOption.map(Codec.textMap(Codec.int).decoder.decode)
-    r.fold(failure("a map")) {
-      case Left(f)  => f.path.foldMap(kept).and(bounded("path", f.message)).and(bounded("failure", f.toString))
+    Codec.textMap(Codec.int).decoder.decode(CanonicalValue.map(List("k" * Huge -> txt("not an int"))).fixture) match {
+      case Left(f) =>
+        expect
+          .same(DecodeFailure(List(Preview.of("k" * Huge)), DecodeReason.ExpectedType(Vector(ValueKind.Int), ValueKind.Text)), f)
+          .and(f.path.foldMap(kept))
+          .and(bounded("path", f.message))
+          .and(bounded("failure", f.toString))
       case Right(_) => failure("text accepted as an int")
     }
   }
 
   pureTest("an invalid domain tag is previewed") {
-    DomainTag("X" * Huge) match {
-      case Left(e @ HashError.InvalidDomainTag(p)) => kept(p).and(bounded("InvalidDomainTag", e.toString))
-      case other                                   => failure(s"expected an invalid tag, got ${other.isRight}")
-    }
+    val refusal = HashError.InvalidDomainTag(Preview.of("X" * Huge))
+    val r = DomainTag("X" * Huge)
+    expect.same(Left(refusal), r).and(kept(refusal.tag)).and(bounded("InvalidDomainTag", r.fold(_.toString, _ => "")))
   }
 
   pureTest("an unknown hash function's name is previewed") {
-    Hasher.named("X" * Huge) match {
-      case Left(e @ HashError.UnknownAlgorithm(p)) => kept(p).and(bounded("UnknownAlgorithm", e.toString))
-      case other                                   => failure(s"expected an unknown algorithm, got ${other.isRight}")
-    }
+    val refusal = HashError.UnknownAlgorithm(Preview.of("X" * Huge))
+    val r = Hasher.named("X" * Huge)
+    expect.same(Left(refusal), r).and(kept(refusal.name)).and(bounded("UnknownAlgorithm", r.fold(_.toString, _ => "")))
   }
 
   pureTest("a 1 MiB digest hex is refused by its width, holding sizes only") {
@@ -160,7 +169,7 @@ object DiagnosticsSuite extends SimpleIOSuite {
         refusals.take(4)
       )
       // past the one digit it reads beyond the width, the text is not read: its length refuses it, whatever follows
-      .and(expect.same(List(Some(xyz.kd5ujc.core.hash.HashErrorKind.InvalidLength)), refusals.drop(4).map(_.left.toOption.map(_.kind))))
+      .and(expect.same(List(Left(HashError.InvalidLength("SHA-256", 32, (65L + Huge + 1L) / 2L))), refusals.drop(4)))
       .and(refusals.foldMap(r => bounded("digest hex", r.fold(_.toString, _.toString))))
   }
 }
