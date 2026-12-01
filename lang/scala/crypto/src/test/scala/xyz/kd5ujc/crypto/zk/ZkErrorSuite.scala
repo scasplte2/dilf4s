@@ -1,5 +1,7 @@
 package xyz.kd5ujc.crypto.zk
 
+import cats.syntax.all._
+
 import xyz.kd5ujc.crypto.zk.Groth16Error.{Framing, InvalidReason, ProofCoordinate, ProofPoint, Subject}
 import xyz.kd5ujc.crypto.zk.ZkError.{Coordinate, Encoding, Group, MalformedReason, PointReason}
 import xyz.kd5ujc.models.crypto_errors.{Groth16ErrorKind, ZkErrorKind}
@@ -199,6 +201,23 @@ object ZkErrorSuite extends SimpleIOSuite {
         case other => failure(s"expected the thrown failure retained, got $other")
       })
       .and(expect.same(Right(true), Bn254Engine.native(status(2)).pairing(Vector.empty)))
+  }
+
+  test("gnark unregistered by its loader is refused as unavailable, by whether its build covers the platform") {
+    import Bn254Engine.{GnarkUnavailability, GnarkUnavailable}
+    val succeed: Bn254Engine.Perform = (_, _, _, _) => 0
+    val load = (registered: Boolean, supported: Boolean) =>
+      Bn254Engine.loadGnark[cats.effect.IO](cats.effect.IO.pure(registered), cats.effect.IO.pure(supported), succeed).attempt
+    (load(false, true), load(false, false), load(true, false)).mapN { (unregistered, unsupported, loaded) =>
+      expect
+        .same(Left(GnarkUnavailable(GnarkUnavailability.NotRegistered)), unregistered)
+        .and(expect.same(Left(GnarkUnavailable(GnarkUnavailability.UnsupportedPlatform)), unsupported))
+        .and(expect.same(Right(Right(ByteVector.low(64))), loaded.map(_.add(g1, g1))))
+        .and(expect.same(true, Bn254Engine.supportedPlatform("Linux", "amd64")))
+        .and(expect.same(true, Bn254Engine.supportedPlatform("Mac OS X", "aarch64")))
+        .and(expect.same(false, Bn254Engine.supportedPlatform("Windows 11", "amd64")))
+        .and(expect.same(false, Bn254Engine.supportedPlatform("Linux", "riscv64")))
+    }
   }
 
   pureTest("each case has its generated kind, and presentation renders the structured reason") {

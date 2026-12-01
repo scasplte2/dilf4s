@@ -42,6 +42,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     case UnknownStep(file: CorpusFile, line: Int, tag: Preview)
     case StepInputs(file: CorpusFile, line: Int, step: Step, expected: Int, actual: Int)
     case StepWidth(file: CorpusFile, line: Int, column: Int, expected: Long, actual: Long)
+    case ResultWidth(file: CorpusFile, line: Int, column: Int, expected: Long, actual: Long)
     case ManifestLine(line: Int)
     case ManifestHex(line: Int)
     case ManifestWidth(line: Int, expected: Long, actual: Long)
@@ -120,6 +121,10 @@ object Draft03CorpusSuite extends SimpleIOSuite {
   private def hex(file: CorpusFile, line: Int, column: Int)(cell: String): Either[CorpusFault, ByteVector] =
     FixtureHex.digits(cell).toRight(CorpusFault.Hex(file, line, column))
 
+  /** A result the oracle writes at a fixed width: a VRF output (64 bytes) or a point's encoding (32). */
+  private def sized(file: CorpusFile, line: Int, column: Int, width: Long)(cell: String): Either[CorpusFault, ByteVector] =
+    hex(file, line, column)(cell).flatMap(b => Either.cond(b.size == width, b, CorpusFault.ResultWidth(file, line, column, width, b.size)))
+
   /** Verification rows: `id, pk, proof, alpha`, each cell hex or the oracle's `NULL`. */
   def parseRows(file: CorpusFile, lines: Vector[String]): Either[CorpusFault, Vector[Row]] = parse(lines) {
     case (Vector(id, pk, proof, alpha), i) =>
@@ -133,7 +138,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     case (Vector(id, "INVALID"), _)   => Right(id -> Verdict.Invalid)
     case (Vector(id, "MALFORMED"), _) => Right(id -> Verdict.Malformed)
     case (Vector(id, valid), i) if valid.startsWith("VALID:") =>
-      hex(file, i, 1)(valid.stripPrefix("VALID:")).map(b => id -> Verdict.Valid(b))
+      sized(file, i, 1, 64L)(valid.stripPrefix("VALID:")).map(b => id -> Verdict.Valid(b))
     case (Vector(_, other), i) => Left(CorpusFault.UnknownVerdict(file, i, Preview.of(other)))
     case (other, i)            => Left(CorpusFault.Columns(file, i, 2, other.size))
   }
@@ -164,10 +169,10 @@ object Draft03CorpusSuite extends SimpleIOSuite {
   def parseResults(file: CorpusFile, lines: Vector[String]): Either[CorpusFault, Vector[(String, StepResult)]] = parse(lines) {
     case (Vector(id, "INVALID"), _) => Right(id -> StepResult.Invalid)
     case (Vector(id, result), i) =>
-      val at = hex(file, i, 1)
-      (if (result.startsWith("SMALL:")) at(result.stripPrefix("SMALL:")).map(StepResult.Small(_))
-       else if (result.startsWith("POINT:")) at(result.stripPrefix("POINT:")).map(StepResult.PointOf(_))
-       else at(result).map(StepResult.Bytes(_))).map(id -> _)
+      val point = sized(file, i, 1, 32L)
+      (if (result.startsWith("SMALL:")) point(result.stripPrefix("SMALL:")).map(StepResult.Small(_))
+       else if (result.startsWith("POINT:")) point(result.stripPrefix("POINT:")).map(StepResult.PointOf(_))
+       else hex(file, i, 1)(result).map(StepResult.Bytes(_))).map(id -> _)
     case (other, i) => Left(CorpusFault.Columns(file, i, 2, other.size))
   }
 
@@ -241,6 +246,10 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       parseResults(CorpusFile.HelperResults, Vector("x\ta\tb")),
       parseResults(CorpusFile.HelperResults, Vector("x\tSMALL:zz")),
       parseResults(CorpusFile.HelperResults, Vector("x\tAB")),
+      // a VRF output is 64 bytes and a point's encoding 32
+      parseVerdicts(CorpusFile.Expected, Vector("x\tVALID:00")),
+      parseResults(CorpusFile.HelperResults, Vector("x\tSMALL:01")),
+      parseResults(CorpusFile.HelperResults, Vector(s"x\tPOINT:${"00" * 33}")),
       parseManifest(Vector("no separator")),
       parseManifest(Vector(s"zz  ${CorpusFile.Vectors.name}")),
       parseManifest(Vector(s"00  ${CorpusFile.Vectors.name}")),
@@ -264,6 +273,9 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       Columns(CorpusFile.HelperResults, 0, 2, 3),
       Hex(CorpusFile.HelperResults, 0, 1),
       Hex(CorpusFile.HelperResults, 0, 1),
+      ResultWidth(CorpusFile.Expected, 0, 1, 64, 1),
+      ResultWidth(CorpusFile.HelperResults, 0, 1, 32, 1),
+      ResultWidth(CorpusFile.HelperResults, 0, 1, 32, 33),
       ManifestLine(0),
       ManifestHex(0),
       ManifestWidth(0, 32, 1),
@@ -277,8 +289,14 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       .and(expect.same(xyz.kd5ujc.crypto.CryptoRefusalCoverageSuite.kinds[CorpusFault].size, faults.distinctBy(_.ordinal).size))
       .and(
         expect.same(
-          Right(Vector(StepResult.Small(ByteVector(1)))),
-          parseResults(CorpusFile.HelperResults, Vector("x\tSMALL:01")).map(_.map(_._2))
+          Right(Vector(StepResult.Small(ByteVector.low(32)), StepResult.PointOf(ByteVector.low(32)), StepResult.Bytes(ByteVector(1)))),
+          parseResults(CorpusFile.HelperResults, Vector(s"x\tSMALL:${"00" * 32}", s"y\tPOINT:${"00" * 32}", "z\t01")).map(_.map(_._2))
+        )
+      )
+      .and(
+        expect.same(
+          Right(Vector("x" -> Verdict.Valid(ByteVector.low(64)))),
+          parseVerdicts(CorpusFile.Expected, Vector(s"x\tVALID:${"00" * 64}"))
         )
       )
       .and(expect.same(Right(all), parseManifest(manifest).map(_.map(_._2))))

@@ -45,19 +45,42 @@ object Bn254Engine {
 
   /**
    * gnark-crypto (Consensys), through Besu's JNI build of the EIP-196/197 precompiles. Loading extracts and links the
-   * native library, an effect at the edge; it fails on a platform the build does not cover (Linux and macOS, x86-64 and
-   * aarch64), as [[GnarkUnavailable]]. Widths are checked here: the precompiles would zero-pad short input.
+   * native library, an effect at the edge; when Besu's loader has not registered it, the load fails as
+   * [[GnarkUnavailable]], on a platform the build does not cover (Linux and macOS, x86-64 and aarch64) or on one it does.
+   * Widths are checked here: the precompiles would zero-pad short input.
    */
   def gnark[F[_]: Sync]: F[Bn254Engine] =
-    Sync[F]
-      .delay(LibGnarkEIP196.ENABLED)
-      .flatMap(enabled => Sync[F].raiseUnless(enabled)(GnarkUnavailable).as(native(LibGnarkEIP196.eip196_perform_operation)))
+    loadGnark(
+      Sync[F].delay(LibGnarkEIP196.ENABLED),
+      Sync[F].delay(
+        supportedPlatform(Option(System.getProperty("os.name")).getOrElse(""), Option(System.getProperty("os.arch")).getOrElse(""))
+      ),
+      LibGnarkEIP196.eip196_perform_operation
+    )
+
+  /** The loader's flag, the platform's support and the entry point, read in that order: [[gnark]] over its parts. */
+  private[zk] def loadGnark[F[_]: Sync](registered: F[Boolean], supported: F[Boolean], perform: Perform): F[Bn254Engine] =
+    registered.ifM(
+      ifTrue = Sync[F].pure(native(perform)),
+      ifFalse = supported
+        .map(ok => GnarkUnavailable(if (ok) GnarkUnavailability.NotRegistered else GnarkUnavailability.UnsupportedPlatform))
+        .flatMap(Sync[F].raiseError[Bn254Engine])
+    )
+
+  /** Whether Besu's gnark build covers a platform, by the JVM's `os.name` and `os.arch`: Linux or macOS, x86-64 or aarch64. */
+  private[zk] def supportedPlatform(osName: String, osArch: String): Boolean =
+    (osName == "Linux" || osName.startsWith("Mac OS X")) && Set("amd64", "x86_64", "aarch64", "arm64")(osArch)
 
   /**
-   * Besu's loader did not register gnark: an unsupported platform, or a registration that failed. The loader exposes
-   * only a flag, so its own failure is not available to retain.
+   * Why gnark is unavailable. Besu's loader exposes only a flag, so a registration that failed is known by the platform
+   * being one the build covers; the loader's own failure is not available to retain.
    */
-  case object GnarkUnavailable extends RuntimeException("gnark (Besu native) is not available on this platform")
+  enum GnarkUnavailability(val message: String) {
+    case UnsupportedPlatform extends GnarkUnavailability("Besu's gnark build does not cover this platform")
+    case NotRegistered extends GnarkUnavailability("Besu did not register the gnark native library on a platform its build covers")
+  }
+
+  final case class GnarkUnavailable(reason: GnarkUnavailability) extends RuntimeException(reason.message)
 
   /** gnark's entry point: the operation, its input and length, and the output buffer it fills; it returns a status. */
   private[zk] type Perform = (Byte, Array[Byte], Int, Array[Byte]) => Int

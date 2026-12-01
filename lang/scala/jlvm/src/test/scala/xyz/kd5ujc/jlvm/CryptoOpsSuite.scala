@@ -284,7 +284,8 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     (prove(b.random, ring, Vector(ws(1)), message), prove(b.random, ring, Vector(BigInt(404)), message).attempt).mapN { (proof, outsider) =>
       expect
         .same(Right(True), run(b.jlvm, program, data(proof)).result)
-        .and(expect(outsider.isLeft, "a non-member cannot prove"))
+        // a non-member cannot prove
+        .and(expect.same(Left(SigmaProver.Failure(SigmaProver.Error.UnsatisfiedProposition)): Either[Throwable, ByteVector], outsider))
         .and(expect.same(Right(False), run(b.jlvm, program, data(proof.update(30, (proof(30) ^ 1).toByte))).result))
         .and(expect(run(b.jlvm, program, data(proof)).gasUsed.value > 100000L, "three leaves are priced"))
     }
@@ -524,7 +525,10 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         .same(Right(CBytes(EthKeys.keccak("abc"))), eval("""{"keccak256": "abc"}"""))
         .and(expect.same(Right(CBytes(EthKeys.keccak("abc"))), eval("""{"keccak256": "0x616263"}""")))
         .and(expect.same(Right(CBytes(ByteVector(1, 2, 3))), eval("""{"cat": ["0x01", "0x0203"]}""")))
-        .and(expect(eval("""{"cat": ["0x01", "a"]}""").isLeft, "bytes and text do not mix"))
+        // bytes and text do not mix
+        .and(
+          expect.same(Left(JlvmError.Type(Op.Cat, JlvmError.TypeReason.TextRendering(ValueKind.Bytes))), eval("""{"cat": ["0x01", "a"]}"""))
+        )
     }
   }
 
