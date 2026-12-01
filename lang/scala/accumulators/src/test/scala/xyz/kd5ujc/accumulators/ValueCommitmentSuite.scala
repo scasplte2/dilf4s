@@ -13,7 +13,7 @@ import weaver.scalacheck.Checkers
 object ValueCommitmentSuite extends SimpleIOSuite with Checkers {
 
   private val value: Gen[CanonicalValue] = Gen.oneOf(
-    Gen.alphaNumStr.map(s => CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)),
+    Gen.alphaNumStr.map(s => CanonicalValue.text(s).fold(e => throw ProofFixture.Failure(e), identity)),
     Gen.long.map(l => CanonicalValue.CInt(l)),
     Gen.oneOf(CanonicalValue.True, CanonicalValue.False, CanonicalValue.CNull),
     Gen.listOf(Gen.choose(Byte.MinValue, Byte.MaxValue)).map(bs => CanonicalValue.CBytes(ByteVector(bs)))
@@ -22,7 +22,7 @@ object ValueCommitmentSuite extends SimpleIOSuite with Checkers {
   private given Show[CanonicalValue] = Show.fromToString
 
   pureTest("bytes and a value whose CBOR equals them commit differently: 0x6161 is not \"a\"") {
-    val a = CanonicalValue.text("a").fold(e => sys.error(e.toString), identity)
+    val a = CanonicalValue.text("a").fold(e => throw ProofFixture.Failure(e), identity)
     expect
       .same(ByteVector(0x61, 0x61), xyz.kd5ujc.core.canonical.CanonicalGens.encoded(a))
       .and(expect(ValueCommitment.bytes(CanonicalValue.CBytes(ByteVector(0x61, 0x61))) != ValueCommitment.bytes(a), "tagged apart"))
@@ -36,10 +36,10 @@ object ValueCommitmentSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("a commitment of exactly the limit, tag included, is built; one byte under it is TooLarge with the limit") {
-    val t = CanonicalValue.text("abc").fold(e => sys.error(e.toString), identity)
+    val t = CanonicalValue.text("abc").fold(e => throw ProofFixture.Failure(e), identity)
     val b = CanonicalValue.CBytes(ByteVector(1, 2, 3))
     val heavy =
-      (1 to 70).foldLeft[CanonicalValue](t)((x, _) => CanonicalValue.array(Vector(x, x)).fold(e => sys.error(e.toString), identity))
+      (1 to 70).foldLeft[CanonicalValue](t)((x, _) => CanonicalValue.array(Vector(x, x)).fold(e => throw ProofFixture.Failure(e), identity))
     expect
       .same(Right(ByteVector(0x01, 0x63, 0x61, 0x62, 0x63)), ValueCommitment.bytesWithin(t, 5L))
       .and(expect.same(Left(Cbor.TooLarge(4L)), ValueCommitment.bytesWithin(t, 4L)))
@@ -51,10 +51,10 @@ object ValueCommitmentSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("the streamed commitment refuses what the built one refuses, at the same limit, before it exists") {
-    val t = CanonicalValue.text("abc").fold(e => sys.error(e.toString), identity)
+    val t = CanonicalValue.text("abc").fold(e => throw ProofFixture.Failure(e), identity)
     val b = CanonicalValue.CBytes(ByteVector(1, 2, 3))
     val heavy =
-      (1 to 70).foldLeft[CanonicalValue](t)((x, _) => CanonicalValue.array(Vector(x, x)).fold(e => sys.error(e.toString), identity))
+      (1 to 70).foldLeft[CanonicalValue](t)((x, _) => CanonicalValue.array(Vector(x, x)).fold(e => throw ProofFixture.Failure(e), identity))
     val lazyBytes = CanonicalValue.CBytes(ByteVector.low(Long.MaxValue))
     val ceiling = Left(Cbor.TooLarge(Cbor.MaxEncodedBytes))
     def refusal(v: CanonicalValue, limit: Long) = ValueCommitment.sourceWithin(v, limit).map(_ => ())
@@ -76,9 +76,9 @@ object ValueCommitmentSuite extends SimpleIOSuite with Checkers {
     given Canonical[CanonicalValue] = Canonical.instance(Right(_))
     given MerkleHashing[Sha256] = MerkleHashing.tagged[Sha256]
     val heavy = (1 to 70).foldLeft[CanonicalValue](CanonicalValue.CNull)((x, _) =>
-      CanonicalValue.array(Vector(x, x)).fold(e => sys.error(e.toString), identity)
+      CanonicalValue.array(Vector(x, x)).fold(e => throw ProofFixture.Failure(e), identity)
     )
-    val trie = KeyMode.fixed(1).map(Trie.empty[Sha256](_)).fold(e => sys.error(e.toString), identity)
+    val trie = KeyMode.fixed(1).map(Trie.empty[Sha256](_)).fold(e => throw ProofFixture.Failure(e), identity)
     expect
       .same(Left(Cbor.TooLarge(Cbor.MaxEncodedBytes)), MerkleTree.leaf[Sha256, CanonicalValue](heavy))
       .and(expect.same(Left(TrieError.TooLarge(Cbor.MaxEncodedBytes)), trie.putCanonical(ByteVector(1), heavy).map(_ => ())))

@@ -4,12 +4,14 @@ import cats.effect.IO
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all._
 
+import scala.util.chaining._
+
 import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 import xyz.kd5ujc.storage._
 
 import org.scalacheck.Gen
-import scodec.bits.ByteVector
+import scodec.bits.{ByteVector, hex}
 import weaver.scalacheck.Checkers
 import weaver.{Expectations, SimpleIOSuite}
 
@@ -352,6 +354,34 @@ object TrieStoreSuite extends SimpleIOSuite with Checkers {
     }.map {
       case Left(Tree(e)) => expect.same(TrieError.TooLarge(xyz.kd5ujc.accumulators.ProofInput.MaxProofWeight), e)
       case other         => failure(s"expected TooLarge, got $other")
+    }
+  }
+
+  test("a child record missing from the store is MissingNode with that child's hash, on a read and on a staged update") {
+    val (left, right) = (hex"000000", hex"800000")
+    // the same two keys in memory: a branch whose right child is the leaf of `right`
+    val child = ProofFixture
+      .get(Trie.fromEntries[Sha256](mode, List(left -> value(1), right -> value(2))))
+      .pipe(t => t.storedNodes.get(t.root).map(_._1))
+      .collect { case Node.Branch(_, _, _, r, _) => r }
+      .flatten
+    def withoutChild[A](f: (TrieStore[IO, Sha256], Version) => IO[A]) =
+      run { (rs, rt) =>
+        given Raise[IO, StoreError] = rs
+        given Raise[IO, TrieError] = rt
+        for {
+          raw   <- RawStore.inMemory[IO]
+          store <- TrieStore.make[IO, Sha256](raw, "trie", mode)
+          v     <- store.commit(Version.Genesis, List(left -> Some(value(1)), right -> Some(value(2))))
+          key   <- IO.fromEither(Namespace("trie/node").bimap(ProofFixture.Failure(_), _.prefix))
+          _     <- child.traverse_(c => raw.write(RawBatch.delete(key ++ c.bytes)))
+          a     <- f(store, v)
+        } yield a
+      }
+    (withoutChild((s, v) => s.get(right, v)), withoutChild((s, v) => s.stage(v, List(right -> Some(value(3)))))).mapN { (read, staged) =>
+      expect(child.isDefined, "the root is a branch with a right child")
+        .and(expect.same(child.map(c => Left(Tree(TrieError.MissingNode(c.bytes)))), Some(read.map(_ => ()))))
+        .and(expect.same(child.map(c => Left(Tree(TrieError.MissingNode(c.bytes)))), Some(staged.map(_ => ()))))
     }
   }
 

@@ -1,5 +1,7 @@
 package xyz.kd5ujc.accumulators.merkle
 
+import scala.annotation.tailrec
+
 import xyz.kd5ujc.core.hash.{Digest, Hasher, Sha256}
 
 import org.scalacheck.Gen
@@ -21,6 +23,44 @@ object MerkleTreeSuite extends SimpleIOSuite with Checkers {
         val k = java.lang.Integer.highestOneBit(n - 1)
         M.node(referenceRoot(leaves.take(k)), referenceRoot(leaves.drop(k)))
     }
+
+  /**
+   * RFC 9162 §2.1.3.2 written straight from its steps, and the refusal each of its failures is: a path that outlasts the
+   * tree is too long, one that ends before it too short, and a full walk to another root a mismatch naming both roots.
+   */
+  private def referenceInclusion(root: Digest[Sha256], leaf: Digest[Sha256], index: Long, size: Long, path: List[Digest[Sha256]])(
+    implicit M: MerkleHashing[Sha256]
+  ): Either[MerkleError, Unit] = {
+    import MerkleError.{InvalidProof, ProofForm, ProofReason}
+    // step 4b: if LSB(fn) is not set, right-shift fn and sn equally until LSB(fn) is set or fn is 0
+    @tailrec def settle(fn: Long, sn: Long): (Long, Long) = if ((fn & 1) == 1 || fn == 0) (fn, sn) else settle(fn >> 1, sn >> 1)
+    @tailrec def walk(rest: List[Digest[Sha256]], fn: Long, sn: Long, r: Digest[Sha256]): Either[MerkleError, (Long, Digest[Sha256])] =
+      rest match {
+        case Nil               => Right((sn, r))
+        case _ :: _ if sn == 0 => Left(InvalidProof(ProofReason.PathTooLong(ProofForm.Inclusion)))
+        case p :: more if (fn & 1) == 1 || fn == sn =>
+          val (f, s) = settle(fn, sn)
+          walk(more, f >> 1, s >> 1, M.node(p, r))
+        case p :: more => walk(more, fn >> 1, sn >> 1, M.node(r, p))
+      }
+    if (index < 0 || index >= size) Left(MerkleError.IndexOutOfRange(index, size))
+    else
+      walk(path, index, size - 1, leaf).flatMap {
+        case (sn, _) if sn != 0  => Left(InvalidProof(ProofReason.PathTooShort(ProofForm.Inclusion)))
+        case (_, r) if r == root => Right(())
+        case (_, r)              => Left(MerkleError.RootMismatch(root.bytes, r.bytes))
+      }
+  }
+
+  /** Whether `r` is one of the refusals a misplaced or stale inclusion path can give against `root`. */
+  private def misplaced(r: Either[MerkleError, Unit], root: Digest[Sha256]): Boolean = {
+    import MerkleError.{InvalidProof, ProofForm, ProofReason}
+    r match {
+      case Left(InvalidProof(ProofReason.PathTooShort(ProofForm.Inclusion) | ProofReason.PathTooLong(ProofForm.Inclusion))) => true
+      case Left(MerkleError.RootMismatch(expected, computed)) => expected == root.bytes && computed != root.bytes
+      case _                                                  => false
+    }
+  }
 
   private def tree(leaves: Vector[ByteVector])(implicit M: MerkleHashing[Sha256]): MerkleTree[Sha256] =
     MerkleTree.fromLeafHashes[Sha256](leaves.map(M.leaf))
@@ -80,31 +120,49 @@ object MerkleTreeSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  test("tampered inclusion proofs fail") {
+  test("tampered inclusion proofs fail with the exact refusal the RFC's walk gives") {
     forall(leavesOfSize(2).flatMap(ls => Gen.choose(0, ls.size - 1).map(ls -> _))) {
       case (ls, i) =>
-        val t = tree(ls)(using tagged)
+        given MerkleHashing[Sha256] = tagged
+        val t = tree(ls)
         val leaf = tagged.leaf(ls(i))
         val proof = t.inclusionProof(i.toLong).toOption.get
         val other = tagged.leaf(ls(i) ++ hex"ff")
         val flipped = proof.copy(path = proof.path.updated(0, tagged.leaf(hex"deadbeef")))
-        expect(MerkleVerifier.inclusion(t.root, other, proof)(using tagged).isLeft, "wrong leaf")
+        val j = (i + 1) % ls.size
+        val grown = t.append(other)
+        val wrongIndex = MerkleVerifier.inclusion(t.root, leaf, proof.copy(index = j.toLong))
+        val stale = MerkleVerifier.inclusion(grown.root, leaf, proof.copy(size = proof.size + 1))
+        val altered = MerkleVerifier.inclusion(t.root, leaf, flipped)
+        // another leaf at the same place: the root of the tree holding it there, computed from its leaves
+        expect
+          .same(
+            Left(MerkleError.RootMismatch(t.root.bytes, tree(ls.updated(i, ls(i) ++ hex"ff")).root.bytes)),
+            MerkleVerifier.inclusion(t.root, other, proof)
+          )
+          // the path read at the next index: too short, too long, or another root, unless both leaves are the same
+          .and(expect.same(referenceInclusion(t.root, leaf, j.toLong, ls.size.toLong, proof.path.toList), wrongIndex))
+          .and(expect(misplaced(wrongIndex, t.root) || (wrongIndex == Right(()) && ls(i) == ls(j)), s"wrong index: $wrongIndex"))
+          // a proof of the smaller tree read against the grown one
+          .and(expect.same(referenceInclusion(grown.root, leaf, i.toLong, proof.size + 1, proof.path.toList), stale))
+          .and(expect(misplaced(stale, grown.root), s"stale proof against the grown tree: $stale"))
+          // an altered sibling: the full walk reaches another root
+          .and(expect.same(referenceInclusion(t.root, leaf, i.toLong, proof.size, flipped.path.toList), altered))
           .and(
             expect(
-              MerkleVerifier.inclusion(t.root, leaf, proof.copy(index = (i + 1L) % ls.size))(using tagged).isLeft || ls(i) == ls(
-                (i + 1) % ls.size
-              ),
-              "wrong index"
+              altered match {
+                case Left(MerkleError.RootMismatch(e, c)) => e == t.root.bytes && c != e
+                case _                                    => false
+              },
+              s"altered path: $altered"
             )
           )
           .and(
-            expect(
-              MerkleVerifier.inclusion(t.append(other).root, leaf, proof.copy(size = proof.size + 1))(using tagged).isLeft,
-              "stale proof against the grown tree"
+            expect.same(
+              Left(MerkleError.InvalidProof(MerkleError.ProofReason.PathTooLong(MerkleError.ProofForm.Inclusion))),
+              MerkleVerifier.inclusion(t.root, leaf, proof.copy(path = proof.path :+ leaf))
             )
           )
-          .and(expect(MerkleVerifier.inclusion(t.root, leaf, flipped)(using tagged).isLeft, "altered path"))
-          .and(expect(MerkleVerifier.inclusion(t.root, leaf, proof.copy(path = proof.path :+ leaf))(using tagged).isLeft, "extended path"))
     }
   }
 
@@ -127,7 +185,15 @@ object MerkleTreeSuite extends SimpleIOSuite with Checkers {
         val full = tree(ls)(using tagged)
         val forked = tree(ls.take(m - 1) :+ (ls(m - 1) ++ hex"01"))(using tagged)
         val proof = full.consistencyProof(m.toLong).toOption.get
-        expect(MerkleVerifier.consistency(forked.root, full.root, proof)(using tagged).isLeft, s"forked prefix of size $m")
+        // a power-of-two old size is a whole subtree the verifier seeds with the trusted old root, so the forked root
+        // passes as the old one and the new root it builds is the full tree's with the forked leaf; any other old size
+        // is rebuilt from the path, and the rebuilt old root is the true prefix's
+        val forkedLeaves = ls.take(m - 1) :+ (ls(m - 1) ++ hex"01")
+        val expected =
+          if (java.lang.Integer.bitCount(m) == 1)
+            MerkleError.RootMismatch(full.root.bytes, tree(forkedLeaves ++ ls.drop(m))(using tagged).root.bytes)
+          else MerkleError.RootMismatch(forked.root.bytes, tree(ls.take(m))(using tagged).root.bytes)
+        expect.same(Left(expected), MerkleVerifier.consistency(forked.root, full.root, proof)(using tagged))
     }
   }
 

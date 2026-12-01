@@ -185,6 +185,21 @@ object VersionedTrieProofSuite extends SimpleIOSuite {
     }
   }
 
+  test("a commitment root mismatch holds a detached copy of the trusted root, never a view of the caller's buffer") {
+    ok(attempt(implicit h => built.flatMap { case (s, heads) => s.proveVersion(4L).map(_ -> heads) })) {
+      case (present, heads) =>
+        val buffer = Array.fill[Byte](1 << 16)(7)
+        val trusted = get(Digest.fromBytes[H](ByteVector.view(buffer).slice(1024L, 1056L)))
+        val refused = VersionedTrieVerifier.verifyVersion(trusted, present, 4L)
+        // the caller reuses its buffer after the refusal: the refusal must not change with it
+        buffer.update(1024, 8.toByte)
+        expect.same(
+          Left(VersionedTrieError.RootMismatch(VtRootComponent.Root, Some(ByteVector.fill(32)(7)), Some(rootOf(heads.last).bytes))),
+          refused
+        )
+    }
+  }
+
   /** Replaces the value hash of the first leaf in pre-order: the proof no longer hashes to its root. */
   private def stubbed(n: xyz.kd5ujc.accumulators.trie.ProofNode[H]): xyz.kd5ujc.accumulators.trie.ProofNode[H] = {
     def go(n: xyz.kd5ujc.accumulators.trie.ProofNode[H]): Option[xyz.kd5ujc.accumulators.trie.ProofNode[H]] =

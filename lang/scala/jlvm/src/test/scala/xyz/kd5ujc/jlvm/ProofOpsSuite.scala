@@ -11,7 +11,7 @@ import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.merkle_vectors.MerkleProofKind
-import xyz.kd5ujc.models.trie_vectors.{TrieRangeEntries, TrieRangeListing, TrieRangeResult}
+import xyz.kd5ujc.models.trie_vectors.{TrieLookup, TrieLookupResult, TriePresent, TrieRangeEntries, TrieRangeListing, TrieRangeResult}
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -281,29 +281,69 @@ object ProofOpsSuite extends IOSuite {
 
   private def fixtures(f: Fixtures): List[Json] = get(f.trie.hcursor.downField("fixtures").as[List[Json]])
 
+  /** A lookup row's outcome, as the pin below names it. */
+  private enum Looked { case Present, Absent, NotCovered }
+
   test("trie_verify: every lookup of trie_v1 (present, absent, not covered)") { f =>
     IO {
-      expect.same(7, fixtures(f).size) |+| fixtures(f).foldMap { fx =>
+      // each row read through the generated codec, so its result is one of the schema's three closed forms
+      val rows = fixtures(f).flatMap { fx =>
         val c = fx.hcursor
-        val (md, root, proof) = (
-          mode(get(c.downField("mode").as[Json])),
-          rootOf(fx),
-          proofOf(fx)
-        )
-        val vs = values(fx)
-        get(c.downField("proof").downField("lookups").as[List[Json]]).foldMap { l =>
-          val key = str(l.hcursor.downField("key"))
-          val run = (v: CanonicalValue) => call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex(key)), v, proof)
-          l.hcursor.downField("result").as[String].toOption match {
-            case Some("absent")     => expect.same(Right(True), run(CNull)).and(expect.same(Right(False), run(CBytes(ByteVector(1)))))
-            case Some("notCovered") => expect.same(notCovered(Op.TrieVerify, TrieError.Query.Key), run(CNull))
-            case _ =>
+        val at = (str(c.downField("name")), mode(get(c.downField("mode").as[Json])), rootOf(fx), proofOf(fx), values(fx))
+        get(c.downField("proof").downField("lookups").as[List[Json]])
+          .map(l => at -> get(TrieLookup.codec.decoder.decode(get(CanonicalJson.parse(l.noSpaces)))))
+      }
+      val outcomes = rows.map {
+        case ((name, _, _, _, _), l) =>
+          val looked = l.result match {
+            case TriePresent(_)              => Looked.Present
+            case TrieLookupResult.Absent     => Looked.Absent
+            case TrieLookupResult.NotCovered => Looked.NotCovered
+          }
+          (name, l.key, looked)
+      }
+      import Looked.{Absent, NotCovered, Present}
+      val pinned = List(
+        ("fixed-2", "0001", Present),
+        ("fixed-2", "8001", Absent),
+        ("fixed-2", "0000", NotCovered),
+        ("fixed-2", "ffff", NotCovered),
+        ("fixed-2-prefix", "0000", Present),
+        ("fixed-2-prefix", "00ff", Present),
+        ("fixed-2-prefix", "ffff", NotCovered),
+        ("variable-3", "6162", Present),
+        ("variable-3", "6163", Absent),
+        ("variable-3", "", Present),
+        ("variable-3", "61", Present),
+        ("variable-3", "ff", NotCovered),
+        ("variable-3-prefix", "61", Present),
+        ("variable-3-prefix", "6100", Present),
+        ("variable-3-prefix", "62", NotCovered),
+        ("fixed-2-range", "0001", Present),
+        ("fixed-2-range", "7f80", Present),
+        ("fixed-2-range", "8000", Present),
+        ("variable-3-range", "61", Present),
+        ("variable-3-range", "6162", Present),
+        ("variable-3-range", "ff", NotCovered),
+        ("variable-3-everything", "", Present),
+        ("variable-3-everything", "616263", Present),
+        ("variable-3-everything", "6164", Absent)
+      )
+      expect.same(7, fixtures(f).size).and(expect.same(pinned, outcomes)) |+| rows.foldMap {
+        case ((_, md, root, proof, vs), l) =>
+          val run = (v: CanonicalValue) => call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex(l.key)), v, proof)
+          l.result match {
+            case TrieLookupResult.Absent => expect.same(Right(True), run(CNull)).and(expect.same(Right(False), run(CBytes(ByteVector(1)))))
+            case TrieLookupResult.NotCovered => expect.same(notCovered(Op.TrieVerify, TrieError.Query.Key), run(CNull))
+            case TriePresent(digest)         =>
+              // the vector's digest is the raw value's hash (the byte-level trie); the program claims the committed value
+              val value = vs.get(l.key)
               expect
-                .same(Right(True), run(CBytes(vs(key))))
-                .and(expect.same(Right(False), run(CBytes(vs(key) :+ 0))))
+                .same(Some(hex(digest)), value.map(v => TrieHashing[Sha256].value(v).bytes))
+                .and(value.foldMap(v => expect.same(Right(True), run(CBytes(v)))))
+                .and(value.foldMap(v => expect.same(Right(False), run(CBytes(v :+ 0)))))
                 .and(expect.same(Right(False), run(CNull)))
           }
-        }
       }
     }
   }

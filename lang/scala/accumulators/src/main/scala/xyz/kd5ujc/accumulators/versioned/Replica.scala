@@ -32,7 +32,7 @@ final case class Replica[V, H] private (
 object Replica {
 
   private def mismatch(component: VtRootComponent, expected: Digest[?], computed: Digest[?]): VersionedTrieError =
-    VersionedTrieError.RootMismatch(component, Some(expected.bytes), Some(computed.bytes))
+    VersionedTrieError.rootMismatch(component, Some(expected.bytes), Some(computed.bytes))
 
   /**
    * The order of a replica's values: string order, which for the key grammar's ASCII alphabet is byte order, the trie's.
@@ -95,7 +95,7 @@ object Replica {
       _ <- Either.cond(
         parent == claimed,
         (),
-        VersionedTrieError.RootMismatch(VtRootComponent.Parent, parent.map(_.bytes), claimed.map(_.bytes))
+        VersionedTrieError.rootMismatch(VtRootComponent.Parent, parent.map(_.bytes), claimed.map(_.bytes))
       )
       nk <- V.keyOf(delta.head.version)
       hk <- r.head.traverse(h => V.keyOf(h.version))

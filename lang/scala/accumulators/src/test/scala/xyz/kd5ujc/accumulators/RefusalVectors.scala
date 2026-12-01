@@ -239,9 +239,9 @@ object RefusalVectors {
   private def input(b:   Built): (String, Json) = "input" -> builtJson(b)
   private def literal(v: CanonicalValue): Built = BuiltValues.of(v)
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => throw new IllegalStateException(err.toString), identity)
-  private def arr(vs:   CanonicalValue*): CanonicalValue = get(CanonicalValue.array(vs.toVector))
-  private def obj(es:   (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(es.toList))
+  private def get[E, A](e: Either[E, A]): A = ProofFixture.get(e)
+  private def arr(vs:      CanonicalValue*): CanonicalValue = get(CanonicalValue.array(vs.toVector))
+  private def obj(es:      (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(es.toList))
   private val Hole = BuiltValues.Hole
 
   /** `[u64max, u32max]`: weight 4, 15 bytes of CBOR. Doubled 16 times, it weighs 327,679 and encodes in 2^20 - 1. */
@@ -333,7 +333,7 @@ object RefusalVectors {
           get(VersionedTrieWire.encodeDelta(again))
         )
       }
-    }.flatMap(_.leftMap(e => new IllegalStateException(e.toString)).liftTo[IO])
+    }.flatMap(_.leftMap(ProofFixture.Failure(_)).liftTo[IO])
 
   /** `proof` with its top trie's first record repeated at the end: a trailing record. */
   private def trailingTop(proof: CanonicalValue): CanonicalValue = proof match {
@@ -446,7 +446,7 @@ object RefusalVectors {
   private def merkleCases: List[Case] = {
     implicit val M: MerkleHashing[H] = MerkleHashing.tagged[H]
     val leaves = List(int(1), text("b"), CBytes(ByteVector(0x61, 0x61))).map(v =>
-      M.leafOf(ValueCommitment.source(v).fold(e => sys.error(e.toString), identity))
+      M.leafOf(ValueCommitment.source(v).fold(e => throw ProofFixture.Failure(e), identity))
     )
     val tree = MerkleTree.fromLeafHashes[H](leaves)
     val p0 = get(MerkleCodec.encodeInclusion(get(tree.inclusionProof(0L))))
@@ -550,7 +550,8 @@ object RefusalVectors {
     implicit val M: MerkleHashing[H] = MerkleHashing.tagged[H]
     val T: TrieHashing[H] = TrieHashing[H]
     val cap = ProofInput.MaxProofWeight
-    val one = MerkleTree.fromLeafHashes[H](List(M.leafOf(ValueCommitment.source(int(1)).fold(e => sys.error(e.toString), identity))))
+    val one =
+      MerkleTree.fromLeafHashes[H](List(M.leafOf(ValueCommitment.source(int(1)).fold(e => throw ProofFixture.Failure(e), identity))))
     val inclusion = get(MerkleCodec.encodeInclusion(get(one.inclusionProof(0L))))
     def leaf(name: String, b: Built) =
       Case(
@@ -562,7 +563,9 @@ object RefusalVectors {
     val t = get(
       Trie.fromEntries[H](
         m,
-        List(0x01, 0x02).map(b => ByteVector(b) -> T.valueOf(ValueCommitment.source(int(b)).fold(e => sys.error(e.toString), identity)))
+        List(0x01, 0x02).map(b =>
+          ByteVector(b) -> T.valueOf(ValueCommitment.source(int(b)).fold(e => throw ProofFixture.Failure(e), identity))
+        )
       )
     )
     val proof = get(TrieProofs.encode(get(t.prove(Nil, List(ByteVector.empty)))))

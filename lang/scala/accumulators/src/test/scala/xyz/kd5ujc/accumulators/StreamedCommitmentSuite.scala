@@ -26,13 +26,13 @@ object StreamedCommitmentSuite extends SimpleIOSuite with Checkers {
       .and(expect(MerkleTree.leaf[Sha256, CanonicalValue](v) == Right(tagged.leaf(buffered)), s"$name: a tagged leaf"))
       .and(
         expect(
-          rfc.leafOf(ValueCommitment.source(v).fold(e => sys.error(e.toString), identity)) == rfc.leaf(buffered),
+          rfc.leafOf(ValueCommitment.source(v).fold(e => throw ProofFixture.Failure(e), identity)) == rfc.leaf(buffered),
           s"$name: an RFC 6962 leaf"
         )
       )
       .and(
         expect(
-          TrieHashing[Sha256].valueOf(ValueCommitment.source(v).fold(e => sys.error(e.toString), identity)) == TrieHashing[Sha256]
+          TrieHashing[Sha256].valueOf(ValueCommitment.source(v).fold(e => throw ProofFixture.Failure(e), identity)) == TrieHashing[Sha256]
             .value(buffered),
           s"$name: a trie value"
         )
@@ -42,8 +42,8 @@ object StreamedCommitmentSuite extends SimpleIOSuite with Checkers {
   private val cases: List[(String, CanonicalValue)] = List(
     "empty bytes"   -> CBytes(ByteVector.empty),
     "bytes"         -> CBytes(ByteVector.fill(70000)(9)),
-    "text"          -> CanonicalValue.text("a" * 70000).fold(e => sys.error(e.toString), identity),
-    "bytes as cbor" -> CanonicalValue.text("aa").fold(e => sys.error(e.toString), identity),
+    "text"          -> CanonicalValue.text("a" * 70000).fold(e => throw ProofFixture.Failure(e), identity),
+    "bytes as cbor" -> CanonicalValue.text("aa").fold(e => throw ProofFixture.Failure(e), identity),
     "null"          -> CNull,
     "empty map"     -> EmptyMap
   )
