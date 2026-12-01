@@ -37,7 +37,10 @@ import {
 const MESSAGE32 = mint();
 let message32Of!: (x: unknown) => Uint8Array | undefined;
 
-/** Exactly 32 bytes: the message type of standard BIP-340, so no other length is ever hashed or padded. */
+/**
+ * Exactly 32 bytes: the message type of dilf4s's BIP-340 profile (BIP-340 itself allows any length), so no other length
+ * is ever hashed or padded.
+ */
 export class Message32 {
   readonly #bytes: Uint8Array;
   private constructor(token: Internal, bytes: Uint8Array) {
