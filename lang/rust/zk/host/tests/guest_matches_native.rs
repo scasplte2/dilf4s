@@ -103,16 +103,63 @@ fn signing_vectors() -> SigningVectors {
     SigningVectors::from_value(&json::parse(&text).unwrap()).unwrap()
 }
 
+/// A scheme of `signing_v1.json`, parsed from its name where the file is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VectorScheme {
+    Ed25519,
+    Ed25519Libsodium,
+    P256Ecdsa,
+    Secp256k1Ecdsa,
+    Bip340,
+    TaggedSchnorr,
+    Ristretto255Schnorr,
+    BlsPop,
+}
+
+impl VectorScheme {
+    /// The scheme a vector row names; a name the file's schema does not have fails the test.
+    fn from_name(name: &str) -> Self {
+        match name {
+            "Ed25519" => Self::Ed25519,
+            "Ed25519-libsodium" => Self::Ed25519Libsodium,
+            "P-256-ECDSA" => Self::P256Ecdsa,
+            "secp256k1-ECDSA" => Self::Secp256k1Ecdsa,
+            "BIP-340" => Self::Bip340,
+            "secp256k1-tagged-Schnorr" => Self::TaggedSchnorr,
+            "ristretto255-Schnorr" => Self::Ristretto255Schnorr,
+            "BLS12-381-PoP" => Self::BlsPop,
+            other => panic!("signing_v1.json names no scheme {other:?}"),
+        }
+    }
+
+    /// Whether the scheme verifies Ed25519 signatures, under either rule.
+    fn is_ed25519(self) -> bool {
+        match self {
+            Self::Ed25519 | Self::Ed25519Libsodium => true,
+            Self::P256Ecdsa
+            | Self::Secp256k1Ecdsa
+            | Self::Bip340
+            | Self::TaggedSchnorr
+            | Self::Ristretto255Schnorr
+            | Self::BlsPop => false,
+        }
+    }
+}
+
 #[tokio::test]
 async fn ed25519() {
-    let keep = scheme(&["Ed25519", "Ed25519-libsodium"]);
     // counted apart in the file, so a missing verification row cannot hide behind another committed signature
     let v = signing_vectors();
-    let rows = v.verification.iter().filter(|c| keep(&c.scheme)).count();
-    let committed: Vec<usize> =
-        v.signing.iter().filter(|s| keep(&s.scheme)).flat_map(|s| s.keys.iter().map(|k| k.signatures.len())).collect();
+    let rows = v.verification.iter().filter(|c| VectorScheme::from_name(&c.scheme).is_ed25519()).count();
+    let committed: Vec<usize> = v
+        .signing
+        .iter()
+        .filter(|s| VectorScheme::from_name(&s.scheme).is_ed25519())
+        .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
+        .collect();
     assert_eq!(rows, 410, "ed25519: verification rows under the two rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
+    let keep = scheme(&["Ed25519", "Ed25519-libsodium"]);
     let cases = vectors::signatures(keep).unwrap();
     assert_eq!(cases.len(), 419, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
