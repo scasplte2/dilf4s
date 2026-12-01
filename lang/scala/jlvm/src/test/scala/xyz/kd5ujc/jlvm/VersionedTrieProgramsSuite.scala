@@ -7,6 +7,7 @@ import cats.effect.{IO, Resource}
 import cats.mtl.Handle
 import cats.syntax.all._
 
+import xyz.kd5ujc.accumulators.trie.TrieError
 import xyz.kd5ujc.accumulators.versioned._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
@@ -28,22 +29,21 @@ object VersionedTrieProgramsSuite extends IOSuite {
   type Res = Jlvm
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
-  private def key(s:    String): StateKey = get(StateKey.parse(s))
-  private def ns(s:     String): StateNamespace = get(StateNamespace.parse(s))
-  private def int(i:    Long): CanonicalValue = CInt(i)
-  private def txt(s:    String): CanonicalValue = get(CanonicalValue.text(s))
-  private def m(kvs:    (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs))
-  private def a(vs:     CanonicalValue*): CanonicalValue = get(CanonicalValue.array(vs.toVector))
-  private def vk(v:     Long): ByteVector = get(VersionKey.long.encode(v))
+  import ProofFixtures.{FixtureFailure, FixtureIssue, get}
+  private def key(s: String): StateKey = get(StateKey.parse(s))
+  private def ns(s:  String): StateNamespace = get(StateNamespace.parse(s))
+  private def int(i: Long): CanonicalValue = CInt(i)
+  private def txt(s: String): CanonicalValue = get(CanonicalValue.text(s))
+  private def m(kvs: (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs))
+  private def a(vs:  CanonicalValue*): CanonicalValue = get(CanonicalValue.array(vs.toVector))
+  private def vk(v:  Long): ByteVector = get(VersionKey.long.encode(v))
 
   private def run(jlvm: Jlvm, program: String, data: (String, CanonicalValue)*): Either[JlvmError, CanonicalValue] =
     jlvm.evaluate(get(Parser.parse(program)), m(data*), Map.empty, Config()).result
 
-  private def isCrypto(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
-    case Left(JlvmError.Crypto(_, _)) => true
-    case _                            => false
-  }
+  /** Not covered is a `Crypto` error (jlvm.md §6) carrying the typed `TrieError.NotCovered` of the query. */
+  private def notCovered(op: Op, query: TrieError.Query): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(op, JlvmError.CryptoReason.Refused(CryptoCause.Trie(TrieError.NotCovered(query)))))
 
   // ---- programs: the slot check binds an intermediate root to the trusted root, then the inner check uses it
 
@@ -101,7 +101,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
   /** The worked example of versioned-trie.md §9, taken verbatim from the spec. */
   private val specExample: IO[String] =
     IO(new String(Files.readAllBytes(Paths.get("docs", "specs", "versioned-trie.md")), UTF_8)).map { spec =>
-      "(?s)```json\\n(.*?)```".r.findFirstMatchIn(spec).map(_.group(1)).getOrElse(sys.error("versioned-trie.md has no json example"))
+      get("(?s)```json\\n(.*?)```".r.findFirstMatchIn(spec).map(_.group(1)).toRight(FixtureIssue.MissingSpecExample))
     }
 
   // ---- proofs as program inputs: the wire record's parts are values the trie operations read directly
@@ -157,7 +157,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
           a     <- f(store)
         } yield a
       }
-      .rescue(e => IO.raiseError(new IllegalStateException(e.toString)))
+      .rescue(e => IO.raiseError(FixtureFailure(e)))
 
   private def heads: IO[Map[Long, VersionedTrie.Head[Long, H]]] =
     withStore(s => steps.traverse(st => s.headAt(st._1).map(st._1 -> _)).map(_.collect { case (v, Some(h)) => v -> h }.toMap))
@@ -199,7 +199,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
           .and(expect.same(Right(False), check("fiber/1", int(1))))
           .and(expect.same(Right(True), check("fiber/2", CNull)))
           .and(expect.same(Right(False), check("fiber/2", txt("x"))))
-          .and(expect(isCrypto(check("meta", CNull)), "a key the proof does not reach"))
+          .and(expect.same(notCovered(Op.TrieVerify, TrieError.Query.Key), check("meta", CNull)))
       }
   }
 
@@ -366,7 +366,12 @@ object VersionedTrieProgramsSuite extends IOSuite {
           .and(expect.same(Right(True), run2(versionsFrom, open, "from" -> int(4L), "vs" -> versionList(fromFour))))
           .and(expect.same(Right(False), run2(versionsFrom, open, "from" -> int(4L), "vs" -> versionList(fromFour.dropRight(1)))))
           // the proof from 4 leaves versions 1 and 2 as a stub: asking it for everything from 1 is no answer
-          .and(expect(isCrypto(run2(versionsFrom, open, "from" -> int(1L), "vs" -> versionList(fromFour))), "not covered"))
+          .and(
+            expect.same(
+              notCovered(Op.TrieRangeVerify, TrieError.Query.Range),
+              run2(versionsFrom, open, "from" -> int(1L), "vs" -> versionList(fromFour))
+            )
+          )
     }
   }
 
@@ -409,7 +414,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
     (specExample, IO(new String(Files.readAllBytes(Paths.get("shared", "vectors", "versioned_trie_v1.json")), UTF_8))).tupled.map {
       case (pastKey, text) =>
         val json = get(io.circe.parser.parse(text))
-        def bytes(s: String) = get(ByteVector.fromHexDescriptive(s))
+        def bytes(s: String) = ProofFixtures.hex(s)
         def value(s: String) = get(Cbor.decode(bytes(s)))
         val root = CBytes(bytes(get(json.hcursor.get[String]("root"))))
         get(json.hcursor.downField("proofs").as[List[Json]]).foldMap { pj =>
@@ -483,7 +488,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
       expect(rows.forall(r => Set("accepted", "InvalidVersion").contains(outcome(r))), "every outcome is accepted or InvalidVersion") |+|
       rows.foldMap { r =>
         val v = get(r.hcursor.get[BigInt]("version"))
-        val key = get(ByteVector.fromHexDescriptive(get(r.hcursor.get[String]("key"))))
+        val key = ProofFixtures.hex(get(r.hcursor.get[String]("key")))
         expect
           .same(
             Right(CBytes(key)),

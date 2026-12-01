@@ -8,6 +8,7 @@ import cats.syntax.all._
 
 import scala.util.hashing.MurmurHash3
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.canonical.{ByteSource, CanonicalValue}
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 import xyz.kd5ujc.storage.{RawStore, StoreError, Version}
@@ -30,10 +31,10 @@ import weaver.{Expectations, SimpleIOSuite}
 object CollidingDigestsSuite extends SimpleIOSuite {
 
   private val Base = TrieHashing[Sha256]
-  private val fixed = KeyMode.fixed(32).fold(e => sys.error(e.toString), identity)
+  private val fixed = KeyMode.fixed(32).fold(e => throw ProofFixture.Failure(e), identity)
   private val N = 1 << 12
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e: Either[?, A]): A = e.fold(err => throw ProofFixture.Failure(err), identity)
 
   /** `ceil(log2 (n + 1))`: a red-black tree of `n` entries is at most twice this high. */
   private def log2(n: Long): Long = 64L - java.lang.Long.numberOfLeadingZeros(n)

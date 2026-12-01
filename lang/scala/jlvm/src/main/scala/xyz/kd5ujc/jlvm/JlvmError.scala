@@ -265,7 +265,7 @@ object JlvmError {
       case IntegerWidth(n)      => s"the width must be in 0..$n"
       case IntegerDoesNotFit(w) => s"the integer does not fit in $w bytes"
       case ComputedPath(e)      => e.message
-      case TrieMode(e)          => e.toString
+      case TrieMode(e)          => e.message
     }
   }
 

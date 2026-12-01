@@ -29,7 +29,7 @@ object KeyMode {
 
   sealed abstract case class Fixed(bytes: Int) extends KeyMode {
     def path(key: ByteVector): Either[TrieError, BitVector] =
-      Either.cond(key.size == bytes.toLong, key.bits, TrieError.InvalidKey(s"fixed($bytes) mode needs $bytes-byte keys, got ${key.size}"))
+      Either.cond(key.size == bytes.toLong, key.bits, TrieError.InvalidKey(TrieError.KeyReason.FixedLength(bytes, key.size)))
     def maxBits: Long = bytes.toLong * 8
     def allowsBranchValues: Boolean = false
   }
@@ -39,7 +39,7 @@ object KeyMode {
       Either.cond(
         key.size <= maxBytes.toLong,
         key.bits,
-        TrieError.InvalidKey(s"variable($maxBytes) mode allows at most $maxBytes bytes, got ${key.size}")
+        TrieError.InvalidKey(TrieError.KeyReason.VariableLength(maxBytes, key.size))
       )
     def maxBits: Long = maxBytes.toLong * 8
     def allowsBranchValues: Boolean = true
@@ -49,23 +49,16 @@ object KeyMode {
     Either.cond(
       bytes >= 1 && bytes <= MaxFixedBytes,
       new Fixed(bytes) {},
-      TrieError.InvalidKey(s"fixed key length must be 1..$MaxFixedBytes")
+      TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(bytes, MaxFixedBytes))
     )
 
   def variable(maxBytes: Int): Either[TrieError, KeyMode] =
     Either.cond(
       maxBytes >= 0 && maxBytes <= MaxVariableBytes,
       new Variable(maxBytes) {},
-      TrieError.InvalidKey(s"variable key limit must be 0..$MaxVariableBytes")
+      TrieError.InvalidKey(TrieError.KeyReason.VariableWidth(maxBytes, MaxVariableBytes))
     )
 }
-
-/**
- * Why a trie operation failed: generated from `shared/schemas/proofs-errors.cddl`, with the Rust and TypeScript SDKs'
- * kinds and fields. `TooLarge` is over `ProofInput.MaxProofWeight` in weight: claimed values a verifier would hash, or
- * a proof a producer would emit that every verifier refuses.
- */
-export xyz.kd5ujc.models.proofs_errors.{TrieError, TrieErrorKind}
 
 /** A stored trie node; children are referenced by hash (docs/specs/trie.md §2). */
 sealed trait Node[H] extends Product with Serializable {
@@ -163,14 +156,17 @@ private[trie] object NodeCodec {
 
   /** The domain segment of a wire segment: `len(b) == ceil(n / 8)` and zero padding, which the schema cannot state. */
   def fromWire(w: xyz.kd5ujc.models.trie.TrieSegment): Either[TrieError, BitVector] =
-    if (w.n > w.b.size * 8 || w.b.size != (w.n + 7) / 8) TrieError.Encoding(s"segment of ${w.n} bits in ${w.b.size} bytes").asLeft
+    if (w.n > w.b.size * 8 || w.b.size != (w.n + 7) / 8) TrieError.Encoding(TrieError.EncodingReason.SegmentLength(w.n, w.b.size)).asLeft
     else {
       val bits = w.b.bits.take(w.n)
-      Either.cond(bits.toByteVector == w.b, bits, TrieError.Encoding("segment padding bits must be zero"))
+      Either.cond(bits.toByteVector == w.b, bits, TrieError.Encoding(TrieError.EncodingReason.SegmentPadding))
     }
 
   def decodeSegment(v: CanonicalValue): Either[TrieError, BitVector] =
-    xyz.kd5ujc.models.trie.TrieSegment.codec.decoder.decode(v).leftMap(e => TrieError.Encoding(e.message)).flatMap(fromWire)
+    xyz.kd5ujc.models.trie.TrieSegment.codec.decoder
+      .decode(v)
+      .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Decode(e)))
+      .flatMap(fromWire)
 }
 
 private[trie] object Bits {

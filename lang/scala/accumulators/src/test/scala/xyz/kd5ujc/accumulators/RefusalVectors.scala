@@ -13,16 +13,34 @@ import xyz.kd5ujc.accumulators.versioned.Harness.{attempt, commitAll, fresh, int
 import xyz.kd5ujc.accumulators.versioned._
 import xyz.kd5ujc.core.canonical.BuiltValues.{Built, Pair}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalError, CanonicalValue, Preview}
+import xyz.kd5ujc.core.canonical.{
+  BuiltValues,
+  CanonicalError,
+  CanonicalValue,
+  DecodeFailure,
+  DecodeReason,
+  IntegerBound,
+  Preview,
+  ValueKind
+}
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
-import xyz.kd5ujc.models.refusal_vectors.{MerkleRefusal, PoseidonRefusal, RefusalOutcome, TrieRefusal, VtKeyCause, VtRefusal, VtTrieCause}
+import xyz.kd5ujc.core.hash.{Digest, Fr, HashError, Sha256}
+import xyz.kd5ujc.models.refusal_vectors.{
+  MerkleRefusal,
+  PoseidonRefusal,
+  RefusalCheck,
+  RefusalOutcome,
+  TrieRefusal,
+  VtKeyCause,
+  VtRefusal,
+  VtTrieCause
+}
 import xyz.kd5ujc.storage.Batch
 
 import io.circe.syntax._
 import io.circe.{ACursor, Json}
 import scodec.bits.ByteVector
-import weaver.SimpleIOSuite
+import weaver.{Expectations, SimpleIOSuite}
 
 /**
  * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v1.json): calls into the verifiers and the
@@ -43,6 +61,12 @@ object RefusalVectors {
     case Trie(cause: TrieError)
     case Key(cause: StateKeyError)
     case UnknownCheck(input: Preview)
+
+    /** `vt-commit`, which commits into a store: [[runIO]] runs it, never [[run]]. */
+    case NeedsStore(check: RefusalCheck)
+
+    /** A proof check routed to the versioned-trie checks: [[ProofCheck.of]] sends every one to [[proofResult]]. */
+    case Misrouted(check: RefusalCheck)
   }
 
   final case class Failure(name: String, error: ReadError) extends RuntimeException(s"$name: $error")
@@ -149,70 +173,90 @@ object RefusalVectors {
       .flatMap(_.leftMap(ReadError.Trie(_)))
   }
 
-  /** The outcome of one case, read from its JSON as an SDK loader reads it (conformance.md §6 defines each check). */
-  def run(c: ACursor): Either[ReadError, Outcome] = {
+  private val sha256: String = xyz.kd5ujc.core.hash.Hasher[Sha256].name
+
+  /** A proof family's own refusal, before the vector projects it to its wire fields. */
+  enum ProofRefusal {
+    case Merkle(error: MerkleError)
+    case Trie(error: TrieError)
+    case PoseidonMerkle(error: PoseidonMerkleError)
+
+    def outcome: Outcome = this match {
+      case Merkle(e)         => merkle(e)
+      case Trie(e)           => trie(e)
+      case PoseidonMerkle(e) => poseidon(e)
+    }
+  }
+
+  /** A case's check, parsed once from its wire name; any other name is a typed read refusal. */
+  def checkOf(c: ACursor): Either[ReadError, RefusalCheck] =
+    field[String](c, "check").flatMap(s => RefusalCheck.fromWire(s).toRight(ReadError.UnknownCheck(Preview.of(s))))
+
+  /** The checks whose refusals are a proof family's, each the one [[RefusalCheck]] it carries. */
+  enum ProofCheck(val check: RefusalCheck) {
+    case MerkleInclusion extends ProofCheck(RefusalCheck.MerkleInclusion)
+    case MerkleConsistency extends ProofCheck(RefusalCheck.MerkleConsistency)
+    case TrieLookup extends ProofCheck(RefusalCheck.TrieLookup)
+    case PoseidonProof extends ProofCheck(RefusalCheck.PoseidonProof)
+    case MerkleVerify extends ProofCheck(RefusalCheck.MerkleVerify)
+    case TrieVerify extends ProofCheck(RefusalCheck.TrieVerify)
+    case TriePrefixVerify extends ProofCheck(RefusalCheck.TriePrefixVerify)
+  }
+
+  object ProofCheck {
+    def of(check: RefusalCheck): Option[ProofCheck] = ProofCheck.values.find(_.check == check)
+  }
+
+  /** A proof check's success: a proof that verifies or decodes, or a claim check's verdict; the wire records each as accepted. */
+  enum ProofSuccess {
+    case Verified
+    case Holds(verdict: Boolean)
+  }
+
+  /** A proof check's native result, as [[run]] reads its case. */
+  def proofResult(check: ProofCheck, c: ACursor): Either[ReadError, Either[ProofRefusal, ProofSuccess]] = {
     def input = built(c.downField("input"))
-    def stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
-    def proof = input.map(VersionedTrieWire.decodeProof[Long, H](_))
     val M = MerkleHashing.tagged[H]
     val T = TrieHashing[H]
-    field[String](c, "check").flatMap {
-      case "vt-value" => (stateKey, input).mapN((k, v) => outcome(VersionedTrie.checkValue(k, v))(versioned))
-      case "vt-chunk" =>
-        val chunk = c.get[Long]("zeros").toOption.fold(bytes(c, "chunk"))(n => ByteVector.fill(n)(0).asRight)
-        chunk.map(b => outcome(VersionedTrieWire.decodeChunk[Long, H](b))(versioned))
-      case "vt-delta" => input.map(v => outcome(VersionedTrieWire.decodeDelta[Long, H](v))(versioned))
-      case "vt-proof" => proof.map(outcome(_)(versioned))
-      case "vt-state" =>
-        (digest(c, "root"), proof, stateKey).mapN { (r, p, k) =>
-          outcome(p.flatMap(VersionedTrieVerifier.verifyState(r, _)).flatMap(_.lookup(k)))(versioned)
-        }
-      case "vt-historical" =>
-        (digest(c, "root"), proof, field[Long](c, "at"), stateKey).mapN { (r, p, u, k) =>
-          outcome(p.flatMap(VersionedTrieVerifier.verifyHistoricalKey(r, _, u)).flatMap(_.lookup(k)))(versioned)
-        }
-      case "vt-replica" =>
-        c.downField("inputs").as[List[Json]].leftMap(ReadError.Json(_)).flatMap(_.traverse(j => built(j.hcursor))).map { ds =>
-          outcome(
-            Replica
-              .empty[Long, H]
-              .flatMap(r0 => ds.foldLeftM(r0)((r, d) => VersionedTrieWire.decodeDelta[Long, H](d).flatMap(Replica.applyDelta(r, _))))
-          )(versioned)
-        }
-      case "merkle-inclusion" =>
+    def merkleOf(r:    Either[MerkleError, Unit]) = r.bimap(ProofRefusal.Merkle(_), _ => ProofSuccess.Verified)
+    def merkleHolds(r: Either[MerkleError, Boolean]) = r.bimap(ProofRefusal.Merkle(_), ProofSuccess.Holds(_))
+    def trieHolds(r:   Either[TrieError, Boolean]) = r.bimap(ProofRefusal.Trie(_), ProofSuccess.Holds(_))
+    check match {
+      case ProofCheck.MerkleInclusion =>
         (digest(c, "root"), digest(c, "leafHash"), input).mapN { (r, l, v) =>
-          outcome(MerkleCodec.decodeInclusion[H](v).flatMap(MerkleVerifier.inclusion(r, l, _)(using M)))(merkle)
+          merkleOf(MerkleCodec.decodeInclusion[H](v).flatMap(MerkleVerifier.inclusion(r, l, _)(using M)))
         }
-      case "merkle-consistency" =>
+      case ProofCheck.MerkleConsistency =>
         (digest(c, "oldRoot"), digest(c, "root"), input).mapN { (o, r, v) =>
-          outcome(MerkleCodec.decodeConsistency[H](v).flatMap(MerkleVerifier.consistency(o, r, _)(using M)))(merkle)
+          merkleOf(MerkleCodec.decodeConsistency[H](v).flatMap(MerkleVerifier.consistency(o, r, _)(using M)))
         }
-      case "trie-lookup" =>
+      case ProofCheck.TrieLookup =>
         (mode(c), digest(c, "root"), bytes(c, "key"), input).mapN { (m, r, k, v) =>
-          outcome(for {
+          trieHolds(for {
             p        <- TrieProofs.decode[H](v)
             verified <- TrieProofs.verify(m, r, p)(using T)
             path     <- m.path(k)
             held     <- verified.holds(path, None)
-          } yield held)(trie)
+          } yield held)
         }
-      case "poseidon-proof" => input.map(v => outcome(PoseidonMerkleProof.fromCanonical(v))(poseidon))
-      case "merkle-verify"  =>
-        // the trusted head is checked first (an SDK takes it parsed): a root of the wrong length is Encoding
+      case ProofCheck.PoseidonProof =>
+        input.map(v => PoseidonMerkleProof.fromCanonical(v).bimap(ProofRefusal.PoseidonMerkle(_), _ => ProofSuccess.Verified))
+      case ProofCheck.MerkleVerify =>
+        // the trusted head is checked first (an SDK takes it parsed): a root of the wrong length is Encoding, naming it
         (bytes(c, "root"), field[Long](c, "size"), built(c.downField("claim")), input).mapN { (rb, n, leaf, v) =>
-          Digest
-            .fromBytes[H](rb)
-            .fold(
-              _ => MerkleRefusal(xyz.kd5ujc.models.proofs_errors.MerkleErrorKind.Encoding, None),
-              r => outcome(MerkleCodec.verifyLeaf[H](r, n, leaf, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], M))(merkle)
-            )
+          merkleHolds(
+            Digest
+              .fromBytes[H](rb)
+              .leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.HeadRoot, e)))
+              .flatMap(r => MerkleCodec.verifyLeaf[H](r, n, leaf, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], M))
+          )
         }
-      case "trie-verify" =>
+      case ProofCheck.TrieVerify =>
         val claim = c.downField("claim").success.traverse(built(_))
         (mode(c), bytes(c, "root"), bytes(c, "key"), claim, input).mapN { (m, r, k, cl, v) =>
-          outcome(TrieProofs.verifyClaim[H](m, r, k, cl, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))(trie)
+          trieHolds(TrieProofs.verifyClaim[H](m, r, k, cl, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))
         }
-      case "trie-prefix-verify" =>
+      case ProofCheck.TriePrefixVerify =>
         val entries = c
           .downField("entries")
           .as[List[Json]]
@@ -221,9 +265,76 @@ object RefusalVectors {
             (bytes(e.hcursor, "key"), built(e.hcursor.downField("value"))).tupled
           })
         (mode(c), bytes(c, "root"), bytes(c, "prefix"), entries, input).mapN { (m, r, p, es, v) =>
-          outcome(TrieProofs.verifyPrefixClaims[H](m, r, p, es, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))(trie)
+          trieHolds(TrieProofs.verifyPrefixClaims[H](m, r, p, es, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))
         }
-      case other => ReadError.UnknownCheck(Preview.of(other)).asLeft
+    }
+  }
+
+  /** The versioned-trie checks whose native results the corpus pins: a proof's decoding and a state lookup. */
+  enum VersionedCheck(val check: RefusalCheck) {
+    case Proof extends VersionedCheck(RefusalCheck.VtProof)
+    case State extends VersionedCheck(RefusalCheck.VtState)
+  }
+
+  object VersionedCheck {
+    def of(check: RefusalCheck): Option[VersionedCheck] = VersionedCheck.values.find(_.check == check)
+  }
+
+  /** A pinned versioned-trie check's success: a decoded proof, or a lookup's value hash (`None`: absent). */
+  enum VersionedSuccess {
+    case Decoded
+    case Found(valueHash: Option[ByteVector])
+  }
+
+  /** A `vt-proof` or `vt-state` case's native result, as [[run]] reads it. */
+  def versionedResult(check: VersionedCheck, c: ACursor): Either[ReadError, Either[VersionedTrieError, VersionedSuccess]] = {
+    def input = built(c.downField("input"))
+    def proof = input.map(VersionedTrieWire.decodeProof[Long, H](_))
+    check match {
+      case VersionedCheck.Proof => proof.map(_.map(_ => VersionedSuccess.Decoded))
+      case VersionedCheck.State =>
+        val stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
+        (digest(c, "root"), proof, stateKey).mapN { (r, p, k) =>
+          p.flatMap(VersionedTrieVerifier.verifyState(r, _)).flatMap(_.lookup(k)).map(h => VersionedSuccess.Found(h.map(_.bytes)))
+        }
+    }
+  }
+
+  /** The outcome of one case, read from its JSON as an SDK loader reads it (conformance.md §6 defines each check). */
+  def run(c: ACursor): Either[ReadError, Outcome] =
+    checkOf(c).flatMap { check =>
+      ProofCheck.of(check).fold(versionedOutcome(check, c))(p => proofResult(p, c).map(_.fold(_.outcome, _ => Accepted)))
+    }
+
+  /** The versioned-trie checks of [[run]]: a proof check never reaches here, and `vt-commit` needs a store ([[runIO]]). */
+  private def versionedOutcome(check: RefusalCheck, c: ACursor): Either[ReadError, Outcome] = {
+    def input = built(c.downField("input"))
+    def stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
+    def proof = input.map(VersionedTrieWire.decodeProof[Long, H](_))
+    check match {
+      case RefusalCheck.VtValue => (stateKey, input).mapN((k, v) => outcome(VersionedTrie.checkValue(k, v))(versioned))
+      case RefusalCheck.VtChunk =>
+        val chunk = c.get[Long]("zeros").toOption.fold(bytes(c, "chunk"))(n => ByteVector.fill(n)(0).asRight)
+        chunk.map(b => outcome(VersionedTrieWire.decodeChunk[Long, H](b))(versioned))
+      case RefusalCheck.VtDelta => input.map(v => outcome(VersionedTrieWire.decodeDelta[Long, H](v))(versioned))
+      case RefusalCheck.VtProof => versionedResult(VersionedCheck.Proof, c).map(_.fold(versioned, _ => Accepted))
+      case RefusalCheck.VtState => versionedResult(VersionedCheck.State, c).map(_.fold(versioned, _ => Accepted))
+      case RefusalCheck.VtHistorical =>
+        (digest(c, "root"), proof, field[Long](c, "at"), stateKey).mapN { (r, p, u, k) =>
+          outcome(p.flatMap(VersionedTrieVerifier.verifyHistoricalKey(r, _, u)).flatMap(_.lookup(k)))(versioned)
+        }
+      case RefusalCheck.VtReplica =>
+        c.downField("inputs").as[List[Json]].leftMap(ReadError.Json(_)).flatMap(_.traverse(j => built(j.hcursor))).map { ds =>
+          outcome(
+            Replica
+              .empty[Long, H]
+              .flatMap(r0 => ds.foldLeftM(r0)((r, d) => VersionedTrieWire.decodeDelta[Long, H](d).flatMap(Replica.applyDelta(r, _))))
+          )(versioned)
+        }
+      case RefusalCheck.VtCommit => ReadError.NeedsStore(check).asLeft
+      case RefusalCheck.MerkleInclusion | RefusalCheck.MerkleConsistency | RefusalCheck.TrieLookup | RefusalCheck.PoseidonProof |
+          RefusalCheck.MerkleVerify | RefusalCheck.TrieVerify | RefusalCheck.TriePrefixVerify =>
+        ReadError.Misrouted(check).asLeft
     }
   }
 
@@ -231,17 +342,30 @@ object RefusalVectors {
 
   private def hex(b: ByteVector): Json = b.toHex.asJson
 
-  /** A case: its fields; the outcome is computed from them. */
-  final case class Case(name: String, check: String, fields: List[(String, Json)]) {
-    def json: Json = Json.fromFields(List("name" -> name.asJson, "check" -> check.asJson) ++ fields)
+  /**
+   * A case: its fields; the outcome is computed from them. A proof check's case also holds its exact native result,
+   * which the generator checks before projecting it to the wire (`expected`).
+   */
+  final case class Case(
+    name:      String,
+    check:     RefusalCheck,
+    fields:    List[(String, Json)],
+    expected:  Option[Either[ProofRefusal, ProofSuccess]] = None,
+    versioned: Option[Either[VersionedTrieError, VersionedSuccess]] = None
+  ) {
+    def json: Json = Json.fromFields(List("name" -> name.asJson, "check" -> check.wire.asJson) ++ fields)
   }
+
+  private val verified: Option[Either[ProofRefusal, ProofSuccess]] = Some(Right(ProofSuccess.Verified))
+  private def holds(verdict: Boolean): Option[Either[ProofRefusal, ProofSuccess]] = Some(Right(ProofSuccess.Holds(verdict)))
+  private def refused(r:     ProofRefusal): Option[Either[ProofRefusal, ProofSuccess]] = Some(Left(r))
 
   private def input(b:   Built): (String, Json) = "input" -> builtJson(b)
   private def literal(v: CanonicalValue): Built = BuiltValues.of(v)
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => throw new IllegalStateException(err.toString), identity)
-  private def arr(vs:   CanonicalValue*): CanonicalValue = get(CanonicalValue.array(vs.toVector))
-  private def obj(es:   (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(es.toList))
+  private def get[E, A](e: Either[E, A]): A = ProofFixture.get(e)
+  private def arr(vs:      CanonicalValue*): CanonicalValue = get(CanonicalValue.array(vs.toVector))
+  private def obj(es:      (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(es.toList))
   private val Hole = BuiltValues.Hole
 
   /** `[u64max, u32max]`: weight 4, 15 bytes of CBOR. Doubled 16 times, it weighs 327,679 and encodes in 2^20 - 1. */
@@ -250,7 +374,7 @@ object RefusalVectors {
 
   /** Values against `VersionedTrie.MaxValueBytes` (2^20) and `MaxValueDepth` (253). */
   private def valueCases: List[Case] = {
-    def c(name: String, b: Built) = Case(s"value: $name", "vt-value", List("stateKey" -> "a/1".asJson, input(b)))
+    def c(name: String, b: Built) = Case(s"value: $name", RefusalCheck.VtValue, List("stateKey" -> "a/1".asJson, input(b)))
     List(
       c("exactly 2^20 bytes, measured (weight 327,680)", dense.wrap(arr(Hole))),
       c("2^20 + 1 bytes, measured to the limit (weight 327,681)", dense.wrap(arr(Hole, CBytes(ByteVector.empty)))),
@@ -263,8 +387,8 @@ object RefusalVectors {
 
   /** Byte inputs against `VersionedTrie.MaxChunkBytes` (2^22): the size is checked before anything is decoded. */
   private def chunkCases: List[Case] = List(
-    Case("chunk: 2^22 zero bytes pass the size check and do not decode", "vt-chunk", List("zeros" -> (1L << 22).asJson)),
-    Case("chunk: 2^22 + 1 zero bytes, refused by size", "vt-chunk", List("zeros" -> ((1L << 22) + 1).asJson))
+    Case("chunk: 2^22 zero bytes pass the size check and do not decode", RefusalCheck.VtChunk, List("zeros" -> (1L << 22).asJson)),
+    Case("chunk: 2^22 + 1 zero bytes, refused by size", RefusalCheck.VtChunk, List("zeros" -> ((1L << 22) + 1).asJson))
   )
 
   private val head: CanonicalValue =
@@ -284,16 +408,20 @@ object RefusalVectors {
 
   /** Verifier inputs against `ProofInput.MaxProofWeight` (2^24), and decoding refusals by kind. */
   private def deltaCases: List[Case] = List(
-    Case("delta: weight exactly 2^24 decodes", "vt-delta", List(input(deltaOfWeight(ProofInput.MaxProofWeight)))),
-    Case("delta: weight 2^24 + 1, refused before decoding", "vt-delta", List(input(deltaOfWeight(ProofInput.MaxProofWeight + 1)))),
+    Case("delta: weight exactly 2^24 decodes", RefusalCheck.VtDelta, List(input(deltaOfWeight(ProofInput.MaxProofWeight)))),
+    Case(
+      "delta: weight 2^24 + 1, refused before decoding",
+      RefusalCheck.VtDelta,
+      List(input(deltaOfWeight(ProofInput.MaxProofWeight + 1)))
+    ),
     Case(
       "delta: a saturated weight, refused before decoding",
-      "vt-delta",
+      RefusalCheck.VtDelta,
       List(input(BuiltValues.of(CNull).wrap(Pair, 70).wrap(delta("a/1", Hole))))
     ),
     Case(
       "delta: a key the schema pattern accepts but the grammar refuses (a 65-byte segment)",
-      "vt-delta",
+      RefusalCheck.VtDelta,
       List(input(literal(delta("x" * 65, int(1)))))
     )
   )
@@ -333,7 +461,7 @@ object RefusalVectors {
           get(VersionedTrieWire.encodeDelta(again))
         )
       }
-    }.flatMap(_.leftMap(e => new IllegalStateException(e.toString)).liftTo[IO])
+    }.flatMap(_.leftMap(ProofFixture.Failure(_)).liftTo[IO])
 
   /** `proof` with its top trie's first record repeated at the end: a trailing record. */
   private def trailingTop(proof: CanonicalValue): CanonicalValue = proof match {
@@ -377,35 +505,42 @@ object RefusalVectors {
    * (versioned-trie.md §5): the first in that order is the one every implementation reports.
    */
   private def precedenceCases(s: Store): List[Case] = {
-    def proof(name: String, v: CanonicalValue) = Case(s"proof precedence: $name", "vt-proof", List(input(literal(v))))
-    def delta(name: String, v: CanonicalValue) = Case(s"delta precedence: $name", "vt-delta", List(input(literal(v))))
+    def proof(name: String, v: CanonicalValue, refusal: VersionedTrieError) =
+      Case(s"proof precedence: $name", RefusalCheck.VtProof, List(input(literal(v))), versioned = Some(Left(refusal)))
+    def delta(name: String, v: CanonicalValue) = Case(s"delta precedence: $name", RefusalCheck.VtDelta, List(input(literal(v))))
     val badHeadV = edit(_: CanonicalValue, "head")(edit(_, "v")(_ => badVersionKey))
     val shortS = edit(_: CanonicalValue, "s")(_ => CBytes(ByteVector.fill(31)(0)))
     val withParent = obj("parent" -> head, "head" -> head, "upserts" -> arr(), "removes" -> arr())
     val chunk = obj("history" -> arr(obj("v" -> badVersionKey, "s" -> CBytes(ByteVector.fill(31)(0)))))
     List(
-      proof("head version 2^63, and a trailing top record: the head first", withTrailing(s.absent3, "top", badHeadV)),
-      proof("a trailing top record, and an at version 2^63: the top first", edit(badAt(s.absent3), "top")(trailing)),
-      proof("an at version 2^63, and a trailing history record: at first", edit(badAt(s.absent3), "history")(trailing)),
-      proof("head version 2^63, and a 31-byte state root in the head: v first", edit(badHeadV(s.absent3), "head")(shortS)),
+      proof("head version 2^63, and a trailing top record: the head first", withTrailing(s.absent3, "top", badHeadV), version2to63),
+      proof("a trailing top record, and an at version 2^63: the top first", edit(badAt(s.absent3), "top")(trailing), trailingRecords),
+      proof("an at version 2^63, and a trailing history record: at first", edit(badAt(s.absent3), "history")(trailing), version2to63),
+      proof("head version 2^63, and a 31-byte state root in the head: v first", edit(badHeadV(s.absent3), "head")(shortS), version2to63),
       delta("a 31-byte parent root, and head version 2^63: the parent first", badHeadV(edit(withParent, "parent")(shortS))),
       delta(
         "head version 2^63, and an upserted key the grammar refuses: the head first",
         badHeadV(edit(withParent, "upserts")(_ => arr(obj("k" -> get(CanonicalValue.text("x" * 65)), "v" -> int(1)))))
       ),
       // shape against meaning: the schema is checked whole first, so a shape fault anywhere answers Malformed
-      proof("head version 2^63, and a top that is not an array: the shape first", edit(badHeadV(s.absent3), "top")(_ => int(1))),
+      proof(
+        "head version 2^63, and a top that is not an array: the shape first",
+        edit(badHeadV(s.absent3), "top")(_ => int(1)),
+        VersionedTrieError.Malformed(
+          MalformedReason.Decode(DecodeFailure(List(Preview.of("top")), DecodeReason.ExpectedType(Vector(ValueKind.Array), ValueKind.Int)))
+        )
+      ),
       delta("head version 2^63, and upserts that are not an array: the shape first", badHeadV(edit(withParent, "upserts")(_ => int(1)))),
       Case(
         "chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first",
-        "vt-chunk",
+        RefusalCheck.VtChunk,
         List(
           "chunk" -> hex(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(obj("history" -> arr(obj("v" -> badVersionKey, "s" -> int(1))))))
         )
       ),
       Case(
         "chunk precedence: a history version 2^63 with a 31-byte state root: v first",
-        "vt-chunk",
+        RefusalCheck.VtChunk,
         List("chunk" -> hex(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(chunk)))
       )
     )
@@ -414,30 +549,59 @@ object RefusalVectors {
   private def withTrailing(proof: CanonicalValue, field: String, f: CanonicalValue => CanonicalValue): CanonicalValue =
     f(edit(proof, field)(trailing))
 
+  /** A version key of 2^63: no `Long` version decodes from it. */
+  private val version2to63: VersionedTrieError =
+    VersionedTrieError.InvalidVersion(VersionRefusal.EncodedRange(ByteVector.fromLong(Long.MinValue), Long.MaxValue))
+
+  private val trailingRecords: VersionedTrieError = VersionedTrieError.Trie(TrieError.Encoding(TrieError.EncodingReason.TrailingRecords))
+
   private def storeCases(s: Store): List[Case] = precedenceCases(s) ++ List(
-    Case("proof: a top trie with a trailing record", "vt-proof", List(input(literal(trailingTop(s.keys))))),
-    Case("proof: an at version no version key decodes (2^63)", "vt-proof", List(input(literal(badAt(s.absent3))))),
-    Case("proof: a saturated weight, refused before decoding", "vt-proof", List(input(BuiltValues.of(CNull).wrap(Pair, 70)))),
-    Case("state: a/1 at the head", "vt-state", List("root" -> hex(s.root.bytes), input(literal(s.keys)), "stateKey" -> "a/1".asJson)),
+    Case(
+      "proof: a top trie with a trailing record",
+      RefusalCheck.VtProof,
+      List(input(literal(trailingTop(s.keys)))),
+      versioned = Some(Left(trailingRecords))
+    ),
+    Case(
+      "proof: an at version no version key decodes (2^63)",
+      RefusalCheck.VtProof,
+      List(input(literal(badAt(s.absent3)))),
+      versioned = Some(Left(version2to63))
+    ),
+    Case(
+      "proof: a saturated weight, refused before decoding",
+      RefusalCheck.VtProof,
+      List(input(BuiltValues.of(CNull).wrap(Pair, 70))),
+      versioned = Some(Left(VersionedTrieError.Malformed(MalformedReason.ProofWeight(ProofInput.MaxProofWeight))))
+    ),
+    Case(
+      "state: a/1 at the head",
+      RefusalCheck.VtState,
+      List("root" -> hex(s.root.bytes), input(literal(s.keys)), "stateKey" -> "a/1".asJson),
+      // a/1 was committed as 2 at the head
+      versioned = Some(Right(VersionedSuccess.Found(Some(get(VersionedTrie.valueHash[H](int(2))).bytes))))
+    ),
     Case(
       "state: against another root",
-      "vt-state",
-      List("root" -> hex(s.oldRoot.bytes), input(literal(s.keys)), "stateKey" -> "a/1".asJson)
+      RefusalCheck.VtState,
+      List("root" -> hex(s.oldRoot.bytes), input(literal(s.keys)), "stateKey" -> "a/1".asJson),
+      versioned = Some(Left(VersionedTrieError.RootMismatch(VtRootComponent.Root, Some(s.oldRoot.bytes), Some(s.root.bytes))))
     ),
     Case(
       "state: a/2, behind a stub of a proof of a/1",
-      "vt-state",
-      List("root" -> hex(s.root.bytes), input(literal(s.keys)), "stateKey" -> "a/2".asJson)
+      RefusalCheck.VtState,
+      List("root" -> hex(s.root.bytes), input(literal(s.keys)), "stateKey" -> "a/2".asJson),
+      versioned = Some(Left(VersionedTrieError.NotCovered(ProofQuery.Key(key("a/2").preview))))
     ),
     Case(
       "historical: version 3 was never committed",
-      "vt-historical",
+      RefusalCheck.VtHistorical,
       List("root" -> hex(s.root.bytes), input(literal(s.absent3)), "at" -> 3.asJson, "stateKey" -> "a/1".asJson)
     ),
-    Case("replica: the first delta", "vt-replica", List("inputs" -> List(builtJson(literal(s.delta1))).asJson)),
+    Case("replica: the first delta", RefusalCheck.VtReplica, List("inputs" -> List(builtJson(literal(s.delta1))).asJson)),
     Case(
       "replica: the first delta, then version 1 again",
-      "vt-replica",
+      RefusalCheck.VtReplica,
       List("inputs" -> List(builtJson(literal(s.delta1)), builtJson(literal(s.replay1))).asJson)
     )
   )
@@ -446,7 +610,7 @@ object RefusalVectors {
   private def merkleCases: List[Case] = {
     implicit val M: MerkleHashing[H] = MerkleHashing.tagged[H]
     val leaves = List(int(1), text("b"), CBytes(ByteVector(0x61, 0x61))).map(v =>
-      M.leafOf(ValueCommitment.source(v).fold(e => sys.error(e.toString), identity))
+      M.leafOf(ValueCommitment.source(v).fold(e => throw ProofFixture.Failure(e), identity))
     )
     val tree = MerkleTree.fromLeafHashes[H](leaves)
     val p0 = get(MerkleCodec.encodeInclusion(get(tree.inclusionProof(0L))))
@@ -460,29 +624,59 @@ object RefusalVectors {
     val copies = ((ProofInput.MaxProofWeight - around) / digestV.weight + 1).toInt
     val padded = BuiltValues.of(digestV).copies(copies).wrap(obj("index" -> int(0), "size" -> int(1), "path" -> Hole))
     require(get(BuiltValues.build(padded)).weight > ProofInput.MaxProofWeight, "the padded proof is over the cap")
-    def inc(name: String, root: Digest[H], leaf: Digest[H], b: Built) =
-      Case(s"merkle inclusion: $name", "merkle-inclusion", List("root" -> hex(root.bytes), "leafHash" -> hex(leaf.bytes), input(b)))
+    def inc(name: String, root: Digest[H], leaf: Digest[H], b: Built, expected: Option[Either[ProofRefusal, ProofSuccess]]) =
+      Case(
+        s"merkle inclusion: $name",
+        RefusalCheck.MerkleInclusion,
+        List("root" -> hex(root.bytes), "leafHash" -> hex(leaf.bytes), input(b)),
+        expected
+      )
+    val pathShort = refused(
+      ProofRefusal.Merkle(MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Inclusion)))
+    )
+    val proofWeight = refused(ProofRefusal.Merkle(MerkleError.Encoding(MerkleError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight))))
     List(
-      inc("leaf 0 of 3", tree.root, leaves.head, literal(p0)),
-      inc("against another root", other, leaves.head, literal(p0)),
-      inc("a path one digest short", tree.root, leaves.head, literal(short)),
-      inc("precedence: a path one digest short, against another root: the path first", other, leaves.head, literal(short)),
+      inc("leaf 0 of 3", tree.root, leaves.head, literal(p0), verified),
+      inc(
+        "against another root",
+        other,
+        leaves.head,
+        literal(p0),
+        refused(ProofRefusal.Merkle(MerkleError.RootMismatch(other.bytes, tree.root.bytes)))
+      ),
+      inc("a path one digest short", tree.root, leaves.head, literal(short), pathShort),
+      inc("precedence: a path one digest short, against another root: the path first", other, leaves.head, literal(short), pathShort),
       inc(
         "precedence: an index not below the size, and a 31-byte path digest: the path first",
         tree.root,
         leaves.head,
-        literal(obj("index" -> int(3), "size" -> int(3), "path" -> arr(CBytes(ByteVector.fill(31)(0)))))
+        literal(obj("index" -> int(3), "size" -> int(3), "path" -> arr(CBytes(ByteVector.fill(31)(0))))),
+        refused(
+          ProofRefusal.Merkle(
+            MerkleError.Encoding(
+              MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.Path(0), HashError.InvalidLength(sha256, 32L, 31L))
+            )
+          )
+        )
       ),
-      inc(s"a path of $copies digests, over the weight cap", MerkleTree.fromLeafHashes[H](leaves.take(1)).root, leaves.head, padded),
+      inc(
+        s"a path of $copies digests, over the weight cap",
+        MerkleTree.fromLeafHashes[H](leaves.take(1)).root,
+        leaves.head,
+        padded,
+        proofWeight
+      ),
       Case(
         "merkle consistency: 1 to 3",
-        "merkle-consistency",
-        List("oldRoot" -> hex(MerkleTree.fromLeafHashes[H](leaves.take(1)).root.bytes), "root" -> hex(tree.root.bytes), input(literal(c1)))
+        RefusalCheck.MerkleConsistency,
+        List("oldRoot" -> hex(MerkleTree.fromLeafHashes[H](leaves.take(1)).root.bytes), "root" -> hex(tree.root.bytes), input(literal(c1))),
+        verified
       ),
       Case(
         "merkle consistency: a saturated weight",
-        "merkle-consistency",
-        List("oldRoot" -> hex(tree.root.bytes), "root" -> hex(tree.root.bytes), input(BuiltValues.of(CNull).wrap(Pair, 70)))
+        RefusalCheck.MerkleConsistency,
+        List("oldRoot" -> hex(tree.root.bytes), "root" -> hex(tree.root.bytes), input(BuiltValues.of(CNull).wrap(Pair, 70))),
+        proofWeight
       )
     )
   }
@@ -493,28 +687,50 @@ object RefusalVectors {
     val m = get(KeyMode.fixed(1))
     val t = get(Trie.fromEntries[H](m, List(0x01, 0x02, 0x80).map(b => ByteVector(b) -> T.value(ByteVector(b)))))
     val proof = get(TrieProofs.encode(get(t.prove(List(ByteVector(0x01))))))
-    def c(name: String, root: Digest[H], k: ByteVector, b: Built) =
+    def c(name: String, root: Digest[H], k: ByteVector, b: Built, expected: Option[Either[ProofRefusal, ProofSuccess]]) =
       Case(
         s"trie: $name",
-        "trie-lookup",
-        List("mode" -> Json.obj("fixed" -> 1.asJson), "root" -> hex(root.bytes), "key" -> hex(k), input(b))
+        RefusalCheck.TrieLookup,
+        List("mode" -> Json.obj("fixed" -> 1.asJson), "root" -> hex(root.bytes), "key" -> hex(k), input(b)),
+        expected
       )
+    def trieRefused(e: TrieError) = refused(ProofRefusal.Trie(e))
     List(
-      c("key 0x01", t.root, ByteVector(0x01), literal(proof)),
-      c("against another root", T.empty, ByteVector(0x01), literal(proof)),
-      c("key 0x02, behind a stub", t.root, ByteVector(0x02), literal(proof)),
-      c("a two-byte key in a fixed(1) trie", t.root, ByteVector(0x01, 0x00), literal(proof)),
-      c("a saturated weight", t.root, ByteVector(0x01), BuiltValues.of(CNull).wrap(Pair, 70)),
+      // the lookup claims absence: key 0x01 is present, so the verdict is false
+      c("key 0x01", t.root, ByteVector(0x01), literal(proof), holds(false)),
+      c(
+        "against another root",
+        T.empty,
+        ByteVector(0x01),
+        literal(proof),
+        trieRefused(TrieError.RootMismatch(T.empty.bytes, t.root.bytes))
+      ),
+      c("key 0x02, behind a stub", t.root, ByteVector(0x02), literal(proof), trieRefused(TrieError.NotCovered(TrieError.Query.Key))),
+      c(
+        "a two-byte key in a fixed(1) trie",
+        t.root,
+        ByteVector(0x01, 0x00),
+        literal(proof),
+        trieRefused(TrieError.InvalidKey(TrieError.KeyReason.FixedLength(1, 2L)))
+      ),
+      c(
+        "a saturated weight",
+        t.root,
+        ByteVector(0x01),
+        BuiltValues.of(CNull).wrap(Pair, 70),
+        trieRefused(TrieError.Encoding(TrieError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight)))
+      ),
       // a fixed(1) proof read as fixed(2): its leaf ends at bit 8, not 16; the structure is checked before the root
       Case(
         "trie: precedence: a proof invalid for the mode, against another root: the structure first",
-        "trie-lookup",
+        RefusalCheck.TrieLookup,
         List(
           "mode" -> Json.obj("fixed" -> 2.asJson),
           "root" -> hex(T.empty.bytes),
           "key"  -> hex(ByteVector(0x01, 0x00)),
           input(literal(proof))
-        )
+        ),
+        trieRefused(TrieError.InvalidProof(TrieError.ProofReason.LeafEnd(8L, get(KeyMode.fixed(2)))))
       )
     )
   }
@@ -522,23 +738,49 @@ object RefusalVectors {
   private def poseidonCases: List[Case] = {
     def proof(position: Int, siblings: Int) = obj("position" -> int(position), "siblings" -> arr(List.fill(siblings)(int(0))*))
     List(
-      Case("poseidon: position 3 of depth 2", "poseidon-proof", List(input(literal(proof(3, 2))))),
-      Case("poseidon: position 4 of depth 2", "poseidon-proof", List(input(literal(proof(4, 2))))),
+      Case("poseidon: position 3 of depth 2", RefusalCheck.PoseidonProof, List(input(literal(proof(3, 2)))), verified),
+      Case(
+        "poseidon: position 4 of depth 2",
+        RefusalCheck.PoseidonProof,
+        List(input(literal(proof(4, 2)))),
+        refused(ProofRefusal.PoseidonMerkle(PoseidonMerkleError.Position(3L, 2L)))
+      ),
       Case(
         "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
-        "poseidon-proof",
+        RefusalCheck.PoseidonProof,
         List(
           input(
             literal(
               obj(
                 "position" -> int(4),
-                "siblings" -> arr(int(0), xyz.kd5ujc.core.canonical.CanonicalGens.int(xyz.kd5ujc.core.hash.Fr.Modulus))
+                "siblings" -> arr(int(0), xyz.kd5ujc.core.canonical.CanonicalGens.int(Fr.Modulus))
+              )
+            )
+          )
+        ),
+        refused(
+          ProofRefusal.PoseidonMerkle(
+            PoseidonMerkleError.Encoding(
+              PoseidonMerkleError.EncodingReason.Decode(
+                DecodeFailure(
+                  List(Preview.of("siblings"), Preview.of("[1]")),
+                  DecodeReason.IntegerRange(254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
+                )
               )
             )
           )
         )
       ),
-      Case("poseidon: a saturated weight", "poseidon-proof", List(input(BuiltValues.of(CNull).wrap(Pair, 70))))
+      Case(
+        "poseidon: a saturated weight",
+        RefusalCheck.PoseidonProof,
+        List(input(BuiltValues.of(CNull).wrap(Pair, 70))),
+        refused(
+          ProofRefusal.PoseidonMerkle(
+            PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight))
+          )
+        )
+      )
     )
   }
 
@@ -550,33 +792,54 @@ object RefusalVectors {
     implicit val M: MerkleHashing[H] = MerkleHashing.tagged[H]
     val T: TrieHashing[H] = TrieHashing[H]
     val cap = ProofInput.MaxProofWeight
-    val one = MerkleTree.fromLeafHashes[H](List(M.leafOf(ValueCommitment.source(int(1)).fold(e => sys.error(e.toString), identity))))
+    val one =
+      MerkleTree.fromLeafHashes[H](List(M.leafOf(ValueCommitment.source(int(1)).fold(e => throw ProofFixture.Failure(e), identity))))
     val inclusion = get(MerkleCodec.encodeInclusion(get(one.inclusionProof(0L))))
-    def leaf(name: String, b: Built) =
+    def leaf(name: String, b: Built, expected: Option[Either[ProofRefusal, ProofSuccess]]) =
       Case(
         s"merkle verify: $name",
-        "merkle-verify",
-        List("root" -> hex(one.root.bytes), "size" -> 1.asJson, "claim" -> builtJson(b), input(literal(inclusion)))
+        RefusalCheck.MerkleVerify,
+        List("root" -> hex(one.root.bytes), "size" -> 1.asJson, "claim" -> builtJson(b), input(literal(inclusion))),
+        expected
       )
+    val merkleTooLarge = refused(ProofRefusal.Merkle(MerkleError.TooLarge(cap)))
+    val trieTooLarge = refused(ProofRefusal.Trie(TrieError.TooLarge(cap)))
+    def headWidth(actual: Long) = refused(
+      ProofRefusal.Merkle(
+        MerkleError.Encoding(
+          MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.HeadRoot, HashError.InvalidLength(sha256, 32L, actual))
+        )
+      )
+    )
+    def rootWidth(actual: Long) = refused(
+      ProofRefusal.Trie(
+        TrieError.Encoding(
+          TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, HashError.InvalidLength(sha256, 32L, actual))
+        )
+      )
+    )
     val m = get(KeyMode.fixed(1))
     val t = get(
       Trie.fromEntries[H](
         m,
-        List(0x01, 0x02).map(b => ByteVector(b) -> T.valueOf(ValueCommitment.source(int(b)).fold(e => sys.error(e.toString), identity)))
+        List(0x01, 0x02).map(b =>
+          ByteVector(b) -> T.valueOf(ValueCommitment.source(int(b)).fold(e => throw ProofFixture.Failure(e), identity))
+        )
       )
     )
     val proof = get(TrieProofs.encode(get(t.prove(Nil, List(ByteVector.empty)))))
-    def claim(name: String, b: Option[Built]) =
+    def claim(name: String, b: Option[Built], expected: Option[Either[ProofRefusal, ProofSuccess]]) =
       Case(
         s"trie verify: $name",
-        "trie-verify",
+        RefusalCheck.TrieVerify,
         List("mode" -> Json.obj("fixed" -> 1.asJson), "root" -> hex(t.root.bytes), "key" -> hex(ByteVector(0x01)), input(literal(proof))) ++
-        b.map(x => "claim" -> builtJson(x))
+        b.map(x => "claim" -> builtJson(x)),
+        expected
       )
-    def listing(name: String, w1: Long, w2: Long) =
+    def listing(name: String, w1: Long, w2: Long, expected: Option[Either[ProofRefusal, ProofSuccess]]) =
       Case(
         s"trie prefix verify: $name",
-        "trie-prefix-verify",
+        RefusalCheck.TriePrefixVerify,
         List(
           "mode"   -> Json.obj("fixed" -> 1.asJson),
           "root"   -> hex(t.root.bytes),
@@ -585,64 +848,71 @@ object RefusalVectors {
             case (k, w) => Json.obj("key" -> hex(ByteVector(k)), "value" -> builtJson(BuiltValues.ofWeight(w)))
           }.asJson,
           input(literal(proof))
-        )
+        ),
+        expected
       )
     // competing refusals in a listing: an entry's missing value is refused before its key is checked
     val nullEntry = Case(
       "trie prefix verify: an entry with an empty key and a null value: the null is refused first",
-      "trie-prefix-verify",
+      RefusalCheck.TriePrefixVerify,
       List(
         "mode"    -> Json.obj("fixed" -> 1.asJson),
         "root"    -> hex(t.root.bytes),
         "prefix"  -> hex(ByteVector.empty),
         "entries" -> List(Json.obj("key" -> hex(ByteVector.empty), "value" -> builtJson(BuiltValues.of(CNull)))).asJson,
         input(literal(proof))
-      )
+      ),
+      refused(ProofRefusal.Trie(TrieError.Encoding(TrieError.EncodingReason.NullEntryValue)))
     )
     List(
       nullEntry,
-      leaf("a leaf of weight exactly 2^24", BuiltValues.ofWeight(cap)),
-      leaf("a leaf of weight 2^24 + 1, refused before it is hashed", BuiltValues.ofWeight(cap + 1)),
-      leaf("a leaf of saturated weight", BuiltValues.of(CNull).wrap(Pair, 70)),
+      // a leaf the tree does not hold, at the cap: hashed and checked, so the verdict is false
+      leaf("a leaf of weight exactly 2^24", BuiltValues.ofWeight(cap), holds(false)),
+      leaf("a leaf of weight 2^24 + 1, refused before it is hashed", BuiltValues.ofWeight(cap + 1), merkleTooLarge),
+      leaf("a leaf of saturated weight", BuiltValues.of(CNull).wrap(Pair, 70), merkleTooLarge),
       // competing refusals: the trusted head is checked before the claim
       Case(
         "merkle verify: a leaf over the cap with a 31-byte root: the head is checked first",
-        "merkle-verify",
+        RefusalCheck.MerkleVerify,
         List(
           "root"  -> hex(one.root.bytes.take(31)),
           "size"  -> 1.asJson,
           "claim" -> builtJson(BuiltValues.ofWeight(cap + 1)),
           input(literal(inclusion))
-        )
+        ),
+        headWidth(31L)
       ),
       // and a root past the digest's size is checked at the same stage: an SDK that measures caller bytes at a bound
       // refuses nothing there, so the head still answers before the claim
       Case(
         "merkle verify: a leaf over the cap with a 33-byte root: the head is checked first",
-        "merkle-verify",
+        RefusalCheck.MerkleVerify,
         List(
           "root"  -> hex(one.root.bytes ++ ByteVector(0x00)),
           "size"  -> 1.asJson,
           "claim" -> builtJson(BuiltValues.ofWeight(cap + 1)),
           input(literal(inclusion))
-        )
+        ),
+        headWidth(33L)
       ),
-      claim("absence claimed", None),
-      claim("a value of weight exactly 2^24", Some(BuiltValues.ofWeight(cap))),
-      claim("a value of weight 2^24 + 1, refused before it is hashed", Some(BuiltValues.ofWeight(cap + 1))),
+      // key 0x01 holds int(1): absence and a value at the cap are checked, and false
+      claim("absence claimed", None, holds(false)),
+      claim("a value of weight exactly 2^24", Some(BuiltValues.ofWeight(cap)), holds(false)),
+      claim("a value of weight 2^24 + 1, refused before it is hashed", Some(BuiltValues.ofWeight(cap + 1)), trieTooLarge),
       // competing refusals: the claim is checked before the root is read, so a 31-byte root does not answer first
       Case(
         "trie verify: a claim over the cap with a 31-byte root: the claim is refused first",
-        "trie-verify",
+        RefusalCheck.TrieVerify,
         List(
           "mode" -> Json.obj("fixed" -> 1.asJson),
           "root" -> hex(t.root.bytes.take(31)),
           "key"  -> hex(ByteVector(0x01)),
           input(literal(proof)),
           "claim" -> builtJson(BuiltValues.ofWeight(cap + 1))
-        )
+        ),
+        trieTooLarge
       ),
-      claim("a value within the cap with a 31-byte root", None).copy(
+      claim("a value within the cap with a 31-byte root", None, rootWidth(31L)).copy(
         name = "trie verify: a 31-byte root, with no claim to refuse first",
         fields = List(
           "mode" -> Json.obj("fixed" -> 1.asJson),
@@ -654,16 +924,17 @@ object RefusalVectors {
       // a root past the digest's size is read at the same stage as a short one: the claim still answers first
       Case(
         "trie verify: a claim over the cap with a 33-byte root: the claim is refused first",
-        "trie-verify",
+        RefusalCheck.TrieVerify,
         List(
           "mode" -> Json.obj("fixed" -> 1.asJson),
           "root" -> hex(t.root.bytes ++ ByteVector(0x00)),
           "key"  -> hex(ByteVector(0x01)),
           input(literal(proof)),
           "claim" -> builtJson(BuiltValues.ofWeight(cap + 1))
-        )
+        ),
+        trieTooLarge
       ),
-      claim("a value within the cap with a 33-byte root", None).copy(
+      claim("a value within the cap with a 33-byte root", None, rootWidth(33L)).copy(
         name = "trie verify: a 33-byte root, with no claim to refuse first",
         fields = List(
           "mode" -> Json.obj("fixed" -> 1.asJson),
@@ -672,8 +943,8 @@ object RefusalVectors {
           input(literal(proof))
         )
       ),
-      listing("two values of 2^23, together 2^24", cap / 2, cap / 2),
-      listing("values of 2^23 and 2^23 + 1, each under the cap, together over it", cap / 2, cap / 2 + 1)
+      listing("two values of 2^23, together 2^24", cap / 2, cap / 2, holds(false)),
+      listing("values of 2^23 and 2^23 + 1, each under the cap, together over it", cap / 2, cap / 2 + 1, trieTooLarge)
     )
   }
 
@@ -700,8 +971,12 @@ object RefusalVectors {
       Json.obj("stateKey" -> "pad".asJson, "value" -> builtJson(pad))).asJson
     }
     List(
-      Case("commit: a batch whose delta weighs exactly 2^24", "vt-commit", List(batch(cap))),
-      Case("commit: a batch whose delta would weigh 2^24 + 1, refused before anything is written", "vt-commit", List(batch(cap + 1)))
+      Case("commit: a batch whose delta weighs exactly 2^24", RefusalCheck.VtCommit, List(batch(cap))),
+      Case(
+        "commit: a batch whose delta would weigh 2^24 + 1, refused before anything is written",
+        RefusalCheck.VtCommit,
+        List(batch(cap + 1))
+      )
     )
   }
 
@@ -715,8 +990,8 @@ object RefusalVectors {
    * (versioned-trie.md §4); every other check is [[run]].
    */
   def runIO(c: ACursor): IO[Either[ReadError, Outcome]] =
-    field[String](c, "check").flatTraverse {
-      case "vt-commit" =>
+    checkOf(c).flatTraverse {
+      case RefusalCheck.VtCommit =>
         c.downField("batch")
           .as[List[Json]]
           .leftMap(ReadError.Json(_))
@@ -733,10 +1008,24 @@ object RefusalVectors {
       case _ => IO.pure(run(c))
     }
 
+  /** A proof case whose reference result is not exactly the one it holds. */
+  final case class Mismatch[E, A](name: String, expected: Option[Either[E, A]], actual: Either[ReadError, Either[E, A]])
+      extends RuntimeException(s"$name: expected $expected, got $actual")
+
+  /** A proof, `vt-proof` or `vt-state` case's reference result, which must be exactly the one it holds. */
+  private def checked(c: Case): Either[Mismatch[?, ?], Unit] =
+    ProofCheck.of(c.check).traverse_ { p =>
+      val actual = proofResult(p, c.json.hcursor)
+      Either.cond(c.expected.map(Right(_)) == Some(actual), (), Mismatch(c.name, c.expected, actual))
+    } >> VersionedCheck.of(c.check).traverse_ { v =>
+      val actual = versionedResult(v, c.json.hcursor)
+      Either.cond(c.versioned.map(Right(_)) == Some(actual), (), Mismatch(c.name, c.versioned, actual))
+    }
+
   def build: IO[Json] =
     cases
       .flatMap(_.traverse { c =>
-        runIO(c.json.hcursor).flatMap(
+        IO.fromEither(checked(c)) >> runIO(c.json.hcursor).flatMap(
           _.map(o => c.json.deepMerge(Json.obj("outcome" -> outcomeJson(o))))
             .leftMap(Failure(c.name, _))
             .liftTo[IO]
@@ -764,4 +1053,93 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       )
     }
   }
+
+  test("every proof, vt-proof and vt-state case of the committed corpus gives exactly the native result its generator holds") {
+    val proofCases = List(
+      "merkle inclusion: leaf 0 of 3",
+      "merkle inclusion: against another root",
+      "merkle inclusion: a path one digest short",
+      "merkle inclusion: precedence: a path one digest short, against another root: the path first",
+      "merkle inclusion: precedence: an index not below the size, and a 31-byte path digest: the path first",
+      "merkle inclusion: a path of 508400 digests, over the weight cap",
+      "merkle consistency: 1 to 3",
+      "merkle consistency: a saturated weight",
+      "trie: key 0x01",
+      "trie: against another root",
+      "trie: key 0x02, behind a stub",
+      "trie: a two-byte key in a fixed(1) trie",
+      "trie: a saturated weight",
+      "trie: precedence: a proof invalid for the mode, against another root: the structure first",
+      "poseidon: position 3 of depth 2",
+      "poseidon: position 4 of depth 2",
+      "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
+      "poseidon: a saturated weight",
+      "trie prefix verify: an entry with an empty key and a null value: the null is refused first",
+      "merkle verify: a leaf of weight exactly 2^24",
+      "merkle verify: a leaf of weight 2^24 + 1, refused before it is hashed",
+      "merkle verify: a leaf of saturated weight",
+      "merkle verify: a leaf over the cap with a 31-byte root: the head is checked first",
+      "merkle verify: a leaf over the cap with a 33-byte root: the head is checked first",
+      "trie verify: absence claimed",
+      "trie verify: a value of weight exactly 2^24",
+      "trie verify: a value of weight 2^24 + 1, refused before it is hashed",
+      "trie verify: a claim over the cap with a 31-byte root: the claim is refused first",
+      "trie verify: a 31-byte root, with no claim to refuse first",
+      "trie verify: a claim over the cap with a 33-byte root: the claim is refused first",
+      "trie verify: a 33-byte root, with no claim to refuse first",
+      "trie prefix verify: two values of 2^23, together 2^24",
+      "trie prefix verify: values of 2^23 and 2^23 + 1, each under the cap, together over it"
+    )
+    // the committed rows, each by its name, read with typed refusals: a row that does not read stops the test with its cause
+    val rows: IO[List[(String, Json)]] =
+      IO.blocking(new String(Files.readAllBytes(RefusalVectors.path), UTF_8)).flatMap { text =>
+        io.circe.parser
+          .parse(text)
+          .flatMap(_.hcursor.downField("cases").as[List[Json]])
+          .flatMap(_.traverse(j => j.hcursor.get[String]("name").map(_ -> j)))
+          .leftMap(e => RefusalVectors.Failure(RefusalVectors.path.toString, RefusalVectors.ReadError.Json(e)))
+          .liftTo[IO]
+      }
+    // the corpus replayed against what each generated case holds, looked up by name only once the names are known
+    // to be the generated ones, once each
+    def replay(committed: Map[String, Json], generated: List[RefusalVectors.Case]): Expectations = {
+      val proofs = generated.filter(c => RefusalVectors.ProofCheck.of(c.check).isDefined)
+      expect.same(proofCases, proofs.map(_.name)) |+| proofs.foldMap { c =>
+        val replayed = committed.get(c.name).map(j => RefusalVectors.ProofCheck.of(c.check).map(RefusalVectors.proofResult(_, j.hcursor)))
+        expect(c.expected.isDefined, s"${c.name} holds its native result")
+          .and(expect.same(Some(c.expected.map(Right(_))), replayed))
+      }
+      |+| {
+        val versionedCases = List(
+          "proof precedence: head version 2^63, and a trailing top record: the head first",
+          "proof precedence: a trailing top record, and an at version 2^63: the top first",
+          "proof precedence: an at version 2^63, and a trailing history record: at first",
+          "proof precedence: head version 2^63, and a 31-byte state root in the head: v first",
+          "proof precedence: head version 2^63, and a top that is not an array: the shape first",
+          "proof: a top trie with a trailing record",
+          "proof: an at version no version key decodes (2^63)",
+          "proof: a saturated weight, refused before decoding",
+          "state: a/1 at the head",
+          "state: against another root",
+          "state: a/2, behind a stub of a proof of a/1"
+        )
+        val pinned = generated.filter(c => RefusalVectors.VersionedCheck.of(c.check).isDefined)
+        expect.same(versionedCases, pinned.map(_.name)) |+| pinned.foldMap { c =>
+          val replayed =
+            committed.get(c.name).map(j => RefusalVectors.VersionedCheck.of(c.check).map(RefusalVectors.versionedResult(_, j.hcursor)))
+          expect(c.versioned.isDefined, s"${c.name} holds its native result")
+            .and(expect.same(Some(c.versioned.map(Right(_))), replayed))
+        }
+      }
+    }
+    (rows, RefusalVectors.cases).mapN { (named, generated) =>
+      val names = generated.map(_.name)
+      // every committed row is a generated one, once and in order, and no name repeats; only then is a row looked up by
+      // its name, so a repeated name cannot replace a row before it is replayed
+      val gate = expect.same(names, named.map(_._1)).and(expect.same(names.distinct, names))
+      if (names != named.map(_._1) || names.distinct != names) gate
+      else gate |+| replay(named.toMap, generated)
+    }
+  }
+
 }

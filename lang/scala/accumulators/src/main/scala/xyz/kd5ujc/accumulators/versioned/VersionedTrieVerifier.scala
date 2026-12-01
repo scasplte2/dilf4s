@@ -60,7 +60,7 @@ final class VerifiedState[H] private[versioned] (proof: VerifiedProof[H])(implic
 object VersionedTrieVerifier {
 
   private def mismatch(component: VtRootComponent, expected: Digest[?], computed: Digest[?]): VersionedTrieError =
-    VersionedTrieError.RootMismatch(component, Some(expected.bytes), Some(computed.bytes))
+    VersionedTrieError.rootMismatch(component, Some(expected.bytes), Some(computed.bytes))
 
   private def verified[H: TrieHashing](mode: Either[VersionedTrieError, KeyMode], root: Digest[H], what: ProofPart)(
     proof: Option[TrieProof[H]]

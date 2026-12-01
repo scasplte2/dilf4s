@@ -3,9 +3,11 @@ package xyz.kd5ujc.accumulators.merkle
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
-import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue, DecodeFailure}
 import xyz.kd5ujc.core.hash.{Digest, Hasher}
 import xyz.kd5ujc.models.merkle.{MerkleConsistency, MerkleInclusion}
+
+import scodec.bits.ByteVector
 
 /**
  * Canonical encodings of Merkle proofs: the generated codecs of shared/schemas/merkle.cddl fix the shape; this adds
@@ -13,10 +15,19 @@ import xyz.kd5ujc.models.merkle.{MerkleConsistency, MerkleInclusion}
  */
 object MerkleCodec {
 
-  private def encoding(e: CanonicalError): MerkleError = MerkleError.Encoding(e.toString)
+  private def decoding(e:        DecodeFailure): MerkleError = MerkleError.Encoding(MerkleError.EncodingReason.Decode(e))
+  private def proofWeight(limit: Long): MerkleError = MerkleError.Encoding(MerkleError.EncodingReason.ProofWeight(limit))
+  private def encoding(e:        CanonicalError): MerkleError = MerkleError.Encoding(MerkleError.EncodingReason.Canonical(e))
 
-  private def digests[H: Hasher](path: Vector[scodec.bits.ByteVector]): Either[MerkleError, Vector[Digest[H]]] =
-    path.traverse(Digest.fromBytes[H](_).leftMap(e => MerkleError.Encoding(e.toString)))
+  /** `d` as a digest of `H`, or `Encoding` naming `subject` and retaining the length refusal. */
+  private def digest[H: Hasher](subject: MerkleError.DigestSubject)(d: ByteVector): Either[MerkleError, Digest[H]] =
+    Digest.fromBytes[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
+
+  /** Each of `ds` as a digest of `H`, stopping at the first that is not, named by `subject` of its index. */
+  private def digests[H: Hasher](subject: Int => MerkleError.DigestSubject)(
+    ds: Vector[ByteVector]
+  ): Either[MerkleError, Vector[Digest[H]]] =
+    ds.foldLeftM(Vector.empty[Digest[H]])((done, d) => digest[H](subject(done.size))(d).map(done :+ _))
 
   private def inclusionValue[H](p: InclusionProof[H]): Either[CanonicalError, CanonicalValue] =
     MerkleInclusion.codec.encode(MerkleInclusion(p.index, p.size, p.path.map(_.bytes)))
@@ -31,18 +42,18 @@ object MerkleCodec {
   /** A proof heavier than `ProofInput.MaxProofWeight` is `Encoding`, refused before it is decoded. */
   def decodeInclusion[H: Hasher](v: CanonicalValue): Either[MerkleError, InclusionProof[H]] =
     for {
-      _     <- ProofInput.bounded(v)(MerkleError.Encoding(_))
-      w     <- MerkleInclusion.codec.decoder.decode(v).leftMap(e => MerkleError.Encoding(e.message))
-      path  <- digests[H](w.path)
+      _     <- ProofInput.bounded(v)(proofWeight)
+      w     <- MerkleInclusion.codec.decoder.decode(v).leftMap(decoding)
+      path  <- digests[H](MerkleError.DigestSubject.Path(_))(w.path)
       proof <- InclusionProof.from(w.index, w.size, path)
     } yield proof
 
   /** A proof heavier than `ProofInput.MaxProofWeight` is `Encoding`, refused before it is decoded. */
   def decodeConsistency[H: Hasher](v: CanonicalValue): Either[MerkleError, ConsistencyProof[H]] =
     for {
-      _     <- ProofInput.bounded(v)(MerkleError.Encoding(_))
-      w     <- MerkleConsistency.codec.decoder.decode(v).leftMap(e => MerkleError.Encoding(e.message))
-      path  <- digests[H](w.path)
+      _     <- ProofInput.bounded(v)(proofWeight)
+      w     <- MerkleConsistency.codec.decoder.decode(v).leftMap(decoding)
+      path  <- digests[H](MerkleError.DigestSubject.Path(_))(w.path)
       proof <- ConsistencyProof.from(w.old, w.`new`, path)
     } yield proof
 
@@ -57,7 +68,7 @@ object MerkleCodec {
   ): Either[MerkleError, Boolean] =
     for {
       // the head first, as every SDK checks it: a size outside the tree-index range is malformed, not a verdict
-      _ <- Either.cond(size >= 0, (), MerkleError.Encoding("head.size is a tree size"))
+      _ <- Either.cond(size >= 0, (), MerkleError.Encoding(MerkleError.EncodingReason.HeadSize(size)))
       _ <- ProofInput.claimed(List(leaf))(MerkleError.TooLarge(_))
       p <- decodeInclusion[H](proof)
       c <- ValueCommitment.source(leaf).leftMap(e => MerkleError.TooLarge(e.limit))

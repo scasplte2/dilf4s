@@ -214,7 +214,7 @@ object TrieStore {
 
     private def entry(h: Digest[H]): F[Option[(Node[H], Int)]] = raw.get(nodeKey(h)).flatMap(_.traverse(decodeEntry(h, _)))
 
-    private def node(h: Digest[H]): F[Node[H]] = entry(h).flatMap(_.fold(failT[Node[H]](TrieError.MissingNode(h.hex)))(e => e._1.pure[F]))
+    private def node(h: Digest[H]): F[Node[H]] = entry(h).flatMap(_.fold(failT[Node[H]](TrieError.missingNode(h.bytes)))(e => e._1.pure[F]))
 
     // every record is encoded first, and one refusal, if any, is raised once
     private def planBatch(plan: RefCounting.Plan[H]): F[RawBatch] =
@@ -310,7 +310,7 @@ object TrieStore {
       ops:        List[(ByteVector, Option[Digest[H]])]
     ): F[Staged[H]] = {
       val view: RefCounting.View[F, H] = h => overlay.get(h).fold(entry(h))(_.pure[F])
-      val lookup: Digest[H] => F[Node[H]] = h => view(h).flatMap(_.fold(failT[Node[H]](TrieError.MissingNode(h.hex)))(e => e._1.pure[F]))
+      val lookup: Digest[H] => F[Node[H]] = h => view(h).flatMap(_.fold(failT[Node[H]](TrieError.missingNode(h.bytes)))(e => e._1.pure[F]))
       val next = current + 1
       for {
         trieOps <- liftT(ops.traverse { case (k, v) => mode.path(k).map(TrieOp(_, v)) })
@@ -335,7 +335,7 @@ object TrieStore {
     def stageRestore(trie: Trie[H], at: Version): F[Staged[H]] =
       state.flatMap { s =>
         if (s.raw.isDefined) failS[Staged[H]](StoreError.VersionConflict(0L, s.latest))
-        else if (trie.mode != mode) failT[Staged[H]](TrieError.InvalidKey(s"a $mode store cannot hold a ${trie.mode} trie"))
+        else if (trie.mode != mode) failT[Staged[H]](TrieError.InvalidKey(TrieError.KeyReason.StoreMode(mode, trie.mode)))
         else if (at.value < 1L) failS[Staged[H]](StoreError.UnknownVersion(at.value, 0L))
         else
           roots.encodeBatch(Batch.put(at.value, trie.rootOption.fold(ByteVector.empty)(_.bytes))).flatMap { rootRec =>

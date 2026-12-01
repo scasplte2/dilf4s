@@ -3,11 +3,15 @@ package xyz.kd5ujc.accumulators.versioned
 import cats.effect.IO
 import cats.syntax.all._
 
+import scala.collection.immutable.TreeMap
+
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
 import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.hash.Digest
 import xyz.kd5ujc.storage.Batch
 
+import scodec.bits.ByteVector
 import weaver.scalacheck.Checkers
 import weaver.{Expectations, SimpleIOSuite}
 
@@ -110,15 +114,38 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
         val forgedState = d.copy(head = d.head.copy(stateRoot = heads.head.stateRoot))
         val forgedHistory = d.copy(head = d.head.copy(historyRoot = heads.head.historyRoot))
         val forgedVersion = d.copy(head = d.head.copy(version = 9L))
-        expect(Replica.applyDelta(r1, forgedState).left.exists {
-          case VersionedTrieError.RootMismatch(VtRootComponent.State, _, _) => true
-          case _                                                            => false
-        })
-          .and(expect(Replica.applyDelta(r1, forgedHistory).left.exists {
-            case VersionedTrieError.RootMismatch(VtRootComponent.History, _, _) => true
-            case _                                                              => false
-          }))
+        // the claimed root is the forged one, the recomputed one the delta's true root
+        expect
+          .same(
+            Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(heads.head.stateRoot.bytes), Some(d.head.stateRoot.bytes))),
+            Replica.applyDelta(r1, forgedState).map(_ => ())
+          )
+          .and(
+            expect.same(
+              Left(
+                VersionedTrieError.RootMismatch(VtRootComponent.History, Some(heads.head.historyRoot.bytes), Some(d.head.historyRoot.bytes))
+              ),
+              Replica.applyDelta(r1, forgedHistory).map(_ => ())
+            )
+          )
           .and(expect(Replica.applyDelta(r1, forgedVersion).isLeft, "the version is in the history key"))
+    }
+  }
+
+  test("a forged root mismatch holds a detached copy of the claimed root, never a view of the caller's buffer") {
+    ok(attempt(implicit h => threeDeltas)) {
+      case (_, deltas) =>
+        val r1 = get(Replica.applyDelta(empty, deltas.head))
+        val d = deltas(1)
+        val buffer = Array.fill[Byte](1 << 16)(7)
+        val claimed = get(Digest.fromBytes[H](ByteVector.view(buffer).slice(1024L, 1056L)))
+        val refused = Replica.applyDelta(r1, d.copy(head = d.head.copy(stateRoot = claimed))).map(_ => ())
+        // the caller reuses its buffer after the refusal: the refusal must not change with it
+        buffer.update(1024, 8.toByte)
+        expect.same(
+          Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(ByteVector.fill(32)(7)), Some(d.head.stateRoot.bytes))),
+          refused
+        )
     }
   }
 
@@ -127,12 +154,19 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
       case (_, deltas) =>
         val r1 = get(Replica.applyDelta(empty, deltas.head))
         val d = deltas(1)
+        // version 2 writes a = 3 and removes b; each tampered state's root is hashed here from its entries
+        def recomputed(entries: (StateKey, CanonicalValue)*) =
+          VersionedTrieError.RootMismatch(
+            VtRootComponent.State,
+            Some(d.head.stateRoot.bytes),
+            Some(get(Projection.stateRoot[H](TreeMap(entries*))).bytes)
+          )
         List(
-          d.copy(upserts = d.upserts.map { case (k, _) => k -> int(99) }),
-          d.copy(removes = Nil),
-          d.copy(upserts = d.upserts :+ (key("z") -> int(0))),
-          d.copy(upserts = d.upserts :+ (key("b") -> int(0)))
-        ).foldMap(t => expect(Replica.applyDelta(r1, t).isLeft, s"$t"))
+          d.copy(upserts = d.upserts.map { case (k, _) => k -> int(99) }) -> recomputed(key("a") -> int(99)),
+          d.copy(removes = Nil)                                           -> recomputed(key("a") -> int(3), key("b") -> int(2)),
+          d.copy(upserts = d.upserts :+ (key("z") -> int(0)))             -> recomputed(key("a") -> int(3), key("z") -> int(0)),
+          d.copy(upserts = d.upserts :+ (key("b") -> int(0))) -> VersionedTrieError.Malformed(MalformedReason.WriteRemoveOverlap)
+        ).foldMap { case (t, refusal) => expect.same(Left(refusal), Replica.applyDelta(r1, t).map(_ => ())) }
     }
   }
 
@@ -164,18 +198,38 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
         sa <- snapshotOf(a._2)
         b  <- fresh
         hb <- commitAll(b._2, List(1L -> Batch.put(key("a"), int(1)), 2L -> Batch.put(key("b"), int(3))))
-      } yield (ha.last, sa, hb.last)
+        // the roots a forged snapshot recomputes, from stores that commit exactly what it holds
+        c  <- fresh
+        hc <- commitAll(c._2, List(1L -> (Batch.put(key("a"), int(1)) ++ Batch.put(key("b"), int(3))), 2L -> Batch.put(key("b"), int(2))))
+        d  <- fresh
+        hd <- commitAll(d._2, List(1L -> (Batch.put(key("a"), int(7)) ++ Batch.put(key("b"), int(7)))))
+      } yield (ha.last, sa, hb.last, hc.last.historyRoot, hd.last.stateRoot)
     }) {
-      case (trusted, snap, other) =>
+      case (trusted, snap, other, forgedHistoryRoot, tamperedStateRoot) =>
         val tamperedEntry = snap.copy(entries = snap.entries.map { case (k, _) => k -> int(7) })
         val claimsOther = snap.copy(head = other)
-        val forgedHistory = snap.copy(history = snap.history.map { case (v, _) => v -> other.stateRoot })
+        // an earlier version's state root replaced, the head's kept: the reader accepts its structure, the history differs
+        val forgedHistory = snap.copy(history = snap.history.map {
+          case (v, s) => if (v == trusted.version) v -> s else v -> other.stateRoot
+        })
         val reordered = snap.copy(history = snap.history.reverse)
         val repeated = snap.copy(entries = snap.entries ++ snap.entries.take(1))
         expect(Replica.fromSnapshot(other, snap).isLeft, "another trusted head")
-          .and(expect(Replica.fromSnapshot(trusted, tamperedEntry).isLeft, "a tampered entry"))
+          .and(
+            expect.same(
+              Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(trusted.stateRoot.bytes), Some(tamperedStateRoot.bytes))),
+              Replica.fromSnapshot(trusted, tamperedEntry).map(_ => ())
+            )
+          )
           .and(expect.same(Replica.fromSnapshot(trusted, snap).map(_.head), Replica.fromSnapshot(trusted, claimsOther).map(_.head)))
-          .and(expect(Replica.fromSnapshot(trusted, forgedHistory).isLeft, "forged history contents"))
+          .and(
+            expect.same(
+              Left(
+                VersionedTrieError.RootMismatch(VtRootComponent.History, Some(trusted.historyRoot.bytes), Some(forgedHistoryRoot.bytes))
+              ),
+              Replica.fromSnapshot(trusted, forgedHistory).map(_ => ())
+            )
+          )
           .and(expect(Replica.fromSnapshot(trusted, reordered).isLeft, "history out of order"))
           .and(expect(Replica.fromSnapshot(trusted, repeated).isLeft, "a repeated entry"))
     }

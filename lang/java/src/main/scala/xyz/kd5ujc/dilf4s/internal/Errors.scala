@@ -220,17 +220,18 @@ object Errors {
       case xyz.kd5ujc.crypto.zk.Groth16Error.Rejected(reason)   => new xyz.kd5ujc.dilf4s.error.Groth16Error.Rejected(reason.message)
     }
 
-  def merkleError(e: xyz.kd5ujc.models.proofs_errors.MerkleError): xyz.kd5ujc.dilf4s.error.MerkleError =
+  def merkleError(e: xyz.kd5ujc.accumulators.merkle.MerkleError): xyz.kd5ujc.dilf4s.error.MerkleError =
     e match {
-      case xyz.kd5ujc.models.proofs_errors.MerkleError.IndexOutOfRange(index, size) =>
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.IndexOutOfRange(index, size) =>
         new xyz.kd5ujc.dilf4s.error.MerkleError.IndexOutOfRange(index.bigInteger, size.bigInteger)
-      case xyz.kd5ujc.models.proofs_errors.MerkleError.InvalidSizes(oldSize, newSize) =>
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.InvalidSizes(oldSize, newSize) =>
         new xyz.kd5ujc.dilf4s.error.MerkleError.InvalidSizes(oldSize.bigInteger, newSize.bigInteger)
-      case xyz.kd5ujc.models.proofs_errors.MerkleError.InvalidProof(reason) => new xyz.kd5ujc.dilf4s.error.MerkleError.InvalidProof(reason)
-      case xyz.kd5ujc.models.proofs_errors.MerkleError.RootMismatch(expected, computed) =>
-        new xyz.kd5ujc.dilf4s.error.MerkleError.RootMismatch(expected, computed)
-      case xyz.kd5ujc.models.proofs_errors.MerkleError.Encoding(reason) => new xyz.kd5ujc.dilf4s.error.MerkleError.Encoding(reason)
-      case xyz.kd5ujc.models.proofs_errors.MerkleError.TooLarge(limit)  => new xyz.kd5ujc.dilf4s.error.MerkleError.TooLarge(limit)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.InvalidProof(reason) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.InvalidProof(reason.message)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.RootMismatch(expected, computed) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.RootMismatch(expected.toHex, computed.toHex)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.Encoding(reason) => new xyz.kd5ujc.dilf4s.error.MerkleError.Encoding(reason.message)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.TooLarge(limit)  => new xyz.kd5ujc.dilf4s.error.MerkleError.TooLarge(limit)
     }
 
   def poseidonError(e: xyz.kd5ujc.models.proofs_errors.PoseidonError): xyz.kd5ujc.dilf4s.error.PoseidonError =
@@ -240,28 +241,29 @@ object Errors {
       case xyz.kd5ujc.models.proofs_errors.PoseidonError.NonCanonical(bits) => new xyz.kd5ujc.dilf4s.error.PoseidonError.NonCanonical(bits)
     }
 
-  def poseidonMerkleError(e: xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError): xyz.kd5ujc.dilf4s.error.PoseidonMerkleError =
+  def poseidonMerkleError(e: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError): xyz.kd5ujc.dilf4s.error.PoseidonMerkleError =
     e match {
-      case xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.Position(positionBits, depth) =>
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(positionBits, depth) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Position(positionBits, depth)
-      case xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.Depth(depth) => new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Depth(depth)
-      case xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.OccupiedPosition(positionBits) =>
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Depth(depth) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Depth(depth)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.OccupiedPosition(positionBits) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.OccupiedPosition(positionBits)
-      case xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.Encoding(reason) =>
-        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Encoding(reason)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(reason) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Encoding(reason.message)
     }
 
-  def trieError(e: xyz.kd5ujc.models.proofs_errors.TrieError): xyz.kd5ujc.dilf4s.error.TrieError =
+  def trieError(e: xyz.kd5ujc.accumulators.trie.TrieError): xyz.kd5ujc.dilf4s.error.TrieError =
     e match {
-      case xyz.kd5ujc.models.proofs_errors.TrieError.InvalidKey(reason)   => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidKey(reason)
-      case xyz.kd5ujc.models.proofs_errors.TrieError.MissingNode(hash)    => new xyz.kd5ujc.dilf4s.error.TrieError.MissingNode(hash)
-      case xyz.kd5ujc.models.proofs_errors.TrieError.InvalidNode(reason)  => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidNode(reason)
-      case xyz.kd5ujc.models.proofs_errors.TrieError.InvalidProof(reason) => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidProof(reason)
-      case xyz.kd5ujc.models.proofs_errors.TrieError.RootMismatch(expected, computed) =>
-        new xyz.kd5ujc.dilf4s.error.TrieError.RootMismatch(expected, computed)
-      case xyz.kd5ujc.models.proofs_errors.TrieError.Encoding(reason) => new xyz.kd5ujc.dilf4s.error.TrieError.Encoding(reason)
-      case xyz.kd5ujc.models.proofs_errors.TrieError.NotCovered(what) => new xyz.kd5ujc.dilf4s.error.TrieError.NotCovered(what)
-      case xyz.kd5ujc.models.proofs_errors.TrieError.TooLarge(limit)  => new xyz.kd5ujc.dilf4s.error.TrieError.TooLarge(limit)
+      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidKey(reason)   => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidKey(reason.message)
+      case xyz.kd5ujc.accumulators.trie.TrieError.MissingNode(hash)    => new xyz.kd5ujc.dilf4s.error.TrieError.MissingNode(hash.toHex)
+      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidNode(reason)  => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidNode(reason.message)
+      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidProof(reason) => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidProof(reason.message)
+      case xyz.kd5ujc.accumulators.trie.TrieError.RootMismatch(expected, computed) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.RootMismatch(expected.toHex, computed.toHex)
+      case xyz.kd5ujc.accumulators.trie.TrieError.Encoding(reason)  => new xyz.kd5ujc.dilf4s.error.TrieError.Encoding(reason.message)
+      case xyz.kd5ujc.accumulators.trie.TrieError.NotCovered(query) => new xyz.kd5ujc.dilf4s.error.TrieError.NotCovered(query.label)
+      case xyz.kd5ujc.accumulators.trie.TrieError.TooLarge(limit)   => new xyz.kd5ujc.dilf4s.error.TrieError.TooLarge(limit)
     }
 
   def stateKeyError(e: xyz.kd5ujc.models.codec_errors.StateKeyError): xyz.kd5ujc.dilf4s.error.StateKeyError =

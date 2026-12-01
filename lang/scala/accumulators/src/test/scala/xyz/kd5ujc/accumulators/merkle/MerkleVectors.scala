@@ -5,9 +5,10 @@ import java.nio.file.{Files, Path, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 
-import xyz.kd5ujc.accumulators.ValueCommitment
-import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue}
-import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.accumulators.{ProofFixture, ValueCommitment}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, DecodeFailure, DecodeReason, IntegerBound, Preview}
+import xyz.kd5ujc.core.hash.{HashError, Sha256}
+import xyz.kd5ujc.models.merkle_vectors.MerkleProofKind
 
 import io.circe.Json
 import io.circe.syntax._
@@ -39,7 +40,7 @@ object MerkleVectors {
     Vector("\"a\"", "null", "0", "-1", "0.5", "[]", "[1,[2]]", "{\"b\":1,\"a\":[true,false]}", "18446744073709551616")
 
   private def commitment(v: CanonicalValue, m: MerkleHashing[Sha256]): Json = {
-    val c = ValueCommitment.bytes(v).fold(e => sys.error(e.toString), identity)
+    val c = ValueCommitment.bytes(v).fold(e => throw ProofFixture.Failure(e), identity)
     Json.obj(
       "cbor"       -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson,
       "commitment" -> c.toHex.asJson,
@@ -48,47 +49,101 @@ object MerkleVectors {
   }
 
   private def hexOrDie(e: Either[MerkleError, xyz.kd5ujc.core.canonical.CanonicalValue]): Json =
-    e.fold(err => sys.error(err.toString), v => xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson)
+    e.fold(err => throw ProofFixture.Failure(err), v => xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson)
 
   private def proofValue(fields: (String, CanonicalValue)*): CanonicalValue =
-    CanonicalValue.map(fields).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.map(fields).fold(e => throw ProofFixture.Failure(e), identity)
 
   private def digests(sizes: Long*): CanonicalValue =
-    CanonicalValue.array(sizes.map(n => CanonicalValue.bytes(ByteVector.fill(n)(0x11))).toVector).fold(e => sys.error(e.toString), identity)
+    CanonicalValue
+      .array(sizes.map(n => CanonicalValue.bytes(ByteVector.fill(n)(0x11))).toVector)
+      .fold(e => throw ProofFixture.Failure(e), identity)
 
   private def int(i: BigInt): CanonicalValue = xyz.kd5ujc.core.canonical.CanonicalGens.int(i)
 
-  /**
-   * Proofs the decoders refuse, with the kind of error each gives: an index not below the size is `IndexOutOfRange`,
-   * an old size above the new is `InvalidSizes`, and a bad shape or digest is `Encoding`.
-   */
-  val malformed: List[(String, String, CanonicalValue, String)] = List(
-    ("index-equals-size", "inclusion", proofValue("index" -> int(3), "size" -> int(3), "path" -> digests(32, 32)), "IndexOutOfRange"),
-    ("index-above-size", "inclusion", proofValue("index" -> int(9), "size" -> int(3), "path" -> digests(32, 32)), "IndexOutOfRange"),
-    ("empty-tree", "inclusion", proofValue("index" -> int(0), "size" -> int(0), "path" -> digests()), "IndexOutOfRange"),
-    ("short-digest", "inclusion", proofValue("index" -> int(0), "size" -> int(2), "path" -> digests(31)), "Encoding"),
-    ("negative-index", "inclusion", proofValue("index" -> int(-1), "size" -> int(2), "path" -> digests(32)), "Encoding"),
-    ("index-2-63", "inclusion", proofValue("index" -> int(BigInt(2).pow(63)), "size" -> int(2), "path" -> digests(32)), "Encoding"),
-    ("missing-size", "inclusion", proofValue("index" -> int(0), "path" -> digests(32)), "Encoding"),
-    ("old-above-new", "consistency", proofValue("old" -> int(5), "new" -> int(3), "path" -> digests(32)), "InvalidSizes"),
-    ("old-above-empty", "consistency", proofValue("old" -> int(1), "new" -> int(0), "path" -> digests()), "InvalidSizes"),
-    ("long-digest", "consistency", proofValue("old" -> int(1), "new" -> int(3), "path" -> digests(33)), "Encoding"),
-    ("negative-old", "consistency", proofValue("old" -> int(-1), "new" -> int(3), "path" -> digests(32)), "Encoding"),
-    ("extra-field", "consistency", proofValue("old" -> int(1), "new" -> int(3), "path" -> digests(32), "x" -> int(0)), "Encoding")
-  )
+  private val sha256 = xyz.kd5ujc.core.hash.Hasher[Sha256].name
 
-  private def malformedRow(name: String, kind: String, proof: CanonicalValue, expected: String): Json = {
+  /** A tree index or size outside `0..2^63 - 1`: the schema's refusal, at its field, by the integer's bit length. */
+  private def treeIndex(field: String, bits: Int): MerkleError =
+    MerkleError.Encoding(
+      MerkleError.EncodingReason.Decode(
+        DecodeFailure(
+          List(Preview.of(field)),
+          DecodeReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
+        )
+      )
+    )
+
+  private def pathDigest(index: Int, actual: Long): MerkleError =
+    MerkleError.Encoding(
+      MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.Path(index), HashError.InvalidLength(sha256, 32L, actual))
+    )
+
+  private def decoderRefusal(reason: DecodeReason): MerkleError =
+    MerkleError.Encoding(MerkleError.EncodingReason.Decode(DecodeFailure(Nil, reason)))
+
+  /**
+   * Proofs the decoders refuse, with the exact error each gives: an index not below the size is `IndexOutOfRange`, an
+   * old size above the new is `InvalidSizes`, and a bad shape or digest is `Encoding`, retaining its cause. The vector
+   * records the error's kind.
+   */
+  val malformed: List[(String, MerkleProofKind, CanonicalValue, MerkleError)] = {
+    import MerkleProofKind.{Consistency, Inclusion}
+    List(
+      (
+        "index-equals-size",
+        Inclusion,
+        proofValue("index" -> int(3), "size" -> int(3), "path" -> digests(32, 32)),
+        MerkleError.IndexOutOfRange(3, 3)
+      ),
+      (
+        "index-above-size",
+        Inclusion,
+        proofValue("index" -> int(9), "size" -> int(3), "path" -> digests(32, 32)),
+        MerkleError.IndexOutOfRange(9, 3)
+      ),
+      ("empty-tree", Inclusion, proofValue("index" -> int(0), "size" -> int(0), "path" -> digests()), MerkleError.IndexOutOfRange(0, 0)),
+      ("short-digest", Inclusion, proofValue("index" -> int(0), "size" -> int(2), "path" -> digests(31)), pathDigest(0, 31L)),
+      ("negative-index", Inclusion, proofValue("index" -> int(-1), "size" -> int(2), "path" -> digests(32)), treeIndex("index", 0)),
+      (
+        "index-2-63",
+        Inclusion,
+        proofValue("index" -> int(BigInt(2).pow(63)), "size" -> int(2), "path" -> digests(32)),
+        treeIndex("index", 64)
+      ),
+      (
+        "missing-size",
+        Inclusion,
+        proofValue("index" -> int(0), "path" -> digests(32)),
+        decoderRefusal(DecodeReason.MissingKey(Preview.of("size")))
+      ),
+      ("old-above-new", Consistency, proofValue("old" -> int(5), "new" -> int(3), "path" -> digests(32)), MerkleError.InvalidSizes(5, 3)),
+      ("old-above-empty", Consistency, proofValue("old" -> int(1), "new" -> int(0), "path" -> digests()), MerkleError.InvalidSizes(1, 0)),
+      ("long-digest", Consistency, proofValue("old" -> int(1), "new" -> int(3), "path" -> digests(33)), pathDigest(0, 33L)),
+      ("negative-old", Consistency, proofValue("old" -> int(-1), "new" -> int(3), "path" -> digests(32)), treeIndex("old", 0)),
+      (
+        "extra-field",
+        Consistency,
+        proofValue("old" -> int(1), "new" -> int(3), "path" -> digests(32), "x" -> int(0)),
+        decoderRefusal(DecodeReason.UnknownKeys(1, Preview.of("x")))
+      )
+    )
+  }
+
+  /** A malformed row whose decoder no longer gives exactly its refusal. */
+  final case class MalformedMismatch(name: String, expected: MerkleError, actual: Either[MerkleError, Unit])
+
+  private def malformedRow(name: String, kind: MerkleProofKind, proof: CanonicalValue, expected: MerkleError): Json = {
     val decoded = kind match {
-      case "inclusion" => MerkleCodec.decodeInclusion[Sha256](proof).map(_ => ())
-      case _           => MerkleCodec.decodeConsistency[Sha256](proof).map(_ => ())
+      case MerkleProofKind.Inclusion   => MerkleCodec.decodeInclusion[Sha256](proof).map(_ => ())
+      case MerkleProofKind.Consistency => MerkleCodec.decodeConsistency[Sha256](proof).map(_ => ())
     }
-    val result = decoded.fold(_.productPrefix, _ => "ok")
-    require(result == expected, s"malformed $kind $name: expected $expected, got $result")
+    ProofFixture.get(Either.cond(decoded == Left(expected), (), MalformedMismatch(name, expected, decoded)))
     Json.obj(
       "name"  -> name.asJson,
-      "kind"  -> kind.asJson,
+      "kind"  -> kind.wire.asJson,
       "cbor"  -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(proof).toHex.asJson,
-      "error" -> result.asJson
+      "error" -> expected.kind.wire.asJson
     )
   }
 
@@ -115,7 +170,7 @@ object MerkleVectors {
         )
       }.asJson,
       "valueCommitments" -> (committedBytes.map(CanonicalValue.bytes) ++
-      committedJson.map(j => CanonicalJson.parse(j).fold(e => sys.error(e.toString), identity))).map(commitment(_, m)).asJson,
+      committedJson.map(j => CanonicalJson.parse(j).fold(e => throw ProofFixture.Failure(e), identity))).map(commitment(_, m)).asJson,
       "malformed" -> malformed.map { case (name, kind, proof, error) => malformedRow(name, kind, proof, error) }.asJson
     )
   }
@@ -148,7 +203,10 @@ object MerkleVectorsSuite extends SimpleIOSuite {
       .same(Right(inc), MerkleCodec.encodeInclusion(inc).flatMap(v => MerkleCodec.decodeInclusion[Sha256](v)))
       .and(expect.same(Right(con), MerkleCodec.encodeConsistency(con).flatMap(v => MerkleCodec.decodeConsistency[Sha256](v))))
       .and(
-        expect(MerkleCodec.decodeInclusion[Sha256](xyz.kd5ujc.core.canonical.CanonicalValue.EmptyMap).isLeft, "missing fields are rejected")
+        expect.same(
+          Left(MerkleError.Encoding(MerkleError.EncodingReason.Decode(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of("index")))))),
+          MerkleCodec.decodeInclusion[Sha256](xyz.kd5ujc.core.canonical.CanonicalValue.EmptyMap)
+        )
       )
   }
 }

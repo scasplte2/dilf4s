@@ -2,12 +2,16 @@ package xyz.kd5ujc.accumulators.versioned
 
 import java.util.concurrent.atomic.AtomicLong
 
+import cats.syntax.all._
+
 import scala.collection.immutable.TreeMap
 
 import xyz.kd5ujc.accumulators.versioned.Harness.{attempt, fresh}
 import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.hash.Digest
 import xyz.kd5ujc.storage.{Batch, Op}
 
+import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
 
 /**
@@ -77,8 +81,28 @@ object ProjectionDiffSuite extends SimpleIOSuite {
         .and(expect.same(committed.map(_.stateRoot), root))
         .and(expect.same(Right(Right(())), verified))
         .and(
-          expect(changed.exists(_.left.exists(_.isInstanceOf[VersionedTrieError.RootMismatch])), s"a changed state mismatches: $changed")
+          expect.same(
+            (committed, Projection.stateRoot[Harness.H](other)).mapN { (head, recomputed) =>
+              Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(head.stateRoot.bytes), Some(recomputed.bytes)))
+            },
+            changed
+          )
         )
     }
+  }
+
+  pureTest("a projection mismatch holds a detached copy of the trusted root, never a view of the caller's buffer") {
+    val state = TreeMap(key("a/b") -> CanonicalValue.CInt(1))
+    val buffer = Array.fill[Byte](1 << 16)(7)
+    val trusted = Harness.get(Digest.fromBytes[Harness.H](ByteVector.view(buffer).slice(1024L, 1056L)))
+    val refused = Projection.verifyAgainst[Harness.H](state, trusted)
+    // the caller reuses its buffer after the refusal: the refusal must not change with it
+    buffer.update(1024, 8.toByte)
+    expect.same(
+      Projection
+        .stateRoot[Harness.H](state)
+        .map(r => Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(ByteVector.fill(32)(7)), Some(r.bytes)))),
+      Right(refused)
+    )
   }
 }

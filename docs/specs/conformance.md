@@ -309,8 +309,10 @@ represented in every language with the same normative kinds and fields (Scala un
 refusal (`store-errors.cddl`'s `store-error`, the reference store's `StoreError`, which no SDK raises); Rust converts
 each into its kind with `From`. A versioned-trie refusal names a version by its key's full lowercase hex
 (`version-key-hex`, at most 2048 characters) and a recomputed root by a closed `component` (`vt-root-component`).
-Scala's native `VersionedTrieError` and `StoreError` retain typed reasons and causes while using the generated kind enums.
-Absent roots are `None` internally; the Java boundary renders the documented `none` representation. Diagnostic messages
+Scala's native `VersionedTrieError`, `StoreError`, `MerkleError`, `TrieError` and `PoseidonMerkleError` retain typed
+reasons and causes while using the generated kind enums: roots and node hashes are bytes, a trie's `NotCovered` names a
+closed query, and an `Encoding` refusal keeps its decoder, canonical, hash or field-element cause. Absent roots are
+`None` internally; the Java boundary renders the documented `none` representation, and the other roots as hex. Diagnostic messages
 are presentation output and do not select failures or control flow.
 Merkle indexes and sizes are `merkle-position` (`int`), so a caller's index is held exactly in every SDK. The kinds no
 SDK verifier reaches are the exemptions above; besides them, the Rust and TypeScript SDKs have no store or tree
@@ -436,7 +438,8 @@ is a fresh copy, never a view of the caller's text (an engine may keep a slice's
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
 | Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | within the signed 64-bit range, as the reference's `Long`: TypeScript saturates a wider caller value |
 | versioned trie `VersionNotIncreasing`, `UnknownVersion`, `CommitRewrite`, `NotRetained`, `VersionConflict` | `head`, `next`, `version`, `expected`, `actual` | a version key's full lowercase hex: at most 2048 characters, the width being the verifier's configuration (below) |
-| trie and versioned-trie `RootMismatch` | `expected` | the trusted root's hex at the digest's width; any other width by its length |
+| trie and versioned-trie `RootMismatch` (wire and text-based SDKs) | `expected` | the trusted root's hex at the digest's width; any other width by its length |
+| Scala Merkle and trie `RootMismatch`, trie `MissingNode` (Scala's versioned-trie `RootMismatch` holds optional bytes, absent as `None`) | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter |
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
 | signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
 
@@ -475,8 +478,8 @@ checked wrapper of a caller's key) before a refusal names it.
 - *Free text and raw-string fields.* Messages are not normative (§2). Generated decoders pass their own messages as
   text, so `DecodeFailure.reason` and `TypeMismatch.reason` (in every SDK but Scala, whose reasons are typed:
   `DecodeReason` and `SchemaReason`) and the other free-text fields, and raw-string fields such as
-  a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length),
-  stay strings: the type guarantee covers the fields in the table above, and a message quotes caller text only by
+  a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length;
+  Scala's Merkle and trie families hold roots as bytes, in the table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
   codec's expected literal is a schema constant, quoted as it is (Scala previews an expected text literal and writes an
   expected integer literal, an `Int`, as its digits); a refused integer is named by its bit length. Scala

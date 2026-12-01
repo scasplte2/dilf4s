@@ -53,7 +53,7 @@ object Projection {
         Either.cond(
           computed == stateRoot,
           (),
-          VersionedTrieError.RootMismatch(VtRootComponent.State, Some(stateRoot.bytes), Some(computed.bytes))
+          VersionedTrieError.rootMismatch(VtRootComponent.State, Some(stateRoot.bytes), Some(computed.bytes))
         )
       )
 }

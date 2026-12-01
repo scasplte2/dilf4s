@@ -47,6 +47,16 @@ enum VersionedTrieError {
   }
 }
 
+object VersionedTrieError {
+
+  /**
+   * A mismatch holding detached, digest-width copies of the roots: a digest can be a view of a larger caller buffer, and
+   * a refusal must not keep it reachable (docs/specs/conformance.md §8).
+   */
+  def rootMismatch(component: VtRootComponent, expected: Option[ByteVector], computed: Option[ByteVector]): VersionedTrieError =
+    RootMismatch(component, expected.map(_.copy), computed.map(_.copy))
+}
+
 enum VersionKeyFormat { case Configured, UnsignedLong, Bytes }
 
 enum VersionRefusal {

@@ -4,12 +4,22 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
-import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleHashing, MerkleTree}
-import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieHashing, TrieProofs}
-import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleHashing, MerkleTree}
+import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.models.merkle_vectors.{MerkleMalformed, MerkleProofKind}
+import xyz.kd5ujc.models.trie_vectors.{
+  TrieLookup,
+  TrieLookupResult,
+  TrieMalformed,
+  TriePresent,
+  TrieRangeEntries,
+  TrieRangeListing,
+  TrieRangeResult
+}
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -30,21 +40,19 @@ object ProofOpsSuite extends IOSuite {
   private def call(jlvm: Jlvm, op: Op, args: CanonicalValue*): Either[JlvmError, CanonicalValue] = {
     val names = args.indices.map(i => s"a$i").toVector
     val program =
-      Program.from(Expr.Apply(op, names.map(n => Expr.Var(VarRef.Data(Vector(n)), scala.None)))).fold(e => sys.error(e.message), identity)
-    val data = CanonicalValue.map(names.zip(args)).fold(e => sys.error(e.toString), identity)
+      get(Program.from(Expr.Apply(op, names.map(n => Expr.Var(VarRef.Data(Vector(n)), scala.None)))))
+    val data = get(CanonicalValue.map(names.zip(args)))
     jlvm.evaluate(program, data, Map.empty, Config()).result
   }
 
-  private def isCrypto(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
-    case Left(JlvmError.Crypto(_, _)) => true
-    case _                            => false
-  }
+  /** A structure's refusal as the `Crypto` error's cause (jlvm.md §3), retained exactly. */
+  private def merkleRefused(op: Op, e: MerkleError): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Merkle(e))))
+  private def trieRefused(op: Op, e: TrieError): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Trie(e))))
 
-  /** Not covered is a `Crypto` error (jlvm.md §6) carrying the typed `TrieError.NotCovered`. */
-  private def notCovered(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
-    case Left(JlvmError.Crypto(_, CryptoReason.Refused(CryptoCause.Trie(xyz.kd5ujc.accumulators.trie.TrieError.NotCovered(_)), _))) => true
-    case _                                                                                                                          => false
-  }
+  /** Not covered is a `Crypto` error (jlvm.md §6) carrying the typed `TrieError.NotCovered` of the query. */
+  private def notCovered(op: Op, query: TrieError.Query): Either[JlvmError, CanonicalValue] = trieRefused(op, TrieError.NotCovered(query))
 
   // ---- Merkle
 
@@ -76,33 +84,97 @@ object ProofOpsSuite extends IOSuite {
     }
   }
 
-  test("every malformed proof of merkle_v1 and trie_v1 is a Crypto error, whichever kind the decoder or verifier gives") { f =>
+  test("every malformed proof of merkle_v1 and trie_v1 is a Crypto error caused by the reference's exact refusal") { f =>
     IO {
       val emptyRoot = str(f.trie.hcursor.downField("emptyRoot"))
-      val merkle = get(f.merkle.hcursor.downField("malformed").as[List[Json]]).foldMap { c =>
-        val (name, proof) = (str(c.hcursor.downField("name")), cbor(str(c.hcursor.downField("cbor"))))
-        val r = str(c.hcursor.downField("kind")) match {
-          case "inclusion" => call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
-          case _           => call(f.jlvm, Op.MerkleConsistencyVerify, headOf(emptyRoot, 1), headOf(emptyRoot, 3), proof)
-        }
-        expect(isCrypto(r), s"merkle $name: $r")
+      val merkleRows = get(f.merkle.hcursor.downField("malformed").as[List[Json]])
+      val trieRows = get(f.trie.hcursor.downField("malformed").as[List[Json]])
+      // each row's exact refusal is pinned where the vectors are generated (MerkleVectors, TrieVectors); here, that the
+      // JLVM carries the reference's refusal whole, as the Crypto error's cause
+      val merkle = merkleRows.foldMap { c =>
+        // each row read through the generated codec: its proof kind and error kind are the schema's closed sets
+        val row = get(MerkleMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
+        val proof = cbor(row.cbor)
+        val (op, reference, r) =
+          row.kind match {
+            case MerkleProofKind.Inclusion =>
+              (
+                Op.MerkleVerify,
+                MerkleCodec.decodeInclusion[Sha256](proof).map(_ => ()),
+                call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
+              )
+            case MerkleProofKind.Consistency =>
+              (
+                Op.MerkleConsistencyVerify,
+                MerkleCodec.decodeConsistency[Sha256](proof).map(_ => ()),
+                call(f.jlvm, Op.MerkleConsistencyVerify, headOf(emptyRoot, 1), headOf(emptyRoot, 3), proof)
+              )
+          }
+        val refusal = reference.swap.toOption
+        expect
+          .same(Some(row.error), refusal.map(_.kind))
+          .and(expect.same(refusal.map(merkleRefused(op, _)), Some(r)))
       }
-      val trie = get(f.trie.hcursor.downField("malformed").as[List[Json]]).foldMap { c =>
+      val trie = trieRows.foldMap { c =>
+        // each row read through the generated codec: an error kind outside the schema's closed set stops the test with
+        // the codec's typed refusal
+        val row = get(TrieMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
         val md = get(c.hcursor.downField("mode").as[Json])
+        val (root, proof) = (hex(row.root), cbor(row.cbor))
         // a key the mode accepts: all zeros in fixed mode, empty in variable mode
         val key = md.hcursor.get[Int]("fixed").fold(_ => ByteVector.empty, n => ByteVector.low(n.toLong))
-        val r = call(
-          f.jlvm,
-          Op.TrieVerify,
-          mode(md),
-          CBytes(hex(str(c.hcursor.downField("root")))),
-          CBytes(key),
-          CNull,
-          cbor(str(c.hcursor.downField("cbor")))
-        )
-        expect(isCrypto(r), s"trie ${str(c.hcursor.downField("name"))}: $r")
+        val r = call(f.jlvm, Op.TrieVerify, mode(md), CBytes(root), CBytes(key), CNull, proof)
+        val refusal = (for {
+          d <- Digest
+            .fromBytes[Sha256](root)
+            .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, e)))
+          p <- TrieProofs.decode[Sha256](proof)
+          _ <- TrieProofs.verify(keyMode(c), d, p)
+        } yield ()).swap.toOption
+        expect
+          .same(Some(row.error), refusal.map(_.kind))
+          .and(expect.same(refusal.map(trieRefused(Op.TrieVerify, _)), Some(r)))
       }
-      merkle |+| trie
+      expect
+        .same(
+          List(
+            "index-equals-size",
+            "index-above-size",
+            "empty-tree",
+            "short-digest",
+            "negative-index",
+            "index-2-63",
+            "missing-size",
+            "old-above-new",
+            "old-above-empty",
+            "long-digest",
+            "negative-old",
+            "extra-field"
+          ),
+          merkleRows.map(c => str(c.hcursor.downField("name")))
+        )
+        .and(
+          expect.same(
+            List(
+              "branch-one-child-no-value",
+              "branch-one-child-no-value-fixed",
+              "branch-no-children",
+              "non-zero-padding",
+              "segment-length-mismatch",
+              "short-digest",
+              "trailing-record",
+              "unfinished-branch",
+              "fixed-leaf-too-short",
+              "fixed-leaf-too-long",
+              "fixed-branch-value",
+              "fixed-branch-too-deep",
+              "variable-leaf-unaligned",
+              "variable-leaf-too-long",
+              "variable-branch-value-unaligned"
+            ),
+            trieRows.map(c => str(c.hcursor.downField("name")))
+          )
+        ) |+| merkle |+| trie
     }
   }
 
@@ -139,11 +211,16 @@ object ProofOpsSuite extends IOSuite {
       expect
         .same(Right(True), call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), proof, CanonicalValue.text("rfc6962").toOption.get))
         .and(expect.same(Right(False), call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), proof)))
-        .and(expect(isCrypto(call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), outOfRange)), "index out of range"))
         .and(
-          expect(
-            isCrypto(call(f.jlvm, Op.MerkleVerify, m("root" -> CBytes(ByteVector(1))), CBytes(leaves(2)), proof)),
-            "a head without a size"
+          expect.same(
+            merkleRefused(Op.MerkleVerify, MerkleError.IndexOutOfRange(9, 8)),
+            call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), outOfRange)
+          )
+        )
+        .and(
+          expect.same(
+            Left(JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(Role.Head))),
+            call(f.jlvm, Op.MerkleVerify, m("root" -> CBytes(ByteVector(1))), CBytes(leaves(2)), proof)
           )
         )
     }
@@ -181,21 +258,33 @@ object ProofOpsSuite extends IOSuite {
       expect
         .same(Right(True), call(f.jlvm, Op.MerkleVerify, head, bytes, proof))
         .and(expect.same(Right(False), call(f.jlvm, Op.MerkleVerify, head, a, proof)))
-        .and(expect(call(f.jlvm, Op.MerkleVerify, head, a, proof, text("rfc6962")).isLeft, "rfc6962 leaves are bytes only"))
+        .and(
+          expect.same(
+            Left(JlvmError.Type(Op.MerkleVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, Role.Rfc6962Leaf))),
+            call(f.jlvm, Op.MerkleVerify, head, a, proof, text("rfc6962"))
+          )
+        )
         .and(expect.same(Right(True), claim(bytes)))
         .and(expect.same(Right(False), claim(a)))
         .and(
-          expect(
-            call(
-              f.jlvm,
-              Op.TrieVerify,
-              m("fixed" -> CInt(2), "raw" -> True),
-              CBytes(trie.root.bytes),
-              CBytes(key),
-              bytes,
-              trieProof
-            ).isLeft,
-            "there is no raw mode"
+          expect.same(
+            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieModeShape)),
+            call(f.jlvm, Op.TrieVerify, m("fixed" -> CInt(2), "raw" -> True), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
+          )
+        )
+        // a mode of the right shape but an impossible width is the trie's own key refusal, with the width and its limit
+        .and(
+          expect.same(
+            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(0, 1024))))),
+            call(f.jlvm, Op.TrieVerify, m("fixed" -> CInt(0)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
+          )
+        )
+        .and(
+          expect.same(
+            Left(
+              JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.VariableWidth(65536, 65535))))
+            ),
+            call(f.jlvm, Op.TrieVerify, m("variable" -> CInt(65536)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
           )
         )
     }
@@ -205,29 +294,69 @@ object ProofOpsSuite extends IOSuite {
 
   private def fixtures(f: Fixtures): List[Json] = get(f.trie.hcursor.downField("fixtures").as[List[Json]])
 
+  /** A lookup row's outcome, as the pin below names it. */
+  private enum Looked { case Present, Absent, NotCovered }
+
   test("trie_verify: every lookup of trie_v1 (present, absent, not covered)") { f =>
     IO {
-      expect.same(7, fixtures(f).size) |+| fixtures(f).foldMap { fx =>
+      // each row read through the generated codec, so its result is one of the schema's three closed forms
+      val rows = fixtures(f).flatMap { fx =>
         val c = fx.hcursor
-        val (md, root, proof) = (
-          mode(get(c.downField("mode").as[Json])),
-          rootOf(fx),
-          proofOf(fx)
-        )
-        val vs = values(fx)
-        get(c.downField("proof").downField("lookups").as[List[Json]]).foldMap { l =>
-          val key = str(l.hcursor.downField("key"))
-          val run = (v: CanonicalValue) => call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex(key)), v, proof)
-          l.hcursor.downField("result").as[String].toOption match {
-            case Some("absent")     => expect.same(Right(True), run(CNull)).and(expect.same(Right(False), run(CBytes(ByteVector(1)))))
-            case Some("notCovered") => expect(notCovered(run(CNull)), s"${str(c.downField("name"))} $key is not covered: ${run(CNull)}")
-            case _ =>
+        val at = (str(c.downField("name")), mode(get(c.downField("mode").as[Json])), rootOf(fx), proofOf(fx), values(fx))
+        get(c.downField("proof").downField("lookups").as[List[Json]])
+          .map(l => at -> get(TrieLookup.codec.decoder.decode(get(CanonicalJson.parse(l.noSpaces)))))
+      }
+      val outcomes = rows.map {
+        case ((name, _, _, _, _), l) =>
+          val looked = l.result match {
+            case TriePresent(_)              => Looked.Present
+            case TrieLookupResult.Absent     => Looked.Absent
+            case TrieLookupResult.NotCovered => Looked.NotCovered
+          }
+          (name, l.key, looked)
+      }
+      import Looked.{Absent, NotCovered, Present}
+      val pinned = List(
+        ("fixed-2", "0001", Present),
+        ("fixed-2", "8001", Absent),
+        ("fixed-2", "0000", NotCovered),
+        ("fixed-2", "ffff", NotCovered),
+        ("fixed-2-prefix", "0000", Present),
+        ("fixed-2-prefix", "00ff", Present),
+        ("fixed-2-prefix", "ffff", NotCovered),
+        ("variable-3", "6162", Present),
+        ("variable-3", "6163", Absent),
+        ("variable-3", "", Present),
+        ("variable-3", "61", Present),
+        ("variable-3", "ff", NotCovered),
+        ("variable-3-prefix", "61", Present),
+        ("variable-3-prefix", "6100", Present),
+        ("variable-3-prefix", "62", NotCovered),
+        ("fixed-2-range", "0001", Present),
+        ("fixed-2-range", "7f80", Present),
+        ("fixed-2-range", "8000", Present),
+        ("variable-3-range", "61", Present),
+        ("variable-3-range", "6162", Present),
+        ("variable-3-range", "ff", NotCovered),
+        ("variable-3-everything", "", Present),
+        ("variable-3-everything", "616263", Present),
+        ("variable-3-everything", "6164", Absent)
+      )
+      expect.same(7, fixtures(f).size).and(expect.same(pinned, outcomes)) |+| rows.foldMap {
+        case ((_, md, root, proof, vs), l) =>
+          val run = (v: CanonicalValue) => call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex(l.key)), v, proof)
+          l.result match {
+            case TrieLookupResult.Absent => expect.same(Right(True), run(CNull)).and(expect.same(Right(False), run(CBytes(ByteVector(1)))))
+            case TrieLookupResult.NotCovered => expect.same(notCovered(Op.TrieVerify, TrieError.Query.Key), run(CNull))
+            case TriePresent(digest)         =>
+              // the vector's digest is the raw value's hash (the byte-level trie); the program claims the committed value
+              val value = vs.get(l.key)
               expect
-                .same(Right(True), run(CBytes(vs(key))))
-                .and(expect.same(Right(False), run(CBytes(vs(key) :+ 0))))
+                .same(Some(hex(digest)), value.map(v => TrieHashing[Sha256].value(v).bytes))
+                .and(value.foldMap(v => expect.same(Right(True), run(CBytes(v)))))
+                .and(value.foldMap(v => expect.same(Right(False), run(CBytes(v :+ 0)))))
                 .and(expect.same(Right(False), run(CNull)))
           }
-        }
       }
     }
   }
@@ -267,19 +396,25 @@ object ProofOpsSuite extends IOSuite {
 
   test("trie_range_verify: every range listing of trie_v1, complete or not covered, and a missing entry is caught") { f =>
     IO {
-      fixtures(f).foldMap { fx =>
+      val results = fixtures(f).flatMap { fx =>
+        get(fx.hcursor.downField("proof").downField("rangeListings").as[List[Json]])
+          .map(l => get(TrieRangeListing.codec.decoder.decode(get(CanonicalJson.parse(l.noSpaces)))).result)
+      }
+      expect.same(15, results.size).and(expect.same(3, results.count(_ == TrieRangeResult.NotCovered))) |+| fixtures(f).foldMap { fx =>
         val c = fx.hcursor
         val (md, root, proof) = (mode(get(c.downField("mode").as[Json])), rootOf(fx), proofOf(fx))
         val vs = values(fx)
         get(c.downField("proof").downField("rangeListings").as[List[Json]]).foldMap { l =>
-          val from = CBytes(hex(str(l.hcursor.downField("from"))))
-          val until = rangeEnd(l).fold[CanonicalValue](CNull)(CBytes(_))
+          // each row read through the generated codec, so its result is one of the schema's two closed forms
+          val row = get(TrieRangeListing.codec.decoder.decode(get(CanonicalJson.parse(l.noSpaces))))
+          val from = CBytes(hex(row.from))
+          val until = row.until.fold[CanonicalValue](CNull)(u => CBytes(hex(u)))
           val entries = (ks: List[String]) => a(ks.map(k => a(CBytes(hex(k)), CBytes(vs(k))))*)
           val run = (ks: List[String]) => call(f.jlvm, Op.TrieRangeVerify, md, root, from, until, entries(ks), proof)
-          l.hcursor.downField("result").as[String].toOption match {
-            case Some(_) => expect(notCovered(run(Nil)), s"${str(c.downField("name"))} ${l.noSpaces} is not covered: ${run(Nil)}")
-            case None =>
-              val listed = get(l.hcursor.downField("result").downField("entries").as[List[Json]]).map(e => str(e.hcursor.downField("key")))
+          row.result match {
+            case TrieRangeResult.NotCovered => expect.same(notCovered(Op.TrieRangeVerify, TrieError.Query.Range), run(Nil))
+            case TrieRangeEntries(listing) =>
+              val listed = listing.toList.map(_.key)
               expect
                 .same(Right(True), run(listed))
                 .and(expect(listed.isEmpty || run(listed.drop(1)) == Right(False), "an omitted entry"))
@@ -298,7 +433,7 @@ object ProofOpsSuite extends IOSuite {
       val trie = get(
         Trie.fromEntries[Sha256](
           km,
-          vs.toList.map { case (k, v) => hex(k) -> T.valueOf(ValueCommitment.source(CBytes(v)).fold(e => sys.error(e.toString), identity)) }
+          vs.toList.map { case (k, v) => hex(k) -> T.valueOf(get(ValueCommitment.source(CBytes(v)))) }
         )
       )
       val (from, until) = (hex("0001"), Option(hex("8000")))
@@ -318,18 +453,28 @@ object ProofOpsSuite extends IOSuite {
           )
         )
         .and(
-          expect(
-            isCrypto(call(f.jlvm, Op.TrieRangeVerify, md, root, CBytes(from), CBytes(until.get), entries(inRange), keyProof)),
-            "not covered"
+          expect.same(
+            notCovered(Op.TrieRangeVerify, TrieError.Query.Range),
+            call(f.jlvm, Op.TrieRangeVerify, md, root, CBytes(from), CBytes(until.get), entries(inRange), keyProof)
           )
         )
-        .and(expect(isCrypto(call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex("000102")), CNull, keyProof)), "a key of the wrong length"))
+        .and(
+          expect.same(
+            trieRefused(Op.TrieVerify, TrieError.InvalidKey(TrieError.KeyReason.FixedLength(2, 3L))),
+            call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex("000102")), CNull, keyProof)
+          )
+        )
     }
   }
 
   private def fixture(f: Fixtures, name: String): Json =
-    fixtures(f).find(x => str(x.hcursor.downField("name")) == name).getOrElse(sys.error(s"no fixture $name"))
+    get(fixtures(f).find(x => str(x.hcursor.downField("name")) == name).toRight(FixtureIssue.MissingNamed(name)))
   private def text(s: String): CanonicalValue = get(CanonicalValue.text(s))
+  private def junk: CanonicalValue = m("nope" -> text("not a proof"))
+
+  /** An undecodable proof is the decoder's own refusal, retained through the operation. */
+  private def undecodable(op: Op, proof: CanonicalValue): Option[Either[JlvmError, CanonicalValue]] =
+    TrieProofs.decode[Sha256](proof).swap.toOption.map(trieRefused(op, _))
 
   test("trie_verify: a wrong root is false; an undecodable proof or a short root is a crypto error; a text root a type error") { f =>
     IO {
@@ -342,8 +487,16 @@ object ProofOpsSuite extends IOSuite {
         .same(Right(True), run(rootOf(fx), value, proofOf(fx)))
         .and(expect.same(Right(False), run(CBytes(ByteVector.fill(32)(0)), value, proofOf(fx))))
         .and(expect.same(Right(False), run(CBytes(ByteVector.fill(32)(0xff)), CNull, proofOf(fx))))
-        .and(expect(isCrypto(run(rootOf(fx), value, m("nope" -> text("not a proof")))), "an undecodable proof"))
-        .and(expect(isCrypto(run(CBytes(ByteVector(1, 2, 3)), value, proofOf(fx))), "a 3-byte root"))
+        .and(expect.same(undecodable(Op.TrieVerify, junk), Some(run(rootOf(fx), value, junk))))
+        .and(
+          expect.same(
+            Left(
+              JlvmError
+                .Crypto(Op.TrieVerify, CryptoReason.Refused(CryptoCause.Hash(HashError.InvalidLength("SHA-256", 32L, 3L)), Role.Root))
+            ),
+            run(CBytes(ByteVector(1, 2, 3)), value, proofOf(fx))
+          )
+        )
         .and(
           expect(
             run(text("not-hex"), value, proofOf(fx)) match {
@@ -375,8 +528,8 @@ object ProofOpsSuite extends IOSuite {
         .and(expect.same(Right(False), run(listed.updated(1, "0001" -> (vs("0001") :+ 0)), proofOf(full))))
         .and(expect.same(Right(False), run(List("0000" -> vs("0001"), "0001" -> vs("0000"), "00ff" -> vs("00ff")), proofOf(full))))
         .and(expect.same(Right(False), run(listed.take(2) ++ List("0080" -> ByteVector(9)) ++ listed.drop(2), proofOf(full))))
-        .and(expect(notCovered(run(listed.take(2), proofOf(partial))), "a key proof does not cover the prefix"))
-        .and(expect(isCrypto(run(listed, m("nope" -> text("x")))), "an undecodable proof"))
+        .and(expect.same(notCovered(Op.TriePrefixVerify, TrieError.Query.Prefix), run(listed.take(2), proofOf(partial))))
+        .and(expect.same(undecodable(Op.TriePrefixVerify, junk), Some(run(listed, junk))))
     }
   }
 
@@ -396,7 +549,7 @@ object ProofOpsSuite extends IOSuite {
       expect
         .same(Right(text("denied")), gate("0001"))
         .and(expect.same(Right(text("allowed")), gate("8001")))
-        .and(expect(isCrypto(gate("0000")), "not covered is neither present nor absent"))
+        .and(expect.same(notCovered(Op.TrieVerify, TrieError.Query.Key), gate("0000")))
     }
   }
 }

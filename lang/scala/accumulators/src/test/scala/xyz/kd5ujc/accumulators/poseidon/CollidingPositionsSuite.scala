@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 import cats.effect.IO
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.hash.Fr
 
 import weaver.{Expectations, SimpleIOSuite}
@@ -22,7 +23,7 @@ object CollidingPositionsSuite extends SimpleIOSuite {
   /** `N` distinct positions below `2^Depth` with one hash code. */
   private val positions: Vector[BigInt] = Vector.tabulate(N)(i => (BigInt(i + 1) << 32) | BigInt(i + 1))
 
-  private def fr(i: Int): Fr = Fr.from(BigInt(i)).fold(e => sys.error(e.toString), identity)
+  private def fr(i: Int): Fr = Fr.from(BigInt(i)).fold(e => throw ProofFixture.Failure(e), identity)
 
   /** `ceil(log2 (n + 1))`: a red-black tree of `n` entries is at most twice this high. */
   private def log2(n: Int): Long = 64L - java.lang.Long.numberOfLeadingZeros(n.toLong)
@@ -39,7 +40,7 @@ object CollidingPositionsSuite extends SimpleIOSuite {
     PoseidonMerkleTree
       .empty(Depth, order)
       .flatMap(_.insertAll(positions.zipWithIndex.map { case (p, i) => p -> fr(i + 1) }))
-      .fold(e => sys.error(e.toString), identity)
+      .fold(e => throw ProofFixture.Failure(e), identity)
 
   private def within(what: String, lower: Long, comparisons: Long, upper: Long): Expectations =
     expect(comparisons >= lower, s"$what: $comparisons comparisons, below $lower; a hashed path makes none")

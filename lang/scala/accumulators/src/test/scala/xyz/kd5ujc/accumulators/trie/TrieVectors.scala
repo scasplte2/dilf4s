@@ -6,8 +6,9 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.CanonicalValue
-import xyz.kd5ujc.core.hash.{Digest, Sha256}
+import xyz.kd5ujc.accumulators.ProofFixture
+import xyz.kd5ujc.core.canonical.{CanonicalValue, DecodeFailure, DecodeReason, Preview}
+import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -21,7 +22,7 @@ object TrieVectors {
 
   private val T = TrieHashing[Sha256]
 
-  private def orDie[A](e: Either[TrieError, A]): A = e.fold(err => throw new IllegalStateException(err.toString), identity)
+  private def orDie[A](e: Either[TrieError, A]): A = ProofFixture.get(e)
 
   private val fixedEntries: List[(ByteVector, ByteVector)] =
     List(hex"0000", hex"0001", hex"00ff", hex"8000", hex"ffff", hex"7f80").zipWithIndex.map {
@@ -112,10 +113,11 @@ object TrieVectors {
     case _                         => Vector.empty
   }
 
-  private def arrayOf(rs: Vector[CanonicalValue]): CanonicalValue = CanonicalValue.array(rs).fold(e => sys.error(e.toString), identity)
+  private def arrayOf(rs: Vector[CanonicalValue]): CanonicalValue =
+    CanonicalValue.array(rs).fold(e => throw ProofFixture.Failure(e), identity)
 
   private def record(fields: (String, CanonicalValue)*): CanonicalValue =
-    CanonicalValue.map(fields).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.map(fields).fold(e => throw ProofFixture.Failure(e), identity)
 
   private def seg(n: Long, b: ByteVector): CanonicalValue = record("n" -> CanonicalValue.CInt(n), "b" -> CanonicalValue.bytes(b))
 
@@ -123,25 +125,29 @@ object TrieVectors {
   private val leaf7: ProofNode[Sha256] = PLeaf(BitVector.low(7), v0)
   private val leafRecord: CanonicalValue = record("s" -> seg(7, hex"00"), "v" -> CanonicalValue.bytes(v0.bytes))
 
-  private def malformedRow(name: String, mode: KeyMode, proof: CanonicalValue, root: Digest[Sha256], expected: String): Json = {
-    val result = TrieProofs.decode[Sha256](proof).flatMap(TrieProofs.verify(mode, root, _)).fold(_.productPrefix, _ => "ok")
-    require(result == expected, s"malformed trie proof $name: expected $expected, got $result")
+  /** A malformed row whose decoder or verifier no longer gives exactly its refusal. */
+  final case class MalformedMismatch(name: String, expected: TrieError, actual: Either[TrieError, Unit])
+
+  private def malformedRow(name: String, mode: KeyMode, proof: CanonicalValue, root: Digest[Sha256], expected: TrieError): Json = {
+    val result = TrieProofs.decode[Sha256](proof).flatMap(TrieProofs.verify(mode, root, _)).map(_ => ())
+    ProofFixture.get(Either.cond(result == Left(expected), (), MalformedMismatch(name, expected, result)))
     Json.obj(
       "name"  -> name.asJson,
       "mode"  -> modeJson(mode),
       "root"  -> root.hex.asJson,
       "cbor"  -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(proof).toHex.asJson,
-      "error" -> result.asJson
+      "error" -> expected.kind.wire.asJson
     )
   }
 
-  private def refusedByMode(name: String, mode: KeyMode, node: ProofNode[Sha256]): Json =
-    malformedRow(name, mode, wire(node), rawRoot(node).value, "InvalidProof")
+  private def refusedByMode(name: String, mode: KeyMode, node: ProofNode[Sha256], reason: TrieError.ProofReason): Json =
+    malformedRow(name, mode, wire(node), rawRoot(node).value, TrieError.InvalidProof(reason))
 
-  private def refusedByDecoder(name: String, mode: KeyMode, proof: CanonicalValue): Json =
-    malformedRow(name, mode, proof, T.empty, "Encoding")
+  private def refusedByDecoder(name: String, mode: KeyMode, proof: CanonicalValue, reason: TrieError.EncodingReason): Json =
+    malformedRow(name, mode, proof, T.empty, TrieError.Encoding(reason))
 
   def malformed: List[Json] = {
+    import TrieError.{EncodingReason, ProofReason}
     val fixed1 = orDie(KeyMode.fixed(1))
     val fixed2 = orDie(KeyMode.fixed(2))
     val variable1 = orDie(KeyMode.variable(1))
@@ -149,37 +155,62 @@ object TrieVectors {
     val both = wire(PBranch(BitVector.empty, None, Some(leaf7), Some(leaf7)))
     List(
       // the branch invariant is a property of one record: the decoder refuses it, whatever the mode
-      refusedByDecoder("branch-one-child-no-value", variable1, oneChild),
-      refusedByDecoder("branch-one-child-no-value-fixed", fixed1, oneChild),
+      refusedByDecoder("branch-one-child-no-value", variable1, oneChild, EncodingReason.BranchChildren),
+      refusedByDecoder("branch-one-child-no-value-fixed", fixed1, oneChild, EncodingReason.BranchChildren),
       refusedByDecoder(
         "branch-no-children",
         variable1,
-        arrayOf(Vector(record("s" -> seg(0, ByteVector.empty), "c" -> CanonicalValue.CInt(0))))
+        arrayOf(Vector(record("s" -> seg(0, ByteVector.empty), "c" -> CanonicalValue.CInt(0)))),
+        // no children is no children code at all: the schema refuses it before the branch invariant is read
+        EncodingReason.Decode(
+          DecodeFailure(List(Preview.of("[0]"), Preview.of("c")), DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 0))
+        )
       ),
       refusedByDecoder(
         "non-zero-padding",
         variable1,
-        arrayOf(Vector(record("s" -> seg(7, hex"01"), "v" -> CanonicalValue.bytes(v0.bytes))))
+        arrayOf(Vector(record("s" -> seg(7, hex"01"), "v" -> CanonicalValue.bytes(v0.bytes)))),
+        EncodingReason.SegmentPadding
       ),
       refusedByDecoder(
         "segment-length-mismatch",
         variable1,
-        arrayOf(Vector(record("s" -> seg(9, hex"00"), "v" -> CanonicalValue.bytes(v0.bytes))))
+        arrayOf(Vector(record("s" -> seg(9, hex"00"), "v" -> CanonicalValue.bytes(v0.bytes)))),
+        EncodingReason.SegmentLength(9L, 1L)
       ),
-      refusedByDecoder("short-digest", variable1, arrayOf(Vector(record("h" -> CanonicalValue.bytes(ByteVector.low(31)))))),
-      refusedByDecoder("trailing-record", variable1, arrayOf(records(both) :+ leafRecord)),
-      refusedByDecoder("unfinished-branch", variable1, arrayOf(records(both).dropRight(1))),
+      refusedByDecoder(
+        "short-digest",
+        variable1,
+        arrayOf(Vector(record("h" -> CanonicalValue.bytes(ByteVector.low(31))))),
+        EncodingReason.InvalidDigest(
+          TrieError.DigestSubject.Record(0, TrieError.RecordField.StubHash),
+          HashError.InvalidLength(T.hasher.name, 32L, 31L)
+        )
+      ),
+      refusedByDecoder("trailing-record", variable1, arrayOf(records(both) :+ leafRecord), EncodingReason.TrailingRecords),
+      refusedByDecoder("unfinished-branch", variable1, arrayOf(records(both).dropRight(1)), EncodingReason.UnfinishedBranches),
       // what the mode decides is refused at verification, against the root the records hash to
-      refusedByMode("fixed-leaf-too-short", fixed2, PLeaf(BitVector.low(8), v0)),
-      refusedByMode("fixed-leaf-too-long", fixed1, PLeaf(BitVector.low(16), v0)),
-      refusedByMode("fixed-branch-value", fixed1, PBranch(BitVector.empty, Some(v0), Some(leaf7), None)),
-      refusedByMode("fixed-branch-too-deep", fixed1, PBranch(BitVector.low(8), None, Some(leaf7), Some(leaf7))),
-      refusedByMode("variable-leaf-unaligned", variable1, PLeaf(BitVector.low(4), v0)),
-      refusedByMode("variable-leaf-too-long", variable1, PLeaf(BitVector.low(16), v0)),
+      refusedByMode("fixed-leaf-too-short", fixed2, PLeaf(BitVector.low(8), v0), ProofReason.LeafEnd(8L, fixed2)),
+      refusedByMode("fixed-leaf-too-long", fixed1, PLeaf(BitVector.low(16), v0), ProofReason.LeafSegment(16L, fixed1)),
+      refusedByMode(
+        "fixed-branch-value",
+        fixed1,
+        PBranch(BitVector.empty, Some(v0), Some(leaf7), None),
+        ProofReason.BranchValue(0L, fixed1)
+      ),
+      refusedByMode(
+        "fixed-branch-too-deep",
+        fixed1,
+        PBranch(BitVector.low(8), None, Some(leaf7), Some(leaf7)),
+        ProofReason.BranchSegment(8L, fixed1)
+      ),
+      refusedByMode("variable-leaf-unaligned", variable1, PLeaf(BitVector.low(4), v0), ProofReason.LeafEnd(4L, variable1)),
+      refusedByMode("variable-leaf-too-long", variable1, PLeaf(BitVector.low(16), v0), ProofReason.LeafSegment(16L, variable1)),
       refusedByMode(
         "variable-branch-value-unaligned",
         variable1,
-        PBranch(BitVector.low(4), Some(v0), Some(PLeaf(BitVector.low(3), v0)), None)
+        PBranch(BitVector.low(4), Some(v0), Some(PLeaf(BitVector.low(3), v0)), None),
+        ProofReason.BranchValue(4L, variable1)
       )
     )
   }

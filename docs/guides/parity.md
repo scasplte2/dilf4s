@@ -41,6 +41,8 @@ ends exact within 128 bits, a wider end by its sign and bit length), a previewed
 `DecodingFailure` is not retained, `conformance.md` §8). Rust, TypeScript, Go and Java expose the diagnostic reason as
 text; the Java adapter renders Scala's reason at that boundary. The shared protocol kind remains `TypeMismatch`, and the same vector and kind-coverage
 gates apply. Scala's compiler tests reject the former string constructor and check the native reason payloads.
+`MerkleError`, `TrieError` and `PoseidonMerkleError` are native in Scala in the same way: typed reasons, roots and node
+hashes as bytes, and retained causes, where the other SDKs carry text. Their kinds and wire fields are unchanged.
 
 **SP1 guest.** `rs/zk/host/tests/guest_matches_native.rs` runs families of cases inside an SP1 v6 guest (execute mode
 only) and compares each with native Rust. The Rust cells below say "guest:" for what it covers. The guest is built
@@ -112,23 +114,23 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `leaves` (8), `leafHashes` (8), `trees` (9): roots, inclusion and consistency proofs, both profiles | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:133` | gated, `rs/proofs/tests/merkle.rs:88`. Guest: none (only JLVM `merkle_*` cases) | gated, `ts/proofs/test/merkle.test.ts:31`; tagged roots are built from the fixtures' `leafHashes`, RFC 6962 ones from the raw `leaves`, and the committed inclusion and consistency proofs are decoded and verified against them; Rust checks each raw leaf against its recorded tagged hash (`rs/proofs/tests/merkle.rs:96`), and Scala writes each tagged hash from the raw leaf when it regenerates the vectors (`lang/scala/accumulators/t/merkle/MerkleVectors.scala:104`) |
-| `valueCommitments` (12): `commit(v)` | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:133` | gated, `rs/proofs/tests/merkle.rs:142`; `rs/core/tests/conformance.rs:370` | gated, `ts/proofs/test/merkle.test.ts:74`; `ts/core/test/conformance.test.ts:175` |
-| `malformed` (12): `MerkleError` kinds | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:133`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/merkle.rs:273`. Coverage: `rs/proofs/tests/refusals.rs:292` | gated, `ts/proofs/test/merkle.test.ts:174`. Coverage: `ts/proofs/test/refusals.test.ts:200` |
+| `leaves` (8), `leafHashes` (8), `trees` (9): roots, inclusion and consistency proofs, both profiles | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188` | gated, `rs/proofs/tests/merkle.rs:88`. Guest: none (only JLVM `merkle_*` cases) | gated, `ts/proofs/test/merkle.test.ts:31`; tagged roots are built from the fixtures' `leafHashes`, RFC 6962 ones from the raw `leaves`, and the committed inclusion and consistency proofs are decoded and verified against them; Rust checks each raw leaf against its recorded tagged hash (`rs/proofs/tests/merkle.rs:96`), and Scala writes each tagged hash from the raw leaf when it regenerates the vectors (`lang/scala/accumulators/t/merkle/MerkleVectors.scala:159`) |
+| `valueCommitments` (12): `commit(v)` | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188` | gated, `rs/proofs/tests/merkle.rs:142`; `rs/core/tests/conformance.rs:370` | gated, `ts/proofs/test/merkle.test.ts:74`; `ts/core/test/conformance.test.ts:175` |
+| `malformed` (12): `MerkleError` kinds | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/merkle.rs:273`. Coverage: `rs/proofs/tests/refusals.rs:292` | gated, `ts/proofs/test/merkle.test.ts:174`. Coverage: `ts/proofs/test/refusals.test.ts:200` |
 
 ### `poseidon_v1.json` (`zk.md` §3, §4)
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `poseidon` (5): hashes of 1 to 4 inputs | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:102` | gated, `rs/proofs/tests/poseidon.rs:53`. Guest: yes (`rs/zk/cases/src/vectors.rs:426`) | gated, `ts/proofs/test/poseidon.test.ts:16` |
-| `merkle`: a depth-16 tree's root and three proofs | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:102` | proofs gated through the library, `rs/proofs/tests/poseidon.rs:334`; the root is checked only against the test's own `sparse_root` (`:332`), as for `builds`: **GAP-9**. Guest: proofs | gated, `ts/proofs/test/poseidon.test.ts:30`, `:34` |
-| `builds` (5): trees built from ordered entries | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:102` | the test reimplements the build (`sparse_root`) and checks that, at `rs/proofs/tests/poseidon.rs:304`. The SDK has no builder: **GAP-9** | gated, `ts/proofs/test/poseidon.test.ts:20`, through `treeRoot` |
+| `poseidon` (5): hashes of 1 to 4 inputs | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:106` | gated, `rs/proofs/tests/poseidon.rs:53`. Guest: yes (`rs/zk/cases/src/vectors.rs:426`) | gated, `ts/proofs/test/poseidon.test.ts:16` |
+| `merkle`: a depth-16 tree's root and three proofs | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:106` | proofs gated through the library, `rs/proofs/tests/poseidon.rs:334`; the root is checked only against the test's own `sparse_root` (`:332`), as for `builds`: **GAP-9**. Guest: proofs | gated, `ts/proofs/test/poseidon.test.ts:30`, `:34` |
+| `builds` (5): trees built from ordered entries | gated, `lang/scala/accumulators/t/poseidon/PoseidonMerkleTreeSuite.scala:106` | the test reimplements the build (`sparse_root`) and checks that, at `rs/proofs/tests/poseidon.rs:304`. The SDK has no builder: **GAP-9** | gated, `ts/proofs/test/poseidon.test.ts:20`, through `treeRoot` |
 
 ### `refusals_v1.json` (`conformance.md` §5, §6)
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (66): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes | gated, `lang/scala/accumulators/t/RefusalVectors.scala:759`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169`, row families at `:147` | gated, `rs/proofs/tests/refusals.rs:261`. Coverage: `:292` | gated, `ts/proofs/test/refusals.test.ts:171`. Coverage: `:200` |
+| `cases` (66): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1048`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1057`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169`, row families at `:147` | gated, `rs/proofs/tests/refusals.rs:261`. Coverage: `:292` | gated, `ts/proofs/test/refusals.test.ts:171`. Coverage: `:200` |
 
 The checks are those of `shared/schemas/refusal-vectors.cddl`. There is no `trie-range-verify` check and no
 boolean `merkle-consistency-verify` check, so no shared vector pins the native refusal order of those two entry points.
@@ -172,9 +174,9 @@ coverage: `lang/scala/crypto/t/CryptoRefusalCoverageSuite.scala:195`.
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `emptyRoot`, `nodeHashes` | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:273` | gated, `rs/proofs/tests/trie.rs:71` | gated, `ts/proofs/test/trie.test.ts:25`, `:29` |
-| `fixtures` (7): entries, root, proof records, lookups, prefix and range listings | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:273` | gated, `rs/proofs/tests/trie.rs:84`; tampered proofs at `:506`. Guest: none (only JLVM `trie_*` cases) | gated, `ts/proofs/test/trie.test.ts:42` to `:87`; roots are built from the fixtures' value hashes; Rust checks each raw value against its recorded hash (`rs/proofs/tests/trie.rs:91`), and Scala recomputes each hash from the raw value when it regenerates the fixtures (`lang/scala/accumulators/t/trie/TrieVectors.scala:60`) |
-| `malformed` (15): `TrieError` kinds | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:273`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/trie.rs:575` | gated, `ts/proofs/test/trie.test.ts:271` |
+| `emptyRoot`, `nodeHashes` | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:304` | gated, `rs/proofs/tests/trie.rs:71` | gated, `ts/proofs/test/trie.test.ts:25`, `:29` |
+| `fixtures` (7): entries, root, proof records, lookups, prefix and range listings | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:304` | gated, `rs/proofs/tests/trie.rs:84`; tampered proofs at `:506`. Guest: none (only JLVM `trie_*` cases) | gated, `ts/proofs/test/trie.test.ts:42` to `:87`; roots are built from the fixtures' value hashes; Rust checks each raw value against its recorded hash (`rs/proofs/tests/trie.rs:91`), and Scala recomputes each hash from the raw value when it regenerates the fixtures (`lang/scala/accumulators/t/trie/TrieVectors.scala:61`) |
+| `malformed` (15): `TrieError` kinds | gated, `lang/scala/accumulators/t/trie/TrieVectors.scala:304`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/trie.rs:575` | gated, `ts/proofs/test/trie.test.ts:271` |
 
 ### `versioned_trie_v1.json` (`versioned-trie.md`)
 
@@ -244,7 +246,7 @@ The vector columns above say what is gated. These tables say where each capabili
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §6 Generated error families: `crypto-errors`, `hash-errors`, `codec-errors`, `proofs-errors`, `store-errors`, `jlvm-errors` | generated schema kinds/models in `core` (`xyz.kd5ujc.models.*`), golden at `lang/scala/models-gen/src/test/resources/golden/`; runtime `CanonicalError`, `JlvmError`, `CryptoCause`, `SigmaError`, `CryptoError`, `KeyError`, `VrfError`, `KesError`, `ZkError`, `Groth16Error`, `VersionedTrieError` and `StoreError` are native ADTs retaining typed causes (`CanonicalError` projects circe's decoder refusal to bounded typed details instead, `conformance.md` §8); the first ten replace their generated bodies (`NativeErrorFamily`, `lang/scala/models-gen/src/main/scala/xyz/kd5ujc/modelsgen/CanonicalEmitter.scala:342`) | committed, `rs/core/src/generated/` | committed, `ts/core/src/generated/` |
+| §6 Generated error families: `crypto-errors`, `hash-errors`, `codec-errors`, `proofs-errors`, `store-errors`, `jlvm-errors` | generated schema kinds/models in `core` (`xyz.kd5ujc.models.*`), golden at `lang/scala/models-gen/src/test/resources/golden/`; runtime `CanonicalError`, `JlvmError`, `CryptoCause`, `SigmaError`, `CryptoError`, `KeyError`, `VrfError`, `KesError`, `ZkError`, `Groth16Error`, `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` and `StoreError` are native ADTs retaining typed causes (`CanonicalError` projects circe's decoder refusal to bounded typed details instead, `conformance.md` §8); the first fourteen replace their generated bodies (`NativeErrorFamily`, `lang/scala/models-gen/src/main/scala/xyz/kd5ujc/modelsgen/CanonicalEmitter.scala:342`) | committed, `rs/core/src/generated/` | committed, `ts/core/src/generated/` |
 | `store-error` (`StoreError`) | native ADT raised by the stores; generated kind enum | generated, never raised (no store) | generated, never raised (no store) |
 | §5 `MaxProofWeight` (2^24) on proofs and claims, before decoding | `lang/scala/accumulators/m/ProofInput.scala:14` | `rs/proofs/src/lib.rs:27` | `ts/proofs/src/input.ts:11` |
 | §7 Boolean forms answer `false` for well-formed proofs of something else | per verifier (§3.7 to §3.9) | per verifier | per verifier |
@@ -312,11 +314,11 @@ precompile example and an invalid recovery ID (`rs/zk/cases/src/vectors.rs:189`,
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §1, §2 Tree, tagged and `rfc6962` hashing, roots | `lang/scala/accumulators/m/merkle/MerkleTree.scala:180`, profiles `:36`, `:45` | `rs/proofs/src/merkle.rs:258` (root), profiles `:54`, `:101` | `ts/proofs/src/merkle.ts:642` (root), profiles `:130`, `:200` |
-| §3 Producing inclusion and consistency proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:122`, `:141` | missing (verifier only) | missing (verifier only) (**GAP-8**) |
-| §3 Checking proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:228`, `:254` (`MerkleVerifier`) | `rs/proofs/src/merkle.rs:286`, `:328` | `ts/proofs/src/merkle.ts:461`, `:498` |
-| §4 Proof codecs | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:27` to `:41` | `rs/proofs/src/merkle.rs:171`, `:225` | `ts/proofs/src/merkle.ts:327`, `:403` |
-| JLVM forms (`merkle_verify`, `merkle_consistency_verify`) | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:54`; consistency only inside `lang/scala/jlvm/m/ProofOps.scala:140` | `rs/proofs/src/merkle.rs:444`, `:466` | `ts/proofs/src/merkle.ts:595`, `:619` |
+| §1, §2 Tree, tagged and `rfc6962` hashing, roots | `lang/scala/accumulators/m/merkle/MerkleTree.scala:174`, profiles `:36`, `:45` | `rs/proofs/src/merkle.rs:258` (root), profiles `:54`, `:101` | `ts/proofs/src/merkle.ts:642` (root), profiles `:130`, `:200` |
+| §3 Producing inclusion and consistency proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:116`, `:135` | missing (verifier only) | missing (verifier only) (**GAP-8**) |
+| §3 Checking proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:222`, `:248` (`MerkleVerifier`) | `rs/proofs/src/merkle.rs:286`, `:328` | `ts/proofs/src/merkle.ts:461`, `:498` |
+| §4 Proof codecs | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:38` to `:52` | `rs/proofs/src/merkle.rs:171`, `:225` | `ts/proofs/src/merkle.ts:327`, `:403` |
+| JLVM forms (`merkle_verify`, `merkle_consistency_verify`) | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:65`; consistency only inside `lang/scala/jlvm/m/ProofOps.scala:140` | `rs/proofs/src/merkle.rs:444`, `:466` | `ts/proofs/src/merkle.ts:595`, `:619` |
 | §5 Persistent log (`merkle-log-state`) | `lang/scala/accumulators/m/merkle/MerkleLog.scala:46`, `:67` | n/a (no store) | n/a (no store) |
 
 ### 3.8 Binary Patricia trie (`trie.md`)
@@ -326,9 +328,9 @@ precompile example and an invalid recovery ID (`rs/zk/cases/src/vectors.rs:189`,
 | §1 Modes | `lang/scala/accumulators/m/trie/TrieModel.scala:14` (`KeyMode`), `:48`, `:55` | `rs/proofs/src/trie/mod.rs:63`, `:71` | `ts/proofs/src/trie.ts:93`, `:101` |
 | §2, §3 Building and roots | `lang/scala/accumulators/m/trie/Trie.scala:49` (`putCanonical`), `:106` | `rs/proofs/src/trie/build.rs:19` (root from entries) | `ts/proofs/src/trie.ts:1020` (`trieRoot`) |
 | §4 Producing proofs | `lang/scala/accumulators/m/trie/Trie.scala:69`, `lang/scala/accumulators/m/trie/TrieProof.scala:246` | missing | missing (**GAP-8**) |
-| §4 Verification, lookup, prefix, range, linear listing checks | `lang/scala/accumulators/m/trie/TrieProof.scala:390`, `:45`, `:200`, `:203` | `rs/proofs/src/trie/proof.rs:202`, `:346`, `:509`, `:535` | `ts/proofs/src/trie.ts:648`, `:748`, `:786`, `:796` |
-| JLVM forms (`trie_verify`, `trie_prefix_verify`, `trie_range_verify`) | `lang/scala/accumulators/m/trie/TrieProof.scala:354`, `:367`; the range form only in `lang/scala/jlvm/m/ProofOps.scala:244`, and in the Java binding's `Trie.verifyRange` (`lang/java/src/main/java/xyz/kd5ujc/dilf4s/Trie.java:309`, bridged at `lang/java/src/main/scala/xyz/kd5ujc/dilf4s/internal/Proofs.scala:359`) | `rs/proofs/src/trie/jlvm.rs:49`, `:71`, `:88` | `ts/proofs/src/trie.ts:874`, `:955`, `:978` |
-| §5 Proof codec; no emitted proof over `MaxProofWeight` | `lang/scala/accumulators/m/trie/TrieProof.scala:438`, `:509` | `rs/proofs/src/trie/proof.rs:89`, `:177` | `ts/proofs/src/trie.ts:408`, `:429` |
+| §4 Verification, lookup, prefix, range, linear listing checks | `lang/scala/accumulators/m/trie/TrieProof.scala:392`, `:45`, `:200`, `:203` | `rs/proofs/src/trie/proof.rs:202`, `:346`, `:509`, `:535` | `ts/proofs/src/trie.ts:648`, `:748`, `:786`, `:796` |
+| JLVM forms (`trie_verify`, `trie_prefix_verify`, `trie_range_verify`) | `lang/scala/accumulators/m/trie/TrieProof.scala:356`, `:369`; the range form only in `lang/scala/jlvm/m/ProofOps.scala:244`, and in the Java binding's `Trie.verifyRange` (`lang/java/src/main/java/xyz/kd5ujc/dilf4s/Trie.java:309`, bridged at `lang/java/src/main/scala/xyz/kd5ujc/dilf4s/internal/Proofs.scala:400`) | `rs/proofs/src/trie/jlvm.rs:49`, `:71`, `:88` | `ts/proofs/src/trie.ts:874`, `:955`, `:978` |
+| §5 Proof codec; no emitted proof over `MaxProofWeight` | `lang/scala/accumulators/m/trie/TrieProof.scala:442`, `:513` | `rs/proofs/src/trie/proof.rs:89`, `:177` | `ts/proofs/src/trie.ts:408`, `:429` |
 | §6 Node store | `lang/scala/accumulators/m/trie/TrieStore.scala:94` | n/a | n/a |
 
 ### 3.9 Versioned trie (`versioned-trie.md`)
@@ -363,8 +365,8 @@ precompile example and an invalid recovery ID (`rs/zk/cases/src/vectors.rs:189`,
 | §2 Groth16 | `lang/scala/crypto/m/zk/Groth16.scala:43` | `rs/proofs/src/zk/groth16.rs:101` | `ts/proofs/src/groth16.ts:204` |
 | §2 SP1 Groth16 (circuit v6.1.0) | `lang/scala/crypto/m/zk/Groth16.scala:163` | `rs/proofs/src/zk/groth16.rs:208` | `ts/proofs/src/groth16.ts:345` (`sp1`) |
 | §3 Poseidon, widths 2 to 5 | `lang/scala/core/m/hash/Poseidon.scala:84` | `rs/proofs/src/poseidon/mod.rs:172` | `ts/proofs/src/poseidon.ts:155` |
-| §4 Poseidon Merkle proofs: codec, verify, zero hashes | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:47` (`fromCanonical`), `:156`, `:131` | `rs/proofs/src/poseidon/merkle.rs:47`, `:102`, `:112` | `ts/proofs/src/poseidon.ts:230`, `:283`, `:302` |
-| §4 Building a tree from ordered entries | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:104` | **missing** (**GAP-9**) | `ts/proofs/src/poseidon.ts:326` |
+| §4 Poseidon Merkle proofs: codec, verify, zero hashes | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:46` (`fromCanonical`), `:155`, `:130` | `rs/proofs/src/poseidon/merkle.rs:47`, `:102`, `:112` | `ts/proofs/src/poseidon.ts:230`, `:283`, `:302` |
+| §4 Building a tree from ordered entries | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:103` | **missing** (**GAP-9**) | `ts/proofs/src/poseidon.ts:326` |
 
 ### 3.12 Proved JLVM calls (`zk-jlvm.md`)
 
@@ -441,11 +443,11 @@ decoder enforces the range that the schema states with the limit.
 | `canonical-max-rational-bits` | 33219 | `lang/scala/core/m/canonical/CanonicalValue.scala:47` | `rs/core/src/value.rs:71` | `ts/core/src/value.ts:401` |
 | `canonical-max-weight` | 2^63 − 1 | `lang/scala/core/m/canonical/CanonicalValue.scala:432` | `rs/core/src/value.rs:81` | `ts/core/src/value.ts:55` |
 | `max-proof-weight` | 2^24 | `lang/scala/accumulators/m/ProofInput.scala:14` | `rs/proofs/src/lib.rs:27` | `ts/proofs/src/input.ts:11` |
-| `merkle-max-tree-index` | 2^63 − 1 | codec (`tree-index`, decoded at `lang/scala/accumulators/m/merkle/MerkleCodec.scala:32`) and `Long` positions | `rs/proofs/src/merkle.rs:13` | `ts/proofs/src/merkle.ts:36` |
+| `merkle-max-tree-index` | 2^63 − 1 | codec (`tree-index`, decoded at `lang/scala/accumulators/m/merkle/MerkleCodec.scala:43`) and `Long` positions | `rs/proofs/src/merkle.rs:13` | `ts/proofs/src/merkle.ts:36` |
 | `trie-max-fixed-key-bytes` | 1024 | `lang/scala/accumulators/m/trie/TrieModel.scala:27` | `rs/proofs/src/trie/mod.rs:46` | `ts/proofs/src/trie.ts:57` |
 | `trie-max-variable-key-bytes` | 65535 | `lang/scala/accumulators/m/trie/TrieModel.scala:28` | `rs/proofs/src/trie/mod.rs:48` | `ts/proofs/src/trie.ts:58` |
 | `poseidon-max-inputs` | 4 | `lang/scala/core/m/hash/Poseidon.scala:74` | `rs/proofs/src/poseidon/mod.rs:21` | `ts/proofs/src/poseidon.ts:87` |
-| `poseidon-max-depth` | 256 | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:129` | `rs/proofs/src/poseidon/merkle.rs:16` | `ts/proofs/src/poseidon.ts:179` |
+| `poseidon-max-depth` | 256 | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:128` | `rs/proofs/src/poseidon/merkle.rs:16` | `ts/proofs/src/poseidon.ts:179` |
 | `versioned-max-value-bytes` | 2^20 | `lang/scala/accumulators/m/versioned/VersionedTrie.scala:28` | `rs/proofs/src/versioned/mod.rs:55` | `ts/proofs/src/versioned.ts:427` |
 | `versioned-max-value-depth` | 253 | `lang/scala/accumulators/m/versioned/VersionedTrie.scala:43` | `rs/proofs/src/versioned/mod.rs:61` | `ts/proofs/src/versioned.ts:429` |
 | `versioned-max-chunk-entries` | 1024 | `lang/scala/accumulators/m/versioned/VersionedTrie.scala:31` | `rs/proofs/src/versioned/mod.rs:57` | `ts/proofs/src/versioned.ts:430` |
@@ -563,8 +565,8 @@ The guest still samples the corpus, so that gate does not establish exhaustive e
 | GAP-20 | Closed | `encodedLengthWithin` is vector-gated. On each of the 9 CBOR rows of `canonical_encoding_v1.json`'s `limits`, Rust and TS run it beside `encodeWithin`, and Scala runs it against the row's committed outcome and output length (the row itself regenerated from `encodeWithin`); each requires the accepted encoding's exact length or the same `TooLarge` and limit. | `lang/scala/core/t/vectors/SharedVectorsSuite.scala:34`; `rs/core/tests/conformance.rs:143`; `ts/core/test/conformance.test.ts:65` | Resolved by #162 (reaching `unify/base` in #168) |
 | GAP-21 | 3 | Rust has no content hash or value commitment within a caller's byte limit, which Scala (`valueWithin`, `bytesWithin`) and TS (`contentWithin`, `valueCommitmentWithin`) have. A Rust caller can bound a content hash by measuring first (`encoded_len_within`). A value commitment frames its value (one tag byte, then a byte string's raw bytes or any other value's CBOR; `rs/core/src/commitment.rs:38`), so bounding one means accounting for that framing, not measuring the value's CBOR against the whole limit. Neither is one call, and no vector row runs these forms with a caller's budget (TS's plain content hash and commitment delegate to them at the default ceiling, so shared vectors reach them only there). | `lang/scala/core/m/hash/TaggedHash.scala:71`; `lang/scala/accumulators/m/ValueCommitment.scala:61`; `ts/core/src/hash.ts:492`; `ts/core/src/commitment.ts:41`; `rs/core/src/hash.rs:368` (no limit) | add the two budgeted forms to Rust, and `limits` rows that run them in all three |
 | GAP-7 | 3 | The Rust JLVM cannot render a program's surface. Python inherits the gap. | `rs/jlvm/src/ast.rs:27` (crate-private, `var` paths only) | port `render.ts`, gated by the TS round trip over every vector program that parses |
-| GAP-8 | 3 | Merkle and trie proofs are produced only by Scala; Java, which binds it, exposes the Merkle producers (`lang/java/src/main/java/xyz/kd5ujc/dilf4s/Merkle.java:150`, `:165`) but no trie producer. Rust and TS build roots, but not proofs. | `lang/scala/accumulators/m/merkle/MerkleTree.scala:122`, `lang/scala/accumulators/m/trie/TrieProof.scala:246` | producers in Rust (and so Python), gated on `merkle_v1.json` `trees` and `trie_v1.json` `fixtures` byte for byte |
-| GAP-9 | 3 | Rust has no Poseidon tree builder. Its `builds` gate, and the `merkle` root check, use a test-local reimplementation. | `rs/proofs/tests/poseidon.rs:304`, `:332`; Scala `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:104`; TS `ts/proofs/src/poseidon.ts:326` | a library builder, the test calling it |
+| GAP-8 | 3 | Merkle and trie proofs are produced only by Scala; Java, which binds it, exposes the Merkle producers (`lang/java/src/main/java/xyz/kd5ujc/dilf4s/Merkle.java:150`, `:165`) but no trie producer. Rust and TS build roots, but not proofs. | `lang/scala/accumulators/m/merkle/MerkleTree.scala:116`, `lang/scala/accumulators/m/trie/TrieProof.scala:246` | producers in Rust (and so Python), gated on `merkle_v1.json` `trees` and `trie_v1.json` `fixtures` byte for byte |
+| GAP-9 | 3 | Rust has no Poseidon tree builder. Its `builds` gate, and the `merkle` root check, use a test-local reimplementation. | `rs/proofs/tests/poseidon.rs:304`, `:332`; Scala `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:103`; TS `ts/proofs/src/poseidon.ts:326` | a library builder, the test calling it |
 | GAP-10 | 3 | No JLVM SDK library computes or checks a proved call's statement. Each client reimplements the input, binding and result digests; only the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:130`). | section 3.12 | a `statement(call)` and `checkStatement` in the JLVM SDKs, gated on `zk_jlvm_v1.json` |
 | GAP-11 | Closed | The SP1 guest's coverage test enumerates the generated `JlvmOp::ALL` and fails when an operation has no `jlvm_v1.json` row returning a value, or lacks a negative-verdict or refusal row where it gives one. The vector file is shared, so this one gate covers every language; Scala's `OpCoverageCases` also sweeps every `Op`. It runs in the path-filtered `sp1-guest` CI job. | `rs/zk/host/tests/guest_matches_native.rs:464`; `lang/scala/jlvm/t/OpCoverageCases.scala:76` | Resolved by #139 |
 | GAP-12 | Closed | `jlvm_v1.json` records each warning's kind and path preview, in order, and Scala, Rust, TS and the SP1 guest compare them exactly. | `lang/scala/jlvm/t/JlvmVectors.scala:275` (the whole file), `:246` (exact warning cases); `rs/jlvm/tests/vectors.rs:160`; `ts/jlvm/test/conformance.test.ts:83`; `rs/zk/cases/src/vectors.rs:77` | Resolved by #163 (reaching `unify/base` in #168) |

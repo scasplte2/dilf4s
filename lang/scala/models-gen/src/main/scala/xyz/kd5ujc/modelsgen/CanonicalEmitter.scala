@@ -350,6 +350,10 @@ object CanonicalEmitter {
     case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"))
     case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"))
     case Groth16 extends NativeErrorFamily(QName("crypto-errors", "groth16-error"))
+    case Merkle extends NativeErrorFamily(QName("proofs-errors", "merkle-error"))
+    case Trie extends NativeErrorFamily(QName("proofs-errors", "trie-error"))
+    case PoseidonMerkle extends NativeErrorFamily(QName("proofs-errors", "poseidon-merkle-error"))
+    case VersionedTrie extends NativeErrorFamily(QName("proofs-errors", "versioned-trie-error"))
   }
 
   object NativeErrorFamily {
