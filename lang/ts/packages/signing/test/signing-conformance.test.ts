@@ -142,7 +142,7 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   }
 
   test("verification verdicts: valid, invalid, or the part refused and its kind", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(453);
+    expect(vectors.verification.length).toBe(457);
     const mismatches: string[] = [];
     for (const c of vectors.verification) {
       const a = adapter(c.scheme);
@@ -255,7 +255,7 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   };
 
   test("key decoding: a wrong length is InvalidEncoding, a well-sized non-key InvalidKey", () => {
-    expect(vectors.keyDecoding.length).toBe(101);
+    expect(vectors.keyDecoding.length).toBe(103);
     const mismatches: string[] = [];
     for (const c of vectors.keyDecoding) {
       const a = adapters[c.scheme];

@@ -72,7 +72,7 @@ fn outcome(r: &Result<(), Groth16Error>) -> ZkGroth16Result {
 #[test]
 fn sp1_groth16() {
     let v = vectors();
-    assert_eq!(v.sp1_groth16.len(), 16);
+    assert_eq!(v.sp1_groth16.len(), 18);
     let vk = sp1::verifying_key().expect("the SP1 verifying key's points are valid");
     assert_eq!(vk.public_inputs(), 5);
     for c in v.sp1_groth16 {

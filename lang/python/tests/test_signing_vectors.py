@@ -94,7 +94,7 @@ def verdict(c: Json) -> Json:
 def test_verification_verdicts() -> None:
     rows = VECTORS["verification"]
     failures(rows, lambda c: None if verdict(c) == c["result"] else f"{c['scheme']} {c['name']}: {verdict(c)}")
-    assert len(rows) == 453, f"{len(rows)} verification cases"
+    assert len(rows) == 457, f"{len(rows)} verification cases"
 
 
 def test_verifying_key_decoding() -> None:
@@ -105,7 +105,7 @@ def test_verifying_key_decoding() -> None:
         got = "accepted" if isinstance(r, Ok) else kind_of(r.error)
         return None if got == c["result"] else f"{c['scheme']} {c['name']}: expected {c['result']}, got {got}"
 
-    assert failures(rows, check) == 53
+    assert failures(rows, check) == 55
 
 
 def test_signing_key_decoding() -> None:

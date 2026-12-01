@@ -369,7 +369,7 @@ def test_bn254_add_mul_and_pairing() -> None:
 
 
 def test_sp1_groth16() -> None:
-    assert len(ZK["sp1Groth16"]) == 16
+    assert len(ZK["sp1Groth16"]) == 18
     vk = ok(Groth16VerifyingKey.sp1(), "the SP1 verifying key")
     assert vk.public_inputs == 5
     for c in ZK["sp1Groth16"]:

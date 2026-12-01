@@ -52,7 +52,7 @@ private[crypto] enum FixtureInvariant {
     expected: Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal],
     actual:   Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal]
   )
-  case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch
+  case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch, ZeroScalar
 }
 
 private[crypto] final case class FixtureViolation(reason: FixtureInvariant) extends RuntimeException {

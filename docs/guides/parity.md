@@ -165,8 +165,8 @@ coverage: `lang/scala/crypto/t/CryptoRefusalCoverageSuite.scala:195`.
 | `bip32Secp256k1`, with `publicDerivation` | gated | gated, `rs/signing/tests/signing_vectors.rs:153` | gated, `ts/signing/test/derivation.test.ts:288` |
 | `ed25519Bip32` (Icarus) | gated | gated, `rs/signing/tests/signing_vectors.rs:153`; `rs/signing/tests/verification_vectors.rs:71` | gated, `ts/signing/test/derivation.test.ts:332` |
 | `blsPop` (3) | gated | gated, `rs/signing/tests/signing_vectors.rs:123`; `rs/signing/tests/verification_vectors.rs:100`. Guest: verification | gated, `ts/signing/test/signing-conformance.test.ts:301` |
-| `verification` (453): verdicts, or the part refused and its kind | gated | gated, `rs/signing/tests/verification_vectors.rs:44`. Coverage: `:115`. Guest: verdicts, and a refusal's kind but not the part refused (it verifies the pair in one call; `rs/zk/cases/src/vectors.rs:153`) | gated, `ts/signing/test/signing-conformance.test.ts:144`. Coverage: `:221` |
-| `keyDecoding` (101) | gated | gated, `rs/signing/tests/signing_vectors.rs:236` (signing keys), `rs/signing/tests/verification_vectors.rs:136` (verifying keys) | gated, `ts/signing/test/signing-conformance.test.ts:257` |
+| `verification` (457): verdicts, or the part refused and its kind | gated | gated, `rs/signing/tests/verification_vectors.rs:44`. Coverage: `:115`. Guest: verdicts, and a refusal's kind but not the part refused (it verifies the pair in one call; `rs/zk/cases/src/vectors.rs:153`) | gated, `ts/signing/test/signing-conformance.test.ts:144`. Coverage: `:221` |
+| `keyDecoding` (103) | gated | gated, `rs/signing/tests/signing_vectors.rs:236` (signing keys), `rs/signing/tests/verification_vectors.rs:136` (verifying keys) | gated, `ts/signing/test/signing-conformance.test.ts:257` |
 | `paths` (54): `InvalidPath` by refusal | gated | gated, `rs/signing/tests/verification_vectors.rs:157`. Coverage: `:176` | gated, `ts/signing/test/signing-conformance.test.ts:274` |
 | `keyRefusals` (23) | gated | gated, `rs/signing/tests/signing_vectors.rs:288`. Coverage: `:302` | gated, `ts/signing/test/signing-conformance.test.ts:211` |
 
@@ -208,7 +208,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 | Section | Scala | Rust | TS |
 |---|---|---|---|
 | `add` (20), `mul` (23), `pairing` (21): EIP-196/197 | gated, `lang/scala/crypto/t/zk/ZkVectors.scala:243` | gated, `rs/proofs/tests/zk.rs:36`, `:45`, `:54`. Coverage: `:87`. Guest: yes (`rs/zk/cases/src/vectors.rs:390`) | gated, `ts/proofs/test/zk.test.ts:29`, `:34`, `:39` |
-| `sp1Groth16` (16): SP1 Groth16 with tamperings | gated, `lang/scala/crypto/t/zk/ZkVectors.scala:243` | gated, `rs/proofs/tests/zk.rs:73`. Guest: yes | gated, `ts/proofs/test/groth16.test.ts:53`. Coverage: `:63` |
+| `sp1Groth16` (18): SP1 Groth16 with tamperings | gated, `lang/scala/crypto/t/zk/ZkVectors.scala:243` | gated, `rs/proofs/tests/zk.rs:73`. Guest: yes | gated, `ts/proofs/test/groth16.test.ts:53`. Coverage: `:63` |
 
 ### `zk_jlvm_v1.json` (`zk-jlvm.md`)
 

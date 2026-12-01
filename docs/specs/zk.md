@@ -34,6 +34,11 @@ A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
 | Invalid proof | A point off the curve, outside the subgroup, or the identity; or an input `≥ r`. |
 | Pairing check failed | The pairing equation does not hold. |
 
+**Order.** The proof's points are checked in the order `A`, `B`, `C`, each whole: its coordinates canonical
+(malformed), then on its curve, then for `B` in the subgroup (invalid proof). A proof with several faults is refused
+for the first met. An `A` off the curve is an invalid proof even when a coordinate of `B` is `≥ p`, and a `B` off the
+twist even when a coordinate of `C` is; `zk_v1.json` pins both pairs.
+
 ### SP1 (`SP1VerifierGroth16.sol`, circuit v6.1.0)
 
 - **`proofBytes`.** `selector (4) ‖ exitCode ‖ vkRoot ‖ nonce ‖ proof (8 words)`, with selector `4388a21c`.
