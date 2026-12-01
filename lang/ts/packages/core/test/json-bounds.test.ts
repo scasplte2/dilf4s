@@ -101,3 +101,12 @@ describe("the exponent budget (canonical-encoding.md section 3)", () => {
     expect(json.parse(long).ok, "a long text without exponents is read").toBe(true);
   });
 });
+
+// the offsets of JsonSyntax and InvalidNumber are informative (conformance.md §3): each SDK counts positions in its own
+// text's units, UTF-16 code units here and in the reference, UTF-8 bytes in Rust and Go; ASCII text gives all the same
+describe("a JSON refusal's offset counts the text's UTF-16 code units", () => {
+  it("past a character outside the BMP (two units, four UTF-8 bytes) and one with a two-byte UTF-8 form", () => {
+    expect(json.parse('"\u{10FFFF}"1.0')).toEqual({ ok: false, error: { kind: "JsonSyntax", offset: 4, reason: "trailingContent" } });
+    expect(json.parse('["é",01]')).toEqual({ ok: false, error: { kind: "InvalidNumber", length: 2, offset: 5 } });
+  });
+});
