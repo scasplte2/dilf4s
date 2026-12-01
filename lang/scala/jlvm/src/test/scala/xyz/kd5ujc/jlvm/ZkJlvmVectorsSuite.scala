@@ -59,7 +59,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
    */
   def resolve(raw: RawFile): Either[FixtureShape, File] = {
     def hex(call: Option[Int], field: ZkJlvmField)(t: String) =
-      ByteVector.fromHex(t).toRight(FixtureShape.ZkJlvmHex(call, field))
+      FixtureHex.digits(t).toRight(FixtureShape.ZkJlvmHex(call, field))
     for {
       key <- hex(None, ZkJlvmField.ProgramVKey)(raw.programVKey)
       _   <- Either.cond(key.size == 32L, (), FixtureShape.ZkJlvmWidth(ZkJlvmField.ProgramVKey, 32L, key.size))
@@ -218,14 +218,17 @@ object ZkJlvmVectorsSuite extends IOSuite {
         def call(values: String, proof: Option[String]) = RawCall("c", "{}", "{}", None, 1L, Json.Null, values, proof)
         val key = "00" * 32
         val cases = Vector(
-          RawFile("zz", Nil)                                   -> FixtureShape.ZkJlvmHex(None, ZkJlvmField.ProgramVKey),
-          RawFile("00" * 31, Nil)                              -> FixtureShape.ZkJlvmWidth(ZkJlvmField.ProgramVKey, 32, 31),
+          RawFile("zz", Nil)      -> FixtureShape.ZkJlvmHex(None, ZkJlvmField.ProgramVKey),
+          RawFile("00" * 31, Nil) -> FixtureShape.ZkJlvmWidth(ZkJlvmField.ProgramVKey, 32, 31),
+          // 63 digits, which scodec would read as 32 bytes, and upper case, are not fixture hex
+          RawFile("0" * 63, Nil)                               -> FixtureShape.ZkJlvmHex(None, ZkJlvmField.ProgramVKey),
+          RawFile("AB" * 32, Nil)                              -> FixtureShape.ZkJlvmHex(None, ZkJlvmField.ProgramVKey),
           RawFile(key, List(call("01", None), call("", None))) -> FixtureShape.ZkJlvmEmpty(1, ZkJlvmField.PublicValues),
           RawFile(key, List(call("0g", None)))                 -> FixtureShape.ZkJlvmHex(Some(0), ZkJlvmField.PublicValues),
           RawFile(key, List(call("01", Some("zz"))))           -> FixtureShape.ZkJlvmHex(Some(0), ZkJlvmField.ProofBytes)
         )
         cases
-          .foldLeft(expect.same(5, cases.size)) { case (acc, (raw, shape)) => acc.and(expect.same(Left(shape), resolve(raw))) }
+          .foldLeft(expect.same(7, cases.size)) { case (acc, (raw, shape)) => acc.and(expect.same(Left(shape), resolve(raw))) }
           .and(expect.same(Right(ByteVector.low(32)), resolve(RawFile(key, Nil)).map(_.programVKey)))
       }
   }

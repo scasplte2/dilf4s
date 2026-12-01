@@ -3,6 +3,17 @@ package xyz.kd5ujc.jlvm
 import xyz.kd5ujc.core.canonical.{CanonicalError, Cbor, DecodeFailure}
 import xyz.kd5ujc.crypto.sigma.SigmaError
 
+/**
+ * Hex in a committed fixture, read strictly: an even count of lowercase digits, nothing else (scodec's `fromHex` also
+ * reads a lone digit, whitespace, separators and upper case, which a fixture must not hold).
+ */
+object FixtureHex {
+  def digits(t: String): Option[scodec.bits.ByteVector] =
+    Option
+      .when(t.length % 2 == 0 && t.forall(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))(scodec.bits.ByteVector.fromHex(t))
+      .flatten
+}
+
 /** zk_jlvm_v1.json's byte fields. */
 enum ZkJlvmField {
   case ProgramVKey, PublicValues, ProofBytes

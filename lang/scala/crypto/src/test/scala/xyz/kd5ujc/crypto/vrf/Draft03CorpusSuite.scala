@@ -7,6 +7,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.Preview
 import xyz.kd5ujc.core.hash.{Hasher, Sha256}
+import xyz.kd5ujc.crypto.FixtureHex
 import xyz.kd5ujc.crypto.curve25519.Point
 import xyz.kd5ujc.crypto.vrf.VrfError.Subject
 import xyz.kd5ujc.models.crypto_errors.VrfErrorKind
@@ -40,6 +41,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     case NoStep(file: CorpusFile, line: Int, columns: Int)
     case UnknownStep(file: CorpusFile, line: Int, tag: Preview)
     case StepInputs(file: CorpusFile, line: Int, step: Step, expected: Int, actual: Int)
+    case StepWidth(file: CorpusFile, line: Int, column: Int, expected: Long, actual: Long)
     case ManifestLine(line: Int)
     case ManifestHex(line: Int)
     case UnknownFile(line: Int, name: Preview)
@@ -65,11 +67,14 @@ object Draft03CorpusSuite extends SimpleIOSuite {
   }
 
   /** The oracle helper's intermediate steps, by the tag its rows carry. */
-  enum Step(val tag: String, val inputs: Int) {
-    case Decode extends Step("d", 1)
-    case Uniform extends Step("u", 1)
-    case Equation extends Step("e", 4)
-    case Transcript extends Step("t", 3)
+  enum Step(val tag: String, val widths: Vector[Option[Long]]) {
+    case Decode extends Step("d", Vector(Some(32L)))
+    case Uniform extends Step("u", Vector(Some(32L)))
+    case Equation extends Step("e", Vector(Some(32L), Some(32L), Some(16L), Some(32L)))
+    case Transcript extends Step("t", Vector(Some(32L), Some(80L), None))
+
+    /** How many inputs the step takes. */
+    def inputs: Int = widths.size
   }
 
   /** A helper step's inputs, by step. */
@@ -112,7 +117,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     parser(file, text(file.name)).leftMap(CorpusViolation(_)).toTry.get
 
   private def hex(file: CorpusFile, line: Int, column: Int)(cell: String): Either[CorpusFault, ByteVector] =
-    ByteVector.fromHex(cell).toRight(CorpusFault.Hex(file, line, column))
+    FixtureHex.digits(cell).toRight(CorpusFault.Hex(file, line, column))
 
   /** Verification rows: `id, pk, proof, alpha`, each cell hex or the oracle's `NULL`. */
   def parseRows(file: CorpusFile, lines: Vector[String]): Either[CorpusFault, Vector[Row]] = parse(lines) {
@@ -145,6 +150,11 @@ object Draft03CorpusSuite extends SimpleIOSuite {
           case (Step.Transcript, Vector(a, b, c))  => Right(StepInput.Transcript(a, b, c))
           case (step, other)                       => Left(CorpusFault.StepInputs(file, i, step, step.inputs, other.size))
         }
+        // each input the step reads at a fixed width (a transcript's message is any length)
+        _ <- step.widths.zip(in).zipWithIndex.traverse_ {
+          case ((Some(w), b), k) => Either.cond(b.size == w, (), CorpusFault.StepWidth(file, i, k + 2, w, b.size))
+          case ((None, _), _)    => Right(())
+        }
       } yield HelperRow(id, input)
     case (other, i) => Left(CorpusFault.NoStep(file, i, other.size))
   }
@@ -167,7 +177,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
         l.split("  ", -1).toVector match {
           case Vector(sum, name) =>
             (
-              ByteVector.fromHex(sum).toRight(CorpusFault.ManifestHex(i)),
+              FixtureHex.digits(sum).toRight(CorpusFault.ManifestHex(i)),
               CorpusFile.values.find(_.name == name).toRight(CorpusFault.UnknownFile(i, Preview.of(name)))
             ).tupled
           case _ => Left(CorpusFault.ManifestLine(i))
@@ -219,9 +229,14 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       parseHelpers(CorpusFile.Helpers, Vector("x")),
       parseHelpers(CorpusFile.Helpers, Vector("x\tq\t00")),
       parseHelpers(CorpusFile.Helpers, Vector("x\td\t00\t00")),
+      parseHelpers(CorpusFile.Helpers, Vector(s"x\te\t${"00" * 32}\t${"00" * 32}\t${"00" * 16}\t${"00" * 31}")),
+      parseHelpers(CorpusFile.Helpers, Vector(s"x\tt\t${"00" * 32}\t${"00" * 79}\t")),
+      // a lone digit or upper case is not corpus hex, though scodec would read them
+      parseRows(CorpusFile.Vectors, Vector("x\t0\t00\t00")),
       parseHelpers(CorpusFile.Helpers, Vector("x\te\t00\tzz\t00\t00")),
       parseResults(CorpusFile.HelperResults, Vector("x\ta\tb")),
       parseResults(CorpusFile.HelperResults, Vector("x\tSMALL:zz")),
+      parseResults(CorpusFile.HelperResults, Vector("x\tAB")),
       parseManifest(Vector("no separator")),
       parseManifest(Vector(s"zz  ${CorpusFile.Vectors.name}")),
       parseManifest(Vector(s"${"00" * 32}  README.md")),
@@ -237,8 +252,12 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       NoStep(CorpusFile.Helpers, 0, 1),
       UnknownStep(CorpusFile.Helpers, 0, Preview.of("q")),
       StepInputs(CorpusFile.Helpers, 0, Step.Decode, 1, 2),
+      StepWidth(CorpusFile.Helpers, 0, 5, 32, 31),
+      StepWidth(CorpusFile.Helpers, 0, 3, 80, 79),
+      Hex(CorpusFile.Vectors, 0, 1),
       Hex(CorpusFile.Helpers, 0, 3),
       Columns(CorpusFile.HelperResults, 0, 2, 3),
+      Hex(CorpusFile.HelperResults, 0, 1),
       Hex(CorpusFile.HelperResults, 0, 1),
       ManifestLine(0),
       ManifestHex(0),

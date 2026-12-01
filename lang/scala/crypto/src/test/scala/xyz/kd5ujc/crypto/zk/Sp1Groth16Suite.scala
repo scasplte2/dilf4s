@@ -24,7 +24,7 @@ abstract class Sp1Groth16Checks extends IOSuite {
 
   def sharedResource: Resource[IO, Env] =
     engine.evalMap(e =>
-      IO.blocking(Env(e, ZkVectors.sp1Proof(ZkVectors.Sp1Fixture.Premium), ZkVectors.sp1Proof(ZkVectors.Sp1Fixture.Shielded)))
+      IO.blocking(Env(e, ZkFixtures.sp1Proof(ZkFixtures.Sp1Fixture.Premium), ZkFixtures.sp1Proof(ZkFixtures.Sp1Fixture.Shielded)))
     )
 
   /** A test on the engine and fixtures, run inside IO so a failure stays in the test. */
@@ -162,7 +162,7 @@ abstract class Sp1Groth16Checks extends IOSuite {
 object Sp1Groth16Checks {
 
   /** The engine under test and the two real proofs. */
-  final case class Env(engine: Bn254Engine, premium: ZkVectors.Sp1Proof, shielded: ZkVectors.Sp1Proof)
+  final case class Env(engine: Bn254Engine, premium: ZkFixtures.Sp1Proof, shielded: ZkFixtures.Sp1Proof)
 }
 
 object Sp1Groth16Suite extends Sp1Groth16Checks {

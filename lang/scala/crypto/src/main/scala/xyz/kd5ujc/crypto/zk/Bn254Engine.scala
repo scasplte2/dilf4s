@@ -112,11 +112,16 @@ object Bn254Engine {
       }
     }
 
-    /** One call into the library, with a fresh output buffer that never escapes; a failure it throws is retained. */
+    /**
+     * One call into the library, with a fresh output buffer that never escapes. A failure it throws is retained: a
+     * non-fatal one, or the native method failing to link (a `LinkageError`, which `NonFatal` does not cover).
+     */
     private def run(operation: GnarkOperation, input: ByteVector): Either[ZkError, ByteVector] = {
       val out = new Array[Byte](operation.outputSize)
       Either
-        .catchNonFatal(perform(operation.code, input.toArray, input.size.toInt, out))
+        .catchOnly[UnsatisfiedLinkError](Either.catchNonFatal(perform(operation.code, input.toArray, input.size.toInt, out)))
+        .leftWiden[Throwable]
+        .flatten
         .leftMap(e => ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(e)))
         .flatMap(code => Either.cond(code == LibGnarkEIP196.EIP196_ERR_CODE_SUCCESS, ByteVector.view(out), failure(operation, input)(code)))
     }

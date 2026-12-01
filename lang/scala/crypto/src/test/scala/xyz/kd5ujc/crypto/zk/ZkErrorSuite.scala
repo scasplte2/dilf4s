@@ -184,6 +184,15 @@ object ZkErrorSuite extends SimpleIOSuite {
         )
       )
       .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkFailure(thrown))), onEach(throwing)))
+      .and {
+        // the native method failing to link is fatal to NonFatal, and still a typed refusal here
+        val unlinked = new UnsatisfiedLinkError("no gnark")
+        Bn254Engine.native((_, _, _, _) => Left[Throwable, Int](unlinked).toTry.get).add(g1, g1) match {
+          case Left(ZkError.Malformed(MalformedReason.GnarkFailure(retained))) =>
+            expect(retained eq unlinked, "the link failure is the cause")
+          case other => failure(s"expected the link failure retained, got $other")
+        }
+      }
       .and(throwing.add(g1, g1) match {
         case Left(ZkError.Malformed(MalformedReason.GnarkFailure(retained))) =>
           expect(retained eq thrown, "the thrown failure is the cause")

@@ -9,8 +9,8 @@ import xyz.kd5ujc.crypto.{FixtureInvariant, FixtureViolation}
 import xyz.kd5ujc.models.crypto_errors.Groth16ErrorKind
 import xyz.kd5ujc.models.zk_vectors.ZkGroth16Result
 
+import io.circe.Json
 import io.circe.syntax._
-import io.circe.{Json, parser}
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
 
@@ -23,36 +23,7 @@ object ZkVectors {
   val path: Path = Paths.get("shared", "vectors", "zk_v1.json")
 
   /** A committed fixture that does not parse or decode fails generation with circe's own failure. */
-  private def get[A](e: Either[io.circe.Error, A]): A = e.toTry.get
-
-  private def read(name: String): Json =
-    get(parser.parse(new String(Files.readAllBytes(Paths.get("docs", "test-vectors", "zk", name)), UTF_8)))
-
-  /**
-   * go-ethereum's precompile vectors as (name, input, expected output), every row of the corpus; the precompiles
-   * zero-pad short input, which callers apply. A committed file that is not such a corpus fails with circe's failure or
-   * a [[FixtureViolation]] naming the corpus, row and field.
-   */
-  def geth(corpus: GethCorpus): List[(String, ByteVector, ByteVector)] = {
-    val rows = get(read(s"${corpus.file}.json").as[List[Json]]).zipWithIndex.map {
-      case (m, row) =>
-        def hx(field: GethField) =
-          ByteVector
-            .fromHex(get(m.hcursor.get[String](field.name)))
-            .toRight(FixtureViolation(FixtureInvariant.GethHex(corpus, row, field)))
-            .toTry
-            .get
-        (get(m.hcursor.get[String]("Name")), hx(GethField.Input), hx(GethField.Expected))
-    }
-    FixtureViolation.ensure(rows.size == corpus.rows, FixtureInvariant.GethRows(corpus, rows.size))
-    rows
-  }
-
-  /** A go-ethereum row's hex fields. */
-  enum GethField(val name: String) {
-    case Input extends GethField("Input")
-    case Expected extends GethField("Expected")
-  }
+  import ZkFixtures.{GethCorpus, Sp1Fixture, geth, sp1Proof}
 
   /** A pairing precompile's output: one, or zero; any other word is not a result. */
   private def pairingOutput(row: Int, out: ByteVector): Boolean =
@@ -60,13 +31,6 @@ object ZkVectors {
       .toRight(FixtureViolation(FixtureInvariant.GethPairingOutput(row)))
       .toTry
       .get
-
-  /** go-ethereum's corpora and their row counts: each is replayed whole. */
-  enum GethCorpus(val file: String, val rows: Int) {
-    case Add extends GethCorpus("bn256Add", 16)
-    case Mul extends GethCorpus("bn256ScalarMul", 19)
-    case Pairing extends GethCorpus("bn256Pairing", 14)
-  }
 
   private val engine = Bn254Engine.reference
 
@@ -126,7 +90,7 @@ object ZkVectors {
   private def malformed(r: ZkError.MalformedReason): Either[ZkError, Nothing] = Left(ZkError.Malformed(r))
   private def invalid(r:   ZkError.PointReason): Either[ZkError, Nothing] = Left(ZkError.InvalidPoint(r))
 
-  val adds: List[Json] =
+  def adds: List[Json] =
     geth(GethCorpus.Add).map {
       case (n, in, out) => val x = in.take(128).padRight(128); add(s"go-ethereum $n", x.take(64), x.drop(64), Right(out))
     } ++
@@ -137,7 +101,7 @@ object ZkVectors {
       add("the identity and G", ByteVector.low(64), g1, Right(g1))
     )
 
-  val muls: List[Json] =
+  def muls: List[Json] =
     geth(GethCorpus.Mul).map {
       case (n, in, out) => val x = in.take(96).padRight(96); mul(s"go-ethereum $n", x.take(64), x.drop(64), Right(out))
     } ++
@@ -154,7 +118,7 @@ object ZkVectors {
       )
     )
 
-  val pairings: List[Json] =
+  def pairings: List[Json] =
     geth(GethCorpus.Pairing).zipWithIndex.map {
       case ((n, in, out), row) =>
         // every row is whole pairs: a row of another width would fail generation here, not be skipped
@@ -172,54 +136,6 @@ object ZkVectors {
     )
 
   // ---- SP1 Groth16
-
-  /** An SP1 proof: a 32-byte program key, non-empty public values, and the wrapper's proof bytes. */
-  final case class Sp1Proof(vkey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector)
-
-  /** metakit's SP1 proofs. */
-  enum Sp1Fixture(val file: String) {
-    case Premium extends Sp1Fixture("sp1-groth16-premium.json")
-    case Shielded extends Sp1Fixture("sp1-groth16-shielded.json")
-  }
-
-  /** An SP1 fixture's hex fields. */
-  enum Sp1Field(val name: String) {
-    case Vkey extends Sp1Field("vkey")
-    case PublicValues extends Sp1Field("publicValues")
-    case ProofBytes extends Sp1Field("proofBytes")
-  }
-
-  /**
-   * An SP1 fixture, its fields checked before any is read by position: the program key and proof bytes at their exact
-   * widths, the public values non-empty. A file that is not such a fixture fails with circe's failure or a
-   * [[FixtureViolation]] naming the fixture and field.
-   */
-  def sp1Proof(which: Sp1Fixture): Sp1Proof = sp1ProofOf(which, read(which.file))
-
-  /** [[sp1Proof]] of a fixture's JSON. */
-  def sp1ProofOf(which: Sp1Fixture, json: Json): Sp1Proof = {
-    val c = json.hcursor
-    def hx(field: Sp1Field) =
-      ByteVector
-        .fromHex(get(c.get[String](field.name)).stripPrefix("0x"))
-        .toRight(FixtureViolation(FixtureInvariant.Sp1Hex(which, field)))
-        .toTry
-        .get
-    def width(field: Sp1Field, b: ByteVector, expected: Long): ByteVector = {
-      FixtureViolation.ensure(b.size == expected, FixtureInvariant.Sp1Width(which, field, expected, b.size))
-      b
-    }
-    val values = hx(Sp1Field.PublicValues)
-    FixtureViolation.ensure(values.nonEmpty, FixtureInvariant.Sp1Empty(which, Sp1Field.PublicValues))
-    Sp1Proof(
-      width(Sp1Field.Vkey, hx(Sp1Field.Vkey), 32L),
-      values,
-      width(Sp1Field.ProofBytes, hx(Sp1Field.ProofBytes), Sp1Groth16.ProofLength)
-    )
-  }
-
-  private val premium = sp1Proof(Sp1Fixture.Premium)
-  private val shielded = sp1Proof(Sp1Fixture.Shielded)
 
   private def flip(b:    ByteVector, i: Long): ByteVector = b.update(i, (b(i) ^ 1).toByte)
   private def setWord(b: ByteVector, i: Int, v: BigInt): ByteVector = b.patch(4L + 32L * i, word(v))
@@ -248,8 +164,8 @@ object ZkVectors {
       ).asJson
     )
 
-  val sp1Groth16: List[Json] = {
-    val f = premium
+  def sp1Groth16: List[Json] = {
+    val (f, shielded) = (sp1Proof(Sp1Fixture.Premium), sp1Proof(Sp1Fixture.Shielded))
     val p = f.proofBytes
     // proof words start at word 3 (after exit code, VK root, nonce): A.x, A.y, B (4 words), C.x, C.y
     val nonSub = List(

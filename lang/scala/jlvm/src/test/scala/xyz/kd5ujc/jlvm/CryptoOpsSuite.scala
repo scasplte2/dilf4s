@@ -7,8 +7,8 @@ import cats.effect.std.SecureRandom
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError, SigmaProp, SigmaProver}
 import xyz.kd5ujc.crypto.signing._
@@ -645,10 +645,6 @@ object CryptoOpsSuite extends IOSuite with Checkers {
 
   test("structured hostile input to the signature and sigma ops gives the typed error the specs define") { b =>
     IO {
-      def is(op: Op, args: CanonicalValue*)(want: VerificationOutcome) = {
-        val o = outcome(b.ops(op, args.toVector))
-        expect(o == want, s"${op.wire}(${args.map(_.toString.take(48)).mkString(", ")}): expected $want, got $o")
-      }
       def arr(vs:   CanonicalValue*): CanonicalValue = array(vs)
       def node(kvs: (String, CanonicalValue)*): CanonicalValue = JlvmFixtureFailure.value(CanonicalValue.map(kvs.toList))
       def int(n:    Int): CanonicalValue = CInt(n)
@@ -664,56 +660,108 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       val dhtuple = node("type" -> text("dhtuple"), "g" -> g, "h" -> g, "u" -> identity33, "v" -> identity33)
       val threshold = node("type" -> text("threshold"), "k" -> int(5), "children" -> arr(dlog(g), dlog(g)))
       val wide = node("type" -> text("or"), "children" -> arr(Vector.fill(256)(dlog(g))*))
+      import JlvmError.{ArgumentCount, CryptoReason, Role, TypeReason}
+      import SigmaError.{PointRole, PropositionKind, PropositionReason}
+      // the whole refusal of each fixed input: its operation, reason and the typed cause it carries
+      def refuses(op: Op, args: CanonicalValue*)(error: JlvmError) =
+        expect.same(Some(Left(error)), b.ops(op, args.toVector))
+      def arity(op: Op, actual: Int) = JlvmError.Arity(op, ArgumentCount.Exactly(3), actual)
+      def kind(op: Op, expected: ValueKind, actual: ValueKind, role: Role = Role.Argument) =
+        JlvmError.Type(op, TypeReason.Expected(Vector(expected), actual, role))
+      def signing(op: Op)(e: CryptoError) = JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Signing(e)))
+      def sigmaOf(op: Op)(e: SigmaError) = JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Sigma(e)))
+      val shortBlsKey =
+        CryptoError.InvalidEncoding(CryptoError.Subject.VerifyingKey(CryptoError.Scheme.Bls), CryptoError.EncodingReason.Length(48, 1))
+      // blst's own failure is a foreign cause: its operation, class and diagnostic are compared, not its identity
+      def blst(op: Op, args: CanonicalValue*)(operation: CryptoError.Operation)(expected: CryptoError.BackendFailure => CryptoError) =
+        b.ops(op, args.toVector) match {
+          case Some(Left(JlvmError.Crypto(`op`, CryptoReason.Refused(CryptoCause.Signing(e), Role.Argument)))) =>
+            val backend = e match {
+              case CryptoError.InvalidKey(CryptoError.KeyReason.Decode(_, CryptoError.DecodeFailure.Backend(f))) => Some(f)
+              case CryptoError.InvalidEncoding(_, CryptoError.EncodingReason.BlsDecode(f))                       => Some(f)
+              case _                                                                                             => None
+            }
+            backend.fold(failure(s"${op.wire}: expected a blst failure, got $e")) { f =>
+              expect
+                .same(expected(f), e)
+                .and(expect.same(operation, f.operation))
+                .and(expect.same(classOf[RuntimeException], f.cause.getClass))
+                .and(expect.same("BLST_ERROR: bad point encoding", f.cause.getMessage))
+            }
+          case other => failure(s"${op.wire}: expected a blst refusal, got $other")
+        }
       val bls =
-        is(Op.BlsVerify)(VerificationOutcome.Error(JlvmErrorKind.Arity))
-          .and(is(Op.BlsVerify, msg, msg)(VerificationOutcome.Error(JlvmErrorKind.Arity)))
-          .and(is(Op.BlsVerify, int(1), int(2), int(3))(VerificationOutcome.Error(JlvmErrorKind.Type)))
-          .and(is(Op.BlsVerify, text("0xabc"), msg, aggregate)(VerificationOutcome.Error(JlvmErrorKind.Type)))
-          .and(is(Op.BlsVerify, msg, msg, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
+        refuses(Op.BlsVerify)(JlvmError.Arity(Op.BlsVerify, ArgumentCount.Exactly(3), 0))
+          .and(refuses(Op.BlsVerify, msg, msg)(arity(Op.BlsVerify, 2)))
+          .and(refuses(Op.BlsVerify, int(1), int(2), int(3))(kind(Op.BlsVerify, ValueKind.Bytes, ValueKind.Int)))
+          .and(refuses(Op.BlsVerify, text("0xabc"), msg, aggregate)(kind(Op.BlsVerify, ValueKind.Bytes, ValueKind.Text)))
+          .and(refuses(Op.BlsVerify, msg, msg, msg)(signing(Op.BlsVerify)(shortBlsKey)))
           .and(
-            is(Op.BlsVerify, CBytes(ByteVector.fill(48)(0x11)), msg, CBytes(ByteVector.fill(96)(0x33)))(
-              VerificationOutcome.Error(JlvmErrorKind.Crypto)
+            blst(Op.BlsVerify, CBytes(ByteVector.fill(48)(0x11)), msg, CBytes(ByteVector.fill(96)(0x33)))(
+              CryptoError.Operation.BlsG1Decode
+            )(f => CryptoError.InvalidKey(CryptoError.KeyReason.Decode(CryptoError.Scheme.Bls, CryptoError.DecodeFailure.Backend(f))))
+          )
+          .and(refuses(Op.BlsAggregateVerify)(arity(Op.BlsAggregateVerify, 0)))
+          .and(expect.same(Some(Right(False)), b.ops(Op.BlsAggregateVerify, Vector(arr(), msg, aggregate))))
+          .and(
+            refuses(Op.BlsAggregateVerify, msg, msg, aggregate)(kind(Op.BlsAggregateVerify, ValueKind.Array, ValueKind.Bytes, Role.Keys))
+          )
+          .and(refuses(Op.BlsAggregateVerify, arr(Vector.fill(5000)(msg)*), msg, aggregate)(signing(Op.BlsAggregateVerify)(shortBlsKey)))
+          .and(refuses(Op.BlsAggregateVerify, arr(int(1)), int(2), int(3))(kind(Op.BlsAggregateVerify, ValueKind.Bytes, ValueKind.Int)))
+          .and(
+            blst(Op.BlsAggregateVerify, arr(blsKey), msg, CBytes(ByteVector.fill(96)(0x33)))(CryptoError.Operation.BlsG2Decode)(f =>
+              CryptoError.InvalidEncoding(CryptoError.Subject.Signature(CryptoError.Scheme.Bls), CryptoError.EncodingReason.BlsDecode(f))
             )
           )
-          .and(is(Op.BlsAggregateVerify)(VerificationOutcome.Error(JlvmErrorKind.Arity)))
-          .and(expect.same(Some(Right(False)), b.ops(Op.BlsAggregateVerify, Vector(arr(), msg, aggregate))))
-          .and(is(Op.BlsAggregateVerify, msg, msg, aggregate)(VerificationOutcome.Error(JlvmErrorKind.Type)))
-          .and(is(Op.BlsAggregateVerify, arr(Vector.fill(5000)(msg)*), msg, aggregate)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.BlsAggregateVerify, arr(int(1)), int(2), int(3))(VerificationOutcome.Error(JlvmErrorKind.Type)))
-          .and(
-            is(Op.BlsAggregateVerify, arr(blsKey), msg, CBytes(ByteVector.fill(96)(0x33)))(VerificationOutcome.Error(JlvmErrorKind.Crypto))
-          )
       val schnorr =
-        is(Op.SchnorrVerify)(VerificationOutcome.Error(JlvmErrorKind.Arity))
-          .and(is(Op.SchnorrVerify, g, msg)(VerificationOutcome.Error(JlvmErrorKind.Arity)))
-          .and(is(Op.SchnorrVerify, int(1), int(2), int(3))(VerificationOutcome.Error(JlvmErrorKind.Type)))
+        refuses(Op.SchnorrVerify)(arity(Op.SchnorrVerify, 0))
+          .and(refuses(Op.SchnorrVerify, g, msg)(arity(Op.SchnorrVerify, 2)))
+          .and(refuses(Op.SchnorrVerify, int(1), int(2), int(3))(kind(Op.SchnorrVerify, ValueKind.Bytes, ValueKind.Int)))
           .and(
-            is(Op.SchnorrVerify, CBytes(hex"04" ++ ByteVector.fill(32)(1)), msg, proof56)(VerificationOutcome.Error(JlvmErrorKind.Crypto))
+            refuses(Op.SchnorrVerify, CBytes(hex"04" ++ ByteVector.fill(32)(1)), msg, proof56)(
+              sigmaOf(Op.SchnorrVerify)(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.InvalidPrefix(4)))
+            )
           )
-          .and(is(Op.SchnorrVerify, CBytes(hex"02" ++ ByteVector.high(32)), msg, proof56)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SchnorrVerify, identity33, msg, proof56)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SchnorrVerify, g, msg, CBytes(hex"dead"))(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SchnorrVerify, g, msg, zIsQ)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SchnorrVerify, g, text("0xabc"), proof56)(VerificationOutcome.Error(JlvmErrorKind.Type)))
-          .and(is(Op.SchnorrVerify, g, msg, proof56)(VerificationOutcome.BooleanValue))
-      val sigma =
-        is(Op.SigmaVerify)(VerificationOutcome.Error(JlvmErrorKind.Arity))
-          .and(is(Op.SigmaVerify, dlog(g), proof56)(VerificationOutcome.Error(JlvmErrorKind.Arity)))
-          .and(is(Op.SigmaVerify, msg, proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, node("type" -> text("xor"), "pk" -> g), proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, node("type" -> text("dlog")), proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, dlog(identity33), proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, dhtuple, proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, threshold, proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, dlog(g), zIsQ, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, dlog(g), CBytes(ByteVector.low(200000)), msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, deep, proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, wide, proof56, msg)(VerificationOutcome.Error(JlvmErrorKind.Crypto)))
-          .and(is(Op.SigmaVerify, dlog(g), proof56, int(1))(VerificationOutcome.Error(JlvmErrorKind.Type)))
           .and(
-            is(Op.SigmaVerify, dlog(g), proof56, text("0xZZ"))(VerificationOutcome.Error(JlvmErrorKind.Type))
-          ) // not 0x-hex, so text, not bytes
-          .and(is(Op.SigmaVerify, dlog(g), proof56, msg)(VerificationOutcome.BooleanValue))
+            refuses(Op.SchnorrVerify, CBytes(hex"02" ++ ByteVector.high(32)), msg, proof56)(
+              sigmaOf(Op.SchnorrVerify)(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.InvalidPoint))
+            )
+          )
+          .and(
+            refuses(Op.SchnorrVerify, identity33, msg, proof56)(
+              sigmaOf(Op.SchnorrVerify)(SigmaError.InvalidProposition(PropositionReason.Identity(PointRole.PublicKey)))
+            )
+          )
+          .and(refuses(Op.SchnorrVerify, g, msg, CBytes(hex"dead"))(sigmaOf(Op.SchnorrVerify)(SigmaError.ProofLength(56, 2))))
+          .and(refuses(Op.SchnorrVerify, g, msg, zIsQ)(sigmaOf(Op.SchnorrVerify)(SigmaError.ResponseOutOfRange)))
+          .and(refuses(Op.SchnorrVerify, g, text("0xabc"), proof56)(kind(Op.SchnorrVerify, ValueKind.Bytes, ValueKind.Text)))
+          .and(expect.same(Some(Right(False)), b.ops(Op.SchnorrVerify, Vector(g, msg, proof56))))
+      def proposition(r: PropositionReason) = sigmaOf(Op.SigmaVerify)(SigmaError.InvalidProposition(r))
+      val sigma =
+        refuses(Op.SigmaVerify)(arity(Op.SigmaVerify, 0))
+          .and(refuses(Op.SigmaVerify, dlog(g), proof56)(arity(Op.SigmaVerify, 2)))
+          .and(refuses(Op.SigmaVerify, msg, proof56, msg)(proposition(PropositionReason.ExpectedObject)))
+          .and(refuses(Op.SigmaVerify, node("type" -> text("xor"), "pk" -> g), proof56, msg)(proposition(PropositionReason.UnknownType)))
+          .and(
+            refuses(Op.SigmaVerify, node("type" -> text("dlog")), proof56, msg)(
+              proposition(PropositionReason.Fields(PropositionKind.Dlog, 1))
+            )
+          )
+          .and(refuses(Op.SigmaVerify, dlog(identity33), proof56, msg)(proposition(PropositionReason.Identity(PointRole.PublicKey))))
+          .and(refuses(Op.SigmaVerify, dhtuple, proof56, msg)(proposition(PropositionReason.Identity(PointRole.U))))
+          .and(refuses(Op.SigmaVerify, threshold, proof56, msg)(proposition(PropositionReason.Threshold(5, 2))))
+          .and(refuses(Op.SigmaVerify, dlog(g), zIsQ, msg)(sigmaOf(Op.SigmaVerify)(SigmaError.ResponseOutOfRange)))
+          .and(
+            refuses(Op.SigmaVerify, dlog(g), CBytes(ByteVector.low(200000)), msg)(
+              sigmaOf(Op.SigmaVerify)(SigmaError.ProofLength(56, 200000))
+            )
+          )
+          .and(refuses(Op.SigmaVerify, deep, proof56, msg)(proposition(PropositionReason.Depth(64))))
+          .and(refuses(Op.SigmaVerify, wide, proof56, msg)(proposition(PropositionReason.Children(255))))
+          .and(refuses(Op.SigmaVerify, dlog(g), proof56, int(1))(kind(Op.SigmaVerify, ValueKind.Bytes, ValueKind.Int)))
+          // not 0x-hex, so text, not bytes
+          .and(refuses(Op.SigmaVerify, dlog(g), proof56, text("0xZZ"))(kind(Op.SigmaVerify, ValueKind.Bytes, ValueKind.Text)))
+          .and(expect.same(Some(Right(False)), b.ops(Op.SigmaVerify, Vector(dlog(g), proof56, msg))))
       bls.and(schnorr).and(sigma)
     }
   }

@@ -16,14 +16,14 @@ object Bn254Suite extends IOSuite with Checkers {
   type Res = Bn254Engine
   def sharedResource: Resource[IO, Bn254Engine] = Resource.eval(Bn254Engine.gnark[IO])
 
-  import ZkVectors.GethCorpus
+  import ZkFixtures.GethCorpus
 
   /** go-ethereum's corpus, read through the vector generator's typed reader: every row, or a typed fixture failure. */
   private def replay(corpus: GethCorpus, count: Int, on: String = "the precompile functions")(
     f: Bn254Engine => ByteVector => Either[ZkError, ByteVector]
   ) =
     test(s"${corpus.file}: go-ethereum vectors, on $on") { gnark =>
-      IO.blocking(ZkVectors.geth(corpus)).map { vs =>
+      IO.blocking(ZkFixtures.geth(corpus)).map { vs =>
         expect.same(count, vs.size).and(vs.foldMap { case (n, in, out) => expect.same(Right(out), f(gnark)(in)).and(expect(true, n)) })
       }
     }
