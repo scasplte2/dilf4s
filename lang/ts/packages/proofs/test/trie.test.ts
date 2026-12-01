@@ -332,4 +332,13 @@ describe("producing proofs", () => {
       expect(expectErr(TRIE.fromRecords(T, at), shape), `${shape} at the limit, internally`).toEqual(atLimit(limit - base));
     }
   });
+
+  it("segment bytes wider than MAX_PROOF_WEIGHT, whose count matches them, are refused by their length, uncopied", () => {
+    const over = { kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` };
+    const huge = new Uint8Array(new SharedArrayBuffer(64 << 20));
+    const before = process.memoryUsage().arrayBuffers;
+    const refused = trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(huge.length) * 8n, b: huge }, v: new Uint8Array(32) }]);
+    expect(process.memoryUsage().arrayBuffers - before, "the 64 MiB segment was not copied").toBeLessThan(1 << 20);
+    expect(expectErr(refused, "over"), "refused by its weight").toEqual(over);
+  });
 });
