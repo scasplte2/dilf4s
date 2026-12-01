@@ -59,8 +59,8 @@ object CodecSuite extends SimpleIOSuite {
     val widest = CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect
       .same(
-        Left(DecodeReason.IntegerRange(33219, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1)))),
-        Codec.uint.decoder.decode(widest).left.map(_.reason)
+        Left(DecodeFailure(Nil, DecodeReason.IntegerRange(33219, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1))))),
+        Codec.uint.decoder.decode(widest)
       )
       .and(
         expect.same(
@@ -75,8 +75,8 @@ object CodecSuite extends SimpleIOSuite {
 
   pureTest("a refused literal is named by the size of what came instead") {
     expect.same(
-      Left(DecodeReason.IntegerLiteral(7, 33219)),
-      Codec.literalInt(7).decoder.decode(CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)).left.map(_.reason)
+      Left(DecodeFailure(Nil, DecodeReason.IntegerLiteral(7, 33219))),
+      Codec.literalInt(7).decoder.decode(CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1))
     )
   }
 

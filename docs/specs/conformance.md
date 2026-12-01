@@ -475,7 +475,8 @@ checked wrapper of a caller's key) before a refusal names it.
   a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length),
   stay strings: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
-  codec's expected literal is a schema constant, quoted as it is; a refused integer is named by its bit length. Scala
+  codec's expected literal is a schema constant, quoted as it is (Scala previews an expected text literal and writes an
+  expected integer literal, an `Int`, as its digits); a refused integer is named by its bit length. Scala
   holds an integer range's ends exactly within 128 bits and a wider end by its sign and bit length (`IntegerBound`),
   and previews a pattern and an enumeration's name. The crypto and hash families' error types are
   generated from `crypto-errors.cddl` and `hash-errors.cddl` (§6), which admit text, integers, booleans, kinds and

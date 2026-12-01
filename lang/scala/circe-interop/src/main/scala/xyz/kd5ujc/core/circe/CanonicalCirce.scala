@@ -108,18 +108,20 @@ object CanonicalCirce {
   def decode[A: Decoder](value: CanonicalValue): Either[CanonicalError, A] =
     toCirce(value).flatMap(_.as[A].leftMap(e => TypeMismatch(refusal(e))))
 
-  // A decoder is the program's, and the projection never throws on what it returns: an absent (null) text is previewed
-  // as empty, an absent value is JSON null, an absent reason is an empty custom one, and an absent history or step
-  // names no path.
-  private def refusal(e: DecodingFailure): SchemaReason =
-    SchemaReason.JsonDecoderRefusal(
-      Option(e.reason).fold[JsonDecoderReason](JsonDecoderReason.Custom(text(Option.empty))) {
-        case Reason.WrongTypeExpectation(expected, json) => JsonDecoderReason.WrongType(text(Option(expected)), kind(Option(json)))
-        case Reason.MissingField                         => JsonDecoderReason.MissingField
-        case Reason.CustomReason(message)                => JsonDecoderReason.Custom(text(Option(message)))
-      },
-      Option(e.history).flatMap(path)
+  // A decoder is the program's, and the projection never throws on what it returns: an absent (null) failure or
+  // reason is an empty custom reason, an absent text is previewed as empty, an absent value is JSON null, and an absent
+  // history or step names no path.
+  private def refusal(failure: DecodingFailure): SchemaReason =
+    Option(failure).fold(SchemaReason.JsonDecoderRefusal(JsonDecoderReason.Custom(text(Option.empty)), None))(e =>
+      SchemaReason
+        .JsonDecoderRefusal(Option(e.reason).fold(JsonDecoderReason.Custom(text(Option.empty)))(reason), Option(e.history).flatMap(path))
     )
+
+  private def reason(r: Reason): JsonDecoderReason = r match {
+    case Reason.WrongTypeExpectation(expected, json) => JsonDecoderReason.WrongType(text(Option(expected)), kind(Option(json)))
+    case Reason.MissingField                         => JsonDecoderReason.MissingField
+    case Reason.CustomReason(message)                => JsonDecoderReason.Custom(text(Option(message)))
+  }
 
   private def text(s: Option[String]): Preview = Preview.of(s.getOrElse(""))
 

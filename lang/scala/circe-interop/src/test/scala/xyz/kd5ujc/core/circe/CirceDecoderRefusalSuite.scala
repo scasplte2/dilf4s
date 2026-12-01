@@ -128,7 +128,9 @@ object CirceDecoderRefusalSuite extends FunSuite {
       DecodingFailure(Reason.MissingField, List(Option.empty[CursorOp].orNull)) -> mismatch(MissingField, None),
       DecodingFailure(Reason.MissingField, Option.empty[List[CursorOp]].orNull) -> mismatch(MissingField, None)
     )
-    cases.foldLeft(expect.same(8, cases.size)) {
+    // a decoder may also refuse with no failure at all
+    val all = cases :+ (Option.empty[DecodingFailure].orNull -> mismatch(Custom(Preview.of("")), None))
+    all.foldLeft(expect.same(9, all.size)) {
       case (acc, (failure, expected)) => acc.and(expect.same(expected, refusing(failure)))
     }
   }
