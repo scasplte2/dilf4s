@@ -164,12 +164,12 @@ object EcrecoverSuite extends IOSuite with Checkers {
       ByteVector.fill(65)(0),
       tagged(0, gx),
       tagged(0, gx, gy),
-      // hybrid, each tag with the y of its parity (which BouncyCastle's decoder reads) and with the other
+      // X9.62's hybrid forms, each tag with the y of its parity (which BouncyCastle's decoder reads) and with the other
       tagged(6, gx, gy),
       tagged(7, gx, negGy),
       tagged(6, gx, negGy),
       tagged(7, gx, gy),
-      // compact
+      // the compact form of RustCrypto's sec1 crate, which the Rust implementation reads (parity.md GAP-22)
       tagged(5, gx),
       tagged(4, gx),
       tagged(2, gx, gy),
