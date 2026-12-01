@@ -106,7 +106,7 @@ object SdkSources {
   def readSchemas(dir: Path): IO[Vector[(String, String)]] =
     listFiles(dir, ".cddl")
       .flatMap(ps =>
-        IO.raiseWhen(ps.isEmpty)(new java.io.FileNotFoundException(s"no .cddl schemas in $dir"))
+        IO.raiseWhen(ps.isEmpty)(GenError.Failure(GenError.NoSchemas(dir.toString)))
           .as(ps)
       )
       .flatMap(

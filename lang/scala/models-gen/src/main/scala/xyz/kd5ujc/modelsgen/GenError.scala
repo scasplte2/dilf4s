@@ -24,6 +24,9 @@ enum GenError:
   case SamplingCycle(rule: QName)
   case EmptyIntegerDomain(lower: BigInt, upper: BigInt)
 
+  /** A schema directory that is missing or holds no `.cddl` file: generating from it would empty every output. */
+  case NoSchemas(dir: String)
+
   def message: String = this match
     case Parse(f, e)            => s"$f: ${e.message}"
     case Io(p, c)               => s"$p: $c"
@@ -40,6 +43,7 @@ enum GenError:
     case CyclicExpansion(q)         => s"cyclic expansion of `$q`"
     case EmptyIntegerDomain(lo, hi) => s"cannot sample an empty integer domain ($lo .. $hi)"
     case SamplingCycle(q)           => s"recursive sampling of `$q` cannot terminate beyond the depth cutoff"
+    case NoSchemas(d)               => s"no .cddl schemas in $d"
 
 object GenError {
   final case class Failure(error: GenError) extends RuntimeException(error.message) {
@@ -48,7 +52,7 @@ object GenError {
       case GenError.Defect(_, cause) => cause
       case GenError.Parse(_, _) | GenError.UnknownModule(_, _) | GenError.UnresolvedName(_, _) | GenError.ArityMismatch(_, _, _) |
           GenError.Unsupported(_, _) | GenError.NameClash(_, _, _) | GenError.ReservedName(_, _, _) | GenError.BadConfig(_, _) |
-          GenError.CyclicExpansion(_) | GenError.SamplingCycle(_) | GenError.EmptyIntegerDomain(_, _) =>
+          GenError.CyclicExpansion(_) | GenError.SamplingCycle(_) | GenError.EmptyIntegerDomain(_, _) | GenError.NoSchemas(_) =>
         super.getCause
     }
   }

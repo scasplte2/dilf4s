@@ -172,7 +172,8 @@ object SdkSourcesSuite extends SimpleIOSuite {
   }
 
   test("a missing schema directory is an error, not an empty schema set (SdkMain would delete every model)") {
-    SdkSources.readSchemas(java.nio.file.Paths.get("shared", "no-such-schemas")).attempt.map(r => expect(r.isLeft, r.toString))
+    val dir = java.nio.file.Paths.get("shared", "no-such-schemas")
+    SdkSources.readSchemas(dir).attempt.map(r => expect.same(Left(GenError.Failure(GenError.NoSchemas(dir.toString))), r))
   }
 
   pureTest("enumeration wire values beyond CDDL int are rejected in every language") {
