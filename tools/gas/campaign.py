@@ -14,13 +14,16 @@ over jobs (processes on one VM are not independent samples), the spread across p
 over jobs with two or more processes) and between jobs (the spread of the job medians), the widest per-process
 interval and cross-check, rejected rounds (migration/probe/baseline/collection), and ratios.py's flags.
 
-Every priced process must be protocol `gross 2`, whose whole-round collection count shows collections between
-batches; `--gross-1` admits files of the earlier protocol, which lacks it, and flags their rows `gross-1`.
+Every priced process must be protocol `gross 3`, whose clean baselines, recorded before a case's first round, set each
+unit's baseline level independently of the rounds judged against it. `--gross-2` admits files of the earlier protocol
+that learns that level from the rounds themselves, and `--gross-1` those of the one before, which also lacks the
+round's collection count (collections between batches); their rows are flagged `gross-2` and `gross-1`.
 
 `--confirm <job directory>` applies the same confirmation to one job and exits 1 unless every planned process is
 priced (job.sh's last step).
 
-usage: campaign.py [--gross-1] <directory of job directories> [campaign.json] | campaign.py --confirm <job directory>
+usage: campaign.py [--gross-1] [--gross-2] <directory of job directories> [campaign.json]
+       | campaign.py --confirm <job directory>
        | campaign.py --selftest
 """
 import enum
@@ -66,6 +69,7 @@ class Unconfirmed(enum.Enum):
     ROUNDS = 'rounds'
     CASES = 'cases'
     CHARGE = 'charge'
+    NAME = 'name'  # a process number not written canonically (`jvm-01.tsv`): an alias, never a process of its own
 
 
 class Command(enum.Enum):
@@ -132,12 +136,28 @@ class NotConfirmed(ratios.AnalysisError):
 
 
 @dataclass(frozen=True)
+class Shape:
+    """A job's input shape, parsed from its job.json."""
+    kind: plan.Kind
+    count: int
+    order: plan.Order
+    op: plan.Operation
+
+    def render(self):
+        return f'{self.kind.value}-{self.count}-{self.order.value}-{self.op.value}'
+
+    def case(self):
+        """The name of the case `shape.py` writes for this shape."""
+        return f'dedup/{self.render()}'
+
+
+@dataclass(frozen=True)
 class Job:
     path: str
     id: str
     mode: plan.Mode
     backend: plan.Backend
-    shape: str
+    shape: Shape
     heap: int
     rounds: int
     processes: int
@@ -215,7 +235,10 @@ def job(job_dir, planned=None):
                                     any(spec.get(k) != planned[spec['id']][k] for k in PLANNED)):
             raise MalformedRecord(name, 'job.json', 1)
         mode, backend = plan.Mode(spec['mode']), plan.Backend(spec['backend'])
-        shape = f"{spec['kind']}-{spec['count']}-{spec['order']}-{spec['op']}"
+        count = spec['count']
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            raise MalformedRecord(name, 'job.json', 1)
+        shape = Shape(plan.Kind(spec['kind']), count, plan.Order(spec['order']), plan.Operation(spec['op']))
         heap, job_id, rounds, processes = int(spec['heap']), str(spec['id']), int(spec['rounds']), int(spec['processes'])
     except (KeyError, ValueError, TypeError, AttributeError) as error:
         raise MalformedRecord(name, 'job.json', 1) from error
@@ -288,7 +311,10 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
     """Why a process file is not priced, or None: the job does not vouch for it (its check, its exit, a planned
     process, its backend, rounds, single case and checked charge), its JVM header names another heap, or ratios.py
     refuses it."""
-    number = int(os.path.basename(path)[len(j.backend.value) + 1:-len('.tsv')])
+    digits = os.path.basename(path)[len(j.backend.value) + 1:-len('.tsv')]
+    number = int(digits)
+    if digits != str(number):
+        return NotConfirmed(path, Unconfirmed.NAME)
     process = Label(Command.PROCESS, number)
     checked = check_rows(j)
     if j.statuses.get(EXACT, (1, 0))[0] != 0 or checked is None:
@@ -312,9 +338,8 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
         return NotConfirmed(path, Unconfirmed.BACKEND)
     if raw.rounds_declared != j.rounds:
         return NotConfirmed(path, Unconfirmed.ROUNDS)
-    kind, count, order, op = j.shape.split('-')
-    expected = f'dedup/{kind}-{count}-{order}-{op}'
-    if list(raw.meta) != ['2'] or raw.meta['2']['name'] != expected or raw.meta['2']['group'] != op:
+    expected = j.shape.case()
+    if list(raw.meta) != ['2'] or raw.meta['2']['name'] != expected or raw.meta['2']['group'] != j.shape.op.value:
         return NotConfirmed(path, Unconfirmed.CASES)
     # the anchor, the reference and the case, each charged in the raw file exactly as its job's check charged it
     if [c for _, c in checked] != [raw.anchor, raw.reference, raw.meta['2']['charged']] or checked[2][0] != expected:
@@ -336,7 +361,7 @@ def process_files(j):
 
 
 def measure_rows(jobs, refused, protocols):
-    """One row per shape, backend, heap, C library and protocol of the priced files (gross 1 only under --gross-1),
+    """One row per shape, backend, heap, C library and protocol of the priced files (an earlier one only when admitted),
     for all CPU models and for each; `protocols` maps each priced file to its protocol."""
     rows = []
     for protocol in ratios.Protocol:
@@ -350,7 +375,8 @@ def protocol_rows(jobs, excluded, protocol):
         if j.mode == plan.Mode.MEASURE:
             groups[(j.shape, j.backend, j.heap, j.libc)].append(j)
     rows = []
-    for (shape, backend, heap, libc), js in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1].value, kv[0][2], kv[0][3])):
+    for (shape, backend, heap, libc), js in sorted(groups.items(),
+                                                   key=lambda kv: (kv[0][0].render(), kv[0][1].value, kv[0][2], kv[0][3])):
         models = sorted({j.cpu for j in js})
         for model in (['all'] if len(models) > 1 else []) + models:
             chosen = [j for j in js if model in ('all', j.cpu)]
@@ -367,7 +393,7 @@ def protocol_rows(jobs, excluded, protocol):
             chosen = [j for j in chosen if j.id in cohort] if cohort else chosen
             planned = sum(1 for j in chosen for key in j.statuses if key.command == Command.PROCESS)
             failed_checks = sum(1 for j in chosen if j.statuses.get(EXACT, (1, 0))[0] != 0)
-            base = [shape, backend.value, heap, libc, model, len({j.id for j in chosen}),
+            base = [shape.render(), backend.value, heap, libc, model, len({j.id for j in chosen}),
                     f'{len(files)}/{len(every) - len(files)}/{planned}', failed_checks]
             if not files:
                 rows.append(base + ['-'] * 11 + ['refused' if every else 'unmeasured', '-'])
@@ -385,14 +411,15 @@ def protocol_rows(jobs, excluded, protocol):
             charged = x['meta']['charged']
             rej = '/'.join(str(x['rejected'][r]) for r in ratios.Rejection)
             priced_jobs = {j.id for (j, _), p in zip(files, processes) if p['ratio'] is not None}
-            flags = ','.join([f.value for f in x['flags']] + (['refused'] if len(every) > len(files) else [])
+            flags = ','.join([ratios.flag_label(f, x) for f in x['flags']] + (['refused'] if len(every) > len(files) else [])
                              + (['single-job'] if len(priced_jobs) < 2 else [])
-                             + (['gross-1'] if protocol == ratios.Protocol.GROSS_1 else []))
+                             + ([ratios.LEGACY[protocol].value] if protocol in ratios.LEGACY else []))
+            # the processes priced, never merely complete: a cohort whose every file has no accepted round prices none
+            priced = [(j, p) for (j, _), p in zip(files, processes) if p['ratio'] is not None]
+            base[6] = f'{len(priced)}/{len(every) - len(files)}/{planned}'
             if x['ratio'] is None:
                 rows.append(base + ['-'] * 10 + [rej, flags, charged])
                 continue
-            priced = [(j, p) for (j, _), p in zip(files, processes) if p['ratio'] is not None]
-            base[6] = f'{len(priced)}/{len(every) - len(files)}/{planned}'
             gas = [p['ratio'] * anchor for _, p in priced]
             by_job = defaultdict(list)
             for j, p in priced:
@@ -409,7 +436,7 @@ def protocol_rows(jobs, excluded, protocol):
                 f'none; range {job_medians[0]:.0f}..{job_medians[-1]:.0f}',
                 f"{100 * (max(gas) - min(gas)) / ratios.median(gas):.1f}" if len(gas) > 1 else '-',
                 f'{100 * ratios.median(within):.1f}' if within else '-', f'{100 * between:.1f}',
-                f"{100 * x['half']:.1f}/{100 * x['cross']:.1f}", f"{max(gas) / charged:.2f}",
+                f"{100 * x['half']:.1f}/{100 * x['cross']:.1f}", f"{max(gas) / charged if charged > 0 else math.inf:.2f}",
                 f'{100 * max(steals):.2f}' if steals else '-', rej, flags, charged])
     return rows
 
@@ -427,12 +454,12 @@ def capacity_rows(jobs):
             exact = key != CHECK or (j.statuses.get(EXACT, (1, 0))[0] == 0 and check_rows(j) is not None)
             name = key.render(j.backend)
             full, pause, young = collections(os.path.join(j.path, f'{name}.gc'))
-            rows.append([j.shape, j.heap, j.mode.value, name, j.cpu, j.libc, Status.of(code).value, code,
+            rows.append([j.shape.render(), j.heap, j.mode.value, name, j.cpu, j.libc, Status.of(code).value, code,
                          'exact' if code == 0 and exact else 'no result', f'{seconds:.0f}', young, full, f'{pause / 1000:.1f}'])
     return sorted(rows)
 
 
-def main(root, campaign=None, legacy=False):
+def main(root, campaign=None, admitted=()):
     planned = None
     if campaign:
         with open(campaign) as f:
@@ -452,7 +479,7 @@ def main(root, campaign=None, legacy=False):
     absent = [[j.id, f'no output for {p}'] for j in jobs if j.mode == plan.Mode.MEASURE and
               j.statuses.get(EXACT, (1, 0))[0] == 0 for p in missing_processes(j)]
     table('missing jobs', ['job', 'missing'], missing + unread + absent)
-    accepted = (ratios.PROTOCOL, ratios.Protocol.GROSS_1) if legacy else (ratios.PROTOCOL,)
+    accepted = (ratios.PROTOCOL,) + tuple(admitted)
     refused = {p: e for j in jobs for p in process_files(j) if (e := refusal(j, p, accepted)) is not None}
     protocols = {p: ratios.load(p).protocol for j in jobs for p in process_files(j) if p not in refused}
     table('refused processes', ['file', 'refusal'], [[os.path.relpath(p, root), repr(e)] for p, e in refused.items()])
@@ -505,6 +532,9 @@ def selftest():
                              [((120300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
                              [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]) for k in range(20)]
 
+    good_text = (ratios.header(20).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
+                 + f'C\t2\t{case}\tunique\t6000\t1\t512\n' + ratios.clean_rows(2) + ''.join(rnd_rows))
+
     def write(d, spec=spec, statuses=(('jvm-check', 0), ('check-exact', 0), ('jvm-1', 0)), check=(6000, 1000, 6000),
               anchor=6000, extra=()):
         os.makedirs(d)
@@ -515,9 +545,7 @@ def selftest():
                         'before-1\tcpu0\t1\t0\t1\t10\t0\t0\t0\t0\nafter-1\tcpu0\t2\t0\t2\t20\t0\t0\t0\t1\n',
             'cases.tsv': f'anchor\tx\nreference\tx\n{case}\tx\n',
             'jvm-check.log': ''.join(f'{n}\t{c}\tok\n' for n, c in zip(('anchor', 'reference', case), check)),
-            'jvm-1.tsv': (ratios.header(20).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
-                          .replace('# anchor 6000', f'# anchor {anchor}') + f'C\t2\t{case}\tunique\t6000\t1\t512\n'
-                          + ''.join(rnd_rows)),
+            'jvm-1.tsv': good_text.replace('# anchor 6000', f'# anchor {anchor}'),
         }
         files.update(extra)
         for name, text in files.items():
@@ -551,7 +579,43 @@ def selftest():
             j = job(write(os.path.join(root, f'c{k}'), **kwargs))
             got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
             assert got == NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason), (k, got)
+        # a file of an earlier protocol is priced only when that protocol is admitted
+        legacy = (ratios.header(20, protocol=ratios.Protocol.GROSS_2).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
+                  + f'C\t2\t{case}\tunique\t6000\t1\t512\n' + ''.join(rnd_rows))
+        j = job(write(os.path.join(root, 'legacy'), extra={'jvm-1.tsv': legacy}))
+        got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
+        assert got == NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), Unconfirmed.PROTOCOL), got
+        assert refusal(j, os.path.join(j.path, 'jvm-1.tsv'), (ratios.PROTOCOL, ratios.Protocol.GROSS_2)) is None
+        # a case charged nothing, as its check and its raw file agree, is priced at an infinite multiple of its charge
+        zero = good_text.replace('\tunique\t6000\t1\t512\n', '\tunique\t0\t1\t512\n')
+        j = job(write(os.path.join(root, 'zero'), check=(6000, 1000, 0), extra={'jvm-1.tsv': zero}))
+        assert refusal(j, os.path.join(j.path, 'jvm-1.tsv')) is None
+        rows = measure_rows([j], {}, {os.path.join(j.path, 'jvm-1.tsv'): ratios.PROTOCOL})
+        assert [(r[8], r[16], r[20]) for r in rows] == [('12000', 'inf', 0)], rows
+        # a process file whose number is not written canonically is an alias, refused and never priced again
+        j = job(write(os.path.join(root, 'alias'), extra={'jvm-01.tsv': good_text, 'jvm-001.tsv': good_text}))
+        refused = {p: e for p in process_files(j) if (e := refusal(j, p)) is not None}
+        aliases = [os.path.join(j.path, name) for name in ('jvm-001.tsv', 'jvm-01.tsv')]
+        assert refused == {p: NotConfirmed(p, Unconfirmed.NAME) for p in aliases}, refused
+        rows = measure_rows([j], refused, {os.path.join(j.path, 'jvm-1.tsv'): ratios.PROTOCOL})
+        assert [r[6] for r in rows] == ['1/2/1'] and rows[0][19] == 'procs,refused,single-job', rows
+        # a vouched-for file without an accepted round (its case baselines disagree in every round) is complete but
+        # unpriced: its row prices no process
+        disagreeing = [ratios.g_row(2, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                    [((120300.0, 0.0, 0), (30300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                    [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]) for k in range(20)]
+        unpriced = (good_text.split('C\t2\t')[0] + f'C\t2\t{case}\tunique\t6000\t1\t512\n' + ratios.clean_rows(2)
+                    + ''.join(disagreeing))
+        j = job(write(os.path.join(root, 'unpriced'), extra={'jvm-1.tsv': unpriced}))
+        assert refusal(j, os.path.join(j.path, 'jvm-1.tsv')) is None
+        rows = measure_rows([j], {}, {os.path.join(j.path, 'jvm-1.tsv'): ratios.PROTOCOL})
+        assert rows == [['int-5-permuted-unique', 'jvm', 4, 'glibc 2.39', 'model', 1, '0/0/1', 0] + ['-'] * 10 +
+                        ['0/0/20/0', 'procs,no-accepted,baseline,single-job', 6000]], rows
         for k, (kwargs, record) in enumerate([(dict(spec=[]), 'job.json'),
+                                              (dict(spec=dict(spec, kind='bad-kind')), 'job.json'),
+                                              (dict(spec=dict(spec, op='unique-x')), 'job.json'),
+                                              (dict(spec=dict(spec, count=0)), 'job.json'),
+                                              (dict(spec=dict(spec, count='5')), 'job.json'),
                                               (dict(statuses=(('jvm-check', 0), ('jvm-check', 0))), 'status.tsv'),
                                               (dict(statuses=(('jvm-check', 0), ('rust-1', 0))), 'status.tsv'),
                                               (dict(statuses=(('jvm-check', 0), ('jvm-999x', 0))), 'status.tsv')]):
@@ -593,9 +657,10 @@ if __name__ == '__main__':
             sys.exit(confirm(sys.argv[2]))
         except (CampaignError, ratios.AnalysisError) as error:
             sys.exit(f'refused: {error!r}')
-    legacy = sys.argv[1:2] == ['--gross-1']
-    args = sys.argv[2:] if legacy else sys.argv[1:]
+    admitted, args = ratios.admissions(sys.argv[1:])
+    if not args:
+        sys.exit('usage: campaign.py [--gross-1] [--gross-2] <directory> [campaign.json] | --confirm <job> | --selftest')
     try:
-        main(args[0], args[1] if len(args) > 1 else None, legacy)
+        main(args[0], args[1] if len(args) > 1 else None, admitted)
     except (CampaignError, ratios.AnalysisError, plan.PlanError) as error:
         sys.exit(f'refused: {error!r}')

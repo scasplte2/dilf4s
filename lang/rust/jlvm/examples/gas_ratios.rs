@@ -5,7 +5,9 @@
 //! random: a palindrome, so drift linear across the round cancels in every ratio. Each occurrence of a unit (anchor,
 //! case or reference) times its program once and its baseline twice, and prints all three gross batches; `ratios.py`
 //! takes the net and requires the two baselines to agree. The probe is a fixed xorshift64 chain, the core's speed
-//! during the round.
+//! during the round. After sizing a case and before its first round, [`CLEAN_BATCHES`] batches of each unit's baseline
+//! alone, each row after a probe, are its clean baselines: work that both baselines of an occurrence carry in most
+//! rounds cannot move them.
 //!
 //! The system allocator defers work: glibc keeps freed small blocks in fastbins and consolidates them only when a later
 //! request needs it, so a case that frees millions of small keys hands tens of milliseconds to whichever batch next
@@ -45,7 +47,11 @@ const PROBE_STEPS: u32 = 1 << 17;
 /// (128 KiB), so the allocator serves it from the large bins, which first consolidates every fastbin.
 const SETTLE_BYTES: usize = 4096;
 /// The raw format `ratios.py` reads (`GasRatios.Protocol`).
-const PROTOCOL: &str = "gross 2";
+const PROTOCOL: &str = "gross 3";
+/// Clean baseline batches of each unit before a case's first round (`GasRatios.CleanBatches`).
+const CLEAN_BATCHES: usize = 15;
+/// Untimed probes before a case's clean rows, so their probes run at the speed the rounds' do (`GasRatios.ProbeWarmup`).
+const PROBE_WARMUP: usize = 1024;
 
 /// How a deduplication case's values are generated (`DedupInputs.Kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,14 +265,17 @@ struct Occurrence {
     baseline2: Batch,
 }
 
+impl Batch {
+    /// `per_eval settle collections`, as `ratios.py` reads it; Rust has no collector, so 0.
+    fn columns(self) -> String {
+        format!("{:.1}\t{:.1}\t0", self.per_eval, self.settle)
+    }
+}
+
 impl Occurrence {
-    /// `program settle collections` for each batch, as `ratios.py` reads it; Rust has no collector, so 0.
+    /// The program's columns, then each baseline's.
     fn columns(&self) -> String {
-        [self.program, self.baseline1, self.baseline2]
-            .iter()
-            .map(|b| format!("{:.1}\t{:.1}\t0", b.per_eval, b.settle))
-            .collect::<Vec<_>>()
-            .join("\t")
+        [self.program, self.baseline1, self.baseline2].map(Batch::columns).join("\t")
     }
 }
 
@@ -318,6 +327,14 @@ impl Bench {
 
     fn timed<'c>(&self, c: &'c Case) -> Timed<'c> {
         Timed { c, n: self.size(c, &c.program, TARGET, 3), n_base: self.size(c, &c.baseline, TARGET, 3) }
+    }
+
+    /// A `B` row's columns: the probe, then one clean batch of each unit's baseline alone, anchor, case and reference,
+    /// then the row's collections (`GasRatios.clean`): Rust has none, so 0.
+    fn clean(&self, units: [&Timed<'_>; 3]) -> String {
+        let p = Self::probe();
+        let batches = units.map(|t| self.batch(t.c, &t.c.baseline, t.n_base).columns()).join("\t");
+        format!("{p:.1}\t{batches}\t0")
     }
 
     fn occurrence(&self, t: &Timed<'_>) -> Occurrence {
@@ -382,7 +399,7 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
         .collect();
     println!("# backend Rust; {} cases; {rounds} rounds; probe {PROBE_STEPS} steps", chosen.len());
     println!(
-        "# protocol {PROTOCOL}; target {TARGET:.0} ns; program, baseline, baseline per occurrence; settle {SETTLE_BYTES}-byte allocation after every batch"
+        "# protocol {PROTOCOL}; target {TARGET:.0} ns; {CLEAN_BATCHES} clean baselines per unit after {PROBE_WARMUP} probes before each case's rounds; program, baseline, baseline per occurrence; settle {SETTLE_BYTES}-byte allocation after every batch"
     );
     println!("# anchor {}; reference {}", b.charged(anchor), b.charged(reference));
     for c in [anchor, reference].into_iter().chain(chosen.iter().map(|(_, c)| *c)) {
@@ -399,6 +416,13 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
         let charged = b.charged(c);
         let x = b.timed(c);
         println!("C\t{i}\t{}\t{}\t{charged}\t{}\t{}", c.name, c.group, x.n, x.n_base);
+        // after the case's sizing, so every unit's baseline runs warm, and before any round it judges
+        for _ in 0..PROBE_WARMUP {
+            Bench::probe();
+        }
+        for k in 0..CLEAN_BATCHES {
+            println!("B\t{i}\t{k}\t{}", b.clean([&a, &x, &r]));
+        }
         for k in 0..rounds {
             state = xorshift(1, state);
             let anchor_first = (state >> 33) & 1 == 1;

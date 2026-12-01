@@ -718,8 +718,11 @@ a 4096-bit rational result.
 - **Paths parsed at run time** (a computed `var` path given as text, a `missing` or `missing_some` key) are split on
   `.`: `perUnit(split) × weight(path)` before parsing. A path has at most as many segments as its weight, so this also
   pays for walking them.
-- **Deduplicating** (`unique`, `intersect`) sorts by a total order instead of hashing: kinds, then scalars structurally
-  and collections by their canonical encoding. O(n log n), at the operations' calibrated rates, whatever the values.
+- **Deduplicating** (`unique`, `intersect`) neither sorts nor hashes: each value has a prefix-free typed byte key (its
+  payload's length, its kind, then the payload: nothing for `null`, one byte for a boolean, a text's characters or a
+  byte string's bytes read in place, a number's or collection's canonical encoding), and the keys go into a crit-bit
+  (binary radix) set. Inserting or looking up a key of L bytes takes O(L) work whatever the other keys are, so the
+  work is linear in the keys' total length, at the operations' calibrated rates, whatever the values.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the reference's encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys

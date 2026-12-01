@@ -11,13 +11,14 @@ import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, Preview}
 import xyz.kd5ujc.core.hash.{Hasher, Sha256, Sha512}
 import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaProp, SigmaProver}
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
 import xyz.kd5ujc.jlvm._
+import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 
 import cafe.cryptography.curve25519.{CompressedEdwardsY, InvalidEncodingException}
 import io.circe.syntax._
@@ -565,25 +566,31 @@ object GasCases {
     }
   }
 
-  /** What a committed vector's program does: evaluates to `false`, to another value, or fails. */
-  private enum VectorOutcome {
+  /** What a committed vector's program does: evaluates to `false`, to another value, or fails with an error kind. */
+  private[benchmarks] enum VectorOutcome {
     case False
     case Value
-    case Refused
+    case Refused(kind: JlvmErrorKind)
   }
 
   /**
-   * A vector's outcome, from its canonical encoding (`f4` is `false`): its JSON rendering need not be strict JSON. A
-   * refusal names its error kind as text; a value's encoding is hex.
+   * A vector's outcome, decoded: a refusal's error kind by its wire name, a value from its canonical encoding (hex),
+   * strictly, whose `false` is the `False` outcome. Its JSON rendering need not be strict JSON, so only the encoding
+   * decides.
    */
-  private def vectorOutcome(c: Json): Either[Exception, VectorOutcome] = {
+  private[benchmarks] def vectorOutcome(c: Json): Either[Exception, VectorOutcome] = {
     val outcome = c.hcursor.downField("outcome")
-    if (outcome.downField("error").succeeded) outcome.get[String]("error").as(VectorOutcome.Refused)
+    if (outcome.downField("error").succeeded)
+      outcome
+        .get[String]("error")
+        .flatMap(wire => JlvmErrorKind.fromWire(wire).toRight(FixtureFailure(FixtureInvariant.UnknownErrorKind(Preview.of(wire)))))
+        .map(VectorOutcome.Refused(_))
     else
       outcome
         .get[String]("cbor")
         .flatMap(hex => ByteVector.fromHex(hex).toRight(FixtureFailure(FixtureInvariant.MalformedVector(Preview.of(hex)))))
-        .map(cbor => if (cbor == ByteVector(0xf4)) VectorOutcome.False else VectorOutcome.Value)
+        .flatMap(bytes => Cbor.decode(bytes).leftMap(FixtureFailure(_)))
+        .map(v => if (v == CBool(false)) VectorOutcome.False else VectorOutcome.Value)
   }
 
   /** groth16 and the BN254 family from the committed vectors: their inputs are fixed points and proofs. */
@@ -599,7 +606,7 @@ object GasCases {
           .flatMap(_.traverseFilter { c =>
             vectorOutcome(c).flatMap {
               case VectorOutcome.Value => c.hcursor.get[String]("program").flatMap(parser.parse).map(Some(_)).leftWiden[Exception]
-              case VectorOutcome.False | VectorOutcome.Refused => Right(None)
+              case VectorOutcome.False | VectorOutcome.Refused(_) => Right(None)
             }
           })
       ).flatMap { programs =>

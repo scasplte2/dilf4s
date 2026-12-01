@@ -31,4 +31,5 @@ object FixtureFailure {
 enum FixtureInvariant {
   case MissingVector(op: Op)
   case MalformedVector(encoding: Preview)
+  case UnknownErrorKind(wire: Preview)
 }

@@ -21,6 +21,7 @@ jobs:
       - run: python3 tools/gas/ratios.py --selftest
       - run: python3 tools/gas/plan.py --selftest
       - run: python3 tools/gas/campaign.py --selftest
+      - run: python3 tools/gas/compare.py --selftest
       # clean first: the sbt-scalafmt incremental cache can report false passes. The same run prints the JLVM's test
       # classpath, which the difffuzz job runs on
       - run: |

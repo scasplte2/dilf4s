@@ -36,7 +36,9 @@ import GasCases.GasCase
  * argument reads) twice, in batches of about [[Target]] ns, and prints the three gross batches ([[Protocol]]), each
  * with the collections that ran inside it. The probe is a fixed compute-bound kernel: it shows the core's speed during
  * the round, so rounds on a throttled or migrated core can be rejected, and rounds on performance and efficiency
- * cores told apart.
+ * cores told apart. After sizing a case and before its first round, [[CleanBatches]] batches of each unit's baseline
+ * alone, each row after a probe, are its clean baselines: work that both baselines of an occurrence carry in most
+ * rounds cannot move them.
  *
  * The harness prints raw rounds; `tools/gas/ratios.py` does the statistics (nets, baseline agreement, probe
  * rejection, clustering by core speed, medians with bootstrap intervals, the cross-check against the reference,
@@ -85,7 +87,17 @@ object GasRatios extends IOApp {
   val Target: Double = 2.5e5
 
   /** The raw format `ratios.py` reads (`PROTOCOL` in `gas_ratios.rs`). */
-  val Protocol: String = "gross 2"
+  val Protocol: String = "gross 3"
+
+  /** Clean baseline batches of each unit before a case's first round (`CLEAN_BATCHES` in `gas_ratios.rs`). */
+  val CleanBatches: Int = 15
+
+  /**
+   * Untimed probes before a case's clean rows (`PROBE_WARMUP` in `gas_ratios.rs`), so the clean rows' probes run at the
+   * speed the rounds' do: HotSpot compiles the probe fully only after a few hundred calls (about 300 on the local run,
+   * where 256 left the clean rows' probes 6-50% slow).
+   */
+  val ProbeWarmup: Int = 1024
 
   /**
    * The JVM configuration prices are derived under (docs/specs/jlvm.md §7): one CPU, a fixed 4 GiB heap touched in
@@ -306,6 +318,19 @@ object GasRatios extends IOApp {
       (batch(b, c, c.program, n), batch(b, c, c.baseline, nBase), batch(b, c, c.baseline, nBase)).mapN(Occurrence(_, _, _))
   }
 
+  /**
+   * A `B` row's columns: the probe, then one clean batch of each unit's baseline alone, anchor, case and reference,
+   * then the collections over the whole row, read before its probe and after its last batch, so one that ran between
+   * a batch's timer and its own counts is seen too.
+   */
+  private def clean(b: Bench, units: List[Timed]): IO[String] =
+    for {
+      c0 <- b.collectors.count
+      p  <- probe
+      bs <- units.traverse(t => batch(b, t.c, t.c.baseline, t.nBase))
+      c1 <- b.collectors.count
+    } yield (f"$p%.1f" :: bs.map(_.columns) ::: List((c1 - c0).toString)).mkString("\t")
+
   private def unit(b: Bench, c: Prepared): IO[Timed] =
     (size(b, c, c.program, Target), size(b, c, c.baseline, Target)).mapN(Timed(c, _, _))
 
@@ -338,6 +363,11 @@ object GasRatios extends IOApp {
     // the charge evaluates the case outside any batch: before sizing, so whatever it leaves is collected there
     (IO(c.charged(b.jlvm)), unit(b, c)).flatMapN { (charged, x) =>
       IO.println(List("C", index.toString, c.c.name, c.c.group, charged.toString, x.n.toString, x.nBase.toString).mkString("\t")) *>
+      // after the case's sizing, so every unit's baseline runs compiled, and before any round it judges
+      probe.replicateA_(ProbeWarmup) *>
+      (0 until CleanBatches).toList.traverse_ { k =>
+        clean(b, List(a, x, r)).flatMap(row => IO.println(List("B", index.toString, k.toString, row).mkString("\t")))
+      } *>
       (0 until rounds).toList.foldLeftM(seed) { (state, i) =>
         val (anchorFirst, next) = coin(state)
         round(b, a, x, r, anchorFirst).flatMap { row =>
@@ -427,7 +457,7 @@ object GasRatios extends IOApp {
           )
           _ <- IO.println(s"# configuration ${configuration.label}")
           _ <- IO.println(
-            f"# protocol $Protocol; target $Target%.0f ns; program, baseline, baseline per occurrence; no settle, collections counted per batch"
+            f"# protocol $Protocol; target $Target%.0f ns; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
           )
           _ <- IO.println(s"# anchor ${anchor.charged(jlvm)}; reference ${reference.charged(jlvm)}")
           _ <- dedicated.use { ec =>
