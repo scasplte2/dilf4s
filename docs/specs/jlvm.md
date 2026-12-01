@@ -1,4 +1,4 @@
-# dilf4s JLVM (language v1, gas schedule v1)
+# dilf4s JLVM (language v1, gas schedule v1; schedule v2 in preparation)
 
 Status: normative. Every operation of language version 1 is specified and available.
 Conformance vectors: `shared/vectors/jlvm_v1.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
@@ -582,6 +582,7 @@ A versioned trie (`versioned-trie.md`) is verified with these same trie ops. Its
 - for every operation, a base charge, a per-unit charge and a size unit;
 - optionally, a rate of their own for particular argument positions, and further rates charged on every argument;
 - the scalar charges `literal`, `element`, `varAccess`, `perPathSegment`, `callbackRun` and `rendering`.
+- from schedule v2, the rates for what an evaluation reads and returns (`IoCharges`, "Inputs and results" below).
 
 **What gas pays for.** Gas meters the work a validating node does to execute a program, on every supported node backend:
 the JVM (the reference, the primary server backend) and Rust (`lang/rust/jlvm`). Prover, SP1-guest and client costs play
@@ -758,6 +759,45 @@ is priced for 64 counters, a number no search for `alpha` reaches; honest inputs
 for hashing `alpha` once: an implementation hashes the prefix `suite || 01 || Y || alpha` once and finishes a copy of
 that state for each counter, since hashing `alpha` again per counter would make a ground `alpha` cost its weight 64
 times.
+
+**Inputs and results (schedule v2, provisional).** Schedule v1 charges nothing for reading a program or its data, and
+nothing for the size of the encoding a result has, so three costs a validating node pays are unmetered. A canonical
+form of maximal-width rationals costs the JVM about 7 µs a byte to decode (a gcd per rational, `canonical-encoding.md`
+§1), and a 2.1 MB form that evaluates for 10 gas takes seconds; `7e-9999` costs a fraction of a millisecond to convert
+and nothing in gas; and sharing lets a result of weight under the bound (§2) encode to 165 MB for about 3,600 gas.
+Schedule v2 adds four rates, each charged before the work it pays for, from a size known before that work:
+- **Input bytes.** `inputByte` per byte of each input as given: the program's text or canonical form and the data's
+  encoding. Charged first, from the lengths alone, before any byte is decoded or parsed.
+- **Rationals.** `inputRationalLimbs2` per unit of `(GcdLimbs + ⌊n/8⌋ + ⌊d/8⌋)^2` for each non-integer rational an
+  input holds, where `n` and `d` are its numerator's and denominator's payload lengths in bytes, as its encoding states
+  them. Charged when the decoder reaches the rational, before it is built or its gcd taken.
+- **Exponents.** `literalExponent` per unit of each number literal's exponent magnitude in a program's or the data's
+  text (the units the JSON exponent budget counts, `canonical-encoding.md` §3). Charged when the parser reaches the
+  literal, before it is converted.
+- **Result bytes.** `resultByte` per byte of the result's canonical encoding, after the result is computed and before
+  it is returned; a failed evaluation pays none. Its length is measured only as far as the bytes the gas left pays for
+  (`⌊left / resultByte⌋`), so a shared structure is paid as the encoding it expands to and is never walked further.
+  An encoding longer than that is `OutOfGas` with `required` the gas used plus `resultByte × (⌊left / resultByte⌋ + 1)`,
+  the smallest charge over the gas left, since its whole length is never measured.
+The result charge is in place in all three evaluators, taken only by a schedule that has these rates; the input
+charges are specified here and not yet charged by any implementation, and no published schedule has the rates yet.
+The input charges are a property of the bytes read: a program read once and evaluated many times pays them with every
+evaluation, as a node does that reads the program with each call. They count towards the gas used like any other
+charge; over the limit they are `OutOfGas`, and nothing past the charge is read.
+
+The rates are provisional, set from the red-team's measurements of 2026-12-01 (taken on a loaded machine, so likely
+high) pending the calibration campaign: the worst measured ns per unit on each backend over that backend's ns per gas
+(about 240 gas per µs on the JVM, 120 on Rust), at the higher backend, rounded up. `inputByte` is the JVM's worst
+ordinary decoding shape, a map of short keys (1,379 ns a byte; Rust 401); `inputRationalLimbs2` a maximal rational, 59
+ms on the JVM for 1,094,116 units (Rust 26 ms); `literalExponent` 503 `7e-9999` literals in a program, 392 ms on the
+JVM (Rust 561 ms, 14 a unit); `resultByte` a 41 MB result encoded on the JVM in 1.78 s (Rust 165 MB in 5.5 s, 4 a
+byte). Schedule v1 is unchanged: its evaluations charge none of these.
+
+<!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
+
+Schedule v2, inputs and results (provisional): `inputByte` 331, `inputRationalLimbs2` 13, `literalExponent` 19, `resultByte` 11.
+
+<!-- io-charges: end -->
 
 **The table.** Every operation's charges in schedule v1 (the charge points above say when each is taken):
 

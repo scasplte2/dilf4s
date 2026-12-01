@@ -3,6 +3,7 @@
 use dilf4s_core::Value;
 
 use crate::error::{JlvmError, Raise as _};
+use crate::io_charges::IoCharges;
 use crate::op::Op;
 use crate::values;
 
@@ -217,7 +218,7 @@ impl OpCost {
 pub struct GasSchedule {
     /// The schedule version.
     pub version: u32,
-    costs: fn(Op) -> OpCost,
+    pub(crate) costs: fn(Op) -> OpCost,
     /// Each literal node.
     pub literal: Gas,
     /// Each item of an array or map expression, each condition `if` tests, each `let` insertion.
@@ -230,6 +231,8 @@ pub struct GasSchedule {
     pub callback_run: Gas,
     /// Per unit of `(RENDER_LIMBS + floor(bits / 64))^2` of each number `cat` and `join` render.
     pub rendering: Gas,
+    /// From schedule v2, the charges for what an evaluation reads and returns (`IoCharges`).
+    pub io: Option<IoCharges>,
 }
 
 impl GasSchedule {
@@ -243,6 +246,7 @@ impl GasSchedule {
         per_path_segment: Gas::new(4),
         callback_run: Gas::new(18),
         rendering: Gas::new(2),
+        io: None,
     };
 
     /// The latest schedule.
