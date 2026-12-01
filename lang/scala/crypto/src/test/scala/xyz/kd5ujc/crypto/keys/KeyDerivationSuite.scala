@@ -147,6 +147,16 @@ object KeyDerivationSuite extends SimpleIOSuite {
     expect(!Secret(hex"deadbeef").toString.contains("deadbeef"))
   }
 
+  pureTest("an extended key renders neither its key nor its chain code") {
+    val keyBytes = ByteVector.fill(32)(0x5a)
+    val chainCode = ByteVector.fill(32)(0xc3)
+    val rendered = Ed25519.codec.signingKey(keyBytes).flatMap(ExtendedKey.from(_, chainCode)).map(_.toString)
+    // every hex digit pair of either secret would be "5a" or "c3"
+    expect
+      .same(Right("ExtendedKey(<redacted>)"), rendered)
+      .and(expect(rendered.forall(r => !r.contains("5a") && !r.contains("c3")), s"no byte of the key or the chain code: $rendered"))
+  }
+
   // ------------------------------------------------------------------ paths
 
   pureTest("paths parse hardened and soft segments, and reject malformed ones") {

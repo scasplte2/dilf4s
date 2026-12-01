@@ -92,10 +92,12 @@ object SigningErrorSuite extends SimpleIOSuite {
 
   pureTest("ecrecover conversion retains typed refusals and the original foreign cause") {
     val cause = new IllegalArgumentException()
-    val invalid = Ecrecover.Error.InvalidPublicKey(cause)
+    val invalid = Ecrecover.Error.InvalidPublicKey(Ecrecover.KeyFault.NotOnCurve(cause))
     val recovery = Ecrecover.Error.InvalidRecoveryId(29)
+    val forms = List(Ecrecover.KeyFault.Length(1), Ecrecover.KeyFault.Prefix(6, 65)).map(Ecrecover.Error.InvalidPublicKey(_))
     expect
       .same(CryptoError.InvalidKey(KeyReason.Recovery(invalid)), invalid.toCryptoError)
+      .and(expect.same(forms.map(f => CryptoError.InvalidKey(KeyReason.Recovery(f))), forms.map(_.toCryptoError)))
       .and(expect.same(CryptoError.InvalidEncoding(Subject.EcrecoverSignature, EncodingReason.Recovery(recovery)), recovery.toCryptoError))
   }
 

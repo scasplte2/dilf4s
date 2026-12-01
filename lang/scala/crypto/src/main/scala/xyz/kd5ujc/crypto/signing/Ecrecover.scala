@@ -18,11 +18,28 @@ import scodec.bits.ByteVector
  */
 object Ecrecover {
 
+  /**
+   * Why bytes are not a public key. A key is SEC1's compressed form (`02` or `03`, then x: 33 bytes) or its uncompressed
+   * form (`04`, then x and y: 65 bytes); the identity (`00`), the hybrid forms (`06`, `07`) and the compact form (`05`)
+   * are not keys.
+   */
+  enum KeyFault {
+
+    /** Neither 33 nor 65 bytes. */
+    case Length(actual: Long)
+
+    /** A first byte that is not the tag of the form of that length. */
+    case Prefix(actual: Int, length: Long)
+
+    /** A well-formed encoding of no point of the curve, with the decoder's refusal. */
+    case NotOnCurve(cause: Throwable)
+  }
+
   enum Error {
     case DigestLength(actual: Long)
     case SignatureLength(actual: Long)
     case InvalidRecoveryId(actual: Int)
-    case InvalidPublicKey(cause: Throwable)
+    case InvalidPublicKey(fault: KeyFault)
 
     def message: String = this match {
       case DigestLength(actual)      => s"the digest is $DigestSize bytes, got $actual"
@@ -42,6 +59,8 @@ object Ecrecover {
   val DigestSize: Int = 32
   val SignatureSize: Int = 65
   val AddressSize: Int = 20
+  val CompressedKeySize: Long = 33
+  val UncompressedKeySize: Long = 65
 
   private val params = CustomNamedCurves.getByName("secp256k1")
   private val curve = params.getCurve
@@ -99,7 +118,20 @@ object Ecrecover {
   private def addressOf(key: ECPoint): ByteVector =
     Hasher[Keccak256].digest(ByteVector.view(key.normalize().getEncoded(false)).drop(1)).bytes.takeRight(AddressSize.toLong)
 
-  /** The address of a SEC1-encoded public key (33 or 65 bytes), if it is a point of the curve. */
+  /**
+   * The address of a public key: SEC1's compressed form (33 bytes, `02` or `03`) or its uncompressed form (65 bytes,
+   * `04`) of a point of the curve. BouncyCastle's decoder also reads the identity (`00`) and the hybrid forms (`06`,
+   * `07`), which are not keys, so the form is checked before it runs; a point it then decodes is never the identity.
+   */
   def address(key: ByteVector): Either[Error, ByteVector] =
-    Either.catchNonFatal(curve.decodePoint(key.toArray)).leftMap(Error.InvalidPublicKey(_)).map(addressOf)
+    keyForm(key)
+      .flatMap(_ => Either.catchNonFatal(curve.decodePoint(key.toArray)).leftMap(KeyFault.NotOnCurve(_)))
+      .bimap(Error.InvalidPublicKey(_), addressOf)
+
+  private def keyForm(key: ByteVector): Either[KeyFault, Unit] =
+    (key.size, key.headOption.map(_ & 0xff)) match {
+      case (CompressedKeySize, Some(0x02 | 0x03)) | (UncompressedKeySize, Some(0x04)) => ().asRight
+      case (CompressedKeySize | UncompressedKeySize, Some(prefix))                    => KeyFault.Prefix(prefix, key.size).asLeft
+      case (length, _)                                                                => KeyFault.Length(length).asLeft
+    }
 }

@@ -12,6 +12,7 @@
 )]
 
 use dilf4s_core::hex;
+use dilf4s_signing::CryptoError;
 use dilf4s_signing::ecrecover::{address_of_key, recover};
 
 fn b(s: &str) -> Vec<u8> {
@@ -143,4 +144,54 @@ fn v_one_is_v_twenty_eight() {
 fn an_uncompressed_key_has_the_same_address() {
     let uncompressed = b(&format!("04{GX}483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"));
     assert_eq!(hex::encode(&address_of_key(&uncompressed).unwrap()), "7e5f4552091a69125d5dfcb7b8c2659029395bdf");
+}
+
+const GY: &str = "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8";
+/// The field prime `p`: an x-coordinate must be below it.
+const P: &str = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f";
+
+/// A key is exactly a 33-byte `02`/`03` or a 65-byte `04` encoding of a point of the curve: SEC1's identity (`00`) and
+/// hybrid (`06`/`07`) forms and every other length are refused, with the one refusal.
+#[test]
+fn an_address_is_of_a_compressed_or_uncompressed_key_only() {
+    let generator = "7e5f4552091a69125d5dfcb7b8c2659029395bdf";
+    for accepted in [format!("02{GX}"), format!("04{GX}{GY}")] {
+        assert_eq!(hex::encode(&address_of_key(&b(&accepted)).unwrap()), generator, "{accepted}");
+    }
+    let refused = CryptoError::InvalidKey { reason: "not a secp256k1 public key".into() };
+    let zeros = |n: usize| "00".repeat(n);
+    for key in [
+        String::new(),
+        // the identity, and its tag before a compressed or an uncompressed key's width
+        "00".into(),
+        zeros(33),
+        zeros(65),
+        format!("00{GX}"),
+        format!("00{GX}{GY}"),
+        // hybrid: the generator, whose y is even, under either tag
+        format!("06{GX}{GY}"),
+        format!("07{GX}{GY}"),
+        // a tag at the other form's width
+        format!("04{GX}"),
+        format!("02{GX}{GY}"),
+        format!("03{GX}{GY}"),
+        // a width one off
+        format!("02{}", &GX[2..]),
+        format!("02{GX}00"),
+        format!("04{GX}{}", &GY[2..]),
+        format!("04{GX}{GY}00"),
+        // x not below p; x = 5, no point's x-coordinate; a y that is not the point's
+        format!("02{P}"),
+        format!("04{P}{GY}"),
+        format!("02{}", word(5)),
+        format!("04{GX}{}", word(1)),
+        // the identity as coordinates
+        format!("04{}", zeros(64)),
+    ] {
+        assert_eq!(address_of_key(&b(&key)), Err(refused.clone()), "{key}");
+    }
+    // SEC1's compact form (`05 || x`) is accepted here, as the even-y key: the reference refuses it (parity.md GAP-22)
+    assert_eq!(hex::encode(&address_of_key(&b(&format!("05{GX}"))).unwrap()), generator);
+    // the generator's odd-y twin is another key
+    assert!(address_of_key(&b(&format!("03{GX}"))).is_ok());
 }

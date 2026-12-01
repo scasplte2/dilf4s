@@ -13,6 +13,14 @@ runs through this package's API in its tests.
 Every call that can refuse returns `Ok(value)` or `Err(error)`, frozen and matched by class, and never raises for a
 refusal. An argument of the wrong type is `Err(TypeMismatch(...))`.
 
+## Signing with ristretto255: new randomness every time
+
+`SigningKey.sign` takes 32 bytes of `randomness` for the randomised schemes. For `"ristretto255-Schnorr"` the nonce is
+derived from that randomness and the signing key only, not from the message (`docs/specs/signing.md` §1.5). Reusing
+the same 32 bytes with one key for two different messages reveals the signing key to anyone who sees both signatures.
+Pass `secrets.token_bytes(32)` on every call, keep it secret, and never derive it from a counter, a timestamp or the
+message.
+
 ## Building
 
 One abi3 wheel serves CPython 3.12 and later:

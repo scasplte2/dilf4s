@@ -97,9 +97,12 @@ object ChildIndex {
   def le32(i: ChildIndex): ByteVector = ByteVector.fromInt(i.serialized.toInt, ordering = scodec.bits.ByteOrdering.LittleEndian)
 }
 
-/** An extended private key: a signing key plus a 32-byte chain code. */
+/**
+ * An extended private key: a signing key plus a 32-byte chain code. Both are secret: with the chain code and the public
+ * key, anyone derives every soft child's public key, and one soft child's private key then gives the parent's.
+ */
 final case class ExtendedKey[S] private[keys] (key: SigningKey[S], chainCode: ByteVector) {
-  override def toString: String = s"ExtendedKey(<redacted>, chainCode=${chainCode.toHex})"
+  override def toString: String = "ExtendedKey(<redacted>)"
 }
 
 object ExtendedKey {

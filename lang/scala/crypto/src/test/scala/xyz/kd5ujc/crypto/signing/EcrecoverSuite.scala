@@ -120,10 +120,69 @@ object EcrecoverSuite extends IOSuite with Checkers {
     }
   }
 
-  pureTest("malformed public keys have a distinct refusal") {
-    Ecrecover.address(ByteVector.empty) match {
-      case Left(Ecrecover.Error.InvalidPublicKey(cause)) => expect.same(classOf[IllegalArgumentException], cause.getClass)
-      case other => failure(s"expected an invalid public key with its original decoder cause, got $other")
+  private val gx = hex"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+  private val gy = hex"483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+  private val fieldPrime = hex"fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"
+  private def word(last:  Int): ByteVector = ByteVector.fill(31)(0) :+ last.toByte
+  private def tagged(tag: Int, rest: ByteVector*): ByteVector = rest.foldLeft(ByteVector(tag.toByte))(_ ++ _)
+
+  private def refusedFor(key: ByteVector, fault: Ecrecover.KeyFault): Expectations =
+    expect.same(Left(Ecrecover.Error.InvalidPublicKey(fault)), Ecrecover.address(key))
+
+  pureTest("an address is of a 33-byte 02/03 key or a 65-byte 04 key") {
+    val generator = hex"7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+    expect
+      .same(Right(generator), Ecrecover.address(tagged(2, gx)))
+      .and(expect.same(Right(generator), Ecrecover.address(tagged(4, gx, gy))))
+      .and(expect(Ecrecover.address(tagged(3, gx)).exists(_ != generator), "the odd-y twin is another key"))
+  }
+
+  pureTest("a key of another width is refused by its length, whatever its first byte") {
+    import Ecrecover.KeyFault.Length
+    List(
+      ByteVector.empty,
+      // SEC1's identity, which BouncyCastle's decoder reads
+      hex"00",
+      tagged(2, gx.drop(1)),
+      tagged(2, gx, hex"00"),
+      tagged(4, gx, gy.drop(1)),
+      tagged(4, gx, gy, hex"00")
+    ).foldMap(key => refusedFor(key, Length(key.size)))
+  }
+
+  pureTest("SEC1's identity, hybrid and compact forms, and a tag at the other form's width, are refused by their tag") {
+    import Ecrecover.KeyFault.Prefix
+    List(
+      // the identity's tag at a key's width
+      ByteVector.fill(33)(0),
+      ByteVector.fill(65)(0),
+      tagged(0, gx),
+      tagged(0, gx, gy),
+      // hybrid: the generator, whose y is even, under either tag (BouncyCastle's decoder reads the first)
+      tagged(6, gx, gy),
+      tagged(7, gx, gy),
+      // compact
+      tagged(5, gx),
+      tagged(4, gx),
+      tagged(2, gx, gy),
+      tagged(3, gx, gy)
+    ).foldMap(key => refusedFor(key, Prefix(key(0) & 0xff, key.size)))
+  }
+
+  pureTest("a well-formed key that is no point of the curve keeps the decoder's cause") {
+    List(
+      // x not below p; x = 5, no point's x-coordinate; a y that is not the point's; the identity as coordinates
+      tagged(2, fieldPrime),
+      tagged(4, fieldPrime, gy),
+      tagged(2, word(5)),
+      tagged(4, gx, word(1)),
+      tagged(4, ByteVector.fill(64)(0))
+    ).foldMap { key =>
+      Ecrecover.address(key) match {
+        case Left(Ecrecover.Error.InvalidPublicKey(Ecrecover.KeyFault.NotOnCurve(cause))) =>
+          expect.same(classOf[IllegalArgumentException], cause.getClass)
+        case other => failure(s"${key.toHex}: expected a point refusal with the decoder's cause, got $other")
+      }
     }
   }
 

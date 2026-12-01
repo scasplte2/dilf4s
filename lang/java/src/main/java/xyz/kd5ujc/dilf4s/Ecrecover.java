@@ -27,8 +27,12 @@ public final class Ecrecover {
    * The Ethereum address of a secp256k1 public key: the last 20 bytes of the Keccak-256 of its uncompressed {@code x ||
    * y}.
    *
+   * <p>A key is exactly SEC1's compressed form ({@code 02} or {@code 03}, then x: 33 bytes) or its uncompressed form
+   * ({@code 04}, then x and y: 65 bytes). Every other encoding is refused, SEC1's identity ({@code 00}), hybrid
+   * ({@code 06}, {@code 07}) and compact ({@code 05}) forms among them.
+   *
    * @param publicKey a SEC1 key, 33 bytes compressed or 65 uncompressed
-   * @return the address, or {@code InvalidEncoding} for bytes that are not a curve point
+   * @return the address, or {@code InvalidKey} for bytes that are not such an encoding of a curve point
    */
   public static Result<byte[], CryptoError> address(byte[] publicKey) {
     return publicKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.ethereumAddress(publicKey);
