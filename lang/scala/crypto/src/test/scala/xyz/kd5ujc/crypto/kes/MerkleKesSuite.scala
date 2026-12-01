@@ -14,6 +14,45 @@ object MerkleKesSuite extends SimpleIOSuite with Checkers {
   private val seed: Gen[ByteVector] = Gen.listOfN(32, Gen.choose(Byte.MinValue, Byte.MaxValue)).map(ByteVector(_))
   implicit private val showBytes: cats.Show[ByteVector] = cats.Show.show(_.toHex)
 
+  /** Every seed a tree holds: its live leaf's and each pending right subtree's. */
+  private def seedsOf(t: MerkleKes.Tree): List[ByteVector] = t match {
+    case MerkleKes.Leaf(s, _)                  => s.toList
+    case MerkleKes.Node(active, pending, _, _) => pending.toList ++ seedsOf(active)
+  }
+
+  /** What a tree may show: each node's two subtree roots and the active leaf's verification key. */
+  private def publicPartsOf(t: MerkleKes.Tree): List[ByteVector] = t match {
+    case MerkleKes.Leaf(_, vk)           => List(vk)
+    case MerkleKes.Node(active, _, l, r) => l :: r :: publicPartsOf(active)
+  }
+
+  test("a tree renders its public roots and none of its seeds, at every period") {
+    val ops = new MerkleKesOps[Blake2b256]
+    val height = 3
+    forall(seed) { s =>
+      val trees = List.unfold((Option(ops.gen(s, height)), 0L)) {
+        case (Some(t), period) => Some((t, (ops.evolve(t, height, period).toOption, period + 1)))
+        case (None, _)         => None
+      }
+      val erased = MerkleKes.eraseActiveLeaf(trees.head)
+      expect
+        .same(1 << height, trees.size)
+        // one pending seed per level and the live leaf's at period 0; the live leaf's alone at the last
+        .and(expect.same(List(height + 1, 1), List(seedsOf(trees.head).size, seedsOf(trees.last).size)))
+        .and((erased :: trees).foldMap { t =>
+          val rendered = t.toString
+          val held = seedsOf(t)
+          expect(!rendered.contains(s.toHex), "the root seed")
+            .and(expect(held.forall(x => !rendered.contains(x.toHex)), s"a held seed in $rendered"))
+            // no 8-byte window of any held seed either
+            .and(expect(held.forall(_.toHex.sliding(16, 2).forall(!rendered.contains(_))), s"part of a held seed in $rendered"))
+            .and(expect.same(held.size, "<redacted>".r.findAllIn(rendered).size))
+            .and(expect(publicPartsOf(t).forall(x => rendered.contains(x.toHex)), s"a public part is missing from $rendered"))
+        })
+        .and(expect(erased.toString.contains("seed=<erased>"), "an erased leaf says so"))
+    }
+  }
+
   private def sumLaws[H: Hasher](name: String, height: Int) = {
     val kes = KesSum[H](height).toOption.get
     test(s"KesSum[$name] height $height: every period signs, verifies only there, and round-trips its encoding") {

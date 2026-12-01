@@ -3,7 +3,15 @@ package xyz.kd5ujc.dilf4s;
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
 
-/** Schnorr signatures over ristretto255: 32-byte keys, 64-byte signatures, nonces from the caller's randomness. */
+/**
+ * Schnorr signatures over ristretto255: 32-byte keys, 64-byte signatures, nonces from the caller's randomness.
+ *
+ * <p><strong>Nonce reuse reveals the signing key.</strong> The nonce is derived from the randomness and the signing key
+ * alone ({@code docs/specs/signing.md} section 1.5: {@code k = H3(randomness || sk)}); the message is not part of it.
+ * Two signatures by one key over <em>different</em> messages with the <em>same</em> randomness therefore share a nonce,
+ * and anyone holding both computes the signing key from them. This binding has no signing form that draws its own
+ * randomness, so the caller alone is responsible: see {@link #sign}.
+ */
 public final class Ristretto255 {
   private Ristretto255() {}
 
@@ -25,7 +33,15 @@ public final class Ristretto255 {
   }
 
   /**
-   * The signature of {@code message} with {@code randomness} for its nonce: fresh, secret randomness per signature.
+   * The signature of {@code message} with {@code randomness} for its nonce.
+   *
+   * <p><strong>{@code randomness} must be fresh for every signature, uniformly random and secret.</strong> Draw
+   * {@link #RANDOMNESS_LENGTH} new bytes from {@link java.security.SecureRandom} for each call. Never reuse a value,
+   * never derive it from a counter, a timestamp or the message, and never keep one to sign again: the nonce does not
+   * depend on the message, so the same randomness under the same key for two different messages reveals the signing
+   * key to anyone who sees both signatures. Randomness an observer can predict or learn reveals the key from a single
+   * signature. Signing the same message twice with the same randomness gives the same signature and reveals nothing
+   * more.
    *
    * @param signingKey 32 bytes
    * @param message the message

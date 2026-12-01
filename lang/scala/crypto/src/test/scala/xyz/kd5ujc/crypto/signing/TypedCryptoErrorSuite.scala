@@ -33,7 +33,7 @@ object TypedCryptoErrorSuite extends FunSuite {
     case _: Groth16Error.InvalidReason | _: Groth16Error.Framing | _: Groth16Error.Subject | _: Groth16Error.ProofPoint     => true
     case _: Groth16Error.ProofCoordinate | _: VrfError | _: VrfError.Subject | _: VrfError.HashToCurveReason                => true
     case _: Vrf.Suite | _: KesError | _: KesError.MalformedReason | _: KesError.Subject                                     => true
-    case _: KesError.Inconsistency | _: KesError.TreeRole                                                                   => true
+    case _: KesError.Inconsistency | _: KesError.TreeRole | _: Ecrecover.KeyFault                                           => true
     case _: Option[t]                                                                                                       => typedField[t]
     case _: Vector[t]                                                                                                       => typedField[t]
     case _: List[t]                                                                                                         => typedField[t]
@@ -89,7 +89,8 @@ object TypedCryptoErrorSuite extends FunSuite {
   test("signing and key errors have no string payloads, including nested causes") {
     expect(typedPayloads[CryptoError], "CryptoError payloads must be typed")
       .and(expect(typedPayloads[KeyError], "KeyError payloads must be typed"))
-      .and(expect(typedPayloads[Ecrecover.Error], "Ecrecover retains its decoder cause"))
+      .and(expect(typedPayloads[Ecrecover.Error], "Ecrecover's refusals are typed"))
+      .and(expect(typedPayloads[Ecrecover.KeyFault], "a key's fault is sizes, or its decoder cause"))
       .and(expect(typedPayloads[Bip39.Language], "word-list languages are closed cases"))
       .and(expect(typedPayloads[CryptoError.Subject], "subjects are typed"))
       .and(expect(typedPayloads[CryptoError.Scheme], "schemes are typed"))

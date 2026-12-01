@@ -29,8 +29,18 @@ private[kes] object MerkleKes {
    * (erased once the right half is active), and both subtree roots. A leaf's seed is `None` once erased.
    */
   sealed trait Tree extends Product with Serializable
-  final case class Leaf(seed: Option[ByteVector], vk: ByteVector) extends Tree
-  final case class Node(active: Tree, rightSeed: Option[ByteVector], left: ByteVector, right: ByteVector) extends Tree
+
+  /** Rendered without its seed: only whether it is still held. */
+  final case class Leaf(seed: Option[ByteVector], vk: ByteVector) extends Tree {
+    override def toString: String = s"Leaf(seed=${held(seed)}, vk=${vk.toHex})"
+  }
+
+  /** Rendered without its pending seed, as its active subtree is: only the public roots are shown. */
+  final case class Node(active: Tree, rightSeed: Option[ByteVector], left: ByteVector, right: ByteVector) extends Tree {
+    override def toString: String = s"Node($active, rightSeed=${held(rightSeed)}, left=${left.toHex}, right=${right.toHex})"
+  }
+
+  private def held(seed: Option[ByteVector]): String = seed.fold("<erased>")(_ => "<redacted>")
 
   def leafVk(seed: ByteVector): ByteVector = Ed25519.publicKeyOf.verifyingKey(new SigningKey[Ed25519](seed)).bytes
 
