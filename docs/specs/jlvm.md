@@ -494,10 +494,11 @@ that check, a rogue key can forge an aggregate.
 **`ed25519_verify` under a small-order key is `true` for forged signatures.** ZIP-215 (`signing.md` §1.1) does not
 refuse a key of small order, and under such a key a signature with `S = 0` and a small-order `R` verifies for every
 message: `ed25519_verify(00…00 (32 bytes), m, 00…00 (64 bytes))` is `true` for every `m`. The operation keeps the
-consensus rule and does not refuse these keys. A program that authorises by `ed25519_verify` must therefore check the
-key itself: it must compare it with a key fixed in the program or held in its trusted state, admitted only after a
-check that it is not of small order, and must never authorise under a key that is unset, zeroed, or taken from the
-caller's input. A program whose owner key is unset or zero is otherwise authorised by anyone.
+consensus rule and does not refuse these keys. A program that authorises by `ed25519_verify` must therefore check its
+key itself. The key must be bound to the authorised signer: fixed in the program, held in its trusted state, or
+authenticated by other means, never accepted on the caller's word alone. And the key must not be of small order, a
+fixed key included: the program refuses such keys, or requires that whatever admitted the key refused them. A
+program that stands in a small-order encoding, such as all zeros, for an unset owner key is authorised by anyone.
 
 The BN254 family follows metakit's byte formats. G1 points are 64 bytes `x‖y`, and `(0,0)` is the point at infinity.
 G2 points are 128 bytes, imaginary part first (EVM order). Scalars and field elements are 32 bytes and must be

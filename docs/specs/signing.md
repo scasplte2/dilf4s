@@ -52,10 +52,12 @@ RFC 8032 strict verifier, which additionally requires canonical `A` and `R`, may
 
 **A small-order key authorises anything.** ZIP-215 does not refuse a key `A` of small order (one of the eight points
 of order dividing 8, under any encoding it accepts). Under such a key, `S = 0` with a small-order `R` verifies for
-every message: the all-zero key accepts the all-zero signature on any message. This is the rule as specified, not a
-defect, and verifiers must keep it. A caller must therefore never treat a verification as proof of anything unless
-the key itself is trusted: fixed in advance, or checked not to be of small order where it was admitted. An unset,
-zeroed or caller-supplied key proves nothing.
+every message: the all-zero key accepts the all-zero signature on any message. This is the rule as specified, and
+verifiers must keep it. A verification shows only that someone able to sign under the key signed, and anyone can sign
+under a small-order key. A caller that acts on a verification must therefore check two things itself: that the key is
+bound to the signer it authorises (by a record it trusts, not by the signer's word), and that the key is not of small
+order, a key fixed in advance included. A small-order encoding, such as all zeros, standing in for an unset key lets
+anyone sign.
 
 ### 1.2 Ed25519-BIP32 (Khovratovich–Law, as used by Icarus / CIP-0003)
 
@@ -83,27 +85,26 @@ parsers take others). A 65-byte uncompressed key is a wrong length, `InvalidEnco
 
 There are two distinct schemes. They share key encodings.
 
-- **BIP-340** is the standard algorithm over a message of exactly 32 bytes. It is byte-compatible with Bitcoin
-  (Taproot), Nostr and external wallets. Implementations expose it with a 32-byte message type, so a message of any
-  other length is unrepresentable and never silently hashed or padded.
+- **BIP-340** here is dilf4s's profile of the standard algorithm: a message of exactly 32 bytes (BIP-340 itself allows
+  any length). It is byte-compatible with Bitcoin (Taproot), Nostr and external wallets. Implementations expose it
+  with a 32-byte message type, so a message of any other length is unrepresentable and never silently hashed or
+  padded.
 - **secp256k1-tagged-Schnorr** is BIP-340 applied to the tagged digest `taggedHash(m)` of a message `m` of any length,
   under the tag `dilf4s/sig/bip340/v1`. The tagged hash follows `canonical-encoding.md` §4. This is the dilf4s default
   for signing dilf4s data.
 
-Since tagged Schnorr is BIP-340 over a tagged digest, the two separate signatures by the message signed, not by the
-key:
+The relation is exact: verifying a tagged signature of `m` is verifying a BIP-340 signature of the 32-byte message
+`taggedHash(m)`. The schemes therefore separate signatures by the message signed, not by the key. A signature valid
+in one is valid in the other whenever the BIP-340 message is the tagged digest of the tagged message: BIP-340 accepts
+a tagged signature of `m` as a signature of `taggedHash(m)`, and tagged Schnorr accepts a BIP-340 signature of `d` as
+a signature of any `m` with `taggedHash(m) = d`. The vectors pin both sides: `tagged-signature-of-tagged-digest` is
+accepted, and a tagged signature of `m` as a BIP-340 signature of `SHA-256(m)`, or a BIP-340 signature of `m` or of
+`SHA-256(m)` as a tagged signature of `m`, is refused.
 
-- Neither accepts the other's signature of the same message. Tagged Schnorr hashes every message, so it refuses a
-  BIP-340 signature of `m` (and of `SHA-256(m)`), and BIP-340 refuses a tagged signature of `m` as a signature of
-  `SHA-256(m)`.
-- **BIP-340 accepts a tagged signature of `m` as a signature of the 32-byte message `taggedHash(m)`**, and tagged
-  Schnorr accepts a BIP-340 signature of `taggedHash(m)` as a signature of `m`. Both hold by construction; the
-  vectors pin the first (`tagged-signature-of-tagged-digest`).
-
-So a key that signs both ways is only as safe as its BIP-340 use. A BIP-340 signer that signs a 32-byte message it
-did not form itself (a raw digest from a wallet request, for instance) may sign `taggedHash(m)` for a dilf4s message
-`m` chosen by whoever supplied it. Use a secp256k1 key for one of the two schemes only, or never sign a 32-byte BIP-340
-message you did not hash yourself.
+So a key that signs both ways is only as safe as its BIP-340 use. A BIP-340 signer that signs 32 bytes another party
+chose may sign `taggedHash(m)` for a dilf4s message `m` of that party's choosing. Hashing that party's bytes first
+does not prevent it: `taggedHash(m)` is SHA-256 of a public prefix and `m`, so SHA-256 of chosen bytes can equal it.
+Use a secp256k1 key for one of the two schemes only.
 
 In both schemes:
 

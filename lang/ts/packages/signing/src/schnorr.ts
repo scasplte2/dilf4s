@@ -1,7 +1,7 @@
 /**
  * BIP-340 and dilf4s tagged Schnorr over secp256k1 (`signing.md` 1.4). The two schemes share key encodings, and the
- * types keep them apart. Neither accepts the other's signature of the same message, but BIP-340 accepts a tagged
- * signature of `m` as a signature of the 32-byte `taggedHash(m)`.
+ * types keep them apart. Tagged verification of `m` is exactly BIP-340 verification of `taggedHash(m)`, so BIP-340
+ * accepts a tagged signature of `m` as a signature of that digest.
  */
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";

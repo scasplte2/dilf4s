@@ -17,7 +17,7 @@ import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredB
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
-import { VERSIONED } from "./versioned-internal.js";
+import { provideReaderShares } from "./versioned-internal.js";
 import { TrieMap } from "./trie-map.js";
 
 /**
@@ -1366,14 +1366,13 @@ export class SnapshotReader<V> {
     finishReader = (r) => r.#finish();
     readerKeys = (r) => flatSnoc(r.#historyKeys);
     const shares = <T>(n: Snoc<T> | undefined, p: Snoc<T> | undefined): boolean => n === p || (n !== undefined && n.init === p);
-    Object.freeze(
-      Object.defineProperties(VERSIONED, {
-        readerShares: {
-          value: (next: SnapshotReader<unknown>, previous: SnapshotReader<unknown>) =>
-            shares(next.#stateChunks, previous.#stateChunks) && shares(next.#historyChunks, previous.#historyChunks) && shares(next.#historyKeys, previous.#historyKeys),
-          enumerable: true,
-        },
-      }),
+    provideReaderShares(
+      (next, previous) =>
+        READER.has(next) &&
+        READER.has(previous) &&
+        shares(next.#stateChunks, previous.#stateChunks) &&
+        shares(next.#historyChunks, previous.#historyChunks) &&
+        shares(next.#historyKeys, previous.#historyKeys),
     );
   }
 
