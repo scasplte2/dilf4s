@@ -438,8 +438,8 @@ is a fresh copy, never a view of the caller's text (an engine may keep a slice's
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
 | Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | within the signed 64-bit range, as the reference's `Long`: TypeScript saturates a wider caller value |
 | versioned trie `VersionNotIncreasing`, `UnknownVersion`, `CommitRewrite`, `NotRetained`, `VersionConflict` | `head`, `next`, `version`, `expected`, `actual` | a version key's full lowercase hex: at most 2048 characters, the width being the verifier's configuration (below) |
-| trie and versioned-trie `RootMismatch` | `expected` | the trusted root's hex at the digest's width; any other width by its length |
-| Scala Merkle and trie `RootMismatch`, trie `MissingNode` | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter |
+| trie and versioned-trie `RootMismatch` (wire and text-based SDKs) | `expected` | the trusted root's hex at the digest's width; any other width by its length |
+| Scala Merkle and trie `RootMismatch`, trie `MissingNode` (Scala's versioned-trie `RootMismatch` holds optional bytes, absent as `None`) | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter |
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
 | signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
 

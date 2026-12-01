@@ -98,6 +98,27 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       )
   }
 
+  pureTest("the trie claim checks refuse a trusted root of the wrong width as the reference does") {
+    def err[A, E](result: Result[A, E]): Option[E] = result match {
+      case e: Result.Err[A, E] => Some(e.error())
+      case _                   => None
+    }
+    val fixed1 = KeyMode.fixed(1).toOption.get
+    val refused = Some(new JTrie.Encoding("root: InvalidLength(SHA-256,32,33)"))
+    val proof = xyz.kd5ujc.core.canonical.CanonicalValue.EmptyMap
+    expect
+      .same(
+        refused,
+        err(Proofs.trieVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array[Byte](0), java.util.Optional.empty(), proof))
+      )
+      .and(
+        expect.same(
+          refused,
+          err(Proofs.triePrefixVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array.emptyByteArray, java.util.List.of(), proof))
+        )
+      )
+  }
+
   pureTest("the Java API's own arguments are named by their typed subjects") {
     val r = Fr.Modulus.bigInteger
     val proof = new Poseidon.MerkleProof(BigInteger.ONE, List(BigInteger.ZERO, r).asJava)

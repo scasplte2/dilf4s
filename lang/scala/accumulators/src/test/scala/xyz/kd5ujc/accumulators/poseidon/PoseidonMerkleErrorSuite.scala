@@ -33,6 +33,13 @@ object PoseidonMerkleErrorSuite extends FunSuite {
     )
   }
 
+  test("more siblings than the depth limit is a Position refusal that names the sibling count") {
+    val deep = PoseidonMerkleProof.from(BigInt(0), Vector.fill(PoseidonMerkleTree.MaxDepth + 1)(Fr.Zero))
+    expect
+      .same(Left(PoseidonMerkleError.Position(0L, 257L)), deep)
+      .and(expect.same(Left("257 siblings, more than 256"), deep.left.map(_.message)))
+  }
+
   test("a heavy input is refused by the limit and a malformed one retains the decoder's failure") {
     val heavy = ProofFixture.get(BuiltValues.build(BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1)))
     expect

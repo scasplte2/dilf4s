@@ -82,6 +82,18 @@ object MerkleErrorSuite extends FunSuite {
           MerkleVerifier.consistency(forked.root, tree.root, proof)
         )
       )
+      .and(
+        expect.same(
+          Left(MerkleError.InvalidProof(ProofReason.PathTooShort(ProofForm.Consistency))),
+          MerkleVerifier.consistency(small.root, tree.root, proof.copy(path = proof.path.take(1)))
+        )
+      )
+      .and(
+        expect.same(
+          Left(MerkleError.RootMismatch(forked.root.bytes, tree.root.bytes)),
+          MerkleVerifier.consistency(small.root, forked.root, proof)
+        )
+      )
   }
 
   test("decoding retains the digest refusal by its path index, and refuses a heavy input by the limit") {

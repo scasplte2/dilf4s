@@ -53,6 +53,13 @@ object Proofs {
   private def indexed[A, E, B](as: java.util.List[A])(f: (A, Int) => Either[E, B]): Either[E, Vector[B]] =
     as.asScala.to(LazyList).foldLeftM(Vector.empty[B])((done, a) => f(a, done.size).map(done :+ _))
 
+  /**
+   * A trusted root for a verifier that checks its width itself, after the key and the claims: copied only at the
+   * digest's width. A root of any other width is passed as a view, which the verifier only measures before refusing it.
+   */
+  private def rootBytes[H](root: Array[Byte])(using h: Hasher[H]): ByteVector =
+    if (root.length.toLong == h.outputSize) bv(root) else ByteVector.view(root)
+
   /** `d` as a digest of `H`: its length is checked on a view, so a refused array is never copied. */
   private def digestOf[H](d: Array[Byte])(using h: Hasher[H]): Either[xyz.kd5ujc.core.hash.HashError, Digest[H]] =
     Digest.fromBytes[H](ByteVector.view(d)).flatMap(_ => Digest.fromBytes[H](bv(d)))
@@ -353,7 +360,7 @@ object Proofs {
   ) =
     trie(
       TrieProofs
-        .verifyClaim[H](m, bv(root), bv(key), Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull)), proof)(
+        .verifyClaim[H](m, rootBytes[H](root)(using h), bv(key), Option.when(claim.isPresent)(claim.orElse(CanonicalValue.CNull)), proof)(
           using h,
           TrieHashing.tagged[H](using h)
         )
@@ -382,7 +389,7 @@ object Proofs {
   ) =
     trie(
       TrieProofs
-        .verifyPrefixClaims[H](m, bv(root), bv(prefix), pairs(entries), proof)(using h, TrieHashing.tagged[H](using h))
+        .verifyPrefixClaims[H](m, rootBytes[H](root)(using h), bv(prefix), pairs(entries), proof)(using h, TrieHashing.tagged[H](using h))
         .map(java.lang.Boolean.valueOf)
     )
 
