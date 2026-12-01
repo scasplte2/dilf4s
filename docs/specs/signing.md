@@ -97,9 +97,10 @@ The relation is exact: verifying a tagged signature of `m` is verifying a BIP-34
 `taggedHash(m)`. The schemes therefore separate signatures by the message signed, not by the key. A signature valid
 in one is valid in the other whenever the BIP-340 message is the tagged digest of the tagged message: BIP-340 accepts
 a tagged signature of `m` as a signature of `taggedHash(m)`, and tagged Schnorr accepts a BIP-340 signature of `d` as
-a signature of any `m` with `taggedHash(m) = d`. The vectors pin both sides: `tagged-signature-of-tagged-digest` is
-accepted, and a tagged signature of `m` as a BIP-340 signature of `SHA-256(m)`, or a BIP-340 signature of `m` or of
-`SHA-256(m)` as a tagged signature of `m`, is refused.
+a signature of any `m` with `taggedHash(m) = d`. The vectors pin both sides with one key and `m = "abc"`. BIP-340
+accepts the tagged signature of `m` over `taggedHash(m)` (`tagged-signature-of-tagged-digest`) and refuses it over
+`SHA-256(m)` (`tagged-signature`). Tagged Schnorr refuses the BIP-340 signature of `SHA-256(m)` as a signature of `m`
+(`bip340-signature`) and of `SHA-256(m)` (`bip340-signature-of-digest`).
 
 So a key that signs both ways is only as safe as its BIP-340 use. A BIP-340 signer that signs 32 bytes another party
 chose may sign `taggedHash(m)` for a dilf4s message `m` of that party's choosing. Hashing that party's bytes first

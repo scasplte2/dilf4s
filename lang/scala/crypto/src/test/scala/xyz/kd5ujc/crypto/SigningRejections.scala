@@ -223,7 +223,8 @@ object SigningRejections {
       List(
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "valid", vk, abc, taggedSig, Valid),
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "wrong-message", vk, abd, taggedSig, Invalid),
-        // the BIP-340 signature of SHA-256("abc"): tagged Schnorr hashes every message, so it never accepts it
+        // the BIP-340 signature of SHA-256("abc"), verified as a tagged signature of "abc" and of SHA-256("abc"): it signs
+        // neither tagged digest, so both are invalid
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "bip340-signature", vk, abc, bipSig, Invalid),
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "bip340-signature-of-digest", vk, m32, bipSig, Invalid)
       )
