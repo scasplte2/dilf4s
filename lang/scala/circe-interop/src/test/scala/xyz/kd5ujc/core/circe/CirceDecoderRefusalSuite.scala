@@ -201,23 +201,28 @@ object CirceDecoderRefusalSuite extends FunSuite {
   }
 
   test("no circe value or foreign exception is reachable from the error") {
+    // circe renders a thrown exception's stack trace as a custom reason: its preview keeps the trace's head
+    val thrown = DecodingFailure.fromThrowable(new IllegalArgumentException("thrown"), history)
     val failures = Vector(
-      DecodingFailure(Reason.WrongTypeExpectation("Int", Json.arr(Json.fromString("x" * 4096))), history),
-      DecodingFailure(Reason.MissingField, history),
-      DecodingFailure(Reason.CustomReason("custom"), history),
-      DecodingFailure.fromThrowable(new IllegalArgumentException("thrown"), history)
+      DecodingFailure(Reason.WrongTypeExpectation("Int", Json.arr(Json.fromString("x" * 4096))), history) ->
+      WrongType(Preview.of("Int"), JsonKind.Array),
+      DecodingFailure(Reason.MissingField, history)           -> MissingField,
+      DecodingFailure(Reason.CustomReason("custom"), history) -> Custom(Preview.of("custom")),
+      thrown                                                  -> Custom(Preview.of(thrown.message))
     )
     val legacy = typeCheckErrors("""xyz.kd5ujc.core.canonical.SchemaReason.DecoderFailure(new RuntimeException("x"))""")
     val circeReason = typeCheckErrors(
       """xyz.kd5ujc.core.canonical.SchemaReason.JsonDecoderRefusal(io.circe.DecodingFailure.Reason.MissingField, None)"""
     )
     failures
-      .foldLeft(expect.same(4, failures.size)) { (acc, failure) =>
-        val result = refusing(failure)
-        acc
-          .and(expect.same(Vector.empty, held(result).filter(foreign)))
-          .and(expect(result.left.exists { case TypeMismatch(JsonDecoderRefusal(_, _)) => true; case _ => false }, "a projected refusal"))
+      .foldLeft(expect.same(4, failures.size)) {
+        case (acc, (failure, reason)) =>
+          val result = refusing(failure)
+          acc
+            .and(expect.same(Vector.empty, held(result).filter(foreign)))
+            .and(expect.same(mismatch(reason, path(Key(Preview.of("a")), Index(1))), result))
       }
+      .and(expect.same("java.lang.IllegalArgumentExcepti", Preview.of(thrown.message).head))
       .and(expect.same(List(ErrorKind.Typer), legacy.map(_.kind)))
       .and(expect.same(List(ErrorKind.Typer), circeReason.map(_.kind)))
       .and(expect(held(Some(Vector(1 -> Json.Null))).exists(foreign), "the walk finds a nested circe value (positive control)"))

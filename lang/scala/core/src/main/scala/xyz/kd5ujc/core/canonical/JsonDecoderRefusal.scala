@@ -65,7 +65,10 @@ object JsonDecoderPath {
   /** The most segments a path keeps. */
   val MaxSegments: Int = 16
 
-  /** The path of `segments`, from the root: a view is mapped only as far as the segments kept. */
+  /**
+   * The path of `segments`, from the root. The segments kept are taken through a `LazyList` of their iterator, never
+   * the collection's own `take`, so a view is mapped, and any `Iterable` read, only as far as the segments kept.
+   */
   def of(segments: Iterable[JsonPathSegment]): JsonDecoderPath =
-    new JsonDecoderPath(segments.take(MaxSegments).toVector, segments.size) {}
+    new JsonDecoderPath(LazyList.from(segments.iterator).take(MaxSegments).toVector, segments.size) {}
 }

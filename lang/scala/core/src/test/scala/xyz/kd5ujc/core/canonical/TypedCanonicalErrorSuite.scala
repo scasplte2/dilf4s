@@ -13,6 +13,12 @@ object TypedCanonicalErrorSuite extends FunSuite {
   private final class Heavy extends java.math.BigInteger("18446744073709551616") {
     val payload: Array[Byte] = new Array[Byte](1 << 20)
   }
+
+  // an Iterable whose own take hands back everything: a path must keep its bound regardless
+  private final class Greedy(n: Int) extends Iterable[JsonPathSegment] {
+    def iterator: Iterator[JsonPathSegment] = Iterator.tabulate(n)(i => JsonPathSegment.Index(i.toLong))
+    override def take(k: Int): Iterable[JsonPathSegment] = this
+  }
   private inline def typedField[T]: Boolean = inline erasedValue[T] match {
     case _: String                                  => false
     case _: Boolean | _: Int | _: Long | _: Preview => true
@@ -223,6 +229,14 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect.same(Some(BigInt(1) << 64), held))
       .and(expect.same(Some(false), held.map(_.bigInteger.isInstanceOf[Heavy])))
       .and(expect.same(1 << 20, new Heavy().payload.length))
+  }
+
+  test("a decoder path keeps its bound even from a collection whose own take returns everything") {
+    val path = JsonDecoderPath.of(new Greedy(40))
+    expect
+      .same(Vector.tabulate(JsonDecoderPath.MaxSegments)(i => JsonPathSegment.Index(i.toLong)), path.segments)
+      .and(expect.same((40, true), (path.depth, path.truncated)))
+      .and(expect.same(40, new Greedy(40).take(JsonDecoderPath.MaxSegments).size))
   }
 
   test("a generated enumeration refuses an unknown integer by its bit length and previewed name") {
