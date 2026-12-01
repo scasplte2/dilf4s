@@ -149,9 +149,11 @@ jobs:
       - run: GOARCH=386 CGO_ENABLED=0 go test ./...
       # the race detector needs cgo; the library never does
       - run: CGO_ENABLED=1 go test -race ./...
-      # every Fuzz target (one per decoder: CBOR, JSON, every generated model) for 20 s, seeded from the shared vectors;
-      # a failure leaves its input under the package's testdata/fuzz, which the log names
-      - run: ./scripts/fuzz-smoke.sh
+      # each Fuzz target (CBOR, JSON, and one shared by every generated model) for 300,000 executions, from the committed
+      # seeds alone (not a cached corpus); a count sets no fuzzing deadline, so a slow runner takes longer instead of
+      # failing, and a stall ends at this step's timeout; a failing input is left under the package's testdata/fuzz
+      - run: FUZZFRESH=1 ./scripts/fuzz-smoke.sh
+        timeout-minutes: 20
       # no file may change while checking: go.mod and go.sum are tidy, and nothing above writes to the tree
       - run: go mod tidy && git diff --exit-code -- .
 

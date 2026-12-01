@@ -102,7 +102,7 @@ go:
     - run: CGO_ENABLED=0 go test -tags purego ./...   # the libraries' assembly-free paths
     - run: GOARCH=386 CGO_ENABLED=0 go test ./...      # int is 32 bits there
     - run: CGO_ENABLED=1 go test -race ./...           # the race detector needs cgo; the library never does
-    - run: ./scripts/fuzz-smoke.sh                     # each decoder's Fuzz target, about 30 s each
+    - run: FUZZFRESH=1 ./scripts/fuzz-smoke.sh         # each Fuzz target, 300,000 executions each
     - run: ./scripts/forbidden.sh                      # no unsafe, reflect, "C", panic or recover in library code
     - run: git diff --exit-code -- go.sum
 ```
