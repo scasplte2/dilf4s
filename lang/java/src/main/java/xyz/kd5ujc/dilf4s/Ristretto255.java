@@ -7,9 +7,10 @@ import xyz.kd5ujc.dilf4s.internal.Signatures;
  * Schnorr signatures over ristretto255: 32-byte keys, 64-byte signatures, nonces from the caller's randomness.
  *
  * <p>The nonce is hedged: it is derived from the randomness, the signing key and the message ({@code
- * docs/specs/signing.md} section 1.5: {@code k = Hn(randomness || sk || message)}). Reusing randomness for a different
- * message therefore does not repeat the nonce or reveal the key, but the randomness should still be fresh for every
- * signature. This binding has no signing form that draws its own randomness: see {@link #sign}.
+ * docs/specs/signing.md} section 1.5: {@code k = Hn(randomness || sk || message)}). Repeating the randomness for a
+ * different message therefore no longer forces a repeated nonce, and does not reveal the key the way a shared nonce
+ * does, but the randomness should still be fresh for every signature. This binding has no signing form that draws its
+ * own randomness: see {@link #sign}.
  */
 public final class Ristretto255 {
   private Ristretto255() {}
@@ -36,9 +37,9 @@ public final class Ristretto255 {
    *
    * <p><strong>{@code randomness} should be fresh for every signature.</strong> Draw {@link #RANDOMNESS_LENGTH} new
    * bytes from {@link java.security.SecureRandom} for each call. The nonce also depends on the message, so the same
-   * randomness under the same key for two different messages gives unrelated nonces and does not reveal the key. Fresh
-   * randomness still guards the deterministic part against faults and side channels. Signing the same message twice
-   * with the same randomness gives the same signature.
+   * randomness under the same key for two different messages no longer forces a repeated nonce and does not reveal the
+   * key. Fresh randomness can still mitigate some fault and side-channel attacks. Signing the same message twice with
+   * the same randomness gives the same signature.
    *
    * @param signingKey 32 bytes
    * @param message the message

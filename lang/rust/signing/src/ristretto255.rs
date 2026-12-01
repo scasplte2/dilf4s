@@ -1,6 +1,6 @@
-//! Schnorr signatures over ristretto255 with the FROST(ristretto255, SHA-512) ciphersuite (RFC 9591;
-//! `signing.md` section 1.5): the single-signer form of FROST, so a threshold group signature verifies under the same
-//! rule.
+//! Schnorr signatures over ristretto255 that verify under the FROST(ristretto255, SHA-512) rule (RFC 9591;
+//! `signing.md` section 1.5), so a threshold group signature verifies too. The signer is dilf4s's own hedged-nonce
+//! construction, not FROST's.
 
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
 use curve25519_dalek::scalar::Scalar;
@@ -162,7 +162,7 @@ mod signing {
 
         /// Signing with explicit nonce randomness `a` (32 bytes, fresh per signature in production):
         /// `k = Hn(a || sk || M)`, `R = [k]G`, `c = H2(R || PK || M)`, `z = k + c sk` (`signing.md` 1.5). The nonce is
-        /// bound to the message, so reusing `a` for another message does not repeat it.
+        /// bound to the message, so repeating `a` for another message no longer forces a repeated nonce.
         pub fn sign(&self, message: &[u8], randomness: &[u8; 32]) -> Signature {
             let sk = self.to_bytes();
             let k = Zeroizing::new(hash_to_scalar(b"hedged-nonce-v1", &[randomness, &*sk, message]));

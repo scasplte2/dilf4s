@@ -1,4 +1,7 @@
-/** ristretto255 Schnorr, the single-signer form of FROST(ristretto255, SHA-512), RFC 9591 (`signing.md` 1.5). */
+/**
+ * ristretto255 Schnorr that verifies under the FROST(ristretto255, SHA-512) rule, RFC 9591, with dilf4s's own
+ * hedged-nonce signer (`signing.md` 1.5).
+ */
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ristretto255 } from "@noble/curves/ed25519.js";
@@ -130,7 +133,8 @@ const verify = (kb: Uint8Array, message: Uint8Array, sb: Uint8Array): boolean =>
 export interface Ristretto255Scheme extends SchemeCodec<typeof NAME>, Verifier<typeof NAME>, SeedDerivation<typeof NAME> {
   /**
    * `k = Hn(randomness || sk || message)`: caller-supplied 32 bytes of nonce randomness (known answers, external RNGs).
-   * Reusing them for another message does not repeat the nonce, but they should still be fresh for each signature.
+   * Repeating them for another message no longer forces a repeated nonce, but they should still be fresh for each
+   * signature.
    */
   readonly sign: (key: SigningKey<typeof NAME>, message: Uint8Array, randomness: Uint8Array) => Result<Signature<typeof NAME>, CryptoRefusal>;
   /** With fresh randomness from `@noble/hashes` `randomBytes`. */

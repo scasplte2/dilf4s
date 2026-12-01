@@ -178,7 +178,7 @@ async fn ristretto255() {
         .collect();
     assert_eq!(rows, 8, "ristretto255: verification rows, the hedged and legacy nonces among them");
     assert_eq!(committed, [3, 3, 3], "ristretto255: committed signatures per key");
-    let cases = vectors::signatures(scheme(&["ristretto255-Schnorr"])).unwrap();
+    let cases = vectors::signatures(ristretto).unwrap();
     assert_eq!(cases.len(), 17, "ristretto255: every verification row and committed signature is a case");
     check("ristretto255", cases, &[SyscallCode::ED_ADD]).await;
 }
