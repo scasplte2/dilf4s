@@ -3,7 +3,7 @@ package xyz.kd5ujc.accumulators.merkle
 import java.nio.charset.StandardCharsets.UTF_8
 
 import cats.effect.{Concurrent, Ref}
-import cats.mtl.Raise
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.Cbor
@@ -19,9 +19,9 @@ import scodec.bits.ByteVector
  * stores only **perfect** subtree hashes, keyed by `(level, index)`, plus one state record (size and generation): it
  * keeps nothing in memory, opens instantly, and answers roots and proofs with O(log n) reads.
  *
- * Appends never rewrite a stored node, so a reader that takes the size first sees a consistent tree without snapshots.
- * `update`, `prepend` and `remove` do rewrite nodes; a reader racing one of them may assemble a proof that fails
- * verification, but never one that verifies falsely. Every write is a compare-and-write on the state record.
+ * Every write is a compare-and-write on the state record, whose generation it advances. A read takes the state record
+ * before its nodes and again after them: if a write landed in between, the read is a `VersionConflict` of the two
+ * generations, never an answer assembled from two trees or a corruption report for a node the write removed.
  */
 trait MerkleLog[F[_], H] {
   def size: F[Long]
@@ -65,7 +65,7 @@ object MerkleLog {
 
   /** Perfect nodes at `name/node` keyed by `(level, index)`; the state record (size ++ generation) at `name/meta`. */
   def persistent[F[_]: Concurrent, H: MerkleHashing: Hasher](raw: RawStore[F], name: String)(
-    implicit RS: Raise[F, StoreError],
+    implicit RS: Handle[F, StoreError],
     RM:          Raise[F, MerkleError]
   ): F[MerkleLog[F, H]] =
     (Namespace(s"$name/node"), Namespace(s"$name/meta")).tupled.fold(
@@ -95,7 +95,7 @@ object MerkleLog {
     raw:      RawStore[F],
     nodes:    KeyValueStore[F, (Int, Long), ByteVector],
     stateKey: ByteVector
-  )(implicit M: MerkleHashing[H], H: Hasher[H], RS: Raise[F, StoreError], RM: Raise[F, MerkleError])
+  )(implicit M: MerkleHashing[H], H: Hasher[H], RS: Handle[F, StoreError], RM: Raise[F, MerkleError])
       extends MerkleLog[F, H] {
 
     private def failM[A](e: MerkleError): F[A] = RM.raise[MerkleError, A](e)
@@ -122,6 +122,26 @@ object MerkleLog {
         case Some(b) => Digest.fromBytes[H](b).fold(e => failS(StoreError.Corrupt(CorruptionReason.Hash(e))), _.pure[F])
       }
 
+    private def moved[A](read: State, now: State): F[A] = failS(StoreError.VersionConflict(read.generation, now.generation))
+
+    /** Fails if the log was written after `read` was taken. */
+    private def unchangedSince(read: State): F[Unit] =
+      state.flatMap(now => if (now.raw == read.raw) ().pure[F] else moved[Unit](read, now))
+
+    /**
+     * Runs `fa`, whose node reads all follow `read`. A store failure once the log has moved past `read` is a version
+     * conflict: a read that found a node gone was racing a write, not seeing corruption.
+     */
+    private def within[A](read: State)(fa: F[A]): F[A] =
+      RS.attempt(fa).flatMap(_.fold(e => state.flatMap(now => if (now.raw == read.raw) failS[A](e) else moved[A](read, now)), _.pure[F]))
+
+    /** A read of the state record and then of nodes, refused if the log was written while it read. */
+    private def stable[A](read: State => F[A]): F[A] =
+      state.flatMap(s => within(s)(read(s)).flatTap(_ => unchangedSince(s)))
+
+    /** A write: what it reads follows the state record its one compare-and-write is guarded on. */
+    private def mutation(body: State => F[Unit]): F[Unit] = state.flatMap(s => within(s)(body(s)))
+
     private def commit(read: State, newSize: Long, batch: Batch[(Int, Long), ByteVector]): F[Unit] =
       nodes.encodeBatch(batch).flatMap { writes =>
         read
@@ -129,23 +149,24 @@ object MerkleLog {
           .fold(failS[ByteVector], _.pure[F])
           .flatMap(next => raw.writeIf(List(stateKey -> read.raw), writes ++ RawBatch.put(stateKey, next)))
           .flatMap { wrote =>
-            if (wrote) ().pure[F] else state.flatMap(now => failS(StoreError.VersionConflict(read.generation, now.generation)))
+            if (wrote) ().pure[F] else state.flatMap(now => moved[Unit](read, now))
           }
       }
 
     def size: F[Long] = state.map(_.size)
-    def root: F[Digest[H]] = state.flatMap(s => PerfectNodes.root(perfect, s.size))
+    def root: F[Digest[H]] = stable(s => PerfectNodes.root(perfect, s.size))
 
     def leafHash(index: Long): F[Digest[H]] =
-      state.flatMap(s => if (index < 0 || index >= s.size) failM(MerkleError.IndexOutOfRange(index, s.size)) else perfect(0, index))
+      stable(s => if (index < 0 || index >= s.size) failM(MerkleError.IndexOutOfRange(index, s.size)) else perfect(0, index))
 
+    /** The scan sees one snapshot; the stream fails at its end if that snapshot was not of the state read before it. */
     def leaves: Stream[F, Digest[H]] =
       Stream.eval(state).flatMap { s =>
         nodes
           .scan(KeyRange.between((0, 0L), (0, s.size)))
           .evalMap {
             case (_, b) => Digest.fromBytes[H](b).fold(e => failS[Digest[H]](StoreError.Corrupt(CorruptionReason.Hash(e))), _.pure[F])
-          }
+          } ++ Stream.exec(unchangedSince(s))
       }
 
     /** The perfect nodes completed by `hashes` placed after `size` leaves, reading older children as needed. */
@@ -165,10 +186,10 @@ object MerkleLog {
 
     def append(leafHashes: List[Digest[H]]): F[Unit] =
       if (leafHashes.isEmpty) ().pure[F]
-      else state.flatMap(s => placed(s.size, leafHashes, Map.empty).flatMap(w => commit(s, s.size + leafHashes.size, puts(w))))
+      else mutation(s => placed(s.size, leafHashes, Map.empty).flatMap(w => commit(s, s.size + leafHashes.size, puts(w))))
 
     def update(index: Long, leafHash: Digest[H]): F[Unit] =
-      state.flatMap { s =>
+      mutation { s =>
         if (index < 0 || index >= s.size) failM(MerkleError.IndexOutOfRange(index, s.size))
         else
           PerfectNodes
@@ -195,10 +216,10 @@ object MerkleLog {
         )
       }
 
-    def prepend(leafHashes: List[Digest[H]]): F[Unit] = state.flatMap(s => rewrite(s, cur => (leafHashes.toVector ++ cur).asRight))
+    def prepend(leafHashes: List[Digest[H]]): F[Unit] = mutation(s => rewrite(s, cur => (leafHashes.toVector ++ cur).asRight))
 
     def remove(index: Long): F[Unit] =
-      state.flatMap(s =>
+      mutation(s =>
         rewrite(
           s,
           cur =>
@@ -211,13 +232,13 @@ object MerkleLog {
       )
 
     def inclusionProof(index: Long): F[InclusionProof[H]] =
-      state.flatMap { s =>
+      stable { s =>
         if (index < 0 || index >= s.size) failM(MerkleError.IndexOutOfRange(index, s.size))
         else PerfectNodes.auditPath(perfect, index, 0L, s.size).map(InclusionProof(index, s.size, _))
       }
 
     def consistencyProof(oldSize: Long): F[ConsistencyProof[H]] =
-      state.flatMap { s =>
+      stable { s =>
         if (oldSize < 0 || oldSize > s.size) failM(MerkleError.InvalidSizes(oldSize, s.size))
         else if (oldSize == 0 || oldSize == s.size) ConsistencyProof(oldSize, s.size, Vector.empty[Digest[H]]).pure[F]
         else PerfectNodes.consistencyPath(perfect, oldSize, 0L, s.size, complete = true).map(ConsistencyProof(oldSize, s.size, _))
