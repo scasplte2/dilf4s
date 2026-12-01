@@ -1,7 +1,7 @@
 package xyz.kd5ujc.accumulators.merkle
 
 import xyz.kd5ujc.accumulators.{ProofFixture, ProofInput}
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalError, SchemaReason}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalErrorKind}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Hasher, Sha256}
 import xyz.kd5ujc.models.merkle.{MerkleConsistency, MerkleInclusion}
 
@@ -120,15 +120,26 @@ object MerkleErrorSuite extends FunSuite {
       )
   }
 
-  test("encoding retains the schema's canonical refusal") {
-    val expected = Left(
-      MerkleError.Encoding(
-        EncodingReason.Canonical(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(0, Some(BigInt(0)), Some(BigInt(Long.MaxValue)))))
+  test("encoding retains the schema's canonical refusal, exactly as the canonical instance gives it") {
+    // the canonical refusal's own payload is pinned by MerkleCanonicalErrorSuite; here, that it is kept whole
+    val inclusion = InclusionProof[Sha256](-1, 1, Vector.empty)
+    val consistency = ConsistencyProof[Sha256](0, -1, Vector.empty)
+    val inclusionCause = MerkleCodec.inclusionCanonical[Sha256].canonical(inclusion).swap.toOption
+    val consistencyCause = MerkleCodec.consistencyCanonical[Sha256].canonical(consistency).swap.toOption
+    expect(inclusionCause.exists(_.kind == CanonicalErrorKind.TypeMismatch), "a negative index is a schema refusal")
+      .and(expect(consistencyCause.exists(_.kind == CanonicalErrorKind.TypeMismatch), "a negative size is a schema refusal"))
+      .and(
+        expect.same(
+          inclusionCause.map(c => MerkleError.Encoding(EncodingReason.Canonical(c))),
+          MerkleCodec.encodeInclusion(inclusion).swap.toOption
+        )
       )
-    )
-    expect
-      .same(expected, MerkleCodec.encodeInclusion(InclusionProof[Sha256](-1, 1, Vector.empty)))
-      .and(expect.same(expected, MerkleCodec.encodeConsistency(ConsistencyProof[Sha256](0, -1, Vector.empty))))
+      .and(
+        expect.same(
+          consistencyCause.map(c => MerkleError.Encoding(EncodingReason.Canonical(c))),
+          MerkleCodec.encodeConsistency(consistency).swap.toOption
+        )
+      )
   }
 
   test("diagnostics render the typed reasons at the boundary") {
