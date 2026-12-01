@@ -37,12 +37,23 @@ sealed abstract case class Ratio(numerator: BigInt, denominator: BigInt) {
 
   def /(that: Ratio): Either[ArithmeticError, Ratio] = that.inverse.map(this * _)
 
-  def inverse: Either[ArithmeticError, Ratio] = Ratio.of(denominator, numerator)
+  // a reduced fraction's inverse is reduced: the sign moves to the numerator, with no gcd
+  def inverse: Either[ArithmeticError, Ratio] =
+    Either.cond(
+      numerator.signum != 0,
+      if (numerator.signum > 0) new Ratio(denominator, numerator) {}
+      else new Ratio(-denominator, -numerator) {},
+      ArithmeticError.DivisionByZero
+    )
 
-  /** Integer power; negative exponents invert, so `0` to a negative power is a division by zero. */
+  /**
+   * Integer power; negative exponents invert, so `0` to a negative power is a division by zero. Powers of coprime parts
+   * are coprime and a positive denominator's power is positive, so the result is built reduced, with no gcd.
+   */
   def pow(exponent: Int): Either[ArithmeticError, Ratio] =
-    if (exponent >= 0) Ratio.reduced(numerator.pow(exponent), denominator.pow(exponent)).asRight
-    else inverse.map(r => Ratio.reduced(r.numerator.pow(-exponent), r.denominator.pow(-exponent)))
+    if (exponent >= 0) raised(exponent).asRight else inverse.map(_.raised(-exponent))
+
+  private def raised(exponent: Int): Ratio = new Ratio(numerator.pow(exponent), denominator.pow(exponent)) {}
 
   def compare(that: Ratio): Int = (numerator * that.denominator).compare(that.numerator * denominator)
 

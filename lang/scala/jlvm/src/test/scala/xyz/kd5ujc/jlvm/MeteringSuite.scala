@@ -754,4 +754,77 @@ object MeteringSuite extends IOSuite {
         })
     )
   }
+
+  // ---- bounded sizing: a caller's list is sized only as far as the gas left pays for
+
+  /**
+   * `OutOfGas`'s `required` is the gas used plus the charge that failed. A charge summed over a caller's list stops at
+   * the first sum the gas left cannot pay, so `required` is that prefix's sum: `payable + 1` of the list's values, however
+   * long the list. Sizing the whole list would give the whole list's sum instead.
+   */
+  private def refusedAfter(jlvm: Jlvm, p: Program, data: CanonicalValue, limit: Long, required: Long, whole: Long, what: String) =
+    Config.Driver.values.toList.foldMap { d =>
+      val out = jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit.of(limit), driver = d))
+      expect
+        .same(Left(JlvmError.OutOfGas(required, limit)), out.result)
+        .and(expect.same(limit, out.gasUsed.value))
+        .and(expect(required < whole, s"$d: $what: the prefix's sum $required is under the whole list's $whole"))
+    }
+
+  test("a computed path of a million segments is counted only as far as the gas left pays for") { jlvm =>
+    val p = program("""{"var": {"var": "path"}}""")
+    val n = 1000000
+    val per = S.perPathSegment.value
+    def data(segments: Int) = obj("path" -> arr(Vector.fill(segments)(t("a"))))
+    // an empty path pays everything but the segments
+    val before = eval(jlvm, p, data(0)).gasUsed.value
+    val whole = before + per * n
+    IO(
+      expect
+        .same(before + per * 10, eval(jlvm, p, data(10), limit = before + per * 10).gasUsed.value)
+        .and(refusedAfter(jlvm, p, data(n), before + per * 10, before + per * 11, whole, "ten segments payable"))
+        .and(refusedAfter(jlvm, p, data(n), before, before + per, whole, "no segment payable"))
+        .and(refusedAfter(jlvm, p, data(11), before + per * 10, before + per * 11, before + per * 11 + 1, "one segment short"))
+    )
+  }
+
+  test("a spread of a million elements is sized only as far as the gas left pays for") { jlvm =>
+    val p = program("""{"max": {"var": "xs"}}""")
+    val n = 1000000
+    val per = S.sized(Op.Max, Vector(CInt(1))).value
+    def data(elements: Int) = obj("xs" -> arr(Vector.fill(elements)(CInt(1))))
+    // an empty spread pays everything but the elements; each element then pays `element`, before any is sized
+    val before = eval(jlvm, p, data(0)).gasUsed.value
+    val counted = before + S.element.value * n
+    val whole = counted + per * n
+    IO(
+      expect(per > 0, s"max sizes each argument: $per")
+        .and(expect.same(Right(CInt(1)), eval(jlvm, p, data(n), limit = whole).result))
+        .and(expect.same(whole, eval(jlvm, p, data(n), limit = whole).gasUsed.value))
+        .and(refusedAfter(jlvm, p, data(n), counted + per * 10, counted + per * 11, whole, "ten elements payable"))
+        .and(refusedAfter(jlvm, p, data(n), counted, counted + per, whole, "no element payable"))
+        .and(refusedAfter(jlvm, p, data(n), whole - 1, whole, whole + 1, "one gas short"))
+    )
+  }
+
+  test("a million keys of missing are priced only as far as the gas left pays for") { jlvm =>
+    val p = program("""{"missing": [{"var": "keys"}]}""")
+    val n = 1000000
+    val key = t("k")
+    val per = S.pathText(key).value
+    def data(keys:    Int) = obj("keys" -> arr(Vector.fill(keys)(key)))
+    def sizedAt(keys: Int) = S.sized(Op.Missing, Vector(arr(Vector.fill(keys)(key)))).value
+    // no key pays everything but the keys' own charges: the array's size charge is O(1), and comes before any key's
+    val before = eval(jlvm, p, data(0)).gasUsed.value - sizedAt(0)
+    val whole = before + sizedAt(n) + per * n
+    IO(
+      expect(per > 0, s"each key pays for its text: $per")
+        .and(expect.same(whole, eval(jlvm, p, data(n), limit = whole).gasUsed.value))
+        .and(
+          refusedAfter(jlvm, p, data(n), before + sizedAt(n) + per * 10, before + sizedAt(n) + per * 11, whole, "ten keys payable")
+        )
+        .and(refusedAfter(jlvm, p, data(n), before, before + sizedAt(n) + per, whole, "not even the array's size payable"))
+        .and(refusedAfter(jlvm, p, data(n), whole - 1, whole, whole + 1, "one gas short"))
+    )
+  }
 }

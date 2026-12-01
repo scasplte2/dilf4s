@@ -138,18 +138,46 @@ final case class GasSchedule(
   def rendered(numbers: Vector[CanonicalValue]): Gas =
     numbers.foldLeft(Gas.Zero)((g, v) => g + rendering * GasSchedule.square(GasSchedule.RenderLimbs + Values.renderedBits(v) / 64))
 
-  /** The size charge of `op` on its evaluated arguments: each argument at its position's rate. */
-  def sized(op: Op, args: Vector[CanonicalValue]): Gas = {
+  /**
+   * The size charge of `op` on its evaluated arguments: each argument at its position's rate. The whole sum: it is capped
+   * at the saturation point, which no sum exceeds.
+   */
+  def sized(op: Op, args: Vector[CanonicalValue]): Gas = sizedWithin(op, args, Gas.Max)
+
+  /**
+   * [[sized]], stopping as soon as the sum exceeds `cap` (the gas left): the sum so far, already more than can be paid,
+   * is then the charge. Every argument's size is O(1), so an argument list a caller supplies (a spread's array) is
+   * walked only as far as the gas left can pay for.
+   *
+   * A [[Search]] is charged with the second argument, on the first two; [[Merging]] after the last.
+   */
+  def sizedWithin(op: Op, args: Vector[CanonicalValue], cap: Gas): Gas = {
     val c = cost(op)
-    val each = args.zipWithIndex.foldLeft(Gas.Zero) {
-      case (total, (v, i)) => (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, v))
-    }
-    val searched = c.search.fold(each)(s => each + GasSchedule.searched(s, args))
-    c.merging.fold(searched)(mg => searched + GasSchedule.merged(mg, args))
+    def searched(i: Int, sum: Gas): Gas = if (i == 1) c.search.fold(sum)(s => sum + GasSchedule.searched(s, args)) else sum
+    GasSchedule
+      .within(Gas.Zero, args.size, cap) { (total, i) =>
+        searched(i, (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, args(i))))
+      }
+      .fold(identity, sum => c.merging.fold(sum)(mg => sum + GasSchedule.merged(mg, args)))
   }
 }
 
 object GasSchedule {
+
+  /**
+   * `start`, then `add` for each of `count` positions in order, stopping at the first sum above `cap`: that sum is
+   * `Left` (more than `cap` can pay, with nothing past its position read), and the whole sum is `Right`.
+   */
+  def within(start: Gas, count: Int, cap: Gas)(add: (Gas, Int) => Gas): Either[Gas, Gas] = {
+    @scala.annotation.tailrec
+    def go(i: Int, total: Gas): Either[Gas, Gas] =
+      if (i >= count) Right(total)
+      else {
+        val sum = add(total, i)
+        if (sum <= cap) go(i + 1, sum) else Left(sum)
+      }
+    go(0, start)
+  }
 
   /** One argument's size in `unit`. */
   def units(unit: SizeUnit, v: CanonicalValue): Long =

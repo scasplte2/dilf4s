@@ -98,6 +98,46 @@ object RatioSuite extends SimpleIOSuite with Checkers {
     }
   }
 
+  test("pow builds exactly the fraction the reducing constructor gives for the parts' powers") {
+    forall(Gen.zip(ratioGen, Gen.choose(-6, 6))) {
+      case (a, k) =>
+        val expected =
+          if (k >= 0) Ratio.of(a.numerator.pow(k), a.denominator.pow(k))
+          else Ratio.of(a.denominator.pow(-k), a.numerator.pow(-k))
+        val got = a.pow(k)
+        expect
+          .same(expected, got)
+          .and(expect.same(expected.map(r => (r.numerator, r.denominator)), got.map(r => (r.numerator, r.denominator))))
+    }
+  }
+
+  pureTest("pow keeps the reduced form at its edges: zero, one, signs and the exponents 0 and 1") {
+    def parts(r: Either[ArithmeticError, Ratio]): Either[ArithmeticError, (BigInt, BigInt)] = r.map(x => (x.numerator, x.denominator))
+    val third = Ratio.of(-2, 3).fixture
+    expect
+      .same(Right((BigInt(1), BigInt(1))), parts(Ratio.Zero.pow(0)))
+      .and(expect.same(Right((BigInt(0), BigInt(1))), parts(Ratio.Zero.pow(5))))
+      .and(expect.same(Left(ArithmeticError.DivisionByZero), parts(Ratio.Zero.pow(-5))))
+      .and(expect.same(Right((BigInt(1), BigInt(1))), parts(third.pow(0))))
+      .and(expect.same(Right((BigInt(-2), BigInt(3))), parts(third.pow(1))))
+      .and(expect.same(Right((BigInt(4), BigInt(9))), parts(third.pow(2))))
+      .and(expect.same(Right((BigInt(-8), BigInt(27))), parts(third.pow(3))))
+      .and(expect.same(Right((BigInt(-3), BigInt(2))), parts(third.pow(-1))))
+      .and(expect.same(Right((BigInt(9), BigInt(4))), parts(third.pow(-2))))
+      .and(expect.same(Right((BigInt(-27), BigInt(8))), parts(third.pow(-3))))
+      .and(expect.same(Right((BigInt(1), BigInt(1024))), parts(Ratio.integer(-2).pow(-10))))
+      .and(expect.same(Right((BigInt(-1), BigInt(2048))), parts(Ratio.integer(-2).pow(-11))))
+  }
+
+  test("inverse is the reducing constructor's fraction with the parts swapped") {
+    forall(ratioGen) { a =>
+      val expected = Ratio.of(a.denominator, a.numerator)
+      expect
+        .same(expected, a.inverse)
+        .and(expect.same(expected.map(r => (r.numerator, r.denominator)), a.inverse.map(r => (r.numerator, r.denominator))))
+    }
+  }
+
   test("floor <= value <= ceil, differing by at most one") {
     forall(ratioGen) { r =>
       val (f, c) = (Ratio.integer(r.floor), Ratio.integer(r.ceil))
