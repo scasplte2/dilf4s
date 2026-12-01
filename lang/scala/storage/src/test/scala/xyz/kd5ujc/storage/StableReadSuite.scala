@@ -7,6 +7,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.Codec
 import xyz.kd5ujc.test.fixture
 
+import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
 
 /**
@@ -76,6 +77,25 @@ object StableReadSuite extends SimpleIOSuite {
         now   <- s._2.getAt(1, v(2L))
       } yield (raced, now)
     }.map(result => expect.same(Right((Left(StoreError.VersionConflict(2L, 2L)), Some(20))), result))
+  }
+
+  test("bytes a racing commit wrote are not decoded: the read is the conflict, not that value's decoding failure") {
+    attempt { implicit h =>
+      for {
+        s     <- stores
+        bytes <- VersionedStore.make[IO, Int, ByteVector](s._1.underlyingStore, "vs")
+        // another writer, with another value codec, puts bytes the reader cannot decode where it is about to read
+        _      <- s._1.beforeNextGetOf(data, bytes.commit(v(1L), Batch.put(1, ByteVector(0xff))).void)
+        raced  <- h.attempt(s._2.getAt(1, v(1L)))
+        after1 <- s._2.getAt(1, v(1L))
+        after2 <- h.attempt(s._2.getAt(1, v(2L)))
+      } yield (raced, after1, after2)
+    }.map { result =>
+      // once the commit has landed, version 2 holds those bytes, and reading it is the codec's own refusal of them
+      val undecodable: Either[StoreError, Option[Int]] = intValue.decode(ByteVector(0xff)).map(Option(_))
+      expect(undecodable.left.exists(_.kind == StoreErrorKind.Encoding), s"the fixture bytes must not decode: $undecodable")
+        .and(expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), Some(10), undecodable)), result))
+    }
   }
 
   test("an undisturbed read of a past version takes its records once and succeeds") {
