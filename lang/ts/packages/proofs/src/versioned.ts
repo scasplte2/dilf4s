@@ -17,6 +17,7 @@ import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredB
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
+import { provideReaderShares } from "./versioned-internal.js";
 import { TrieMap } from "./trie-map.js";
 
 /**
@@ -1285,6 +1286,26 @@ function chunkArg<V>(x: unknown, p: VersionedTrie<V>): C<MeasuredChunk<V>> {
 }
 
 const NOT_A_READER = expected("a SnapshotReader");
+
+/**
+ * A persistent list built by appending, for a reader's chunks: an append is one new node that shares every node before
+ * it, so feeding n chunks is O(n) work and every reader keeps the list it had.
+ */
+interface Snoc<T> {
+  readonly init: Snoc<T> | undefined;
+  readonly last: T;
+  readonly size: number;
+}
+
+const snoc = <T>(init: Snoc<T> | undefined, last: T): Snoc<T> => Object.freeze({ init, last, size: (init?.size ?? 0) + 1 });
+
+/** The items of a list of chunks, in the order they were appended. */
+function flatSnoc<T>(xs: Snoc<readonly T[]> | undefined): T[] {
+  const chunks: (readonly T[])[] = new Array<readonly T[]>(xs?.size ?? 0);
+  for (let n = xs; n !== undefined; n = n.init) chunks[n.size - 1] = n.last;
+  return chunks.flat();
+}
+
 let startReader!: <V>(profile: VersionedTrie<V>, trusted: Head<V>) => SnapshotReader<V>;
 let feedChunk!: <V>(r: SnapshotReader<V>, chunk: MeasuredChunk<V>) => C<SnapshotReader<V>>;
 let finishReader!: <V>(r: SnapshotReader<V>) => R<Snapshot<V>>;
@@ -1305,9 +1326,9 @@ export class SnapshotReader<V> {
   readonly #stage: Stage;
   readonly #lastKey: Uint8Array | undefined;
   readonly #lastVersion: Uint8Array | undefined;
-  readonly #stateChunks: readonly (readonly (readonly [StateKey, Value])[])[];
-  readonly #historyChunks: readonly (readonly (readonly [V, Uint8Array])[])[];
-  readonly #historyKeys: readonly (readonly Uint8Array[])[];
+  readonly #stateChunks: Snoc<readonly (readonly [StateKey, Value])[]> | undefined;
+  readonly #historyChunks: Snoc<readonly (readonly [V, Uint8Array])[]> | undefined;
+  readonly #historyKeys: Snoc<readonly Uint8Array[]> | undefined;
   readonly #headKey: Uint8Array | undefined;
 
   private constructor(
@@ -1317,9 +1338,9 @@ export class SnapshotReader<V> {
     stage: Stage,
     lastKey: Uint8Array | undefined,
     lastVersion: Uint8Array | undefined,
-    stateChunks: readonly (readonly (readonly [StateKey, Value])[])[],
-    historyChunks: readonly (readonly (readonly [V, Uint8Array])[])[],
-    historyKeys: readonly (readonly Uint8Array[])[],
+    stateChunks: Snoc<readonly (readonly [StateKey, Value])[]> | undefined,
+    historyChunks: Snoc<readonly (readonly [V, Uint8Array])[]> | undefined,
+    historyKeys: Snoc<readonly Uint8Array[]> | undefined,
     headKey: Uint8Array | undefined,
   ) {
     this.#trusted = trusted;
@@ -1340,10 +1361,19 @@ export class SnapshotReader<V> {
   }
 
   static {
-    startReader = <V>(profile: VersionedTrie<V>, trusted: Head<V>) => new SnapshotReader(TOKEN, profile, trusted, "head", undefined, undefined, [], [], [], undefined);
+    startReader = <V>(profile: VersionedTrie<V>, trusted: Head<V>) => new SnapshotReader(TOKEN, profile, trusted, "head", undefined, undefined, undefined, undefined, undefined, undefined);
     feedChunk = (r, chunk) => r.#feed(chunk);
     finishReader = (r) => r.#finish();
-    readerKeys = (r) => r.#historyKeys.flat();
+    readerKeys = (r) => flatSnoc(r.#historyKeys);
+    const shares = <T>(n: Snoc<T> | undefined, p: Snoc<T> | undefined): boolean => n === p || (n !== undefined && n.init === p);
+    provideReaderShares(
+      (next, previous) =>
+        READER.has(next) &&
+        READER.has(previous) &&
+        shares(next.#stateChunks, previous.#stateChunks) &&
+        shares(next.#historyChunks, previous.#historyChunks) &&
+        shares(next.#historyKeys, previous.#historyKeys),
+    );
   }
 
   /**
@@ -1376,9 +1406,9 @@ export class SnapshotReader<V> {
       changes.stage ?? this.#stage,
       changes.lastKey ?? this.#lastKey,
       changes.lastVersion ?? this.#lastVersion,
-      changes.state === undefined ? this.#stateChunks : [...this.#stateChunks, changes.state],
-      changes.history === undefined ? this.#historyChunks : [...this.#historyChunks, changes.history],
-      changes.keys === undefined ? this.#historyKeys : [...this.#historyKeys, changes.keys],
+      changes.state === undefined ? this.#stateChunks : snoc(this.#stateChunks, changes.state),
+      changes.history === undefined ? this.#historyChunks : snoc(this.#historyChunks, changes.history),
+      changes.keys === undefined ? this.#historyKeys : snoc(this.#historyKeys, changes.keys),
       changes.headKey ?? this.#headKey,
     );
   }
@@ -1479,7 +1509,7 @@ export class SnapshotReader<V> {
 
   #finish(): R<Snapshot<V>> {
     if (this.#stage !== "done") return malformed("snapshot: it ends before the head version");
-    return ok(Object.freeze({ head: this.#trusted, entries: this.#stateChunks.flat(), history: this.#historyChunks.flat() }));
+    return ok(Object.freeze({ head: this.#trusted, entries: flatSnoc(this.#stateChunks), history: flatSnoc(this.#historyChunks) }));
   }
 }
 Object.freeze(SnapshotReader);

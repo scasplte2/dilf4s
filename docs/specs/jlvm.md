@@ -483,13 +483,22 @@ All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signatu
 |---|---|---|
 | `ed25519_verify` | `[key32, message, sig64]` | Ed25519 under ZIP-215 rules (`signing.md`) |
 | `secp256k1_verify` | `[key33, message, sig64]` | ECDSA over SHA-256 of the message; compact `r‖s`, low-S |
-| `bip340_verify` | `[key32, message32, sig64]` | Standard BIP-340. The message must be exactly 32 bytes |
+| `bip340_verify` | `[key32, message32, sig64]` | BIP-340, in dilf4s's profile (`signing.md` §1.4): the message must be exactly 32 bytes |
 | `bls_verify` | `[key48, message, sig96]` | BLS12-381, minimal-pubkey-size, proof-of-possession ciphersuite |
 | `bls_aggregate_verify` | `[[key48, ...], message, sig96]` | Fast aggregate verification: one message, every key |
 | `ecrecover` | `[digest32, sig65]` | Ethereum's signer recovery. `sig65` is `r ‖ s ‖ v`, with `v` in {27, 28} or {0, 1}. The result is the signer's 20-byte address. A signature that recovers no key is a `Crypto` error, never a value: Ethereum's precompile returns the zero address, and a null would likewise equal an unset owner, so a comparison would accept any signature. It recovers no key when `r` or `s` is zero or not below the order, `s` is above half the order (EIP-2's twin signature: OpenZeppelin's `ECDSA.recover` rule, stricter than the precompile), or `r` is not an x-coordinate. Other sizes, or another `v`, are malformed. |
 
 `bls_aggregate_verify` assumes every key carries a proof of possession, checked when the key was admitted. Without
 that check, a rogue key can forge an aggregate.
+
+**`ed25519_verify` under a small-order key is `true` for forged signatures.** ZIP-215 (`signing.md` §1.1) does not
+refuse a key of small order, and under such a key a signature with `S = 0` and a small-order `R` verifies for every
+message: `ed25519_verify(00…00 (32 bytes), m, 00…00 (64 bytes))` is `true` for every `m`. The operation keeps the
+consensus rule and does not refuse these keys. A program that authorises by `ed25519_verify` must therefore check its
+key itself. The key must be bound to the authorised signer: fixed in the program, held in its trusted state, or
+authenticated by other means, never accepted on the caller's word alone. And the key must not be of small order, a
+fixed key included: the program refuses such keys, or requires that whatever admitted the key refused them. A
+program that stands in a small-order encoding, such as all zeros, for an unset owner key is authorised by anyone.
 
 The BN254 family follows metakit's byte formats. G1 points are 64 bytes `x‖y`, and `(0,0)` is the point at infinity.
 G2 points are 128 bytes, imaginary part first (EVM order). Scalars and field elements are 32 bytes and must be

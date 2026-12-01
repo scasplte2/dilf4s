@@ -59,6 +59,12 @@ A field is normative only when every implementation can produce it exactly at no
 a spec constant, a cached property of the input, or an enumerated name. A measured size never is (§4), but for a
 preview's length (§8), measured over text the refusal has already read whole.
 
+A position in JSON text is informative because the SDKs measure text in different units. `JsonSyntax`'s and
+`InvalidNumber`'s `offset` count UTF-16 code units in Scala (and the Java binding) and TypeScript, and UTF-8 bytes in
+Rust (and the Python binding) and Go. They agree while every character before the position is ASCII. Past a
+character outside the BMP (two UTF-16 units, four UTF-8 bytes) they differ: for a string holding U+10FFFF followed by
+`1.0`, the trailing content is at 4 in the first group and 6 in the second. No vector pins such an offset.
+
 ## 4. Bounded work before a refusal
 
 A refusal costs no more than the spec says, whatever the input:
