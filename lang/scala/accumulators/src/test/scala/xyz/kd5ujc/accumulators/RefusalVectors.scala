@@ -40,7 +40,7 @@ import xyz.kd5ujc.storage.Batch
 import io.circe.syntax._
 import io.circe.{ACursor, Json}
 import scodec.bits.ByteVector
-import weaver.SimpleIOSuite
+import weaver.{Expectations, SimpleIOSuite}
 
 /**
  * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v1.json): calls into the verifiers and the
@@ -1100,11 +1100,11 @@ object RefusalVectorsSuite extends SimpleIOSuite {
           .leftMap(e => RefusalVectors.Failure(RefusalVectors.path.toString, RefusalVectors.ReadError.Json(e)))
           .liftTo[IO]
       }
-    (rows, RefusalVectors.cases).mapN { (named, generated) =>
-      val committed = named.toMap
+    // the corpus replayed against what each generated case holds, looked up by name only once the names are known
+    // to be the generated ones, once each
+    def replay(committed: Map[String, Json], generated: List[RefusalVectors.Case]): Expectations = {
       val proofs = generated.filter(c => RefusalVectors.ProofCheck.of(c.check).isDefined)
-      // every committed row is a generated one, once and in order, before any is looked up by its name
-      expect.same(generated.map(_.name), named.map(_._1)) |+| expect.same(proofCases, proofs.map(_.name)) |+| proofs.foldMap { c =>
+      expect.same(proofCases, proofs.map(_.name)) |+| proofs.foldMap { c =>
         val replayed = committed.get(c.name).map(j => RefusalVectors.ProofCheck.of(c.check).map(RefusalVectors.proofResult(_, j.hcursor)))
         expect(c.expected.isDefined, s"${c.name} holds its native result")
           .and(expect.same(Some(c.expected.map(Right(_))), replayed))
@@ -1131,6 +1131,14 @@ object RefusalVectorsSuite extends SimpleIOSuite {
             .and(expect.same(Some(c.versioned.map(Right(_))), replayed))
         }
       }
+    }
+    (rows, RefusalVectors.cases).mapN { (named, generated) =>
+      val names = generated.map(_.name)
+      // every committed row is a generated one, once and in order, and no name repeats; only then is a row looked up by
+      // its name, so a repeated name cannot replace a row before it is replayed
+      val gate = expect.same(names, named.map(_._1)).and(expect.same(names.distinct, names))
+      if (names != named.map(_._1) || names.distinct != names) gate
+      else gate |+| replay(named.toMap, generated)
     }
   }
 

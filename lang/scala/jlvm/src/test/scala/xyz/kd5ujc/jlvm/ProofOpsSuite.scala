@@ -5,13 +5,21 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleHashing, MerkleTree}
-import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieErrorKind, TrieHashing, TrieProofs}
+import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.merkle_vectors.{MerkleMalformed, MerkleProofKind}
-import xyz.kd5ujc.models.trie_vectors.{TrieLookup, TrieLookupResult, TriePresent, TrieRangeEntries, TrieRangeListing, TrieRangeResult}
+import xyz.kd5ujc.models.trie_vectors.{
+  TrieLookup,
+  TrieLookupResult,
+  TrieMalformed,
+  TriePresent,
+  TrieRangeEntries,
+  TrieRangeListing,
+  TrieRangeResult
+}
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -108,8 +116,11 @@ object ProofOpsSuite extends IOSuite {
           .and(expect.same(refusal.map(merkleRefused(op, _)), Some(r)))
       }
       val trie = trieRows.foldMap { c =>
+        // each row read through the generated codec: an error kind outside the schema's closed set stops the test with
+        // the codec's typed refusal
+        val row = get(TrieMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
         val md = get(c.hcursor.downField("mode").as[Json])
-        val (root, proof) = (hex(str(c.hcursor.downField("root"))), cbor(str(c.hcursor.downField("cbor"))))
+        val (root, proof) = (hex(row.root), cbor(row.cbor))
         // a key the mode accepts: all zeros in fixed mode, empty in variable mode
         val key = md.hcursor.get[Int]("fixed").fold(_ => ByteVector.empty, n => ByteVector.low(n.toLong))
         val r = call(f.jlvm, Op.TrieVerify, mode(md), CBytes(root), CBytes(key), CNull, proof)
@@ -121,7 +132,7 @@ object ProofOpsSuite extends IOSuite {
           _ <- TrieProofs.verify(keyMode(c), d, p)
         } yield ()).swap.toOption
         expect
-          .same(TrieErrorKind.fromWire(str(c.hcursor.downField("error"))), refusal.map(_.kind))
+          .same(Some(row.error), refusal.map(_.kind))
           .and(expect.same(refusal.map(trieRefused(Op.TrieVerify, _)), Some(r)))
       }
       expect
