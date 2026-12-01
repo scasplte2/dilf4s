@@ -7,6 +7,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.jlvm.{Op, Ops, Parser, Program}
+
 import scodec.bits.ByteVector
 
 import Gen._
