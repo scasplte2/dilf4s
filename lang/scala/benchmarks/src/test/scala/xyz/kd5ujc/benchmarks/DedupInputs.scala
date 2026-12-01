@@ -44,7 +44,13 @@ object DedupInputs {
   private def textValues(n: Int, o: Order, prefix: String): Either[Error, Vector[CanonicalValue]] =
     Vector.tabulate(n)(i => CanonicalValue.text(prefix + f"${index(i, n, o)}%08d")).sequence.leftMap(Error.Canonical(_))
 
-  def read(text: String): Either[Error, CanonicalValue] =
+  /** A host input: a deduplication recipe (`dedup:kind:count:order`) and the data it generates, or JSON surface data. */
+  enum Input {
+    case Recipe(kind: Kind, count: Int, order: Order, value: CanonicalValue)
+    case Surface(value: CanonicalValue)
+  }
+
+  def parse(text: String): Either[Error, Input] =
     text.split(':').toList match {
       case "dedup" :: kindText :: count :: orderText :: Nil =>
         for {
@@ -61,7 +67,13 @@ object DedupInputs {
           expected <- CanonicalValue.array(values.take(32)).leftMap(Error.Canonical(_))
           fields = Vector("a0" -> array, "a1" -> array) ++ Option.when(o == Order.Repeated)("a2" -> expected)
           data <- CanonicalValue.map(fields).leftMap(Error.Canonical(_))
-        } yield data
-      case _ => JsonSurface.parse(text).leftMap(Error.Surface(_))
+        } yield Input.Recipe(k, n, o, data)
+      case _ => JsonSurface.parse(text).bimap(Error.Surface(_), Input.Surface(_))
+    }
+
+  def read(text: String): Either[Error, CanonicalValue] =
+    parse(text).map {
+      case Input.Recipe(_, _, _, value) => value
+      case Input.Surface(value)         => value
     }
 }

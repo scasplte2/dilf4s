@@ -601,7 +601,15 @@ by `GasRatios export`), through the evaluator on the direct driver:
 - **Rounds.** A case is timed in rounds in one thread: `probe, s1, s2, reference, s2, s1, probe`, where `(s1, s2)` is
   (anchor, case) or (case, anchor), chosen at random. A round is a palindrome a few milliseconds long, so drift that
   is linear across it cancels in each ratio. The anchor, the case and the reference (`sha256` of 1024 bytes) are each
-  timed net of their baselines.
+  timed net of their baselines: each occurrence times its program once and its baseline twice, and the harnesses print
+  the gross batches, for `ratios.py` to take the net.
+- **Deferred work.** Work an evaluation leaves behind is charged to it, never to the batch that happens to run next.
+  Rust's allocator (glibc) consolidates freed small blocks only when a later request needs it, so the Rust harness
+  forces that work after every batch with one 4 KiB allocation, times it on its own, and charges it to the batch that
+  left it. The JVM's serial collector runs in whichever batch triggers it; each batch's and each round's collections
+  are counted. A round whose two baselines of one occurrence differ by more than 5% of that unit's cost, or with a
+  collection anywhere but in the case's own program batches, is rejected and counted and never sets a price, and a
+  case with such rounds in more than 5% of a process's rounds is unconverged.
 - **Probes.** The probe is a fixed compute-bound kernel (a chain of 2^17 xorshift steps). A round whose two probes
   differ by more than 10% (a migration or a clock change inside it) is rejected; so is one whose probe is more than 3
   MADs from its cluster's median.
@@ -614,7 +622,8 @@ by `GasRatios export`), through the evaluator on the direct driver:
   CPU with `-Xms4g -Xmx4g -XX:+UseSerialGC -XX:+AlwaysPreTouch` (`GasRatios.Reference`; `tools/gas/calibrate.sh`
   runs the calibration). Before it measures, `GasRatios measure` checks the settings in effect, whatever flags set
   them: Java 21, the HotSpot heap sizes, pre-touch and collector, no `ActiveProcessorCount`, and a CPU affinity of
-  exactly one CPU. It refuses any other configuration and names this one in its output. The serial collector runs
+  exactly one CPU. It refuses any other configuration and names this one in its output. A capacity measurement may
+  declare another fixed heap, which its output then names instead; such a run is not the reference configuration. The serial collector runs
   every collection on the measuring core, inside the round of the allocation that caused it, so collection is paid
   by the work that allocated and no collector thread competes with a round. The heap is fixed and touched in full at
   start, so it never resizes and no round meets a first-touch page fault. 4 GiB holds the calibration's live set
@@ -709,8 +718,11 @@ a 4096-bit rational result.
 - **Paths parsed at run time** (a computed `var` path given as text, a `missing` or `missing_some` key) are split on
   `.`: `perUnit(split) × weight(path)` before parsing. A path has at most as many segments as its weight, so this also
   pays for walking them.
-- **Deduplicating** (`unique`, `intersect`) sorts by a total order instead of hashing: kinds, then scalars structurally
-  and collections by their canonical encoding. O(n log n), at the operations' calibrated rates, whatever the values.
+- **Deduplicating** (`unique`, `intersect`) neither sorts nor hashes: each value has a prefix-free typed byte key (its
+  payload's length, its kind, then the payload: nothing for `null`, one byte for a boolean, a text's characters or a
+  byte string's bytes read in place, a number's or collection's canonical encoding), and the keys go into a crit-bit
+  (binary radix) set. Inserting or looking up a key of L bytes takes O(L) work whatever the other keys are, so the
+  work is linear in the keys' total length, at the operations' calibrated rates, whatever the values.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the reference's encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys

@@ -30,10 +30,10 @@ object GasCalibration extends IOApp {
   private val schedule = GasSchedule.V1
   private val unlimited = Config(limit = GasLimit.Max)
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
-  private def t(s:      String): CanonicalValue = get(CanonicalValue.text(s))
-  private def a(vs:     Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
-  private def m(kvs:    Vector[(String, CanonicalValue)]): CanonicalValue = get(CanonicalValue.map(kvs))
+  private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
+  private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
+  private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
+  private def m(kvs:                               Vector[(String, CanonicalValue)]): CanonicalValue = get(CanonicalValue.map(kvs))
 
   /** A `bits`-bit number with no structure (gcds take their typical time), derived from `seed` by hashing. */
   private def word(bits: Int, seed: Int): BigInt = {
@@ -42,9 +42,9 @@ object GasCalibration extends IOApp {
     )
     (BigInt(1, stream.toArray) >> (stream.size.toInt * 8 - bits)).setBit(bits - 1)
   }
-  private def int(bits: Int, seed: Int): CanonicalValue = CanonicalValue.int(word(bits, seed)).fold(e => sys.error(e.toString), identity)
+  private def int(bits: Int, seed: Int): CanonicalValue = get(CanonicalValue.int(word(bits, seed)))
   private def rat(bits: Int, seed: Int): CanonicalValue =
-    CanonicalValue.number(get(Ratio.of(word(bits, seed), word(bits, seed + 7).setBit(0)))).fold(e => sys.error(e.toString), identity)
+    get(CanonicalValue.number(get(Ratio.of(word(bits, seed), word(bits, seed + 7).setBit(0)))))
   private def ints(n:  Int): CanonicalValue = a(Vector.tabulate(n)(i => CInt(i)))
   private def texts(n: Int): CanonicalValue = a(Vector.tabulate(n)(i => t(s"t$i")))
   private def map(n:   Int): CanonicalValue = m(Vector.tabulate(n)(i => s"k$i" -> CInt(i)))
@@ -221,8 +221,8 @@ object GasCalibration extends IOApp {
     val joinPiece = schedule.cost(Op.Join).extra.headOption.fold(0L)(_.perUnit.value)
     val small = int(64, 1)
     val wide = int(4000, 1)
-    val fraction = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4000))).fold(e => sys.error(e.toString), identity)
-    val fifths = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1700)))).fold(e => sys.error(e.toString), identity)
+    val fraction = get(CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4000))))
+    val fifths = get(CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1700)))))
     def words(n: Int) = Vector.fill(n)(t("w"))
     def path(n:  Int) = t(Vector.fill(n)("a").mkString("."))
     // the map's key and the key looked up are equal but distinct strings, so the hit compares them
@@ -304,8 +304,8 @@ object GasCalibration extends IOApp {
       (rate(compiled(p), d), rate(against._1, against._2)).mapN((r, ref) => f"share $label%-52s ${r / ref}%8.3f   floor $floor%.2f")
     def xs(v:         CanonicalValue, n: Int) = m(Vector("xs" -> a(Vector.fill(n)(v))))
     def counted(body: String) = s"""{"count": [{"var": "xs"}, $body]}"""
-    val fifth = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1764)))).fold(e => sys.error(e.toString), identity)
-    val half = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4095))).fold(e => sys.error(e.toString), identity)
+    val fifth = get(CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1764)))))
+    val half = get(CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4095))))
     val cat = """{"cat": {"var": "xs"}}"""
     val longPath = t(Vector.fill(50001)("a").mkString("."))
     val ones = a(Vector.fill(20)(CInt(1)))
@@ -319,9 +319,10 @@ object GasCalibration extends IOApp {
     def texts(ss: Vector[String]) = m(Vector("xs" -> a(ss.map(t))))
     val unique = """{"unique": {"var": "xs"}}"""
     val intersect = """{"intersect": [{"var": "xs"}, {"var": "xs"}]}"""
+    // a compilation refused while being timed fails the benchmark with its typed cause, never times as a no-op
     def compileMicros(n: Int): IO[Double] = {
       val json = lets(Vector.tabulate(n)(i => s"n$i"))
-      micros(() => Parser.parse(json).flatMap(Compiled(_)).fold(_ => 0L, _ => 1L))
+      micros(() => if (get(Parser.parse(json).flatMap(Compiled(_))).root eq null) 0L else 1L)
     }
     List(
       share("cat: 20 x 1/5^1764", 0.1)(cat, xs(fifth, 20)),

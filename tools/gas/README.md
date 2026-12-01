@@ -2,7 +2,8 @@
 
 `calibrate.sh` measures the standard corpus on Scala and Rust. `dedup.sh` measures one large host-input shape per
 process so other maximum-size shapes do not occupy its heap. Run from any directory on a quiet Linux machine with
-Java 21, sbt, Cargo, Python and `taskset`. `CPU` selects one permitted CPU (default 0).
+Java 21, sbt, Cargo, Python and `taskset`. `CPU` selects one permitted CPU (default 0 for `calibrate.sh`, the last
+CPU for `job.sh`).
 
 ```sh
 tools/gas/dedup.sh .gas/short-max short 1864135 permuted 101 3
@@ -18,11 +19,75 @@ These are deliberately above the default evaluation gas budget: measurement uses
 
 Parsing and constructing input are outside the timed section. The baseline is one `a0` lookup; intersection also
 includes its second lookup. For `repeated` unique, the baseline looks up `a2` instead. Checks assert that `unique`
-returns the exact first occurrences and `intersect` returns true. Java uses a fixed 4 GiB heap, pre-touch and Serial GC. Some maximum shapes may exceed that heap;
-record such a failure as a capacity limit, never a timing result.
+returns the exact first occurrences and `intersect` returns true. Java uses a fixed 4 GiB heap, pre-touch and Serial GC
+(`HEAP` overrides the size, which every output then names). Some maximum shapes exceed that heap: record such a failure
+as a capacity limit, never a timing result.
 
-Keep raw TSV rounds, check logs, GC logs and `summary.tsv`. `ratios.py` reports rejected rounds, confidence intervals,
-process spread and insufficient process counts. A one-process exploratory result is not a completed calibration.
-Nonpositive or nonfinite timings fail analysis explicitly: preserve the failed run and investigate its baseline
-and measurement conditions before collecting a replacement. Do not drop those rounds to produce a price.
-Compare sorted, reversed and permuted inputs, and separately assess duplicate-heavy inputs before setting prices.
+## Raw rounds
+
+Both harnesses print protocol `gross 3`. After sizing a case, and before its first round, each times 15 clean
+rows: a probe, then a batch of the anchor's, the case's and the reference's baselines, alone and in turn, at each
+unit's baseline batch size, then the JVM's collections over the whole row (Rust 0). Then each occurrence of the anchor, the case and the reference in a round times its program once and then its
+baseline twice, and prints all three gross batches (nanoseconds per evaluation), each with the work deferred past it
+and the JVM's collections inside it, and then the collections over the whole round. Earlier runs printed `gross 2`,
+without the clean batches, or `gross 1`, without the round's count either: `ratios.py` and `campaign.py` read them
+only under `--gross-2` or `--gross-1`, and flag their rows.
+
+The system allocator defers work: glibc keeps freed small blocks in fastbins and consolidates them only when a later
+request needs it, so a case that frees millions of small keys left that work to whichever batch next asked for a large
+block (a baseline or the anchor), and nets came out negative. The Rust harness therefore settles after every batch,
+one 4 KiB allocation that forces the consolidation, and times it on its own; `ratios.py` charges it to the batch that
+left the work. The settle cannot stop every allocator effect (glibc can also return memory to the system and take it
+back later), so agreement is checked as well. The JVM leaves deferred work to its collector, which runs in whichever
+batch triggers it, possibly after the batch that left the garbage; it prints the collections per batch and per round.
+
+Two baselines that disagree by more than 5% of their unit's cost show that a batch carried work not its own, and so
+do two that agree but whose lower one exceeds the unit's clean baseline by as much (both carried the same work), and
+so does a collection anywhere but in the case's own program batches, including between batches: the round is
+rejected and counted, never used to set a price, and a case with such rounds in more than 5% of any process's rounds
+is flagged `baseline` or `collections` and unconverged. A unit's clean baseline is the median of its clean batches
+that ran no collection, each with its own settle, recorded before any round it judges. No round can move it, so work
+that both baselines carry in most rounds flags the case instead of moving its price (`gross 2` learned the level from
+the rounds themselves, which such work moves). The clean batches follow the case's own sizing, so they run compiled
+code, and the median ignores a few slow ones. Each clean row is placed in a probe cluster by the same classifier as
+the rounds, and a cluster is judged only against its own clean batches, never a level carried from another speed. The
+level is capped at the lowest of the unit's occurrences' usual lower baselines over the case's rounds in that
+cluster, so the clean phase never makes the check laxer than any occurrence's own level. A cluster with fewer than 8
+matched collection-free clean batches of a unit (when a row's whole count exceeds its batches', a collection ran
+outside them, and none of its batches counts) is flagged `clean=unverified`, and a clean baseline above the rounds' usual level by more than the
+tolerance (clean batches that carried work of their own) `clean=above`; either leaves the case unconverged. A round
+rejected by its probes is judged against the nearest cluster's level, so it cannot join a minority mode with baselines
+that carry work of their own. Both harnesses run 1024 untimed probes before each case's clean rows, so the probe has
+reached the speed it keeps in the rounds (HotSpot compiles it fully after about 300 calls). Longer batches alone do
+not fix deferred work, they only dilute it.
+
+## Analysis
+
+Keep raw TSV rounds, check logs, GC logs and `summary.tsv`. `ratios.py` reports rejected rounds by reason
+(migration, probe, baseline, collection), confidence intervals, process spread, settle share and insufficient process
+counts. It refuses a file whose cases or rounds differ from those its header declares. A
+one-process exploratory result is not a completed calibration. Nonpositive or nonfinite timings, and a nonpositive
+cost in an accepted round, fail analysis explicitly: preserve the failed run and investigate its baseline and
+measurement conditions before collecting a replacement. Do not drop those rounds to produce a price. Compare sorted,
+reversed and permuted inputs, and separately assess duplicate-heavy inputs before setting prices.
+
+## Campaigns on GitHub-hosted runners
+
+`.github/workflows/gas-calibration.yml` runs a campaign when a branch named `calibration/<name>` is pushed, and never
+otherwise. `plan.py` expands that branch's `campaign.json` into independent jobs: `measure` groups (backends × kinds ×
+counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB) and
+`capacity` groups (one JVM check per operation and heap). One job builds the bundle (`bundle.sh`: classpath, Rust
+harness, exported cases, commit), so every job times the same binaries; each measuring job runs `job.sh` and uploads
+its directory (a measuring job fails when its check, every process, its analysis or `campaign.py --confirm` fails; a
+capacity job's failed check is its result); the summary job runs `campaign.py` over all of them and the plan, so a job without an artifact is
+listed as missing rather than left out. `campaign.py` prices a process only when its job vouches for it: a planned
+process that exited 0 after an exact check, with the job's backend, rounds, case and checked charges, the full JVM
+configuration for its heap, and protocol `gross 3` (`--gross-2` and `--gross-1` admit files of the earlier
+protocols, flagged).
+
+Hosted runners are shared virtual machines of varying CPU models, not a quiet machine. Their results hold only as
+ratios to the anchor measured in the same process, interleaved round by round, over many independent jobs.
+`job.sh` records each job's CPU model and the time stolen from its pinned CPU, and `campaign.py` reports every shape
+per CPU model and for all together: the highest process with its interval, the median process with a bootstrap
+interval over processes, spread within and between jobs, rejections and flags. Delete a `calibration/*` branch once
+its artifacts are downloaded.
