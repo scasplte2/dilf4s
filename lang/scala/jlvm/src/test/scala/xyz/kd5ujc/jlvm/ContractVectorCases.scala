@@ -111,9 +111,15 @@ object ContractVectorCases extends IOApp {
               .map(k => h(EthKeys.address(k)))
               .mkString(", ")}], "threshold": 2, "nonce": 0}"""
         )
-        val digest = EthKeys.personal(EthKeys.keccak(wallet ++ be(0, 32) ++ to ++ be(5, 32)))
-        def exec(sigs: List[ByteVector]) =
-          s"""{"method": "execute", "to": ${h(to)}, "value": 5, "data": "0x", "signatures": [${sigs.map(h).mkString(", ")}]}"""
+        val digest = ExampleMessages.multisigExecute(wallet, 0, to, 5, ByteVector.empty)
+        def call(to: ByteVector, value: BigInt, data: ByteVector, sigs: List[ByteVector]) =
+          s"""{"method": "execute", "to": ${h(to)}, "value": $value, "data": ${h(data)}, "signatures": [${sigs
+              .map(h)
+              .mkString(", ")}]}"""
+        def exec(sigs: List[ByteVector]) = call(to, 5, ByteVector.empty, sigs)
+        // red team R8: the old payload, wallet ‖ nonce ‖ to ‖ value ‖ data, read these two calls as the same bytes
+        val signed = be(1000000, 32) ++ ByteVector(0xde, 0xad, 0xbe, 0xef)
+        val signedSigs = keys.take(2).map(EthKeys.sign(_, ExampleMessages.multisigExecute(wallet, 0, to, 5, signed)))
         List(
           Case("2 of 3 owners sign", "multisig_wallet", state, exec(keys.take(2).map(EthKeys.sign(_, digest))), Nil),
           Case("one owner twice is rejected", "multisig_wallet", state, exec(List.fill(2)(EthKeys.sign(keys(0), digest))), Nil),
@@ -123,6 +129,20 @@ object ContractVectorCases extends IOApp {
             "multisig_wallet",
             state,
             exec(List(ByteVector.fill(32)(0) ++ ByteVector.fill(32)(0x11) :+ 27.toByte)),
+            Nil
+          ),
+          Case(
+            "signatures over one call do not authorise another call with the same bytes",
+            "multisig_wallet",
+            state,
+            call(to ++ be(5, 32), 1000000, signed.drop(32), signedSigs),
+            Nil
+          ),
+          Case(
+            "signatures over one call do not authorise other call data",
+            "multisig_wallet",
+            state,
+            call(to, 5, signed.drop(32), signedSigs),
             Nil
           )
         )
@@ -228,13 +248,16 @@ object ContractVectorCases extends IOApp {
       }
       oracle <- {
         val oracles = Vector(31, 32, 33, 34).map(BigInt(_))
-        def msg(v: Int) = Hasher[Blake2b256].digest(be(1, 8) ++ be(v, 32)).bytes
-        List(31 -> 100, 32 -> 102, 33 -> 98, 34 -> 105).traverse {
+        val pool = ByteVector.fill(32)(0x0a)
+        val otherPool = ByteVector.fill(32)(0x0b)
+        def points(pool: ByteVector) = List(31 -> 100, 32 -> 102, 33 -> 98, 34 -> 105).traverse {
           case (w, v) =>
-            prove(random, dlog(w), Vector(BigInt(w)), msg(v)).map(p => s"""{"oracle": ${h(pk(w))}, "value": $v, "proof": ${h(p)}}""")
-        }.map { ps =>
+            prove(random, dlog(w), Vector(BigInt(w)), ExampleMessages.oracleDatapoint(pool, 1, v))
+              .map(p => s"""{"oracle": ${h(pk(w))}, "value": $v, "proof": ${h(p)}}""")
+        }
+        (points(pool), points(otherPool)).mapN { (ps, others) =>
           val state = value(
-            s"""{"oracles": [${oracles
+            s"""{"pool": ${h(pool)}, "oracles": [${oracles
                 .map(w => h(pk(w)))
                 .mkString(", ")}], "minDatapoints": 3, "epoch": 0, "rate": 0, "epochLength": 60, "lastUpdate": 0}"""
           )
@@ -251,6 +274,13 @@ object ContractVectorCases extends IOApp {
               "oracle_pool",
               state,
               s"""{"method": "update", "datapoints": [${(ps.take(2) :+ ps.head).mkString(", ")}]}""",
+              List(t(60))
+            ),
+            Case(
+              "datapoints signed for another pool are invalid",
+              "oracle_pool",
+              state,
+              s"""{"method": "update", "datapoints": [${others.mkString(", ")}]}""",
               List(t(60))
             )
           )

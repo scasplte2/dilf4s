@@ -90,33 +90,37 @@ object ErgoContractsSuite extends IOSuite {
     }
   }
 
-  // ---- oracle pool: k of n signed datapoints per epoch, aggregated by the median
+  // ---- oracle pool: k of n datapoints signed for this pool and the next epoch, aggregated by the median
 
   test("oracle pool: the lower median of at least k valid datapoints for the next epoch, one per oracle") { e =>
     val c = e.contracts("oracle_pool")
     val oracles = Vector(BigInt(31), BigInt(32), BigInt(33), BigInt(34))
-    val state = value(
-      s"""{"oracles": [${oracles.map(w => h(pk(w))).mkString(", ")}], "minDatapoints": 3, "epoch": 0, "rate": 0,
-         | "epochLength": 60, "lastUpdate": 0}""".stripMargin
+    val pool = ByteVector.fill(32)(0x0a)
+    val otherPool = ByteVector.fill(32)(0x0b)
+    def poolState(id: ByteVector) = value(
+      s"""{"pool": ${h(id)}, "oracles": [${oracles.map(w => h(pk(w))).mkString(", ")}], "minDatapoints": 3, "epoch": 0,
+         | "rate": 0, "epochLength": 60, "lastUpdate": 0}""".stripMargin
     )
-    def msg(epoch: Int, v: Int) =
-      Hasher[Blake2b256]
-        .digest(
-          ByteVector(BigInt(epoch).toByteArray).takeRight(8).padLeft(8) ++ ByteVector(BigInt(v).toByteArray).takeRight(32).padLeft(32)
-        )
-        .bytes
-    def point(w: BigInt, v: Int, epoch: Int = 1): IO[String] =
-      prove(e.random, dlog(w), Vector(w), msg(epoch, v)).map(p => s"""{"oracle": ${h(pk(w))}, "value": $v, "proof": ${h(p)}}""")
+    val state = poolState(pool)
+    def point(w: BigInt, v: Int, epoch: Int = 1, pool: ByteVector = pool): IO[String] =
+      prove(e.random, dlog(w), Vector(w), ExampleMessages.oracleDatapoint(pool, epoch, v))
+        .map(p => s"""{"oracle": ${h(pk(w))}, "value": $v, "proof": ${h(p)}}""")
     def update(ps: List[String]) = s"""{"method": "update", "datapoints": [${ps.mkString(", ")}]}"""
+    val tooFew: Either[StepError, CanonicalValue] = Left(StepError.Rejected(text("too few valid datapoints")))
     (
       List(31 -> 100, 32 -> 102, 33 -> 98, 34 -> 105).traverse { case (w, v) => point(BigInt(w), v) },
+      List(31 -> 100, 32 -> 102, 33 -> 98, 34 -> 105).traverse { case (w, v) => point(BigInt(w), v, pool = otherPool) },
       point(BigInt(34), 105, epoch = 2),
       point(BigInt(99), 1)
-    ).mapN { (four, stale, outsider) =>
+    ).mapN { (four, elsewhere, stale, outsider) =>
       val updated = c.next(state, update(four), at(60)*)
       expect
         .same(Right(CInt(100)), updated.map(field(_, "rate")))
         .and(expect.same(Right(CInt(1)), updated.map(field(_, "epoch"))))
+        .and(expect.same(Right(CInt(100)), c.next(poolState(otherPool), update(elsewhere), at(60)*).map(field(_, "rate"))))
+        .and(expect.same(tooFew, c.next(state, update(elsewhere), at(60)*)))
+        .and(expect.same(tooFew, c.next(poolState(otherPool), update(four), at(60)*)))
+        .and(expect.same(tooFew, c.next(state, update(four.take(2) ++ elsewhere.drop(2)), at(60)*)))
         .and(expect(rejected(c.next(state, update(four), at(59)*)), "not before the epoch ends"))
         .and(expect(rejected(c.next(state, update(four.take(2) :+ stale), at(60)*)), "a datapoint for another epoch is invalid"))
         .and(expect(rejected(c.next(state, update(four.take(2) :+ outsider), at(60)*)), "a non-oracle's datapoint is invalid"))

@@ -91,7 +91,7 @@ object EthereumContractsSuite extends IOSuite with Checkers {
       )
   }
 
-  // ---- Gnosis-style m-of-n wallet: owners sign keccak256(wallet ‖ nonce ‖ to ‖ value ‖ data) with personal_sign
+  // ---- Gnosis-style m-of-n wallet: owners sign the typed execute record (ExampleMessages.multisigExecute) with personal_sign
 
   private val keys = List(BigInt(101), BigInt(202), BigInt(303), BigInt(404))
   private val owners = keys.take(3).map(EthKeys.address)
@@ -101,17 +101,14 @@ object EthereumContractsSuite extends IOSuite with Checkers {
         .hex(wallet)}", "owners": [${owners.map(a => s"\"${EthKeys.hex(a)}\"").mkString(", ")}], "threshold": 2, "nonce": $nonce}""")
 
   private val to = ByteVector.fill(20)(0x0b)
-  private def digest(nonce: Int, value: Int): ByteVector =
-    EthKeys.personal(
-      EthKeys.keccak(
-        wallet ++ ByteVector(BigInt(nonce).toByteArray).takeRight(32).padLeft(32) ++ to ++ ByteVector(BigInt(value).toByteArray)
-          .takeRight(32)
-          .padLeft(32)
-      )
-    )
+  private def digest(nonce: Int, value: BigInt, to: ByteVector = to, data: ByteVector = ByteVector.empty): ByteVector =
+    ExampleMessages.multisigExecute(wallet, nonce, to, value, data)
+  private def call(to: ByteVector, value: BigInt, data: ByteVector, signatures: List[ByteVector]) =
+    s"""{"method": "execute", "to": "${EthKeys.hex(to)}", "value": $value, "data": "${EthKeys.hex(data)}",
+       | "signatures": [${signatures.map(sig => s"\"${EthKeys.hex(sig)}\"").mkString(", ")}]}""".stripMargin
   private def execute(value: Int, signers: List[BigInt], nonce: Int = 0) =
-    s"""{"method": "execute", "to": "${EthKeys.hex(to)}", "value": $value, "data": "0x",
-       | "signatures": [${signers.map(k => s"\"${EthKeys.hex(EthKeys.sign(k, digest(nonce, value)))}\"").mkString(", ")}]}""".stripMargin
+    call(to, value, ByteVector.empty, signers.map(EthKeys.sign(_, digest(nonce, value))))
+  private def refusal(reason: String): Either[StepError, CanonicalValue] = Left(StepError.Rejected(text(reason)))
 
   check("multisig wallet: 2 of 3 distinct owners, over this nonce and these parameters") { r =>
     val c = r("multisig_wallet")
@@ -135,6 +132,36 @@ object EthereumContractsSuite extends IOSuite with Checkers {
             .result
             .isLeft,
           "an unrecoverable signature fails the call: it is never silently skipped or read as an address"
+        )
+      )
+  }
+
+  check("multisig wallet: signatures over one call never authorise another (red team R8)") { r =>
+    val c = r("multisig_wallet")
+    val data = ByteVector(BigInt(1000000).toByteArray).padLeft(32) ++ ByteVector(0xde, 0xad, 0xbe, 0xef)
+    val signed = keys.slice(0, 2).map(EthKeys.sign(_, digest(0, 5, data = data)))
+    val tooFew = refusal("too few distinct owners signed this transaction at this nonce")
+    val otherWallet = value(
+      s"""{"wallet": "${EthKeys.hex(ByteVector.fill(20)(0x78))}", "owners": [${owners
+          .map(a => s"\"${EthKeys.hex(a)}\"")
+          .mkString(", ")}], "threshold": 2, "nonce": 0}"""
+    )
+    expect
+      .same(Right(walletState(1)), c.next(walletState(0), call(to, 5, data, signed)))
+      .and(
+        expect.same(
+          refusal("the destination is not a 20-byte address"),
+          c.next(walletState(0), call(to ++ ByteVector(5).padLeft(32), 1000000, data.drop(32), signed))
+        )
+      )
+      .and(expect.same(tooFew, c.next(walletState(0), call(to, 5, data.drop(32), signed))))
+      .and(expect.same(tooFew, c.next(walletState(0), call(ByteVector.fill(20)(0x0c), 5, data, signed))))
+      .and(expect.same(tooFew, c.next(walletState(0), call(to, 6, data, signed))))
+      .and(expect.same(tooFew, c.next(otherWallet, call(to, 5, data, signed))))
+      .and(
+        expect.same(
+          refusal("the call data is not bytes"),
+          c.next(walletState(0), call(to, 5, data, signed).replace(s"\"${EthKeys.hex(data)}\"", "\"text\""))
         )
       )
   }

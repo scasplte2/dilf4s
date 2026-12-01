@@ -2,11 +2,16 @@
   ["s", {"var": "state"}],
   ["height", {"var": "$ordinal"}],
   ["next", {"+": [{"var": "state.epoch"}, 1]}],
+  ["domain", {"blake2b256": {"cat": [
+    {"blake2b256": "dilf4s/example/oracle_pool/datapoint/v1"},
+    {"blake2b256": {"var": "state.pool"}},
+    {"int_to_bytes": [{"var": "$next"}, 8]}
+  ]}}],
   ["valid", {"filter": [{"var": "call.datapoints"}, {"and": [
     {"in": [{"var": "$current.oracle"}, {"var": "state.oracles"}]},
     {"schnorr_verify": [
       {"var": "$current.oracle"},
-      {"blake2b256": {"cat": [{"int_to_bytes": [{"+": [{"var": "state.epoch"}, 1]}, 8]}, {"int_to_bytes": [{"var": "$current.value"}, 32]}]}},
+      {"blake2b256": {"cat": [{"var": "$domain"}, {"int_to_bytes": [{"var": "$current.value"}, 32]}]}},
       {"var": "$current.proof"}
     ]}
   ]}]}],
