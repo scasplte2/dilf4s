@@ -6,6 +6,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CText
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Codec}
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -32,10 +33,8 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
 
   implicit private val intValue: ValueCodec[Int] = ValueCodec.fromCodec(Codec.intIn(Int.MinValue, Int.MaxValue))
 
-  private final case class FixtureFailure[E](error: E) extends RuntimeException(s"invalid fixture: $error")
-
-  private def ns(name: String): Namespace = Namespace(name).fold(e => throw FixtureFailure(e), identity)
-  private def t(s:     String): CText = CanonicalValue.text(s).fold(e => throw FixtureFailure(e), identity)
+  private def ns(name: String): Namespace = Namespace(name).fixture
+  private def t(s:     String): CText = CanonicalValue.text(s).fixture
 
   // ------------------------------------------------------------------ raw
 
