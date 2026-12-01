@@ -24,7 +24,8 @@ import weaver.{Expectations, IOSuite}
  */
 object ZkJlvmVectorsSuite extends IOSuite {
 
-  final case class Call(
+  /** A call as the file writes it: its byte fields are hex text until they are read. */
+  final case class RawCall(
     name:         String,
     program:      String,
     data:         String,
@@ -34,11 +35,44 @@ object ZkJlvmVectorsSuite extends IOSuite {
     publicValues: String,
     proofBytes:   Option[String]
   )
-  final case class File(programVKey: String, calls: List[Call])
+  final case class RawFile(programVKey: String, calls: List[RawCall])
 
-  given Decoder[Call] =
-    Decoder.forProduct8("name", "program", "data", "env", "gasLimit", "statement", "publicValues", "proofBytes")(Call.apply)
-  given Decoder[File] = Decoder.forProduct2("programVKey", "calls")(File.apply)
+  given Decoder[RawCall] =
+    Decoder.forProduct8("name", "program", "data", "env", "gasLimit", "statement", "publicValues", "proofBytes")(RawCall.apply)
+  given Decoder[RawFile] = Decoder.forProduct2("programVKey", "calls")(RawFile.apply)
+
+  final case class Call(
+    name:         String,
+    program:      String,
+    data:         String,
+    env:          Option[Map[String, String]],
+    gasLimit:     Long,
+    statement:    Json,
+    publicValues: ByteVector,
+    proofBytes:   Option[ByteVector]
+  )
+  final case class File(programVKey: ByteVector, calls: List[Call])
+
+  /**
+   * The file's byte fields read once, before any is indexed: the program key is 32 bytes and each call's public values
+   * are non-empty (the tests flip their last byte), or a [[FixtureShape]] names the call, by index, and the field.
+   */
+  def resolve(raw: RawFile): Either[FixtureShape, File] = {
+    def hex(call: Option[Int], field: ZkJlvmField)(t: String) =
+      ByteVector.fromHex(t).toRight(FixtureShape.ZkJlvmHex(call, field))
+    for {
+      key <- hex(None, ZkJlvmField.ProgramVKey)(raw.programVKey)
+      _   <- Either.cond(key.size == 32L, (), FixtureShape.ZkJlvmWidth(ZkJlvmField.ProgramVKey, 32L, key.size))
+      calls <- raw.calls.zipWithIndex.traverse {
+        case (c, i) =>
+          for {
+            values <- hex(Some(i), ZkJlvmField.PublicValues)(c.publicValues)
+            _      <- Either.cond(values.nonEmpty, (), FixtureShape.ZkJlvmEmpty(i, ZkJlvmField.PublicValues))
+            proof  <- c.proofBytes.traverse(hex(Some(i), ZkJlvmField.ProofBytes))
+          } yield Call(c.name, c.program, c.data, c.env, c.gasLimit, c.statement, values, proof)
+      }
+    } yield File(key, calls)
+  }
 
   type Res = (Jlvm, File)
 
@@ -48,7 +82,9 @@ object ZkJlvmVectorsSuite extends IOSuite {
     Resource.eval(
       (
         Jlvm.load[IO],
-        IO.blocking(new String(Files.readAllBytes(path), UTF_8)).flatMap(t => io.circe.parser.decode[File](t).liftTo[IO])
+        IO.blocking(new String(Files.readAllBytes(path), UTF_8))
+          .flatMap(t => io.circe.parser.decode[RawFile](t).liftTo[IO])
+          .flatMap(raw => resolve(raw).leftMap(JlvmFixtureFailure(_)).liftTo[IO])
       ).tupled
     )
 
@@ -140,22 +176,23 @@ object ZkJlvmVectorsSuite extends IOSuite {
       IO {
         file.calls.foldLeft(expect.same(callNames, file.calls.map(_.name).toVector)) { (acc, c) =>
           val (json, value) = statement(jlvm, c)
-          val public = ByteVector.fromValidHex(c.publicValues)
-          val decoded = right(Cbor.decode(public))
+          val decoded = right(Cbor.decode(c.publicValues))
           val generated = xyz.kd5ujc.models.zk_jlvm.ZkJlvmStatement.codec
           val again = generated.decoder.decode(decoded).flatMap[DecodeFailure | CanonicalError, CanonicalValue](generated.encode(_))
-          val encoded = ByteVector(right(Cbor.encode(value)).toArray).toHex
+          val encoded = ByteVector(right(Cbor.encode(value)).toArray)
           acc
             .and(expect(c.statement == json, s"${c.name}: the statement is ${json.noSpaces}, the file's ${c.statement.noSpaces}"))
-            .and(expect(c.publicValues == encoded, s"${c.name}: the public values are $encoded, the file's ${c.publicValues}"))
+            .and(
+              expect(c.publicValues == encoded, s"${c.name}: the public values are ${encoded.toHex}, the file's ${c.publicValues.toHex}")
+            )
             .and(expect(again == Right(decoded), s"${c.name}: the generated codec gives $again"))
         }
       }
   }
 
-  private def verify(jlvm: Jlvm, vkey: String, public: String, proof: String): Either[JlvmError, CanonicalValue] =
+  private def verify(jlvm: Jlvm, vkey: ByteVector, public: ByteVector, proof: ByteVector): Either[JlvmError, CanonicalValue] =
     Parser
-      .parse(s"""{"groth16_verify": ["0x$vkey", "0x$public", "0x$proof"]}""")
+      .parse(s"""{"groth16_verify": ["0x${vkey.toHex}", "0x${public.toHex}", "0x${proof.toHex}"]}""")
       .flatMap(p => jlvm.evaluate(p, CNull, Map.empty, Config()).result)
 
   test("each pinned Groth16 proof verifies through groth16_verify under the guest's key, and only for its public values") {
@@ -164,19 +201,32 @@ object ZkJlvmVectorsSuite extends IOSuite {
       IO {
         proved.foldLeft(expect.same(provedNames, proved.map(_._1.name).toVector)) {
           case (acc, (c, proof)) =>
-            val flipped = {
-              val b = ByteVector.fromValidHex(c.publicValues)
-              b.update(b.size - 1, (b.last ^ 1).toByte).toHex
-            }
-            val otherKey = {
-              val k = ByteVector.fromValidHex(file.programVKey)
-              k.update(31, (k(31) ^ 1).toByte).toHex
-            }
+            // read at intake: the public values are non-empty and the key 32 bytes
+            val flipped = c.publicValues.update(c.publicValues.size - 1, (c.publicValues.last ^ 1).toByte)
+            val otherKey = file.programVKey.update(31, (file.programVKey(31) ^ 1).toByte)
             acc
               .and(expect(verify(jlvm, file.programVKey, c.publicValues, proof) == Right(CBool(true)), s"${c.name}: verifies"))
               .and(expect(verify(jlvm, file.programVKey, flipped, proof) == Right(CBool(false)), s"${c.name}: not other bytes"))
               .and(expect(verify(jlvm, otherKey, c.publicValues, proof) == Right(CBool(false)), s"${c.name}: not under another key"))
         }
+      }
+  }
+
+  test("the file's byte fields are read once, with a typed refusal naming the call and field") {
+    case _ =>
+      IO {
+        def call(values: String, proof: Option[String]) = RawCall("c", "{}", "{}", None, 1L, Json.Null, values, proof)
+        val key = "00" * 32
+        val cases = Vector(
+          RawFile("zz", Nil)                                   -> FixtureShape.ZkJlvmHex(None, ZkJlvmField.ProgramVKey),
+          RawFile("00" * 31, Nil)                              -> FixtureShape.ZkJlvmWidth(ZkJlvmField.ProgramVKey, 32, 31),
+          RawFile(key, List(call("01", None), call("", None))) -> FixtureShape.ZkJlvmEmpty(1, ZkJlvmField.PublicValues),
+          RawFile(key, List(call("0g", None)))                 -> FixtureShape.ZkJlvmHex(Some(0), ZkJlvmField.PublicValues),
+          RawFile(key, List(call("01", Some("zz"))))           -> FixtureShape.ZkJlvmHex(Some(0), ZkJlvmField.ProofBytes)
+        )
+        cases
+          .foldLeft(expect.same(5, cases.size)) { case (acc, (raw, shape)) => acc.and(expect.same(Left(shape), resolve(raw))) }
+          .and(expect.same(Right(ByteVector.low(32)), resolve(RawFile(key, Nil)).map(_.programVKey)))
       }
   }
 

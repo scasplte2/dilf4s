@@ -1,13 +1,9 @@
 package xyz.kd5ujc.crypto.zk
 
-import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Paths}
-
 import cats.Show
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
-import io.circe.parser
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
 import weaver.IOSuite
@@ -16,48 +12,40 @@ import weaver.scalacheck.Checkers
 /** go-ethereum's EIP-196/197 precompile vectors (core/vm/testdata/precompiles). */
 object Bn254Suite extends IOSuite with Checkers {
 
-  private def vectors(name: String): List[(String, ByteVector, ByteVector)] =
-    parser
-      .parse(new String(Files.readAllBytes(Paths.get("docs", "test-vectors", "zk", s"$name.json")), UTF_8))
-      .flatMap(_.as[List[Map[String, io.circe.Json]]])
-      .toOption
-      .get
-      .map(m =>
-        (m("Name").asString.get, ByteVector.fromValidHex(m("Input").asString.get), ByteVector.fromValidHex(m("Expected").asString.get))
-      )
-
   /** The gnark engine is loaded once for the suite, as an effect, rather than while the suite object initialises. */
   type Res = Bn254Engine
   def sharedResource: Resource[IO, Bn254Engine] = Resource.eval(Bn254Engine.gnark[IO])
 
-  private def replay(name: String, count: Int, on: String = "the precompile functions")(
+  import ZkVectors.GethCorpus
+
+  /** go-ethereum's corpus, read through the vector generator's typed reader: every row, or a typed fixture failure. */
+  private def replay(corpus: GethCorpus, count: Int, on: String = "the precompile functions")(
     f: Bn254Engine => ByteVector => Either[ZkError, ByteVector]
   ) =
-    test(s"$name: go-ethereum vectors, on $on") { gnark =>
-      IO {
-        val vs = vectors(name)
+    test(s"${corpus.file}: go-ethereum vectors, on $on") { gnark =>
+      IO.blocking(ZkVectors.geth(corpus)).map { vs =>
         expect.same(count, vs.size).and(vs.foldMap { case (n, in, out) => expect.same(Right(out), f(gnark)(in)).and(expect(true, n)) })
       }
     }
 
   private def word(ok: Boolean): ByteVector = ByteVector.low(31) :+ (if (ok) 1 else 0).toByte
 
-  replay("bn256Add", 16)(_ => Bn254.ecAdd)
-  replay("bn256ScalarMul", 19)(_ => Bn254.ecMul)
-  replay("bn256Pairing", 14)(_ => in => Bn254.ecPairing(in).map(word))
+  replay(GethCorpus.Add, 16)(_ => Bn254.ecAdd)
+  replay(GethCorpus.Mul, 19)(_ => Bn254.ecMul)
+  replay(GethCorpus.Pairing, 14)(_ => in => Bn254.ecPairing(in).map(word))
 
   // ---- the engines: both replay the same vectors (with the precompiles' zero-padding applied here), and agree
 
   private def engine(label: String)(engineOf: Bn254Engine => Bn254Engine): Unit = {
-    replay("bn256Add", 16, label) { gnark => in =>
+    replay(GethCorpus.Add, 16, label) { gnark => in =>
       val x = in.take(128).padRight(128)
       engineOf(gnark).add(x.take(64), x.drop(64))
     }
-    replay("bn256ScalarMul", 19, label) { gnark => in =>
+    replay(GethCorpus.Mul, 19, label) { gnark => in =>
       val x = in.take(96).padRight(96)
       engineOf(gnark).mul(x.take(64), x.drop(64))
     }
-    replay("bn256Pairing", 14, label) { gnark => in =>
+    replay(GethCorpus.Pairing, 14, label) { gnark => in =>
       if (in.size % 192 != 0) Left(ZkError.Malformed(ZkError.MalformedReason.PairingInputWidth(in.size)))
       else engineOf(gnark).pairing(in.grouped(192).map(c => c.take(64) -> c.drop(64)).toVector).map(word)
     }

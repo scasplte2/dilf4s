@@ -29,10 +29,11 @@ object ZkVectors {
     get(parser.parse(new String(Files.readAllBytes(Paths.get("docs", "test-vectors", "zk", name)), UTF_8)))
 
   /**
-   * go-ethereum's precompile vectors as (name, input, expected output); the precompiles zero-pad short input, which is
-   * applied here.
+   * go-ethereum's precompile vectors as (name, input, expected output), every row of the corpus; the precompiles
+   * zero-pad short input, which callers apply. A committed file that is not such a corpus fails with circe's failure or
+   * a [[FixtureViolation]] naming the corpus, row and field.
    */
-  private def geth(corpus: GethCorpus): List[(String, ByteVector, ByteVector)] = {
+  def geth(corpus: GethCorpus): List[(String, ByteVector, ByteVector)] = {
     val rows = get(read(s"${corpus.file}.json").as[List[Json]]).zipWithIndex.map {
       case (m, row) =>
         def hx(field: GethField) =
@@ -172,7 +173,8 @@ object ZkVectors {
 
   // ---- SP1 Groth16
 
-  private final case class Fixture(vkey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector)
+  /** An SP1 proof: a 32-byte program key, non-empty public values, and the wrapper's proof bytes. */
+  final case class Sp1Proof(vkey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector)
 
   /** metakit's SP1 proofs. */
   enum Sp1Fixture(val file: String) {
@@ -187,19 +189,37 @@ object ZkVectors {
     case ProofBytes extends Sp1Field("proofBytes")
   }
 
-  private def fixture(which: Sp1Fixture): Fixture = {
-    val c = read(which.file).hcursor
+  /**
+   * An SP1 fixture, its fields checked before any is read by position: the program key and proof bytes at their exact
+   * widths, the public values non-empty. A file that is not such a fixture fails with circe's failure or a
+   * [[FixtureViolation]] naming the fixture and field.
+   */
+  def sp1Proof(which: Sp1Fixture): Sp1Proof = sp1ProofOf(which, read(which.file))
+
+  /** [[sp1Proof]] of a fixture's JSON. */
+  def sp1ProofOf(which: Sp1Fixture, json: Json): Sp1Proof = {
+    val c = json.hcursor
     def hx(field: Sp1Field) =
       ByteVector
         .fromHex(get(c.get[String](field.name)).stripPrefix("0x"))
         .toRight(FixtureViolation(FixtureInvariant.Sp1Hex(which, field)))
         .toTry
         .get
-    Fixture(hx(Sp1Field.Vkey), hx(Sp1Field.PublicValues), hx(Sp1Field.ProofBytes))
+    def width(field: Sp1Field, b: ByteVector, expected: Long): ByteVector = {
+      FixtureViolation.ensure(b.size == expected, FixtureInvariant.Sp1Width(which, field, expected, b.size))
+      b
+    }
+    val values = hx(Sp1Field.PublicValues)
+    FixtureViolation.ensure(values.nonEmpty, FixtureInvariant.Sp1Empty(which, Sp1Field.PublicValues))
+    Sp1Proof(
+      width(Sp1Field.Vkey, hx(Sp1Field.Vkey), 32L),
+      values,
+      width(Sp1Field.ProofBytes, hx(Sp1Field.ProofBytes), Sp1Groth16.ProofLength)
+    )
   }
 
-  private val premium = fixture(Sp1Fixture.Premium)
-  private val shielded = fixture(Sp1Fixture.Shielded)
+  private val premium = sp1Proof(Sp1Fixture.Premium)
+  private val shielded = sp1Proof(Sp1Fixture.Shielded)
 
   private def flip(b:    ByteVector, i: Long): ByteVector = b.update(i, (b(i) ^ 1).toByte)
   private def setWord(b: ByteVector, i: Int, v: BigInt): ByteVector = b.patch(4L + 32L * i, word(v))

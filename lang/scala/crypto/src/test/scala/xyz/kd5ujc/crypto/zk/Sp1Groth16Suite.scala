@@ -1,12 +1,8 @@
 package xyz.kd5ujc.crypto.zk
 
-import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Paths}
-
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
-import io.circe.parser
 import scodec.bits.ByteVector
 import weaver.{Expectations, IOSuite}
 
@@ -16,7 +12,7 @@ import weaver.{Expectations, IOSuite}
  */
 abstract class Sp1Groth16Checks extends IOSuite {
 
-  import Sp1Groth16Checks.{Env, Fixture}
+  import Sp1Groth16Checks.Env
 
   type Res = Env
 
@@ -27,20 +23,12 @@ abstract class Sp1Groth16Checks extends IOSuite {
   def offCurveInPairing: ZkError.PointReason
 
   def sharedResource: Resource[IO, Env] =
-    engine.evalMap(e => IO.blocking(Env(e, fixture("sp1-groth16-premium.json"), fixture("sp1-groth16-shielded.json"))))
+    engine.evalMap(e =>
+      IO.blocking(Env(e, ZkVectors.sp1Proof(ZkVectors.Sp1Fixture.Premium), ZkVectors.sp1Proof(ZkVectors.Sp1Fixture.Shielded)))
+    )
 
   /** A test on the engine and fixtures, run inside IO so a failure stays in the test. */
   private def envTest(name: String)(body: Env => Expectations): Unit = test(name)(env => IO(body(env)))
-
-  private def fixture(name: String): Fixture = {
-    val m = parser
-      .parse(new String(Files.readAllBytes(Paths.get("docs", "test-vectors", "zk", name)), UTF_8))
-      .flatMap(_.as[Map[String, io.circe.Json]])
-      .toOption
-      .get
-    def hx(k: String) = ByteVector.fromValidHex(m(k).asString.get.stripPrefix("0x"))
-    Fixture(hx("vkey"), hx("publicValues"), hx("proofBytes"))
-  }
 
   private def flip(b: ByteVector, i: Long) = b.update(i, (b(i) ^ 1).toByte)
   private val proofBase = 4L + 32L * 3
@@ -172,10 +160,9 @@ abstract class Sp1Groth16Checks extends IOSuite {
 }
 
 object Sp1Groth16Checks {
-  final case class Fixture(vkey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector)
 
   /** The engine under test and the two real proofs. */
-  final case class Env(engine: Bn254Engine, premium: Fixture, shielded: Fixture)
+  final case class Env(engine: Bn254Engine, premium: ZkVectors.Sp1Proof, shielded: ZkVectors.Sp1Proof)
 }
 
 object Sp1Groth16Suite extends Sp1Groth16Checks {

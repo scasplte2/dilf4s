@@ -3,11 +3,25 @@ package xyz.kd5ujc.jlvm
 import xyz.kd5ujc.core.canonical.{CanonicalError, Cbor, DecodeFailure}
 import xyz.kd5ujc.crypto.sigma.SigmaError
 
+/** zk_jlvm_v1.json's byte fields. */
+enum ZkJlvmField {
+  case ProgramVKey, PublicValues, ProofBytes
+}
+
 /** A test fixture's own shape that the suite cannot use, by what it is. */
 enum FixtureShape {
 
   /** A metakit case's row, by index, naming in `field` something that is not one of its set. */
   case UnknownName(row: Int, field: MetakitField, wire: xyz.kd5ujc.core.canonical.Preview)
+
+  /** zk_jlvm_v1.json's byte field, of a call by index (none for the file's own), that is not hex. */
+  case ZkJlvmHex(call: Option[Int], field: ZkJlvmField)
+
+  /** zk_jlvm_v1.json's byte field that is not its width. */
+  case ZkJlvmWidth(field: ZkJlvmField, expected: Long, actual: Long)
+
+  /** A call's byte field, by index, that is empty where the tests mutate it. */
+  case ZkJlvmEmpty(call: Int, field: ZkJlvmField)
 
   /** No metakit zk vector of this operation verifies. */
   case NoValidVector(op: Op)
