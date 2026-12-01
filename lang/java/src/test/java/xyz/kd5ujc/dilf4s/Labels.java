@@ -392,6 +392,23 @@ final class Labels {
     }
   }
 
+  /** The key a {@code keyDecoding} row holds ({@code key-part} of signing-vectors.cddl). */
+  enum KeyPart implements V.Wire {
+    SIGNING_KEY("signingKey"),
+    VERIFYING_KEY("verifyingKey");
+
+    private final String wire;
+
+    KeyPart(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
   /** A trie lookup's text result in {@code trie_v1.json}; a present value is a map instead. */
   enum LookupText implements V.Wire {
     ABSENT("absent"),

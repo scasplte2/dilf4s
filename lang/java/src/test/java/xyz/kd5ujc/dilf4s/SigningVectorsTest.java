@@ -91,6 +91,26 @@ public class SigningVectorsTest {
     }));
   }
 
+  /**
+   * The P-256 verifying keys of {@code keyDecoding} through {@code P256.checkVerifyingKey}: each is accepted or refused
+   * with the row's kind. A key at {@code x = 0} is accepted under both tags.
+   */
+  @Test
+  void p256VerifyingKeyDecoding() {
+    final List<Value.Map> all = rows(signing, "keyDecoding");
+    assertEquals(103, all.size());
+    final List<Value.Map> rows = all.stream()
+      .filter(r -> label(Labels.KeyPart.values(), str(r, "part")) == Labels.KeyPart.VERIFYING_KEY)
+      .filter(r -> find(Labels.Scheme.values(), str(r, "scheme")).filter(s -> s == Labels.Scheme.P256).isPresent())
+      .toList();
+    assertEquals(16, rows.size());
+    assertAll(rows.stream().map(r -> () -> assertEquals(
+      outcome(str(r, "result"), "accepted", CryptoErrorKind::fromWire),
+      outcome(P256.checkVerifyingKey(hexAt(r, "bytes")), CryptoError::kind, CryptoErrorKind::fromWire),
+      str(r, "name")
+    )));
+  }
+
   /** A verification refusal: the input it names (none for one that names no input), and its kind. */
   private record Refusal(Optional<Labels.Part> part, CryptoErrorKind kind) {}
 
