@@ -111,7 +111,7 @@ object SdkSources {
       .bracket(s => IO.blocking(s.iterator().asScala.toVector))(s => IO.blocking(s.close()))
       .adaptError {
         case e: java.io.IOException          => GenError.Failure(schemaDirRefusal(dir, e))
-        case e: java.io.UncheckedIOException => GenError.Failure(schemaDirRefusal(dir, e.getCause))
+        case e: java.io.UncheckedIOException => GenError.Failure(schemaDirRefusal(dir, e))
       }
       .map(_.filter(_.toString.endsWith(".cddl")).sortBy(_.toString))
       .flatMap(ps => IO.raiseWhen(ps.isEmpty)(GenError.Failure(GenError.NoSchemas(dir.toString))).as(ps))
@@ -121,11 +121,17 @@ object SdkSources {
           .map(p.getFileName.toString.stripSuffix(".cddl") -> _)
       })
 
-  /** Why listing a schema directory failed, read from the listing's own exception, which each case keeps. */
-  def schemaDirRefusal(dir: Path, cause: java.io.IOException): GenError = cause match {
-    case e: java.nio.file.NoSuchFileException   => GenError.SchemaDirMissing(dir.toString, e)
-    case e: java.nio.file.NotDirectoryException => GenError.SchemaDirNotADirectory(dir.toString, e)
-    case e                                      => GenError.SchemaDirUnreadable(dir.toString, e)
+  /** Why listing a schema directory failed, read from the `IOException` it threw; each case keeps what was thrown. */
+  def schemaDirRefusal(dir: Path, thrown: GenError.Listing): GenError = {
+    val io = thrown match {
+      case e: java.io.IOException          => e
+      case e: java.io.UncheckedIOException => e.getCause
+    }
+    io match {
+      case _: java.nio.file.NoSuchFileException   => GenError.SchemaDirMissing(dir.toString, thrown)
+      case _: java.nio.file.NotDirectoryException => GenError.SchemaDirNotADirectory(dir.toString, thrown)
+      case _                                      => GenError.SchemaDirUnreadable(dir.toString, thrown)
+    }
   }
 
   /**

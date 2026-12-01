@@ -97,8 +97,24 @@ object JlvmVectors {
       v =>
         Json
           .obj("cbor" -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson)
-          .deepMerge(JsonSurface.render(v).toOption.fold(Json.obj())(t => Json.obj("json" -> t.asJson)))
+          .deepMerge(surface(v).fold(Json.obj())(t => Json.obj("json" -> t.asJson)))
     )
+
+  /**
+   * A value's JSON surface, or none for one the surface does not show: a rational with no short terminating decimal, or
+   * text that reads as hex. Any other refusal is a broken generator.
+   */
+  private def surface(v: CanonicalValue): Option[String] =
+    JsonSurface.render(v) match {
+      case Right(t) => Some(t)
+      case Left(
+            Malformed(
+              MalformedReason.Render(xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.Canonical(_)) | MalformedReason.HexTextSurface
+            )
+          ) =>
+        None
+      case Left(other) => Left(other).fixtureAt("a value's JSON surface")
+    }
 
   /** A Crypto error's cause as the vectors record it: `{family: kind}`, the family's name in lower camel case. */
   def cause(e: JlvmError): Option[Json] = causeValue(e).map(causeJson)

@@ -133,6 +133,24 @@ public class JlvmVectorsTest {
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
     assertEquals(3371, rows.size(), "the cases");
+    assertEquals(
+      java.util.Set.of(
+        "metakit JsonLogicSpec: division handles repeating decimals without exception",
+        "dilf4s hex: 1 × bytes",
+        "dilf4s +: two 700-bit rationals",
+        "dilf4s *: two 700-bit rationals",
+        "dilf4s /: two 700-bit rationals",
+        "dilf4s %: two 700-bit rationals",
+        "dilf4s min: two 700-bit rationals",
+        "dilf4s max: two 700-bit rationals",
+        "dilf4s abs: a 700-bit rational"
+      ),
+      rows.stream()
+        .filter(c -> map(get(c, "outcome")).get("cbor").isPresent() && map(get(c, "outcome")).get("json").isEmpty())
+        .map(c -> str(c, "name"))
+        .collect(Collectors.toSet()),
+      "the values the JSON surface does not show"
+    );
     assertAll(rows.stream().map(c -> () -> {
       final String name = str(c, "name");
       final Jlvm.Outcome o = run(c);
@@ -149,7 +167,12 @@ public class JlvmVectorsTest {
       switch (o.result()) {
         case Result.Ok<Value, JlvmError> v -> {
           assertEquals(opt(expected, "cbor").map(V::text), Optional.of(hex(ok(Cbor.encode(v.value()), "encode"))), name + ": the value's CBOR");
-          assertEquals(opt(expected, "json").map(V::text), Jlvm.renderValue(v.value()).success(), name + ": the value's JSON surface");
+          // a value without "json" is one the surface does not show, which it refuses as Malformed
+          assertEquals(
+            opt(expected, "json").<Result<String, JlvmErrorKind>>map(x -> Result.ok(text(x))).orElseGet(() -> Result.err(kind(JlvmErrorKind::fromWire, "Malformed"))),
+            Jlvm.renderValue(v.value()).mapErr(x -> kind(JlvmErrorKind::fromWire, x.kind())),
+            name + ": the value's JSON surface"
+          );
         }
         case Result.Err<Value, JlvmError> e -> {
           assertEquals(

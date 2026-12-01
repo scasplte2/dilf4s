@@ -53,7 +53,19 @@ object OpCoverageCases extends IOApp {
   /** A sweep row, read back from the name [[probe]] gives it: an operation with no arguments, or with 1 to 3 of one kind. */
   enum Sweep {
     case NoArguments(op: Op)
-    case Repeated(op: Op, count: Int, kind: String)
+    case Repeated(op: Op, count: Int, kind: Sample)
+  }
+
+  /** The kind of value a sweep row repeats: one of each kind, and a rational. */
+  enum Sample(val wire: String) {
+    case Null extends Sample("null")
+    case Bool extends Sample("boolean")
+    case Integer extends Sample("integer")
+    case Rational extends Sample("rational")
+    case Text extends Sample("string")
+    case Bytes extends Sample("bytes")
+    case Arr extends Sample("array")
+    case Obj extends Sample("object")
   }
 
   object Sweep {
@@ -63,7 +75,7 @@ object OpCoverageCases extends IOApp {
     /** The sweep a row's name says it is, or none: the parse of the names [[sweep]] writes, and only those. */
     def parse(name: String): Option[Sweep] = name match {
       case NoArgs(op)        => Op.fromWire(op).map(NoArguments(_))
-      case Same(op, n, kind) => Op.fromWire(op).filter(_ => samples.exists(_._1 == kind)).map(Repeated(_, n.toInt, kind))
+      case Same(op, n, kind) => (Op.fromWire(op), Sample.values.find(_.wire == kind)).mapN(Repeated(_, n.toInt, _))
       case _                 => None
     }
   }
@@ -82,20 +94,24 @@ object OpCoverageCases extends IOApp {
   private def bytes(h:      String): CanonicalValue = CBytes(hex(h))
 
   /** One value of each kind, and a rational. */
-  val samples: List[(String, CanonicalValue)] = List(
-    "null"     -> CNull,
-    "boolean"  -> False,
-    "integer"  -> int(7),
-    "rational" -> surface("2.5"),
-    "string"   -> text("ab"),
-    "bytes"    -> bytes("01"),
-    "array"    -> surface("[1, 2]"),
-    "object"   -> surface("""{"k": 1}""")
+  val samples: List[(Sample, CanonicalValue)] = Sample.values.toList.map(k =>
+    k -> (k match {
+      case Sample.Null     => CNull
+      case Sample.Bool     => False
+      case Sample.Integer  => int(7)
+      case Sample.Rational => surface("2.5")
+      case Sample.Text     => text("ab")
+      case Sample.Bytes    => bytes("01")
+      case Sample.Arr      => surface("[1, 2]")
+      case Sample.Obj      => surface("""{"k": 1}""")
+    })
   )
 
   val sweep: List[Case] =
     Op.values.toList.flatMap { op =>
-      probe("no arguments", op) :: (1 to 3).toList.flatMap(n => samples.map { case (k, v) => probe(s"$n × $k", op, List.fill(n)(v)*) })
+      probe("no arguments", op) :: (1 to 3).toList.flatMap(n =>
+        samples.map { case (k, v) => probe(s"$n × ${k.wire}", op, List.fill(n)(v)*) }
+      )
     }
 
   val bytesAndHashing: List[Case] = {
@@ -415,6 +431,21 @@ object OpCoverageCases extends IOApp {
     case NotCovered extends LookupResult("notCovered")
   }
 
+  /** A trie range listing's result: the keys it lists, or `notCovered`. */
+  private enum RangeResult {
+    case Listed(keys: List[String])
+    case NotCovered
+  }
+
+  private def rangeResult(c: io.circe.ACursor): RangeResult = c.focus.flatMap(_.asString) match {
+    case Some(LookupResult.NotCovered.wire) => RangeResult.NotCovered
+    case Some(other)                        => unexpected(other, "a trie range result")
+    case None =>
+      RangeResult.Listed(
+        c.downField("entries").as[List[Json]].fixtureAt("a trie range result's entries").map(e => str(e.hcursor.downField("key")))
+      )
+  }
+
   private def lookupResult(c: io.circe.ACursor): LookupResult = c.as[String] match {
     case Right(LookupResult.Absent.wire)     => LookupResult.Absent
     case Right(LookupResult.NotCovered.wire) => LookupResult.NotCovered
@@ -472,10 +503,9 @@ object OpCoverageCases extends IOApp {
         val from = str(l.hcursor.downField("from"))
         val until = rangeUntil(l).fold[CanonicalValue](CNull)(CBytes(_))
         val result = l.hcursor.downField("result")
-        val listed = result.as[String] match {
-          case Right(LookupResult.NotCovered.wire) => Nil
-          case Right(other)                        => unexpected(other, "a trie range result")
-          case Left(_) => result.downField("entries").as[List[Json]].fixture.map(e => str(e.hcursor.downField("key")))
+        val listed = rangeResult(result) match {
+          case RangeResult.NotCovered => Nil
+          case RangeResult.Listed(ks) => ks
         }
         List(
           probe(s"$name, range from $from", Op.TrieRangeVerify, md, root, bytes(from), until, entries(listed), proof),

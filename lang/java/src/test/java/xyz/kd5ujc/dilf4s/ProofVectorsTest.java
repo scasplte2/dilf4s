@@ -2,7 +2,6 @@ package xyz.kd5ujc.dilf4s;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
@@ -11,12 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import xyz.kd5ujc.dilf4s.error.SigmaError;
 import xyz.kd5ujc.dilf4s.error.StateKeyError;
 import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
 import xyz.kd5ujc.models.codec_errors.StateKeyErrorKind;
@@ -304,12 +305,33 @@ public class ProofVectorsTest {
     final Value.Map s = file("sigma_v1.json");
     final List<Value.Map> cases = rows(s, "cases");
     assertEquals(120, cases.size());
-    assertAll(cases.stream().map(c -> () -> {
-      final Value proposition = ok(Jlvm.parseValue(ok(Json.render(get(c, "proposition")), "the proposition's JSON")), "proposition");
-      final var got = Sigma.verify(proposition, hexAt(c, "proof"), hexAt(c, "message"));
-      final boolean valid = label(Labels.SigmaCase.values(), str(c, "kind")).valid();
-      assertTrue(got.isOk() || !valid, str(c, "name") + " " + str(c, "kind") + ": " + got);
-      got.success().ifPresent(b -> assertEquals(valid, b, str(c, "name") + " " + str(c, "kind")));
+    final List<Map.Entry<Value.Map, Result<Boolean, SigmaError>>> outcomes =
+      cases.stream().map(c -> Map.entry(c, Sigma.verify(proposition(c), hexAt(c, "proof"), hexAt(c, "message")))).toList();
+    assertEquals(
+      Map.of(Labels.SigmaCase.VALID, 20L, Labels.SigmaCase.OTHER_MESSAGE, 20L, Labels.SigmaCase.FLIPPED_RESPONSE, 20L,
+        Labels.SigmaCase.FLIPPED_CHALLENGE, 20L, Labels.SigmaCase.TRAILING_BYTE, 20L, Labels.SigmaCase.TRUNCATED, 20L),
+      cases.stream().collect(Collectors.groupingBy(ProofVectorsTest::sigmaCase, Collectors.counting())),
+      "the cases of each kind"
+    );
+    assertAll(outcomes.stream().map(o -> () -> {
+      final Value.Map c = o.getKey();
+      final long length = ok(Sigma.proofLength(proposition(c)), "the proof length");
+      // every flipped response here stays a scalar of the group, so none is ResponseOutOfRange
+      final Result<Boolean, SigmaError> expected = switch (sigmaCase(c)) {
+        case VALID -> Result.ok(true);
+        case OTHER_MESSAGE, FLIPPED_RESPONSE, FLIPPED_CHALLENGE -> Result.ok(false);
+        case TRAILING_BYTE -> Result.err(new SigmaError.ProofLength(length, length + 1));
+        case TRUNCATED -> Result.err(new SigmaError.ProofLength(length, length - 1));
+      };
+      assertEquals(expected, o.getValue(), str(c, "name") + " " + str(c, "kind"));
     }));
+  }
+
+  private static Labels.SigmaCase sigmaCase(Value.Map c) {
+    return label(Labels.SigmaCase.values(), str(c, "kind"));
+  }
+
+  private static Value proposition(Value.Map c) {
+    return ok(Jlvm.parseValue(ok(Json.render(get(c, "proposition")), "the proposition's JSON")), "proposition");
   }
 }

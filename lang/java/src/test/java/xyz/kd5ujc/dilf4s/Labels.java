@@ -26,13 +26,6 @@ final class Labels {
       return wire;
     }
 
-    /** Whether the check is a BIP-39 call, which the Java binding's {@code Bip39} answers. */
-    boolean bip39() {
-      return switch (this) {
-        case BIP39_ENTROPY, BIP39_PHRASE, BIP39_SEED -> true;
-        case WORD_LIST, SLIP10, BIP32, BIP32_PUBLIC, ICARUS_PUBLIC -> false;
-      };
-    }
   }
 
   /** A check of {@code kes_v1.json} {@code refusals}. */
@@ -155,15 +148,9 @@ final class Labels {
       return wire;
     }
 
-    boolean valid() {
-      return switch (this) {
-        case VALID -> true;
-        case OTHER_MESSAGE, FLIPPED_RESPONSE, FLIPPED_CHALLENGE, TRAILING_BYTE, TRUNCATED -> false;
-      };
-    }
   }
 
-  /** The words a Sigma refusal row writes for a verdict. */
+  /** The words a Sigma or KES refusal row writes for a verdict. */
   enum SigmaVerdict implements V.Wire {
     ACCEPTED("accepted"),
     REJECTED("rejected");
@@ -188,6 +175,19 @@ final class Labels {
   }
 
   /** A Sigma refusal row's outcome: a verdict, or a {@code SigmaError} kind. */
+  /** A {@code kes_v1.json} refusal row's outcome: a verdict ("accepted" also for a key or shape), or a KesError kind. */
+  sealed interface KesOutcome permits KesOutcome.Verdict, KesOutcome.Refused {
+    record Verdict(boolean accepted) implements KesOutcome {}
+
+    record Refused(xyz.kd5ujc.models.crypto_errors.KesErrorKind kind) implements KesOutcome {}
+
+    static KesOutcome of(String label) {
+      return V.find(SigmaVerdict.values(), label)
+        .<KesOutcome>map(v -> new Verdict(v.accepted()))
+        .orElseGet(() -> new Refused(V.kind(xyz.kd5ujc.models.crypto_errors.KesErrorKind::fromWire, label)));
+    }
+  }
+
   sealed interface SigmaOutcome permits SigmaOutcome.Verdict, SigmaOutcome.Refused {
     record Verdict(boolean accepted) implements SigmaOutcome {}
 

@@ -67,7 +67,7 @@ object EthereumContractsSuite extends IOSuite with Checkers {
           "the approval clears on transfer"
         )
       )
-      .and(expect(byDave.isRight, s"an operator transfers: $byDave"))
+      .and(expect.same(Right(()), byDave.void)) // an operator transfers
       .and(
         expect(
           rejected(c.next(revoked, """{"method": "transferFrom", "from": "alice", "to": "erin", "tokenId": "7"}""", sender("dave"))),
@@ -181,13 +181,16 @@ object EthereumContractsSuite extends IOSuite with Checkers {
       .and(
         expect.same((BigInt(101000) * 1000000 / 1010000).min(BigInt(400000) * 1000000 / (4000000 - out)), int(at(at(second, "lp"), "lp2")))
       )
-      .and(expect(removed.isRight, s"lp1 withdraws: $removed"))
+      .and(expect.same(Right(()), removed.void)) // lp1 withdraws
       .and(expect(rejected(c.next(second, """{"method": "removeLiquidity", "liquidity": 1}""", sender("stranger"))), "only LP units held"))
   }
 
   test("Uniswap v2: any sequence of swaps never decreases k = reserve0 · reserve1") { r =>
     val c = r("uniswap_v2")
     val seeded = c.next(pool0, """{"method": "addLiquidity", "amount0": 5000000, "amount1": 5000000}""", sender("lp")).fixture
+    val zeroOutput = ContractHarness.StepError.Rejected(text("a positive whole amount in, and at least minOut out"))
+    // 1 in against 5,000,000 each side floors to nothing out
+    val dust = c.next(seeded, """{"method": "swap", "zeroForOne": true, "amountIn": 1, "minOut": 0}""", sender("t"))
     forall(Gen.listOfN(12, Gen.zip(Gen.oneOf(true, false), Gen.choose(1L, 2000000L)))) { swaps =>
       val states = swaps.scanLeft(seeded) {
         case (s, (dir, in)) =>
@@ -195,16 +198,16 @@ object EthereumContractsSuite extends IOSuite with Checkers {
             if (dir) (int(at(s, "reserve0")), int(at(s, "reserve1"))) else (int(at(s, "reserve1")), int(at(s, "reserve0")))
           // the contract refuses a swap whose output floors to zero; with minOut 0 that is its only refusal
           val out = BigInt(in) * 997 * rout / (rin * 1000 + BigInt(in) * 997)
-          c.next(s, s"""{"method": "swap", "zeroForOne": $dir, "amountIn": $in, "minOut": 0}""", sender("t")) match {
-            case Left(ContractHarness.StepError.Rejected(reason))
-                if out == 0 && reason == text("a positive whole amount in, and at least minOut out") =>
-              s
-            case other => other.fixtureAt("swap")
+          (c.next(s, s"""{"method": "swap", "zeroForOne": $dir, "amountIn": $in, "minOut": 0}""", sender("t")), out > 0) match {
+            case (Right(next), true)                 => next
+            case (Left(e), false) if e == zeroOutput => s
+            case (Right(next), false)                => unexpected(next, s"a swap of $in that pays nothing")
+            case (refused @ Left(_), _)              => refused.fixtureAt(s"a swap of $in")
           }
       }
       val ks = states.map(s => int(at(s, "reserve0")) * int(at(s, "reserve1")))
       expect(ks.zip(ks.drop(1)).forall { case (a, b) => b >= a }, s"k fell: $ks")
-    }
+    }.map(_.and(expect.same(Left(zeroOutput), dust)))
   }
 
   // ---- vesting: a cliff, then linear
@@ -236,7 +239,8 @@ object EthereumContractsSuite extends IOSuite with Checkers {
     def claim(i: Int, account: String, amount: Int, p: Int = -1) =
       s"""{"method": "claim", "index": $i, "account": "$account", "amount": $amount, "proof": ${proof(if (p < 0) i else p)}}"""
     val first = c.next(state, claim(3, "acct3", 400))
-    expect(first.isRight, s"a listed claim: $first")
+    expect
+      .same(Right(()), first.void) // a listed claim
       .and(expect(rejected(first.flatMap(s => c.next(s, claim(3, "acct3", 400)))), "claimed once"))
       .and(expect(rejected(c.next(state, claim(3, "acct3", 4000))), "another amount"))
       .and(expect(rejected(c.next(state, claim(3, "mallory", 400))), "another account"))
@@ -295,7 +299,8 @@ object EthereumContractsSuite extends IOSuite with Checkers {
     val p = flow.map(_._1)
     val v1 = flow.map(_._2)
     val v2 = flow.map(_._3)
-    expect(flow.isRight, s"$flow")
+    expect
+      .same(Right(()), flow.void)
       .and(
         expect(rejected(v1.flatMap(s => c.next(s, """{"method": "vote", "id": 0, "support": true}""", sender("a"), at(30)))), "vote once")
       )

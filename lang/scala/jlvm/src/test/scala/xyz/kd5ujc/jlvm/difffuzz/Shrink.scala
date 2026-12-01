@@ -43,7 +43,7 @@ object Shrink {
   def bytes(b: ByteVector): LazyList[ByteVector] =
     chunks(b.size.toInt).map { case (from, size) => b.take(from.toLong) ++ b.drop((from + size).toLong) }
 
-  private def parsed(t: String): Option[Sj] = io.circe.parser.parse(t).toOption.map(Sj.fromCirce)
+  private def parsed(t: String): Option[Sj] = Sj.readJson(t).map(Sj.fromCirce)
 
   /** A case's size: what shrinking makes strictly smaller. */
   def measure(c: FuzzCase): Long =

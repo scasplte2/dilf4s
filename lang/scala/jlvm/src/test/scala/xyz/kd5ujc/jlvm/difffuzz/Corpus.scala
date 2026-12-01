@@ -97,25 +97,48 @@ object Corpus {
     if (xyz.kd5ujc.jlvm.OpCoverageCases.Sweep.parse(c.name).isDefined) None
     else
       (c.source match {
-        case FuzzCase.Source.Surface(t) => io.circe.parser.parse(t).toOption
+        // a program or data text that is not JSON (a parse-refusal case) has no root to read
+        case FuzzCase.Source.Surface(t) => Sj.readJson(t)
         case FuzzCase.Source.Form(_)    => None
-      }).zip(io.circe.parser.parse(c.data).toOption).flatMap {
+      }).zip(Sj.readJson(c.data)).flatMap {
         case (program, data) =>
           program.asObject.filter(_.size == 1).flatMap(_.toList.headOption).flatMap {
             case (name, args) =>
               Op.fromWire(name).filter(crypto.contains).flatMap { op =>
                 args.asArray
-                  .flatMap(_.traverse { a =>
-                    a.hcursor.get[String]("var").toOption match {
-                      case Some(k) if !k.startsWith("$") => data.hcursor.downField(k).focus.map(Sj.fromCirce)
-                      case Some(_)                       => None
-                      case None                          => Some(Sj.fromCirce(a))
-                    }
-                  })
+                  .flatMap(
+                    _.traverse(a =>
+                      argument(a) match {
+                        case Argument.Inline(v)  => Some(Sj.fromCirce(v))
+                        case Argument.Data(k)    => data.hcursor.downField(k).focus.map(Sj.fromCirce)
+                        case Argument.Unresolved => None
+                      }
+                    )
+                  )
                   .map(as => CryptoSeed(op, as, c.name))
               }
           }
       }
+
+  /** How a cryptographic call writes an argument. */
+  private enum Argument {
+
+    /** A literal value. */
+    case Inline(value: Json)
+
+    /** A `var` of the data, by its key. */
+    case Data(key: String)
+
+    /** A `var` the seed cannot resolve from the data alone: a host binding (`$name`), or one with a default or path list. */
+    case Unresolved
+  }
+
+  private def argument(a: Json): Argument =
+    a.asObject.flatMap(_("var")) match {
+      case None => Argument.Inline(a)
+      // a var of "$name" reads a binding, not the data (jlvm.md §4.1)
+      case Some(v) => v.asString.filterNot(_.startsWith("$")).fold(Argument.Unresolved)(Argument.Data(_))
+    }
 
   val crypto: Set[Op] = Set(
     Op.Ed25519Verify,

@@ -28,13 +28,13 @@ enum GenError:
   case NoSchemas(dir: String)
 
   /** A schema directory path that names nothing: `cause` is the listing's own failure. */
-  case SchemaDirMissing(dir: String, cause: java.nio.file.NoSuchFileException)
+  case SchemaDirMissing(dir: String, cause: GenError.Listing)
 
   /** A schema directory path that names something other than a directory: `cause` is the listing's own failure. */
-  case SchemaDirNotADirectory(path: String, cause: java.nio.file.NotDirectoryException)
+  case SchemaDirNotADirectory(path: String, cause: GenError.Listing)
 
   /** A schema directory that could not be listed: `cause` is the listing's own failure. */
-  case SchemaDirUnreadable(dir: String, cause: java.io.IOException)
+  case SchemaDirUnreadable(dir: String, cause: GenError.Listing)
 
   def message: String = this match
     case Parse(f, e)            => s"$f: ${e.message}"
@@ -58,6 +58,13 @@ enum GenError:
     case SchemaDirUnreadable(d, c)    => s"cannot list schema directory $d: $c"
 
 object GenError {
+
+  /**
+   * What listing a schema directory threw: an `IOException` opening it, or the `UncheckedIOException` that wraps one
+   * raised while iterating it. A refusal keeps the exception as thrown, and is classified by the `IOException` inside.
+   */
+  type Listing = java.io.IOException | java.io.UncheckedIOException
+
   final case class Failure(error: GenError) extends RuntimeException(error.message) {
     override def getCause: Throwable = error match {
       case GenError.Io(_, cause)                     => cause

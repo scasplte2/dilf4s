@@ -35,7 +35,7 @@ final case class Options(
   shrinkBudget: Int = 3000,
   perSignature: Int = 2,
   dump:         Option[Path] = None,
-  source:       Option[String] = None
+  source:       Option[CaseSource] = None
 )
 
 object Options {
@@ -83,9 +83,13 @@ object Options {
       num("--shrink-budget", v, _.toIntOption) match { case Right(n) => parse(rest, o.copy(shrinkBudget = n)); case Left(e) => Left(e) }
     case "--per-signature" :: v :: rest =>
       num("--per-signature", v, _.toIntOption) match { case Right(n) => parse(rest, o.copy(perSignature = n)); case Left(e) => Left(e) }
-    case "--replay" :: f :: rest    => parse(rest, o.copy(replay = Some(Paths.get(f))))
-    case "--dump" :: f :: rest      => parse(rest, o.copy(dump = Some(Paths.get(f))))
-    case "--source" :: s :: rest    => parse(rest, o.copy(source = Some(s)))
+    case "--replay" :: f :: rest => parse(rest, o.copy(replay = Some(Paths.get(f))))
+    case "--dump" :: f :: rest   => parse(rest, o.copy(dump = Some(Paths.get(f))))
+    case "--source" :: s :: rest =>
+      CaseSource.fromWire(s) match {
+        case Some(c) => parse(rest, o.copy(source = Some(c)))
+        case None    => Left(Error.UnknownSource(s, CaseSource.values.toVector.map(_.wire)))
+      }
     case "--vectors" :: rest        => parse(rest, o.copy(vectors = true))
     case "--rust" :: "none" :: rest => parse(rest, o.copy(rust = None))
     case "--rust" :: f :: rest      => parse(rest, o.copy(rust = Some(f)))
@@ -133,7 +137,7 @@ final case class OpStats(reached: Long = 0, values: Long = 0, falses: Long = 0, 
     OpStats(reached + o.reached, values + o.values, falses + o.falses, refused + o.refused, otherErrors + o.otherErrors)
 }
 
-final case class Finding(signature: Set[Diff], original: FuzzCase, shrunk: FuzzCase, replies: Replies, source: String)
+final case class Finding(signature: Set[Diff], original: FuzzCase, shrunk: FuzzCase, replies: Replies, source: CaseSource)
 
 enum OutcomeKind {
   case Fault, Value
@@ -164,7 +168,7 @@ enum CryptoResult {
 
 final case class Stats(
   cases:    Long = 0,
-  bySource: Map[String, Long] = Map.empty,
+  bySource: Map[CaseSource, Long] = Map.empty,
   byRoot:   Map[Op, OpStats] = Map.empty,
   bySite:   Map[Site, Long] = Map.empty,
   byKind:   Map[OutcomeKind, Long] = Map.empty,
@@ -337,7 +341,7 @@ object DiffFuzz extends IOApp {
     }
     val unreached = Op.values.toVector.filter(op => s.byRoot.get(op).forall(_.reached == 0)).map(_.wire)
     (List(
-      s"cases: ${s.cases}; by source: ${s.bySource.toList.sorted.map { case (k, n) => s"$k $n" }.mkString(", ")}",
+      s"cases: ${s.cases}; by source: ${s.bySource.toList.map { case (k, n) => k.wire -> n }.sorted.map { case (k, n) => s"$k $n" }.mkString(", ")}",
       s"at the exact cost or one below it: ${s.boundary}",
       s"cut off by the deadline, neither judged nor counted: ${s.late}",
       s"outcomes: ${s.byKind.toList.map { case (k, n) => k.label -> n }.sorted.map { case (k, n) => s"$k $n" }.mkString(", ")}",
@@ -367,7 +371,7 @@ object DiffFuzz extends IOApp {
       runners.batch(cs, deadline).map(rs => cs.zip(rs).find { case (x, r) => !r.late && runners.diffs(x, r) == sig })
     val reprinted = c.source match {
       case FuzzCase.Source.Surface(t) =>
-        io.circe.parser.parse(t).toOption.map(j => c.copy(source = FuzzCase.Source.Surface(Sj.print(Sj.fromCirce(j)))))
+        Sj.readJson(t).map(j => c.copy(source = FuzzCase.Source.Surface(Sj.print(Sj.fromCirce(j)))))
       case FuzzCase.Source.Form(_) => None
     }
     // a round's progress: the candidates it has run, the first that kept the signature, whether the deadline passed
@@ -410,7 +414,7 @@ object DiffFuzz extends IOApp {
     Json.obj(
       "stage"     -> stage.asJson,
       "signature" -> f.signature.toList.map(_.toString).sorted.asJson,
-      "source"    -> f.source.asJson,
+      "source"    -> f.source.wire.asJson,
       "shrunk"    -> FuzzCase.row(f.shrunk),
       "records" -> Json.fromFields(
         ("scala" -> recordJson(f.replies.scala)) :: f.replies.others.toList.map { case (l, r) => l -> recordJson(r) }
@@ -445,7 +449,7 @@ object DiffFuzz extends IOApp {
               Json
                 .obj(
                   "case"    -> FuzzCase.row(g.c),
-                  "source"  -> g.source.asJson,
+                  "source"  -> g.source.wire.asJson,
                   "scala"   -> recordJson(r.scala),
                   "message" -> runners.message(g.c).asJson
                 )
@@ -558,11 +562,11 @@ object DiffFuzz extends IOApp {
                       Option.unless(ok)(Diff(lang, Field.Outcome))
                   }.toSet
                   val sig = runners.diffs(c, r) ++ against
-                  val counted = count(s, Generated(c, "vector", false), r.scala)
+                  val counted = count(s, Generated(c, CaseSource.SharedVector, false), r.scala)
                   if (sig.isEmpty) IO.pure(counted)
                   else
                     say(s"MISMATCH ${sig.mkString(" ")}: ${c.name}") *>
-                    IO.pure(counted.copy(findings = counted.findings :+ Finding(sig, c, c, r, "vector")))
+                    IO.pure(counted.copy(findings = counted.findings :+ Finding(sig, c, c, r, CaseSource.SharedVector)))
               }
             }
           }
@@ -583,7 +587,7 @@ object DiffFuzz extends IOApp {
         .leftMap(WireError.Failure(_))
         .liftTo[IO]
         .flatMap { cases =>
-          val gs = cases.map(Generated(_, "replay", false))
+          val gs = cases.map(Generated(_, CaseSource.Replay, false))
           IO.monotonic.flatMap { started =>
             gs.grouped(o.batch)
               .toVector
@@ -616,7 +620,7 @@ object DiffFuzz extends IOApp {
                   Corpus.load.flatMap { corpus =>
                     val gen = new Generator(corpus, rs.attempt, o.source)
                     o.source.filterNot(gen.names.contains).fold(campaign(o, rs, gen, seed)) { s =>
-                      IO.raiseError(Options.Rejected(Options.Error.UnknownSource(s, gen.names)))
+                      IO.raiseError(Options.Rejected(Options.Error.UnknownSource(s.wire, gen.names.map(_.wire))))
                     }
                   }
               }

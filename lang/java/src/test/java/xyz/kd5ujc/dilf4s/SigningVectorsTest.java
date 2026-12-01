@@ -145,29 +145,39 @@ public class SigningVectorsTest {
     return label(Labels.KeyCheck.values(), str(r, "check"));
   }
 
-  /** The keyRefusals rows of BIP-39 phrases and passphrases holding a code point Unicode 15.0 does not assign. */
+  /** Every keyRefusals row the binding can call, each with its exact refusal kind. */
   @Test
-  void bip39Refusals() throws IOException {
+  void keyRefusals() throws IOException {
     final Bip39.WordList words = english();
+    final Backends b = V.backends();
     final List<Value.Map> all = rows(signing, "keyRefusals");
-    final List<Value.Map> rows = all.stream().filter(r -> check(r).bip39()).toList();
     assertEquals(
-      Map.of(Labels.KeyCheck.BIP39_ENTROPY, 4L, Labels.KeyCheck.BIP39_PHRASE, 8L, Labels.KeyCheck.BIP39_SEED, 2L),
-      rows.stream().collect(Collectors.groupingBy(SigningVectorsTest::check, Collectors.counting())),
-      "the BIP-39 rows, which the binding's Bip39 answers"
+      Map.of(
+        Labels.KeyCheck.BIP39_ENTROPY, 4L, Labels.KeyCheck.BIP39_PHRASE, 8L, Labels.KeyCheck.BIP39_SEED, 2L, Labels.KeyCheck.WORD_LIST, 2L,
+        Labels.KeyCheck.SLIP10, 3L, Labels.KeyCheck.BIP32, 2L, Labels.KeyCheck.BIP32_PUBLIC, 1L, Labels.KeyCheck.ICARUS_PUBLIC, 1L
+      ),
+      all.stream().collect(Collectors.groupingBy(SigningVectorsTest::check, Collectors.counting())),
+      "the rows of each check"
     );
-    // derivation is not bound: Scala and the native SDKs answer these rows
+    // the binding has no Icarus public-child derivation: the one such row, by name and the refusal it records
     assertEquals(
-      Map.of(Labels.KeyCheck.WORD_LIST, 2L, Labels.KeyCheck.SLIP10, 3L, Labels.KeyCheck.BIP32, 2L, Labels.KeyCheck.BIP32_PUBLIC, 1L, Labels.KeyCheck.ICARUS_PUBLIC, 1L),
-      all.stream().filter(r -> !check(r).bip39()).collect(Collectors.groupingBy(SigningVectorsTest::check, Collectors.counting())),
+      List.of(Map.entry("hardened", kind(KeyErrorKind::fromWire, "InvalidDerivation"))),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), kind(KeyErrorKind::fromWire, str(r, "kind")))).toList(),
       "the rows left out"
     );
-    assertAll(rows.stream().map(r -> () -> {
+    assertAll(all.stream().filter(r -> check(r) != Labels.KeyCheck.ICARUS_PUBLIC).map(r -> () -> {
       final Result<?, KeyError> got = switch (check(r)) {
         case BIP39_ENTROPY -> Bip39.toMnemonic(hexAt(r, "entropy"), words);
         case BIP39_PHRASE -> Bip39.toEntropy(str(r, "phrase"), words);
         case BIP39_SEED -> Bip39.toEntropy(str(r, "phrase"), words).flatMap(d -> Bip39.seed(d.mnemonic(), str(r, "passphrase")));
-        case WORD_LIST, SLIP10, BIP32, BIP32_PUBLIC, ICARUS_PUBLIC -> throw new MisplacedLabel("the BIP-39 rows", check(r));
+        case WORD_LIST -> Bip39.wordList(Bip39.Language.ENGLISH, items(get(r, "words")).stream().map(V::text).toList());
+        case SLIP10 -> Signing.path(str(r, "path")).flatMap(p -> Signing.slip10Ed25519(hexAt(r, "seed"), p));
+        case BIP32 -> Signing.path(str(r, "path")).flatMap(p -> Secp256k1.bip32(b, hexAt(r, "seed"), p));
+        case BIP32_PUBLIC -> Signing.path(str(r, "path")).flatMap(p -> {
+          assertEquals(1, p.size(), str(r, "name") + ": a public child is one step");
+          return Secp256k1.bip32PublicChild(b, hexAt(r, "verifyingKey"), hexAt(r, "chainCode"), p.get(0));
+        });
+        case ICARUS_PUBLIC -> throw new MisplacedLabel("the rows the binding calls", check(r));
       };
       assertEquals(
         Optional.of(kind(KeyErrorKind::fromWire, str(r, "kind"))),
@@ -305,11 +315,27 @@ public class SigningVectorsTest {
         assertEquals(true, ok(Kes.verify(c, key.verifyingKey(), num(p, "period"), hexAt(v, "message"), sig), "verify"), "verifies");
       }));
     }));
-    final List<Value.Map> parameters =
-      rows(kes, "refusals").stream().filter(r -> label(Labels.KesCheck.values(), str(r, "check")) == Labels.KesCheck.PARAMETERS).toList();
-    assertAll(parameters.stream().map(r -> () -> {
-      final Result<Kes.Shape, KesError> shape = Kes.shape(construction(str(r, "construction"), map(get(r, "parameters"))));
-      assertEquals(outcome(str(r, "outcome"), "accepted", KesErrorKind::fromWire), outcome(shape, KesError::kind, KesErrorKind::fromWire), str(r, "name"));
+    final List<Value.Map> refusals = rows(kes, "refusals");
+    assertEquals(
+      Map.of(Labels.KesCheck.PARAMETERS, 12L, Labels.KesCheck.GENERATE, 6L, Labels.KesCheck.LOAD, 18L, Labels.KesCheck.EVOLVE, 6L, Labels.KesCheck.VERIFY, 24L),
+      refusals.stream().collect(Collectors.groupingBy(r -> label(Labels.KesCheck.values(), str(r, "check")), Collectors.counting())),
+      "the refusal rows of each check"
+    );
+    assertAll(refusals.stream().map(r -> () -> {
+      final Kes.Construction c = construction(str(r, "construction"), map(get(r, "parameters")));
+      // a call that gives a key or a shape is accepted; a verification is accepted or rejected by its verdict
+      final Result<Boolean, KesError> got = switch (label(Labels.KesCheck.values(), str(r, "check"))) {
+        case PARAMETERS -> Kes.shape(c).map(x -> true);
+        case GENERATE -> Kes.generate(c, hexAt(r, "seed")).map(x -> true);
+        case LOAD -> Kes.load(c, hexAt(r, "key"), num(r, "period")).map(x -> true);
+        case EVOLVE -> Kes.load(c, hexAt(r, "key"), num(r, "period")).flatMap(k -> Kes.evolve(c, k)).map(x -> true);
+        case VERIFY -> Kes.verify(c, hexAt(r, "verifyingKey"), num(r, "period"), hexAt(r, "message"), hexAt(r, "signature"));
+      };
+      assertEquals(
+        Labels.KesOutcome.of(str(r, "outcome")),
+        got.fold(e -> new Labels.KesOutcome.Refused(kind(KesErrorKind::fromWire, e.kind())), Labels.KesOutcome.Verdict::new),
+        str(r, "check") + " " + str(r, "name")
+      );
     }));
   }
 

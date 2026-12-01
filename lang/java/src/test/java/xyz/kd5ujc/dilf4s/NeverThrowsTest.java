@@ -57,15 +57,14 @@ public class NeverThrowsTest {
 
   private static void check(List<Called> calls) {
     assertTrue(calls.size() > 0, "methods were called");
-    assertEquals(List.of(), calls.stream().filter(c -> c.thrown().isPresent()).map(c -> c.method() + " threw " + c.thrown().get()).toList(), "calls that threw");
-    final List<String> accepted = calls.stream()
+    // each failing call is kept whole: the exception it threw, or the result it returned
+    assertEquals(List.of(), calls.stream().filter(c -> c.thrown().isPresent()).toList(), "calls that threw");
+    final List<Called> accepted = calls.stream()
       .filter(c -> c.anyNull() && c.returned() instanceof Result<?, ?> r && r.isOk())
-      .map(Called::method)
       .toList();
     assertEquals(List.of(), accepted, "calls that accepted a null");
-    final List<String> notMismatch = calls.stream()
+    final List<Called> notMismatch = calls.stream()
       .filter(c -> c.anyNull() && c.returned() instanceof Result.Err<?, ?> e && !mismatch(e.error()))
-      .map(c -> c.method() + " refused a null with " + c.returned())
       .toList();
     assertEquals(List.of(), notMismatch, "a null is a TypeMismatch");
   }

@@ -158,9 +158,9 @@ object FlatBytesSuite extends IOSuite {
     programs
       .traverse(p => onStack(SmallStackKb)(eval(jlvm, p, obj("r" -> rope)).result).rethrow.map(p -> _))
       .map { results =>
-        val all = results.foldMap { case (p, r) => expect(r.isRight, s"$p: $r") }
-        val made = results.drop(3).foldMap { case (p, r) => expect(r.exists(isFlat), s"$p gives flat bytes") }
-        all.and(made)
+        // a refusal is raised whole, with its program
+        val values = results.map { case (p, r) => p -> r.fixtureAt(p) }
+        values.drop(3).foldMap { case (p, v) => expect(isFlat(v), s"$p gives flat bytes") }
       }
   }
 
@@ -188,11 +188,12 @@ object FlatBytesSuite extends IOSuite {
       case CBytes(b) => b.toArrayUnsafe eq b.toArrayUnsafe
       case _         => false
     }
-    val copies = made.collect { case (name, Made.Copy, r) => (name, r) }
-    IO.pure(
-      made.foldMap { case (name, _, r) => expect(r.exists(isFlat), s"$name: $r") }
-        .and(copies.foldMap { case (name, r) => expect(r.exists(wholeArray), s"$name is one whole array") })
-    )
+    IO {
+      // a refusal is raised whole, with its operation
+      val values = made.map { case (name, m, r) => (name, m, r.fixtureAt(name)) }
+      values.foldMap { case (name, _, v) => expect(isFlat(v), s"$name gives flat bytes") }
+        .and(values.collect { case (name, Made.Copy, v) => expect(wholeArray(v), s"$name is one whole array") }.combineAll)
+    }
   }
 
   test("a byte string longer than the encoding ceiling has no sort key: TooLarge, never a thrown array allocation") { _ =>

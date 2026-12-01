@@ -219,6 +219,16 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(expect(GenError.Failure(GenError.SchemaDirUnreadable("schemas", denied)).getCause eq denied, "the cause is kept"))
   }
 
+  pureTest("a failure while iterating is read by the exception inside, and the refusal keeps the wrapper as thrown") {
+    val dir = java.nio.file.Paths.get("schemas")
+    val gone = new java.io.UncheckedIOException(new java.nio.file.NoSuchFileException("schemas"))
+    val denied = new java.io.UncheckedIOException(new java.nio.file.AccessDeniedException("schemas"))
+    expect
+      .same(GenError.SchemaDirMissing("schemas", gone), SdkSources.schemaDirRefusal(dir, gone))
+      .and(expect.same(GenError.SchemaDirUnreadable("schemas", denied), SdkSources.schemaDirRefusal(dir, denied)))
+      .and(expect(GenError.Failure(GenError.SchemaDirUnreadable("schemas", denied)).getCause eq denied, "the wrapper is the cause"))
+  }
+
   pureTest("enumeration wire values beyond CDDL int are rejected in every language") {
     val cddl = "e = &(small: 1, large: 18446744073709551616)\n"
     expect(outside(gen(cddl)), "SDKs")

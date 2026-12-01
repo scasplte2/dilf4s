@@ -132,7 +132,7 @@ object DiffFuzzSuite extends IOSuite {
   test("a fault during gas-case generation survives a later successful reply") { res =>
     IO {
       val fault = Fault.MissingReply
-      val gen = new Generator(res.corpus, _ => Left(fault), Some("grammar"))
+      val gen = new Generator(res.corpus, _ => Left(fault), Some(CaseSource.Grammar))
       val generated = (0L until 30L).iterator.map(gen(seed, _)).find(_.referenceFault.nonEmpty)
       val result = generated.map { g =>
         val successful = Right(Record(g.c.name, None, Record.Outcome.Value(ByteVector(1)), None, 0L, Vector.empty))
@@ -153,7 +153,7 @@ object DiffFuzzSuite extends IOSuite {
       .use { out =>
         val fault = Fault.MissingReply
         val c = FuzzCase("generation fault", FuzzCase.Source.Surface("1"), "null")
-        val g = Generated(c, "grammar", false, Some(fault))
+        val g = Generated(c, CaseSource.Grammar, false, Some(fault))
         val successful = Right(Record(c.name, None, Record.Outcome.Value(ByteVector(1)), None, 0L, Vector.empty))
         val replies = g.replies(Replies(successful, Vector("rust" -> successful)))
         val options = Options(out = out, shrinkBudget = 1)
@@ -163,7 +163,7 @@ object DiffFuzzSuite extends IOSuite {
           rows  <- saved.linesIterator.toList.traverse(io.circe.parser.parse(_)).liftTo[IO]
         } yield
           expect
-            .same(Vector(Finding(Set(Diff("scala", Field.Fault)), c, c, replies, "grammar")), stats.findings)
+            .same(Vector(Finding(Set(Diff("scala", Field.Fault)), c, c, replies, CaseSource.Grammar)), stats.findings)
             .and(expect.same(List(Right("found")), rows.map(_.hcursor.get[String]("stage"))))
       }
   }
