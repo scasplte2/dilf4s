@@ -401,7 +401,8 @@ const unexpectedEnd = (offset: number): CanonicalError => ({ kind: "UnexpectedEn
  * Strictly decodes one canonical value: any other encoding of a value, trailing bytes, or nesting deeper than
  * `maxDepth` (at most {@link MAX_DEPTH}) is an error. When it succeeds, `encode(decode(b)) == b`. The decoder keeps
  * its own frame stack, so input of any nesting is a typed error, never a stack overflow. `bytes` that is not a
- * `Uint8Array`, or a `maxDepth` that is not a number, is a `TypeMismatch`.
+ * `Uint8Array`, or a `maxDepth` that is not a number, is a `TypeMismatch`. The limit is a whole number from 0 to
+ * {@link MAX_DEPTH}: a fractional one is rounded down, a negative one is 0, and a greater one is {@link MAX_DEPTH}.
  *
  * The bytes are read through a plain view of their own memory (`plainBytes`): a subclass's `length`, accessors or
  * iterator are never consulted. They are read in place when that memory is an `ArrayBuffer` of this realm, which
@@ -415,7 +416,7 @@ export function decode(bytes: Uint8Array, maxDepth: number = MAX_DEPTH): Result<
   if (view === undefined) return err({ kind: "TypeMismatch", reason: "expected a Uint8Array" });
   // read in place unless another thread, or another realm, may hold the memory: then one copy, read alone
   const input = isLocalBuffer(view) ? view : new Uint8Array(view);
-  return new Decoder(input, Math.min(maxDepth, MAX_DEPTH)).run();
+  return new Decoder(input, Math.max(0, Math.min(Math.floor(maxDepth), MAX_DEPTH))).run();
 }
 
 class Decoder {

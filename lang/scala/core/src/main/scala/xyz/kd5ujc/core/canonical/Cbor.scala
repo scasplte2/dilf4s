@@ -319,7 +319,8 @@ object Cbor {
 
   /**
    * Strict decoder: accepts exactly the canonical encodings, so `decode(b).map(encode) == Right(b)` whenever it
-   * succeeds. An explicit frame stack bounds nesting by `maxDepth` instead of the JVM call stack. The input is made
+   * succeeds. An explicit frame stack bounds nesting by `maxDepth` (a negative one is 0, and none is above
+   * [[CanonicalValue.MaxDepth]]) instead of the JVM call stack. The input is made
    * flat once on entry ([[FlatBytes]]: O(1) when it already is, one copy otherwise), so every byte string decoded from
    * it is a view of that one array, and every read of the input is O(1).
    */
@@ -337,7 +338,7 @@ object Cbor {
     keys:     KeyOrder,
     numbers:  Numbers
   ): Either[CanonicalError, CanonicalValue] =
-    run(FlatBytes(bytes), math.min(maxDepth, CanonicalValue.MaxDepth), keys, numbers, Read(0L, Nil, 0))
+    run(FlatBytes(bytes), math.max(0, math.min(maxDepth, CanonicalValue.MaxDepth)), keys, numbers, Read(0L, Nil, 0))
 
   sealed private trait Frame
   final private case class ArrayFrame(remaining: Long, acc: Vector[CanonicalValue]) extends Frame

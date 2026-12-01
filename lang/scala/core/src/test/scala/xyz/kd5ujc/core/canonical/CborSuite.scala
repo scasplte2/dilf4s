@@ -177,6 +177,16 @@ object CborSuite extends SimpleIOSuite with Checkers {
       .and(expect(Cbor.decode(hex"818100", maxDepth = 2).isRight, "depth 2 fits a limit of 2"))
   }
 
+  pureTest("a negative depth limit is 0: a scalar decodes, and a container is refused with the limit 0") {
+    def at(limit: Int) =
+      expect
+        .same(Left(DepthExceeded(0)), Cbor.decode(hex"80", maxDepth = limit))
+        .and(expect.same(Left(DepthExceeded(0)), Cbor.decode(hex"a0", maxDepth = limit)))
+        .and(expect.same(Right(CInt(0)), Cbor.decode(hex"00", maxDepth = limit)))
+        .and(expect.same(Left(DepthExceeded(0)), Cbor.decode(hex"8100", maxDepth = limit)))
+    at(0).and(at(-1)).and(at(Int.MinValue))
+  }
+
   pureTest("an empty array or map counts towards the depth limit") {
     val nest = ByteVector.fill(CanonicalValue.MaxDepth.toLong)(0x81)
     val emptyAtLimit = ByteVector.fill(CanonicalValue.MaxDepth.toLong - 1)(0x81) ++ hex"80"
