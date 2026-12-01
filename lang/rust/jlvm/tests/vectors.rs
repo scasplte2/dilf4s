@@ -99,7 +99,7 @@ fn actual(o: &Outcome) -> String {
 
 /// A Crypto error's cause as the vectors record it: its family and that family's kind.
 fn cause(e: &JlvmError) -> Option<JlvmCause> {
-    let JlvmError::Crypto { cause: Some(c), .. } = e else { return None };
+    let c = e.cause()?;
     Some(match c {
         CryptoCause::Signing { error } => JlvmCause::JlvmSigningCause(JlvmSigningCause { signing: error.kind() }),
         CryptoCause::Sigma { error } => JlvmCause::JlvmSigmaCause(JlvmSigmaCause { sigma: error.kind() }),

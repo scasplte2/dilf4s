@@ -86,23 +86,9 @@ impl OpClass for Op {
     }
 }
 
-/// Names that are not operations although they read like one, each with what to write instead (`Parser.Removed`).
-pub(crate) fn removed(name: &str) -> Option<&'static str> {
-    match name {
-        "prove_dlog_verify" => Some("use a one-leaf sigma_verify over {\"type\": \"dlog\"} (docs/specs/sigma.md)"),
-        "prove_dhtuple_verify" => {
-            Some("use a one-leaf sigma_verify over {\"type\": \"dhtuple\"} (docs/specs/sigma.md)")
-        }
-        "mpt_verify" | "smt_verify" => Some("use trie_verify (docs/specs/trie.md)"),
-        "mpt_prefix_verify" => Some("use trie_prefix_verify (docs/specs/trie.md)"),
-        "noop" => Some("omit it: it does nothing"),
-        _ => None,
-    }
-}
-
 /// Names that may not head an array, which would read as a call: `["+", 1, 2]`, `["var", "a"]` (`Parser.callName`).
 pub(crate) fn call_name(s: &str) -> bool {
-    s == "var" || Op::from_name(s).is_some() || removed(s).is_some()
+    s == "var" || Op::from_name(s).is_some() || crate::error::RemovedOp::from_name(s).is_some()
 }
 
 #[cfg(test)]
@@ -110,7 +96,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::{Op, OpClass};
-    use crate::error::JlvmError;
+    use crate::error::{CryptoReason, JlvmError, MalformedReason, OperationForm};
 
     /// The forms the compiler builds itself (`node::compile`): the lazy and binding forms, the callbacks and the lookups.
     const FORMS: [Op; 14] = [
@@ -141,14 +127,20 @@ mod tests {
             if op.is_strict() {
                 let r = crate::ops::apply(op, Vec::new());
                 assert!(
-                    !matches!(&r, Err(JlvmError::Malformed { message }) if message.ends_with("has no strict form")),
+                    !matches!(
+                        &r,
+                        Err(JlvmError::Malformed(MalformedReason::UnsupportedOperation {
+                            form: OperationForm::Strict,
+                            ..
+                        }))
+                    ),
                     "{op:?} has no strict handler"
                 );
             }
             if op.is_crypto() {
                 let r = crate::crypto::apply(&backend, op, &[]);
                 assert!(
-                    !matches!(&r, Err(JlvmError::Crypto { message, .. }) if message == "not a cryptographic operation"),
+                    !matches!(&r, Err(JlvmError::Crypto { reason: CryptoReason::Unavailable, .. })),
                     "{op:?} has no cryptographic handler"
                 );
             }

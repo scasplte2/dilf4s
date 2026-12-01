@@ -50,7 +50,11 @@ pub use crypto::{
     CryptoBackend, CryptoFailure, KeyMode, MAX_FIXED_KEY_BYTES, MAX_VARIABLE_KEY_BYTES, MerkleProfile, TrieEntry,
 };
 pub use dilf4s_core::Value;
-pub use error::{AtSite, CryptoCause, CryptoCauseKind, ErrorSite, JlvmError, JlvmErrorKind, Site};
+pub use error::{
+    ArgumentCount, ArithmeticReason, AtSite, CallName, Construct, CryptoCause, CryptoCauseKind, CryptoReason,
+    DomainReason, ErrorSite, JlvmError, JlvmErrorKind, JlvmErrorView, LimitReason, MalformedReason, NUMBER,
+    OperationForm, RemovedOp, Role, Site, TreeHead, TypeReason, ValueKind,
+};
 pub use gas::{GCD_LIMBS, Gas, GasLimit, GasSchedule, Merging, OpCost, RENDER_LIMBS, Rate, Search, SizeUnit};
 pub use machine::{MAX_WARNINGS, Warning};
 pub use native::Native;

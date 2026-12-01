@@ -7,8 +7,9 @@
 //! is the same: where the reference decodes something cryptographic before checking a later argument's kind (a sigma
 //! proposition, a Merkle proof), the backend is called at that point. Every backend failure is a `Crypto` error.
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 
 use dilf4s_core::value::Text;
 use dilf4s_core::{BigInt, Value};
@@ -19,32 +20,63 @@ use dilf4s_proofs::trie::TrieError;
 use num_bigint::Sign;
 use num_traits::{Signed, ToPrimitive};
 
-use crate::error::{CryptoCause, JlvmError, Raise};
+use crate::error::{
+    ArgumentCount, CryptoCause, CryptoReason, DomainReason, JlvmError, Raise, Role, TreeHead, TypeReason, ValueKind,
+};
 use crate::op::Op;
-use crate::values::{self, kind};
+use crate::values;
 
 type Result<T> = core::result::Result<T, JlvmError>;
 
 /// Why a backend refused its input: malformed cryptographic input (a well-formed proof that does not verify is
 /// `false`, not a failure). Reported as a `Crypto` error.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CryptoFailure {
-    /// The cryptographic family's typed refusal, when one refused (the `Crypto` error's `cause`).
-    pub cause: Option<CryptoCause>,
-    /// What was wrong.
-    pub message: String,
+pub enum CryptoFailure {
+    /// The cryptographic family's typed refusal (the `Crypto` error's `cause`).
+    Refused(CryptoCause),
+    /// `ecrecover`'s signature recovers no key.
+    NoRecoveredKey,
+    /// An RFC 6962 leaf that is not bytes, of this kind.
+    Rfc6962Leaf(ValueKind),
 }
 
 impl CryptoFailure {
-    /// A failure with this message and no typed cause.
-    pub fn new(message: impl Into<String>) -> Self {
-        Self { cause: None, message: message.into() }
+    /// A failure a family's typed refusal caused.
+    pub const fn of(cause: CryptoCause) -> Self {
+        Self::Refused(cause)
     }
 
-    /// A failure a family's typed refusal caused, with the refusal's message.
-    pub fn of(cause: CryptoCause) -> Self {
-        let message = cause.to_string();
-        Self { cause: Some(cause), message }
+    /// The family's typed refusal, when one refused.
+    pub const fn cause(&self) -> Option<&CryptoCause> {
+        match self {
+            Self::Refused(c) => Some(c),
+            Self::NoRecoveredKey | Self::Rfc6962Leaf(_) => None,
+        }
+    }
+}
+
+impl From<CryptoFailure> for CryptoReason {
+    fn from(f: CryptoFailure) -> Self {
+        match f {
+            CryptoFailure::Refused(cause) => Self::Refused { cause, role: Role::Argument },
+            CryptoFailure::NoRecoveredKey => Self::NoRecoveredKey,
+            CryptoFailure::Rfc6962Leaf(k) => Self::Rfc6962Leaf(k),
+        }
+    }
+}
+
+impl fmt::Display for CryptoFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        CryptoReason::from(self.clone()).fmt(f)
+    }
+}
+
+impl core::error::Error for CryptoFailure {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Refused(c) => Some(c),
+            Self::NoRecoveredKey | Self::Rfc6962Leaf(_) => None,
+        }
     }
 }
 
@@ -226,8 +258,7 @@ const VRF_PROOF_BYTES: usize = 80;
 /// Runs cryptographic operation `op` on its evaluated arguments.
 #[allow(clippy::too_many_lines, reason = "one arm per operation")]
 pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
-    let w = op.wire();
-    let fail = |e: CryptoFailure| JlvmError::crypto(op, e.cause, e.message);
+    let fail = |e: CryptoFailure| JlvmError::crypto(op, e.into());
     match op {
         Op::Ed25519Verify => {
             triple(op, args).and_then(|(k, m, s)| backend.ed25519_verify(k, m, s).map(Value::Bool).map_err(fail))
@@ -250,7 +281,7 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
                 let sig = bytes(op, s)?;
                 backend.ecrecover(digest, sig).map(Value::bytes).map_err(fail)
             }
-            _ => Err(arity(op, alloc::format!("takes [digest, signature], got {} arguments", args.len()))),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
         },
         Op::SigmaVerify => match args {
             [p, proof, message] => {
@@ -259,7 +290,7 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
                 let m = bytes(op, message)?;
                 backend.sigma_verify(p, pf, m).map(Value::Bool).map_err(fail)
             }
-            _ => Err(arity(op, alloc::format!("takes [proposition, proof, message], got {} arguments", args.len()))),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(3), args.len())),
         },
         Op::BlsAggregateVerify => match args {
             [Value::Array(ks), m, s] => {
@@ -268,57 +299,55 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
                 let sig = bytes(op, s)?;
                 backend.bls_aggregate_verify(&keys, msg, sig).map(Value::Bool).map_err(fail)
             }
-            [other, _, _] => {
-                Err(JlvmError::type_error(op, alloc::format!("expected an array of keys, got {}", kind(other))))
-            }
-            _ => Err(arity(op, alloc::format!("takes [[key, ...], message, signature], got {} arguments", args.len()))),
+            [other, _, _] => Err(JlvmError::expected(op, Role::Keys, &[ValueKind::Array], other)),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(3), args.len())),
         },
         Op::Poseidon => poseidon(backend, op, args),
         Op::PmtVerify => pmt(backend, op, args),
         Op::Groth16Verify => match args {
             [vkey, public, proof] => {
-                let k = sized(op, "vkey", vkey, FIELD_BYTES)?;
-                let p = role_bytes(op, "publicValues", public)?;
-                let pf = role_bytes(op, "proof", proof)?;
+                let k = sized(op, Role::Vkey, vkey, FIELD_BYTES)?;
+                let p = role_bytes(op, Role::PublicValues, public)?;
+                let pf = role_bytes(op, Role::Proof, proof)?;
                 backend.groth16_verify(k, p, pf).map(Value::Bool).map_err(fail)
             }
-            _ => Err(arity(op, alloc::format!("takes [vkey, publicValues, proof], got {} arguments", args.len()))),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(3), args.len())),
         },
         Op::EcvrfVerify => match args {
             [pk, alpha, proof] => {
-                let k = sized(op, "pk", pk, VRF_KEY_BYTES)?;
-                let a = role_bytes(op, "alpha", alpha)?;
-                let pf = sized(op, "proof", proof, VRF_PROOF_BYTES)?;
+                let k = sized(op, Role::PublicKey, pk, VRF_KEY_BYTES)?;
+                let a = role_bytes(op, Role::Alpha, alpha)?;
+                let pf = sized(op, Role::Proof, proof, VRF_PROOF_BYTES)?;
                 match backend.ecvrf_verify(k, a, pf).map_err(fail)? {
                     Some(beta) => values::map(
-                        w,
+                        op,
                         alloc::vec![
                             (String::from("valid"), Value::Bool(true)),
                             (String::from("beta"), Value::bytes(beta))
                         ],
                     ),
-                    None => values::map(w, alloc::vec![(String::from("valid"), Value::Bool(false))]),
+                    None => values::map(op, alloc::vec![(String::from("valid"), Value::Bool(false))]),
                 }
             }
-            _ => Err(arity(op, alloc::format!("takes [pk, alpha, proof], got {} arguments", args.len()))),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(3), args.len())),
         },
         Op::Bn254Add => match args {
             [a, b] => {
-                let x = sized(op, "a", a, G1_BYTES)?;
-                let y = sized(op, "b", b, G1_BYTES)?;
+                let x = sized(op, Role::A, a, G1_BYTES)?;
+                let y = sized(op, Role::B, b, G1_BYTES)?;
                 let sum = backend.bn254_add(x, y).map_err(fail)?;
-                values::bounded(w, Value::bytes(sum))
+                values::bounded(op, Value::bytes(sum))
             }
-            _ => Err(arity(op, alloc::format!("takes [a, b], got {} arguments", args.len()))),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
         },
         Op::Bn254Mul => match args {
             [p, s] => {
-                let x = sized(op, "point", p, G1_BYTES)?;
-                let k = sized(op, "scalar", s, FIELD_BYTES)?;
+                let x = sized(op, Role::Point, p, G1_BYTES)?;
+                let k = sized(op, Role::Scalar, s, FIELD_BYTES)?;
                 let q = backend.bn254_mul(x, k).map_err(fail)?;
-                values::bounded(w, Value::bytes(q))
+                values::bounded(op, Value::bytes(q))
             }
-            _ => Err(arity(op, alloc::format!("takes [point, scalar], got {} arguments", args.len()))),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
         },
         Op::Bn254Pairing => pairing(backend, op, args),
         Op::MerkleVerify => merkle(backend, op, args),
@@ -326,51 +355,44 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
         Op::TrieVerify => trie(backend, op, args),
         Op::TriePrefixVerify => trie_prefix(backend, op, args),
         Op::TrieRangeVerify => trie_range(backend, op, args),
-        _ => Err(JlvmError::crypto(op, None, "not a cryptographic operation")),
+        _ => Err(JlvmError::crypto(op, CryptoReason::Unavailable)),
     }
-}
-
-fn arity(op: Op, message: String) -> JlvmError {
-    JlvmError::arity(op, message)
 }
 
 fn bytes(op: Op, v: &Value) -> Result<&[u8]> {
     match v {
         Value::Bytes(b) => Ok(b),
-        other => Err(JlvmError::type_error(op, alloc::format!("expected bytes, got {}", kind(other)))),
+        other => Err(JlvmError::expected(op, Role::Argument, &[ValueKind::Bytes], other)),
     }
 }
 
-fn role_bytes<'v>(op: Op, role: &str, v: &'v Value) -> Result<&'v [u8]> {
+fn role_bytes(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     match v {
         Value::Bytes(b) => Ok(b),
-        other => Err(JlvmError::type_error(op, alloc::format!("{role}: expected bytes, got {}", kind(other)))),
+        other => Err(JlvmError::expected(op, role, &[ValueKind::Bytes], other)),
     }
 }
 
 /// Bytes of exactly `width`: the wrong kind is `Type`, the wrong width `Crypto`.
-fn sized<'v>(op: Op, role: &str, v: &'v Value, width: usize) -> Result<&'v [u8]> {
+fn sized(op: Op, role: Role, v: &Value, width: usize) -> Result<&[u8]> {
     let b = role_bytes(op, role, v)?;
     if b.len() == width {
         Ok(b)
     } else {
-        Err(JlvmError::crypto(op, None, alloc::format!("{role}: expected {width} bytes, got {}", b.len())))
+        Err(JlvmError::crypto(op, CryptoReason::ByteWidth { role, expected: width, actual: b.len() }))
     }
 }
 
 /// 32 bytes, big-endian, below the BN254 scalar field modulus `r`.
-fn fr<'v>(op: Op, role: &str, v: &'v Value) -> Result<&'v [u8]> {
+fn fr(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     let b = sized(op, role, v, FIELD_BYTES)?;
     let r = BigInt::parse_bytes(BN254_R.as_bytes(), 10).unwrap_or_default();
     let x = BigInt::from_bytes_be(Sign::Plus, b);
     if x < r {
         Ok(b)
     } else {
-        Err(JlvmError::crypto(
-            op,
-            Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: x.bits() } }),
-            alloc::format!("{role}: not a canonical BN254 scalar field element (must be < r)"),
-        ))
+        let cause = CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: x.bits() } };
+        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role }))
     }
 }
 
@@ -378,7 +400,7 @@ fn fr<'v>(op: Op, role: &str, v: &'v Value) -> Result<&'v [u8]> {
 fn triple(op: Op, args: &[Value]) -> Result<(&[u8], &[u8], &[u8])> {
     match args {
         [k, m, s] => Ok((bytes(op, k)?, bytes(op, m)?, bytes(op, s)?)),
-        _ => Err(arity(op, alloc::format!("takes [key, message, signature], got {} arguments", args.len()))),
+        _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(3), args.len())),
     }
 }
 
@@ -389,44 +411,32 @@ fn poseidon(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value
         _ => args,
     };
     if inputs.is_empty() || inputs.len() > MAX_POSEIDON_INPUTS {
-        return Err(arity(op, alloc::format!("takes 1 to {MAX_POSEIDON_INPUTS} field elements, got {}", inputs.len())));
+        return Err(JlvmError::arity(op, ArgumentCount::Between(1, MAX_POSEIDON_INPUTS), inputs.len()));
     }
-    let xs =
-        inputs.iter().enumerate().map(|(i, v)| fr(op, &alloc::format!("input[{i}]"), v)).collect::<Result<Vec<_>>>()?;
-    let digest = backend.poseidon(&xs).map_err(|e| JlvmError::crypto(op, e.cause, e.message))?;
-    values::bounded(op.wire(), Value::bytes(digest))
+    let xs = inputs.iter().enumerate().map(|(i, v)| fr(op, Role::Input(i), v)).collect::<Result<Vec<_>>>()?;
+    let digest = backend.poseidon(&xs).map_err(|e| JlvmError::crypto(op, e.into()))?;
+    values::bounded(op, Value::bytes(digest))
 }
 
 /// `pmt_verify [root, leaf, index, [siblings, root-first]]`.
 fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [root_v, leaf_v, index_v, siblings_v] = args else {
-        return Err(arity(op, alloc::format!("takes [root, leaf, index, siblings], got {} arguments", args.len())));
+        return Err(JlvmError::arity(op, ArgumentCount::Exactly(4), args.len()));
     };
-    let root = fr(op, "root", root_v)?;
-    let leaf = fr(op, "leaf", leaf_v)?;
+    let root = fr(op, Role::Root, root_v)?;
+    let leaf = fr(op, Role::Leaf, leaf_v)?;
     let Value::Int(index) = index_v else {
-        return Err(JlvmError::type_error(op, alloc::format!("index: expected an integer, got {}", kind(index_v))));
+        return Err(JlvmError::expected(op, Role::Index, &[ValueKind::Int], index_v));
     };
     let Value::Array(raw) = siblings_v else {
-        return Err(JlvmError::type_error(op, alloc::format!("siblings: expected an array, got {}", kind(siblings_v))));
+        return Err(JlvmError::expected(op, Role::Siblings, &[ValueKind::Array], siblings_v));
     };
     if raw.items().len() > MAX_SIBLINGS {
-        return Err(JlvmError::crypto(
-            op,
-            None,
-            alloc::format!("at most {MAX_SIBLINGS} siblings, got {}", raw.items().len()),
-        ));
+        return Err(JlvmError::crypto(op, CryptoReason::SiblingCount { max: MAX_SIBLINGS, actual: raw.items().len() }));
     }
-    let siblings = raw
-        .items()
-        .iter()
-        .enumerate()
-        .map(|(i, v)| fr(op, &alloc::format!("sibling[{i}]"), v))
-        .collect::<Result<Vec<_>>>()?;
-    backend
-        .pmt_verify(root, leaf, index, &siblings)
-        .map(Value::Bool)
-        .map_err(|e| JlvmError::crypto(op, e.cause, e.message))
+    let siblings =
+        raw.items().iter().enumerate().map(|(i, v)| fr(op, Role::Sibling(i), v)).collect::<Result<Vec<_>>>()?;
+    backend.pmt_verify(root, leaf, index, &siblings).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.into()))
 }
 
 /// `bn254_pairing [[g1, g2], ..]` or `[[[g1, g2], ..]]`: a single argument whose elements are all arrays is the list.
@@ -436,70 +446,56 @@ fn pairing(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value>
         _ => args,
     };
     if pairs.len() > MAX_PAIRS {
-        return Err(JlvmError::crypto(op, None, alloc::format!("at most {MAX_PAIRS} pairs, got {}", pairs.len())));
+        return Err(JlvmError::crypto(op, CryptoReason::PairCount { max: MAX_PAIRS, actual: pairs.len() }));
     }
     let ps = pairs
         .iter()
         .enumerate()
         .map(|(i, v)| match v {
             Value::Array(a) => match a.items() {
-                [g1, g2] => Ok((
-                    sized(op, &alloc::format!("pair[{i}].g1"), g1, G1_BYTES)?,
-                    sized(op, &alloc::format!("pair[{i}].g2"), g2, G2_BYTES)?,
-                )),
-                other => Err(JlvmError::crypto(
-                    op,
-                    None,
-                    alloc::format!("pair[{i}]: expected [g1, g2], got {} elements", other.len()),
-                )),
+                [g1, g2] => Ok((sized(op, Role::PairG1(i), g1, G1_BYTES)?, sized(op, Role::PairG2(i), g2, G2_BYTES)?)),
+                other => Err(JlvmError::crypto(op, CryptoReason::PairWidth { index: i, actual: other.len() })),
             },
-            other => {
-                Err(JlvmError::type_error(op, alloc::format!("pair[{i}]: expected an array, got {}", kind(other))))
-            }
+            other => Err(JlvmError::expected(op, Role::Pair(i), &[ValueKind::Array], other)),
         })
         .collect::<Result<Vec<_>>>()?;
-    backend.bn254_pairing(&ps).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.cause, e.message))
+    backend.bn254_pairing(&ps).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.into()))
 }
 
 // ---- Merkle trees (merkle.md)
 
 /// A SHA-256 digest: bytes (`Type`) of 32 bytes (`Crypto`).
-fn digest<'v>(op: Op, what: &str, v: &'v Value) -> Result<&'v [u8]> {
+fn digest(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     let b = match v {
         Value::Bytes(b) => b,
-        other => {
-            return Err(JlvmError::type_error(op, alloc::format!("{what} is bytes, got {}", kind(other))));
-        }
+        other => return Err(JlvmError::expected(op, role, &[ValueKind::Bytes], other)),
     };
     // a digest of the wrong length is the hash family's refusal, as the reference's `Digest.fromBytes` makes it
     match dilf4s_core::hash::Digest::<dilf4s_core::hash::Sha256>::from_slice(b) {
         Ok(_) => Ok(b),
-        Err(e) => {
-            let message = alloc::format!("{what}: {e}");
-            Err(JlvmError::crypto(op, Some(CryptoCause::Hash { error: e }), message))
-        }
+        Err(error) => Err(JlvmError::crypto(op, CryptoReason::Refused { cause: CryptoCause::Hash { error }, role })),
     }
 }
 
 /// A trusted tree head `{root, size}`.
-fn head<'v>(op: Op, what: &str, v: &'v Value) -> Result<(&'v [u8], u64)> {
-    let crypto = |m: String| JlvmError::crypto(op, None, m);
+fn head(op: Op, which: TreeHead, v: &Value) -> Result<(&[u8], u64)> {
+    let crypto = |reason: CryptoReason| JlvmError::crypto(op, reason);
     let Value::Map(m) = v else {
-        return Err(crypto(alloc::format!("{what} is a tree head {{root, size}}")));
+        return Err(crypto(CryptoReason::TreeHead(which)));
     };
     let keys: Vec<&str> = m.keys().map(Text::as_str).collect();
     if keys.len() != 2 || !keys.contains(&"root") || !keys.contains(&"size") {
-        return Err(crypto(alloc::format!("{what} is a tree head {{root, size}}")));
+        return Err(crypto(CryptoReason::TreeHead(which)));
     }
     let root = match m.get("root") {
-        Some(r) => digest(op, &alloc::format!("{what}.root"), r)?,
-        None => return Err(crypto(alloc::format!("{what}.root"))),
+        Some(r) => digest(op, Role::HeadRoot(which), r)?,
+        None => return Err(crypto(CryptoReason::MissingHeadRoot(which))),
     };
     let size = match m.get("size") {
         Some(Value::Int(n)) if !n.is_negative() => n.to_i64().and_then(|n| u64::try_from(n).ok()),
         _ => None,
     }
-    .ok_or_else(|| crypto(alloc::format!("{what}.size is a tree size")))?;
+    .ok_or_else(|| crypto(CryptoReason::TreeSize(which)))?;
     Ok((root, size))
 }
 
@@ -508,7 +504,7 @@ fn profile(op: Op, rest: &[Value]) -> Result<MerkleProfile> {
     match rest {
         [] => Ok(MerkleProfile::Tagged),
         [Value::Text(t)] if t == "rfc6962" => Ok(MerkleProfile::Rfc6962),
-        _ => Err(JlvmError::domain(op, "the only optional profile is \"rfc6962\"")),
+        _ => Err(JlvmError::domain(op, DomainReason::MerkleProfile)),
     }
 }
 
@@ -520,8 +516,7 @@ fn claims<'a>(op: Op, too_large: fn(u64) -> CryptoCause, values: impl IntoIterat
     if total > MAX_PROOF_WEIGHT {
         return Err(JlvmError::crypto(
             op,
-            Some(too_large(MAX_PROOF_WEIGHT)),
-            alloc::format!("the claims weigh over {MAX_PROOF_WEIGHT}"),
+            CryptoReason::Refused { cause: too_large(MAX_PROOF_WEIGHT), role: Role::Argument },
         ));
     }
     Ok(())
@@ -539,15 +534,15 @@ fn trie_too_large(limit: u64) -> CryptoCause {
 
 fn merkle(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [h, leaf, proof, rest @ ..] = args else {
-        return Err(arity(op, String::from("takes [head, leaf, proof] or [head, leaf, proof, profile]")));
+        return Err(JlvmError::arity(op, ArgumentCount::Between(3, 4), args.len()));
     };
-    let fail = |e: CryptoFailure| JlvmError::crypto(op, e.cause, e.message);
-    let (root, size) = head(op, "head", h)?;
+    let fail = |e: CryptoFailure| JlvmError::crypto(op, e.into());
+    let (root, size) = head(op, TreeHead::Head, h)?;
     let p = profile(op, rest)?;
     claims(op, merkle_too_large, [leaf])?;
     let claimed = backend.merkle_inclusion_size(proof).map_err(fail)?;
     if p == MerkleProfile::Rfc6962 && !matches!(leaf, Value::Bytes(_)) {
-        return Err(JlvmError::type_error(op, alloc::format!("an rfc6962 leaf is bytes, got {}", kind(leaf))));
+        return Err(JlvmError::expected(op, Role::Rfc6962Leaf, &[ValueKind::Bytes], leaf));
     }
     // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
     if claimed != size {
@@ -558,11 +553,11 @@ fn merkle(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> 
 
 fn consistency(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [o, n, proof, rest @ ..] = args else {
-        return Err(arity(op, String::from("takes [oldHead, newHead, proof] or [oldHead, newHead, proof, profile]")));
+        return Err(JlvmError::arity(op, ArgumentCount::Between(3, 4), args.len()));
     };
-    let fail = |e: CryptoFailure| JlvmError::crypto(op, e.cause, e.message);
-    let (old_root, old_size) = head(op, "oldHead", o)?;
-    let (new_root, new_size) = head(op, "newHead", n)?;
+    let fail = |e: CryptoFailure| JlvmError::crypto(op, e.into());
+    let (old_root, old_size) = head(op, TreeHead::OldHead, o)?;
+    let (new_root, new_size) = head(op, TreeHead::NewHead, n)?;
     let p = profile(op, rest)?;
     let (claimed_old, claimed_new) = backend.merkle_consistency_sizes(proof).map_err(fail)?;
     if claimed_old != old_size || claimed_new != new_size {
@@ -575,11 +570,10 @@ fn consistency(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Va
 
 /// `{"fixed": n}` or `{"variable": max}`: anything else, or a bound out of range, is `Domain`; not a map is `Type`.
 fn mode(op: Op, v: &Value) -> Result<KeyMode> {
-    let domain = |m: &str| JlvmError::domain(op, m);
+    let domain = |reason: DomainReason| JlvmError::domain(op, reason);
     let Value::Map(m) = v else {
-        return Err(JlvmError::type_error(op, alloc::format!("a mode is an object, got {}", kind(v))));
+        return Err(JlvmError::expected(op, Role::Mode, &[ValueKind::Map], v));
     };
-    let shape = "a mode is {\"fixed\": n} or {\"variable\": max}";
     let mut entries = m.entries();
     match (entries.next(), entries.next()) {
         (Some((k, Value::Int(n))), None) if n.to_i32().is_some() => {
@@ -589,16 +583,16 @@ fn mode(op: Op, v: &Value) -> Result<KeyMode> {
                     .ok()
                     .filter(|b| (1..=MAX_FIXED_KEY_BYTES).contains(b))
                     .map(KeyMode::Fixed)
-                    .ok_or_else(|| domain(&alloc::format!("fixed key length must be 1..{MAX_FIXED_KEY_BYTES}"))),
-                "variable" => {
-                    u32::try_from(n).ok().filter(|b| *b <= MAX_VARIABLE_KEY_BYTES).map(KeyMode::Variable).ok_or_else(
-                        || domain(&alloc::format!("variable key limit must be 0..{MAX_VARIABLE_KEY_BYTES}")),
-                    )
-                }
-                _ => Err(domain(shape)),
+                    .ok_or_else(|| domain(DomainReason::FixedKeyLength(MAX_FIXED_KEY_BYTES))),
+                "variable" => u32::try_from(n)
+                    .ok()
+                    .filter(|b| *b <= MAX_VARIABLE_KEY_BYTES)
+                    .map(KeyMode::Variable)
+                    .ok_or_else(|| domain(DomainReason::VariableKeyLimit(MAX_VARIABLE_KEY_BYTES))),
+                _ => Err(domain(DomainReason::TrieModeShape)),
             }
         }
-        _ => Err(domain(shape)),
+        _ => Err(domain(DomainReason::TrieModeShape)),
     }
 }
 
@@ -606,86 +600,81 @@ fn mode(op: Op, v: &Value) -> Result<KeyMode> {
 fn key_path(op: Op, m: KeyMode, v: &Value) -> Result<&[u8]> {
     let b = match v {
         Value::Bytes(b) => b,
-        other => return Err(JlvmError::type_error(op, alloc::format!("a key is bytes, got {}", kind(other)))),
+        other => return Err(JlvmError::expected(op, Role::Key, &[ValueKind::Bytes], other)),
     };
     if m.admits(b) {
         Ok(b)
     } else {
         // the trie's refusal of a key its mode does not admit, as the reference's `KeyMode.path` makes it
         let reason = alloc::format!("a key invalid for the mode {m:?}: {} bytes", b.len());
-        let cause = CryptoCause::Trie { error: TrieError::InvalidKey { reason: reason.clone() } };
-        Err(JlvmError::crypto(op, Some(cause), reason))
+        let cause = CryptoCause::Trie { error: TrieError::InvalidKey { reason } };
+        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Key }))
     }
 }
 
 /// Claimed entries: `[key, value]` pairs with a value, keys valid for the mode.
 fn entries(op: Op, m: KeyMode, v: &Value) -> Result<Vec<TrieEntry<'_>>> {
     let Value::Array(es) = v else {
-        return Err(JlvmError::type_error(op, alloc::format!("entries is an array, got {}", kind(v))));
+        return Err(JlvmError::expected(op, Role::Entries, &[ValueKind::Array], v));
     };
     es.items()
         .iter()
         .map(|e| match e {
             Value::Array(a) => match a.items() {
                 [k, x] if *x != Value::Null => key_path(op, m, k).map(|k| (k, x)),
-                _ => Err(JlvmError::type_error(op, "an entry is [key, value], with a value")),
+                _ => Err(JlvmError::type_error(op, TypeReason::Entry)),
             },
-            _ => Err(JlvmError::type_error(op, "an entry is [key, value], with a value")),
+            _ => Err(JlvmError::type_error(op, TypeReason::Entry)),
         })
         .collect()
 }
 
 fn trie(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [md, root, key, value, proof] = args else {
-        return Err(arity(op, String::from("takes [mode, root, key, value, proof]")));
+        return Err(JlvmError::arity(op, ArgumentCount::Exactly(5), args.len()));
     };
     let m = mode(op, md)?;
     let k = key_path(op, m, key)?;
     let claimed = (*value != Value::Null).then_some(value);
     claims(op, trie_too_large, claimed)?;
-    let r = digest(op, "root", root)?;
-    backend.trie_verify(m, r, k, claimed, proof).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.cause, e.message))
+    let r = digest(op, Role::Root, root)?;
+    backend.trie_verify(m, r, k, claimed, proof).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.into()))
 }
 
 fn trie_prefix(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [md, root, prefix, es, proof] = args else {
-        return Err(arity(op, String::from("takes [mode, root, prefix, entries, proof]")));
+        return Err(JlvmError::arity(op, ArgumentCount::Exactly(5), args.len()));
     };
     let m = mode(op, md)?;
     let pre = match prefix {
         Value::Bytes(b) => &b[..],
-        other => {
-            return Err(JlvmError::type_error(op, alloc::format!("a prefix is bytes, got {}", kind(other))));
-        }
+        other => return Err(JlvmError::expected(op, Role::Prefix, &[ValueKind::Bytes], other)),
     };
     let claimed = entries(op, m, es)?;
     claims(op, trie_too_large, claimed.iter().map(|(_, v)| *v))?;
-    let r = digest(op, "root", root)?;
-    backend
-        .trie_prefix_verify(m, r, pre, &claimed, proof)
-        .map(Value::Bool)
-        .map_err(|e| JlvmError::crypto(op, e.cause, e.message))
+    let r = digest(op, Role::Root, root)?;
+    backend.trie_prefix_verify(m, r, pre, &claimed, proof).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.into()))
 }
 
 fn trie_range(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [md, root, from, until, es, proof] = args else {
-        return Err(arity(op, String::from("takes [mode, root, from, until, entries, proof]")));
+        return Err(JlvmError::arity(op, ArgumentCount::Exactly(6), args.len()));
     };
     let m = mode(op, md)?;
     let lo = match from {
         Value::Bytes(b) => &b[..],
-        other => return Err(JlvmError::type_error(op, alloc::format!("from is bytes, got {}", kind(other)))),
+        other => return Err(JlvmError::expected(op, Role::From, &[ValueKind::Bytes], other)),
     };
     let hi = match until {
         Value::Null => None,
         Value::Bytes(b) => Some(&b[..]),
-        other => return Err(JlvmError::type_error(op, alloc::format!("until is bytes, got {}", kind(other)))),
+        other => return Err(JlvmError::expected(op, Role::Until, &[ValueKind::Bytes, ValueKind::Null], other)),
     };
     let claimed = entries(op, m, es)?;
     claims(op, trie_too_large, claimed.iter().map(|(_, v)| *v))?;
-    let r = digest(op, "root", root)?;
+    let r = digest(op, Role::Root, root)?;
     backend
         .trie_range_verify(m, r, lo, hi, &claimed, proof)
         .map(Value::Bool)
-        .map_err(|e| JlvmError::crypto(op, e.cause, e.message))
+        .map_err(|e| JlvmError::crypto(op, e.into()))
 }

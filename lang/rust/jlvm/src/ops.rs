@@ -18,7 +18,10 @@ use dilf4s_core::{BigInt, Value};
 use num_bigint::Sign;
 use num_traits::{Signed, ToPrimitive, Zero};
 
-use crate::error::{JlvmError, Raise};
+use crate::error::{
+    ArgumentCount, ArithmeticReason, DomainReason, JlvmError, LimitReason, MalformedReason, OperationForm, Raise, Role,
+    TypeReason, ValueKind,
+};
 use crate::op::Op;
 use crate::ratio::Ratio;
 use crate::values::{
@@ -74,14 +77,14 @@ pub(crate) fn apply(op: Op, args: Vec<Value>) -> Result<Value> {
         Op::Merge => merge(op, args),
         Op::In => binary(op, args, |n, h| contains(op, &n, &h)),
         Op::Intersect => binary(op, args, |a, b| subset(op, &a, &b)),
-        Op::Unique => unary(op, args, |v| arr(op, v).and_then(|vs| values::array(op.wire(), distinct(op, vs)?))),
+        Op::Unique => unary(op, args, |v| arr(op, v).and_then(|vs| values::array(op, distinct(op, vs)?))),
         Op::Reverse => unary(op, args, |v| {
             arr(op, v).and_then(|mut vs| {
                 vs.reverse();
-                values::array(op.wire(), vs)
+                values::array(op, vs)
             })
         }),
-        Op::Flatten => unary(op, args, |v| arr(op, v).and_then(|vs| values::array(op.wire(), spread_all(vs)))),
+        Op::Flatten => unary(op, args, |v| arr(op, v).and_then(|vs| values::array(op, spread_all(vs)))),
         Op::Slice => slice(op, args),
         Op::Count => unary(op, args, |v| arr(op, v).map(|vs| count_usize(vs.len()))),
         Op::Keys | Op::Values | Op::Entries => listing(op, args),
@@ -96,7 +99,7 @@ pub(crate) fn apply(op: Op, args: Vec<Value>) -> Result<Value> {
             let o = record(op, m)?;
             let key = text_key(op, k)?;
             // the map it builds is a result, bounded as set's is (jlvm.md section 2)
-            bounded(op.wire(), Value::Map(o.removed(&key)))
+            bounded(op, Value::Map(o.removed(&key)))
         }),
         Op::Exists => Ok(Value::Bool(!args.contains(&Value::Null))),
         Op::TypeOf => unary(op, args, |v| text(op, String::from(kind(&v)))),
@@ -107,7 +110,7 @@ pub(crate) fn apply(op: Op, args: Vec<Value>) -> Result<Value> {
                 text(op, s)
             })
         }),
-        Op::Unhex => unary(op, args, |v| hex_bytes(op, v).and_then(|b| bounded(op.wire(), Value::Bytes(b)))),
+        Op::Unhex => unary(op, args, |v| hex_bytes(op, v).and_then(|b| bounded(op, Value::Bytes(b)))),
         Op::HexToInt => unary(op, args, |v| hex_bytes(op, v).and_then(|b| unsigned_int(op, &b))),
         Op::BytesToInt => unary(op, args, |v| raw_bytes(op, v).and_then(|b| unsigned_int(op, &b))),
         Op::IntToBytes => int_to_bytes(op, &args),
@@ -115,7 +118,7 @@ pub(crate) fn apply(op: Op, args: Vec<Value>) -> Result<Value> {
         Op::Sha3_256 => unary(op, args, |v| digest(op, HashAlgorithm::Sha3_256, &v)),
         Op::Keccak256 => unary(op, args, |v| digest(op, HashAlgorithm::Keccak256, &v)),
         Op::Blake2b256 => unary(op, args, |v| digest(op, HashAlgorithm::Blake2b256, &v)),
-        _ => Err(JlvmError::malformed(alloc::format!("{} has no strict form", op.wire()))),
+        _ => Err(JlvmError::malformed(MalformedReason::UnsupportedOperation { op, form: OperationForm::Strict })),
     }
 }
 
@@ -125,7 +128,7 @@ fn unary(op: Op, args: Vec<Value>, f: impl FnOnce(Value) -> Result<Value>) -> Re
     let n = args.len();
     match <[Value; 1]>::try_from(args) {
         Ok([a]) => f(a),
-        Err(_) => Err(JlvmError::arity(op, alloc::format!("takes 1 argument, got {n}"))),
+        Err(_) => Err(JlvmError::arity(op, ArgumentCount::Exactly(1), n)),
     }
 }
 
@@ -133,7 +136,7 @@ fn binary(op: Op, args: Vec<Value>, f: impl FnOnce(Value, Value) -> Result<Value
     let n = args.len();
     match <[Value; 2]>::try_from(args) {
         Ok([a, b]) => f(a, b),
-        Err(_) => Err(JlvmError::arity(op, alloc::format!("takes 2 arguments, got {n}"))),
+        Err(_) => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), n)),
     }
 }
 
@@ -149,67 +152,72 @@ fn num_binary(op: Op, args: Vec<Value>, f: impl FnOnce(Ratio, Ratio) -> Result<R
     })
 }
 
-fn type_error<A>(op: Op, message: String) -> Result<A> {
-    Err(JlvmError::type_error(op, message))
+fn type_error<A>(op: Op, reason: TypeReason) -> Result<A> {
+    Err(JlvmError::type_error(op, reason))
+}
+
+/// An argument of none of the `expected` kinds.
+fn mismatch<A>(op: Op, expected: &'static [ValueKind], actual: &Value) -> Result<A> {
+    Err(JlvmError::expected(op, Role::Argument, expected, actual))
 }
 
 fn division_by_zero(op: Op) -> JlvmError {
-    JlvmError::arithmetic(op, "division by zero")
+    JlvmError::arithmetic(op, ArithmeticReason::DivisionByZero)
 }
 
 fn str(op: Op, v: Value) -> Result<Text> {
     match v {
         Value::Text(s) => Ok(s),
-        other => type_error(op, alloc::format!("expected a string, got {}", kind(&other))),
+        other => mismatch(op, &[ValueKind::Text], &other),
     }
 }
 
 fn str_ref(op: Op, v: &Value) -> Result<&str> {
     match v {
         Value::Text(s) => Ok(s.as_str()),
-        other => type_error(op, alloc::format!("expected a string, got {}", kind(other))),
+        other => mismatch(op, &[ValueKind::Text], other),
     }
 }
 
 fn arr(op: Op, v: Value) -> Result<Vec<Value>> {
     match v {
         Value::Array(a) => Ok(a.into_items()),
-        other => type_error(op, alloc::format!("expected an array, got {}", kind(&other))),
+        other => mismatch(op, &[ValueKind::Array], &other),
     }
 }
 
 fn arr_ref(op: Op, v: &Value) -> Result<&[Value]> {
     match v {
         Value::Array(a) => Ok(a.items()),
-        other => type_error(op, alloc::format!("expected an array, got {}", kind(other))),
+        other => mismatch(op, &[ValueKind::Array], other),
     }
 }
 
 fn obj(op: Op, v: &Value) -> Result<&dilf4s_core::Map> {
     match v {
         Value::Map(m) => Ok(m),
-        other => type_error(op, alloc::format!("expected an object, got {}", kind(other))),
+        other => mismatch(op, &[ValueKind::Map], other),
     }
 }
 
 fn record(op: Op, v: Value) -> Result<dilf4s_core::Map> {
     match v {
         Value::Map(m) => Ok(m),
-        other => type_error(op, alloc::format!("expected an object, got {}", kind(&other))),
+        other => mismatch(op, &[ValueKind::Map], &other),
     }
 }
 
 fn text_key(op: Op, v: Value) -> Result<Text> {
     match v {
         Value::Text(s) => Ok(s),
-        other => type_error(op, alloc::format!("expected a string key, got {}", kind(&other))),
+        other => Err(JlvmError::expected(op, Role::Key, &[ValueKind::Text], &other)),
     }
 }
 
 fn raw_bytes(op: Op, v: Value) -> Result<Arc<[u8]>> {
     match v {
         Value::Bytes(b) => Ok(b),
-        other => type_error(op, alloc::format!("expected bytes, got {}", kind(&other))),
+        other => mismatch(op, &[ValueKind::Bytes], &other),
     }
 }
 
@@ -217,7 +225,7 @@ fn raw_bytes(op: Op, v: Value) -> Result<Arc<[u8]>> {
 fn index(op: Op, v: &Value) -> Result<i64> {
     match v {
         Value::Int(i) => Ok(i.to_i64().unwrap_or(if i.is_negative() { i64::MIN } else { i64::MAX })),
-        other => type_error(op, alloc::format!("expected an integer, got {}", kind(other))),
+        other => mismatch(op, &[ValueKind::Int], other),
     }
 }
 
@@ -250,7 +258,10 @@ fn ordering(op: Op, args: &[Value], holds: fn(Ordering) -> bool, between: bool) 
             let y = compare(op, b, c)?;
             Ok(Value::Bool(holds(x) && holds(y)))
         }
-        _ => Err(JlvmError::arity(op, if between { "takes 2 or 3 arguments" } else { "takes 2 arguments" })),
+        _ => {
+            let expected = if between { ArgumentCount::Between(2, 3) } else { ArgumentCount::Exactly(2) };
+            Err(JlvmError::arity(op, expected, args.len()))
+        }
     }
 }
 
@@ -262,8 +273,8 @@ fn fold(op: Op, args: &[Value], keep: impl Fn(&Ratio, &Ratio) -> bool) -> Result
         .iter()
         .enumerate()
         .reduce(|a, b| if keep(a.1, b.1) { a } else { b })
-        .ok_or_else(|| JlvmError::arity(op, "takes at least 1 argument"))?;
-    args.get(chosen.0).cloned().ok_or_else(|| JlvmError::arity(op, "takes at least 1 argument"))
+        .ok_or_else(|| JlvmError::arity(op, ArgumentCount::AtLeast(1), args.len()))?;
+    args.get(chosen.0).cloned().ok_or_else(|| JlvmError::arity(op, ArgumentCount::AtLeast(1), args.len()))
 }
 
 /// The operands of `+` or `*`, each within the number bound.
@@ -294,7 +305,7 @@ fn subtract(op: Op, args: &[Value]) -> Result<Value> {
     match rs.as_slice() {
         [a] => num(op, &a.neg()),
         [a, b] => num(op, &a.sub(b)),
-        other => Err(JlvmError::arity(op, alloc::format!("takes 1 or 2 arguments, got {}", other.len()))),
+        other => Err(JlvmError::arity(op, ArgumentCount::Between(1, 2), other.len())),
     }
 }
 
@@ -305,15 +316,10 @@ fn power(op: Op, base: &Ratio, exponent: &Ratio) -> Result<Ratio> {
         .then(|| exponent.numerator().to_i64())
         .flatten()
         .filter(|e| e.unsigned_abs() <= MAX_EXPONENT)
-        .ok_or_else(|| {
-            JlvmError::arithmetic(
-                op,
-                alloc::format!("the exponent must be an integer in -{MAX_EXPONENT}..{MAX_EXPONENT}"),
-            )
-        })?;
+        .ok_or_else(|| JlvmError::arithmetic(op, ArithmeticReason::ExponentRange(MAX_EXPONENT)))?;
     let bits = bit_length(base.numerator()).max(bit_length(base.denominator())).saturating_mul(e.unsigned_abs());
     if bits > MAX_NUMBER_BITS {
-        return Err(JlvmError::limit(alloc::format!("{}: the result would exceed {MAX_NUMBER_BITS} bits", op.wire())));
+        return Err(JlvmError::limit(LimitReason::ResultBits { op, max: MAX_NUMBER_BITS }));
     }
     base.pow(e).ok_or_else(|| division_by_zero(op))
 }
@@ -339,18 +345,15 @@ fn piece(op: Op, v: Value) -> Result<(Text, u64)> {
             let r = numeric(op, &v)?;
             // the exact decimal text, when it terminates (and is within JSON's bounds, which a JLVM number always is)
             let s = decimal(q).map_err(|_| {
-                JlvmError::arithmetic(
-                    op,
-                    alloc::format!(
-                        "a rational of {}/{} bits has no finite decimal form",
-                        r.numerator().bits(),
-                        r.denominator().bits()
-                    ),
-                )
+                let reason = ArithmeticReason::NonTerminatingDecimal {
+                    numerator_bits: r.numerator().bits(),
+                    denominator_bits: r.denominator().bits(),
+                };
+                JlvmError::arithmetic(op, reason)
             })?;
             Ok(rendered(s))
         }
-        other => type_error(op, alloc::format!("cannot render {} as text", kind(&other))),
+        other => type_error(op, TypeReason::TextRendering(ValueKind::of(&other))),
     }
 }
 
@@ -376,7 +379,7 @@ fn fits(op: Op, weight: u64) -> Result<()> {
     if weight <= MAX_WEIGHT {
         Ok(())
     } else {
-        Err(JlvmError::limit(alloc::format!("{}: the result would exceed weight {MAX_WEIGHT}", op.wire())))
+        Err(JlvmError::limit(LimitReason::ValueWeight { at: op.into(), max: MAX_WEIGHT }))
     }
 }
 
@@ -402,7 +405,7 @@ pub(crate) fn rendered(op: Op, args: &[Value]) -> Vec<&Value> {
 /// Concatenates text; when every argument is an array, or every one is bytes, concatenates those instead.
 fn cat(op: Op, args: Vec<Value>) -> Result<Value> {
     if !args.is_empty() && args.iter().all(|v| matches!(v, Value::Array(_))) {
-        return values::array(op.wire(), spread_all(args));
+        return values::array(op, spread_all(args));
     }
     if !args.is_empty() && args.iter().all(|v| matches!(v, Value::Bytes(_))) {
         // the size charge paid for every byte, so the concatenation is bounded by gas; its weight is checked once built,
@@ -413,7 +416,7 @@ fn cat(op: Op, args: Vec<Value>) -> Result<Value> {
                 out.extend_from_slice(b);
             }
         }
-        return bounded(op.wire(), Value::bytes(out));
+        return bounded(op, Value::bytes(out));
     }
     let pieces = args.into_iter().map(|v| piece(op, v)).collect::<Result<Vec<_>>>()?;
     let weight = projected(&pieces, 0);
@@ -441,7 +444,7 @@ fn substr(op: Op, args: &[Value]) -> Result<Value> {
             let taken = to.max(from).saturating_sub(from);
             text(op, t.chars().skip(from).take(taken).collect())
         }
-        _ => Err(JlvmError::arity(op, "takes [text, start] or [text, start, length]")),
+        _ => Err(JlvmError::arity(op, ArgumentCount::Between(2, 3), args.len())),
     }
 }
 
@@ -454,7 +457,7 @@ fn affix(op: Op, args: &[Value]) -> Result<Value> {
             let b = str_ref(op, p)?;
             Ok(Value::Bool(if op == Op::StartsWith { a.starts_with(b) } else { a.ends_with(b) }))
         }
-        _ => Err(JlvmError::arity(op, alloc::format!("takes 2 arguments, got {}", args.len()))),
+        _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
     }
 }
 
@@ -477,12 +480,12 @@ pub(crate) fn joining(args: Vec<Value>) -> Result<Joining> {
     let op = Op::Join;
     let n = args.len();
     let Ok([a, sep]) = <[Value; 2]>::try_from(args) else {
-        return Err(JlvmError::arity(op, alloc::format!("takes 2 arguments, got {n}")));
+        return Err(JlvmError::arity(op, ArgumentCount::Exactly(2), n));
     };
     let vs = arr(op, a)?;
     let separator = match sep {
         Value::Text(s) => s,
-        other => return type_error(op, alloc::format!("expected a string, got {}", kind(&other))),
+        other => return mismatch(op, &[ValueKind::Text], &other),
     };
     let pieces = vs.into_iter().map(|v| piece(op, v)).collect::<Result<Vec<_>>>()?;
     let j = Joining { pieces, separator };
@@ -501,10 +504,10 @@ fn split(op: Op, args: Vec<Value>) -> Result<Value> {
         let t = str(op, a)?;
         let s = str(op, b)?;
         if s.is_empty() {
-            return Err(JlvmError::domain(op, "the separator must not be empty"));
+            return Err(JlvmError::domain(op, DomainReason::EmptySeparator));
         }
         let parts = t.split(s.as_str()).map(|p| text(op, String::from(p))).collect::<Result<Vec<_>>>()?;
-        values::array(op.wire(), parts)
+        values::array(op, parts)
     })
 }
 
@@ -515,7 +518,7 @@ fn length(op: Op, v: &Value) -> Result<Value> {
         Value::Array(a) => Ok(count_usize(a.items().len())),
         Value::Bytes(b) => Ok(count_usize(b.len())),
         Value::Map(m) => Ok(count_usize(m.len())),
-        other => type_error(op, alloc::format!("cannot take the length of {}", kind(other))),
+        other => type_error(op, TypeReason::Length(ValueKind::of(other))),
     }
 }
 
@@ -525,7 +528,7 @@ fn length(op: Op, v: &Value) -> Result<Value> {
 fn merge(op: Op, args: Vec<Value>) -> Result<Value> {
     if args.iter().all(|v| matches!(v, Value::Map(_))) {
         // the first map as it is, then each later entry set over it (last wins) in O(log n), sharing the rest
-        let limit = |e: dilf4s_core::CanonicalError| JlvmError::limit(alloc::format!("{}: {e}", op.wire()));
+        let limit = |cause| JlvmError::limit(LimitReason::Canonical { at: op.into(), cause });
         let merged = args
             .into_iter()
             .try_fold(None::<dilf4s_core::Map>, |merged, v| match (merged, v) {
@@ -540,9 +543,9 @@ fn merge(op: Op, args: Vec<Value>) -> Result<Value> {
             Some(m) => Value::Map(m),
             None => Value::map(Vec::new()).map_err(limit)?,
         };
-        bounded(op.wire(), v)
+        bounded(op, v)
     } else {
-        values::array(op.wire(), spread_all(args))
+        values::array(op, spread_all(args))
     }
 }
 
@@ -553,7 +556,7 @@ fn contains(op: Op, needle: &Value, haystack: &Value) -> Result<Value> {
         (Value::Text(n), Value::Text(h)) => Ok(Value::Bool(values::contains_slice(h.as_bytes(), n.as_bytes()))),
         (Value::Bytes(n), Value::Bytes(h)) => Ok(Value::Bool(values::contains_slice(h, n))),
         (n, Value::Array(vs)) => Ok(Value::Bool(vs.items().contains(n))),
-        (n, h) => type_error(op, alloc::format!("cannot look for {} in {}", kind(n), kind(h))),
+        (n, h) => type_error(op, TypeReason::Membership { needle: ValueKind::of(n), haystack: ValueKind::of(h) }),
     }
 }
 
@@ -574,7 +577,7 @@ fn subset(op: Op, sub: &Value, sup: &Value) -> Result<Value> {
 fn slice(op: Op, args: Vec<Value>) -> Result<Value> {
     let n = args.len();
     if !(2..=3).contains(&n) {
-        return Err(JlvmError::arity(op, "takes [array, start] or [array, start, end]"));
+        return Err(JlvmError::arity(op, ArgumentCount::Between(2, 3), n));
     }
     let mut it = args.into_iter();
     let a = it.next().unwrap_or(Value::Null);
@@ -585,7 +588,7 @@ fn slice(op: Op, args: Vec<Value>) -> Result<Value> {
     let to = e.as_ref().map(|e| index(op, e)).transpose()?;
     let i = bound(from, vs.len());
     let j = to.map_or(vs.len(), |t| bound(t, vs.len())).max(i);
-    values::array(op.wire(), vs.into_iter().skip(i).take(j.saturating_sub(i)).collect())
+    values::array(op, vs.into_iter().skip(i).take(j.saturating_sub(i)).collect())
 }
 
 // ---- objects
@@ -600,19 +603,19 @@ fn listing(op: Op, args: Vec<Value>) -> Result<Value> {
         // the map keeps canonical order (shorter keys first); these list in code-point order, the order of UTF-8
         // bytes, derived from it in time linear in the map's weight. Keys and values are shared, not copied
         let entries = m.code_point_entries();
-        let key = |k: &Text| bounded(op.wire(), Value::Text(k.clone()));
+        let key = |k: &Text| bounded(op, Value::Text(k.clone()));
         match op {
             Op::Keys => {
                 let ks = entries.into_iter().map(|(k, _)| key(k)).collect::<Result<Vec<_>>>()?;
-                values::array(op.wire(), ks)
+                values::array(op, ks)
             }
-            Op::Values => values::array(op.wire(), entries.into_iter().map(|(_, x)| x.clone()).collect()),
+            Op::Values => values::array(op, entries.into_iter().map(|(_, x)| x.clone()).collect()),
             _ => {
                 let pairs = entries
                     .into_iter()
-                    .map(|(k, x)| key(k).and_then(|t| values::array(op.wire(), alloc::vec![t, x.clone()])))
+                    .map(|(k, x)| key(k).and_then(|t| values::array(op, alloc::vec![t, x.clone()])))
                     .collect::<Result<Vec<_>>>()?;
-                values::array(op.wire(), pairs)
+                values::array(op, pairs)
             }
         }
     })
@@ -625,7 +628,7 @@ fn get(op: Op, args: &[Value]) -> Result<Value> {
             let key = str_ref(op, k)?;
             Ok(o.get(key).or_else(|| rest.first()).cloned().unwrap_or(Value::Null))
         }
-        _ => Err(JlvmError::arity(op, "takes [object, key] or [object, key, default]")),
+        _ => Err(JlvmError::arity(op, ArgumentCount::Between(2, 3), args.len())),
     }
 }
 
@@ -633,13 +636,14 @@ fn get(op: Op, args: &[Value]) -> Result<Value> {
 fn set(op: Op, args: Vec<Value>) -> Result<Value> {
     let n = args.len();
     let Ok([m, k, v]) = <[Value; 3]>::try_from(args) else {
-        return Err(JlvmError::arity(op, alloc::format!("takes [object, key, value], got {n} arguments")));
+        return Err(JlvmError::arity(op, ArgumentCount::Exactly(3), n));
     };
     let o = record(op, m)?;
     let key = text_key(op, k)?;
     // O(log n), sharing every untouched subtree; a null value removes the key
-    let updated = o.updated(key, v).map_err(|e| JlvmError::limit(alloc::format!("{}: {e}", op.wire())))?;
-    bounded(op.wire(), Value::Map(updated))
+    let updated =
+        o.updated(key, v).map_err(|cause| JlvmError::limit(LimitReason::Canonical { at: op.into(), cause }))?;
+    bounded(op, Value::Map(updated))
 }
 
 // ---- bytes
@@ -648,10 +652,10 @@ fn set(op: Op, args: Vec<Value>) -> Result<Value> {
 fn hex_bytes(op: Op, v: Value) -> Result<Arc<[u8]>> {
     match v {
         Value::Bytes(b) => Ok(b),
-        Value::Text(s) => values::hex_bytes(&s)
-            .map(Arc::from)
-            .ok_or_else(|| JlvmError::domain(op, "expected 0x followed by an even number of lowercase hex digits")),
-        other => type_error(op, alloc::format!("expected bytes or hex text, got {}", kind(&other))),
+        Value::Text(s) => {
+            values::hex_bytes(&s).map(Arc::from).ok_or_else(|| JlvmError::domain(op, DomainReason::InvalidHex))
+        }
+        other => mismatch(op, &[ValueKind::Bytes, ValueKind::Text], &other),
     }
 }
 
@@ -660,7 +664,7 @@ fn digest(op: Op, h: HashAlgorithm, v: &Value) -> Result<Value> {
     match v {
         Value::Bytes(b) => Ok(Value::bytes(h.digest(b))),
         Value::Text(s) => Ok(Value::bytes(h.digest(s.as_bytes()))),
-        other => type_error(op, alloc::format!("expected bytes or a string, got {}", kind(other))),
+        other => mismatch(op, &[ValueKind::Bytes, ValueKind::Text], other),
     }
 }
 
@@ -678,7 +682,7 @@ fn int_to_bytes(op: Op, args: &[Value]) -> Result<Value> {
     let unsigned = |v: &Value| {
         let i = integer(op, v)?;
         if i.is_negative() {
-            return Err(JlvmError::domain(op, "negative integer"));
+            return Err(JlvmError::domain(op, DomainReason::NegativeInteger));
         }
         Ok(if i.is_zero() { Vec::new() } else { i.to_bytes_be().1 })
     };
@@ -686,7 +690,7 @@ fn int_to_bytes(op: Op, args: &[Value]) -> Result<Value> {
         let n = integer(op, v)?;
         n.to_u64()
             .filter(|w| *w <= MAX_INT_BYTES)
-            .ok_or_else(|| JlvmError::domain(op, alloc::format!("the width must be in 0..{MAX_INT_BYTES}")))
+            .ok_or_else(|| JlvmError::domain(op, DomainReason::IntegerWidth(MAX_INT_BYTES)))
     };
     match args {
         [i] => unsigned(i).map(Value::bytes),
@@ -695,13 +699,13 @@ fn int_to_bytes(op: Op, args: &[Value]) -> Result<Value> {
             let w = width(n)?;
             let size = n_args(raw.len());
             if size > w {
-                return Err(JlvmError::domain(op, alloc::format!("the integer does not fit in {w} bytes")));
+                return Err(JlvmError::domain(op, DomainReason::IntegerDoesNotFit(w)));
             }
             let pad = usize::try_from(w.saturating_sub(size)).unwrap_or(0);
             let mut out = alloc::vec![0u8; pad];
             out.extend(raw);
             Ok(Value::bytes(out))
         }
-        _ => Err(JlvmError::arity(op, "takes [integer] or [integer, width]")),
+        _ => Err(JlvmError::arity(op, ArgumentCount::Between(1, 2), args.len())),
     }
 }

@@ -23,7 +23,7 @@ fn refusal(op: &str, args: &[String]) -> JlvmError {
 
 fn cause(e: &JlvmError) -> Option<&CryptoCause> {
     match e {
-        JlvmError::Crypto { cause, .. } => cause.as_ref(),
+        JlvmError::Crypto { .. } => e.cause(),
         other => panic!("not a Crypto error: {other:?}"),
     }
 }

@@ -11,9 +11,9 @@ use dilf4s_core::value::{MapShape, Text};
 use dilf4s_core::{Preview, Value};
 
 use crate::ast::{Expr, Program, VarRef};
-use crate::error::{JlvmError, Raise};
+use crate::error::{ArgumentCount, JlvmError, MalformedReason as M, Raise, ValueKind};
 use crate::op::{Op, OpClass};
-use crate::values::{kind, segment_count};
+use crate::values::segment_count;
 
 /// `and`, `or`, `default`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,20 +170,20 @@ pub(crate) fn compile(program: &Program) -> Result<Node, JlvmError> {
     node(&program.expr, &mut Lets::default())
 }
 
-fn malformed<A>(m: impl Into<String>) -> Result<A, JlvmError> {
-    Err(JlvmError::malformed(m))
+fn malformed<A>(reason: M) -> Result<A, JlvmError> {
+    Err(JlvmError::malformed(reason))
+}
+
+fn form_arguments<A>(op: Op, expected: ArgumentCount, actual: usize) -> Result<A, JlvmError> {
+    malformed(M::FormArguments { op, expected, actual })
 }
 
 fn node<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
     match e {
         Expr::Lit(v) => Ok(Node::Const(v.clone())),
         Expr::Var(r @ VarRef::Data(path), _) if path.first().is_some_and(|h| lets.contains(h)) => {
-            let n = Preview::of(path.first().map_or("", String::as_str));
-            malformed(alloc::format!(
-                "{} starts with {n}, which let binds: read the binding with a leading '$', the data as \
-                 {{\"var\": [[name, ...]]}}, or a callback element's field as \"$current.\" and the name",
-                Preview::of(&r.render())
-            ))
+            let name = Preview::of(path.first().map_or("", String::as_str));
+            malformed(M::BindingShadow { path: Preview::of(&r.render()), name })
         }
         Expr::Var(r, d) => {
             let count = |p: &[String]| p.iter().fold(0u64, |n, s| n.saturating_add(segment_count(s)));
@@ -195,16 +195,11 @@ fn node<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
         }
         Expr::VarAt(p, d) => node(p, lets).map(|p| Node::ReadAt(Box::new(p), d.clone())),
         Expr::Spread(op, a) => {
-            let not_array = |k: &str| {
-                malformed(alloc::format!(
-                    "a spread {} takes an array, and its argument is always of kind {k}",
-                    op.wire()
-                ))
-            };
+            let not_array = |actual: ValueKind| malformed(M::SpreadKind { op: *op, actual });
             match node(a, lets)? {
                 n @ Node::Const(Value::Array(_)) => Ok(Node::Spread(*op, Box::new(n))),
-                Node::Const(v) => not_array(kind(&v)),
-                Node::ObjectOf(..) => not_array("object"),
+                Node::Const(v) => not_array(ValueKind::of(&v)),
+                Node::ObjectOf(..) => not_array(ValueKind::Map),
                 n => Ok(Node::Spread(*op, Box::new(n))),
             }
         }
@@ -213,7 +208,7 @@ fn node<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
             fields.iter().map(|(_, x)| node(x, lets)).collect::<Result<Vec<_>, _>>().and_then(|nodes| {
                 MapShape::new(fields.iter().map(|(k, _)| Text::from(k.as_str())).collect())
                     .map(|shape| Node::ObjectOf(shape, nodes))
-                    .map_err(|e| JlvmError::malformed(alloc::format!("{e}")))
+                    .map_err(|e| JlvmError::malformed(M::ObjectKey(e)))
             })
         }
         Expr::Apply(op, args) => apply(*op, args, lets),
@@ -231,7 +226,7 @@ fn boxed<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Box<Node>, JlvmError> {
 fn apply<'e>(op: Op, args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
     let each = |kind: Iteration, lets: &mut Lets<'e>| match args {
         [over, body] => Ok(Node::Each(kind, boxed(over, lets)?, boxed(body, lets)?)),
-        _ => malformed(alloc::format!("{} takes [array, callback]", op.wire())),
+        _ => form_arguments(op, ArgumentCount::Exactly(2), args.len()),
     };
     match op {
         Op::If => {
@@ -251,7 +246,7 @@ fn apply<'e>(op: Op, args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, Jlvm
                 let otherwise = it.next_back().unwrap_or(Node::Const(Value::Null));
                 Ok(Node::Cond(pairs(n / 2, &mut it), Box::new(otherwise)))
             } else {
-                malformed("if takes [condition, then, (condition, then)..., (else)]")
+                form_arguments(op, ArgumentCount::AtLeast(2), n)
             }
         }
         Op::And => nodes(args, lets).map(|ns| Node::Logic(Logical::And, ns)),
@@ -267,12 +262,12 @@ fn apply<'e>(op: Op, args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, Jlvm
         Op::Some => match args {
             [over, body] => Ok(Node::Quorum(boxed(over, lets)?, boxed(body, lets)?, None)),
             [over, body, min] => Ok(Node::Quorum(boxed(over, lets)?, boxed(body, lets)?, Some(boxed(min, lets)?))),
-            _ => malformed("some takes [array, callback] or [array, callback, minimum]"),
+            _ => form_arguments(op, ArgumentCount::Between(2, 3), args.len()),
         },
         Op::Reduce => match args {
             [over, body] => Ok(Node::Fold(boxed(over, lets)?, boxed(body, lets)?, None)),
             [over, body, init] => Ok(Node::Fold(boxed(over, lets)?, boxed(body, lets)?, Some(boxed(init, lets)?))),
-            _ => malformed("reduce takes [array, callback] or [array, callback, initial]"),
+            _ => form_arguments(op, ArgumentCount::Between(2, 3), args.len()),
         },
         Op::Missing | Op::MissingSome => nodes(args, lets).map(|ns| Node::Lookup(op, ns)),
         _ if op.is_strict() => nodes(args, lets).map(|ns| Node::Strict(op, ns)),
@@ -283,14 +278,7 @@ fn apply<'e>(op: Op, args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, Jlvm
 /// `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with bindings in code-point order of the names.
 fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
     let name = |n: &'e str| {
-        if bindable(n) {
-            Ok(n)
-        } else {
-            malformed(alloc::format!(
-                "let cannot bind {}: names are non-empty, without '.' or a leading '$'",
-                Preview::of(n)
-            ))
-        }
+        if bindable(n) { Ok(n) } else { malformed(M::BindingName(Preview::of(n))) }
     };
     let bindings: Result<Vec<(&'e str, &'e Expr)>, JlvmError> = match args.first() {
         Some(Expr::Arr(pairs)) => pairs
@@ -298,23 +286,23 @@ fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError
             .map(|pair| match pair {
                 Expr::Arr(nx) => match nx.as_slice() {
                     [Expr::Lit(Value::Text(n)), x] => name(n).map(|n| (n, x)),
-                    _ => malformed("a let binding is [name, expression]"),
+                    _ => malformed(M::BindingShape),
                 },
-                _ => malformed("a let binding is [name, expression]"),
+                _ => malformed(M::BindingShape),
             })
             .collect(),
         // an object's fields are already in code-point order of their keys
         Some(Expr::Obj(fields)) => fields.iter().map(|(n, x)| name(n).map(|n| (n, x))).collect(),
-        _ => malformed("let takes [bindings, body]"),
+        _ => malformed(M::BindingsShape),
     };
     let [_, body] = args else {
-        return malformed("let takes [bindings, body]");
+        return malformed(M::BindingsShape);
     };
     let bs = bindings?;
     let mut names: Vec<&str> = bs.iter().map(|(n, _)| *n).collect();
     names.sort_unstable();
     if names.windows(2).any(|w| matches!(w, [a, b] if a.cmp(b) == Ordering::Equal)) {
-        return malformed("let binds a name twice");
+        return malformed(M::DuplicateBinding);
     }
     // each binding sees the ones before it, and the body sees all of them: one pass, carrying the scope forward
     let mut compiled: Vec<(String, Node)> = Vec::with_capacity(bs.len());

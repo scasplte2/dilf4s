@@ -9,7 +9,7 @@ use dilf4s_core::value::Text;
 use dilf4s_core::{BigInt, CanonicalError, Value, cbor};
 use num_traits::{Signed, Zero};
 
-use crate::error::{JlvmError, Raise};
+use crate::error::{Construct, JlvmError, LimitReason, NUMBER, Raise, Role, TypeReason, ValueKind};
 use crate::op::Op;
 use crate::ratio::Ratio;
 
@@ -98,15 +98,14 @@ fn fits(r: &Ratio) -> bool {
 }
 
 pub(crate) fn too_large(op: Op) -> JlvmError {
-    JlvmError::limit(alloc::format!("{}: a number exceeds {MAX_NUMBER_BITS} bits", op.wire()))
+    JlvmError::limit(LimitReason::NumberBits { op, max: MAX_NUMBER_BITS })
 }
 
 /// A number operand, within [`MAX_NUMBER_BITS`].
 /// The bound is checked on the borrowed number, before it is copied out: an operation charged by its base alone (`abs`,
 /// `pow`) must not copy a huge input to find it too large.
 pub(crate) fn numeric(op: Op, v: &Value) -> Result<Ratio, JlvmError> {
-    let (n, d) = bit_lengths(v)
-        .ok_or_else(|| JlvmError::type_error(op, alloc::format!("expected a number, got {}", kind(v))))?;
+    let (n, d) = bit_lengths(v).ok_or_else(|| JlvmError::expected(op, Role::Argument, NUMBER, v))?;
     if n <= MAX_NUMBER_BITS && d <= MAX_NUMBER_BITS {
         Ratio::from_value(v).ok_or_else(|| too_large(op))
     } else {
@@ -119,7 +118,7 @@ pub(crate) fn integer(op: Op, v: &Value) -> Result<&BigInt, JlvmError> {
     match v {
         Value::Int(i) if i.bit_length() <= MAX_NUMBER_BITS => Ok(i),
         Value::Int(_) => Err(too_large(op)),
-        other => Err(JlvmError::type_error(op, alloc::format!("expected an integer, got {}", kind(other)))),
+        other => Err(JlvmError::expected(op, Role::Argument, &[ValueKind::Int], other)),
     }
 }
 
@@ -145,29 +144,31 @@ pub(crate) fn count_usize(n: usize) -> Value {
 }
 
 /// `v`, if its weight is within [`MAX_WEIGHT`]. `place` names the construct: an operation, `array` or `object`.
-pub(crate) fn bounded(place: &str, v: Value) -> Result<Value, JlvmError> {
+pub(crate) fn bounded(place: impl Into<Construct>, v: Value) -> Result<Value, JlvmError> {
     // O(1): the weight is cached at construction, from the children's cached weights
     if v.weight() <= MAX_WEIGHT {
         Ok(v)
     } else {
-        Err(JlvmError::limit(alloc::format!("{place}: the result exceeds weight {MAX_WEIGHT}")))
+        Err(JlvmError::limit(LimitReason::ValueWeight { at: place.into(), max: MAX_WEIGHT }))
     }
 }
 
 /// A text result. Rust text is always well-formed, so only the weight is checked.
 pub(crate) fn text(op: Op, s: String) -> Result<Value, JlvmError> {
-    bounded(op.wire(), Value::text(s))
+    bounded(op, Value::text(s))
 }
 
 /// An array result: depth, then weight.
-pub(crate) fn array(place: &str, vs: Vec<Value>) -> Result<Value, JlvmError> {
-    let v = Value::array(vs).map_err(|e| JlvmError::limit(alloc::format!("{place}: {e}")))?;
+pub(crate) fn array(place: impl Into<Construct>, vs: Vec<Value>) -> Result<Value, JlvmError> {
+    let place = place.into();
+    let v = Value::array(vs).map_err(|cause| JlvmError::limit(LimitReason::Canonical { at: place, cause }))?;
     bounded(place, v)
 }
 
 /// A map result: duplicate keys and depth, then weight. Null values are dropped.
-pub(crate) fn map(place: &str, entries: Vec<(String, Value)>) -> Result<Value, JlvmError> {
-    let v = Value::map(entries).map_err(|e| JlvmError::limit(alloc::format!("{place}: {e}")))?;
+pub(crate) fn map(place: impl Into<Construct>, entries: Vec<(String, Value)>) -> Result<Value, JlvmError> {
+    let place = place.into();
+    let v = Value::map(entries).map_err(|cause| JlvmError::limit(LimitReason::Canonical { at: place, cause }))?;
     bounded(place, v)
 }
 
@@ -210,7 +211,7 @@ pub(crate) fn compare(op: Op, a: &Value, b: &Value) -> Result<Ordering, JlvmErro
             let y = numeric(op, b)?;
             Ok(x.cmp(&y))
         }
-        _ => Err(JlvmError::type_error(op, alloc::format!("cannot order {} and {}", kind(a), kind(b)))),
+        _ => Err(JlvmError::type_error(op, TypeReason::Ordering(ValueKind::of(a), ValueKind::of(b)))),
     }
 }
 
@@ -336,7 +337,7 @@ impl<'v> EqualityKey<'v> {
         let encoded = |v: &Value| {
             let budget = v.weight().saturating_mul(ENCODING_PER_WEIGHT).min(MAX_KEY_BYTES);
             cbor::encode_within(v, usize::try_from(budget).unwrap_or(usize::MAX))
-                .map_err(|e| JlvmError::limit(alloc::format!("{}: {e}", op.wire())))
+                .map_err(|cause| JlvmError::limit(LimitReason::ValueEncoding { op, cause }))
         };
         let (rank, encoding) = match value {
             Value::Null => (0, Vec::new()),
@@ -346,10 +347,7 @@ impl<'v> EqualityKey<'v> {
             Value::Text(_) => (4, Vec::new()),
             // a byte string is its own key: one past the cap is refused, as the reference refuses it
             Value::Bytes(b) if u64::try_from(b.len()).map_or(true, |n| n > MAX_KEY_BYTES) => {
-                return Err(JlvmError::limit(alloc::format!(
-                    "{}: a byte string past {MAX_KEY_BYTES} bytes",
-                    op.wire()
-                )));
+                return Err(JlvmError::limit(LimitReason::KeyBytes { op, max: MAX_KEY_BYTES }));
             }
             Value::Bytes(_) => (5, Vec::new()),
             Value::Array(_) => (6, encoded(value)?),
@@ -393,7 +391,7 @@ impl crate::radix::Key for EqualityKey<'_> {
 }
 
 fn invalid_radix(_: crate::radix::InvalidIndex) -> JlvmError {
-    JlvmError::limit("invalid internal radix index")
+    JlvmError::limit(LimitReason::RadixIndex)
 }
 
 /// First occurrences, in input order, with work linear in the typed keys' total length.

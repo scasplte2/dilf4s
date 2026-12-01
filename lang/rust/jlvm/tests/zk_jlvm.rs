@@ -49,31 +49,26 @@ fn commitment_digest(tag: &str, v: &Value) -> String {
 
 fn record(e: &JlvmError) -> ErrorRecord {
     use dilf4s_core::generated::jlvm_vectors as jv;
-    let cause = match e {
-        JlvmError::Crypto { cause: Some(c), .. } => Some(match c {
-            CryptoCause::Signing { error } => {
-                jv::JlvmCause::JlvmSigningCause(jv::JlvmSigningCause { signing: error.kind() })
-            }
-            CryptoCause::Sigma { error } => jv::JlvmCause::JlvmSigmaCause(jv::JlvmSigmaCause { sigma: error.kind() }),
-            CryptoCause::Zk { error } => jv::JlvmCause::JlvmZkCause(jv::JlvmZkCause { zk: error.kind() }),
-            CryptoCause::Groth16 { error } => {
-                jv::JlvmCause::JlvmGroth16Cause(jv::JlvmGroth16Cause { groth16: error.kind() })
-            }
-            CryptoCause::Vrf { error } => jv::JlvmCause::JlvmVrfCause(jv::JlvmVrfCause { vrf: error.kind() }),
-            CryptoCause::Hash { error } => jv::JlvmCause::JlvmHashCause(jv::JlvmHashCause { hash: error.kind() }),
-            CryptoCause::Merkle { error } => {
-                jv::JlvmCause::JlvmMerkleCause(jv::JlvmMerkleCause { merkle: error.kind() })
-            }
-            CryptoCause::Trie { error } => jv::JlvmCause::JlvmTrieCause(jv::JlvmTrieCause { trie: error.kind() }),
-            CryptoCause::Poseidon { error } => {
-                jv::JlvmCause::JlvmPoseidonCause(jv::JlvmPoseidonCause { poseidon: error.kind() })
-            }
-            CryptoCause::PoseidonMerkle { error } => {
-                jv::JlvmCause::JlvmPoseidonMerkleCause(jv::JlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
-            }
-        }),
-        _ => None,
-    };
+    let cause = e.cause().map(|c| match c {
+        CryptoCause::Signing { error } => {
+            jv::JlvmCause::JlvmSigningCause(jv::JlvmSigningCause { signing: error.kind() })
+        }
+        CryptoCause::Sigma { error } => jv::JlvmCause::JlvmSigmaCause(jv::JlvmSigmaCause { sigma: error.kind() }),
+        CryptoCause::Zk { error } => jv::JlvmCause::JlvmZkCause(jv::JlvmZkCause { zk: error.kind() }),
+        CryptoCause::Groth16 { error } => {
+            jv::JlvmCause::JlvmGroth16Cause(jv::JlvmGroth16Cause { groth16: error.kind() })
+        }
+        CryptoCause::Vrf { error } => jv::JlvmCause::JlvmVrfCause(jv::JlvmVrfCause { vrf: error.kind() }),
+        CryptoCause::Hash { error } => jv::JlvmCause::JlvmHashCause(jv::JlvmHashCause { hash: error.kind() }),
+        CryptoCause::Merkle { error } => jv::JlvmCause::JlvmMerkleCause(jv::JlvmMerkleCause { merkle: error.kind() }),
+        CryptoCause::Trie { error } => jv::JlvmCause::JlvmTrieCause(jv::JlvmTrieCause { trie: error.kind() }),
+        CryptoCause::Poseidon { error } => {
+            jv::JlvmCause::JlvmPoseidonCause(jv::JlvmPoseidonCause { poseidon: error.kind() })
+        }
+        CryptoCause::PoseidonMerkle { error } => {
+            jv::JlvmCause::JlvmPoseidonMerkleCause(jv::JlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
+        }
+    });
     ErrorRecord { error: e.kind(), op: e.site(), cause }
 }
 
