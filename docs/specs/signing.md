@@ -50,6 +50,13 @@ it, such as Cardano KES leaves. It requires all of the following:
 ZIP-215 fixes the accept set exactly, so every implementation agrees on every signature (batch-compatible). An
 RFC 8032 strict verifier, which additionally requires canonical `A` and `R`, may be offered but is not the default.
 
+**A small-order key authorises anything.** ZIP-215 does not refuse a key `A` of small order (one of the eight points
+of order dividing 8, under any encoding it accepts). Under such a key, `S = 0` with a small-order `R` verifies for
+every message: the all-zero key accepts the all-zero signature on any message. This is the rule as specified, not a
+defect, and verifiers must keep it. A caller must therefore never treat a verification as proof of anything unless
+the key itself is trusted: fixed in advance, or checked not to be of small order where it was admitted. An unset,
+zeroed or caller-supplied key proves nothing.
+
 ### 1.2 Ed25519-BIP32 (Khovratovich–Law, as used by Icarus / CIP-0003)
 
 - `kL` is read as a 256-bit LE integer. It must be a multiple of 8 with bit 255 clear. Decoders reject anything else.

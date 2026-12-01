@@ -491,6 +491,14 @@ All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signatu
 `bls_aggregate_verify` assumes every key carries a proof of possession, checked when the key was admitted. Without
 that check, a rogue key can forge an aggregate.
 
+**`ed25519_verify` under a small-order key is `true` for forged signatures.** ZIP-215 (`signing.md` §1.1) does not
+refuse a key of small order, and under such a key a signature with `S = 0` and a small-order `R` verifies for every
+message: `ed25519_verify(00…00 (32 bytes), m, 00…00 (64 bytes))` is `true` for every `m`. The operation keeps the
+consensus rule and does not refuse these keys. A program that authorises by `ed25519_verify` must therefore check the
+key itself: it must compare it with a key fixed in the program or held in its trusted state, admitted only after a
+check that it is not of small order, and must never authorise under a key that is unset, zeroed, or taken from the
+caller's input. A program whose owner key is unset or zero is otherwise authorised by anyone.
+
 The BN254 family follows metakit's byte formats. G1 points are 64 bytes `x‖y`, and `(0,0)` is the point at infinity.
 G2 points are 128 bytes, imaginary part first (EVM order). Scalars and field elements are 32 bytes and must be
 canonical (less than the modulus).
