@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 
@@ -21,7 +22,7 @@ object TrieVectors {
 
   private val T = TrieHashing[Sha256]
 
-  private def orDie[A](e: Either[TrieError, A]): A = e.fold(err => throw new IllegalStateException(err.toString), identity)
+  private def orDie[A](e: Either[TrieError, A]): A = ProofFixture.get(e)
 
   private val fixedEntries: List[(ByteVector, ByteVector)] =
     List(hex"0000", hex"0001", hex"00ff", hex"8000", hex"ffff", hex"7f80").zipWithIndex.map {
@@ -112,10 +113,11 @@ object TrieVectors {
     case _                         => Vector.empty
   }
 
-  private def arrayOf(rs: Vector[CanonicalValue]): CanonicalValue = CanonicalValue.array(rs).fold(e => sys.error(e.toString), identity)
+  private def arrayOf(rs: Vector[CanonicalValue]): CanonicalValue =
+    CanonicalValue.array(rs).fold(e => throw ProofFixture.Failure(e), identity)
 
   private def record(fields: (String, CanonicalValue)*): CanonicalValue =
-    CanonicalValue.map(fields).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.map(fields).fold(e => throw ProofFixture.Failure(e), identity)
 
   private def seg(n: Long, b: ByteVector): CanonicalValue = record("n" -> CanonicalValue.CInt(n), "b" -> CanonicalValue.bytes(b))
 

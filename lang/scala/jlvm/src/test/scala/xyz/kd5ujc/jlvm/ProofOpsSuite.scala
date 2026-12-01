@@ -4,11 +4,11 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
-import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleHashing, MerkleTree}
-import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieHashing, TrieProofs}
-import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleErrorKind, MerkleHashing, MerkleTree}
+import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieErrorKind, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.hash.{HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 import io.circe.Json
@@ -30,20 +30,28 @@ object ProofOpsSuite extends IOSuite {
   private def call(jlvm: Jlvm, op: Op, args: CanonicalValue*): Either[JlvmError, CanonicalValue] = {
     val names = args.indices.map(i => s"a$i").toVector
     val program =
-      Program.from(Expr.Apply(op, names.map(n => Expr.Var(VarRef.Data(Vector(n)), scala.None)))).fold(e => sys.error(e.message), identity)
-    val data = CanonicalValue.map(names.zip(args)).fold(e => sys.error(e.toString), identity)
+      get(Program.from(Expr.Apply(op, names.map(n => Expr.Var(VarRef.Data(Vector(n)), scala.None)))))
+    val data = get(CanonicalValue.map(names.zip(args)))
     jlvm.evaluate(program, data, Map.empty, Config()).result
   }
 
-  private def isCrypto(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
-    case Left(JlvmError.Crypto(_, _)) => true
-    case _                            => false
-  }
+  /** A structure's refusal as the `Crypto` error's cause (jlvm.md §3), retained exactly. */
+  private def merkleRefused(op: Op, e: MerkleError): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Merkle(e))))
+  private def trieRefused(op: Op, e: TrieError): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Trie(e))))
 
-  /** Not covered is a `Crypto` error (jlvm.md §6) carrying the typed `TrieError.NotCovered`. */
-  private def notCovered(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
-    case Left(JlvmError.Crypto(_, CryptoReason.Refused(CryptoCause.Trie(xyz.kd5ujc.accumulators.trie.TrieError.NotCovered(_)), _))) => true
-    case _                                                                                                                          => false
+  /** Not covered is a `Crypto` error (jlvm.md §6) carrying the typed `TrieError.NotCovered` of the query. */
+  private def notCovered(op: Op, query: TrieError.Query): Either[JlvmError, CanonicalValue] = trieRefused(op, TrieError.NotCovered(query))
+
+  /** The kind of the structure's refusal a `Crypto` error carries, if it carries one. */
+  private def merkleKind(r: Either[JlvmError, CanonicalValue]): Option[MerkleErrorKind] = r match {
+    case Left(JlvmError.Crypto(_, CryptoReason.Refused(CryptoCause.Merkle(e), Role.Argument))) => Some(e.kind)
+    case _                                                                                     => scala.None
+  }
+  private def trieKind(r: Either[JlvmError, CanonicalValue]): Option[TrieErrorKind] = r match {
+    case Left(JlvmError.Crypto(Op.TrieVerify, CryptoReason.Refused(CryptoCause.Trie(e), Role.Argument))) => Some(e.kind)
+    case _                                                                                               => scala.None
   }
 
   // ---- Merkle
@@ -76,7 +84,7 @@ object ProofOpsSuite extends IOSuite {
     }
   }
 
-  test("every malformed proof of merkle_v1 and trie_v1 is a Crypto error, whichever kind the decoder or verifier gives") { f =>
+  test("every malformed proof of merkle_v1 and trie_v1 is a Crypto error caused by the row's kind") { f =>
     IO {
       val emptyRoot = str(f.trie.hcursor.downField("emptyRoot"))
       val merkle = get(f.merkle.hcursor.downField("malformed").as[List[Json]]).foldMap { c =>
@@ -85,7 +93,8 @@ object ProofOpsSuite extends IOSuite {
           case "inclusion" => call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
           case _           => call(f.jlvm, Op.MerkleConsistencyVerify, headOf(emptyRoot, 1), headOf(emptyRoot, 3), proof)
         }
-        expect(isCrypto(r), s"merkle $name: $r")
+        val kind = MerkleErrorKind.fromWire(str(c.hcursor.downField("error")))
+        expect(kind.isDefined, s"merkle $name names a kind").and(expect.same(kind, merkleKind(r)))
       }
       val trie = get(f.trie.hcursor.downField("malformed").as[List[Json]]).foldMap { c =>
         val md = get(c.hcursor.downField("mode").as[Json])
@@ -100,7 +109,8 @@ object ProofOpsSuite extends IOSuite {
           CNull,
           cbor(str(c.hcursor.downField("cbor")))
         )
-        expect(isCrypto(r), s"trie ${str(c.hcursor.downField("name"))}: $r")
+        val kind = TrieErrorKind.fromWire(str(c.hcursor.downField("error")))
+        expect(kind.isDefined, s"trie ${str(c.hcursor.downField("name"))} names a kind").and(expect.same(kind, trieKind(r)))
       }
       merkle |+| trie
     }
@@ -139,11 +149,16 @@ object ProofOpsSuite extends IOSuite {
       expect
         .same(Right(True), call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), proof, CanonicalValue.text("rfc6962").toOption.get))
         .and(expect.same(Right(False), call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), proof)))
-        .and(expect(isCrypto(call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), outOfRange)), "index out of range"))
         .and(
-          expect(
-            isCrypto(call(f.jlvm, Op.MerkleVerify, m("root" -> CBytes(ByteVector(1))), CBytes(leaves(2)), proof)),
-            "a head without a size"
+          expect.same(
+            merkleRefused(Op.MerkleVerify, MerkleError.IndexOutOfRange(9, 8)),
+            call(f.jlvm, Op.MerkleVerify, head, CBytes(leaves(2)), outOfRange)
+          )
+        )
+        .and(
+          expect.same(
+            Left(JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(Role.Head))),
+            call(f.jlvm, Op.MerkleVerify, m("root" -> CBytes(ByteVector(1))), CBytes(leaves(2)), proof)
           )
         )
     }
@@ -181,21 +196,18 @@ object ProofOpsSuite extends IOSuite {
       expect
         .same(Right(True), call(f.jlvm, Op.MerkleVerify, head, bytes, proof))
         .and(expect.same(Right(False), call(f.jlvm, Op.MerkleVerify, head, a, proof)))
-        .and(expect(call(f.jlvm, Op.MerkleVerify, head, a, proof, text("rfc6962")).isLeft, "rfc6962 leaves are bytes only"))
+        .and(
+          expect.same(
+            Left(JlvmError.Type(Op.MerkleVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, Role.Rfc6962Leaf))),
+            call(f.jlvm, Op.MerkleVerify, head, a, proof, text("rfc6962"))
+          )
+        )
         .and(expect.same(Right(True), claim(bytes)))
         .and(expect.same(Right(False), claim(a)))
         .and(
-          expect(
-            call(
-              f.jlvm,
-              Op.TrieVerify,
-              m("fixed" -> CInt(2), "raw" -> True),
-              CBytes(trie.root.bytes),
-              CBytes(key),
-              bytes,
-              trieProof
-            ).isLeft,
-            "there is no raw mode"
+          expect.same(
+            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieModeShape)),
+            call(f.jlvm, Op.TrieVerify, m("fixed" -> CInt(2), "raw" -> True), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
           )
         )
     }
@@ -220,7 +232,7 @@ object ProofOpsSuite extends IOSuite {
           val run = (v: CanonicalValue) => call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex(key)), v, proof)
           l.hcursor.downField("result").as[String].toOption match {
             case Some("absent")     => expect.same(Right(True), run(CNull)).and(expect.same(Right(False), run(CBytes(ByteVector(1)))))
-            case Some("notCovered") => expect(notCovered(run(CNull)), s"${str(c.downField("name"))} $key is not covered: ${run(CNull)}")
+            case Some("notCovered") => expect.same(notCovered(Op.TrieVerify, TrieError.Query.Key), run(CNull))
             case _ =>
               expect
                 .same(Right(True), run(CBytes(vs(key))))
@@ -277,7 +289,7 @@ object ProofOpsSuite extends IOSuite {
           val entries = (ks: List[String]) => a(ks.map(k => a(CBytes(hex(k)), CBytes(vs(k))))*)
           val run = (ks: List[String]) => call(f.jlvm, Op.TrieRangeVerify, md, root, from, until, entries(ks), proof)
           l.hcursor.downField("result").as[String].toOption match {
-            case Some(_) => expect(notCovered(run(Nil)), s"${str(c.downField("name"))} ${l.noSpaces} is not covered: ${run(Nil)}")
+            case Some(_) => expect.same(notCovered(Op.TrieRangeVerify, TrieError.Query.Range), run(Nil))
             case None =>
               val listed = get(l.hcursor.downField("result").downField("entries").as[List[Json]]).map(e => str(e.hcursor.downField("key")))
               expect
@@ -298,7 +310,7 @@ object ProofOpsSuite extends IOSuite {
       val trie = get(
         Trie.fromEntries[Sha256](
           km,
-          vs.toList.map { case (k, v) => hex(k) -> T.valueOf(ValueCommitment.source(CBytes(v)).fold(e => sys.error(e.toString), identity)) }
+          vs.toList.map { case (k, v) => hex(k) -> T.valueOf(get(ValueCommitment.source(CBytes(v)))) }
         )
       )
       val (from, until) = (hex("0001"), Option(hex("8000")))
@@ -318,18 +330,28 @@ object ProofOpsSuite extends IOSuite {
           )
         )
         .and(
-          expect(
-            isCrypto(call(f.jlvm, Op.TrieRangeVerify, md, root, CBytes(from), CBytes(until.get), entries(inRange), keyProof)),
-            "not covered"
+          expect.same(
+            notCovered(Op.TrieRangeVerify, TrieError.Query.Range),
+            call(f.jlvm, Op.TrieRangeVerify, md, root, CBytes(from), CBytes(until.get), entries(inRange), keyProof)
           )
         )
-        .and(expect(isCrypto(call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex("000102")), CNull, keyProof)), "a key of the wrong length"))
+        .and(
+          expect.same(
+            trieRefused(Op.TrieVerify, TrieError.InvalidKey(TrieError.KeyReason.FixedLength(2, 3L))),
+            call(f.jlvm, Op.TrieVerify, md, root, CBytes(hex("000102")), CNull, keyProof)
+          )
+        )
     }
   }
 
   private def fixture(f: Fixtures, name: String): Json =
-    fixtures(f).find(x => str(x.hcursor.downField("name")) == name).getOrElse(sys.error(s"no fixture $name"))
+    get(fixtures(f).find(x => str(x.hcursor.downField("name")) == name).toRight(MissingFixture.Named(name)))
   private def text(s: String): CanonicalValue = get(CanonicalValue.text(s))
+  private def junk: CanonicalValue = m("nope" -> text("not a proof"))
+
+  /** An undecodable proof is the decoder's own refusal, retained through the operation. */
+  private def undecodable(op: Op, proof: CanonicalValue): Option[Either[JlvmError, CanonicalValue]] =
+    TrieProofs.decode[Sha256](proof).swap.toOption.map(trieRefused(op, _))
 
   test("trie_verify: a wrong root is false; an undecodable proof or a short root is a crypto error; a text root a type error") { f =>
     IO {
@@ -342,8 +364,16 @@ object ProofOpsSuite extends IOSuite {
         .same(Right(True), run(rootOf(fx), value, proofOf(fx)))
         .and(expect.same(Right(False), run(CBytes(ByteVector.fill(32)(0)), value, proofOf(fx))))
         .and(expect.same(Right(False), run(CBytes(ByteVector.fill(32)(0xff)), CNull, proofOf(fx))))
-        .and(expect(isCrypto(run(rootOf(fx), value, m("nope" -> text("not a proof")))), "an undecodable proof"))
-        .and(expect(isCrypto(run(CBytes(ByteVector(1, 2, 3)), value, proofOf(fx))), "a 3-byte root"))
+        .and(expect.same(undecodable(Op.TrieVerify, junk), Some(run(rootOf(fx), value, junk))))
+        .and(
+          expect.same(
+            Left(
+              JlvmError
+                .Crypto(Op.TrieVerify, CryptoReason.Refused(CryptoCause.Hash(HashError.InvalidLength("SHA-256", 32L, 3L)), Role.Root))
+            ),
+            run(CBytes(ByteVector(1, 2, 3)), value, proofOf(fx))
+          )
+        )
         .and(
           expect(
             run(text("not-hex"), value, proofOf(fx)) match {
@@ -375,8 +405,8 @@ object ProofOpsSuite extends IOSuite {
         .and(expect.same(Right(False), run(listed.updated(1, "0001" -> (vs("0001") :+ 0)), proofOf(full))))
         .and(expect.same(Right(False), run(List("0000" -> vs("0001"), "0001" -> vs("0000"), "00ff" -> vs("00ff")), proofOf(full))))
         .and(expect.same(Right(False), run(listed.take(2) ++ List("0080" -> ByteVector(9)) ++ listed.drop(2), proofOf(full))))
-        .and(expect(notCovered(run(listed.take(2), proofOf(partial))), "a key proof does not cover the prefix"))
-        .and(expect(isCrypto(run(listed, m("nope" -> text("x")))), "an undecodable proof"))
+        .and(expect.same(notCovered(Op.TriePrefixVerify, TrieError.Query.Prefix), run(listed.take(2), proofOf(partial))))
+        .and(expect.same(undecodable(Op.TriePrefixVerify, junk), Some(run(listed, junk))))
     }
   }
 
@@ -396,7 +426,7 @@ object ProofOpsSuite extends IOSuite {
       expect
         .same(Right(text("denied")), gate("0001"))
         .and(expect.same(Right(text("allowed")), gate("8001")))
-        .and(expect(isCrypto(gate("0000")), "not covered is neither present nor absent"))
+        .and(expect.same(notCovered(Op.TrieVerify, TrieError.Query.Key), gate("0000")))
     }
   }
 }

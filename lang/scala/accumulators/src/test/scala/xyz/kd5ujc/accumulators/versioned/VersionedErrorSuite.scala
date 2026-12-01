@@ -54,7 +54,7 @@ object VersionedErrorSuite extends SimpleIOSuite {
   }
 
   pureTest("trie conversion preserves causes and translates only the producer weight limit") {
-    val cause = TrieError.MissingNode("ab")
+    val cause = TrieError.MissingNode(ByteVector(0xab))
     expect
       .same(VersionedTrieError.Trie(cause), fromTrie(cause))
       .and(expect.same(VersionedTrieError.TooLarge(LimitSubject.Proof, 123), fromTrie(TrieError.TooLarge(123))))

@@ -4,6 +4,7 @@ import cats.syntax.all._
 
 import scala.util.Random
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.accumulators.trie.Node.{Branch, Leaf}
 import xyz.kd5ujc.core.canonical.Cbor
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
@@ -37,7 +38,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
     ops.foldLeft(Map.empty: Model) { case (m, (k, v)) => v.fold(m - k)(m.updated(k, _)) }
 
   private def build(mode: KeyMode, ops: List[(ByteVector, Option[Digest[Sha256]])]): Trie[Sha256] =
-    Trie.empty[Sha256](mode).update(ops).fold(e => throw new AssertionError(e.toString), identity)
+    Trie.empty[Sha256](mode).update(ops).fold(e => throw ProofFixture.Failure(e), identity)
 
   /** Applies the ops in batches of the given sizes, so every commit after the first releases an old root. */
   private def buildIncrementally(mode: KeyMode, ops: List[(ByteVector, Option[Digest[Sha256]])], sizes: LazyList[Int]): Trie[Sha256] = {
@@ -47,7 +48,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
         case Nil => t
         case _ =>
           val n = sizes.headOption.getOrElse(1).max(1)
-          go(t.update(rest.take(n)).fold(e => throw new AssertionError(e.toString), identity), rest.drop(n), sizes.drop(1))
+          go(t.update(rest.take(n)).fold(e => throw ProofFixture.Failure(e), identity), rest.drop(n), sizes.drop(1))
       }
     go(Trie.empty[Sha256](mode), ops, sizes)
   }
@@ -97,7 +98,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
           val t = buildIncrementally(mode, ops, LazyList.continually(new Random(seed).nextInt(3) + 1))
           val nodes = t.storedNodes
           val reachable = TrieEngine
-            .collect[Either[TrieError, *], Sha256](h => nodes.get(h).map(_._1).toRight(TrieError.MissingNode(h.hex)), t.rootOption.toList)
+            .collect[Either[TrieError, *], Sha256](h => nodes.get(h).map(_._1).toRight(TrieError.MissingNode(h.bytes)), t.rootOption.toList)
             .toOption
             .get
           val parents = nodes.values.toList.flatMap {
@@ -117,7 +118,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
     bothModes { mode =>
       forall(opsGen(mode)) { ops =>
         val full = build(mode, ops)
-        val emptied = model(ops).keys.foldLeft(full)((t, k) => t.remove(k).fold(e => throw new AssertionError(e.toString), identity))
+        val emptied = model(ops).keys.foldLeft(full)((t, k) => t.remove(k).fold(e => throw ProofFixture.Failure(e), identity))
         expect.same(0, emptied.nodeCount).and(expect.same(T.empty, emptied.root))
       }
     }.sequence.map(_.reduce(_ and _))
@@ -143,10 +144,15 @@ object TrieSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("keys are validated by mode") {
-    expect(Trie.empty[Sha256](fixed2).put(hex"01", value(1)).isLeft, "fixed(2) rejects 1-byte keys")
-      .and(expect(Trie.empty[Sha256](variable4).put(hex"0102030405", value(1)).isLeft, "variable(4) rejects 5-byte keys"))
+    import TrieError.KeyReason._
+    expect
+      .same(Left(TrieError.InvalidKey(FixedLength(2, 1L))), Trie.empty[Sha256](fixed2).put(hex"01", value(1)))
+      .and(expect.same(Left(TrieError.InvalidKey(VariableLength(4, 5L))), Trie.empty[Sha256](variable4).put(hex"0102030405", value(1))))
       .and(expect(Trie.empty[Sha256](variable4).put(hex"", value(1)).isRight, "variable mode accepts the empty key"))
-      .and(expect(KeyMode.fixed(0).isLeft && KeyMode.fixed(1025).isLeft && KeyMode.variable(65536).isLeft, "limits are enforced"))
+      .and(expect.same(Left(TrieError.InvalidKey(FixedWidth(0, 1024))), KeyMode.fixed(0)))
+      .and(expect.same(Left(TrieError.InvalidKey(FixedWidth(1025, 1024))), KeyMode.fixed(1025)))
+      .and(expect.same(Left(TrieError.InvalidKey(VariableWidth(65536, 65535))), KeyMode.variable(65536)))
+      .and(expect.same(Left(TrieError.InvalidKey(VariableWidth(-1, 65535))), KeyMode.variable(-1)))
   }
 
   pureTest("prefix keys coexist in variable mode") {
@@ -249,10 +255,15 @@ object TrieSuite extends SimpleIOSuite with Checkers {
       TrieProof[Sha256](Some(ProofNode.PBranch(BitVector.low(8), Some(value(9)), Some(ProofNode.PLeaf(BitVector.low(7), value(1))), None)))
     val valuedRoot = T.branch(BitVector.low(8), Some(value(9)), Some(T.leaf(BitVector.low(7), value(1))), None)
     val shortLeaf = TrieProof[Sha256](Some(ProofNode.PLeaf(BitVector.low(8), value(1))))
-    expect(TrieProofs.verify(fixed2, lonelyRoot, lonely).isLeft, "one child and no value is not a valid branch")
-      .and(expect(TrieProofs.verify(fixed2, valuedRoot, valued).isLeft, "fixed mode forbids branch values"))
+    import TrieError.ProofReason._
+    expect
+      .same(Left(TrieError.InvalidProof(BranchChildren)), TrieProofs.verify(fixed2, lonelyRoot, lonely))
+      .and(expect.same(Left(TrieError.InvalidProof(BranchValue(8L, fixed2))), TrieProofs.verify(fixed2, valuedRoot, valued)))
       .and(expect(TrieProofs.verify(variable4, valuedRoot, valued).isRight, "variable mode allows them"))
-      .and(expect(TrieProofs.verify(fixed2, T.leaf(BitVector.low(8), value(1)), shortLeaf).isLeft, "fixed(2) leaves must end at bit 16"))
+      .and(
+        expect
+          .same(Left(TrieError.InvalidProof(LeafEnd(8L, fixed2))), TrieProofs.verify(fixed2, T.leaf(BitVector.low(8), value(1)), shortLeaf))
+      )
   }
 
   test("proofs round-trip through the flat canonical encoding") {
@@ -263,7 +274,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
         val decoded = TrieProofs
           .encode(proof)
           .map(xyz.kd5ujc.core.canonical.CanonicalGens.encoded)
-          .flatMap(b => Cbor.decode(b).leftMap(e => TrieError.Encoding(e.toString)))
+          .flatMap(b => Cbor.decode(b).leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Canonical(e))))
           .flatMap(TrieProofs.decode[Sha256])
         expect.same(Right(proof), decoded)
     }
@@ -331,9 +342,11 @@ object TrieSuite extends SimpleIOSuite with Checkers {
         expect
           .same(Right(true), v.holds(a.bits, m.get(a)))
           .and(expect.same(Right(false), v.holds(a.bits, Some(T.value(hex"ff")))))
-          .and(expect(covered || v.holds(b.bits, m.get(b)) == Left(TrieError.NotCovered("the key")), s"key ${b.toHex}"))
-          .and(expect(v.listsRange(BitVector.empty, None, listing).fold(_ == TrieError.NotCovered("the range"), _ => m.size <= 1)))
-          .and(expect(v.listsPrefix(BitVector.empty, listing).fold(_ == TrieError.NotCovered("the prefix"), _ => m.size <= 1)))
+          .and(expect(covered || v.holds(b.bits, m.get(b)) == Left(TrieError.NotCovered(TrieError.Query.Key)), s"key ${b.toHex}"))
+          .and(
+            expect(v.listsRange(BitVector.empty, None, listing).fold(_ == TrieError.NotCovered(TrieError.Query.Range), _ => m.size <= 1))
+          )
+          .and(expect(v.listsPrefix(BitVector.empty, listing).fold(_ == TrieError.NotCovered(TrieError.Query.Prefix), _ => m.size <= 1)))
     }
   }
 
@@ -342,8 +355,9 @@ object TrieSuite extends SimpleIOSuite with Checkers {
     val lonely = TrieProof[Sha256](Some(ProofNode.PBranch(BitVector.empty, None, Some(leafA), None)))
     val lonelyRoot = T.branch(BitVector.empty, None, Some(T.leaf(BitVector.low(15), value(1))), None)
     val decoded = TrieProofs.encode(lonely).flatMap(TrieProofs.decode[Sha256])
-    expect(decoded.left.exists(_.isInstanceOf[TrieError.Encoding]), s"decoded: $decoded")
-      .and(expect(TrieProofs.verify(fixed2, lonelyRoot, lonely).left.exists(_.isInstanceOf[TrieError.InvalidProof]), "in memory"))
+    expect
+      .same(Left(TrieError.Encoding(TrieError.EncodingReason.BranchChildren)), decoded)
+      .and(expect.same(Left(TrieError.InvalidProof(TrieError.ProofReason.BranchChildren)), TrieProofs.verify(fixed2, lonelyRoot, lonely)))
   }
 
   test("a batch proof is no larger than the separate proofs combined") {
@@ -451,16 +465,20 @@ object TrieSuite extends SimpleIOSuite with Checkers {
     // a host's lazy BitVector of Long.MaxValue bits: adding it to a depth would wrap negative and pass the bound
     val huge = BitVector.low(Long.MaxValue)
     val stub = ProofNode.Stub(value(1))
-    def refused(node: ProofNode[Sha256], mode: KeyMode) =
-      TrieProofs.verify(mode, value(2), TrieProof(Some(node))) match {
-        case Left(TrieError.InvalidProof(_) | TrieError.Encoding(_)) => success
-        case other                                                   => failure(s"expected InvalidProof or Encoding, got $other")
-      }
-    refused(ProofNode.PLeaf(huge, value(3)), fixed2)
-      .and(refused(ProofNode.PLeaf(huge, value(3)), variable4))
-      .and(refused(ProofNode.PBranch(huge, None, Some(stub), Some(stub)), fixed2))
-      .and(refused(ProofNode.PBranch(huge, Some(value(3)), Some(stub), None), variable4))
-      .and(refused(ProofNode.PBranch(BitVector.low(16), None, Some(stub), Some(stub)), fixed2))
+    // a lazy segment's weight passes MaxProofWeight, so it is refused as decoding would; a bounded one by its length
+    val heavy = Left(TrieError.Encoding(TrieError.EncodingReason.ProofWeight(16777216L)))
+    def refused(node: ProofNode[Sha256], mode: KeyMode) = TrieProofs.verify(mode, value(2), TrieProof(Some(node)))
+    expect
+      .same(heavy, refused(ProofNode.PLeaf(huge, value(3)), fixed2))
+      .and(expect.same(heavy, refused(ProofNode.PLeaf(huge, value(3)), variable4)))
+      .and(expect.same(heavy, refused(ProofNode.PBranch(huge, None, Some(stub), Some(stub)), fixed2)))
+      .and(expect.same(heavy, refused(ProofNode.PBranch(huge, Some(value(3)), Some(stub), None), variable4)))
+      .and(
+        expect.same(
+          Left(TrieError.InvalidProof(TrieError.ProofReason.BranchSegment(16L, fixed2))),
+          refused(ProofNode.PBranch(BitVector.low(16), None, Some(stub), Some(stub)), fixed2)
+        )
+      )
       // and encoding one refuses it by the proof weight before its bytes are built
       .and(expect.same(Left(TrieError.TooLarge(16777216L)), TrieProofs.encode(TrieProof(Some(ProofNode.PLeaf(huge, value(3)))))))
       .and(
@@ -479,10 +497,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
     expect
       .same(Left(TrieError.TooLarge(16777216L)), TrieProofs.encode(proof))
       .and(
-        TrieProofs.verify(fixed2, value(2), proof) match {
-          case Left(TrieError.Encoding(_)) => success
-          case other                       => failure(s"expected Encoding, got $other")
-        }
+        expect.same(Left(TrieError.Encoding(TrieError.EncodingReason.ProofWeight(16777216L))), TrieProofs.verify(fixed2, value(2), proof))
       )
   }
 

@@ -48,7 +48,11 @@ object CanonicalEmitterSuite extends FunSuite {
       QName("crypto-errors", "vrf-error"),
       QName("crypto-errors", "kes-error"),
       QName("crypto-errors", "zk-error"),
-      QName("crypto-errors", "groth16-error")
+      QName("crypto-errors", "groth16-error"),
+      QName("proofs-errors", "merkle-error"),
+      QName("proofs-errors", "trie-error"),
+      QName("proofs-errors", "poseidon-merkle-error"),
+      QName("proofs-errors", "versioned-trie-error")
     )
     val cddl = """extra-kind = "Failed" / "Missing"
                   |extra = { "kind": "Failed" // "kind": "Missing" }
@@ -58,7 +62,7 @@ object CanonicalEmitterSuite extends FunSuite {
       .same(rules, NativeErrorFamily.values.toVector.map(_.rule))
       .and(expect.same(NativeErrorFamily.values.toVector.map(Some(_)), rules.map(NativeErrorFamily.fromRule)))
       .and(expect.same(None, NativeErrorFamily.fromRule(QName("jlvm-errors", "extra"))))
-      .and(expect.same(Vector.fill(10)(None), rules.map(q => NativeErrorFamily.fromRule(QName("other", q.name)))))
+      .and(expect.same(Vector.fill(rules.size)(None), rules.map(q => NativeErrorFamily.fromRule(QName("other", q.name)))))
       .and(expect(generated.exists(_.contains("sealed trait Extra")), "an additional error family in the same module is generated"))
   }
 

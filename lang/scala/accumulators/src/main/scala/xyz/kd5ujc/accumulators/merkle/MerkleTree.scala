@@ -49,12 +49,6 @@ object MerkleHashing {
   }
 }
 
-/**
- * Why a Merkle proof failed: generated from `shared/schemas/proofs-errors.cddl`, with the Rust and TypeScript SDKs'
- * kinds and fields. A claimed leaf heavier than `ProofInput.MaxProofWeight` is `TooLarge`, refused before it is hashed.
- */
-export xyz.kd5ujc.models.proofs_errors.{MerkleError, MerkleErrorKind}
-
 /** An audit path for leaf `index` of a tree of `size` leaves; `0 <= index < size` by construction. */
 final case class InclusionProof[H] private[merkle] (index: Long, size: Long, path: Vector[Digest[H]])
 
@@ -232,8 +226,8 @@ object MerkleVerifier {
     else
       walkInclusion(proof.path.toList, proof.index, proof.size - 1, leafHash).flatMap {
         case (sn, computed) =>
-          if (sn != 0) MerkleError.InvalidProof("path is too short for the tree size").asLeft
-          else Either.cond(computed == root, (), MerkleError.RootMismatch(root.hex, computed.hex))
+          if (sn != 0) MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Inclusion)).asLeft
+          else Either.cond(computed == root, (), MerkleError.RootMismatch(root.bytes, computed.bytes))
       }
 
   @tailrec
@@ -242,7 +236,7 @@ object MerkleVerifier {
   ): Either[MerkleError, (Long, Digest[H])] =
     path match {
       case Nil               => (sn, r).asRight
-      case _ :: _ if sn == 0 => MerkleError.InvalidProof("path is too long for the tree size").asLeft
+      case _ :: _ if sn == 0 => MerkleError.InvalidProof(MerkleError.ProofReason.PathTooLong(MerkleError.ProofForm.Inclusion)).asLeft
       case p :: rest =>
         if ((fn & 1) == 1 || fn == sn) {
           val (f, s) = if ((fn & 1) == 0) shiftUntilOddOrZero(fn, sn) else (fn, sn)
@@ -257,20 +251,20 @@ object MerkleVerifier {
     val (m, n) = (proof.oldSize, proof.newSize)
     if (m < 0 || m > n) MerkleError.InvalidSizes(m, n).asLeft
     else if (m == 0)
-      Either.cond(proof.path.isEmpty && oldRoot == M.empty, (), MerkleError.InvalidProof("size 0 needs an empty proof and the empty root"))
+      Either.cond(proof.path.isEmpty && oldRoot == M.empty, (), MerkleError.InvalidProof(MerkleError.ProofReason.EmptyOldTree))
     else if (m == n)
-      Either.cond(proof.path.isEmpty && oldRoot == newRoot, (), MerkleError.InvalidProof("equal sizes need an empty proof and equal roots"))
+      Either.cond(proof.path.isEmpty && oldRoot == newRoot, (), MerkleError.InvalidProof(MerkleError.ProofReason.EqualSizes))
     else {
       val path = if (java.lang.Long.bitCount(m) == 1) oldRoot :: proof.path.toList else proof.path.toList
       path match {
-        case Nil => MerkleError.InvalidProof("empty consistency path").asLeft
+        case Nil => MerkleError.InvalidProof(MerkleError.ProofReason.EmptyPath).asLeft
         case first :: rest =>
           val (fn, sn) = shiftWhileOdd(m - 1, n - 1)
           walkConsistency(rest, fn, sn, first, first).flatMap {
             case (s, fr, sr) =>
-              if (s != 0) MerkleError.InvalidProof("path is too short for the sizes").asLeft
-              else if (fr != oldRoot) MerkleError.RootMismatch(oldRoot.hex, fr.hex).asLeft
-              else Either.cond(sr == newRoot, (), MerkleError.RootMismatch(newRoot.hex, sr.hex))
+              if (s != 0) MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Consistency)).asLeft
+              else if (fr != oldRoot) MerkleError.RootMismatch(oldRoot.bytes, fr.bytes).asLeft
+              else Either.cond(sr == newRoot, (), MerkleError.RootMismatch(newRoot.bytes, sr.bytes))
           }
       }
     }
@@ -282,7 +276,7 @@ object MerkleVerifier {
   ): Either[MerkleError, (Long, Digest[H], Digest[H])] =
     path match {
       case Nil               => (sn, fr, sr).asRight
-      case _ :: _ if sn == 0 => MerkleError.InvalidProof("path is too long for the sizes").asLeft
+      case _ :: _ if sn == 0 => MerkleError.InvalidProof(MerkleError.ProofReason.PathTooLong(MerkleError.ProofForm.Consistency)).asLeft
       case c :: rest =>
         if ((fn & 1) == 1 || fn == sn) {
           val (f, s) = if ((fn & 1) == 0) shiftUntilOddOrZero(fn, sn) else (fn, sn)

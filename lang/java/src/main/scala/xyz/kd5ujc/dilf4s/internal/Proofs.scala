@@ -5,7 +5,7 @@ import cats.syntax.all._
 import scala.jdk.CollectionConverters._
 
 import xyz.kd5ujc.accumulators.merkle._
-import xyz.kd5ujc.accumulators.poseidon.{PoseidonMerkleProof, PoseidonMerkleTree}
+import xyz.kd5ujc.accumulators.poseidon.{PoseidonMerkleError, PoseidonMerkleProof, PoseidonMerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieHashing, TrieProofs}
 import xyz.kd5ujc.accumulators.versioned._
 import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
@@ -40,14 +40,19 @@ object Proofs {
   private def merkle[A](e: Either[MerkleError, A]): Result[A, JMerkleError] = Values.result(e.left.map(Errors.merkleError))
   private def trie[A](e:   Either[TrieError, A]): Result[A, JTrieError] = Values.result(e.left.map(Errors.trieError))
 
+  private def trieDigest(subject: TrieError.DigestSubject)(e: xyz.kd5ujc.core.hash.HashError): TrieError =
+    TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(subject, e))
+
   private def hashing[H](tagged: Boolean)(using Hasher[H]): MerkleHashing[H] =
     if (tagged) MerkleHashing.tagged[H] else MerkleHashing.rfc6962[H]
 
-  private def digests[H](ds: java.util.List[Array[Byte]])(using h: Hasher[H]): Either[MerkleError, Vector[Digest[H]]] =
-    ds.asScala.toVector.traverse(d => Digest.fromBytes[H](bv(d)).leftMap(e => MerkleError.Encoding(e.toString): MerkleError))
+  private def digests[H](subject: Int => MerkleError.DigestSubject)(ds: java.util.List[Array[Byte]])(
+    using h: Hasher[H]
+  ): Either[MerkleError, Vector[Digest[H]]] =
+    MerkleCodec.digests[H](subject)(ds.asScala.toVector.map(bv))
 
-  private def digest[H](d: Array[Byte], what: String)(using h: Hasher[H]): Either[MerkleError, Digest[H]] =
-    Digest.fromBytes[H](bv(d)).leftMap(e => MerkleError.Encoding(s"$what: $e"))
+  private def digest[H](d: Array[Byte], subject: MerkleError.DigestSubject)(using h: Hasher[H]): Either[MerkleError, Digest[H]] =
+    MerkleCodec.digest[H](subject)(bv(d))
 
   // ---- Merkle trees (docs/specs/merkle.md)
 
@@ -69,7 +74,7 @@ object Proofs {
   private def merkleRootOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]]): Result[Array[Byte], JMerkleError] = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(digests[H](leafHashes).map(ds => MerkleTree.fromLeafHashes[H](ds).root.bytes.toArray))
+    merkle(digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes).map(ds => MerkleTree.fromLeafHashes[H](ds).root.bytes.toArray))
   }
 
   private def inclusionOf[H](p: InclusionProof[H]): xyz.kd5ujc.dilf4s.Merkle.InclusionProof =
@@ -79,10 +84,10 @@ object Proofs {
     new xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof(p.oldSize, p.newSize, p.path.map(_.bytes.toArray).asJava)
 
   private def inclusion[H: Hasher](p: xyz.kd5ujc.dilf4s.Merkle.InclusionProof): Either[MerkleError, InclusionProof[H]] =
-    digests[H](p.path()).flatMap(InclusionProof.from(p.index(), p.size(), _))
+    digests[H](MerkleError.DigestSubject.Path(_))(p.path()).flatMap(InclusionProof.from(p.index(), p.size(), _))
 
   private def consistency[H: Hasher](p: xyz.kd5ujc.dilf4s.Merkle.ConsistencyProof): Either[MerkleError, ConsistencyProof[H]] =
-    digests[H](p.path()).flatMap(ConsistencyProof.from(p.oldSize(), p.newSize(), _))
+    digests[H](MerkleError.DigestSubject.Path(_))(p.path()).flatMap(ConsistencyProof.from(p.oldSize(), p.newSize(), _))
 
   def inclusionProof(
     tagged:     Boolean,
@@ -94,7 +99,11 @@ object Proofs {
   private def inclusionProofOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]], index: Long) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(digests[H](leafHashes).flatMap(ds => MerkleTree.fromLeafHashes[H](ds).inclusionProof(index)).map(inclusionOf))
+    merkle(
+      digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes)
+        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).inclusionProof(index))
+        .map(inclusionOf)
+    )
   }
 
   def consistencyProof(
@@ -107,7 +116,11 @@ object Proofs {
   private def consistencyProofOf[H](h: Hasher[H], tagged: Boolean, leafHashes: java.util.List[Array[Byte]], oldSize: Long) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle(digests[H](leafHashes).flatMap(ds => MerkleTree.fromLeafHashes[H](ds).consistencyProof(oldSize)).map(consistencyOf))
+    merkle(
+      digests[H](MerkleError.DigestSubject.LeafHashes(_))(leafHashes)
+        .flatMap(ds => MerkleTree.fromLeafHashes[H](ds).consistencyProof(oldSize))
+        .map(consistencyOf)
+    )
   }
 
   /** RFC 9162 section 2.1.3.2 under either hashing: `false` for a proof of another root or a path that does not fit. */
@@ -135,9 +148,15 @@ object Proofs {
   ) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle((digest[H](root, "root"), digest[H](leafHash, "leaf hash"), inclusion[H](proof)).tupled.flatMap {
-      case (r, l, p) => verdict(MerkleVerifier.inclusion(r, l, p))
-    })
+    merkle(
+      (
+        digest[H](root, MerkleError.DigestSubject.Root),
+        digest[H](leafHash, MerkleError.DigestSubject.LeafHash),
+        inclusion[H](proof)
+      ).tupled.flatMap {
+        case (r, l, p) => verdict(MerkleVerifier.inclusion(r, l, p))
+      }
+    )
   }
 
   /** RFC 9162 section 2.1.4.2 under either hashing. */
@@ -158,9 +177,15 @@ object Proofs {
   ) = {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
-    merkle((digest[H](oldRoot, "old root"), digest[H](newRoot, "new root"), consistency[H](proof)).tupled.flatMap {
-      case (o, n, p) => verdict(MerkleVerifier.consistency(o, n, p))
-    })
+    merkle(
+      (
+        digest[H](oldRoot, MerkleError.DigestSubject.OldRoot),
+        digest[H](newRoot, MerkleError.DigestSubject.NewRoot),
+        consistency[H](proof)
+      ).tupled.flatMap {
+        case (o, n, p) => verdict(MerkleVerifier.consistency(o, n, p))
+      }
+    )
   }
 
   def encodeInclusion(a: Algorithm, p: xyz.kd5ujc.dilf4s.Merkle.InclusionProof): Result[CanonicalValue, JMerkleError] =
@@ -204,7 +229,7 @@ object Proofs {
   private def verifyLeafOf[H](h: Hasher[H], root: Array[Byte], size: Long, leaf: CanonicalValue, proof: CanonicalValue) = {
     given Hasher[H] = h
     merkle(
-      digest[H](root, "head.root")
+      digest[H](root, MerkleError.DigestSubject.HeadRoot)
         .flatMap(r => MerkleCodec.verifyLeaf[H](r, size, leaf, proof)(using h, MerkleHashing.tagged[H]))
         .map(java.lang.Boolean.valueOf)
     )
@@ -244,10 +269,9 @@ object Proofs {
   private def trieRootOf[H](h: Hasher[H], m: KeyMode, entries: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]) = {
     given Hasher[H] = h
     trie(
-      entries.asScala.toList
-        .traverse(e =>
-          Digest.fromBytes[H](bv(e.getValue)).bimap(x => TrieError.Encoding(s"a value hash: $x"): TrieError, bv(e.getKey) -> _)
-        )
+      entries.asScala.toList.zipWithIndex.traverse {
+        case (e, i) => Digest.fromBytes[H](bv(e.getValue)).bimap(trieDigest(TrieError.DigestSubject.ValueHash(i)), bv(e.getKey) -> _)
+      }
         .flatMap(Trie.fromEntries[H](m, _)(using TrieHashing.tagged[H]))
         .map(_.root.bytes.toArray)
     )
@@ -282,7 +306,7 @@ object Proofs {
     }
     trie(
       for {
-        r <- Digest.fromBytes[H](bv(root)).leftMap(e => TrieError.Encoding(s"root: $e"): TrieError)
+        r <- Digest.fromBytes[H](bv(root)).leftMap(trieDigest(TrieError.DigestSubject.Root))
         p <- TrieProofs.decode[H](proof)
         v <- TrieProofs.verify(m, r, p)
       } yield
@@ -382,7 +406,7 @@ object Proofs {
       for {
         paths <- pairs(entries).traverse {
           case (k, v) =>
-            if (v == CanonicalValue.CNull) (TrieError.Encoding("an entry is [key, value], with a value"): TrieError).asLeft
+            if (v == CanonicalValue.CNull) (TrieError.Encoding(TrieError.EncodingReason.NullEntryValue): TrieError).asLeft
             else m.path(k).map(_ -> v)
         }
         _ <- ProofInput.claimed(paths.map(_._2))(TrieError.TooLarge(_))
@@ -390,7 +414,7 @@ object Proofs {
           case (p, v) =>
             ValueCommitment.source(v).bimap(e => TrieError.TooLarge(e.limit): TrieError, s => p -> summon[TrieHashing[H]].valueOf(s))
         }
-        r <- Digest.fromBytes[H](bv(root)).leftMap(e => TrieError.Encoding(s"root: $e"): TrieError)
+        r <- Digest.fromBytes[H](bv(root)).leftMap(trieDigest(TrieError.DigestSubject.Root))
         p <- TrieProofs.decode[H](proof)
         v <- TrieProofs.verify(m, r, p) match {
           case Right(v)                           => Option(v).asRight
@@ -604,7 +628,7 @@ object Proofs {
 
   private def poseidon[A](e: Either[xyz.kd5ujc.core.hash.PoseidonError, A]): Result[A, JPoseidonError] =
     Values.result(e.left.map(Errors.poseidonError))
-  private def poseidonTree[A](e: Either[xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError, A]): Result[A, JPoseidonMerkleError] =
+  private def poseidonTree[A](e: Either[PoseidonMerkleError, A]): Result[A, JPoseidonMerkleError] =
     Values.result(e.left.map(Errors.poseidonMerkleError))
 
   val FrModulus: java.math.BigInteger = Fr.Modulus.bigInteger
@@ -631,25 +655,26 @@ object Proofs {
   /** The reference's proof of `p`: positions and siblings checked (`PoseidonMerkleProof.from`), each sibling in Fr. */
   private def proof(
     p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof
-  ): Either[xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError, PoseidonMerkleProof] =
+  ): Either[PoseidonMerkleError, PoseidonMerkleProof] =
     p.siblings()
       .asScala
       .toVector
-      .traverse(s => fr(s).leftMap(e => xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(s"a sibling: ${e.kind}")))
+      .zipWithIndex
+      .traverse { case (s, i) => fr(s).leftMap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Sibling(i))) }
       .flatMap(PoseidonMerkleProof.from(BigInt(p.position()), _))
 
   def poseidonProofCheck(p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof): Result[xyz.kd5ujc.dilf4s.Poseidon.MerkleProof, JPoseidonMerkleError] =
     poseidonTree(proof(p).map(proofOf))
 
-  /** `what`, an element of Fr (the reference's types hold no other), or `Encoding` naming it. */
-  private def element(what: String, f: java.math.BigInteger): Either[xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError, Fr] =
-    fr(f).leftMap(e => xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(s"$what: ${e.kind}"))
+  /** `f`, an element of Fr (the reference's types hold no other), or `Encoding` naming `subject`. */
+  private def element(subject: PoseidonMerkleError.ElementSubject, f: java.math.BigInteger): Either[PoseidonMerkleError, Fr] =
+    fr(f).leftMap(PoseidonMerkleProof.element(subject))
 
   def poseidonComputeRoot(
     leaf: java.math.BigInteger,
     p:    xyz.kd5ujc.dilf4s.Poseidon.MerkleProof
   ): Result[java.math.BigInteger, JPoseidonMerkleError] =
-    poseidonTree((element("the leaf", leaf), proof(p)).mapN(PoseidonMerkleTree.computeRoot).map(out))
+    poseidonTree((element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p)).mapN(PoseidonMerkleTree.computeRoot).map(out))
 
   /** `PoseidonMerkleTree.verifyInclusion`: the leaf, the proof and the root checked first, each as the reference types it. */
   def poseidonVerifyInclusion(
@@ -658,7 +683,7 @@ object Proofs {
     root: java.math.BigInteger
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      (element("the leaf", leaf), proof(p), element("the root", root))
+      (element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
         .mapN(PoseidonMerkleTree.verifyInclusion)
         .map(java.lang.Boolean.valueOf)
     )
@@ -668,7 +693,11 @@ object Proofs {
     p:    xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
     root: java.math.BigInteger
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
-    poseidonTree((proof(p), element("the root", root)).mapN(PoseidonMerkleTree.verifyAbsence).map(java.lang.Boolean.valueOf))
+    poseidonTree(
+      (proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
+        .mapN(PoseidonMerkleTree.verifyAbsence)
+        .map(java.lang.Boolean.valueOf)
+    )
 
   def poseidonToValue(p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof): Result[CanonicalValue, JPoseidonMerkleError] =
     poseidonTree(proof(p).flatMap(PoseidonMerkleProof.toCanonical))
@@ -677,11 +706,9 @@ object Proofs {
     poseidonTree(PoseidonMerkleProof.fromCanonical(v).map(proofOf))
 
   private def tree(depth: Int, entries: java.util.List[java.util.Map.Entry[java.math.BigInteger, java.math.BigInteger]]) =
-    entries.asScala.toList
-      .traverse(e =>
-        fr(e.getValue)
-          .bimap(x => xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(s"a leaf: ${x.kind}"), BigInt(e.getKey) -> _)
-      )
+    entries.asScala.toList.zipWithIndex.traverse {
+      case (e, i) => fr(e.getValue).bimap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Entry(i)), BigInt(e.getKey) -> _)
+    }
       .flatMap(es => PoseidonMerkleTree.empty(depth).flatMap(_.insertAll(es)))
 
   def poseidonTreeRoot(

@@ -7,15 +7,8 @@ import scala.collection.immutable.TreeMap
 
 import xyz.kd5ujc.accumulators.ProofInput
 import xyz.kd5ujc.core.canonical.CanonicalValue
-import xyz.kd5ujc.core.hash.{Fr, Poseidon}
+import xyz.kd5ujc.core.hash.{Fr, Poseidon, PoseidonError}
 import xyz.kd5ujc.models.poseidon.{PoseidonMerkleProof => Wire}
-
-/**
- * Why a Poseidon Merkle proof or tree operation was refused: generated from `shared/schemas/proofs-errors.cddl`, with
- * the Rust and TypeScript SDKs' kinds and fields. A caller's position can be any size: it is held by its bit length,
- * never its digits (docs/specs/conformance.md §8); `Position`'s `depth` is normative (§3).
- */
-export xyz.kd5ujc.models.proofs_errors.{PoseidonMerkleError, PoseidonMerkleErrorKind}
 
 /**
  * A path of sibling digests, **root-first** (the order the SP1 shielded-transfer circuit consumes), valid by
@@ -35,9 +28,15 @@ object PoseidonMerkleProof {
       PoseidonMerkleError.Position(position.bitLength, siblings.size)
     )
 
+  /** A value outside `[0, r)` as `Encoding`, naming which element it is and retaining the field's refusal. */
+  def element(subject: PoseidonMerkleError.ElementSubject)(cause: PoseidonError): PoseidonMerkleError =
+    PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Element(subject, cause))
+
   /** The wire form of shared/schemas/poseidon.cddl, through its generated codec. */
   def toCanonical(p: PoseidonMerkleProof): Either[PoseidonMerkleError, CanonicalValue] =
-    Wire.codec.encode(Wire(p.position, p.siblings.map(_.value))).leftMap(e => PoseidonMerkleError.Encoding(e.toString))
+    Wire.codec
+      .encode(Wire(p.position, p.siblings.map(_.value)))
+      .leftMap(e => PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Canonical(e)))
 
   /**
    * The schema fixes shape and field ranges; this adds the invariant it cannot state (`position < 2^depth`). A proof
@@ -46,10 +45,10 @@ object PoseidonMerkleProof {
    */
   def fromCanonical(v: CanonicalValue): Either[PoseidonMerkleError, PoseidonMerkleProof] =
     for {
-      _ <- ProofInput.bounded(v)(PoseidonMerkleError.Encoding(_))
-      w <- Wire.codec.decoder.decode(v).leftMap(e => PoseidonMerkleError.Encoding(e.message))
+      _ <- ProofInput.bounded(v)(limit => PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.ProofWeight(limit)))
+      w <- Wire.codec.decoder.decode(v).leftMap(e => PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Decode(e)))
       siblings <- w.siblings.zipWithIndex.traverse {
-        case (x, i) => Fr.from(x).leftMap(_ => PoseidonMerkleError.Encoding(s"sibling $i is not below r (${x.bitLength} bits)"))
+        case (x, i) => Fr.from(x).leftMap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Sibling(i)))
       }
       proof <- from(w.position, siblings)
     } yield proof

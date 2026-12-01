@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 import cats.effect.IO
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 
 import org.scalacheck.Gen
@@ -20,7 +21,7 @@ import weaver.{Expectations, SimpleIOSuite}
 object CollidingPathsSuite extends SimpleIOSuite with Checkers {
 
   private val T = TrieHashing[Sha256]
-  private val variable = KeyMode.variable(4).fold(e => sys.error(e.toString), identity)
+  private val variable = KeyMode.variable(4).fold(e => throw ProofFixture.Failure(e), identity)
   private val N = 1 << 12
 
   private def value(i: Int): Digest[Sha256] = T.value(ByteVector.fromInt(i))

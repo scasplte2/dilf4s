@@ -41,10 +41,16 @@ object TrieWireSuite extends SimpleIOSuite with Checkers {
       val padded = TrieSegment(s.size, s.toByteVector ++ ByteVector(0))
       expect
         .same(Right(s), NodeCodec.fromWire(ok))
-        .and(expect(NodeCodec.fromWire(padded).isLeft, "an extra byte"))
+        .and(
+          expect.same(
+            Left(TrieError.Encoding(TrieError.EncodingReason.SegmentLength(s.size, s.bytes.size + 1L))),
+            NodeCodec.fromWire(padded)
+          )
+        )
         .and(
           expect(
-            s.size % 8 == 0 || NodeCodec.fromWire(TrieSegment(s.size, s.padRight(s.size + 8 - s.size % 8).not.toByteVector)).isLeft,
+            s.size % 8 == 0 || NodeCodec.fromWire(TrieSegment(s.size, s.padRight(s.size + 8 - s.size % 8).not.toByteVector)) ==
+              Left(TrieError.Encoding(TrieError.EncodingReason.SegmentPadding)),
             "non-zero padding"
           )
         )

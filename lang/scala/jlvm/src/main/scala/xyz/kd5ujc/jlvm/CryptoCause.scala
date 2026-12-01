@@ -32,9 +32,9 @@ enum CryptoCause {
     case Groth16(e)        => e.message
     case Vrf(e)            => e.message
     case Hash(e)           => e.toString
-    case Merkle(e)         => e.toString
-    case Trie(e)           => e.toString
+    case Merkle(e)         => e.message
+    case Trie(e)           => e.message
     case Poseidon(e)       => e.toString
-    case PoseidonMerkle(e) => e.toString
+    case PoseidonMerkle(e) => e.message
   }
 }

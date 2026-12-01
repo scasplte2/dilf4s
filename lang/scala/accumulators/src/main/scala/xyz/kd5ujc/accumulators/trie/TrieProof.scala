@@ -193,7 +193,7 @@ final class VerifiedProof[H] private[trie] (top: Option[ProofNode[H]]) {
     lookup(path) match {
       case Lookup.Present(h) => claim.contains(h).asRight
       case Lookup.Absent     => claim.isEmpty.asRight
-      case Lookup.NotCovered => TrieError.NotCovered("the key").asLeft
+      case Lookup.NotCovered => TrieError.NotCovered(TrieError.Query.Key).asLeft
     }
 
   /** Whether `claimed`, in key order, is exactly the listing under `p`; `NotCovered` if a stub lies under it. */
@@ -209,7 +209,7 @@ final class VerifiedProof[H] private[trie] (top: Option[ProofNode[H]]) {
    */
   private[kd5ujc] def checkPrefix(p: BitVector, claimed: List[(BitVector, Digest[H])]): Counted[Either[TrieError, Boolean]] =
     prefixed(p, List.empty[BitVector], piece, Matching(claimed, equal = true))(matched)
-      .map(_.toRight(TrieError.NotCovered("the prefix")).map(_.verdict))
+      .map(_.toRight(TrieError.NotCovered(TrieError.Query.Prefix)).map(_.verdict))
 
   /** [[listsRange]] with its work, bounded as [[checkPrefix]]'s is, by the proof's bits plus the bounds' and the claim's. */
   private[kd5ujc] def checkRange(
@@ -218,7 +218,7 @@ final class VerifiedProof[H] private[trie] (top: Option[ProofNode[H]]) {
     claimed: List[(BitVector, Digest[H])]
   ): Counted[Either[TrieError, Boolean]] =
     ranged(from, until, List.empty[BitVector], piece, Matching(claimed, equal = true))(matched)
-      .map(_.toRight(TrieError.NotCovered("the range")).map(_.verdict))
+      .map(_.toRight(TrieError.NotCovered(TrieError.Query.Range)).map(_.verdict))
 }
 
 /** A result and the work it took, in steps (bits compared, nodes visited), for tests to bound (docs/specs/trie.md §4). */
@@ -341,7 +341,9 @@ object TrieProofs {
     T:          TrieHashing[H]
   ): Either[TrieError, Option[VerifiedProof[H]]] =
     for {
-      r <- Digest.fromBytes[H](root).leftMap(e => TrieError.Encoding(s"root: $e"))
+      r <- Digest
+        .fromBytes[H](root)
+        .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, e)))
       p <- decode[H](proof)
       v <- verify(mode, r, p) match {
         case Right(v)                           => Option(v).asRight
@@ -377,7 +379,7 @@ object TrieProofs {
     for {
       paths <- entries.traverse {
         case (k, v) =>
-          if (v == CanonicalValue.CNull) TrieError.Encoding("an entry is [key, value], with a value").asLeft
+          if (v == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
           else mode.path(k).map(_ -> v)
       }
       _        <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
@@ -392,9 +394,11 @@ object TrieProofs {
       .fold(T.empty.asRight[TrieError])(top =>
         // one heavier than any decoder accepts (a shared subtree, a lazy segment), refused as decoding would refuse it
         if (withinProofWeight(top)) hash(mode, top, 0L).value
-        else TrieError.Encoding(s"a proof heavier than ${ProofInput.MaxProofWeight}").asLeft
+        else TrieError.Encoding(TrieError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight)).asLeft
       )
-      .flatMap(computed => Either.cond(computed == root, new VerifiedProof[H](proof.top), TrieError.RootMismatch(root.hex, computed.hex)))
+      .flatMap(computed =>
+        Either.cond(computed == root, new VerifiedProof[H](proof.top), TrieError.RootMismatch(root.bytes, computed.bytes))
+      )
 
   private def hash[H](mode: KeyMode, node: ProofNode[H], depth: Long)(implicit T: TrieHashing[H]): Eval[Either[TrieError, Digest[H]]] =
     node match {
@@ -402,24 +406,24 @@ object TrieProofs {
       // a segment longer than the bits left is refused before any length is added: a host's lazy BitVector can be
       // Long.MaxValue long, and the sum would wrap past every bound; depth is at most mode.maxBits, so nothing overflows
       case PLeaf(segment, _) if segment.size > mode.maxBits - depth =>
-        Eval.now(TrieError.InvalidProof(s"a leaf segment of ${segment.size} bits passes $mode").asLeft)
+        Eval.now(TrieError.InvalidProof(TrieError.ProofReason.LeafSegment(segment.size, mode)).asLeft)
       case PBranch(segment, _, _, _) if segment.size > mode.maxBits - depth - 1 =>
-        Eval.now(TrieError.InvalidProof(s"a branch segment of ${segment.size} bits passes $mode").asLeft)
+        Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchSegment(segment.size, mode)).asLeft)
       case PLeaf(segment, v) =>
         val bits = depth + segment.size
         val lengthOk = mode match {
           case f: KeyMode.Fixed => bits == f.maxBits
           case _                => bits <= mode.maxBits && bits % 8 == 0
         }
-        Eval.now(Either.cond(lengthOk, T.leaf(segment, v), TrieError.InvalidProof(s"leaf ends at bit $bits, invalid for $mode")))
+        Eval.now(Either.cond(lengthOk, T.leaf(segment, v), TrieError.InvalidProof(TrieError.ProofReason.LeafEnd(bits, mode))))
       case PBranch(segment, value, left, right) =>
         val here = depth + segment.size
         val children = left.fold(0)(_ => 1) + right.fold(0)(_ => 1)
         if (!Node.validBranch(value, children))
-          Eval.now(TrieError.InvalidProof("branch needs two children, or one child and a value").asLeft)
+          Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchChildren).asLeft)
         else if (value.isDefined && (!mode.allowsBranchValues || here % 8 != 0 || here > mode.maxBits))
-          Eval.now(TrieError.InvalidProof(s"branch value at bit $here is invalid for $mode").asLeft)
-        else if (here + 1 > mode.maxBits) Eval.now(TrieError.InvalidProof(s"branch at bit $here exceeds $mode").asLeft)
+          Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchValue(here, mode)).asLeft)
+        else if (here + 1 > mode.maxBits) Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchDepth(here, mode)).asLeft)
         else
           (
             left.traverse(c => Eval.defer(hash(mode, c, here + 1))).map(_.sequence),
@@ -441,7 +445,7 @@ object TrieProofs {
       .flatMap(_ =>
         W.TrieProof.codec
           .encode(proof.top.fold(Vector.empty[W.TrieRecord])(t => records(List(t), Nil).toVector))
-          .leftMap(e => TrieError.Encoding(e.toString))
+          .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Canonical(e)))
       )
       .flatMap(v => Either.cond(v.weight <= ProofInput.MaxProofWeight, v, TrieError.TooLarge(ProofInput.MaxProofWeight)))
 
@@ -508,8 +512,8 @@ object TrieProofs {
    */
   def decode[H: Hasher](value: CanonicalValue): Either[TrieError, TrieProof[H]] =
     ProofInput
-      .bounded(value)(TrieError.Encoding(_))
-      .flatMap(W.TrieProof.codec.decoder.decode(_).leftMap(e => TrieError.Encoding(e.message)))
+      .bounded(value)(limit => TrieError.Encoding(TrieError.EncodingReason.ProofWeight(limit)))
+      .flatMap(W.TrieProof.codec.decoder.decode(_).leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Decode(e))))
       .flatMap {
         case rs if rs.isEmpty => TrieProof[H](None).asRight
         case rs               => assembleFlat[H](rs.toList, Nil).map(t => TrieProof(Some(t)))
@@ -518,7 +522,7 @@ object TrieProofs {
   @tailrec
   private def assembleFlat[H: Hasher](records: List[W.TrieRecord], stack: List[Open[H]]): Either[TrieError, ProofNode[H]] =
     records match {
-      case Nil => TrieError.Encoding("proof ended with unfinished branches").asLeft
+      case Nil => TrieError.Encoding(TrieError.EncodingReason.UnfinishedBranches).asLeft
       case r :: rest =>
         record[H](r) match {
           case Left(e)           => e.asLeft
@@ -526,7 +530,7 @@ object TrieProofs {
           case Right(Right(done)) =>
             attach(done, stack) match {
               case Left(e)             => e.asLeft
-              case Right(Right(top))   => Either.cond(rest.isEmpty, top, TrieError.Encoding("trailing proof records"))
+              case Right(Right(top))   => Either.cond(rest.isEmpty, top, TrieError.Encoding(TrieError.EncodingReason.TrailingRecords))
               case Right(Left(stack2)) => assembleFlat(rest, stack2)
             }
         }
@@ -547,7 +551,7 @@ object TrieProofs {
   /** One typed record: a finished node, or an open branch awaiting children. */
   private def record[H](r: W.TrieRecord)(implicit H: Hasher[H]): Either[TrieError, Either[Open[H], ProofNode[H]]] = {
     def digest(b: scodec.bits.ByteVector): Either[TrieError, Digest[H]] =
-      Digest.fromBytes[H](b).leftMap(e => TrieError.Encoding(e.toString))
+      Digest.fromBytes[H](b).leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Record, e)))
     r match {
       case W.TrieStub(h)    => digest(h).map(d => Stub(d).asRight)
       case W.TrieLeaf(s, v) => (NodeCodec.fromWire(s), digest(v)).mapN((seg, d) => (PLeaf(seg, d): ProofNode[H]).asRight)
@@ -562,7 +566,7 @@ object TrieProofs {
             Either.cond(
               Node.validBranch(value, (if (left) 1 else 0) + (if (right) 1 else 0)),
               Open[H](seg, value, left, right, None).asLeft,
-              TrieError.Encoding("branch needs two children, or one child and a value")
+              TrieError.Encoding(TrieError.EncodingReason.BranchChildren)
             )
         }
     }

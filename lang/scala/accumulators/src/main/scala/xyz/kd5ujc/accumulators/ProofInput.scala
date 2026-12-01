@@ -13,9 +13,9 @@ object ProofInput {
   /** The heaviest input a verifier decodes: 2^24, four times the largest snapshot chunk, so range proofs fit. */
   val MaxProofWeight: Long = xyz.kd5ujc.models.limits.MaxProofWeight
 
-  /** `v` if its weight is at most [[MaxProofWeight]]; otherwise `refuse` of a reason (not normative). */
-  def bounded[E](v: CanonicalValue)(refuse: String => E): Either[E, CanonicalValue] =
-    Either.cond(v.weight <= MaxProofWeight, v, refuse(s"the input weighs over $MaxProofWeight"))
+  /** `v` if its weight is at most [[MaxProofWeight]]; otherwise `refuse` of that limit. */
+  def bounded[E](v: CanonicalValue)(refuse: Long => E): Either[E, CanonicalValue] =
+    Either.cond(v.weight <= MaxProofWeight, v, refuse(MaxProofWeight))
 
   /**
    * The claims a verifier checks a proof against (a Merkle leaf, a trie value, a listing's values), which it commits

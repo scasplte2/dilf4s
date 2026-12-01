@@ -103,10 +103,10 @@ private[trie] object QuadraticListing {
   }
 
   def listsPrefix(top: Option[ProofNode[Sha256]], p: BitVector, claimed: Entries): Either[TrieError, Boolean] =
-    prefix(top, p).toRight(TrieError.NotCovered("the prefix")).map(_ == claimed)
+    prefix(top, p).toRight(TrieError.NotCovered(TrieError.Query.Prefix)).map(_ == claimed)
 
   def listsRange(top: Option[ProofNode[Sha256]], from: BitVector, until: Option[BitVector], claimed: Entries): Either[TrieError, Boolean] =
-    range(top, from, until)._1.toRight(TrieError.NotCovered("the range")).map(_ == claimed)
+    range(top, from, until)._1.toRight(TrieError.NotCovered(TrieError.Query.Range)).map(_ == claimed)
 
   /** The paths above the nodes a range proof expands (looks up), as the prover chose them before. */
   def expanded(full: ProofNode[Sha256], from: BitVector, until: Option[BitVector]): Set[BitVector] = {
@@ -229,10 +229,12 @@ object TrieListingSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Right(true), empty.listsRange(BitVector.empty, None, Nil)))
       .and(expect.same(Right(false), empty.listsRange(BitVector.empty, None, List(BitVector.empty -> value(0)))))
       .and(expect.same(Right(true), v.listsRange(b(ByteVector(0x62)), None, List(b(ByteVector(0x62)) -> value(3)))))
-      .and(expect.same(Left(TrieError.NotCovered("the range")), v.listsRange(b(ByteVector(0x61)), Some(b(ByteVector(0x61))), Nil)))
-      .and(expect.same(Left(TrieError.NotCovered("the range")), v.listsRange(BitVector.empty, None, Nil)))
+      .and(
+        expect.same(Left(TrieError.NotCovered(TrieError.Query.Range)), v.listsRange(b(ByteVector(0x61)), Some(b(ByteVector(0x61))), Nil))
+      )
+      .and(expect.same(Left(TrieError.NotCovered(TrieError.Query.Range)), v.listsRange(BitVector.empty, None, Nil)))
       .and(expect.same(Right(true), v.listsPrefix(b(ByteVector(0x62)), List(b(ByteVector(0x62)) -> value(3)))))
-      .and(expect.same(Left(TrieError.NotCovered("the prefix")), v.listsPrefix(b(ByteVector(0x61)), Nil)))
+      .and(expect.same(Left(TrieError.NotCovered(TrieError.Query.Prefix)), v.listsPrefix(b(ByteVector(0x61)), Nil)))
   }
 
   test("a range proof expands the same nodes as before") {
@@ -240,7 +242,7 @@ object TrieListingSuite extends SimpleIOSuite with Checkers {
       case (keys, from, until) =>
         val t = Trie.fromEntries[Sha256](variable4, keys.zipWithIndex.map { case (k, i) => k -> value(i) }).toOption.get
         val full = t.prove(Nil, List(ByteVector.empty)).toOption.get.top
-        val lookup = (h: Digest[Sha256]) => t.storedNodes.get(h).map(_._1).toRight[TrieError](TrieError.MissingNode(h.hex))
+        val lookup = (h: Digest[Sha256]) => t.storedNodes.get(h).map(_._1).toRight[TrieError](TrieError.MissingNode(h.bytes))
         val ranged = TrieProofs.prove[Result, Sha256](lookup, t.rootOption, List(TrieProofs.Range(from, until)))
         expect.same(
           Right(full.fold(Set.empty[BitVector])(QuadraticListing.expanded(_, from, until))),

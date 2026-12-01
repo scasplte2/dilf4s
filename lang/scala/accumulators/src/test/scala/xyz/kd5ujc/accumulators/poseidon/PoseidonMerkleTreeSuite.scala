@@ -27,12 +27,16 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
 
   pureTest("refused positions and field values are shown by their size, never their digits") {
     val huge = BigInt(1) << 1000000
-    // the generated fields are the bit lengths themselves (positionBits, bits), so a rendering holds no digit of the value
+    // the fields are the bit lengths themselves (positionBits, bits), so a diagnostic holds no digit of the value
     expect
       .same(Left(PoseidonMerkleError.Position(1000001L, 0L)), PoseidonMerkleProof.from(huge, Vector.empty))
-      .and(expect.same(Left("Position(1000001,0)"), PoseidonMerkleProof.from(huge, Vector.empty).left.map(_.toString)))
       .and(expect.same(Left(PoseidonError.NonCanonical(1000001L)), Fr.from(huge)))
-      .and(expect.same(Left("NonCanonical(1000001)"), Fr.from(huge).left.map(_.toString)))
+      .and(
+        expect.same(
+          Left("a position of 1000001 bits is outside a tree of depth 0"),
+          PoseidonMerkleProof.from(huge, Vector.empty).left.map(_.message)
+        )
+      )
       // a negative value's bit length is that of -v - 1, as Rust's and TypeScript's (proofs-errors.cddl)
       .and(List(-1 -> 0L, -2 -> 1L, -256 -> 8L, -257 -> 9L).foldMap {
         case (v, bits) => expect.same(Left(PoseidonError.NonCanonical(bits)), Fr.from(BigInt(v)))
@@ -45,7 +49,7 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
       .same(Some(Fr.Zero), z.headOption)
       .and(expect(z.sliding(2).forall { case Vector(a, b) => Poseidon.compress(a, a) == b; case _ => false }))
       .and(expect.same(z.last, tree0.root))
-      .and(expect(PoseidonMerkleTree.empty(0).isLeft))
+      .and(expect.same(Left(PoseidonMerkleError.Depth(0L)), PoseidonMerkleTree.empty(0)))
   }
 
   test("inclusion proofs verify, the root is order-independent, and tampering is rejected") {
@@ -82,8 +86,8 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(PoseidonMerkleError.OccupiedPosition(3)), t.absenceProof(5)))
       .and(expect(!PoseidonMerkleTree.verifyAbsence(tree0.absenceProof(5).toOption.get, t.root), "stale absence proof"))
       .and(expect.same(tree0.root, cleared.root))
-      .and(expect(t.insert(256, fr(1)).isLeft, "position out of range"))
-      .and(expect(PoseidonMerkleProof.from(4, Vector(Fr.Zero, Fr.Zero)).isLeft, "a position beyond 2^depth is unconstructible"))
+      .and(expect.same(Left(PoseidonMerkleError.Position(9L, 8L)), t.insert(256, fr(1))))
+      .and(expect.same(Left(PoseidonMerkleError.Position(3L, 2L)), PoseidonMerkleProof.from(4, Vector(Fr.Zero, Fr.Zero))))
   }
 
   pureTest("a build applies entries in order: a later entry replaces an earlier one, and a later 0 empties it") {

@@ -309,8 +309,10 @@ represented in every language with the same normative kinds and fields (Scala un
 refusal (`store-errors.cddl`'s `store-error`, the reference store's `StoreError`, which no SDK raises); Rust converts
 each into its kind with `From`. A versioned-trie refusal names a version by its key's full lowercase hex
 (`version-key-hex`, at most 2048 characters) and a recomputed root by a closed `component` (`vt-root-component`).
-Scala's native `VersionedTrieError` and `StoreError` retain typed reasons and causes while using the generated kind enums.
-Absent roots are `None` internally; the Java boundary renders the documented `none` representation. Diagnostic messages
+Scala's native `VersionedTrieError`, `StoreError`, `MerkleError`, `TrieError` and `PoseidonMerkleError` retain typed
+reasons and causes while using the generated kind enums: roots and node hashes are bytes, a trie's `NotCovered` names a
+closed query, and an `Encoding` refusal keeps its decoder, canonical, hash or field-element cause. Absent roots are
+`None` internally; the Java boundary renders the documented `none` representation, and the other roots as hex. Diagnostic messages
 are presentation output and do not select failures or control flow.
 Merkle indexes and sizes are `merkle-position` (`int`), so a caller's index is held exactly in every SDK. The kinds no
 SDK verifier reaches are the exemptions above; besides them, the Rust and TypeScript SDKs have no store or tree

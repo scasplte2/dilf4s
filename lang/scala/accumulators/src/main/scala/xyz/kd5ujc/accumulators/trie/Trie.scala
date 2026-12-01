@@ -37,7 +37,7 @@ final class Trie[H] private (
   private[trie] def storedNodes: TreeMap[Digest[H], (Node[H], Int)] = nodes
   private[trie] def rootOption: Option[Digest[H]] = rootHash
 
-  private def node(h: Digest[H]): Result[Node[H]] = nodes.get(h).map(_._1).toRight(TrieError.MissingNode(h.hex))
+  private def node(h: Digest[H]): Result[Node[H]] = nodes.get(h).map(_._1).toRight(TrieError.MissingNode(h.bytes))
 
   def get(key: ByteVector): Result[Option[Digest[H]]] =
     mode.path(key).flatMap(p => TrieEngine.get[Result, H](node, rootHash, p))
@@ -83,7 +83,7 @@ final class Trie[H] private (
     prove(Nil, List(ByteVector.empty)).flatMap(p =>
       TrieProofs
         .verify(mode, root, p)
-        .flatMap(_.prefix(BitVector.empty).toRight(TrieError.InvalidProof("full listing must cover the trie")))
+        .flatMap(_.prefix(BitVector.empty).toRight(TrieError.InvalidProof(TrieError.ProofReason.IncompleteListing)))
         .map(_.map { case (bits, v) => (bits.bytes, v) })
     )
 

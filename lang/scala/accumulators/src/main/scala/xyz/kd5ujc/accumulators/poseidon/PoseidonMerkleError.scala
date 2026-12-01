@@ -1,0 +1,78 @@
+package xyz.kd5ujc.accumulators.poseidon
+
+import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure}
+import xyz.kd5ujc.core.hash.PoseidonError
+
+export xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind
+
+/**
+ * Why a Poseidon Merkle proof or tree operation was refused. The kinds, in order, and the wire fields are
+ * `shared/schemas/proofs-errors.cddl`'s; `Encoding` carries a native reason with its typed cause. A caller's position
+ * can be any size: it is held by its bit length, never its digits (docs/specs/conformance.md §8); `Position`'s `depth`
+ * is normative (§3).
+ */
+enum PoseidonMerkleError {
+  case Position(positionBits: Long, depth: Long)
+  case Depth(depth: Long)
+  case OccupiedPosition(positionBits: Long)
+  case Encoding(reason: PoseidonMerkleError.EncodingReason)
+
+  def kind: PoseidonMerkleErrorKind = this match {
+    case Position(_, _)      => PoseidonMerkleErrorKind.Position
+    case Depth(_)            => PoseidonMerkleErrorKind.Depth
+    case OccupiedPosition(_) => PoseidonMerkleErrorKind.OccupiedPosition
+    case Encoding(_)         => PoseidonMerkleErrorKind.Encoding
+  }
+
+  /** A diagnostic for presentation boundaries only. */
+  def message: String = this match {
+    case Position(bits, depth)  => s"a position of $bits bits is outside a tree of depth $depth"
+    case Depth(depth)           => s"depth $depth is outside 1..${PoseidonMerkleTree.MaxDepth}"
+    case OccupiedPosition(bits) => s"the position of $bits bits holds a leaf"
+    case Encoding(reason)       => reason.message
+  }
+}
+
+object PoseidonMerkleError {
+
+  /** Which field element was refused. */
+  enum ElementSubject {
+    case Sibling(index: Int)
+    case Leaf
+    case Root
+
+    /** A tree entry's leaf, by the entry's index. */
+    case Entry(index: Int)
+
+    def label: String = this match {
+      case Sibling(index) => s"sibling $index"
+      case Leaf           => "the leaf"
+      case Root           => "the root"
+      case Entry(index)   => s"leaf $index"
+    }
+  }
+
+  /** A proof that does not decode, or an element outside `[0, r)`. */
+  enum EncodingReason {
+
+    /** A proof the generated codec cannot encode. */
+    case Canonical(cause: CanonicalError)
+
+    /** A proof the generated codec cannot decode. */
+    case Decode(cause: DecodeFailure)
+
+    /** A proof heavier than `limit` (`ProofInput.MaxProofWeight`), refused before it is decoded. */
+    case ProofWeight(limit: Long)
+
+    /** A value that is not a field element: named by its subject, its value only by the cause's bit length. */
+    case Element(subject: ElementSubject, cause: PoseidonError)
+
+    def message: String = this match {
+      case Canonical(cause)                                       => s"the proof does not encode: $cause"
+      case Decode(cause)                                          => cause.message
+      case ProofWeight(limit)                                     => s"the input weighs over $limit"
+      case Element(subject, PoseidonError.NonCanonical(bits))     => s"${subject.label} is not below r ($bits bits)"
+      case Element(subject, PoseidonError.InputCount(count, max)) => s"${subject.label}: $count inputs, not 1..$max"
+    }
+  }
+}

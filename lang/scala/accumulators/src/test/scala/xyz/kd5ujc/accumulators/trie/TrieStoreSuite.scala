@@ -4,6 +4,7 @@ import cats.effect.IO
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all._
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 import xyz.kd5ujc.storage._
 
@@ -42,7 +43,7 @@ object TrieStoreSuite extends SimpleIOSuite with Checkers {
 
   /** Reference: the pure trie after each version (index = version). */
   private def model(h: List[Ops]): Vector[Trie[Sha256]] =
-    h.scanLeft(Trie.empty[Sha256](mode))((t, ops) => t.update(ops).fold(e => throw new AssertionError(e.toString), identity)).toVector
+    h.scanLeft(Trie.empty[Sha256](mode))((t, ops) => t.update(ops).fold(e => throw ProofFixture.Failure(e), identity)).toVector
 
   private def commitAll(store: TrieStore[IO, Sha256], h: List[Ops]): IO[Version] =
     h.foldLeftM(Version.Genesis)((v, ops) => store.commit(v, ops))
@@ -352,6 +353,19 @@ object TrieStoreSuite extends SimpleIOSuite with Checkers {
       case Left(Tree(e)) => expect.same(TrieError.TooLarge(xyz.kd5ujc.accumulators.ProofInput.MaxProofWeight), e)
       case other         => failure(s"expected TooLarge, got $other")
     }
+  }
+
+  test("a trie of another mode is refused, naming both modes, before anything is staged") {
+    val other = KeyMode.fixed(3).toOption.get
+    run { (rs, rt) =>
+      given Raise[IO, StoreError] = rs
+      given Raise[IO, TrieError] = rt
+      for {
+        raw   <- RawStore.inMemory[IO]
+        store <- TrieStore.make[IO, Sha256](raw, "trie", mode)
+        _     <- store.stageRestore(Trie.empty[Sha256](other), Version.unsafe(1L))
+      } yield ()
+    }.map(r => expect.same(Left(Tree(TrieError.InvalidKey(TrieError.KeyReason.StoreMode(mode, other)))), r))
   }
 
   test("stored trie state retains its malformed width") {

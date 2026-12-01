@@ -23,7 +23,16 @@ object ProofFixtures {
     IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", name)), UTF_8))
       .flatMap(t => io.circe.parser.parse(t).liftTo[IO])
 
-  def get[A](e:    Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  /** A fixture that does not build: its typed refusal, retained for the failure report, never its rendering. */
+  final case class FixtureFailure[E](error: E) extends RuntimeException(s"invalid fixture: $error")
+
+  /** A named conformance fixture or spec example that the committed files do not hold. */
+  enum MissingFixture {
+    case Named(name: String)
+    case SpecExample
+  }
+
+  def get[E, A](e: Either[E, A]): A = e.fold(err => throw FixtureFailure(err), identity)
   def hex(s:       String): ByteVector = get(ByteVector.fromHexDescriptive(s))
   def cbor(s:      String): CanonicalValue = get(Cbor.decode(hex(s)))
   def str(c:       ACursor): String = get(c.as[String])
@@ -40,23 +49,25 @@ object ProofFixtures {
     get(MerkleTree.fromLeaves[Sha256, CanonicalValue](leaves.take(n.toInt).map(CBytes(_))))
 
   def mode(j: Json): CanonicalValue =
-    j.hcursor
-      .downField("fixed")
-      .as[Int]
-      .map(n => m("fixed" -> CInt(n)))
-      .orElse(j.hcursor.downField("variable").as[Int].map(n => m("variable" -> CInt(n))))
-      .fold(e => sys.error(e.toString), identity)
+    get(
+      j.hcursor
+        .downField("fixed")
+        .as[Int]
+        .map(n => m("fixed" -> CInt(n)))
+        .orElse(j.hcursor.downField("variable").as[Int].map(n => m("variable" -> CInt(n))))
+    )
 
   def keyMode(fx: Json): KeyMode =
-    fx.hcursor
-      .downField("mode")
-      .downField("fixed")
-      .as[Int]
-      .map(KeyMode.fixed)
-      .orElse(
-        fx.hcursor.downField("mode").downField("variable").as[Int].map(KeyMode.variable)
+    get(
+      get(
+        fx.hcursor
+          .downField("mode")
+          .downField("fixed")
+          .as[Int]
+          .map(KeyMode.fixed)
+          .orElse(fx.hcursor.downField("mode").downField("variable").as[Int].map(KeyMode.variable))
       )
-      .fold(e => sys.error(e.toString), r => get(r))
+    )
 
   /** A trie_v1 fixture rebuilt with its values committed as programs claim them, proving the fixture's own queries. */
   def committedTrie(fx: Json): Trie[Sha256] =
@@ -64,7 +75,7 @@ object ProofFixtures {
       Trie.fromEntries[Sha256](
         keyMode(fx),
         values(fx).toList.map {
-          case (k, v) => hex(k) -> TrieHashing[Sha256].valueOf(ValueCommitment.source(CBytes(v)).fold(e => sys.error(e.toString), identity))
+          case (k, v) => hex(k) -> TrieHashing[Sha256].valueOf(get(ValueCommitment.source(CBytes(v))))
         }
       )
     )

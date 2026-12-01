@@ -1,0 +1,195 @@
+package xyz.kd5ujc.accumulators.trie
+
+import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure}
+import xyz.kd5ujc.core.hash.HashError
+
+import scodec.bits.ByteVector
+
+export xyz.kd5ujc.models.proofs_errors.TrieErrorKind
+
+/**
+ * Why a trie operation failed. The kinds, in order, and the wire fields are `shared/schemas/proofs-errors.cddl`'s; the
+ * payloads are native: digests as their bytes, reasons and queries as closed cases, and decoder and hash refusals as
+ * their typed causes. `TooLarge` is over `ProofInput.MaxProofWeight` in weight: claimed values a verifier would hash,
+ * or a proof a producer would emit that every verifier refuses.
+ */
+enum TrieError {
+  case InvalidKey(reason: TrieError.KeyReason)
+  case MissingNode(hash: ByteVector)
+  case InvalidNode(reason: TrieError.NodeReason)
+  case InvalidProof(reason: TrieError.ProofReason)
+  case RootMismatch(expected: ByteVector, computed: ByteVector)
+  case Encoding(reason: TrieError.EncodingReason)
+  case NotCovered(query: TrieError.Query)
+  case TooLarge(limit: Long)
+
+  def kind: TrieErrorKind = this match {
+    case InvalidKey(_)      => TrieErrorKind.InvalidKey
+    case MissingNode(_)     => TrieErrorKind.MissingNode
+    case InvalidNode(_)     => TrieErrorKind.InvalidNode
+    case InvalidProof(_)    => TrieErrorKind.InvalidProof
+    case RootMismatch(_, _) => TrieErrorKind.RootMismatch
+    case Encoding(_)        => TrieErrorKind.Encoding
+    case NotCovered(_)      => TrieErrorKind.NotCovered
+    case TooLarge(_)        => TrieErrorKind.TooLarge
+  }
+
+  /** A diagnostic for presentation boundaries only. */
+  def message: String = this match {
+    case InvalidKey(reason)               => reason.message
+    case MissingNode(hash)                => s"no node under ${hash.toHex}"
+    case InvalidNode(reason)              => reason.message
+    case InvalidProof(reason)             => reason.message
+    case RootMismatch(expected, computed) => s"the proof's root is ${computed.toHex}, not ${expected.toHex}"
+    case Encoding(reason)                 => reason.message
+    case NotCovered(query)                => query.label
+    case TooLarge(limit)                  => s"over the weight limit $limit"
+  }
+}
+
+object TrieError {
+
+  /** A key, or a key mode, invalid for the mode's limits. */
+  enum KeyReason {
+
+    /** A key of `actual` bytes under `fixed(bytes)`. */
+    case FixedLength(bytes: Int, actual: Long)
+
+    /** A key of `actual` bytes under `variable(maxBytes)`. */
+    case VariableLength(maxBytes: Int, actual: Long)
+
+    /** `fixed(bytes)` outside `1..maximum`. */
+    case FixedWidth(bytes: Int, maximum: Int)
+
+    /** `variable(maxBytes)` outside `0..maximum`. */
+    case VariableWidth(maxBytes: Int, maximum: Int)
+
+    /** A trie restored into a store of another mode. */
+    case StoreMode(store: KeyMode, trie: KeyMode)
+
+    def message: String = this match {
+      case FixedLength(bytes, actual)       => s"fixed($bytes) mode needs $bytes-byte keys, got $actual"
+      case VariableLength(maxBytes, actual) => s"variable($maxBytes) mode allows at most $maxBytes bytes, got $actual"
+      case FixedWidth(_, maximum)           => s"fixed key length must be 1..$maximum"
+      case VariableWidth(_, maximum)        => s"variable key limit must be 0..$maximum"
+      case StoreMode(store, trie)           => s"a $store store cannot hold a $trie trie"
+    }
+  }
+
+  /** A node that breaks the branch invariant: no reference reader produces one (a corrupt store record is `StoreError`). */
+  enum NodeReason {
+    case BranchChildren
+
+    def message: String = this match {
+      case BranchChildren => "a branch needs two children, or one child and a value"
+    }
+  }
+
+  /** A partial trie that breaks the mode's structural rules (docs/specs/trie.md §4 step 2). */
+  enum ProofReason {
+
+    /** A leaf segment of `bits` bits that passes the mode's longest key from where it starts. */
+    case LeafSegment(bits: Long, mode: KeyMode)
+
+    /** A branch segment of `bits` bits that leaves no bit for a child under the mode. */
+    case BranchSegment(bits: Long, mode: KeyMode)
+
+    /** A leaf ending at `bit`, which is no key length of the mode. */
+    case LeafEnd(bit: Long, mode: KeyMode)
+
+    /** A branch with fewer than two children and no value, or no child at all. */
+    case BranchChildren
+
+    /** A branch value at `bit`, where the mode holds none. */
+    case BranchValue(bit: Long, mode: KeyMode)
+
+    /** A branch at `bit`, where the mode's keys have ended. */
+    case BranchDepth(bit: Long, mode: KeyMode)
+
+    /** A trie's own full listing that reaches a stub: its nodes are inconsistent. */
+    case IncompleteListing
+
+    def message: String = this match {
+      case LeafSegment(bits, mode)   => s"a leaf segment of $bits bits passes $mode"
+      case BranchSegment(bits, mode) => s"a branch segment of $bits bits passes $mode"
+      case LeafEnd(bit, mode)        => s"leaf ends at bit $bit, invalid for $mode"
+      case BranchChildren            => "branch needs two children, or one child and a value"
+      case BranchValue(bit, mode)    => s"branch value at bit $bit is invalid for $mode"
+      case BranchDepth(bit, mode)    => s"branch at bit $bit exceeds $mode"
+      case IncompleteListing         => "full listing must cover the trie"
+    }
+  }
+
+  /** Which digest did not decode. */
+  enum DigestSubject {
+
+    /** The trusted root. */
+    case Root
+
+    /** A proof record's stub hash or value hash. */
+    case Record
+
+    /** A caller's value hash, by its entry's index. */
+    case ValueHash(index: Int)
+
+    def label: String = this match {
+      case Root             => "root"
+      case Record           => "a proof record"
+      case ValueHash(index) => s"value hash $index"
+    }
+  }
+
+  /** Records, segments, digests or arguments that do not decode. */
+  enum EncodingReason {
+
+    /** A proof the generated codec cannot encode. */
+    case Canonical(cause: CanonicalError)
+
+    /** A proof the generated codec cannot decode. */
+    case Decode(cause: DecodeFailure)
+
+    /** A digest of the wrong length for the hash. */
+    case InvalidDigest(subject: DigestSubject, cause: HashError)
+
+    /** A proof heavier than `limit` (`ProofInput.MaxProofWeight`), refused before it is decoded or hashed. */
+    case ProofWeight(limit: Long)
+
+    /** A segment of `bits` bits in `bytes` bytes, other than `ceil(bits / 8)`. */
+    case SegmentLength(bits: Long, bytes: Long)
+
+    /** A segment whose padding bits are not zero. */
+    case SegmentPadding
+
+    /** A claimed `[key, value]` entry whose value is null. */
+    case NullEntryValue
+
+    /** Records that end inside a branch. */
+    case UnfinishedBranches
+
+    /** Records after the proof's root node is complete. */
+    case TrailingRecords
+
+    /** A branch record with fewer than two children and no value. */
+    case BranchChildren
+
+    def message: String = this match {
+      case Canonical(cause)              => s"the proof does not encode: $cause"
+      case Decode(cause)                 => cause.message
+      case InvalidDigest(subject, cause) => s"${subject.label}: $cause"
+      case ProofWeight(limit)            => s"the input weighs over $limit"
+      case SegmentLength(bits, bytes)    => s"segment of $bits bits in $bytes bytes"
+      case SegmentPadding                => "segment padding bits must be zero"
+      case NullEntryValue                => "an entry is [key, value], with a value"
+      case UnfinishedBranches            => "proof ended with unfinished branches"
+      case TrailingRecords               => "trailing proof records"
+      case BranchChildren                => "branch needs two children, or one child and a value"
+    }
+  }
+
+  /** What a verified proof was asked that it does not reach. */
+  enum Query(val label: String) {
+    case Key extends Query("the key")
+    case Prefix extends Query("the prefix")
+    case Range extends Query("the range")
+  }
+}

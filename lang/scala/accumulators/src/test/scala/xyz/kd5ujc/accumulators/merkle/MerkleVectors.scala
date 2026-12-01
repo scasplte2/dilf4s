@@ -5,8 +5,8 @@ import java.nio.file.{Files, Path, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 
-import xyz.kd5ujc.accumulators.ValueCommitment
-import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue}
+import xyz.kd5ujc.accumulators.{ProofFixture, ValueCommitment}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, DecodeFailure, DecodeReason, Preview}
 import xyz.kd5ujc.core.hash.Sha256
 
 import io.circe.Json
@@ -39,7 +39,7 @@ object MerkleVectors {
     Vector("\"a\"", "null", "0", "-1", "0.5", "[]", "[1,[2]]", "{\"b\":1,\"a\":[true,false]}", "18446744073709551616")
 
   private def commitment(v: CanonicalValue, m: MerkleHashing[Sha256]): Json = {
-    val c = ValueCommitment.bytes(v).fold(e => sys.error(e.toString), identity)
+    val c = ValueCommitment.bytes(v).fold(e => throw ProofFixture.Failure(e), identity)
     Json.obj(
       "cbor"       -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson,
       "commitment" -> c.toHex.asJson,
@@ -48,13 +48,15 @@ object MerkleVectors {
   }
 
   private def hexOrDie(e: Either[MerkleError, xyz.kd5ujc.core.canonical.CanonicalValue]): Json =
-    e.fold(err => sys.error(err.toString), v => xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson)
+    e.fold(err => throw ProofFixture.Failure(err), v => xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson)
 
   private def proofValue(fields: (String, CanonicalValue)*): CanonicalValue =
-    CanonicalValue.map(fields).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.map(fields).fold(e => throw ProofFixture.Failure(e), identity)
 
   private def digests(sizes: Long*): CanonicalValue =
-    CanonicalValue.array(sizes.map(n => CanonicalValue.bytes(ByteVector.fill(n)(0x11))).toVector).fold(e => sys.error(e.toString), identity)
+    CanonicalValue
+      .array(sizes.map(n => CanonicalValue.bytes(ByteVector.fill(n)(0x11))).toVector)
+      .fold(e => throw ProofFixture.Failure(e), identity)
 
   private def int(i: BigInt): CanonicalValue = xyz.kd5ujc.core.canonical.CanonicalGens.int(i)
 
@@ -115,7 +117,7 @@ object MerkleVectors {
         )
       }.asJson,
       "valueCommitments" -> (committedBytes.map(CanonicalValue.bytes) ++
-      committedJson.map(j => CanonicalJson.parse(j).fold(e => sys.error(e.toString), identity))).map(commitment(_, m)).asJson,
+      committedJson.map(j => CanonicalJson.parse(j).fold(e => throw ProofFixture.Failure(e), identity))).map(commitment(_, m)).asJson,
       "malformed" -> malformed.map { case (name, kind, proof, error) => malformedRow(name, kind, proof, error) }.asJson
     )
   }
@@ -148,7 +150,10 @@ object MerkleVectorsSuite extends SimpleIOSuite {
       .same(Right(inc), MerkleCodec.encodeInclusion(inc).flatMap(v => MerkleCodec.decodeInclusion[Sha256](v)))
       .and(expect.same(Right(con), MerkleCodec.encodeConsistency(con).flatMap(v => MerkleCodec.decodeConsistency[Sha256](v))))
       .and(
-        expect(MerkleCodec.decodeInclusion[Sha256](xyz.kd5ujc.core.canonical.CanonicalValue.EmptyMap).isLeft, "missing fields are rejected")
+        expect.same(
+          Left(MerkleError.Encoding(MerkleError.EncodingReason.Decode(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of("index")))))),
+          MerkleCodec.decodeInclusion[Sha256](xyz.kd5ujc.core.canonical.CanonicalValue.EmptyMap)
+        )
       )
   }
 }
