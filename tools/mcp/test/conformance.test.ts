@@ -93,7 +93,7 @@ const argsOf = (c: { readonly program: string; readonly data: string; readonly e
 describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
     expect(vectors.cases.length, "cases").toBe(3405);
-    expect(textual.length, "textual cases").toBe(3351);
+    expect(textual.length, "textual cases").toBe(3385);
     expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(20);
   });
 
