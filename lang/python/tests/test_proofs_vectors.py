@@ -252,13 +252,13 @@ def test_trie_fixtures() -> None:
         assert kind_of(err(trie_check(T, mode, other, proof), "mismatch")) == "RootMismatch"
 
 
-def listed_range(row: Json) -> Json:
-    """A range row's expected listing, in `listing_hex`'s form: its entries, or the label of a range not covered."""
+def listed_range(row: Json) -> NotCovered | tuple[tuple[bytes, bytes], ...]:
+    """A range row's expected listing as the SDK gives one: its entries as byte pairs, or `NotCovered()`."""
     match row["result"]:
         case {"entries": entries}:
-            return entries
-        case "notCovered" as label:
-            return label
+            return tuple((bytes.fromhex(e["key"]), bytes.fromhex(e["valueHash"])) for e in entries)
+        case "notCovered":
+            return NotCovered()
     msg = f"not a range result: {row['result']!r}"
     raise AssertionError(msg)
 
@@ -280,6 +280,14 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
         checked = ok(trie_check(T, mode, bytes.fromhex(f["root"]), proof), f["name"])
         for section in queries:
             queries[section] += len(f["proof"][section])
+        ranges = [
+            (
+                bytes.fromhex(row["from"]),
+                None if row.get("until") is None else bytes.fromhex(row["until"]),
+                listed_range(row),
+            )
+            for row in f["proof"]["rangeListings"]
+        ]
         for turn in range(3):
             for row in f["proof"]["lookups"]:
                 got = lookup_hex(ok(checked.lookup(bytes.fromhex(row["key"])), "lookup"))
@@ -287,10 +295,9 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
             for row in f["proof"]["prefixListings"]:
                 got = listing_hex(ok(checked.prefix(bytes.fromhex(row["prefix"])), "prefix"))
                 assert got == row["entries"], f"{f['name']}: prefix {row['prefix']}, turn {turn}"
-            for row in f["proof"]["rangeListings"]:
-                until = None if row.get("until") is None else bytes.fromhex(row["until"])
-                got = listing_hex(ok(checked.range(bytes.fromhex(row["from"]), until), "range"))
-                assert got == listed_range(row), f"{f['name']}: range from {row['from']}, turn {turn}"
+            for start, until, expected in ranges:
+                listed = ok(checked.range(start, until), "range")
+                assert listed == expected, f"{f['name']}: range from {start.hex()}, turn {turn}"
             assert ok(checked.encode(), "encode") == proof, f"{f['name']}: encode, turn {turn}"
     assert queries == {"lookups": 24, "prefixListings": 2, "rangeListings": 15}
 
