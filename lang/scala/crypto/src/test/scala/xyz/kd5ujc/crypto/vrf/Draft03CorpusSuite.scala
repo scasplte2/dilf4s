@@ -137,7 +137,8 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     malformed:    Int,
     unverified:   Vector[String],
     refusals:     Vector[(String, VrfError)],
-    classified:   Vector[(String, VrfError)]
+    built:        Vector[(String, Mutation)],
+    builtCount:   Int
   ) =
     test(s"$name: $count oracle verdicts") {
       cats.effect.IO((rows(rowsFile), verdicts(expectedFile))).map {
@@ -149,8 +150,8 @@ object Draft03CorpusSuite extends SimpleIOSuite {
           val byId = rs.map(r => r.id -> r).toMap
           def refusal(id: String) = byId.get(id).flatMap(verified).flatMap(_.left.toOption)
           expect
-            .same(classified.map { case (id, e) => id -> Some(e) }, classified.map { case (id, _) => id -> refusal(id) })
-            .and(expect.same(classified.size, classified.map(_._1).distinct.size))
+            .same(built.map { case (id, m) => id -> Some(m.refusal) }, built.map { case (id, _) => id -> refusal(id) })
+            .and(expect.same(builtCount, built.map(_._1).distinct.size))
             .and(expect.same(unverified, nulls))
             .and(
               expect.same(
@@ -182,31 +183,90 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       (part, subject, width) <- Vector(("pk", Subject.PublicKey(Vrf.Suite.Draft03), 32L), ("proof", Subject.Proof(Vrf.Suite.Draft03), 80L))
       n                      <- Vector(0L, width - 1, width + 1)
     } yield s"$v-$part-length-$n" -> VrfError.Malformed(subject, width, n),
-    classified("")
+    built("", Mutation.rerunnable),
+    86
   )
-  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0, Vector.empty, Vector.empty, reruns)
+  replay(
+    "additional corpus",
+    CorpusFile.Additional,
+    CorpusFile.AdditionalResults,
+    2338,
+    3,
+    0,
+    Vector.empty,
+    Vector.empty,
+    built("rerun-", Mutation.rerunnable) ++ built("", _ => Mutation.boundaries),
+    107
+  )
+
+  /** A key's or Gamma's special encoding: a small-order point decodes, a non-canonical y does not. */
+  enum Encoding(val name: String, val decodes: Boolean) {
+    case Zero extends Encoding("zero", true)
+    case Identity extends Encoding("identity", true)
+    case MinusOne extends Encoding("minus-one", true)
+    case NegativeZero extends Encoding("negative-zero", true)
+    case P extends Encoding("p", false)
+    case PPlusOne extends Encoding("p-plus-one", false)
+  }
 
   /**
-   * The invalid rows whose refusal follows from how they are built, apart from the verifier, by base vector: a key or
-   * Gamma of each special encoding (a small-order point decodes, a non-canonical y does not), `s + kL`, and another
-   * message. The oracle records only "invalid" for them; bit flips are pinned by that verdict alone.
+   * How an invalid row was built from a base vector, and the refusal that follows from it apart from the verifier: a
+   * key's or Gamma's special encoding, `s + kL`, another or a truncated message, or `s` set to a boundary value. The
+   * oracle records only "invalid" for these; rows built by flipping bits are pinned by that verdict alone.
    */
-  private def classified(prefix: String): Vector[(String, VrfError)] =
-    Vector("v0", "v1", "v2").flatMap { v =>
-      val base = s"$prefix$v"
-      val smallOrder = Vector("zero", "identity", "minus-one", "negative-zero")
-      val nonCanonical = Vector("p", "p-plus-one")
-      smallOrder.map(e => s"$base-pk-$e" -> VrfError.SmallOrderPublicKey) ++
-      nonCanonical.map(e => s"$base-pk-$e" -> VrfError.InvalidPublicKey) ++
-      smallOrder.map(e => s"$base-gamma-$e" -> VrfError.ChallengeMismatch) ++
-      nonCanonical.map(e => s"$base-gamma-$e" -> VrfError.InvalidGamma) ++
-      (1 to 15).map(k => s"$base-s-plus-${k}L" -> VrfError.NonCanonicalScalar) :+
-      (s"$base-wrong-message" -> VrfError.ChallengeMismatch)
+  enum Mutation {
+    case PublicKey(encoding: Encoding)
+    case Gamma(encoding: Encoding)
+    case SPlus(k: Int)
+    case WrongMessage, TruncatedMessage
+    case ScalarBoundary(s: BigInt)
+
+    def name: String = this match {
+      case PublicKey(e)      => s"pk-${e.name}"
+      case Gamma(e)          => s"gamma-${e.name}"
+      case SPlus(k)          => s"s-plus-${k}L"
+      case WrongMessage      => "wrong-message"
+      case TruncatedMessage  => "truncated-message"
+      case ScalarBoundary(s) => s"scalar-boundary-$s"
     }
 
-  /** The additional corpus reruns the scalar and message rows only. */
-  private def reruns: Vector[(String, VrfError)] =
-    classified("rerun-").filter { case (id, _) => id.contains("-s-plus-") || id.endsWith("-wrong-message") }
+    def refusal: VrfError = this match {
+      case PublicKey(e) if e.decodes       => VrfError.SmallOrderPublicKey
+      case PublicKey(_)                    => VrfError.InvalidPublicKey
+      case Gamma(e) if e.decodes           => VrfError.ChallengeMismatch
+      case Gamma(_)                        => VrfError.InvalidGamma
+      case SPlus(_)                        => VrfError.NonCanonicalScalar
+      case WrongMessage | TruncatedMessage => VrfError.ChallengeMismatch
+      case ScalarBoundary(s) if s >= Order => VrfError.NonCanonicalScalar
+      case ScalarBoundary(_)               => VrfError.ChallengeMismatch
+    }
+  }
+
+  /** The order L of the prime-order subgroup, as RFC 8032 writes it. */
+  private lazy val Order: BigInt = (BigInt(1) << 252) + BigInt("27742317777372353535851937790883648493")
+
+  object Mutation {
+
+    /** Built from each base vector; a message is truncated only where the base message is not empty. */
+    def rerunnable(base: Base): Vector[Mutation] =
+      Encoding.values.toVector.map(PublicKey(_)) ++ Encoding.values.toVector.map(Gamma(_)) ++ (1 to 15).map(SPlus(_)) ++
+      Vector(WrongMessage) ++ Option.unless(base.emptyMessage)(TruncatedMessage).toVector
+
+    /** `s` at 0, 1, 2^252 - 1, L - 1, L, L + 1 and 2^256 - 1. */
+    def boundaries: Vector[Mutation] =
+      Vector(BigInt(0), BigInt(1), (BigInt(1) << 252) - 1, Order - 1, Order, Order + 1, (BigInt(1) << 256) - 1).map(ScalarBoundary(_))
+  }
+
+  /** The corpus's base vectors: RFC 8032's first three, the first with an empty message. */
+  enum Base(val name: String, val emptyMessage: Boolean) {
+    case V0 extends Base("v0", true)
+    case V1 extends Base("v1", false)
+    case V2 extends Base("v2", false)
+  }
+
+  /** The rows built from each base vector by `mutations`, by their ids in the corpus. */
+  private def built(prefix: String, mutations: Base => Vector[Mutation]): Vector[(String, Mutation)] =
+    Base.values.toVector.flatMap(b => mutations(b).map(m => s"$prefix${b.name}-${m.name}" -> m))
 
   private val profile = Vrf.Draft03Profile
   private def b(pt: Point) = Curve25519Maps.bytes(pt)

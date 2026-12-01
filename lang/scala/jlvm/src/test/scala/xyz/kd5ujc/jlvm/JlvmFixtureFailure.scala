@@ -6,6 +6,9 @@ import xyz.kd5ujc.crypto.sigma.SigmaError
 /** A test fixture's own shape that the suite cannot use, by what it is. */
 enum FixtureShape {
 
+  /** A metakit case's row, by index, naming in `field` something that is not one of its set. */
+  case UnknownName(row: Int, field: MetakitField, wire: xyz.kd5ujc.core.canonical.Preview)
+
   /** No metakit zk vector of this operation verifies. */
   case NoValidVector(op: Op)
 

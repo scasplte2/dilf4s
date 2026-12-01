@@ -210,12 +210,13 @@ loading and evolution (`Exhausted`, `InconsistentKey`) are checked natively only
 of maps, each led by a distinct `"kind"` text literal (the reference's case name) and holding that kind's fields, and
 `x-error-kind` lists the same kinds in order (`crypto-error`, `key-error`, `vrf-error`, `kes-error`, `sigma-error`,
 `zk-error`, `groth16-error`, and the path refusals `path-refusal`). The generator checks the two agree and emits the
-family as each language's error type, and the kinds as a closed type:
+kinds as a closed type in every language, and the family as the error type of each language but Scala, whose families
+are native:
 
 - Scala: the kind enums are generated (`xyz.kd5ujc.models.crypto_errors.KesErrorKind`); each family is a native ADT
   in its package (`xyz.kd5ujc.crypto.kes.KesError`) whose `kind` is the generated one. Its cases hold structured
   reasons in place of the schema's text fields: closed enums for what was refused, sizes, positions and bounds, the
-  typed reason of a BN254 refusal inside Groth16, and a foreign failure (gnark's, a point decoder's) as its cause.
+  BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause.
   The Java binding renders these reasons to its records' text fields;
 - Rust: an enum with a variant per kind, `kind()` returning the kind enum, `Display` and `core::error::Error`
   (`dilf4s_core::generated::crypto_errors`, re-exported by `dilf4s-signing` and `dilf4s-proofs`);

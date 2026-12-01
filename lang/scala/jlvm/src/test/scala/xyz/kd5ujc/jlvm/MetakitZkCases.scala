@@ -3,12 +3,16 @@ package xyz.kd5ujc.jlvm
 import java.nio.charset.StandardCharsets.UTF_8
 
 import cats.effect.{IO, Resource}
+import cats.syntax.all._
 
-import io.circe.{Decoder, DecodingFailure, Json, parser}
+import xyz.kd5ujc.core.canonical.Preview
+
+import io.circe.{Decoder, Json, parser}
 
 /**
  * metakit's zk conformance cases (lang/scala/jlvm/src/test/resources/vectors/jlvm_zk_from_metakit.json), decoded into
- * typed values as they are read: an unknown operation, error kind or status fails the read, never a later lookup.
+ * typed values as they are read. A JSON shape circe cannot decode fails with circe's own failure; an operation, error
+ * kind or status the file names that is not one fails with a [[FixtureShape]] naming the row, the field and the text.
  */
 object MetakitZkCases {
 
@@ -28,20 +32,40 @@ object MetakitZkCases {
     note:     Option[String]
   )
 
-  private def wire[A](what: String, of: String => Option[A]): Decoder[A] =
-    Decoder.instance(c => c.as[String].flatMap(s => of(s).toRight(DecodingFailure(s"unknown $what: $s", c.history))))
+  /** A row as the file writes it: its names are text until they are resolved. */
+  private final case class Row(
+    category: String,
+    op:       String,
+    args:     Vector[Json],
+    expected: Option[Json],
+    error:    Option[String],
+    status:   String,
+    note:     Option[String]
+  )
 
-  private given Decoder[JlvmErrorKind] = wire("JLVM error kind", JlvmErrorKind.fromWire)
-  private given Decoder[Op] = wire("operation", Op.fromWire)
-  private given Decoder[Provenance] = wire("status", s => Provenance.values.find(_.wire == s))
+  private given Decoder[Row] =
+    Decoder.forProduct7("category", "op", "args", "expected", "error", "status", "note")(Row.apply)
 
-  private given Decoder[Case] =
-    Decoder.forProduct7("category", "op", "args", "expected", "error", "status", "note")(Case.apply)
+  private def resolve(index: Int, r: Row): Either[FixtureShape, Case] = {
+    def named[A](field: MetakitField, wire: String, of: String => Option[A]): Either[FixtureShape, A] =
+      of(wire).toRight(FixtureShape.UnknownName(index, field, Preview.of(wire)))
+    (
+      named(MetakitField.Op, r.op, Op.fromWire),
+      r.error.traverse(named(MetakitField.Error, _, JlvmErrorKind.fromWire)),
+      named(MetakitField.Status, r.status, s => Provenance.values.find(_.wire == s))
+    ).mapN((op, error, status) => Case(r.category, op, r.args, r.expected, error, status, r.note))
+  }
 
-  /** Every case, in file order; the read fails with circe's own failure on a case it cannot decode. */
+  /** Every case, in file order. */
   val cases: IO[Vector[Case]] =
     Resource
       .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream("/vectors/jlvm_zk_from_metakit.json")))
       .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
-      .flatMap(text => IO.fromEither(parser.parse(text).flatMap(_.hcursor.downField("cases").as[Vector[Case]])))
+      .flatMap(text => IO.fromEither(parser.parse(text).flatMap(_.hcursor.downField("cases").as[Vector[Row]])))
+      .flatMap(_.zipWithIndex.traverse { case (r, i) => resolve(i, r) }.leftMap(JlvmFixtureFailure(_)).liftTo[IO])
+}
+
+/** A metakit case's fields that name a closed set. */
+enum MetakitField {
+  case Op, Error, Status
 }

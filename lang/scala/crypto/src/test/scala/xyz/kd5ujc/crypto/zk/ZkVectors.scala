@@ -174,14 +174,32 @@ object ZkVectors {
 
   private final case class Fixture(vkey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector)
 
-  private def fixture(name: String): Fixture = {
-    val c = read(name).hcursor
-    def hx(k: String) = ByteVector.fromValidHex(get(c.get[String](k)).stripPrefix("0x"))
-    Fixture(hx("vkey"), hx("publicValues"), hx("proofBytes"))
+  /** metakit's SP1 proofs. */
+  enum Sp1Fixture(val file: String) {
+    case Premium extends Sp1Fixture("sp1-groth16-premium.json")
+    case Shielded extends Sp1Fixture("sp1-groth16-shielded.json")
   }
 
-  private val premium = fixture("sp1-groth16-premium.json")
-  private val shielded = fixture("sp1-groth16-shielded.json")
+  /** An SP1 fixture's hex fields. */
+  enum Sp1Field(val name: String) {
+    case Vkey extends Sp1Field("vkey")
+    case PublicValues extends Sp1Field("publicValues")
+    case ProofBytes extends Sp1Field("proofBytes")
+  }
+
+  private def fixture(which: Sp1Fixture): Fixture = {
+    val c = read(which.file).hcursor
+    def hx(field: Sp1Field) =
+      ByteVector
+        .fromHex(get(c.get[String](field.name)).stripPrefix("0x"))
+        .toRight(FixtureViolation(FixtureInvariant.Sp1Hex(which, field)))
+        .toTry
+        .get
+    Fixture(hx(Sp1Field.Vkey), hx(Sp1Field.PublicValues), hx(Sp1Field.ProofBytes))
+  }
+
+  private val premium = fixture(Sp1Fixture.Premium)
+  private val shielded = fixture(Sp1Fixture.Shielded)
 
   private def flip(b:    ByteVector, i: Long): ByteVector = b.update(i, (b(i) ^ 1).toByte)
   private def setWord(b: ByteVector, i: Int, v: BigInt): ByteVector = b.patch(4L + 32L * i, word(v))

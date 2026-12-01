@@ -38,6 +38,7 @@ private[crypto] enum FixtureInvariant {
   case GethPartialPair(width: Long)
   case GethHex(corpus: xyz.kd5ujc.crypto.zk.ZkVectors.GethCorpus, row: Int, field: xyz.kd5ujc.crypto.zk.ZkVectors.GethField)
   case GethPairingOutput(row: Int)
+  case Sp1Hex(fixture: xyz.kd5ujc.crypto.zk.ZkVectors.Sp1Fixture, field: xyz.kd5ujc.crypto.zk.ZkVectors.Sp1Field)
   case Sigma(
     expected: Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal],
     actual:   Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal]
