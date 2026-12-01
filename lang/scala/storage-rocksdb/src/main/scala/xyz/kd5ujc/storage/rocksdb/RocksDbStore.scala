@@ -21,7 +21,8 @@ import scodec.bits.ByteVector
  * Durability and performance tuning.
  *   - `bloomBitsPerKey`: bloom filters make point reads of absent keys cheap (trie nodes are random digest keys); 0
  *     disables them.
- *   - `blockCacheBytes`: shared LRU cache for uncompressed blocks.
+ *   - `scanChunkSize`: entries read per blocking call of a scan; at least 1, since a scan of empty chunks ends at once.
+ *   - `blockCacheBytes`: shared LRU cache for uncompressed blocks; 0 or more.
  *   - `compression`: LZ4 by default. RocksDB compacts in the background, so space freed by deletes (pruned history,
  *     garbage-collected nodes) returns as compaction runs; [[RocksDbHandle.compact]] forces it for a range.
  */
@@ -31,7 +32,21 @@ final case class RocksDbConfig(
   bloomBitsPerKey: Int = 10,
   blockCacheBytes: Long = 64L * 1024 * 1024,
   compression:     CompressionType = CompressionType.LZ4_COMPRESSION
-)
+) {
+
+  /** This configuration, or the first setting [[RocksDbStore.open]] refuses. */
+  def validated: Either[StoreError, RocksDbConfig] =
+    if (scanChunkSize < RocksDbConfig.MinScanChunkSize)
+      Left(StoreError.InvalidConfig(ConfigReason.ScanChunkSize(scanChunkSize, RocksDbConfig.MinScanChunkSize)))
+    else if (blockCacheBytes < RocksDbConfig.MinBlockCacheBytes)
+      Left(StoreError.InvalidConfig(ConfigReason.BlockCacheBytes(blockCacheBytes, RocksDbConfig.MinBlockCacheBytes)))
+    else Right(this)
+}
+
+object RocksDbConfig {
+  val MinScanChunkSize: Int = 1
+  val MinBlockCacheBytes: Long = 0L
+}
 
 /** A [[RawStore]] with RocksDB maintenance operations. */
 trait RocksDbHandle[F[_]] extends RawStore[F] {
@@ -45,7 +60,8 @@ trait RocksDbHandle[F[_]] extends RawStore[F] {
  * batches use one `WriteBatch` (atomic), and scans iterate a snapshot. Writes are serialised by one lock per open
  * database; RocksDB's own lock file guarantees a database is open at most once, so the lock covers every writer and
  * makes [[RawStore.writeIf]] a true compare-and-write. `RocksDBException`s become
- * [[StoreError.Backend]]; any other failure stays in `F`'s error channel.
+ * [[StoreError.Backend]]; any other failure stays in `F`'s error channel. A configuration that fails
+ * [[RocksDbConfig.validated]] is refused with [[StoreError.InvalidConfig]] before anything native is touched.
  */
 object RocksDbStore {
 
@@ -53,6 +69,7 @@ object RocksDbStore {
     implicit R: Raise[F, StoreError]
   ): Resource[F, RocksDbHandle[F]] =
     for {
+      _      <- Resource.eval(config.validated.fold(R.raise[StoreError, RocksDbConfig], _.pure[F]))
       _      <- Resource.eval(native(BackendOperation.LoadLibrary)(RocksDB.loadLibrary()))
       cache  <- Resource.fromAutoCloseable(Sync[F].delay(new LRUCache(config.blockCacheBytes)))
       filter <- Resource.fromAutoCloseable(Sync[F].delay(new BloomFilter(math.max(config.bloomBitsPerKey, 1).toDouble, false)))

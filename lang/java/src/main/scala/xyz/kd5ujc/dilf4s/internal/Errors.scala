@@ -303,6 +303,8 @@ object Errors {
       case xyz.kd5ujc.storage.StoreError.Backend(operation, cause) =>
         new xyz.kd5ujc.dilf4s.error.StoreError.Backend(operation.label, Option(cause.getMessage).getOrElse(cause.getClass.getName))
       case xyz.kd5ujc.storage.StoreError.Corrupt(reason) => new xyz.kd5ujc.dilf4s.error.StoreError.Corrupt(reason.message)
+      case xyz.kd5ujc.storage.StoreError.InvalidConfig(reason) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.Backend(s"configure ${reason.setting}", reason.message)
     }
 
   def versionedTrieError(e: xyz.kd5ujc.accumulators.versioned.VersionedTrieError): xyz.kd5ujc.dilf4s.error.VersionedTrieError =
