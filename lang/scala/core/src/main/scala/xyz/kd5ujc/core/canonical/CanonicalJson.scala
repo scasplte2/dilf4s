@@ -45,7 +45,7 @@ object CanonicalJson {
 
   /** `maxScale`, if it is a bound [[parse]] accepts: from 0 to [[MaxScale]]. */
   private[kd5ujc] def scaleBound(maxScale: Int): Either[CanonicalError, Int] =
-    Either.cond(maxScale >= 0 && maxScale <= MaxScale, maxScale, TypeMismatch(s"the scale bound is not an integer from 0 to $MaxScale"))
+    Either.cond(maxScale >= 0 && maxScale <= MaxScale, maxScale, TypeMismatch(SchemaReason.ScaleBound(maxScale, MaxScale)))
 
   /** [[parse]] building maps, and checking for repeated member names, in `keys`'s order: production passes [[KeyOrder.Default]]. */
   private[canonical] def parse(text: String, maxScale: Int, keys: KeyOrder): Either[CanonicalError, CanonicalValue] =

@@ -340,6 +340,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
 
 object CanonicalEmitter {
   enum NativeErrorFamily(val rule: QName) {
+    case Canonical extends NativeErrorFamily(QName("codec-errors", "canonical-error"))
     case Jlvm extends NativeErrorFamily(QName("jlvm-errors", "jlvm-error"))
     case JlvmCause extends NativeErrorFamily(QName("jlvm-errors", "jlvm-crypto-cause"))
     case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"))

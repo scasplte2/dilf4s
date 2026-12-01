@@ -18,11 +18,15 @@ object MerkleCodec {
   private def digests[H: Hasher](path: Vector[scodec.bits.ByteVector]): Either[MerkleError, Vector[Digest[H]]] =
     path.traverse(Digest.fromBytes[H](_).leftMap(e => MerkleError.Encoding(e.toString)))
 
-  def encodeInclusion[H](p: InclusionProof[H]): Either[MerkleError, CanonicalValue] =
-    MerkleInclusion.codec.encode(MerkleInclusion(p.index, p.size, p.path.map(_.bytes))).leftMap(encoding)
+  private def inclusionValue[H](p: InclusionProof[H]): Either[CanonicalError, CanonicalValue] =
+    MerkleInclusion.codec.encode(MerkleInclusion(p.index, p.size, p.path.map(_.bytes)))
 
-  def encodeConsistency[H](p: ConsistencyProof[H]): Either[MerkleError, CanonicalValue] =
-    MerkleConsistency.codec.encode(MerkleConsistency(p.oldSize, p.newSize, p.path.map(_.bytes))).leftMap(encoding)
+  private def consistencyValue[H](p: ConsistencyProof[H]): Either[CanonicalError, CanonicalValue] =
+    MerkleConsistency.codec.encode(MerkleConsistency(p.oldSize, p.newSize, p.path.map(_.bytes)))
+
+  def encodeInclusion[H](p: InclusionProof[H]): Either[MerkleError, CanonicalValue] = inclusionValue(p).leftMap(encoding)
+
+  def encodeConsistency[H](p: ConsistencyProof[H]): Either[MerkleError, CanonicalValue] = consistencyValue(p).leftMap(encoding)
 
   /** A proof heavier than `ProofInput.MaxProofWeight` is `Encoding`, refused before it is decoded. */
   def decodeInclusion[H: Hasher](v: CanonicalValue): Either[MerkleError, InclusionProof[H]] =
@@ -68,8 +72,8 @@ object MerkleCodec {
     } yield verdict
 
   implicit def inclusionCanonical[H]: Canonical[InclusionProof[H]] =
-    Canonical.instance(p => encodeInclusion(p).leftMap(e => CanonicalError.TypeMismatch(e.toString)))
+    Canonical.instance(inclusionValue)
 
   implicit def consistencyCanonical[H]: Canonical[ConsistencyProof[H]] =
-    Canonical.instance(p => encodeConsistency(p).leftMap(e => CanonicalError.TypeMismatch(e.toString)))
+    Canonical.instance(consistencyValue)
 }

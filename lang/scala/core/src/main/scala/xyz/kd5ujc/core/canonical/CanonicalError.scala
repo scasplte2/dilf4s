@@ -2,13 +2,7 @@ package xyz.kd5ujc.core.canonical
 
 import xyz.kd5ujc.numerics.ArithmeticError
 
-/**
- * Why a canonical value, encoding or JSON text was refused, and its reasons: generated from
- * `shared/schemas/codec-errors.cddl`, with the Rust and TypeScript SDKs' kinds and fields. A refusal describes caller
- * input by its size, or by a [[Preview]], never by the input itself (docs/specs/conformance.md §8).
- */
 export xyz.kd5ujc.models.codec_errors.{
-  CanonicalError,
   CanonicalErrorKind,
   JsonSyntaxReason,
   NonCanonicalReason,
@@ -17,6 +11,92 @@ export xyz.kd5ujc.models.codec_errors.{
   NumberBoundKind,
   UnsupportedItem,
   UnsupportedItemKind
+}
+
+sealed trait CanonicalError extends Product with Serializable {
+
+  def kind: CanonicalErrorKind
+}
+
+object CanonicalError {
+  case object UnpairedSurrogate extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.UnpairedSurrogate
+  }
+
+  final case class DuplicateKey(key: xyz.kd5ujc.core.canonical.Preview) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.DuplicateKey
+  }
+
+  final case class RationalTooWide(limit: Long) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.RationalTooWide
+  }
+
+  final case class IntegerTooWide(limit: Long) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.IntegerTooWide
+  }
+
+  final case class JsonSyntax(offset: Long, reason: JsonSyntaxReason) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.JsonSyntax
+  }
+
+  final case class InvalidNumber(length: Option[Long], offset: Option[Long], bound: Option[NumberBound]) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.InvalidNumber
+  }
+
+  final case class NotJsonRepresentable(what: NotJson) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.NotJsonRepresentable
+  }
+
+  final case class TypeMismatch(reason: SchemaReason) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.TypeMismatch
+    override def toString: String = s"TypeMismatch(${reason.message})"
+  }
+
+  final case class UnexpectedEnd(offset: Long) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.UnexpectedEnd
+  }
+
+  final case class TrailingBytes(offset: Long) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.TrailingBytes
+  }
+
+  final case class DepthExceeded(limit: Long) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.DepthExceeded
+  }
+
+  final case class NonCanonical(offset: Long, reason: NonCanonicalReason) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.NonCanonical
+  }
+
+  final case class Unsupported(offset: Long, item: UnsupportedItem) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.Unsupported
+  }
+
+  final case class InvalidUtf8(offset: Long) extends CanonicalError {
+    def kind: CanonicalErrorKind = CanonicalErrorKind.InvalidUtf8
+  }
+}
+
+enum SchemaReason {
+  case ScaleBound(actual: Int, maximum: Int)
+  case DecoderFailure(cause: Throwable)
+  case IntegerRange(actualBits: Int, minimum: Option[BigInt], maximum: Option[BigInt])
+  case BoundedIntegerRange(actual: Long, minimum: Long, maximum: Long)
+  case ByteSize(actual: Long, minimum: Long, maximum: Option[Long])
+  case TextSize(actual: Long, minimum: Long, maximum: Option[Long])
+  case ArraySize(actual: Int, minimum: Int, maximum: Option[Int])
+  case PatternMismatch(pattern: Preview)
+
+  def message: String = this match {
+    case ScaleBound(_, maximum)   => s"the scale bound is not an integer from 0 to $maximum"
+    case DecoderFailure(cause)    => s"decoder failure: ${Preview.of(Option(cause.getMessage).getOrElse(cause.getClass.getName))}"
+    case IntegerRange(bits, _, _) => s"integer of $bits bits outside the schema range"
+    case BoundedIntegerRange(actual, minimum, maximum) => s"integer $actual outside $minimum..$maximum"
+    case ByteSize(actual, _, _)                        => s"byte string of $actual bytes outside the schema size"
+    case TextSize(actual, _, _)                        => s"text of $actual UTF-8 bytes outside the schema size"
+    case ArraySize(actual, _, _)                       => s"array of $actual elements outside the schema size"
+    case PatternMismatch(pattern)                      => s"text does not match ${pattern.short}"
+  }
 }
 
 object NumberBounds {

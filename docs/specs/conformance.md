@@ -302,6 +302,10 @@ represented in every language with the same normative kinds and fields (Scala un
 refusal (`store-errors.cddl`'s `store-error`, the reference store's `StoreError`, which no SDK raises); Rust converts
 each into its kind with `From`. A versioned-trie refusal names a version by its key's full lowercase hex
 (`version-key-hex`, at most 2048 characters) and a recomputed root by a closed `component` (`vt-root-component`).
+Scala's native `CanonicalError.TypeMismatch` retains a typed schema reason, including numeric bounds or the original
+foreign decoder cause. Its generated kind enum and normative refusals are unchanged; adapters render its diagnostic
+reason as text. Native reason constructors are checked by compiler-negative tests and payload guards.
+
 Scala's native `VersionedTrieError` and `StoreError` retain typed reasons and causes while using the generated kind enums.
 Absent roots are `None` internally; the Java boundary renders the documented `none` representation. Diagnostic messages
 are presentation output and do not select failures or control flow.

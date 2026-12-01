@@ -67,7 +67,7 @@ object CodecRefusalCoverageSuite extends SimpleIOSuite {
       CanonicalError.JsonSyntax(0, JsonSyntaxReason.ExpectedValue),
       CanonicalError.InvalidNumber(None, None, None),
       CanonicalError.NotJsonRepresentable(NotJson.Bytes),
-      CanonicalError.TypeMismatch(""),
+      CanonicalError.TypeMismatch(SchemaReason.ArraySize(0, 1, None)),
       CanonicalError.UnexpectedEnd(0),
       CanonicalError.TrailingBytes(0),
       CanonicalError.DepthExceeded(1),
@@ -76,8 +76,8 @@ object CodecRefusalCoverageSuite extends SimpleIOSuite {
       CanonicalError.InvalidUtf8(0)
     )
     expect
-      .same(kinds[CanonicalError], samples.map(_.productPrefix))
-      .and(samples.foldMap(e => expect.same(e.productPrefix, e.kind.wire)))
+      .same(CanonicalErrorKind.values.toList, samples.map(_.kind))
+      .and(expect.same(CanonicalErrorKind.values.toList.map(_.wire), kinds[CanonicalError]))
   }
 
   sealed trait Probe

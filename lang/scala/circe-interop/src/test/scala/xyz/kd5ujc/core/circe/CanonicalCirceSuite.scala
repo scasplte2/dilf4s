@@ -120,8 +120,41 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
           .encode(note)
           .map(xyz.kd5ujc.core.canonical.CanonicalGens.encoded)
           .flatMap(Cbor.decode(_))
-          .flatMap(codec.decoder.decode(_).left.map(f => TypeMismatch(f.message)))
+          .flatMap(codec.decoder.decode(_))
       expect.same(Right(note), viaDecode).and(expect.same(Right(note), viaCodec))
+    }
+  }
+
+  pureTest("a circe decoder refusal preserves the original typed foreign cause") {
+    val original = io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.MissingField, Nil)
+    implicit val decoder: io.circe.Decoder[Unit] = io.circe.Decoder.instance(_ => Left(original))
+    CanonicalCirce.decode[Unit](CNull) match {
+      case Left(TypeMismatch(xyz.kd5ujc.core.canonical.SchemaReason.DecoderFailure(cause: CirceDecodeFailure))) =>
+        expect
+          .same(true, cause.original eq original)
+          .and(expect.same(original, cause.getCause))
+          .and(expect.same(io.circe.DecodingFailure.Reason.MissingField, cause.original.reason))
+      case other => failure(s"expected the original circe refusal, got $other")
+    }
+  }
+
+  pureTest("foreign decoder diagnostics bound custom reasons, expected types and paths while retaining causes") {
+    val large = "x" * (1 << 20)
+    val path = List(io.circe.CursorOp.DownField(large))
+    val originals = Vector(
+      io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.WrongTypeExpectation(large, io.circe.Json.fromString(large)), path),
+      io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.MissingField, path),
+      io.circe.DecodingFailure(io.circe.DecodingFailure.Reason.CustomReason(large), path)
+    )
+    originals.foldLeft(expect.same(3, originals.size)) { (acc, original) =>
+      val wrapped = CirceDecodeFailure(original)
+      val error = TypeMismatch(xyz.kd5ujc.core.canonical.SchemaReason.DecoderFailure(wrapped))
+      acc.and(expect.same(true, wrapped.original eq original))
+        .and(expect.same(original, wrapped.getCause))
+        .and(expect.same(original.reason, wrapped.original.reason))
+        .and(expect.same(path, wrapped.original.history))
+        .and(expect(wrapped.getMessage.length <= 3 * (32 * 6 + 64), "foreign diagnostic preview bound"))
+        .and(expect(error.toString.length <= 32 * 6 + 128, "canonical diagnostic preview bound"))
     }
   }
 

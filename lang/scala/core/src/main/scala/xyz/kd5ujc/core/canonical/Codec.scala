@@ -18,7 +18,7 @@ final case class Codec[A](encode: A => Either[CanonicalError, CanonicalValue], d
 
 object Codec {
 
-  private def mismatch(reason: String): CanonicalError = CanonicalError.TypeMismatch(reason)
+  private def mismatch(reason: SchemaReason): CanonicalError = CanonicalError.TypeMismatch(reason)
 
   /** Any canonical value, unchanged (CDDL `any`). */
   val any: Codec[CanonicalValue] = Codec(_.asRight, (v: CanonicalValue) => v.asRight)
@@ -40,7 +40,7 @@ object Codec {
     Codec(
       i =>
         Either
-          .cond(lo.forall(i >= _) && hi.forall(i <= _), i, mismatch(s"integer of ${i.bitLength} bits outside the schema range"))
+          .cond(lo.forall(i >= _) && hi.forall(i <= _), i, mismatch(SchemaReason.IntegerRange(i.bitLength, lo, hi)))
           .flatMap(CanonicalValue.int),
       CanonicalDecoder.intRange(lo, hi)
     )
@@ -57,15 +57,20 @@ object Codec {
   val int: Codec[BigInt] = intRange(Some(NintMin), Some(UintMax))
 
   def intIn(lo: Int, hi: Int): Codec[Int] =
-    Codec(i => Either.cond(i >= lo && i <= hi, CInt(i), mismatch(s"integer $i outside $lo..$hi")), CanonicalDecoder.intIn(lo, hi))
+    Codec(
+      i => Either.cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.BoundedIntegerRange(i.toLong, lo.toLong, hi.toLong))),
+      CanonicalDecoder.intIn(lo, hi)
+    )
 
   def longIn(lo: Long, hi: Long): Codec[Long] =
-    Codec(i => Either.cond(i >= lo && i <= hi, CInt(i), mismatch(s"integer $i outside $lo..$hi")), CanonicalDecoder.longIn(lo, hi))
+    Codec(
+      i => Either.cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.BoundedIntegerRange(i.toLong, lo.toLong, hi.toLong))),
+      CanonicalDecoder.longIn(lo, hi)
+    )
 
   def sizedBytes(lo: Long, hi: Option[Long]): Codec[ByteVector] =
     Codec(
-      b =>
-        Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(s"byte string of ${b.size} bytes outside the schema size")),
+      b => Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteSize(b.size, lo, hi))),
       CanonicalDecoder.sizedBytes(lo, hi)
     )
 
@@ -75,7 +80,7 @@ object Codec {
       s =>
         CanonicalValue.text(s).flatMap { t =>
           val n = Utf16.utf8Length(s)
-          Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(s"text of $n UTF-8 bytes outside the schema size"))
+          Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(SchemaReason.TextSize(n, lo.toLong, hi.map(_.toLong))))
         },
       CanonicalDecoder.sizedText(lo, hi)
     )
@@ -100,7 +105,8 @@ object Codec {
    */
   def matching(pattern: scala.util.matching.Regex): Codec[String] =
     Codec(
-      t => Either.cond(pattern.matches(t), t, mismatch(s"text does not match ${pattern.regex}")).flatMap(CanonicalValue.text),
+      t =>
+        Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(Preview.of(pattern.regex)))).flatMap(CanonicalValue.text),
       CanonicalDecoder.text.emap(t => Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(pattern.regex, Preview.of(t))))
     )
 
@@ -122,7 +128,7 @@ object Codec {
   def vector[A](element: Codec[A], min: Int, max: Option[Int]): Codec[Vector[A]] =
     Codec(
       xs =>
-        if (xs.size < min || max.exists(xs.size > _)) mismatch(s"array of ${xs.size} elements outside the schema size").asLeft
+        if (xs.size < min || max.exists(xs.size > _)) mismatch(SchemaReason.ArraySize(xs.size, min, max)).asLeft
         else xs.traverse(element.encode).flatMap(CanonicalValue.array),
       CanonicalDecoder.vector(min, max)(using element.decoder)
     )

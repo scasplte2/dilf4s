@@ -1,0 +1,25 @@
+package xyz.kd5ujc.dilf4s.internal
+
+import xyz.kd5ujc.core.canonical.{CanonicalError, Preview, SchemaReason}
+import xyz.kd5ujc.dilf4s.error.TypeMismatch
+
+import weaver.FunSuite
+
+object CanonicalErrorAdapterSuite extends FunSuite {
+  test("typed schema refusals render only at the Java boundary") {
+    val cases = Vector(
+      SchemaReason.BoundedIntegerRange(13, 0, 12)                                 -> "integer 13 outside 0..12",
+      SchemaReason.IntegerRange(65, Some(BigInt(0)), Some((BigInt(1) << 64) - 1)) -> "integer of 65 bits outside the schema range",
+      SchemaReason.ByteSize(0, 1, Some(8))                                        -> "byte string of 0 bytes outside the schema size",
+      SchemaReason.TextSize(7, 2, Some(4))                                        -> "text of 7 UTF-8 bytes outside the schema size",
+      SchemaReason.ArraySize(0, 1, None)                                          -> "array of 0 elements outside the schema size",
+      SchemaReason.ScaleBound(-1, 10000)                                          -> "the scale bound is not an integer from 0 to 10000",
+      SchemaReason.PatternMismatch(Preview.of("[a-z]+")) -> "text does not match [a-z]+",
+      SchemaReason.DecoderFailure(new IllegalArgumentException("foreign decode")) -> "decoder failure: \"foreign decode\" (UTF-8 length 14)"
+    )
+    cases.foldLeft(expect.same(8, cases.size)) {
+      case (acc, (reason, message)) =>
+        acc.and(expect.same(new TypeMismatch(message), Errors.canonicalError(CanonicalError.TypeMismatch(reason))))
+    }
+  }
+}

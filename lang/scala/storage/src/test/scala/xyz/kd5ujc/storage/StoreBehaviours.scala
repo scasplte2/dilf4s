@@ -167,7 +167,11 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
                   .same(
                     Left(
                       StoreError
-                        .Encoding(StoreContext.Value, EncodingReason.Canonical(CanonicalError.TypeMismatch("integer 13 outside 0..12")))
+                        .Encoding(
+                          StoreContext.Value,
+                          EncodingReason
+                            .Canonical(CanonicalError.TypeMismatch(xyz.kd5ujc.core.canonical.SchemaReason.BoundedIntegerRange(13, 0, 12)))
+                        )
                     ),
                     result
                   )

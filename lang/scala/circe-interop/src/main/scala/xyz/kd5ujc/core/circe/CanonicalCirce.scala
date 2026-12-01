@@ -9,9 +9,8 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.numerics.Ratio
 
-import io.circe.DecodingFailure.Reason
 import io.circe.syntax._
-import io.circe.{Decoder, DecodingFailure, Encoder, Json, JsonNumber}
+import io.circe.{Decoder, Encoder, Json, JsonNumber}
 
 /**
  * Typed data with circe codecs, in and out of the canonical data model. This module is the only one that pairs core
@@ -101,18 +100,7 @@ object CanonicalCirce {
 
   /** Decode a canonical value into typed data through its circe `Decoder`; the inverse of [[fromEncoder]]. */
   def decode[A: Decoder](value: CanonicalValue): Either[CanonicalError, A] =
-    toCirce(value).flatMap(_.as[A].leftMap(e => TypeMismatch(failure(e))))
-
-  // circe's own message quotes the whole value it refused, and a path or custom reason may hold caller keys: the value
-  // is named by its kind, the rest previewed
-  private def failure(e: DecodingFailure): String = {
-    val where = e.pathToRootString.fold("")(p => s" at ${Preview.of(p)}")
-    e.reason match {
-      case Reason.WrongTypeExpectation(expected, json) => s"expected $expected, got ${json.name}$where"
-      case Reason.MissingField                         => s"missing field$where"
-      case Reason.CustomReason(message)                => s"${Preview.of(message)}$where"
-    }
-  }
+    toCirce(value).flatMap(_.as[A].leftMap(e => TypeMismatch(SchemaReason.DecoderFailure(CirceDecodeFailure(e)))))
 
   /** Both directions through circe, as a [[Codec]]: for a store's values (`ValueCodec.fromCodec`) or a schema slot. */
   def codec[A: Encoder: Decoder]: Codec[A] =
