@@ -171,13 +171,16 @@ object CanonicalJsonSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("a scale bound may be lowered, never raised past the spec's, as in the Rust and TypeScript SDKs") {
-    val refused = Left(TypeMismatch(s"the scale bound is not an integer from 0 to ${CanonicalJson.MaxScale}"))
+    def refused(actual: Int) = Left(TypeMismatch(SchemaReason.ScaleBound(actual, CanonicalJson.MaxScale)))
     expect
-      .same(refused, CanonicalJson.parse("1.5", CanonicalJson.MaxScale + 1))
-      .and(expect.same(refused, CanonicalJson.parse("1.5", Int.MaxValue)))
-      .and(expect.same(refused, CanonicalJson.parse("1.5", -1)))
+      .same(refused(CanonicalJson.MaxScale + 1), CanonicalJson.parse("1.5", CanonicalJson.MaxScale + 1))
+      .and(expect.same(refused(Int.MaxValue), CanonicalJson.parse("1.5", Int.MaxValue)))
+      .and(expect.same(refused(-1), CanonicalJson.parse("1.5", -1)))
       .and(expect(CanonicalJson.parse("1.5", CanonicalJson.MaxScale).isRight, "the spec's bound itself"))
-      .and(expect(CanonicalJson.parse("1.5", 0).isLeft, "a scale of 1 past a bound of 0"))
+      .and(expect.same(Left(InvalidNumber(Some(3L), Some(0L), Some(NumberBound.Scale(1, 0L)))), CanonicalJson.parse("1.5", 0)))
+      // the bound is checked before the text is read
+      .and(expect.same(refused(-1), CanonicalJson.parse("[1,", -1)))
+      .and(expect.same(refused(CanonicalJson.MaxScale + 1), CanonicalJson.parse("\"\\ud800\"", CanonicalJson.MaxScale + 1)))
   }
 
   pureTest("deeply nested JSON text is a typed error, never a stack overflow") {

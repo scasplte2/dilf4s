@@ -62,7 +62,12 @@ object IntegerWidthSuite extends SimpleIOSuite {
       .and(expect.same(CanonicalValue.int(Edge - 1), CanonicalValue.number(built((Edge - 1) * 3, 3))))
       .and(expect.same(Right(CInt(2)), CanonicalValue.number(built(Edge * 4, Edge * 2))))
       .and(expect.same(Left(tooWide), Canonical[BigInt].canonical(Edge)))
-      .and(expect.same(Left(TypeMismatch("integer of 33220 bits outside the schema range")), Codec.uint.encode(Edge)))
+      .and(
+        expect.same(
+          Left(TypeMismatch(SchemaReason.IntegerRange(33220, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Codec.UintMax))))),
+          Codec.uint.encode(Edge)
+        )
+      )
       .and(expect.same(Left(tooWide), Codec.intRange(None, None).encode(Edge)))
   }
 

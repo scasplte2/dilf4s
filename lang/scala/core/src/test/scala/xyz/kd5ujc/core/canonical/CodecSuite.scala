@@ -5,8 +5,11 @@ import cats.syntax.either._
 import weaver.SimpleIOSuite
 
 object CodecSuite extends SimpleIOSuite {
+  private final case class FixtureFailure(error: CanonicalError) extends RuntimeException {
+    override def getMessage: String = error.toString
+  }
 
-  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).leftMap(FixtureFailure(_)).toTry.get
 
   private val two64 = BigInt(1) << 64
 
@@ -20,16 +23,25 @@ object CodecSuite extends SimpleIOSuite {
       .and(expect(!fits(Codec.nint, 0), "0 is not a nint"))
       .and(expect(fits(Codec.int, -two64) && fits(Codec.int, two64 - 1), "int spans both major types"))
       .and(expect(!fits(Codec.int, two64) && !fits(Codec.int, -two64 - 1), "and no further"))
-      .and(expect(Codec.uint.encode(two64).left.exists(_.isInstanceOf[CanonicalError.TypeMismatch]), "a typed error"))
+      .and(
+        expect.same(
+          Left(
+            CanonicalError.TypeMismatch(SchemaReason.IntegerRange(65, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1))))
+          ),
+          Codec.uint.encode(two64)
+        )
+      )
   }
 
   pureTest("a name the schema lists twice counts once: it cannot make room for an unknown key") {
     val m = CanonicalValue
       .map(List("a" -> CanonicalValue.CInt(1), "unexpected" -> CanonicalValue.CInt(2)))
-      .fold(e => sys.error(e.toString), identity)
+      .leftMap(FixtureFailure(_))
+      .toTry
+      .get
     val record = CanonicalDecoder.record(List("a", "a"))(f => f.required[BigInt]("a")).decode(m)
     val chosen = Codec.selectAlternative(m, List((List("a"), List("a", "a"), CanonicalDecoder.record(List("a", "a"))(_ => 1.asRight))))
-    val fits = CanonicalValue.map(List("a" -> CanonicalValue.CInt(1))).fold(e => sys.error(e.toString), identity)
+    val fits = CanonicalValue.map(List("a" -> CanonicalValue.CInt(1))).leftMap(FixtureFailure(_)).toTry.get
     expect
       .same(Left(DecodeFailure(Nil, DecodeReason.UnknownKeys(1, Preview.of("unexpected")))), record)
       .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.NoMapAlternative(2))), chosen))
@@ -47,16 +59,24 @@ object CodecSuite extends SimpleIOSuite {
     val widest = CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect
       .same(
-        Left(DecodeReason.IntegerRange(33219, Some(BigInt(0)), Some(two64 - 1))),
-        Codec.uint.decoder.decode(widest).left.map(_.reason)
+        Left(DecodeFailure(Nil, DecodeReason.IntegerRange(33219, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1))))),
+        Codec.uint.decoder.decode(widest)
       )
-      .and(expect.same(Left(CanonicalError.TypeMismatch("integer of 1000001 bits outside the schema range")), Codec.uint.encode(huge)))
+      .and(
+        expect.same(
+          Left(
+            CanonicalError
+              .TypeMismatch(SchemaReason.IntegerRange(1000001, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1))))
+          ),
+          Codec.uint.encode(huge)
+        )
+      )
   }
 
   pureTest("a refused literal is named by the size of what came instead") {
     expect.same(
-      Left(DecodeReason.IntegerLiteral(BigInt(7), 33219)),
-      Codec.literalInt(7).decoder.decode(CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)).left.map(_.reason)
+      Left(DecodeFailure(Nil, DecodeReason.IntegerLiteral(7, 33219))),
+      Codec.literalInt(7).decoder.decode(CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1))
     )
   }
 
@@ -65,9 +85,9 @@ object CodecSuite extends SimpleIOSuite {
     // "é" is 1 UTF-16 unit and 2 UTF-8 bytes; "😀" is 2 units and 4 bytes; "éé€" is 3 units and 7 bytes
     expect(codec.decoder.decode(txt("é")).isRight, "2 bytes fits 2..4")
       .and(expect(codec.decoder.decode(txt("😀")).isRight, "4 bytes fits 2..4"))
-      .and(expect(codec.decoder.decode(txt("éé€")).isLeft, "7 bytes exceeds 4"))
-      .and(expect(codec.decoder.decode(txt("a")).isLeft, "1 byte is below 2"))
-      .and(expect(codec.encode("éé€").isLeft, "the encoder refuses what the decoder rejects"))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.TextLength(7, 2, Some(4)))), codec.decoder.decode(txt("éé€"))))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.TextLength(1, 2, Some(4)))), codec.decoder.decode(txt("a"))))
+      .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.TextSize(7, 2, Some(4)))), codec.encode("éé€")))
       .and(expect.same(Right(txt("é")), codec.encode("é")))
   }
 }

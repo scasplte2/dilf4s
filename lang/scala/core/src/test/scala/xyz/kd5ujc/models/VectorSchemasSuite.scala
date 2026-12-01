@@ -65,7 +65,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
         expect
           .same(List(Preview.of("leaves"), Preview.of("[0]")), f.path)
           .and(
-            expect.same(DecodeReason.PatternMismatch("([0-9a-f]{2})*", Preview.of("zz")), f.reason)
+            expect.same(DecodeReason.PatternMismatch(Preview.of("([0-9a-f]{2})*"), Preview.of("zz")), f.reason)
           )
       case other => failure(s"expected a schema failure at leaves.[0], got $other")
     }

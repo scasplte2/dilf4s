@@ -2,12 +2,12 @@ package xyz.kd5ujc.core.circe
 
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalGens, CanonicalJson, CanonicalValue, Cbor, NumberBound}
+import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.vectors.CanonicalVectors
 import xyz.kd5ujc.numerics.Ratio
 
 import io.circe.syntax._
-import io.circe.{Json, parser}
+import io.circe.{Json, ParsingFailure, parser}
 import weaver.SimpleIOSuite
 import weaver.scalacheck.Checkers
 
@@ -15,12 +15,26 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
 
   private def parse(s: String) = CanonicalJson.parse(s)
 
-  private def viaCirce(text: String): Either[CanonicalError, CanonicalValue] =
-    parser
-      .parse(text)
-      .left
-      .map(_ => JsonSyntax(0, xyz.kd5ujc.models.codec_errors.JsonSyntaxReason.ExpectedValue))
-      .flatMap(CanonicalCirce.fromCirce(_))
+  // text through circe's own parser and then the bridge: circe's parse refusal is kept as its own type
+  private enum ViaCirce {
+    case Unparsed(failure: ParsingFailure)
+    case Bridged(result: Either[CanonicalError, CanonicalValue])
+  }
+
+  // circe's parser (jawn) refusal, as its typed cause holds it
+  private enum JawnCause {
+    case Parse(index: Int, line: Int, column: Int)
+    case Incomplete
+  }
+
+  private def jawnCause(failure: ParsingFailure): Option[JawnCause] = failure.underlying match {
+    case e: org.typelevel.jawn.ParseException           => Some(JawnCause.Parse(e.index, e.line, e.col))
+    case _: org.typelevel.jawn.IncompleteParseException => Some(JawnCause.Incomplete)
+    case _                                              => None
+  }
+
+  private def viaCirce(text: String): ViaCirce =
+    parser.parse(text).fold(ViaCirce.Unparsed(_), json => ViaCirce.Bridged(CanonicalCirce.fromCirce(json)))
 
   pureTest("a refused rational is named by its size, never its digits, as render names it") {
     def rational(n: BigInt, d: BigInt) =
@@ -41,40 +55,55 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
 
   pureTest("a number refused for its scale is named by its size, never its digits") {
     val wide = Json.fromBigDecimal(BigDecimal(new java.math.BigDecimal((BigInt(1) << 1000000).bigInteger, 10001)))
-    CanonicalCirce.fromCirce(wide) match {
-      case Left(e @ InvalidNumber(_, _, Some(_))) =>
-        // a converted number has no text: no length or offset; its coefficient is past the digit bound before its scale
-        expect.same(InvalidNumber(None, None, Some(NumberBound.Digits(10001L, 10000L))), e)
-      case other => failure(s"expected a scale refusal, got ${other.isRight}")
-    }
+    // a converted number has no text: no length or offset; its coefficient is past the digit bound before its scale
+    expect.same(Left(InvalidNumber(None, None, Some(NumberBound.Digits(10001L, 10000L)))), CanonicalCirce.fromCirce(wide))
   }
 
-  pureTest("a converted number of 10,001 digits is refused by its width, before it is rendered") {
+  pureTest("a circe integer of 10,001 digits is refused by its width, before it is rendered") {
     val wide = Json.fromBigInt(BigInt(10).pow(10000))
-    CanonicalCirce.fromCirce(wide) match {
-      case Left(InvalidNumber(_, _, Some(NumberBound.Digits(10001L, 10000L)))) => success
-      case other                                                               => failure(s"expected a digit refusal, got $other")
-    }
+    // circe keeps an integer's decimal text, which is read as the parser reads it: its length and offset are named
+    expect.same(Left(InvalidNumber(Some(10001L), Some(0L), Some(NumberBound.Digits(10001L, 10000L)))), CanonicalCirce.fromCirce(wide))
   }
 
   pureTest("circe-parsed numbers are read from their source text, exactly as the parser reads them") {
     val numbers = CanonicalVectors.jsonInputs.filter(t => t.headOption.exists(c => c == '-' || c.isDigit))
-    val agree = numbers
-      .filter(t => parser.parse(t).isRight)
-      .map(t => expect.same(parse(t), viaCirce(t)))
-      .reduce(_ and _)
-    expect
-      .same(
-        Left(InvalidNumber(Some(640000L), Some(0L), Some(NumberBound.Digits(640000L, 10000L)))),
-        viaCirce("9" * 640000)
+    // rows circe's own parser refuses never reach the bridge: each is pinned, with circe's typed cause and the parser's
+    // refusal of it
+    val unparsed: List[(String, (JawnCause, CanonicalError))] = List(
+      "01"      -> (JawnCause.Parse(1, 1, 2), InvalidNumber(Some(2L), Some(0L), None)),
+      "1."      -> (JawnCause.Incomplete, InvalidNumber(Some(2L), Some(0L), None)),
+      "1e"      -> (JawnCause.Incomplete, InvalidNumber(Some(2L), Some(0L), None)),
+      "1\u000c" -> (JawnCause.Parse(1, 1, 2), JsonSyntax(1L, JsonSyntaxReason.TrailingContent)),
+      "-"       -> (JawnCause.Incomplete, InvalidNumber(Some(1L), Some(0L), None)),
+      "1 2"     -> (JawnCause.Parse(2, 1, 3), JsonSyntax(2L, JsonSyntaxReason.TrailingContent))
+    )
+    val results = numbers.map(t => t -> viaCirce(t))
+    val refused = results.collect { case (t, ViaCirce.Unparsed(f)) => t -> jawnCause(f) }
+    val bridged = results.collect { case (t, ViaCirce.Bridged(r)) => t -> r }
+    val zeroExponent = "0e" + "1" * 10001
+    unparsed.map { case (t, (_, refusal)) => expect.same(Left(refusal), parse(t)) }
+      .foldLeft(expect.same((65, 6, 59), (numbers.size, refused.size, bridged.size)))(_ and _)
+      .and(expect.same(unparsed.map { case (t, (cause, _)) => t -> Some(cause) }, refused))
+      .and(bridged.map { case (t, r) => expect.same(parse(t), r) }.reduce(_ and _))
+      .and(
+        expect.same(
+          ViaCirce.Bridged(Left(InvalidNumber(Some(640000L), Some(0L), Some(NumberBound.Digits(640000L, 10000L))))),
+          viaCirce("9" * 640000)
+        )
       )
-      .and(expect(viaCirce("0e" + "1" * 10001).isLeft, "a zero with a 10,001-digit exponent is refused, as the parser refuses it"))
-      .and(agree)
+      // a zero's 10,001-digit exponent is refused by its digits, as the parser refuses it
+      .and(
+        expect.same(
+          ViaCirce.Bridged(Left(InvalidNumber(Some(10003L), Some(0L), Some(NumberBound.Digits(10001L, 10000L))))),
+          viaCirce(zeroExponent)
+        )
+      )
+      .and(expect.same(Left(InvalidNumber(Some(10003L), Some(0L), Some(NumberBound.Digits(10001L, 10000L)))), parse(zeroExponent)))
   }
 
   test("the circe bridge agrees with the parser") {
     forall(CanonicalGens.jsonValue(4)) { v =>
-      expect.same(Right(v), CanonicalJson.render(v).flatMap(viaCirce))
+      expect.same(Right(ViaCirce.Bridged(Right(v))), CanonicalJson.render(v).map(viaCirce))
     }
   }
 
@@ -120,7 +149,7 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
           .encode(note)
           .map(xyz.kd5ujc.core.canonical.CanonicalGens.encoded)
           .flatMap(Cbor.decode(_))
-          .flatMap(codec.decoder.decode(_).left.map(f => TypeMismatch(f.message)))
+          .flatMap(codec.decoder.decode(_))
       expect.same(Right(note), viaDecode).and(expect.same(Right(note), viaCodec))
     }
   }
@@ -129,8 +158,17 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
     val huge = CanonicalValue.text("x" * (1 << 20)).toOption.get
     val r = CanonicalCirce.decode[Int](huge)
     val rendered = r.left.toOption.fold("")(_.toString)
-    // a preview renders as at most 32 code points escaped, quotes, a mark and a length; the message adds a little
-    expect(r.isLeft, "text is not an int").and(expect(rendered.length <= 2 * (32 * 6 + 64) + 256, s"renders ${rendered.length} characters"))
+    expect
+      .same(
+        Left(
+          TypeMismatch(
+            // circe's numeric decoders refuse with their type's name as a custom reason
+            SchemaReason.JsonDecoderRefusal(JsonDecoderReason.Custom(Preview.of("Int")), Some(JsonDecoderPath.of(Nil)))
+          )
+        ),
+        r
+      )
+      .and(expect.same("TypeMismatch(JSON decoder refusal: \"Int\" (UTF-8 length 3) at <root>)", rendered))
   }
 
   pureTest("a value that is not the type is a decoding failure") {
@@ -138,12 +176,17 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
     implicit val dec: io.circe.Decoder[Point] = io.circe.generic.semiauto.deriveDecoder[Point]
     implicit val enc: io.circe.Encoder[Point] = io.circe.generic.semiauto.deriveEncoder[Point]
     val text = CanonicalValue.text("a point").toOption.get
-    expect(CanonicalCirce.decode[Point](text).left.exists(_.isInstanceOf[TypeMismatch]), "decode refuses text")
-      .and(expect(CanonicalCirce.codec[Point].decoder.decode(text).isLeft, "and so does the codec"))
+    val refusal =
+      TypeMismatch(
+        SchemaReason.JsonDecoderRefusal(JsonDecoderReason.WrongType(Preview.of("object"), JsonKind.String), Some(JsonDecoderPath.of(Nil)))
+      )
+    expect
+      .same(Left(refusal), CanonicalCirce.decode[Point](text))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.Canonical(refusal))), CanonicalCirce.codec[Point].decoder.decode(text)))
       .and(
-        expect(
-          CanonicalCirce.decode[Point](CBytes(scodec.bits.ByteVector(1))).left.exists(_.isInstanceOf[NotJsonRepresentable]),
-          "bytes have no JSON"
+        expect.same(
+          Left(NotJsonRepresentable(xyz.kd5ujc.models.codec_errors.NotJson.Bytes)),
+          CanonicalCirce.decode[Point](CBytes(scodec.bits.ByteVector(1)))
         )
       )
   }

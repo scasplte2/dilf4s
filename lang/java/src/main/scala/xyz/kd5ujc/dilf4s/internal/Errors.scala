@@ -78,37 +78,37 @@ object Errors {
       case xyz.kd5ujc.models.proofs_errors.VtRootComponent.Parent  => xyz.kd5ujc.dilf4s.error.RootComponent.PARENT
     }
 
-  def canonicalError(e: xyz.kd5ujc.models.codec_errors.CanonicalError): xyz.kd5ujc.dilf4s.error.CanonicalError =
+  def canonicalError(e: xyz.kd5ujc.core.canonical.CanonicalError): xyz.kd5ujc.dilf4s.error.CanonicalError =
     e match {
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.UnpairedSurrogate => new xyz.kd5ujc.dilf4s.error.CanonicalError.UnpairedSurrogate()
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.DuplicateKey(key) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.UnpairedSurrogate => new xyz.kd5ujc.dilf4s.error.CanonicalError.UnpairedSurrogate()
+      case xyz.kd5ujc.core.canonical.CanonicalError.DuplicateKey(key) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.DuplicateKey(preview(key))
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.RationalTooWide(limit) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.RationalTooWide(limit) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.RationalTooWide(limit)
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.IntegerTooWide(limit) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.IntegerTooWide(limit) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.IntegerTooWide(limit)
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.JsonSyntax(offset, reason) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.JsonSyntax(offset, reason) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.JsonSyntax(offset, jsonSyntaxReason(reason))
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.InvalidNumber(length, offset, bound) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.InvalidNumber(length, offset, bound) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.InvalidNumber(
           length.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of),
           offset.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of),
           bound.fold(java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.NumberBound]())(x => java.util.Optional.of(numberBound(x)))
         )
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.NotJsonRepresentable(what) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable(what) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.NotJsonRepresentable(notJson(what))
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.TypeMismatch(reason) => new xyz.kd5ujc.dilf4s.error.TypeMismatch(reason)
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.UnexpectedEnd(offset) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.TypeMismatch(reason) => new xyz.kd5ujc.dilf4s.error.TypeMismatch(reason.message)
+      case xyz.kd5ujc.core.canonical.CanonicalError.UnexpectedEnd(offset) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.UnexpectedEnd(offset)
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.TrailingBytes(offset) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.TrailingBytes(offset) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.TrailingBytes(offset)
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.DepthExceeded(limit) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.DepthExceeded(limit) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.DepthExceeded(limit)
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.NonCanonical(offset, reason) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.NonCanonical(offset, reason) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.NonCanonical(offset, nonCanonicalReason(reason))
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.Unsupported(offset, item) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.Unsupported(offset, item) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.Unsupported(offset, unsupportedItem(item))
-      case xyz.kd5ujc.models.codec_errors.CanonicalError.InvalidUtf8(offset) =>
+      case xyz.kd5ujc.core.canonical.CanonicalError.InvalidUtf8(offset) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.InvalidUtf8(offset)
     }
 

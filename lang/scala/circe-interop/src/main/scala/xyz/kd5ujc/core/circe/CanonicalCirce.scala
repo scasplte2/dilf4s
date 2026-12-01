@@ -2,6 +2,7 @@ package xyz.kd5ujc.core.circe
 
 import cats.Eval
 import cats.syntax.either._
+import cats.syntax.foldable._
 import cats.syntax.traverse._
 
 import xyz.kd5ujc.core.canonical.CanonicalError._
@@ -11,7 +12,7 @@ import xyz.kd5ujc.numerics.Ratio
 
 import io.circe.DecodingFailure.Reason
 import io.circe.syntax._
-import io.circe.{Decoder, DecodingFailure, Encoder, Json, JsonNumber}
+import io.circe.{CursorOp, Decoder, DecodingFailure, Encoder, Json, JsonNumber}
 
 /**
  * Typed data with circe codecs, in and out of the canonical data model. This module is the only one that pairs core
@@ -99,18 +100,80 @@ object CanonicalCirce {
    */
   def fromEncoder[A: Encoder]: Canonical[A] = Canonical.instance(a => fromCirce(a.asJson))
 
-  /** Decode a canonical value into typed data through its circe `Decoder`; the inverse of [[fromEncoder]]. */
+  /**
+   * Decode a canonical value into typed data through its circe `Decoder`; the inverse of [[fromEncoder]]. A refusal is
+   * `TypeMismatch` with circe's reason and path projected to [[SchemaReason.JsonDecoderRefusal]]; circe's
+   * `DecodingFailure` is not retained, since it can hold the whole rejected value (conformance.md §8).
+   */
   def decode[A: Decoder](value: CanonicalValue): Either[CanonicalError, A] =
-    toCirce(value).flatMap(_.as[A].leftMap(e => TypeMismatch(failure(e))))
+    toCirce(value).flatMap(_.as[A].leftMap(e => TypeMismatch(refusal(e))))
 
-  // circe's own message quotes the whole value it refused, and a path or custom reason may hold caller keys: the value
-  // is named by its kind, the rest previewed
-  private def failure(e: DecodingFailure): String = {
-    val where = e.pathToRootString.fold("")(p => s" at ${Preview.of(p)}")
-    e.reason match {
-      case Reason.WrongTypeExpectation(expected, json) => s"expected $expected, got ${json.name}$where"
-      case Reason.MissingField                         => s"missing field$where"
-      case Reason.CustomReason(message)                => s"${Preview.of(message)}$where"
+  // A decoder is the program's, and the projection never throws on what it returns: an absent (null) failure or
+  // reason is an empty custom reason, an absent text is previewed as empty, an absent value is JSON null, and an absent
+  // history or step names no path.
+  private def refusal(failure: DecodingFailure): SchemaReason =
+    Option(failure).fold(SchemaReason.JsonDecoderRefusal(JsonDecoderReason.Custom(text(Option.empty)), None))(e =>
+      SchemaReason
+        .JsonDecoderRefusal(Option(e.reason).fold(JsonDecoderReason.Custom(text(Option.empty)))(reason), Option(e.history).flatMap(path))
+    )
+
+  private def reason(r: Reason): JsonDecoderReason = r match {
+    case Reason.WrongTypeExpectation(expected, json) => JsonDecoderReason.WrongType(text(Option(expected)), kind(Option(json)))
+    case Reason.MissingField                         => JsonDecoderReason.MissingField
+    case Reason.CustomReason(message)                => JsonDecoderReason.Custom(text(Option(message)))
+  }
+
+  private def text(s: Option[String]): Preview = Preview.of(s.getOrElse(""))
+
+  private def kind(json: Option[Json]): JsonKind =
+    json.fold(JsonKind.Null)(
+      _.fold(
+        jsonNull = JsonKind.Null,
+        jsonBoolean = _ => JsonKind.Boolean,
+        jsonNumber = _ => JsonKind.Number,
+        jsonString = _ => JsonKind.String,
+        jsonArray = _ => JsonKind.Array,
+        jsonObject = _ => JsonKind.Object
+      )
+    )
+
+  // a step of a decoder's path from the root, the caller's member name held only until the path is previewed
+  private enum Step {
+    case Member(name: Option[String])
+    case Element(index: Long)
+  }
+
+  /**
+   * circe's cursor history (latest operation first) as a path from the root, read as circe's own `pathToRootString`
+   * reads a history; `None` for a history that names no path, such as a move above the root or left of an array's
+   * start. A failure circe built from a cursor also keeps that cursor's position, privately: it is reachable only as
+   * rendered text, so it is not read here, and it can differ from the history's path even where both exist (circe's
+   * position drops an array level when a field is sought in an array's element). Only the segments a
+   * [[JsonDecoderPath]] keeps are previewed.
+   */
+  private def path(history: List[CursorOp]): Option[JsonDecoderPath] =
+    history.reverse
+      .foldLeftM(Vector.empty[Step])((steps, op) => Option(op).flatMap(move(steps, _)))
+      .map(steps =>
+        JsonDecoderPath.of(steps.view.map {
+          case Step.Member(name)   => JsonPathSegment.Key(text(name))
+          case Step.Element(index) => JsonPathSegment.Index(index)
+        })
+      )
+
+  private def move(steps: Vector[Step], op: CursorOp): Option[Vector[Step]] = {
+    val parent = steps.dropRight(1)
+    (steps.lastOption, op) match {
+      case (Some(Step.Element(n)), CursorOp.MoveLeft) if n > 0             => Some(parent :+ Step.Element(n - 1))
+      case (Some(Step.Element(n)), CursorOp.MoveRight) if n < Int.MaxValue => Some(parent :+ Step.Element(n + 1))
+      case (_, CursorOp.MoveLeft | CursorOp.MoveRight)                     => None
+      case (Some(_), CursorOp.MoveUp | CursorOp.DeleteGoParent)            => Some(parent)
+      case (None, CursorOp.MoveUp | CursorOp.DeleteGoParent)               => None
+      case (Some(Step.Member(_)), CursorOp.Field(name))                    => Some(parent :+ Step.Member(Option(name)))
+      case (_, CursorOp.Field(_))                                          => None
+      case (_, CursorOp.DownField(name))                                   => Some(steps :+ Step.Member(Option(name)))
+      case (_, CursorOp.DownArray)                                         => Some(steps :+ Step.Element(0))
+      case (_, CursorOp.DownN(n))                                          => Some(steps :+ Step.Element(n.toLong))
     }
   }
 
