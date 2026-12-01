@@ -5,7 +5,7 @@ import cats.mtl.{Handle, Raise}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
-import xyz.kd5ujc.storage.{KeyCodec, Namespace, RawStore, StoreError, WatchedRawStore}
+import xyz.kd5ujc.storage.{CorruptionReason, KeyCodec, Namespace, RawBatch, RawStore, StoreError, WatchedRawStore}
 import xyz.kd5ujc.test.fixture
 
 import scodec.bits.ByteVector
@@ -48,8 +48,13 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
       _      <- writer.append((0 until 7).toList.map(leaf))
     } yield (raw, reader, writer)
 
-  /** The read's refusal while the writer raced it, then the same read once the writer is done. */
-  private def raced[A](hook: (WatchedRawStore, Log) => IO[Unit])(read: Log => IO[A]): IO[Either[Failure, (Either[StoreError, A], A, Log)]] =
+  /**
+   * The read's outcome while the writer raced it, the `(write, writeIf)` calls the reader had then made, and the same
+   * read once the writer is done.
+   */
+  private def raced[A](hook: (WatchedRawStore, Log) => IO[Unit])(
+    read: Log => IO[A]
+  ): IO[Either[Failure, (Either[StoreError, A], (Int, Int), A)]] =
     run { (rs, rm) =>
       given Handle[IO, StoreError] = rs
       given Raise[IO, MerkleError] = rm
@@ -57,8 +62,9 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
         s      <- logs
         _      <- hook(s._1, s._3)
         first  <- rs.attempt(read(s._2))
+        writes <- s._1.writes
         second <- read(s._2)
-      } yield (first, second, s._3)
+      } yield (first, writes, second)
     }
 
   private def tree(leaves: List[Digest[Sha256]]): MerkleTree[Sha256] = MerkleTree.fromLeafHashes[Sha256](leaves)
@@ -67,7 +73,7 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
     // the root of seven leaves is nodes (2,0), (1,2) and (0,6); both updates land once (2,0) has been read
     raced((raw, w) => raw.beforeNextGetOf(node(0, 6L), w.update(0L, leaf(90)) >> w.update(6L, leaf(96))))(_.root).map { result =>
       val now = tree(List(90, 1, 2, 3, 4, 5, 96).map(leaf))
-      expect.same(Right((Left(StoreError.VersionConflict(1L, 3L)), now.root)), result.map(r => (r._1, r._2)))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 3L)), now.root)), result.map(r => (r._1, r._3)))
     }
   }
 
@@ -75,14 +81,14 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
     // the remove rewrites the log at six leaves and deletes node (0,6) before the read reaches it
     raced((raw, w) => raw.beforeNextGetOf(node(0, 6L), w.remove(0L)))(_.root).map { result =>
       val now = tree((1 until 7).toList.map(leaf))
-      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), now.root)), result.map(r => (r._1, r._2)))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), now.root)), result.map(r => (r._1, r._3)))
     }
   }
 
   test("a root read raced by an append is refused too: the state record does not say which write moved it") {
     raced((raw, w) => raw.beforeNextGetOf(node(0, 6L), w.append(List(leaf(7)))))(_.root).map { result =>
       val now = tree((0 until 8).toList.map(leaf))
-      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), now.root)), result.map(r => (r._1, r._2)))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), now.root)), result.map(r => (r._1, r._3)))
     }
   }
 
@@ -91,8 +97,8 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
     raced((raw, w) => raw.beforeNextGetOf(node(2, 0L), w.prepend(List(leaf(70)))))(_.inclusionProof(6L)).map { result =>
       val now = tree((70 :: (0 until 7).toList).map(leaf))
       expect
-        .same(Right((Left(StoreError.VersionConflict(1L, 2L)), now.inclusionProof(6L))), result.map(r => (r._1, r._2.asRight[MerkleError])))
-        .and(expect(result.exists(r => MerkleVerifier.inclusion(now.root, leaf(5), r._2).isRight), "the new proof verifies"))
+        .same(Right((Left(StoreError.VersionConflict(1L, 2L)), now.inclusionProof(6L))), result.map(r => (r._1, r._3.asRight[MerkleError])))
+        .and(expect(result.exists(r => MerkleVerifier.inclusion(now.root, leaf(5), r._3).isRight), "the new proof verifies"))
     }
   }
 
@@ -103,7 +109,7 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
         val now = tree(List(0, 1, 2, 3, 94, 5, 96).map(leaf))
         expect.same(
           Right((Left(StoreError.VersionConflict(1L, 3L)), now.consistencyProof(4L))),
-          result.map(r => (r._1, r._2.asRight[MerkleError]))
+          result.map(r => (r._1, r._3.asRight[MerkleError]))
         )
     }
   }
@@ -111,7 +117,7 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
   test("a leaf read that loses its node to a racing remove is a version conflict, not corruption") {
     // the last leaf of seven is node (0,6), which the remove deletes; the last leaf of the six left is the old leaf 6
     raced((raw, w) => raw.beforeNextGetOf(node(0, 6L), w.remove(0L)))(log => log.size.flatMap(n => log.leafHash(n - 1))).map { result =>
-      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), leaf(6))), result.map(r => (r._1, r._2)))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), leaf(6))), result.map(r => (r._1, r._3)))
     }
   }
 
@@ -119,7 +125,7 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
     raced((raw, w) => raw.beforeNextScanOf(nodes, w.prepend(List(leaf(70)))))(_.leaves.compile.toList).map { result =>
       expect.same(
         Right((Left(StoreError.VersionConflict(1L, 2L)), (70 :: (0 until 7).toList).map(leaf))),
-        result.map(r => (r._1, r._2))
+        result.map(r => (r._1, r._3))
       )
     }
   }
@@ -128,12 +134,80 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
     // updating leaf 5 of seven reads its sibling (0,4); three removes leave four leaves, so that node is gone
     raced((raw, w) => raw.beforeNextGetOf(node(0, 4L), w.remove(0L) >> w.remove(0L) >> w.remove(0L)))(log =>
       log.size.flatMap(n => log.update(n - 2, leaf(95))) >> log.root
-    ).flatMap { result =>
-      result.traverse(r => r._3.size.map(size => (r._1.void, r._2, size))).map { outcome =>
-        // the refused update wrote nothing: the second run updates leaf 2 of the four leaves the removes left
-        val now = tree(List(3, 4, 95, 6).map(leaf))
-        expect.same(Right((Left(StoreError.VersionConflict(1L, 4L)), now.root, 4L)), outcome)
+    ).map { result =>
+      // the refused update reached no write; the second run updates leaf 2 of the four leaves the removes left
+      val now = tree(List(3, 4, 95, 6).map(leaf))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 4L)), (0, 0), now.root)), result)
+    }
+  }
+
+  test("an update that read nothing a racing update changed is refused by its one compare-and-write, as that finds it") {
+    // the racing update of leaf 0 leaves node (0,4) alone: the reads succeed and the guarded write is what refuses
+    raced((raw, w) => raw.beforeNextGetOf(node(0, 4L), w.update(0L, leaf(90))))(log => log.update(5L, leaf(95)) >> log.root).map { result =>
+      val now = tree(List(90, 1, 2, 3, 4, 95, 6).map(leaf))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), (0, 1), now.root)), result)
+    }
+  }
+
+  test("a remove whose leaf scan follows another writer's remove is refused, not judged on the shorter log") {
+    // leaf 6 exists in the generation the remove started from; the scan sees six leaves, where index 6 is out of range
+    raced((raw, w) => raw.beforeNextScanOf(nodes, w.remove(0L)))(log => log.size.flatMap(n => log.remove(n - 1)) >> log.root).map {
+      result =>
+        val now = tree((1 until 6).toList.map(leaf))
+        expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), (0, 0), now.root)), result)
+    }
+  }
+
+  test("a leaf listing cut short by its consumer emits nothing across a prepend") {
+    run { (rs, rm) =>
+      given Handle[IO, StoreError] = rs
+      given Raise[IO, MerkleError] = rm
+      for {
+        s       <- logs
+        emitted <- IO.ref(0)
+        _       <- s._1.beforeNextScanOf(nodes, s._3.prepend(List(leaf(70))))
+        seven   <- rs.attempt(s._2.leaves.evalTap(_ => emitted.update(_ + 1)).take(7).compile.toList)
+        first   <- emitted.get
+        _       <- s._1.beforeNextScanOf(nodes, s._3.prepend(List(leaf(71))))
+        one     <- rs.attempt(s._2.leaves.evalTap(_ => emitted.update(_ + 1)).head.compile.toList)
+        second  <- emitted.get
+        after   <- s._2.leaves.take(2).compile.toList
+      } yield (seven, first, one, second, after)
+    }.map { result =>
+      expect.same(
+        Right((Left(StoreError.VersionConflict(1L, 2L)), 0, Left(StoreError.VersionConflict(2L, 3L)), 0, List(71, 70).map(leaf))),
+        result
+      )
+    }
+  }
+
+  test("a malformed node keeps its corruption cause when an unrelated write moves the generation") {
+    val malformed = ByteVector(1)
+    val cause = Digest.fromBytes[Sha256](malformed).left.toOption
+    def corrupted(at: ByteVector, racing: Log => IO[Unit])(
+      use: Log => IO[Unit]
+    ): IO[Either[Failure, (Either[StoreError, Unit], (Int, Int))]] =
+      run { (rs, rm) =>
+        given Handle[IO, StoreError] = rs
+        given Raise[IO, MerkleError] = rm
+        for {
+          s      <- logs
+          _      <- s._1.underlyingStore.write(RawBatch.put(at, malformed))
+          _      <- s._1.beforeNextGetOf(at, racing(s._3))
+          result <- rs.attempt(use(s._2))
+          writes <- s._1.writes
+        } yield (result, writes)
       }
+    (
+      // updating leaf 1 reads its sibling (0,0); the racing update of leaf 6 reads and writes no node above it
+      corrupted(node(0, 0L), _.update(6L, leaf(96)))(_.update(1L, leaf(91))),
+      // the root reads (1,2); the racing update of leaf 0 rewrites (0,0), (1,0) and (2,0) only
+      corrupted(node(1, 2L), _.update(0L, leaf(90)))(_.root.void)
+    ).mapN { (update, root) =>
+      val expected = cause.map(e => (StoreError.Corrupt(CorruptionReason.Hash(e)).asLeft[Unit], (0, 0)))
+      expect(cause.isDefined, "one byte is not a digest")
+        .and(expect.same(expected.map(_.asRight[Failure]), Option(update)))
+        .and(expect.same(expected.map(_.asRight[Failure]), Option(root)))
     }
   }
 

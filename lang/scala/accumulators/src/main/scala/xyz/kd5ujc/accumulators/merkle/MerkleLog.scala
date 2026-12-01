@@ -11,7 +11,7 @@ import xyz.kd5ujc.core.hash.{Digest, Hasher}
 import xyz.kd5ujc.models.merkle.MerkleLogState
 import xyz.kd5ujc.storage._
 
-import fs2.Stream
+import fs2.{Pull, Stream}
 import scodec.bits.ByteVector
 
 /**
@@ -129,18 +129,27 @@ object MerkleLog {
       state.flatMap(now => if (now.raw == read.raw) ().pure[F] else moved[Unit](read, now))
 
     /**
-     * Runs `fa`, whose node reads all follow `read`. A store failure once the log has moved past `read` is a version
-     * conflict: a read that found a node gone was racing a write, not seeing corruption.
+     * Runs `fa`, whose node reads all follow `read`. A node missing once the log has moved past `read` is a version
+     * conflict: a write removed it, so the read was racing that write, not seeing corruption. No valid write explains
+     * any other failure, which stays as it is.
      */
     private def within[A](read: State)(fa: F[A]): F[A] =
-      RS.attempt(fa).flatMap(_.fold(e => state.flatMap(now => if (now.raw == read.raw) failS[A](e) else moved[A](read, now)), _.pure[F]))
+      RS.handleWith(fa) {
+        case e @ StoreError.Corrupt(CorruptionReason.MissingPerfectNode(_, _)) =>
+          state.flatMap(now => if (now.raw == read.raw) failS[A](e) else moved[A](read, now))
+        case e => failS[A](e)
+      }
 
     /** A read of the state record and then of nodes, refused if the log was written while it read. */
     private def stable[A](read: State => F[A]): F[A] =
       state.flatMap(s => within(s)(read(s)).flatTap(_ => unchangedSince(s)))
 
-    /** A write: what it reads follows the state record its one compare-and-write is guarded on. */
-    private def mutation(body: State => F[Unit]): F[Unit] = state.flatMap(s => within(s)(body(s)))
+    /**
+     * A write: the new size and node batch are worked out from reads that follow the state record, then written by one
+     * compare-and-write guarded on that record. The write's own conflict is reported as it finds it.
+     */
+    private def mutation(prepare: State => F[(Long, Batch[(Int, Long), ByteVector])]): F[Unit] =
+      state.flatMap(s => within(s)(prepare(s)).flatMap { case (newSize, batch) => commit(s, newSize, batch) })
 
     private def commit(read: State, newSize: Long, batch: Batch[(Int, Long), ByteVector]): F[Unit] =
       nodes.encodeBatch(batch).flatMap { writes =>
@@ -159,15 +168,25 @@ object MerkleLog {
     def leafHash(index: Long): F[Digest[H]] =
       stable(s => if (index < 0 || index >= s.size) failM(MerkleError.IndexOutOfRange(index, s.size)) else perfect(0, index))
 
-    /** The scan sees one snapshot; the stream fails at its end if that snapshot was not of the state read before it. */
-    def leaves: Stream[F, Digest[H]] =
-      Stream.eval(state).flatMap { s =>
-        nodes
-          .scan(KeyRange.between((0, 0L), (0, s.size)))
-          .evalMap {
-            case (_, b) => Digest.fromBytes[H](b).fold(e => failS[Digest[H]](StoreError.Corrupt(CorruptionReason.Hash(e))), _.pure[F])
-          } ++ Stream.exec(unchangedSince(s))
-      }
+    def leaves: Stream[F, Digest[H]] = Stream.eval(state).flatMap(leavesAt)
+
+    /**
+     * The leaves of the log as `s` records it. The scan reads one snapshot, taken by the time its first chunk arrives;
+     * the state record is compared then, before anything is emitted, so every leaf emitted is of that generation.
+     */
+    private def leavesAt(s: State): Stream[F, Digest[H]] =
+      nodes
+        .scan(KeyRange.between((0, 0L), (0, s.size)))
+        .pull
+        .uncons
+        .flatMap {
+          case None               => Pull.eval(unchangedSince(s))
+          case Some((head, tail)) => Pull.eval(unchangedSince(s)) >> Pull.output(head) >> tail.pull.echo
+        }
+        .stream
+        .evalMap {
+          case (_, b) => Digest.fromBytes[H](b).fold(e => failS[Digest[H]](StoreError.Corrupt(CorruptionReason.Hash(e))), _.pure[F])
+        }
 
     /** The perfect nodes completed by `hashes` placed after `size` leaves, reading older children as needed. */
     private def placed(size: Long, hashes: List[Digest[H]], seed: Map[(Int, Long), Digest[H]]): F[Map[(Int, Long), Digest[H]]] =
@@ -186,7 +205,7 @@ object MerkleLog {
 
     def append(leafHashes: List[Digest[H]]): F[Unit] =
       if (leafHashes.isEmpty) ().pure[F]
-      else mutation(s => placed(s.size, leafHashes, Map.empty).flatMap(w => commit(s, s.size + leafHashes.size, puts(w))))
+      else mutation(s => placed(s.size, leafHashes, Map.empty).map(w => (s.size + leafHashes.size, puts(w))))
 
     def update(index: Long, leafHash: Digest[H]): F[Unit] =
       mutation { s =>
@@ -199,20 +218,22 @@ object MerkleLog {
                 def child(i: Long) = acc.get((level - 1, i)).fold(perfect(level - 1, i))(_.pure[F])
                 (child(2 * block), child(2 * block + 1)).mapN(M.node).map(acc.updated((level, block), _))
             }
-            .flatMap(w => commit(s, s.size, puts(w)))
+            .map(w => (s.size, puts(w)))
       }
 
-    /** Rewrites the whole log from an edited leaf list, deleting perfect nodes beyond the new size. */
-    private def rewrite(s: State, edit: Vector[Digest[H]] => Either[MerkleError, Vector[Digest[H]]]): F[Unit] =
-      leaves.compile.toVector.flatMap { current =>
+    /** The whole log rebuilt from an edited leaf list, with the perfect nodes beyond the new size deleted. */
+    private def rewrite(
+      s:    State,
+      edit: Vector[Digest[H]] => Either[MerkleError, Vector[Digest[H]]]
+    ): F[(Long, Batch[(Int, Long), ByteVector])] =
+      leavesAt(s).compile.toVector.flatMap { current =>
         edit(current).fold(
-          failM[Unit],
+          failM[(Long, Batch[(Int, Long), ByteVector])],
           next =>
             for {
               written <- placed(0L, next.toList, Map.empty)
               stale   <- nodes.scan().map(_._1).filterNot(written.contains).compile.toList
-              _       <- commit(s, next.size.toLong, puts(written) ++ Batch.deletes(stale))
-            } yield ()
+            } yield (next.size.toLong, puts(written) ++ Batch.deletes(stale))
         )
       }
 
