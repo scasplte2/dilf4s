@@ -26,7 +26,7 @@ object ValueKind {
 
 enum DecodeReason {
   case ExpectedType(expected: Vector[ValueKind], actual: ValueKind)
-  case IntegerRange(bits: Int, lower: Option[BigInt], upper: Option[BigInt])
+  case IntegerRange(bits: Int, lower: Option[IntegerBound], upper: Option[IntegerBound])
   case ByteLength(actual: Long, lower: Long, upper: Option[Long])
   case TextLength(actual: Long, lower: Int, upper: Option[Int])
   case ArrayLength(actual: Int, lower: Int, upper: Option[Int])
@@ -37,12 +37,12 @@ enum DecodeReason {
   case PatternMismatch(pattern: Preview, actual: Preview)
   case UnknownTextAlternative(actual: Preview)
   case NoMapAlternative(keys: Int)
-  case UnknownEnumInteger(enumName: String, actualBits: Int)
+  case UnknownEnumInteger(enumName: Preview, actualBits: Int)
   case Canonical(cause: CanonicalError)
 
   def message: String = this match {
     case ExpectedType(expected, actual)   => s"expected ${expected.map(_.label).mkString(" or ")}, got ${actual.label}"
-    case IntegerRange(bits, lo, hi)       => s"integer of $bits bits outside ${lo.fold("")(_.toString)}..${hi.fold("")(_.toString)}"
+    case IntegerRange(bits, lo, hi)       => s"integer of $bits bits outside ${lo.fold("")(_.short)}..${hi.fold("")(_.short)}"
     case ByteLength(n, lo, hi)            => s"byte string of $n bytes, expected $lo..${hi.fold("")(_.toString)}"
     case TextLength(n, lo, hi)            => s"text of $n UTF-8 bytes, expected $lo..${hi.fold("")(_.toString)}"
     case ArrayLength(n, lo, hi)           => s"array of $n elements, expected $lo..${hi.fold("")(_.toString)}"
@@ -53,7 +53,7 @@ enum DecodeReason {
     case PatternMismatch(pattern, actual) => s"$actual does not match ${pattern.short}"
     case UnknownTextAlternative(actual)   => s"$actual is not an alternative"
     case NoMapAlternative(keys)           => s"no alternative fits a map of $keys keys"
-    case UnknownEnumInteger(name, bits)   => s"an integer of $bits bits is not a $name"
+    case UnknownEnumInteger(name, bits)   => s"an integer of $bits bits is not a ${name.short}"
     case Canonical(cause)                 => cause.toString
   }
 }

@@ -63,7 +63,7 @@ object CanonicalDecoder {
       Either.cond(
         lo.forall(i >= _) && hi.forall(i <= _),
         i,
-        DecodeReason.IntegerRange(i.bitLength, lo, hi)
+        DecodeReason.IntegerRange(i.bitLength, lo.map(IntegerBound.of), hi.map(IntegerBound.of))
       )
     )
 

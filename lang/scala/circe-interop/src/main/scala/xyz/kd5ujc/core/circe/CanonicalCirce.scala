@@ -138,7 +138,9 @@ object CanonicalCirce {
    * circe's cursor history (latest operation first) as a path from the root, read as circe's own `pathToRootString`
    * reads a history; `None` for a history that names no path, such as a move above the root or left of an array's
    * start. A failure circe built from a cursor also keeps that cursor's position, privately: it is reachable only as
-   * rendered text, so it is not read here. Only the segments a [[JsonDecoderPath]] keeps are previewed.
+   * rendered text, so it is not read here, and it can differ from the history's path even where both exist (circe's
+   * position drops an array level when a field is sought in an array's element). Only the segments a
+   * [[JsonDecoderPath]] keeps are previewed.
    */
   private def path(history: List[CursorOp]): Option[JsonDecoderPath] =
     history.reverse

@@ -9,9 +9,16 @@ import weaver.FunSuite
 
 object TypedCanonicalErrorSuite extends FunSuite {
   private inline def typedField[T]: Boolean = inline erasedValue[T] match {
-    case _: String                                 => false
-    case _: Int | _: Long | _: BigInt | _: Preview => true
-    case _: JsonDecoderPath                        => typedField[Vector[JsonPathSegment]]
+    case _: String                                  => false
+    case _: Boolean | _: Int | _: Long | _: Preview => true
+    // an exact bound holds a BigInt of at most MaxExactBits bits: IntegerBound.of is its only constructor
+    case _: IntegerBound.Exact => true
+    case _: IntegerBound.Wide  => typedProduct[IntegerBound.Wide]
+    case _: IntegerBound       => typedField[IntegerBound.Exact] && typedField[IntegerBound.Wide]
+    case _: JsonDecoderPath    => typedField[Vector[JsonPathSegment]]
+    // a refused literal is a schema constant, from an Int (Codec.literalInt)
+    case _: BigInt                                                                                                        => true
+    case _: CanonicalError | _: ValueKind                                                                                 => true
     case _: SchemaReason | _: JsonSyntaxReason | _: NonCanonicalReason | _: NotJson | _: NumberBound | _: UnsupportedItem => true
     case _: Option[t]                                                                                                     => typedField[t]
     case _: List[t]                                                                                                       => typedField[t]
@@ -50,6 +57,9 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect(typedPayloads[NumberBound], "number bounds"))
       .and(expect(typedPayloads[UnsupportedItem], "unsupported CBOR items"))
       .and(expect(typedPayloads[JsonDecoderReason], "JSON decoder reasons"))
+      .and(expect(typedPayloads[DecodeReason], "decoder reasons"))
+      .and(expect(typedField[IntegerBound], "integer bounds"))
+      .and(expect.same(false, typedField[Option[Any]]))
       .and(expect(typedPayloads[JsonPathSegment], "JSON decoder path segments"))
       .and(expect(typedPayloads[JsonKind], "JSON kinds"))
       .and(expect.same(false, typedField[Throwable]))
@@ -75,13 +85,14 @@ object TypedCanonicalErrorSuite extends FunSuite {
 
   test("schema refusals retain exact range and size bounds") {
     val cases: Vector[(Either[CanonicalError, CanonicalValue], SchemaReason)] = Vector(
-      Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(BigInt(8)) -> SchemaReason.IntegerRange(4, Some(BigInt(0)), Some(BigInt(7))),
-      Codec.intIn(0, 12).encode(13)                                      -> SchemaReason.IntegerRange(4, Some(BigInt(0)), Some(BigInt(12))),
-      Codec.longIn(0, 12).encode(-1)                                     -> SchemaReason.IntegerRange(0, Some(BigInt(0)), Some(BigInt(12))),
-      Codec.sizedBytes(2, Some(4)).encode(ByteVector.empty)              -> SchemaReason.ByteSize(0, 2, Some(4)),
-      Codec.sizedText(2, Some(4)).encode("éé€")                          -> SchemaReason.TextSize(7, 2, Some(4)),
-      Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty)          -> SchemaReason.ArraySize(0, 1, Some(2)),
-      Codec.matching("[a-z]+".r).encode("123")                           -> SchemaReason.PatternMismatch(Preview.of("[a-z]+"))
+      Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(BigInt(8)) -> SchemaReason
+        .IntegerRange(4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7)))),
+      Codec.intIn(0, 12).encode(13)  -> SchemaReason.IntegerRange(4, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.longIn(0, 12).encode(-1) -> SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(12)))),
+      Codec.sizedBytes(2, Some(4)).encode(ByteVector.empty)     -> SchemaReason.ByteSize(0, 2, Some(4)),
+      Codec.sizedText(2, Some(4)).encode("éé€")                 -> SchemaReason.TextSize(7, 2, Some(4)),
+      Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty) -> SchemaReason.ArraySize(0, 1, Some(2)),
+      Codec.matching("[a-z]+".r).encode("123")                  -> SchemaReason.PatternMismatch(Preview.of("[a-z]+"))
     )
     cases.foldLeft(expect.same(7, cases.size)) {
       case (acc, (actual, expected)) =>
@@ -123,11 +134,65 @@ object TypedCanonicalErrorSuite extends FunSuite {
       }
   }
 
+  test("a schema range's ends are held exactly within 128 bits, wider ends by sign and bit length") {
+    val wide = BigInt(1) << 1000000
+    val widest = (BigInt(1) << IntegerBound.MaxExactBits) - 1
+    val codec = Codec.intRange(Some(BigInt(1)), Some(wide))
+    val negative = Codec.intRange(Some(-wide), Some(BigInt(-1)))
+    val exact = Codec.intRange(Some(-widest), Some(widest))
+    expect
+      .same(
+        Left(
+          CanonicalError.TypeMismatch(
+            SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001)))
+          )
+        ),
+        codec.encode(BigInt(0))
+      )
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.Wide(false, 1000001))))),
+          codec.decoder.decode(CanonicalValue.CInt(0L))
+        )
+      )
+      .and(
+        expect.same(
+          Left(
+            CanonicalError.TypeMismatch(
+              SchemaReason.IntegerRange(1, Some(IntegerBound.Wide(true, 1000000)), Some(IntegerBound.of(BigInt(-1))))
+            )
+          ),
+          negative.encode(BigInt(1))
+        )
+      )
+      .and(expect.same(Right(CanonicalValue.CInt(2L)), codec.encode(BigInt(2))))
+      .and(expect.same(Some(widest), Some(IntegerBound.of(widest)).collect { case IntegerBound.Exact(v) => v }))
+      .and(expect.same(IntegerBound.Wide(false, 129), IntegerBound.of(widest + 1)))
+      .and(expect.same(Some(-widest - 1), Some(IntegerBound.of(-widest - 1)).collect { case IntegerBound.Exact(v) => v }))
+      .and(expect.same(IntegerBound.Wide(true, 129), IntegerBound.of(-widest - 2)))
+      .and(
+        expect.same(
+          Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(129, Some(IntegerBound.of(-widest)), Some(IntegerBound.of(widest))))),
+          exact.encode(widest + 1)
+        )
+      )
+      .and(
+        expect.same(
+          "integer of 0 bits outside 1..<1000001-bit integer>",
+          SchemaReason.IntegerRange(0, Some(IntegerBound.of(BigInt(1))), Some(IntegerBound.of(wide))).message
+        )
+      )
+  }
+
   test("schema and canonical validation retain their refusal precedence") {
     val huge = BigInt(1) << CanonicalValue.MaxIntegerBits
     expect
       .same(
-        Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(huge.bitLength, Some(BigInt(0)), Some(BigInt(7))))),
+        Left(
+          CanonicalError.TypeMismatch(
+            SchemaReason.IntegerRange(huge.bitLength, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(7))))
+          )
+        ),
         Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(huge)
       )
       .and(expect.same(Left(CanonicalError.IntegerTooWide(CanonicalValue.MaxIntegerBits.toLong)), Codec.intRange(None, None).encode(huge)))

@@ -25,7 +25,9 @@ object CodecSuite extends SimpleIOSuite {
       .and(expect(!fits(Codec.int, two64) && !fits(Codec.int, -two64 - 1), "and no further"))
       .and(
         expect.same(
-          Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(65, Some(BigInt(0)), Some(two64 - 1)))),
+          Left(
+            CanonicalError.TypeMismatch(SchemaReason.IntegerRange(65, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1))))
+          ),
           Codec.uint.encode(two64)
         )
       )
@@ -57,12 +59,15 @@ object CodecSuite extends SimpleIOSuite {
     val widest = CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect
       .same(
-        Left(DecodeReason.IntegerRange(33219, Some(BigInt(0)), Some(two64 - 1))),
+        Left(DecodeReason.IntegerRange(33219, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1)))),
         Codec.uint.decoder.decode(widest).left.map(_.reason)
       )
       .and(
         expect.same(
-          Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(1000001, Some(BigInt(0)), Some(two64 - 1)))),
+          Left(
+            CanonicalError
+              .TypeMismatch(SchemaReason.IntegerRange(1000001, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(two64 - 1))))
+          ),
           Codec.uint.encode(huge)
         )
       )

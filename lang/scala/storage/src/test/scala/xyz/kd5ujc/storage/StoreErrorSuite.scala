@@ -68,7 +68,16 @@ object StoreErrorSuite extends SimpleIOSuite {
           Left(
             StoreError.Encoding(
               StoreContext.Value,
-              EncodingReason.Decode(DecodeFailure(Nil, DecodeReason.IntegerRange(4, Some(BigInt(0)), Some(BigInt(12)))))
+              EncodingReason.Decode(
+                DecodeFailure(
+                  Nil,
+                  DecodeReason.IntegerRange(
+                    4,
+                    Some(xyz.kd5ujc.core.canonical.IntegerBound.of(BigInt(0))),
+                    Some(xyz.kd5ujc.core.canonical.IntegerBound.of(BigInt(12)))
+                  )
+                )
+              )
             )
           ),
           integer.decode(ByteVector(13))

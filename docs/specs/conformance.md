@@ -400,10 +400,12 @@ renders, is then bounded by constants, however long the input was.
 - `head`: its first **32 code points**, cut on a code-point boundary, each unpaired surrogate replaced by U+FFFD;
 - `length`: the whole text's length in **UTF-8 bytes**, an unpaired surrogate counting 3 (as its replacement does).
 
-It is truncated when the head is shorter than the text (`utf8(head) < length`). In parsed JSON text only `\u` escapes
-produce unpaired surrogates; they reach a preview through a repeated member name (below), since a repeat is found before
-the name is checked. (A text a program supplies, such as a circe decoder's own reason, can hold one directly.) The rendering is informative; every SDK writes the head quoted, with JSON's escapes for `"`, `\` and the
-control characters U+0000 to U+001F and U+007F, then `…` when truncated, then the length: `"abc" (UTF-8 length 3)`. A
+It is truncated when the head is shorter than the text (`utf8(head) < length`). In JSON text read as UTF-8 only `\u`
+escapes produce unpaired surrogates; they reach a preview through a repeated member name (below), since a repeat is
+found before the name is checked. A parser that takes UTF-16 text (Scala's `CanonicalJson.parse` takes a `String`) can
+also be given a raw one, which a repeated member name previews in the same way, and a text a program supplies, such as
+a circe decoder's own reason, can hold one too. The rendering is informative; every SDK writes the head quoted, with
+JSON's escapes for `"`, `\` and the control characters U+0000 to U+001F and U+007F, then `…` when truncated, then the length: `"abc" (UTF-8 length 3)`. A
 path segment renders as the escaped head and `…`, unquoted.
 
 The preview type admits no other construction: Scala's `Preview` is a sealed abstract case class built only by
@@ -435,16 +437,18 @@ is a fresh copy, never a view of the caller's text (an engine may keep a slice's
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
 | signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
 
-**Foreign decoder refusals.** A refusal raised by a foreign library is retained as the typed cause of the error that
-reports it, with one exception. circe's `DecodingFailure` is not retained: its wrong-type reason holds the whole
-rejected JSON value, and its custom reason and cursor history hold the decoder's and the caller's text, all unbounded.
-Scala's `CanonicalCirce.decode` projects it instead into a closed typed `SchemaReason.JsonDecoderRefusal`: the reason
+**Foreign decoder refusals.** Scala's native canonical errors retain no foreign value. Where a foreign library's
+refusal would otherwise be kept as a typed cause, circe's `DecodingFailure` is the one exception, projected rather than
+retained: its wrong-type reason holds the whole rejected JSON value, and its custom reason and cursor history hold the
+decoder's and the caller's text, all unbounded. Scala's `CanonicalCirce.decode` projects it into a closed typed
+`SchemaReason.JsonDecoderRefusal`: the reason
 (`WrongType`, with the decoder's expected type name previewed and the value's JSON kind; `MissingField`; or `Custom`,
 the decoder's text previewed) and the path, read from the failure's public cursor history as circe reads a history, as
 at most 16 segments and the path's depth. The path is `None` when the history names none from the root, as for a move
-left of an array's start: circe can still render a position it kept privately from a cursor, but exposes it only as
-text, which is not parsed. Nothing of circe's is reachable from the error. Every other foreign exception stays a
-retained cause.
+left of an array's start. A failure circe built from a cursor also keeps that cursor's position, privately, and exposes
+it only as rendered text, which is not parsed: its rendering can name a position where the history names none, or a
+different one (circe's position drops an array level when a field is sought in an array's element). Nothing of
+circe's is reachable from the error.
 
 **Refused before converting.** An input over a length limit is refused by its length before it is split, decoded as
 text or hex-encoded: a state key over 256 characters before it is split into segments, trie-key bytes over 256 before
@@ -471,8 +475,9 @@ checked wrapper of a caller's key) before a refusal names it.
   a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length),
   stay strings: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
-  codec's expected literal and its integer bounds are schema constants, held and quoted as they are; a refused integer is
-  named by its bit length (Scala also previews a pattern). The crypto and hash families' error types are
+  codec's expected literal is a schema constant, quoted as it is; a refused integer is named by its bit length. Scala
+  holds an integer range's ends exactly within 128 bits and a wider end by its sign and bit length (`IntegerBound`),
+  and previews a pattern and an enumeration's name. The crypto and hash families' error types are
   generated from `crypto-errors.cddl` and `hash-errors.cddl` (§6), which admit text, integers, booleans, kinds and
   previews as fields and never bytes or collections; caller text is a `preview` field, and `what` and `reason` stay
   informative text, written by the implementation from sizes, positions and previews.

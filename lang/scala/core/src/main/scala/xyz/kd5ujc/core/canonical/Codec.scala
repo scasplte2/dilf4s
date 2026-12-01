@@ -40,7 +40,11 @@ object Codec {
     Codec(
       i =>
         Either
-          .cond(lo.forall(i >= _) && hi.forall(i <= _), i, mismatch(SchemaReason.IntegerRange(i.bitLength, lo, hi)))
+          .cond(
+            lo.forall(i >= _) && hi.forall(i <= _),
+            i,
+            mismatch(SchemaReason.IntegerRange(i.bitLength, lo.map(IntegerBound.of), hi.map(IntegerBound.of)))
+          )
           .flatMap(CanonicalValue.int),
       CanonicalDecoder.intRange(lo, hi)
     )
@@ -60,7 +64,11 @@ object Codec {
     Codec(
       i =>
         Either
-          .cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(BigInt(lo)), Some(BigInt(hi))))),
+          .cond(
+            i >= lo && i <= hi,
+            CInt(i),
+            mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
+          ),
       CanonicalDecoder.intIn(lo, hi)
     )
 
@@ -68,7 +76,11 @@ object Codec {
     Codec(
       i =>
         Either
-          .cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(BigInt(lo)), Some(BigInt(hi))))),
+          .cond(
+            i >= lo && i <= hi,
+            CInt(i),
+            mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(IntegerBound.of(lo)), Some(IntegerBound.of(hi))))
+          ),
       CanonicalDecoder.longIn(lo, hi)
     )
 

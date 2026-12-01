@@ -97,6 +97,21 @@ object CirceDecoderRefusalSuite extends FunSuite {
       .and(expect.same(List(CursorOp.MoveLeft, CursorOp.DownArray), before.history))
       .and(expect.same(mismatch(MissingField, None), refusing(before)))
       .and(expect.same(Some("[-1]"), before.pathToRootString))
+      .and(expect.same(Some(".a[1]"), DecodingFailure(Reason.MissingField, within.history).pathToRootString))
+      .and(expect.same(None, DecodingFailure(Reason.MissingField, before.history).pathToRootString))
+  }
+
+  test("a cursor-built refusal's private position can differ from the path its history names") {
+    // circe drops the array level from its kept position when a field is sought in an array's object element
+    val cursor = Json.arr(Json.obj()).hcursor.downArray.downField("x")
+    val built = DecodingFailure(Reason.MissingField, cursor)
+    val replayed = DecodingFailure(Reason.MissingField, cursor.history)
+    expect
+      .same(List(CursorOp.DownField("x"), CursorOp.DownArray), built.history)
+      .and(expect.same(mismatch(MissingField, path(Index(0), Key(Preview.of("x")))), refusing(built)))
+      .and(expect.same(mismatch(MissingField, path(Index(0), Key(Preview.of("x")))), refusing(replayed)))
+      .and(expect.same(Some(".x"), built.pathToRootString))
+      .and(expect.same(Some("[0].x"), replayed.pathToRootString))
   }
 
   test("a refused value is held by its JSON kind alone") {
