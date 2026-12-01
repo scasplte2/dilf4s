@@ -9,6 +9,7 @@ import cats.syntax.all._
 import scala.collection.immutable.TreeMap
 
 import xyz.kd5ujc.storage.ByteOrder.unsigned
+import xyz.kd5ujc.test.FixtureFault
 
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
@@ -138,7 +139,7 @@ object CollidingKeysSuite extends SimpleIOSuite with Checkers {
     Handle.allowF[IO, StoreError](h => f(h).map(_.asRight[StoreError])).rescue(e => IO.pure(e.asLeft[A]))
 
   private def run(f: Handle[IO, StoreError] => IO[Expectations]): IO[Expectations] =
-    attempt(f).map(_.fold(e => failure(s"unexpected store error $e"), identity))
+    attempt(f).flatMap(_.leftMap(FixtureFault.Refused(_, Some("a store call the test expects to succeed"))).liftTo[IO])
 
   /** A fresh in-memory store whose stages compare encoded keys through a counting order. */
   private def store(order: CountingBytes)(implicit R: Raise[IO, StoreError]): IO[VersionedStore[IO, ByteVector, ByteVector]] =

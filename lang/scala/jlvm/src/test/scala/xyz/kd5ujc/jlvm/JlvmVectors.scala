@@ -553,16 +553,16 @@ object JlvmVectorsSuite extends IOSuite {
     case (_, _) =>
       IO {
         val kinds = JlvmVectors.decodingForms.map {
-          case (name, b) => name -> BuiltValues.build(b).toOption.map(Parser.fromCanonical).map(_.left.map(_.kind).map(_ => ()))
+          case (name, b) => name -> Parser.fromCanonical(BuiltValues.build(b).fixtureAt(name)).left.map(_.kind).map(_ => ())
         }
         expect.same(
           List(
-            Some(Left(JlvmErrorKind.Limit)),
-            Some(Left(JlvmErrorKind.Limit)),
-            Some(Left(JlvmErrorKind.Malformed)),
-            Some(Left(JlvmErrorKind.Malformed)),
-            Some(Left(JlvmErrorKind.Limit)),
-            Some(Right(()))
+            Left(JlvmErrorKind.Limit),
+            Left(JlvmErrorKind.Limit),
+            Left(JlvmErrorKind.Malformed),
+            Left(JlvmErrorKind.Malformed),
+            Left(JlvmErrorKind.Limit),
+            Right(())
           ),
           kinds.map(_._2)
         )

@@ -14,7 +14,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
-import xyz.kd5ujc.test.{absent, fixture, unexpected}
+import xyz.kd5ujc.test.{absent, fixture, fixtureAt, unexpected}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -165,16 +165,18 @@ object OpCoverageCases extends IOApp {
    */
   def rootVerifiers(sigma: Json): List[Case] = {
     val rows = sigma.hcursor.downField("cases").as[List[Json]].fixture
-    def row(name: String, kind: String): Option[Json] =
-      rows.find(r => r.hcursor.get[String]("name").contains(name) && r.hcursor.get[String]("kind").contains(kind))
+    def row(name: String, kind: String): Json =
+      rows
+        .find(r => r.hcursor.get[String]("name").fixture == name && r.hcursor.get[String]("kind").fixture == kind)
+        .getOrElse(absent(s"sigma_v1.json: the $kind row of $name"))
     def field(r: Json, k: String): CanonicalValue = JsonSurface.parse(r.hcursor.get[Json](k).fixture.noSpaces).fixture
     val sigmaRows = for {
       name <- List("dhtuple", "ring of three, the middle signs", "2-of-3, the outer two", "ZeroJoin half-mix, Bob spends")
       kind <- List("valid", "other-message")
-      r    <- row(name, kind).toList
+      r = row(name, kind)
     } yield probe(s"$name, $kind", Op.SigmaVerify, field(r, "proposition"), field(r, "proof"), field(r, "message"))
     val schnorrRows = for {
-      r  <- row("dlog", "flipped-response").toList
+      r  <- List(row("dlog", "flipped-response"))
       pk <- List(r.hcursor.downField("proposition").get[String]("pk").fixture)
     } yield probe("dlog, flipped-response", Op.SchnorrVerify, surface(s"\"$pk\""), field(r, "message"), field(r, "proof"))
     val digest = EthKeys.keccak("transfer 10 to bob")
@@ -388,7 +390,8 @@ object OpCoverageCases extends IOApp {
     case Right(LookupResult.Absent.wire)     => LookupResult.Absent
     case Right(LookupResult.NotCovered.wire) => LookupResult.NotCovered
     case Right(other)                        => unexpected(other, "a trie lookup result")
-    case Left(_) => c.downField("present").focus.fold(unexpected(c.focus, "a trie lookup result"))(_ => LookupResult.Present)
+    case Left(notText) =>
+      c.downField("present").focus.filterNot(_.isNull).fold(Left(notText).fixtureAt("a trie lookup result"))(_ => LookupResult.Present)
   }
 
   def tries(v: Json): List[Case] =

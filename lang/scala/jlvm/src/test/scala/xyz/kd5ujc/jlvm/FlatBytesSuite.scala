@@ -10,7 +10,7 @@ import scala.annotation.tailrec
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.jlvm.JlvmError._
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import scodec.bits.ByteVector
 import weaver.IOSuite
@@ -213,7 +213,7 @@ object FlatBytesSuite extends IOSuite {
         Values
           .sortKey(CBytes(b))
           .fold(
-            e => failure(s"$name: $e"),
+            e => Left(e).fixtureAt(name),
             key =>
               expect(key.encoding.toArrayUnsafe eq key.encoding.toArrayUnsafe, s"$name: the key's bytes are read in place")
                 .and(expect.same(b, key.encoding))

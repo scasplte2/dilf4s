@@ -417,11 +417,8 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
       .and(expect(run(Op.IntToBytes, i(-1)).isLeft, "unsigned"))
   }
 
-  /** The error's kind, or `value`. */
-  private def outcome(r: Either[JlvmError, CanonicalValue]): String = r match {
-    case Left(e)  => e.getClass.getSimpleName
-    case Right(_) => "value"
-  }
+  /** The error's kind, or the value. */
+  private def outcome(r: Either[JlvmError, CanonicalValue]): Either[JlvmErrorKind, CanonicalValue] = r.left.map(_.kind)
 
   pureTest("hex_to_int reads 0x text and bytes alike, unsigned and arbitrarily wide; malformed text is a Domain error") {
     // metakit's HexOpsSuite vectors; text reaches hex_to_int when a program builds it, e.g. with cat
@@ -443,11 +440,11 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
           .and(expect.same(ok(CanonicalGens.int(n)), run(Op.HexToInt, CBytes(ByteVector.fromValidHex(h.drop(2))))))
     }
       .foldLeft(success)(_ and _)
-      .and(expect.same("Domain", outcome(run(Op.HexToInt, t("0xfff")))))
-      .and(expect.same("Domain", outcome(run(Op.HexToInt, t("0xzz")))))
-      .and(expect.same("Type", outcome(run(Op.HexToInt, i(5)))))
-      .and(expect.same("Arity", outcome(run(Op.HexToInt))))
-      .and(expect.same("Arity", outcome(run(Op.HexToInt, t("0x01"), t("0x02")))))
+      .and(expect.same(Left(JlvmErrorKind.Domain), outcome(run(Op.HexToInt, t("0xfff")))))
+      .and(expect.same(Left(JlvmErrorKind.Domain), outcome(run(Op.HexToInt, t("0xzz")))))
+      .and(expect.same(Left(JlvmErrorKind.Type), outcome(run(Op.HexToInt, i(5)))))
+      .and(expect.same(Left(JlvmErrorKind.Arity), outcome(run(Op.HexToInt))))
+      .and(expect.same(Left(JlvmErrorKind.Arity), outcome(run(Op.HexToInt, t("0x01"), t("0x02")))))
   }
 
   pureTest("hashes of bytes and of UTF-8 text") {

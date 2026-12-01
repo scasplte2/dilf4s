@@ -4,6 +4,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, DecodeFailure, DecodeReason, Preview, ValueKind}
 import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.test.fixtureAt
 import xyz.kd5ujc.test.stack.StackProbe
 
 import weaver.SimpleIOSuite
@@ -31,7 +32,7 @@ object ProgramStackSuite extends SimpleIOSuite {
         }
       }
     } {
-      case Left(e) => failure(s"refused: ${e.message}")
+      case Left(e) => Left(e).fixtureAt("the deepest program")
       case Right((p, depth, fromForm, fromBytes, idBytes)) =>
         expect
           .same(CanonicalValue.MaxDepth, depth)

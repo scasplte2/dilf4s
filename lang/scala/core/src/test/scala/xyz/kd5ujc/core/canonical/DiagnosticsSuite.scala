@@ -8,7 +8,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.hash.{Digest, DomainTag, HashError, Hasher, Sha256}
 import xyz.kd5ujc.models.diagnostic_vectors.DiagnosticVectors
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import weaver.SimpleIOSuite
 
@@ -42,7 +42,7 @@ object DiagnosticsSuite extends SimpleIOSuite {
 
   pureTest("a preview keeps the first 32 code points and the UTF-8 length, the same in every SDK") {
     vectors.fold(
-      e => failure(s"diagnostics_v1.json: $e"),
+      e => Left(e).fixtureAt("diagnostics_v1.json"),
       v =>
         v.previews.toList.foldMap { c =>
           CanonicalJson.parse(c.json) match {
@@ -171,7 +171,7 @@ object DiagnosticsSuite extends SimpleIOSuite {
         refusals.take(4)
       )
       // past the one digit it reads beyond the width, the text is not read: its length refuses it, whatever follows
-      .and(expect.same(List(Some(xyz.kd5ujc.core.hash.HashErrorKind.InvalidLength)), refusals.drop(4).map(_.left.toOption.map(_.kind))))
+      .and(expect.same(List(Left(HashError.InvalidLength("SHA-256", 32, (65L + Huge + 1L) / 2L))), refusals.drop(4)))
       .and(refusals.foldMap(r => bounded("digest hex", r.fold(_.toString, _.toString))))
   }
 }

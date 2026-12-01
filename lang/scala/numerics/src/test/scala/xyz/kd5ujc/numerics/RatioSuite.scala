@@ -46,7 +46,7 @@ object RatioSuite extends SimpleIOSuite with Checkers {
             expect(r.denominator > 0, s"denominator should be positive, got ${r.denominator}")
               .and(expect(r.numerator.gcd(r.denominator) == BigInt(1) || r.numerator == BigInt(0), s"$r should be reduced"))
               .and(expect(r.numerator * d == n * r.denominator, s"$r should equal $n/$d"))
-          case Left(e) => failure(s"unexpected $e")
+          case Left(e) => Left(e).fixture
         }
     }
   }
@@ -114,7 +114,7 @@ object RatioSuite extends SimpleIOSuite with Checkers {
           case Right(r) =>
             expect(r.signum == 0 || r.signum == a.signum, s"rem($a, $b) = $r should follow the dividend's sign")
               .and(expect(r.abs < b.abs, s"|rem($a, $b)| = ${r.abs} should be < ${b.abs}"))
-          case Left(e) => failure(s"unexpected $e")
+          case Left(e) => Left(e).fixture
         }
     }
   }

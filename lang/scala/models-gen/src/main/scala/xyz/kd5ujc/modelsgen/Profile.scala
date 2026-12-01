@@ -303,7 +303,7 @@ final class Profile(val schema: Schema) {
       schema.rule(q).flatMap {
         // another error family, nested: checked on its own, and never back to this one
         case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_))) =>
-          Either.cond(!nests(q, rule), (), outside(rule, ProfileRefusal.NestedError(q, rule)))
+          nests(q, rule).flatMap(nested => Either.cond(!nested, (), outside(rule, ProfileRefusal.NestedError(q, rule))))
         case _ =>
           this.rule(q).flatMap {
             case ModelRule.Alias(target)         => errorField(rule, target, seen + q)
@@ -316,28 +316,34 @@ final class Profile(val schema: Schema) {
     case other => outside(rule, ProfileRefusal.ErrorField(other)).asLeft
   }
 
-  /** The error families an error family's fields name directly. */
-  private def nested(q: QName): Set[QName] =
-    schema.rule(q).toOption.fold(Set.empty[QName]) {
+  /** The error families an error family's fields name directly; a rule that does not resolve keeps its own error. */
+  private def nested(q: QName): Either[GenError, Set[QName]] =
+    schema.rule(q).flatMap {
       case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(alternatives))) =>
-        alternatives.flatten.collect {
-          case REntry(_, _, _, RT.Ref(r), _) if schema.rule(r).toOption.exists {
-                case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_))) => true
-                case _                                                   => false
-              } =>
-            r
-        }.toSet
-      case _ => Set.empty
+        alternatives.flatten.toList.traverseFilter {
+          case REntry(_, _, _, RT.Ref(r), _) =>
+            schema.rule(r).map {
+              case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_))) => r.some
+              case _                                                   => none[QName]
+            }
+          case _ => none[QName].asRight[GenError]
+        }
+          .map(_.toSet)
+      case _ => Set.empty[QName].asRight
     }
 
   /** Whether family `from` reaches family `to` through nested fields (itself included). */
-  private def nests(from: QName, to: QName): Boolean = {
+  private def nests(from: QName, to: QName): Either[GenError, Boolean] = {
     @scala.annotation.tailrec
-    def go(frontier: List[QName], seen: Set[QName]): Boolean = frontier match {
-      case Nil                  => false
-      case q :: _ if q == to    => true
+    def go(frontier: List[QName], seen: Set[QName]): Either[GenError, Boolean] = frontier match {
+      case Nil                  => false.asRight
+      case q :: _ if q == to    => true.asRight
       case q :: rest if seen(q) => go(rest, seen)
-      case q :: rest            => go(nested(q).toList.sortBy(_.toString) ++ rest, seen + q)
+      case q :: rest =>
+        nested(q) match {
+          case Left(e)   => e.asLeft
+          case Right(ns) => go(ns.toList.sortBy(_.toString) ++ rest, seen + q)
+        }
     }
     go(List(from), Set.empty)
   }

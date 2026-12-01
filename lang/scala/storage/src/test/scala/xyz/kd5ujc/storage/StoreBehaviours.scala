@@ -6,7 +6,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CText
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Codec}
-import xyz.kd5ujc.test.{FixtureFault, fixture}
+import xyz.kd5ujc.test.{FixtureFault, fixture, fixtureAt}
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -302,7 +302,7 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
           .and(expect.same(Some(20), at2))
           .and(expect.same(Some(20), at3))
           .and(expect.same(Left(StoreError.Pruned(1L, 2L)), pruned))
-      case Left(e) => failure(s"unexpected $e")
+      case Left(e) => Left(e).fixtureAt("a store call the test expects to succeed")
     }
   }
 
@@ -323,7 +323,7 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
         expect
           .same(List(Change(2, None, Some(5))), above)
           .and(expect.same(Left(StoreError.Pruned(2L, 2L)), at))
-      case Left(e) => failure(s"unexpected $e")
+      case Left(e) => Left(e).fixtureAt("a store call the test expects to succeed")
     }
   }
 
@@ -494,7 +494,7 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
     }.map {
       case Right((wrote, now)) =>
         expect.same(Left(StoreError.VersionConflict(2L, 2L)), wrote).and(expect.same((Some(20), None, Version.unsafe(2L)), now))
-      case Left(e) => failure(s"unexpected $e")
+      case Left(e) => Left(e).fixtureAt("a store call the test expects to succeed")
     }
   }
 

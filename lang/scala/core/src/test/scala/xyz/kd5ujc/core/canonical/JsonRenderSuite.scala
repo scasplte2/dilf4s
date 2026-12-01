@@ -8,7 +8,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalJson.{RenderError, TextSink}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import weaver.SimpleIOSuite
 import weaver.scalacheck.Checkers
@@ -101,7 +101,7 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
               .and(expect(appends <= 4L * v.weight, s"$name: $appends appends for a value of weight ${v.weight}"))
               .and(expect(longestAppend == longest, s"$name: the longest append is $longestAppend characters"))
               .and(expect.same(byLevels(v), Right(text)))
-          case Left(e) => failure(s"$name: $e")
+          case Left(e) => Left(e).fixtureAt(name)
         }
     }
   }

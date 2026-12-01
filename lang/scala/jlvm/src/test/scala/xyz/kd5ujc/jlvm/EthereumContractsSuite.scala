@@ -196,8 +196,10 @@ object EthereumContractsSuite extends IOSuite with Checkers {
           // the contract refuses a swap whose output floors to zero; with minOut 0 that is its only refusal
           val out = BigInt(in) * 997 * rout / (rin * 1000 + BigInt(in) * 997)
           c.next(s, s"""{"method": "swap", "zeroForOne": $dir, "amountIn": $in, "minOut": 0}""", sender("t")) match {
-            case Left(ContractHarness.StepError.Rejected(_)) if out == 0 => s
-            case other                                                   => other.fixtureAt("swap")
+            case Left(ContractHarness.StepError.Rejected(reason))
+                if out == 0 && reason == text("a positive whole amount in, and at least minOut out") =>
+              s
+            case other => other.fixtureAt("swap")
           }
       }
       val ks = states.map(s => int(at(s, "reserve0")) * int(at(s, "reserve1")))

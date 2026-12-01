@@ -35,7 +35,7 @@ public class JlvmGasLimitTest {
       assertEquals(Optional.of("3"), o.result().success().flatMap(v -> Jlvm.renderValue(v).success()), "the value at the maximum");
     }
     for (final Jlvm.Outcome o : both(147L)) {
-      assertEquals(Optional.of("OutOfGas"), o.result().failure().map(JlvmError::kind), "one short of the cost");
+      assertEquals(Optional.of(new JlvmError.OutOfGas(148L, 147L)), o.result().failure(), "one short of the cost");
       assertEquals(147L, o.gasUsed(), "out of gas uses the whole limit");
     }
   }
