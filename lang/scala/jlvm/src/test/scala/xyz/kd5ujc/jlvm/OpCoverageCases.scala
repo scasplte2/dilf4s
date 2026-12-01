@@ -14,6 +14,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
+import xyz.kd5ujc.models.sigma_vectors.{SigmaKind, SigmaType}
 import xyz.kd5ujc.test.{absent, fixture, fixtureAt, unexpected}
 
 import io.circe.Json
@@ -181,20 +182,33 @@ object OpCoverageCases extends IOApp {
    * a ZeroJoin mix; `schnorr_verify` on a flipped response; and `ecrecover` on the high-`s` twin of a signature, which
    * EIP-2 refuses. The differential fuzzer's coverage table found these missing (tools/difffuzz/README.md).
    */
+  /** A sigma_v1.json case's kind, read into the generated SigmaKind. */
+  private def sigmaKind(c: Json): SigmaKind = {
+    val wire = c.hcursor.get[String]("kind").fixture
+    SigmaKind.fromWire(wire).getOrElse(unexpected(wire, "a sigma case kind"))
+  }
+
+  /** A sigma_v1.json case's proposition type, read into the generated SigmaType. */
+  private def sigmaType(c: Json): SigmaType = {
+    val wire = c.hcursor.downField("proposition").get[String]("type").fixture
+    SigmaType.fromWire(wire).getOrElse(unexpected(wire, "a sigma proposition type"))
+  }
+
   def rootVerifiers(sigma: Json): List[Case] = {
     val rows = sigma.hcursor.downField("cases").as[List[Json]].fixture
-    def row(name: String, kind: String): Json =
+    // a row by its name, an identifier of sigma_v1.json, and its kind, read as a typed SigmaKind
+    def row(name: String, kind: SigmaKind): Json =
       rows
-        .find(r => r.hcursor.get[String]("name").fixture == name && r.hcursor.get[String]("kind").fixture == kind)
-        .getOrElse(absent(s"sigma_v1.json: the $kind row of $name"))
+        .find(r => r.hcursor.get[String]("name").fixture == name && sigmaKind(r) == kind)
+        .getOrElse(absent(s"sigma_v1.json: the ${kind.wire} row of $name"))
     def field(r: Json, k: String): CanonicalValue = JsonSurface.parse(r.hcursor.get[Json](k).fixture.noSpaces).fixture
     val sigmaRows = for {
       name <- List("dhtuple", "ring of three, the middle signs", "2-of-3, the outer two", "ZeroJoin half-mix, Bob spends")
-      kind <- List("valid", "other-message")
+      kind <- List(SigmaKind.Valid, SigmaKind.OtherMessage)
       r = row(name, kind)
-    } yield probe(s"$name, $kind", Op.SigmaVerify, field(r, "proposition"), field(r, "proof"), field(r, "message"))
+    } yield probe(s"$name, ${kind.wire}", Op.SigmaVerify, field(r, "proposition"), field(r, "proof"), field(r, "message"))
     val schnorrRows = for {
-      r  <- List(row("dlog", "flipped-response"))
+      r  <- List(row("dlog", SigmaKind.FlippedResponse))
       pk <- List(r.hcursor.downField("proposition").get[String]("pk").fixture)
     } yield probe("dlog, flipped-response", Op.SchnorrVerify, surface(s"\"$pk\""), field(r, "message"), field(r, "proof"))
     val digest = EthKeys.keccak("transfer 10 to bob")
@@ -259,15 +273,12 @@ object OpCoverageCases extends IOApp {
   def verdicts(sigma: Json): List[Case] = {
     val cases = sigma.hcursor.downField("cases").as[List[Json]].fixture
     def field(c: Json, name: String): String = str(c.hcursor.downField(name))
-    def valid(ty: String): Json =
+    def valid(ty: SigmaType): Json =
       cases
-        .find(c =>
-          field(c, "kind") == "valid" && str(c.hcursor.downField("proposition").downField("type")) == ty &&
-          c.hcursor.downField("ergo").as[Boolean].fixture
-        )
-        .getOrElse(absent(s"sigma_v1.json: a valid Ergo-compatible $ty proof"))
-    val dlog = valid("dlog")
-    val threshold = valid("threshold")
+        .find(c => sigmaKind(c) == SigmaKind.Valid && sigmaType(c) == ty && c.hcursor.downField("ergo").as[Boolean].fixture)
+        .getOrElse(absent(s"sigma_v1.json: a valid Ergo-compatible ${ty.wire} proof"))
+    val dlog = valid(SigmaType.Dlog)
+    val threshold = valid(SigmaType.Threshold)
     val pk = hex(str(dlog.hcursor.downField("proposition").downField("pk")))
     def proposition(c: Json): CanonicalValue = surface(c.hcursor.downField("proposition").as[Json].fixture.noSpaces)
     val digest = EthKeys.keccak("dilf4s ecrecover")
@@ -417,9 +428,10 @@ object OpCoverageCases extends IOApp {
     l.hcursor
       .downField("until")
       .focus
-      .map(j =>
-        ByteVector.fromHexDescriptive(j.as[String].fixtureAt("a range listing's until")).fixtureAt("a range listing's until, as hex")
-      )
+      .map { j =>
+        val text = j.as[String].fixtureAt("a range listing's until")
+        ByteVector.fromHex(text).getOrElse(unexpected(text, "a range listing's until, as hex"))
+      }
 
   def tries(v: Json): List[Case] =
     v.hcursor.downField("fixtures").as[List[Json]].fixture.flatMap { fx =>

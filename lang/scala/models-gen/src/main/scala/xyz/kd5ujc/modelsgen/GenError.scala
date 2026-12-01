@@ -27,11 +27,11 @@ enum GenError:
   /** A schema directory that holds no `.cddl` file: generating from it would empty every output. */
   case NoSchemas(dir: String)
 
-  /** A schema directory path that names nothing. */
-  case SchemaDirMissing(dir: String)
+  /** A schema directory path that names nothing: `cause` is the listing's own failure. */
+  case SchemaDirMissing(dir: String, cause: java.nio.file.NoSuchFileException)
 
-  /** A schema directory path that names something other than a directory. */
-  case SchemaDirNotADirectory(path: String)
+  /** A schema directory path that names something other than a directory: `cause` is the listing's own failure. */
+  case SchemaDirNotADirectory(path: String, cause: java.nio.file.NotDirectoryException)
 
   /** A schema directory that could not be listed: `cause` is the listing's own failure. */
   case SchemaDirUnreadable(dir: String, cause: java.io.IOException)
@@ -48,25 +48,26 @@ enum GenError:
       s"in $s the rules ${rs.mkString(", ")} all map to the generated name `$n`"
     case ReservedName(s, l, n) =>
       s"in $s the generated name `$n` is reserved in $l"
-    case BadConfig(l, p)            => s"config line $l: ${p.message}"
-    case CyclicExpansion(q)         => s"cyclic expansion of `$q`"
-    case EmptyIntegerDomain(lo, hi) => s"cannot sample an empty integer domain ($lo .. $hi)"
-    case SamplingCycle(q)           => s"recursive sampling of `$q` cannot terminate beyond the depth cutoff"
-    case NoSchemas(d)               => s"no .cddl schemas in $d"
-    case SchemaDirMissing(d)        => s"no schema directory $d"
-    case SchemaDirNotADirectory(p)  => s"$p is not a schema directory"
-    case SchemaDirUnreadable(d, c)  => s"cannot list schema directory $d: $c"
+    case BadConfig(l, p)              => s"config line $l: ${p.message}"
+    case CyclicExpansion(q)           => s"cyclic expansion of `$q`"
+    case EmptyIntegerDomain(lo, hi)   => s"cannot sample an empty integer domain ($lo .. $hi)"
+    case SamplingCycle(q)             => s"recursive sampling of `$q` cannot terminate beyond the depth cutoff"
+    case NoSchemas(d)                 => s"no .cddl schemas in $d"
+    case SchemaDirMissing(d, _)       => s"no schema directory $d"
+    case SchemaDirNotADirectory(p, _) => s"$p is not a schema directory"
+    case SchemaDirUnreadable(d, c)    => s"cannot list schema directory $d: $c"
 
 object GenError {
   final case class Failure(error: GenError) extends RuntimeException(error.message) {
     override def getCause: Throwable = error match {
-      case GenError.Io(_, cause)                  => cause
-      case GenError.Defect(_, cause)              => cause
-      case GenError.SchemaDirUnreadable(_, cause) => cause
+      case GenError.Io(_, cause)                     => cause
+      case GenError.Defect(_, cause)                 => cause
+      case GenError.SchemaDirUnreadable(_, cause)    => cause
+      case GenError.SchemaDirMissing(_, cause)       => cause
+      case GenError.SchemaDirNotADirectory(_, cause) => cause
       case GenError.Parse(_, _) | GenError.UnknownModule(_, _) | GenError.UnresolvedName(_, _) | GenError.ArityMismatch(_, _, _) |
           GenError.Unsupported(_, _) | GenError.NameClash(_, _, _) | GenError.ReservedName(_, _, _) | GenError.BadConfig(_, _) |
-          GenError.CyclicExpansion(_) | GenError.SamplingCycle(_) | GenError.EmptyIntegerDomain(_, _) | GenError.NoSchemas(_) |
-          GenError.SchemaDirMissing(_) | GenError.SchemaDirNotADirectory(_) =>
+          GenError.CyclicExpansion(_) | GenError.SamplingCycle(_) | GenError.EmptyIntegerDomain(_, _) | GenError.NoSchemas(_) =>
         super.getCause
     }
   }

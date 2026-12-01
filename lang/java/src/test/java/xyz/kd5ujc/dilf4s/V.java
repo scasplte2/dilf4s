@@ -65,6 +65,18 @@ final class V {
     }
   }
 
+  /** A known label in a section of the shared vectors that never carries it: the section, and the typed label. */
+  static final class MisplacedLabel extends AssertionError {
+    private static final long serialVersionUID = 1L;
+
+    final Enum<?> label;
+
+    MisplacedLabel(String section, Enum<?> label) {
+      super(section + " carries no " + label);
+      this.label = label;
+    }
+  }
+
   /** A label naming one constant of a Java enum of labels: its wire name as the vectors write it. */
   interface Wire {
     String wire();

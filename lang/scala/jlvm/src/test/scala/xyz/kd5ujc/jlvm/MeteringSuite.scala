@@ -10,7 +10,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 import xyz.kd5ujc.numerics.Ratio
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import scodec.bits.{BitVector, ByteVector}
 import weaver.{Expectations, IOSuite}
@@ -89,10 +89,10 @@ object MeteringSuite extends IOSuite {
   test("join charges its output, separators included, before building it") { jlvm =>
     val p = program("""{"join": [{"var": "xs"}, {"var": "sep"}]}""")
     val fits = eval(jlvm, p, obj("xs" -> arr(Vector.fill(1000)(CNull)), "sep" -> t("x" * 1000)))
-    val outputWeight = fits.result.map(_.weight).getOrElse(0L)
+    val outputWeight = fits.result.fixtureAt("a join of weight about 10^6").weight
     val oversized = eval(jlvm, p, obj("xs" -> arr(Vector.fill(5000)(CNull)), "sep" -> t("x" * 5000)))
     IO.pure(
-      expect(fits.result.isRight, s"a join of weight about 10^6 fits: ${fits.result.leftMap(_.toString)}")
+      expect(fits.result.map(_ => true).fixtureAt("a join of weight about 10^6"), "a join of weight about 10^6 fits")
         .and(
           expect(
             fits.gasUsed.value >= S.cost(Op.Join).perUnit.value * outputWeight,
@@ -118,8 +118,8 @@ object MeteringSuite extends IOSuite {
     def rendersPaid(p: Program, v: CanonicalValue): Expectations = {
       val numbers = Vector.fill(20)(v)
       val o = eval(jlvm, p, obj("xs" -> arr(numbers)))
-      val out = o.result.map(_.weight).getOrElse(0L)
-      expect(o.result.isRight, s"renders: ${o.result.leftMap(_.toString)}")
+      val out = o.result.fixtureAt("the rendering").weight
+      expect(o.result.map(_ => true).fixtureAt("the rendering"), "renders")
         .and(expect(o.gasUsed.value >= out, s"at least 1 gas per output character: ${o.gasUsed.value} for $out"))
         .and(expect(S.rendered(numbers) <= o.gasUsed, s"pays the rendering charge ${S.rendered(numbers)}: ${o.gasUsed}"))
     }
@@ -485,7 +485,7 @@ object MeteringSuite extends IOSuite {
     val (b, bs) = (eval(jlvm, build, data(long, 200)), eval(jlvm, build, data(short, 200)))
     val (l, ls) = (eval(jlvm, lookup, data(long, 200)), eval(jlvm, lookup, data(short, 200)))
     IO(
-      expect(b.result.isRight, s"builds: ${b.result.leftMap(_.toString)}")
+      expect(b.result.map(_ => true).fixtureAt("the build"), "builds")
         .and(expect.same(Right(CInt(200)), l.result))
         .and(expect(sets > 0 && gets > 0, "both search a key per block"))
         .and(expect.same(sets, b.gasUsed.value - bs.gasUsed.value))

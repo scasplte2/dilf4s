@@ -2,6 +2,8 @@ package xyz.kd5ujc.modelsgen
 
 import cats.syntax.all._
 
+import xyz.kd5ujc.test.fixtureAt
+
 import weaver.{Expectations, FunSuite}
 
 /**
@@ -27,10 +29,15 @@ object SchemaFeaturesSuite extends FunSuite {
     outside(Main.generate(Vector("t" -> cddl), "p")) && outside(SdkSources.generate(Vector("t" -> cddl)))
 
   private def has(out: Either[GenError, Out], language: Out => String, text: String): Expectations =
-    expect(out.exists(o => language(o).contains(text)), out.fold(_.message, o => s"missing:\n$text\nin:\n${language(o)}"))
+    expect(
+      out.exists(o => language(o).contains(text)),
+      out.map(o => s"missing:\n$text\nin:\n${language(o)}").fixtureAt("the generated sources")
+    )
 
-  private def lacks(out: Either[GenError, Out], text: String): Expectations =
-    expect(out.exists(o => !o.scala.contains(text) && !o.rust.contains(text) && !o.ts.contains(text)), s"$text is documented somewhere")
+  private def lacks(out: Either[GenError, Out], text: String): Expectations = {
+    val o = out.fixtureAt("the generated sources")
+    expect(!o.scala.contains(text) && !o.rust.contains(text) && !o.ts.contains(text), s"$text is documented somewhere")
+  }
 
   private val documented =
     "; A file header, which a blank line separates from the first rule.\n" +
@@ -90,7 +97,7 @@ object SchemaFeaturesSuite extends FunSuite {
     val out = gen(cddl)
     // every comment the generated Scala opens is closed once: no opener or closer inside the prose
     def balanced(s: String) = "/\\*".r.findAllMatchIn(s).size == "\\*/".r.findAllMatchIn(s).size
-    expect(out.exists(o => balanced(o.scala)), out.fold(_.message, _.scala))
+    expect(out.exists(o => balanced(o.scala)), out.map(_.scala).fixtureAt("the generated sources"))
       .and(has(out, _.scala, "Paths under data/&#42; and a /&#42; block *\\/ example, closed *\\/ early."))
       // TypeScript's comments do not nest: only the closer is escaped
       .and(has(out, _.ts, "Paths under data/* and a /* block *\\/ example, closed *\\/ early."))

@@ -123,7 +123,10 @@ public class ProofVectorsTest {
             final Value r = get(l, "result");
             final Trie.Lookup expected = r instanceof Value.Map p
               ? new Trie.Lookup.Present(hexAt(p, "present"))
-              : text(r).equals("absent") ? new Trie.Lookup.Absent() : new Trie.Lookup.NotCovered();
+              : switch (label(Labels.LookupText.values(), text(r))) {
+                case ABSENT -> new Trie.Lookup.Absent();
+                case NOT_COVERED -> new Trie.Lookup.NotCovered();
+              };
             assertEquals(expected, got, str(f, "name") + ": lookup " + str(l, "key"));
           })),
           () -> assertAll(rows(proof, "prefixListings").stream().map(p ->
@@ -131,7 +134,11 @@ public class ProofVectorsTest {
           () -> assertAll(rows(proof, "rangeListings").stream().map(r -> () -> {
             final Optional<byte[]> until = r.get("until").map(u -> hex(text(u)));
             final Value result = get(r, "result");
-            final Optional<List<Trie.Entry>> expected = result instanceof Value.Map e ? Optional.of(listing(get(e, "entries"))) : Optional.empty();
+            final Optional<List<Trie.Entry>> expected = result instanceof Value.Map e
+              ? Optional.of(listing(get(e, "entries")))
+              : switch (label(Labels.RangeText.values(), text(result))) {
+                case NOT_COVERED -> Optional.empty();
+              };
             assertEquals(expected, ok(verified.range(hexAt(r, "from"), until), "range"), str(f, "name") + ": range from " + str(r, "from"));
           }))
         );
@@ -158,8 +165,8 @@ public class ProofVectorsTest {
         final Value proof = cbor(str(p, "cbor"));
         final String name = str(p, "name");
         final Labels.VtProof kind = label(Labels.VtProof.values(), str(p, "kind"));
-        switch (kind) {
-          case STATE, HISTORICAL -> {
+        final Executable check = switch (kind) {
+          case STATE, HISTORICAL -> () -> {
             final VersionedTrie.State state = kind == Labels.VtProof.STATE
               ? ok(VersionedTrie.verifyState(width, SHA256, root, proof), name)
               : ok(VersionedTrie.verifyHistoricalKey(width, SHA256, root, proof, num(p, "at")), name);
@@ -173,28 +180,29 @@ public class ProofVectorsTest {
                 assertEquals(expected, got, name + ": namespace " + str(l, "namespace"));
               }))
             );
-          }
-          case VERSION -> {
+          };
+          case VERSION -> () -> {
             final Optional<byte[]> got = ok(VersionedTrie.verifyVersion(width, SHA256, root, proof, num(p, "at")), name);
             final Optional<String> expected = map(get(p, "answer")).get("stateRoot").map(V::text);
             assertEquals(expected, got.map(V::hex), name);
-          }
-          case AS_OF -> {
+          };
+          case AS_OF -> () -> {
             final Optional<Map.Entry<Long, byte[]>> got = ok(VersionedTrie.verifyAsOf(width, SHA256, root, proof, num(p, "at")), name);
             final Value.Map answer = map(get(p, "answer"));
             assertEquals(answer.get("version").map(x -> big(x).longValueExact()), got.map(Map.Entry::getKey), name + ": the version");
             assertEquals(answer.get("stateRoot").map(V::text), got.map(e -> hex(e.getValue())), name + ": the state root");
-          }
-          case HEAD -> {
+          };
+          case HEAD -> () -> {
             final VersionedTrie.Head h = ok(VersionedTrie.verifyHead(width, SHA256, root, proof), name);
             assertEquals(new VersionedTrie.Head(num(head, "version"), hexAt(head, "stateRoot"), hexAt(head, "historyRoot")), h, name);
-          }
-          case VERSIONS -> {
+          };
+          case VERSIONS -> () -> {
             final OptionalLong until = p.get("until").map(u -> OptionalLong.of(big(u).longValueExact())).orElse(OptionalLong.empty());
             final List<Map.Entry<Long, byte[]>> claimed = rows(p, "versions").stream().map(c -> Map.entry(num(c, "version"), hexAt(c, "stateRoot"))).toList();
             assertEquals(true, ok(VersionedTrie.verifyVersions(width, SHA256, root, proof, num(p, "at"), until, claimed), name), name);
-          }
-        }
+          };
+        };
+        check.execute();
       }),
       rows(v, "stateKeys").stream().map(k -> (Executable) () -> {
         final Result<String, StateKeyError> got = VersionedTrie.stateKey(str(k, "key"));

@@ -8,7 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.jlvm.{EthKeys, JlvmVectors, Op}
 import xyz.kd5ujc.models.sigma_vectors.SigmaType
-import xyz.kd5ujc.test.{fixtureAt, unexpected}
+import xyz.kd5ujc.test.{absent, fixtureAt, unexpected}
 
 import io.circe.{ACursor, Json}
 
@@ -66,8 +66,9 @@ object Corpus {
 
   private def bytes(hex: String): Sj = Sj.Str("0x" + hex.stripPrefix("0x").toLowerCase(java.util.Locale.ROOT))
 
+  /** A section every vector file of its kind has: an array, or the file is a broken fixture. */
   private def rows(j: Json, field: String): Vector[ACursor] =
-    j.hcursor.downField(field).values.fold(Vector.empty[ACursor])(_.toVector.map(_.hcursor))
+    j.hcursor.downField(field).as[Vector[Json]].fixtureAt(field).map(_.hcursor)
 
   /** The vector cases, as the generator's cases: every binding sorted by name. */
   val cases: IO[Vector[FuzzCase]] =
@@ -149,9 +150,9 @@ object Corpus {
     }
     val signatures = rows(j, "signing").flatMap { s =>
       scheme(s).op.toVector.flatMap { op =>
-        rows(s.focus.getOrElse(Json.Null), "keys").flatMap { k =>
+        rows(s.focus.getOrElse(absent("a vector row")), "keys").flatMap { k =>
           val vk = str(k, "verifyingKey")
-          rows(k.focus.getOrElse(Json.Null), "signatures").map { sig =>
+          rows(k.focus.getOrElse(absent("a vector row")), "signatures").map { sig =>
             CryptoSeed(op, Vector(bytes(vk), bytes(str(sig, "message")), bytes(str(sig, "signature"))), "signing_v1 signing")
           }
         }
@@ -178,7 +179,8 @@ object Corpus {
     rows(j, "add").map(r => CryptoSeed(Op.Bn254Add, Vector(bytes(str(r, "a")), bytes(str(r, "b"))), "zk_v1 add")) ++
     rows(j, "mul").map(r => CryptoSeed(Op.Bn254Mul, Vector(bytes(str(r, "point")), bytes(str(r, "scalar"))), "zk_v1 mul")) ++
     rows(j, "pairing").map { r =>
-      val pairs = rows(r.focus.getOrElse(Json.Null), "pairs").map(p => Sj.Arr(Vector(bytes(str(p, "g1")), bytes(str(p, "g2")))))
+      val pairs =
+        rows(r.focus.getOrElse(absent("a vector row")), "pairs").map(p => Sj.Arr(Vector(bytes(str(p, "g1")), bytes(str(p, "g2")))))
       CryptoSeed(Op.Bn254Pairing, pairs, "zk_v1 pairing")
     } ++
     rows(j, "sp1Groth16").map(r =>
@@ -191,9 +193,9 @@ object Corpus {
 
   private def vrf(j: Json): Vector[CryptoSeed] =
     rows(j, "suites").filter(s => suite(s) == Suite.Tai).flatMap { s =>
-      rows(s.focus.getOrElse(Json.Null), "keys").flatMap { k =>
+      rows(s.focus.getOrElse(absent("a vector row")), "keys").flatMap { k =>
         val vk = str(k, "verifyingKey")
-        rows(k.focus.getOrElse(Json.Null), "proofs")
+        rows(k.focus.getOrElse(absent("a vector row")), "proofs")
           .map(p => CryptoSeed(Op.EcvrfVerify, Vector(bytes(vk), bytes(str(p, "alpha")), bytes(str(p, "pi"))), "vrf_v1 proof"))
       }
     } ++ rows(j, "rejections").filter(r => suite(r) == Suite.Tai).map { r =>

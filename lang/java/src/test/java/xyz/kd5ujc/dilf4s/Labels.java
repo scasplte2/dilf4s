@@ -334,4 +334,60 @@ final class Labels {
 
   /** A JLVM {@code Crypto} error's cause, typed: its family, and the family's kind. */
   record Cause(CauseFamily family, Object kind) {}
+
+  /** A signature scheme of {@code signing_v1.json}, by the name its rows write. */
+  enum Scheme implements V.Wire {
+    ED25519("Ed25519"),
+    ED25519_LIBSODIUM("Ed25519-libsodium"),
+    P256("P-256-ECDSA"),
+    RISTRETTO255("ristretto255-Schnorr"),
+    SECP256K1("secp256k1-ECDSA"),
+    BIP340("BIP-340"),
+    TAGGED_SCHNORR("secp256k1-tagged-Schnorr"),
+    BLS_POP("BLS12-381-PoP");
+
+    private final String wire;
+
+    Scheme(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A trie lookup's text result in {@code trie_v1.json}; a present value is a map instead. */
+  enum LookupText implements V.Wire {
+    ABSENT("absent"),
+    NOT_COVERED("notCovered");
+
+    private final String wire;
+
+    LookupText(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A trie range listing's text result in {@code trie_v1.json}; an answered range is a map instead. */
+  enum RangeText implements V.Wire {
+    NOT_COVERED("notCovered");
+
+    private final String wire;
+
+    RangeText(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
 }

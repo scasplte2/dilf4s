@@ -35,7 +35,11 @@ object FixtureFaultSuite extends SimpleIOSuite {
   }
 
   test("a refusal that is not an exception leaves the fault without a cause") {
-    IO(refused.fixture).attempt.map(r => expect(r.left.exists(e => Option(e.getCause).isEmpty), "no cause"))
+    IO(refused.fixture).attempt.map { r =>
+      expect
+        .same(Left(FixtureFault.Refused(CanonicalError.UnpairedSurrogate, None)), r)
+        .and(expect(r.left.exists(e => Option(e.getCause).isEmpty), "no cause"))
+    }
   }
 
   pureTest("an accepted fixture is its value") {

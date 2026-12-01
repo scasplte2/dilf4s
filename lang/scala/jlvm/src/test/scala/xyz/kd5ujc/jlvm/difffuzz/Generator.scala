@@ -151,7 +151,12 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
     weighted(3 -> grammarCase, 2 -> vectorCase, 1 -> cryptoCase).flatMap { c =>
       c.source match {
         case FuzzCase.Source.Surface(t) =>
-          Parser.parse(t).fold(_ => pure(c), p => Mutate.form(p).map(b => c.copy(source = FuzzCase.Source.Form(b))))
+          Parser.parse(t) match {
+            // a case whose text the surface refuses has no form to mutate: it stays text
+            case Left(xyz.kd5ujc.jlvm.JlvmError.Malformed(_) | xyz.kd5ujc.jlvm.JlvmError.Limit(_)) => pure(c)
+            case Left(other) => Left(other).fixtureAt("a case's program")
+            case Right(p)    => Mutate.form(p).map(b => c.copy(source = FuzzCase.Source.Form(b)))
+          }
         case FuzzCase.Source.Form(_) => pure(c)
       }
     }

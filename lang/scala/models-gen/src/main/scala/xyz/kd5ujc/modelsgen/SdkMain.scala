@@ -102,31 +102,31 @@ object SdkSources {
         modules.flatTraverse(m => profile.module(m)).flatMap(rules => go(rules.toMap, profile.schema.doc, modules, root, schemas))
     }
 
-  /** What a schema directory path names. */
-  private enum SchemaDir {
-    case Missing, NotADirectory, Directory
-  }
-
   /**
    * Every schema in `dir`. A path that names nothing, or something other than a directory, a directory that cannot be
    * listed, and one with no schemas are each their own [[GenError]]: generating from any of them would empty the output.
    */
   def readSchemas(dir: Path): IO[Vector[(String, String)]] =
-    IO.blocking(
-      if (Files.isDirectory(dir)) SchemaDir.Directory else if (Files.exists(dir)) SchemaDir.NotADirectory else SchemaDir.Missing
-    ).flatMap {
-      case SchemaDir.Missing       => IO.raiseError(GenError.Failure(GenError.SchemaDirMissing(dir.toString)))
-      case SchemaDir.NotADirectory => IO.raiseError(GenError.Failure(GenError.SchemaDirNotADirectory(dir.toString)))
-      case SchemaDir.Directory =>
-        listFiles(dir, ".cddl").adaptError {
-          case e: java.io.IOException => GenError.Failure(GenError.SchemaDirUnreadable(dir.toString, e))
-        }
-    }.flatMap(ps => IO.raiseWhen(ps.isEmpty)(GenError.Failure(GenError.NoSchemas(dir.toString))).as(ps))
+    IO.blocking(Files.list(dir))
+      .bracket(s => IO.blocking(s.iterator().asScala.toVector))(s => IO.blocking(s.close()))
+      .adaptError {
+        case e: java.io.IOException          => GenError.Failure(schemaDirRefusal(dir, e))
+        case e: java.io.UncheckedIOException => GenError.Failure(schemaDirRefusal(dir, e.getCause))
+      }
+      .map(_.filter(_.toString.endsWith(".cddl")).sortBy(_.toString))
+      .flatMap(ps => IO.raiseWhen(ps.isEmpty)(GenError.Failure(GenError.NoSchemas(dir.toString))).as(ps))
       .flatMap(_.traverse { p =>
         IO.blocking(Files.readString(p, UTF_8))
           .adaptError { case e: java.io.IOException => GenError.Failure(GenError.Io(p.toString, e)) }
           .map(p.getFileName.toString.stripSuffix(".cddl") -> _)
       })
+
+  /** Why listing a schema directory failed, read from the listing's own exception, which each case keeps. */
+  def schemaDirRefusal(dir: Path, cause: java.io.IOException): GenError = cause match {
+    case e: java.nio.file.NoSuchFileException   => GenError.SchemaDirMissing(dir.toString, e)
+    case e: java.nio.file.NotDirectoryException => GenError.SchemaDirNotADirectory(dir.toString, e)
+    case e                                      => GenError.SchemaDirUnreadable(dir.toString, e)
+  }
 
   /**
    * Every file under `dir/scope` (recursively) that the Go emitter writes, as its path relative to `dir`, `/`-separated:
