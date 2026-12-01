@@ -46,13 +46,18 @@ object Bn254Engine {
   /**
    * gnark-crypto (Consensys), through Besu's JNI build of the EIP-196/197 precompiles. Loading extracts and links the
    * native library, an effect at the edge; it fails on a platform the build does not cover (Linux and macOS, x86-64 and
-   * aarch64). Widths are checked here: the precompiles would zero-pad short input.
+   * aarch64), as [[GnarkUnavailable]]. Widths are checked here: the precompiles would zero-pad short input.
    */
   def gnark[F[_]: Sync]: F[Bn254Engine] =
-    Sync[F].delay(LibGnarkEIP196.ENABLED).flatMap { enabled =>
-      if (enabled) Sync[F].pure(native(LibGnarkEIP196.eip196_perform_operation))
-      else Sync[F].raiseError(new UnsupportedOperationException("gnark (Besu native) is not available on this platform"))
-    }
+    Sync[F]
+      .delay(LibGnarkEIP196.ENABLED)
+      .flatMap(enabled => Sync[F].raiseUnless(enabled)(GnarkUnavailable).as(native(LibGnarkEIP196.eip196_perform_operation)))
+
+  /**
+   * Besu's loader did not register gnark: an unsupported platform, or a registration that failed. The loader exposes
+   * only a flag, so its own failure is not available to retain.
+   */
+  case object GnarkUnavailable extends RuntimeException("gnark (Besu native) is not available on this platform")
 
   /** gnark's entry point: the operation, its input and length, and the output buffer it fills; it returns a status. */
   private[zk] type Perform = (Byte, Array[Byte], Int, Array[Byte]) => Int

@@ -34,6 +34,9 @@ enum FixtureShape {
   /** A call's byte field, by index, that is empty where the tests mutate it. */
   case ZkJlvmEmpty(call: Int, field: ZkJlvmField)
 
+  /** The metakit zk cases are not on the test classpath. */
+  case MissingMetakitCases
+
   /** No metakit zk vector of this operation verifies. */
   case NoValidVector(op: Op)
 

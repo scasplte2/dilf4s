@@ -44,6 +44,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     case StepWidth(file: CorpusFile, line: Int, column: Int, expected: Long, actual: Long)
     case ManifestLine(line: Int)
     case ManifestHex(line: Int)
+    case ManifestWidth(line: Int, expected: Long, actual: Long)
     case UnknownFile(line: Int, name: Preview)
     case ManifestFiles(listed: Vector[CorpusFile])
   }
@@ -143,12 +144,12 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       for {
         step <- Step.values.find(_.tag == tag).toRight(CorpusFault.UnknownStep(file, i, Preview.of(tag)))
         in   <- inputs.zipWithIndex.traverse { case (c, k) => hex(file, i, k + 2)(c) }
-        input <- (step, in) match {
-          case (Step.Decode, Vector(a))            => Right(StepInput.Decode(a))
-          case (Step.Uniform, Vector(a))           => Right(StepInput.Uniform(a))
-          case (Step.Equation, Vector(a, b, c, d)) => Right(StepInput.Equation(a, b, c, d))
-          case (Step.Transcript, Vector(a, b, c))  => Right(StepInput.Transcript(a, b, c))
-          case (step, other)                       => Left(CorpusFault.StepInputs(file, i, step, step.inputs, other.size))
+        arity = CorpusFault.StepInputs(file, i, step, step.inputs, in.size)
+        input <- step match {
+          case Step.Decode     => in match { case Vector(a) => Right(StepInput.Decode(a)); case _ => Left(arity) }
+          case Step.Uniform    => in match { case Vector(a) => Right(StepInput.Uniform(a)); case _ => Left(arity) }
+          case Step.Equation   => in match { case Vector(a, b, c, d) => Right(StepInput.Equation(a, b, c, d)); case _ => Left(arity) }
+          case Step.Transcript => in match { case Vector(a, b, c) => Right(StepInput.Transcript(a, b, c)); case _ => Left(arity) }
         }
         // each input the step reads at a fixed width (a transcript's message is any length)
         _ <- step.widths.zip(in).zipWithIndex.traverse_ {
@@ -177,7 +178,10 @@ object Draft03CorpusSuite extends SimpleIOSuite {
         l.split("  ", -1).toVector match {
           case Vector(sum, name) =>
             (
-              FixtureHex.digits(sum).toRight(CorpusFault.ManifestHex(i)),
+              FixtureHex
+                .digits(sum)
+                .toRight(CorpusFault.ManifestHex(i))
+                .flatMap(d => Either.cond(d.size == 32L, d, CorpusFault.ManifestWidth(i, 32L, d.size))),
               CorpusFile.values.find(_.name == name).toRight(CorpusFault.UnknownFile(i, Preview.of(name)))
             ).tupled
           case _ => Left(CorpusFault.ManifestLine(i))
@@ -239,6 +243,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       parseResults(CorpusFile.HelperResults, Vector("x\tAB")),
       parseManifest(Vector("no separator")),
       parseManifest(Vector(s"zz  ${CorpusFile.Vectors.name}")),
+      parseManifest(Vector(s"00  ${CorpusFile.Vectors.name}")),
       parseManifest(Vector(s"${"00" * 32}  README.md")),
       parseManifest(manifest.drop(1)),
       parseManifest(manifest :+ manifest.head)
@@ -261,6 +266,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       Hex(CorpusFile.HelperResults, 0, 1),
       ManifestLine(0),
       ManifestHex(0),
+      ManifestWidth(0, 32, 1),
       UnknownFile(0, Preview.of("README.md")),
       ManifestFiles(all.drop(1)),
       ManifestFiles(all :+ all.head)

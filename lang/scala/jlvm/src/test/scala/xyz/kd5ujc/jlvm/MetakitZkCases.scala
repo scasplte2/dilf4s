@@ -59,8 +59,13 @@ object MetakitZkCases {
   /** Every case, in file order. */
   val cases: IO[Vector[Case]] =
     Resource
-      .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream("/vectors/jlvm_zk_from_metakit.json")))
-      .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
+      .make(IO.blocking(Option(getClass.getResourceAsStream("/vectors/jlvm_zk_from_metakit.json"))))(in =>
+        IO.blocking(in.foreach(_.close()))
+      )
+      .use(in =>
+        IO.fromOption(in)(JlvmFixtureFailure(FixtureShape.MissingMetakitCases))
+          .flatMap(s => IO.blocking(new String(s.readAllBytes(), UTF_8)))
+      )
       .flatMap(text => IO.fromEither(parser.parse(text).flatMap(_.hcursor.downField("cases").as[Vector[Row]])))
       .flatMap(_.zipWithIndex.traverse { case (r, i) => resolve(i, r) }.leftMap(JlvmFixtureFailure(_)).liftTo[IO])
 }

@@ -40,18 +40,33 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     jlvm.evaluate(program, data, Map.empty, Config()).result
   }
 
-  private def crypto(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
-    case Left(JlvmError.Crypto(_, _)) => true
-    case _                            => false
-  }
+  private def signingRefusal(op: Op)(e: CryptoError): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(op, JlvmError.CryptoReason.Refused(CryptoCause.Signing(e))))
+  private def sigmaRefusal(op: Op)(e: SigmaError): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(op, JlvmError.CryptoReason.Refused(CryptoCause.Sigma(e))))
 
-  /** A good signature verifies; another message gives false; a truncated signature is malformed input. */
-  private def scheme(jlvm: Jlvm, op: Op, pk: ByteVector, sig: ByteVector, msg: ByteVector = message): Expectations =
+  /**
+   * A good signature verifies; another message gives false; a signature a byte short is refused by its exact width,
+   * and a number in the key's place by its kind.
+   */
+  private def scheme(jlvm: Jlvm, op: Op, scheme: CryptoError.Scheme, pk: ByteVector, sig: ByteVector, msg: ByteVector = message) =
     expect
       .same(Right(True), verify(jlvm, op, CBytes(pk), msg, sig))
       .and(expect.same(Right(False), verify(jlvm, op, CBytes(pk), other, sig)))
-      .and(expect(crypto(verify(jlvm, op, CBytes(pk), msg, sig.dropRight(1))), s"${op.wire}: short signature"))
-      .and(expect(verify(jlvm, op, CInt(1), msg, sig).isLeft, "a number is not a key"))
+      .and(
+        expect.same(
+          signingRefusal(op)(
+            CryptoError.InvalidEncoding(CryptoError.Subject.Signature(scheme), CryptoError.EncodingReason.Length(sig.size, sig.size - 1))
+          ),
+          verify(jlvm, op, CBytes(pk), msg, sig.dropRight(1))
+        )
+      )
+      .and(
+        expect.same(
+          Left(JlvmError.Type(op, JlvmError.TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Int))),
+          verify(jlvm, op, CInt(1), msg, sig)
+        )
+      )
 
   test("a Crypto error names the typed refusal it wraps; the operation's own shape checks name none") { b =>
     IO {
@@ -63,14 +78,13 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       val badPoint = verify(b.jlvm, Op.SchnorrVerify, CBytes(ByteVector.fill(33)(9)), message, ByteVector.fill(56)(0))
       val badG1 = b.ops(Op.Bn254Add, Vector(CBytes(ByteVector.fill(64)(1)), CBytes(ByteVector.fill(64)(0))))
       val shortG1 = b.ops(Op.Bn254Add, Vector(CBytes(ByteVector.fill(63)(0)), CBytes(ByteVector.fill(64)(0))))
-      expect(cause(shortKey).exists(_.kind == CryptoCauseKind.Signing), s"$shortKey")
-        .and(
-          expect(
-            cause(shortKey).exists {
-              case CryptoCause.Signing(e) => e.kind == xyz.kd5ujc.models.crypto_errors.CryptoErrorKind.InvalidEncoding; case _ => false
-            },
-            s"$shortKey"
-          )
+      expect
+        .same(
+          signingRefusal(Op.Ed25519Verify)(
+            CryptoError
+              .InvalidEncoding(CryptoError.Subject.VerifyingKey(CryptoError.Scheme.Ed25519), CryptoError.EncodingReason.Length(32, 31))
+          ),
+          shortKey
         )
         .and(
           expect.same(
@@ -80,8 +94,16 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         )
         .and(
           expect.same(
-            Some(CryptoCause.Zk(ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1)))),
-            badG1.flatMap(r => cause(r))
+            Some(
+              Left(
+                JlvmError.Crypto(
+                  Op.Bn254Add,
+                  JlvmError.CryptoReason
+                    .Refused(CryptoCause.Zk(ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))), JlvmError.Role.Sum)
+                )
+              )
+            ),
+            badG1
           )
         )
         .and(expect.same(Some(Left(JlvmError.Crypto(Op.Bn254Add, JlvmError.CryptoReason.ByteWidth(JlvmError.Role.A, 64, 63)))), shortG1))
@@ -91,14 +113,20 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   test("ed25519_verify") { b =>
     IO {
       val kp = Ed25519.seedDerivation.fromSeed(seed(1)).toOption.get
-      scheme(b.jlvm, Op.Ed25519Verify, kp.verifying.bytes, Ed25519.signer.sign(kp.signing, message).bytes)
+      scheme(b.jlvm, Op.Ed25519Verify, CryptoError.Scheme.Ed25519, kp.verifying.bytes, Ed25519.signer.sign(kp.signing, message).bytes)
     }
   }
 
   test("secp256k1_verify (ECDSA over SHA-256 of the message)") { b =>
     IO {
       val kp = b.secp.ecdsaSeedDerivation.fromSeed(seed(2)).toOption.get
-      scheme(b.jlvm, Op.Secp256k1Verify, kp.verifying.bytes, b.secp.ecdsaSigner.sign(kp.signing, message).bytes)
+      scheme(
+        b.jlvm,
+        Op.Secp256k1Verify,
+        CryptoError.Scheme.Secp256k1Ecdsa,
+        kp.verifying.bytes,
+        b.secp.ecdsaSigner.sign(kp.signing, message).bytes
+      )
     }
   }
 
@@ -110,7 +138,14 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       expect
         .same(Right(True), verify(b.jlvm, Op.Bip340Verify, CBytes(kp.verifying.bytes), m32, sig.bytes))
         .and(expect.same(Right(False), verify(b.jlvm, Op.Bip340Verify, CBytes(kp.verifying.bytes), ByteVector.fill(32)(8), sig.bytes)))
-        .and(expect(crypto(verify(b.jlvm, Op.Bip340Verify, CBytes(kp.verifying.bytes), message, sig.bytes)), "not 32 bytes"))
+        .and(
+          expect.same(
+            signingRefusal(Op.Bip340Verify)(
+              CryptoError.InvalidEncoding(CryptoError.Subject.Bip340Message, CryptoError.EncodingReason.Length(32, message.size))
+            ),
+            verify(b.jlvm, Op.Bip340Verify, CBytes(kp.verifying.bytes), message, sig.bytes)
+          )
+        )
     }
   }
 
@@ -120,10 +155,17 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       val sigs = kps.map(kp => b.bls.sign(kp.signing, message).toOption.get)
       val agg = b.bls.aggregate(sigs).toOption.get
       val keys = CanonicalValue.array(kps.map(kp => CBytes(kp.verifying.bytes): CanonicalValue).toVector).toOption.get
-      scheme(b.jlvm, Op.BlsVerify, kps.head.verifying.bytes, sigs.head.bytes)
+      scheme(b.jlvm, Op.BlsVerify, CryptoError.Scheme.Bls, kps.head.verifying.bytes, sigs.head.bytes)
         .and(expect.same(Right(True), verify(b.jlvm, Op.BlsAggregateVerify, keys, message, agg.bytes)))
         .and(expect.same(Right(False), verify(b.jlvm, Op.BlsAggregateVerify, keys, other, agg.bytes)))
-        .and(expect(crypto(verify(b.jlvm, Op.BlsAggregateVerify, keys, message, agg.bytes.dropRight(1))), "short aggregate"))
+        .and(
+          expect.same(
+            signingRefusal(Op.BlsAggregateVerify)(
+              CryptoError.InvalidEncoding(CryptoError.Subject.Signature(CryptoError.Scheme.Bls), CryptoError.EncodingReason.Length(96, 95))
+            ),
+            verify(b.jlvm, Op.BlsAggregateVerify, keys, message, agg.bytes.dropRight(1))
+          )
+        )
     }
   }
 
@@ -225,7 +267,9 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       val sig = "0xbcb866ba434d5c77869ddcbc3f09ddd62dd2d2539bf99076674d1ae0c32338ea95581fdc18a3b66789904938ac641eba1a66d234070207a2"
       expect
         .same(Right(True), run(b.jlvm, program, data(sig)).result)
-        .and(expect(crypto(run(b.jlvm, program, data(sig.dropRight(2))).result), "a short proof is malformed"))
+        .and(
+          expect.same(sigmaRefusal(Op.SchnorrVerify)(SigmaError.ProofLength(56, 55)), run(b.jlvm, program, data(sig.dropRight(2))).result)
+        )
     }
   }
 
@@ -323,9 +367,15 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         .same(Right(True), run(b.jlvm, program, data(outputs, proof)).result)
         .and(expect.same(Right(False), run(b.jlvm, program, data(List(out(gy, gxy), out(gy, gxy)), proof)).result))
         .and(expect.same(Right(False), run(b.jlvm, program, data(List(out(gy, gxy), out(gxy, gy, value = 9)), proof)).result))
-        .and(expect(crypto(run(b.jlvm, program, data(outputs, proof.drop(1))).result), "a short proof is malformed"))
         .and(
-          expect(crypto(run(b.jlvm, program, data(List(out(identity, identity), out(identity, identity)), proof)).result), "c1 = c2 = O")
+          expect
+            .same(sigmaRefusal(Op.SigmaVerify)(SigmaError.ProofLength(112, 111)), run(b.jlvm, program, data(outputs, proof.drop(1))).result)
+        )
+        .and(
+          expect.same(
+            sigmaRefusal(Op.SigmaVerify)(SigmaError.InvalidProposition(SigmaError.PropositionReason.Identity(SigmaError.PointRole.U))),
+            run(b.jlvm, program, data(List(out(identity, identity), out(identity, identity)), proof)).result
+          )
         )
     }
   }
@@ -346,7 +396,12 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         """{"schnorr_verify": [{"var": "pk"}, {"var": "msg"}, {"var": "sig"}]}""",
         s"""{"pk": ${h(o)}, "msg": ${h(msg)}, "sig": ${h(forged)}}"""
       )
-      expect(crypto(outcome.result), s"the identity key is malformed, got ${outcome.result}")
+      expect.same(
+        sigmaRefusal(Op.SchnorrVerify)(
+          SigmaError.InvalidProposition(SigmaError.PropositionReason.Identity(SigmaError.PointRole.PublicKey))
+        ),
+        outcome.result
+      )
     }
   }
 
@@ -358,19 +413,43 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       val p = (prop: String, n: Int) => run(b.jlvm, s"""{"sigma_verify": [$prop, ${proof(n)}, "0x00"]}""", "{}").result
       val leaf = s"""{"type": "dlog", "pk": "$G"}"""
       val offCurve = "0x02" + "00" * 31 + "05" // 5^3 + 7 is not a square modulo the field prime
+      import SigmaError.{PointRole, PropositionKind, PropositionReason}
+      def proposition(r: PropositionReason) = sigmaRefusal(Op.SigmaVerify)(SigmaError.InvalidProposition(r))
+      def point(role:    PointRole, e: Secp256k1Group.DecodeError) = sigmaRefusal(Op.SigmaVerify)(SigmaError.InvalidPoint(role, e))
       expect
         .same(Right(False), p(leaf, 56))
-        .and(expect(crypto(p("""{"type": "or", "children": []}""", 24)), "an empty or"))
-        .and(expect(crypto(p("""{"type": "dlog", "pk": "0x02"}""", 56)), "a short key"))
-        .and(expect(crypto(p("""{"object": {"type": "dlog"}}""", 56)), "no pk")) // a single-key map needs "object"
-        .and(expect(crypto(p(s"""{"type": "dlog", "pk": "$G", "extra": 1}""", 56)), "an extra field"))
-        .and(expect(crypto(p(s"""{"type": "dlog", "pk": "$G", "children": [$leaf]}""", 56)), "children on a leaf"))
-        .and(expect(crypto(p(s"""{"type": "dlog", "pk": "$offCurve"}""", 56)), "an off-curve key"))
-        .and(expect(crypto(p(s"""{"type": "dhtuple", "g": "$offCurve", "h": "$G", "u": "$G", "v": "$G"}""", 56)), "an off-curve base"))
-        .and(expect(crypto(p(s"""{"type": "xor", "children": [$leaf]}""", 56)), "an unknown type"))
-        .and(expect(crypto(p(s"""{"type": "threshold", "k": 0, "children": [$leaf]}""", 80)), "k = 0"))
-        .and(expect(crypto(p(s"""{"type": "threshold", "k": 2, "children": [$leaf]}""", 32)), "k > n"))
-        .and(expect(crypto(p(leaf, 1)), "a 1-byte proof has the wrong length"))
+        .and(expect.same(proposition(PropositionReason.EmptyChildren), p("""{"type": "or", "children": []}""", 24)))
+        .and(
+          expect.same(point(PointRole.PublicKey, Secp256k1Group.DecodeError.WrongSize(1, 33)), p("""{"type": "dlog", "pk": "0x02"}""", 56))
+        )
+        // a single-key map needs "object"
+        .and(expect.same(proposition(PropositionReason.Fields(PropositionKind.Dlog, 1)), p("""{"object": {"type": "dlog"}}""", 56)))
+        .and(
+          expect.same(
+            proposition(PropositionReason.Fields(PropositionKind.Dlog, 3)),
+            p(s"""{"type": "dlog", "pk": "$G", "extra": 1}""", 56)
+          )
+        )
+        .and(
+          expect.same(
+            proposition(PropositionReason.Fields(PropositionKind.Dlog, 3)),
+            p(s"""{"type": "dlog", "pk": "$G", "children": [$leaf]}""", 56)
+          )
+        )
+        .and(
+          expect
+            .same(point(PointRole.PublicKey, Secp256k1Group.DecodeError.InvalidPoint), p(s"""{"type": "dlog", "pk": "$offCurve"}""", 56))
+        )
+        .and(
+          expect.same(
+            point(PointRole.G, Secp256k1Group.DecodeError.InvalidPoint),
+            p(s"""{"type": "dhtuple", "g": "$offCurve", "h": "$G", "u": "$G", "v": "$G"}""", 56)
+          )
+        )
+        .and(expect.same(proposition(PropositionReason.UnknownType), p(s"""{"type": "xor", "children": [$leaf]}""", 56)))
+        .and(expect.same(proposition(PropositionReason.Threshold(0, 1)), p(s"""{"type": "threshold", "k": 0, "children": [$leaf]}""", 80)))
+        .and(expect.same(proposition(PropositionReason.Threshold(2, 1)), p(s"""{"type": "threshold", "k": 2, "children": [$leaf]}""", 32)))
+        .and(expect.same(sigmaRefusal(Op.SigmaVerify)(SigmaError.ProofLength(56, 1)), p(leaf, 1)))
     }
   }
 
@@ -399,9 +478,30 @@ object CryptoOpsSuite extends IOSuite with Checkers {
             "another message, another signer"
           )
         )
-        .and(expect(crypto(recover(hash, highS)), "the high-s twin is an error, never a value"))
-        .and(expect(crypto(recover(hash, sig.dropRight(1) :+ 29.toByte)), "v = 29 is malformed"))
-        .and(expect(crypto(recover(hash, sig.drop(1))), "a 64-byte signature is malformed"))
+        // the high-s twin is an error, never a value
+        .and(expect.same(Left(JlvmError.Crypto(Op.Ecrecover, JlvmError.CryptoReason.NoRecoveredKey)), recover(hash, highS)))
+        .and(
+          expect.same(
+            signingRefusal(Op.Ecrecover)(
+              CryptoError.InvalidEncoding(
+                CryptoError.Subject.EcrecoverSignature,
+                CryptoError.EncodingReason.Recovery(Ecrecover.Error.InvalidRecoveryId(29))
+              )
+            ),
+            recover(hash, sig.dropRight(1) :+ 29.toByte)
+          )
+        )
+        .and(
+          expect.same(
+            signingRefusal(Op.Ecrecover)(
+              CryptoError.InvalidEncoding(
+                CryptoError.Subject.EcrecoverSignature,
+                CryptoError.EncodingReason.Recovery(Ecrecover.Error.SignatureLength(64))
+              )
+            ),
+            recover(hash, sig.drop(1))
+          )
+        )
     }
   }
 
@@ -409,7 +509,11 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     IO {
       val garbage = ByteVector.fill(32)(0) ++ ByteVector.fill(32)(1) :+ 27.toByte
       val program = """{"==": [{"ecrecover": [{"var": "digest"}, {"var": "sig"}]}, {"var": "owner"}]}"""
-      expect(crypto(run(b.jlvm, program, s"""{"digest": "0x${"00" * 32}", "sig": "${EthKeys.hex(garbage)}"}""").result), "no owner set")
+      // no owner set
+      expect.same(
+        Left(JlvmError.Crypto(Op.Ecrecover, JlvmError.CryptoReason.NoRecoveredKey)),
+        run(b.jlvm, program, s"""{"digest": "0x${"00" * 32}", "sig": "${EthKeys.hex(garbage)}"}""").result
+      )
     }
   }
 
