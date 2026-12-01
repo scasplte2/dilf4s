@@ -22,14 +22,14 @@ object MerkleLogSuite extends SimpleIOSuite with Checkers {
   final private case class Tree(e: MerkleError) extends Failure
 
   /** Both error channels, handled at the edge with cats-mtl. */
-  private def run[A](f: (Raise[IO, StoreError], Raise[IO, MerkleError]) => IO[A]): IO[Either[Failure, A]] =
+  private def run[A](f: (Handle[IO, StoreError], Raise[IO, MerkleError]) => IO[A]): IO[Either[Failure, A]] =
     Handle
       .allowF[IO, StoreError] { rs =>
         Handle.allowF[IO, MerkleError](rm => f(rs, rm).map(_.asRight[Failure])).rescue(e => IO.pure(Tree(e).asLeft[A]))
       }
       .rescue(e => IO.pure(Store(e).asLeft[A]))
 
-  private def ok(f: (Raise[IO, StoreError], Raise[IO, MerkleError]) => IO[Expectations]): IO[Expectations] =
+  private def ok(f: (Handle[IO, StoreError], Raise[IO, MerkleError]) => IO[Expectations]): IO[Expectations] =
     run(f).map(_.fold(e => failure(s"unexpected $e"), identity))
 
   private def leaf(i: Int) = m.leaf(ByteVector.fromInt(i))
@@ -60,7 +60,7 @@ object MerkleLogSuite extends SimpleIOSuite with Checkers {
   test("in-memory and persistent logs track the pure tree through arbitrary operations") {
     forall(Gen.listOf(cmd).map(_.take(25))) { cmds =>
       ok { (rs, rm) =>
-        given Raise[IO, StoreError] = rs
+        given Handle[IO, StoreError] = rs
         given Raise[IO, MerkleError] = rm
         for {
           raw        <- RawStore.inMemory[IO]
@@ -95,7 +95,7 @@ object MerkleLogSuite extends SimpleIOSuite with Checkers {
   test("persistent proofs equal the in-memory tree's after every command") {
     forall(Gen.listOf(cmd).map(_.take(20))) { cmds =>
       ok { (rs, rm) =>
-        given Raise[IO, StoreError] = rs
+        given Handle[IO, StoreError] = rs
         given Raise[IO, MerkleError] = rm
         for {
           raw        <- RawStore.inMemory[IO]
@@ -121,7 +121,7 @@ object MerkleLogSuite extends SimpleIOSuite with Checkers {
 
   test("a large persistent log opens without loading it and proves with logarithmic reads") {
     ok { (rs, rm) =>
-      given Raise[IO, StoreError] = rs
+      given Handle[IO, StoreError] = rs
       given Raise[IO, MerkleError] = rm
       for {
         raw      <- RawStore.inMemory[IO]
@@ -140,7 +140,7 @@ object MerkleLogSuite extends SimpleIOSuite with Checkers {
 
   test("a second instance over the same store sees the first instance's writes") {
     ok { (rs, rm) =>
-      given Raise[IO, StoreError] = rs
+      given Handle[IO, StoreError] = rs
       given Raise[IO, MerkleError] = rm
       for {
         raw   <- RawStore.inMemory[IO]
@@ -156,7 +156,7 @@ object MerkleLogSuite extends SimpleIOSuite with Checkers {
 
   test("proofs from the log verify against its root") {
     ok { (rs, rm) =>
-      given Raise[IO, StoreError] = rs
+      given Handle[IO, StoreError] = rs
       given Raise[IO, MerkleError] = rm
       for {
         raw  <- RawStore.inMemory[IO]
@@ -188,7 +188,7 @@ object MerkleLogSuite extends SimpleIOSuite with Checkers {
     ).traverse {
       case (bytes, expected) =>
         run { (rs, rm) =>
-          given Raise[IO, StoreError] = rs
+          given Handle[IO, StoreError] = rs
           given Raise[IO, MerkleError] = rm
           for {
             raw       <- RawStore.inMemory[IO]
