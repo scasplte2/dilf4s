@@ -14,7 +14,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
-import xyz.kd5ujc.test.absent
+import xyz.kd5ujc.test.{absent, fixture}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -57,8 +57,8 @@ object OpCoverageCases extends IOApp {
       m(args.zipWithIndex.map { case (v, i) => s"a$i" -> v }*)
     )
 
-  private def surface(json: String): CanonicalValue = get(JsonSurface.parse(json))
-  private def text(s:       String): CanonicalValue = get(CanonicalValue.text(s))
+  private def surface(json: String): CanonicalValue = JsonSurface.parse(json).fixture
+  private def text(s:       String): CanonicalValue = CanonicalValue.text(s).fixture
   private def int(n:        BigInt): CanonicalValue = xyz.kd5ujc.core.canonical.CanonicalGens.int(n)
   private def bytes(h:      String): CanonicalValue = CBytes(hex(h))
 
@@ -128,11 +128,11 @@ object OpCoverageCases extends IOApp {
     )
 
   def signatures(secp: Secp256k1): List[Case] = {
-    val ed = get(Ed25519.seedDerivation.fromSeed(seed(1)))
-    val ec = get(secp.ecdsaSeedDerivation.fromSeed(seed(2)))
-    val schnorr = get(secp.bip340SeedDerivation.fromSeed(seed(3)))
+    val ed = Ed25519.seedDerivation.fromSeed(seed(1)).fixture
+    val ec = secp.ecdsaSeedDerivation.fromSeed(seed(2)).fixture
+    val schnorr = secp.bip340SeedDerivation.fromSeed(seed(3)).fixture
     val m32 = ByteVector.fill(32)(7)
-    val bip340 = get(secp.bip340SignWithAux(schnorr.signing, get(Message32.from(m32)), ByteVector.fill(32)(0)))
+    val bip340 = secp.bip340SignWithAux(schnorr.signing, Message32.from(m32).fixture, ByteVector.fill(32)(0)).fixture
     scheme(Op.Ed25519Verify, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
     scheme(Op.Secp256k1Verify, ec.verifying.bytes, secp.ecdsaSigner.sign(ec.signing, message).bytes, message, other) ++
     scheme(Op.Bip340Verify, schnorr.verifying.bytes, bip340.bytes, m32, ByteVector.fill(32)(8)) :+
@@ -164,10 +164,10 @@ object OpCoverageCases extends IOApp {
    * EIP-2 refuses. The differential fuzzer's coverage table found these missing (tools/difffuzz/README.md).
    */
   def rootVerifiers(sigma: Json): List[Case] = {
-    val rows = get(sigma.hcursor.downField("cases").as[List[Json]])
+    val rows = sigma.hcursor.downField("cases").as[List[Json]].fixture
     def row(name: String, kind: String): Option[Json] =
       rows.find(r => r.hcursor.get[String]("name").contains(name) && r.hcursor.get[String]("kind").contains(kind))
-    def field(r: Json, k: String): CanonicalValue = get(JsonSurface.parse(get(r.hcursor.get[Json](k)).noSpaces))
+    def field(r: Json, k: String): CanonicalValue = JsonSurface.parse(r.hcursor.get[Json](k).fixture.noSpaces).fixture
     val sigmaRows = for {
       name <- List("dhtuple", "ring of three, the middle signs", "2-of-3, the outer two", "ZeroJoin half-mix, Bob spends")
       kind <- List("valid", "other-message")
@@ -237,7 +237,7 @@ object OpCoverageCases extends IOApp {
    * where it gives one, and a refusal.
    */
   def verdicts(sigma: Json): List[Case] = {
-    val cases = get(sigma.hcursor.downField("cases").as[List[Json]])
+    val cases = sigma.hcursor.downField("cases").as[List[Json]].fixture
     def field(c: Json, name: String): String = str(c.hcursor.downField(name))
     def valid(ty: String): Json =
       cases
@@ -249,7 +249,7 @@ object OpCoverageCases extends IOApp {
     val dlog = valid("dlog")
     val threshold = valid("threshold")
     val pk = hex(str(dlog.hcursor.downField("proposition").downField("pk")))
-    def proposition(c: Json): CanonicalValue = surface(get(c.hcursor.downField("proposition").as[Json]).noSpaces)
+    def proposition(c: Json): CanonicalValue = surface(c.hcursor.downField("proposition").as[Json].fixture.noSpaces)
     val digest = EthKeys.keccak("dilf4s ecrecover")
     List(
       probe("recovers the signer", Op.Ecrecover, CBytes(digest), CBytes(EthKeys.sign(BigInt(7), digest))),
@@ -269,14 +269,14 @@ object OpCoverageCases extends IOApp {
   }
 
   def merkle(v: Json): List[Case] = {
-    val leaves = get(v.hcursor.downField("leaves").as[List[String]]).map(hex)
-    val trees = get(v.hcursor.downField("trees").as[List[Json]])
-    val heads = trees.map(t => (get(t.hcursor.downField("size").as[Long]), str(t.hcursor.downField("root"))))
+    val leaves = v.hcursor.downField("leaves").as[List[String]].fixture.map(hex)
+    val trees = v.hcursor.downField("trees").as[List[Json]].fixture
+    val heads = trees.map(t => (t.hcursor.downField("size").as[Long].fixture, str(t.hcursor.downField("root"))))
     val (n, root) = heads(5)
     val tree = committedTree(leaves, n)
     val head = m("root" -> CBytes(tree.root.bytes), "size" -> int(tree.size))
-    val proof = get(tree.inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)))
-    val consistency = cbor(get(trees(5).hcursor.downField("consistency").as[List[String]])(2))
+    val proof = tree.inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)).fixture
+    val consistency = cbor(trees(5).hcursor.downField("consistency").as[List[String]].fixture(2))
     val (m0, oldRoot) = heads(2)
     List(
       probe(s"leaf 2 of $n", Op.MerkleVerify, head, CBytes(leaves(2)), proof),
@@ -296,16 +296,16 @@ object OpCoverageCases extends IOApp {
    * default limit the size charge, taken first, runs out of gas.
    */
   def proofWeight(v: Json): List[Case] = {
-    val leaf = CBytes(hex(get(v.hcursor.downField("leaves").as[List[String]]).head))
+    val leaf = CBytes(hex(v.hcursor.downField("leaves").as[List[String]].fixture.head))
     val tree = committedTree(List(leaf.value), 1L)
     val digest = CBytes(tree.root.bytes)
     val template = m("index" -> int(0), "size" -> int(1), "path" -> BuiltValues.Hole)
-    val around = get(BuiltValues.fill(template, False)).weight - 1
+    val around = BuiltValues.fill(template, False).fixture.weight - 1
     def padded(copies: Long) = BuiltValues.of(digest).copies(copies.toInt).wrap(template)
     val within = (ProofInput.MaxProofWeight - around - 1) / digest.weight
     val over = within + 1
-    require(get(BuiltValues.build(padded(within))).weight <= ProofInput.MaxProofWeight, "within the cap")
-    require(get(BuiltValues.build(padded(over))).weight > ProofInput.MaxProofWeight, "over the cap")
+    require(BuiltValues.build(padded(within)).fixture.weight <= ProofInput.MaxProofWeight, "within the cap")
+    require(BuiltValues.build(padded(over)).fixture.weight > ProofInput.MaxProofWeight, "over the cap")
     val program = """{"merkle_verify": [{"var": "head"}, {"var": "leaf"}, {"var": "$proof"}]}"""
     val data = m("head" -> m("root" -> CBytes(tree.root.bytes), "size" -> int(1)), "leaf" -> leaf)
     val trie = """{"trie_verify": [{"var": "mode"}, {"var": "root"}, {"var": "key"}, null, {"var": "$proof"}]}"""
@@ -314,7 +314,7 @@ object OpCoverageCases extends IOApp {
     val claimData =
       m("mode" -> m("fixed" -> int(1)), "root" -> CBytes(ByteVector.fill(32)(0)), "key" -> CBytes(ByteVector(1)), "proof" -> a())
     val leafProgram = """{"merkle_verify": [{"var": "head"}, {"var": "$leaf"}, {"var": "proof"}]}"""
-    val inclusion = get(tree.inclusionProof(0L).flatMap(MerkleCodec.encodeInclusion(_)))
+    val inclusion = tree.inclusionProof(0L).flatMap(MerkleCodec.encodeInclusion(_)).fixture
     List(
       Case(
         s"dilf4s proof weight: merkle_verify, $within padded digests, within the cap, is decoded: false",
@@ -370,7 +370,7 @@ object OpCoverageCases extends IOApp {
       Case(
         "dilf4s proof weight: merkle_verify, a text root and a leaf over the cap: the head first, Type",
         leafProgram,
-        m("head" -> m("root" -> get(CanonicalValue.text("x")), "size" -> int(1)), "proof" -> inclusion),
+        m("head" -> m("root" -> CanonicalValue.text("x").fixture, "size" -> int(1)), "proof" -> inclusion),
         Option(1L << 30),
         Map("leaf" -> BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1))
       )
@@ -378,12 +378,16 @@ object OpCoverageCases extends IOApp {
   }
 
   def tries(v: Json): List[Case] =
-    get(v.hcursor.downField("fixtures").as[List[Json]]).flatMap { fx =>
+    v.hcursor.downField("fixtures").as[List[Json]].fixture.flatMap { fx =>
       val c = fx.hcursor
       val name = str(c.downField("name"))
-      val (md, root, proof, vs) = (mode(get(c.downField("mode").as[Json])), rootOf(fx), proofOf(fx), values(fx))
+      val (md, root, proof, vs) = (mode(c.downField("mode").as[Json].fixture), rootOf(fx), proofOf(fx), values(fx))
       val entries = (ks: List[String]) => a(ks.map(k => a(bytes(k), CBytes(vs(k))))*)
-      val lookups = get(c.downField("proof").downField("lookups").as[List[Json]])
+      val lookups = c
+        .downField("proof")
+        .downField("lookups")
+        .as[List[Json]]
+        .fixture
         .groupBy(_.hcursor.downField("result").as[String].getOrElse("present"))
         .toList
         .sortBy(_._1)
@@ -397,15 +401,15 @@ object OpCoverageCases extends IOApp {
             )
           case _ => Nil
         }
-      val prefixes = get(c.downField("proof").downField("prefixListings").as[List[Json]]).take(1).flatMap { l =>
+      val prefixes = c.downField("proof").downField("prefixListings").as[List[Json]].fixture.take(1).flatMap { l =>
         val prefix = str(l.hcursor.downField("prefix"))
-        val listed = get(l.hcursor.downField("entries").as[List[Json]]).map(e => str(e.hcursor.downField("key")))
+        val listed = l.hcursor.downField("entries").as[List[Json]].fixture.map(e => str(e.hcursor.downField("key")))
         List(
           probe(s"$name, prefix $prefix", Op.TriePrefixVerify, md, root, bytes(prefix), entries(listed), proof),
           probe(s"$name, prefix $prefix, an entry left out", Op.TriePrefixVerify, md, root, bytes(prefix), entries(listed.drop(1)), proof)
         )
       }
-      val ranges = get(c.downField("proof").downField("rangeListings").as[List[Json]]).take(1).flatMap { l =>
+      val ranges = c.downField("proof").downField("rangeListings").as[List[Json]].fixture.take(1).flatMap { l =>
         val from = str(l.hcursor.downField("from"))
         val until = rangeEnd(l).fold[CanonicalValue](CNull)(CBytes(_))
         val listed =
@@ -539,9 +543,9 @@ object OpCoverageCases extends IOApp {
         )
       )
     val kmp = List(probe("a needle of 1000 a's and a b, in 4000 a's", Op.In, text("a" * 1000 + "b"), text("a" * 4000)))
-    val kp = get(Vrf.fromSeed[EcVrfTai](ByteVector.fill(32)(5)))
+    val kp = Vrf.fromSeed[EcVrfTai](ByteVector.fill(32)(5)).fixture
     val alpha = ByteVector("alpha".getBytes(UTF_8))
-    val (proof, _) = get(Vrf[EcVrfTai].prove(kp.signing, alpha))
+    val (proof, _) = Vrf[EcVrfTai].prove(kp.signing, alpha).fixture
     val vrf = List(
       probe("verifies", Op.EcvrfVerify, CBytes(kp.verifying.bytes), CBytes(alpha), CBytes(proof.bytes)),
       probe("another alpha", Op.EcvrfVerify, CBytes(kp.verifying.bytes), bytes("00"), CBytes(proof.bytes))
@@ -714,9 +718,9 @@ object OpCoverageCases extends IOApp {
         "source" -> "dilf4s: every operation over 0 to 3 arguments of each kind, then real inputs for the operations no other file reaches (OpCoverageCases)".asJson,
         "cases" -> cases.map { c =>
           Json.fromFields(
-            List("name" -> c.name.asJson, "program" -> c.program.asJson, "data" -> get(JsonSurface.render(c.data)).asJson) ++
+            List("name" -> c.name.asJson, "program" -> c.program.asJson, "data" -> JsonSurface.render(c.data).fixture.asJson) ++
             Option.when(c.built.nonEmpty)("built" -> Json.fromFields(c.built.toList.sortBy(_._1).map {
-              case (k, b) => k -> get(CanonicalCirce.toCirce(BuiltValues.value(b)))
+              case (k, b) => k -> CanonicalCirce.toCirce(BuiltValues.value(b)).fixture
             })) ++
             Option.when(c.env.nonEmpty)("env" -> Json.fromFields(c.env.toList.sortBy(_._1).map { case (k, v) => k -> v.asJson })) ++
             c.gasLimit.map(l => "gasLimit" -> l.asJson)

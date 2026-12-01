@@ -8,6 +8,7 @@ import xyz.kd5ujc.core.canonical.JsonDecoderReason.{Custom, MissingField, WrongT
 import xyz.kd5ujc.core.canonical.JsonPathSegment.{Index, Key}
 import xyz.kd5ujc.core.canonical.SchemaReason.JsonDecoderRefusal
 import xyz.kd5ujc.core.canonical._
+import xyz.kd5ujc.test.fixture
 
 import io.circe.DecodingFailure.Reason
 import io.circe.{CursorOp, Decoder, DecodingFailure, Json}
@@ -158,9 +159,9 @@ object CirceDecoderRefusalSuite extends FunSuite {
   test("derived decoders' refusals project exactly, naming the member and the value's kind") {
     final case class Point(x: Long, y: Long)
     implicit val decoder: Decoder[Point] = io.circe.generic.semiauto.deriveDecoder[Point]
-    val value = CanonicalJson.parse("""{"x":"a","y":1}""").toOption.get
-    val missing = CanonicalJson.parse("""{"x":1}""").toOption.get
-    val text = CanonicalJson.parse("\"a point\"").toOption.get
+    val value = CanonicalJson.parse("""{"x":"a","y":1}""").fixture
+    val missing = CanonicalJson.parse("""{"x":1}""").fixture
+    val text = CanonicalJson.parse("\"a point\"").fixture
     expect
       .same(mismatch(Custom(Preview.of("Long")), path(Key(Preview.of("x")))), CanonicalCirce.decode[Point](value))
       .and(expect.same(mismatch(MissingField, path(Key(Preview.of("y")))), CanonicalCirce.decode[Point](missing)))

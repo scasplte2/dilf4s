@@ -112,7 +112,8 @@ object DiagnosticsSuite extends SimpleIOSuite {
       .and(expect.same(Left("<root>: 4 unknown keys, the first \"b\" (UTF-8 length 1)"), refused.leftMap(_.message)))
       .and(record.decode(many.fixture) match {
         case Left(f) =>
-          bounded("unknown keys", f.message).and(expect.same(DecodeReason.UnknownKeys(4096, Preview.of("u" * 256 + "0")), f.reason))
+          bounded("unknown keys", f.message)
+            .and(expect.same(DecodeFailure(Nil, DecodeReason.UnknownKeys(4096, Preview.of("u" * 256 + "0"))), f))
         case Right(_) => failure("4096 unknown keys accepted")
       })
   }
@@ -128,7 +129,12 @@ object DiagnosticsSuite extends SimpleIOSuite {
 
   pureTest("a 1 MiB caller key on a failure's path is a preview") {
     Codec.textMap(Codec.int).decoder.decode(CanonicalValue.map(List("k" * Huge -> txt("not an int"))).fixture) match {
-      case Left(f)  => f.path.foldMap(kept).and(bounded("path", f.message)).and(bounded("failure", f.toString))
+      case Left(f) =>
+        expect
+          .same(DecodeFailure(List(Preview.of("k" * Huge)), DecodeReason.ExpectedType(Vector(ValueKind.Int), ValueKind.Text)), f)
+          .and(f.path.foldMap(kept))
+          .and(bounded("path", f.message))
+          .and(bounded("failure", f.toString))
       case Right(_) => failure("text accepted as an int")
     }
   }

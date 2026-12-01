@@ -24,7 +24,7 @@ object CanonicalJsonSuite extends SimpleIOSuite with Checkers {
     expect
       .same(
         Left(RationalTooWide(CanonicalValue.MaxRationalBits)),
-        Ratio.of(BigInt(1) << 1000000, BigInt(3)).toOption.map(CanonicalValue.number).get
+        CanonicalValue.number(Ratio.of(BigInt(1) << 1000000, BigInt(3)).fixture)
       )
       .and(expect.same(Left(CanonicalJson.RenderError.Canonical(refusal)), CanonicalJson.render(third)))
       .and(expect.same(Right(huge.value.toString), CanonicalJson.render(huge)))

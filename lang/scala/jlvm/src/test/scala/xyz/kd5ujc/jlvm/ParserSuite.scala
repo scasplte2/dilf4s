@@ -91,9 +91,15 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   pureTest("names that read like operations but are not are rejected, naming the operation to use") {
     def message(e: Either[JlvmError, ?]) = e.left.toOption.map(_.message).getOrElse("")
-    Parser.Removed.toList.foldLeft(success) {
-      case (acc, (name, use)) =>
+    JlvmError.RemovedOp.values.toList.foldLeft(expect.same(Parser.Removed.size, JlvmError.RemovedOp.values.size)) {
+      case (acc, op) =>
+        val (name, use) = (op.wire, op.hint)
         acc
+          .and(expect.same(Left(JlvmError.Malformed(JlvmError.MalformedReason.RemovedOperation(op))), p(s"""{"$name": [1]}""")))
+          .and(
+            expect
+              .same(Left(JlvmError.Malformed(JlvmError.MalformedReason.ArrayCall(JlvmError.CallName.Removed(op)))), p(s"""["$name", 1]"""))
+          )
           .and(expect(message(p(s"""{"$name": [1]}""")).contains(s""""$name" is not an operation: $use"""), name))
           .and(expect(message(p(s"""["$name", 1]""")).contains(s""""$name" is not an operation: $use"""), s"an array headed by $name"))
     }
@@ -334,8 +340,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
                     CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture).fixture
                   )
                 )
-                .toOption
-                .get
+                .fixture
             )
             .isLeft,
           "1/3"
@@ -532,9 +537,9 @@ object ParserSuite extends SimpleIOSuite with Checkers {
         val wire = Parser.toWire(e)
         val generated = xyz.kd5ujc.models.jlvm.JlvmProgram.codec.encode(xyz.kd5ujc.models.jlvm.JlvmProgram(1, wire))
         val changed = generated.map(atMap(_, n, mutation)._1)
-        def decoded(f: CanonicalValue) = xyz.kd5ujc.models.jlvm.JlvmProgram.codec.decoder.decode(f).map(_.expr).left.map(_.message)
+        def decoded(f: CanonicalValue) = xyz.kd5ujc.models.jlvm.JlvmProgram.codec.decoder.decode(f).map(_.expr)
         val written = CanonicalForm.write(wire)
-        val read = changed.map(f => CanonicalForm.read(f).left.map(_.message))
+        val read = changed.map(CanonicalForm.read)
         expect(written == generated, s"written\n$written\ngenerated\n$generated")
           .and(expect(read == changed.map(decoded), s"read\n$read\ndecoded\n${changed.map(decoded)}"))
           .and(expect(generated.map(f => CanonicalForm.read(f)) == generated.map(_ => Right(wire)), "the form reads back as its tree"))

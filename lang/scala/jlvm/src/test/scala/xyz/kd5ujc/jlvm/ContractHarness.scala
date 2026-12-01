@@ -62,7 +62,7 @@ object ContractHarness {
   def data(state: CanonicalValue, call: String, inputs: List[(String, CanonicalValue)]): CanonicalValue =
     CanonicalValue.map(("state" -> state) :: ("call" -> value(call)) :: inputs).fixture
 
-  def render(v: CanonicalValue): String = JsonSurface.render(v).getOrElse(v.toString)
+  def render(v: CanonicalValue): String = JsonSurface.render(v).fixture
 
   def rejected(r: Either[StepError, CanonicalValue]): Boolean = r match {
     case Left(StepError.Rejected(_)) => true

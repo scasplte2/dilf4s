@@ -57,13 +57,14 @@ object ProgramStackSuite extends SimpleIOSuite {
         case other                     => other
       }
     }
-    StackProbe.fits("the refused form")(form.flatMap(Parser.fromCanonical)) {
-      case Left(e @ JlvmError.Malformed(JlvmError.MalformedReason.Decode(DecodeFailure(path, reason)))) =>
+    // the refusal is rendered on the probe's stack too: its path is as deep as the form
+    StackProbe.fits("the refused form")(form.flatMap(Parser.fromCanonical).leftMap(e => e -> e.message)) {
+      case Left((JlvmError.Malformed(JlvmError.MalformedReason.Decode(DecodeFailure(path, reason))), rendered)) =>
         expect
-          .same(List("expr", "path", "path").map(Preview.of), path.take(3))
+          .same(Preview.of("expr") :: List.fill(254)(Preview.of("path")) ::: List(Preview.of("var")), path)
           .and(expect.same(DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Int), reason))
-          .and(expect(e.message.startsWith("expr.path.path."), s"the rendered path is from the root: ${e.message.take(80)}"))
-          .and(expect(e.message.endsWith(": expected text, got int"), s"the rendered leaf refusal: ${e.message.takeRight(80)}"))
+          .and(expect(rendered.startsWith("expr.path.path."), s"the rendered path is from the root: ${rendered.take(80)}"))
+          .and(expect(rendered.endsWith(": expected text, got int"), s"the rendered leaf refusal: ${rendered.takeRight(80)}"))
       case other => failure(s"expected a decode refusal, got ${other.map(_ => "a program")}")
     }
   }

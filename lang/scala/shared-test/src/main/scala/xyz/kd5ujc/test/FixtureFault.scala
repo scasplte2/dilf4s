@@ -9,9 +9,16 @@ sealed abstract class FixtureFault extends RuntimeException with Product with Se
 
 object FixtureFault {
 
-  /** The API building the fixture refused it: `refusal` is that API's own typed error, unchanged. */
+  /**
+   * The API building the fixture refused it: `refusal` is that API's own typed error, unchanged. A refusal that is itself
+   * an exception is also this fault's cause.
+   */
   final case class Refused[+E](refusal: E, fixture: Option[String]) extends FixtureFault {
     override def getMessage: String = s"${fixture.fold("")(n => s"$n: ")}refused: $refusal"
+    override def getCause: Throwable = refusal match {
+      case cause: Throwable => cause
+      case _                => super.getCause
+    }
   }
 
   /** The fixture's input or an API's answer is not of the shape the fixture needs: `value` is what it was. */

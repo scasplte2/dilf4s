@@ -25,6 +25,19 @@ object FixtureFaultSuite extends SimpleIOSuite {
     }
   }
 
+  test("a refusal that is an exception is the fault's cause, the same instance") {
+    val foreign = new IllegalStateException("foreign")
+    IO((Left(foreign): Either[IllegalStateException, Unit]).fixture).attempt.map { r =>
+      expect
+        .same(Left(FixtureFault.Refused(foreign, None)), r)
+        .and(expect(r.left.exists(_.getCause eq foreign), "the cause is the refusal itself"))
+    }
+  }
+
+  test("a refusal that is not an exception leaves the fault without a cause") {
+    IO(refused.fixture).attempt.map(r => expect(r.left.exists(e => Option(e.getCause).isEmpty), "no cause"))
+  }
+
   pureTest("an accepted fixture is its value") {
     expect.same(CanonicalValue.CNull, (Right(CanonicalValue.CNull): Either[CanonicalError, CanonicalValue]).fixture)
   }

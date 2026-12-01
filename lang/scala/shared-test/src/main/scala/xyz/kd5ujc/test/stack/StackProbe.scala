@@ -5,8 +5,8 @@ import cats.effect.IO
 import weaver.Expectations
 
 /**
- * Runs a read on a thread with a stack of its own size, so that a `StackOverflowError` is a failed expectation, not
- * a crashed test JVM. Suites named `*StackSuite` use it, alone in a cold JVM (lang/scala/build.sbt), so the code is read before
+ * Runs a read on a thread with a stack of its own size, so that a `StackOverflowError` fails the test with that error
+ * as its cause, not a crashed test JVM. Suites named `*StackSuite` use it, alone in a cold JVM (lang/scala/build.sbt), so the code is read before
  * the JIT has compiled it, when its frames are largest.
  */
 object StackProbe {
@@ -26,7 +26,12 @@ object StackProbe {
       ()
     }
 
-  /** [[run]], then `check` of the result; what was thrown fails, named. */
+  /** What a read threw on the probe's stack: `cause` is the throwable itself; `what` names the read for the report. */
+  final case class Threw(what: String, stackBytes: Long, cause: Throwable) extends RuntimeException(cause) {
+    override def getMessage: String = s"$what: ${cause.getClass.getName} on a ${stackBytes / 1024} KiB stack"
+  }
+
+  /** [[run]], then `check` of the result; what was thrown fails the test as [[Threw]], keeping it as the cause. */
   def fits[A](what: String)(f: => A)(check: A => Expectations): IO[Expectations] =
-    run(f).map(_.fold(e => Expectations.Helpers.failure(s"$what: ${e.getClass.getName} on a ${Bytes / 1024} KiB stack"), check))
+    run(f).flatMap(_.fold(e => IO.raiseError(Threw(what, Bytes, e)), a => IO.pure(check(a))))
 }

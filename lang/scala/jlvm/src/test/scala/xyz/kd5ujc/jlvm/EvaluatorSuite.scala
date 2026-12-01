@@ -376,8 +376,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
               case _        => CanonicalValue.array(Vector(text(k), CInt(n))).fixture
             }
         })
-        .toOption
-        .get
+        .fixture
     def runAll(op: String, input: CanonicalValue): List[Outcome] = {
       val data = CanonicalValue.map(List("input" -> input)).fixture
       val p = program(s"""{"$op": {"var": "input"}}""")

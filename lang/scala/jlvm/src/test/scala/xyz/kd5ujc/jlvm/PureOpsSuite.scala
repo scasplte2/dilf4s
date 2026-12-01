@@ -8,7 +8,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{fixture, unexpected}
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -157,7 +157,7 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
     forall(CanonicalGens.ratio) { r =>
       val v = CanonicalValue.number(r).fixture
       val half = Ratio.of(1, 2).fixture
-      def n(x: Either[JlvmError, CanonicalValue]): Ratio = x.toOption.flatMap(Values.number).get
+      def n(x: Either[JlvmError, CanonicalValue]): Ratio = { val v = x.fixture; Values.number(v).getOrElse(unexpected(v, "a number")) }
       val (rd, fl, ce) = (n(run(Op.Round, v)), n(run(Op.Floor, v)), n(run(Op.Ceil, v)))
       expect((r - rd).abs <= half, s"round($r) = $rd")
         .and(expect(fl <= r && r < fl + Ratio.integer(1), s"floor($r) = $fl"))

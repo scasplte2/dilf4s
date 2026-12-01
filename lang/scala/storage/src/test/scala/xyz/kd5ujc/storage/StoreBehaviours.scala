@@ -372,7 +372,11 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
             _       <- raw.crashNextWrites(false)
             after   <- raw.contents
             latest  <- store.latest
-          } yield expect(crashed.isLeft, "the write failed").and(expect(before == after, "no record changed")).and(expect.same(v, latest))
+          } yield
+            expect
+              .same(Left(WatchedRawStore.InjectedCrash), crashed)
+              .and(expect(before == after, "no record changed"))
+              .and(expect.same(v, latest))
         }
       }
     }

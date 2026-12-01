@@ -165,18 +165,17 @@ object RatioSuite extends SimpleIOSuite with Checkers {
       .and(
         expect.same(
           List(Some(33219), Some(14306), scala.None),
-          List(two.pow(33219), five.pow(14306), five * 3).map(d => Ratio.of(1, d).toOption.flatMap(_.decimalScale))
+          List(two.pow(33219), five.pow(14306), five * 3).map(d => Ratio.of(1, d).fixture.decimalScale)
         )
       )
   }
 
   pureTest("decimal rendering is exact for terminating values and absent otherwise") {
-    val third = Ratio.of(1, 3).toOption
     expect
-      .same(Some("0.1"), Ratio.of(1, 10).toOption.flatMap(_.toDecimalString))
-      .and(expect.same(Some("-0.375"), Ratio.of(-3, 8).toOption.flatMap(_.toDecimalString)))
+      .same(Some("0.1"), Ratio.of(1, 10).fixture.toDecimalString)
+      .and(expect.same(Some("-0.375"), Ratio.of(-3, 8).fixture.toDecimalString))
       .and(expect.same(Some("12"), Ratio.integer(12).toDecimalString))
-      .and(expect.same(None, third.flatMap(_.toDecimalString)))
+      .and(expect.same(None, Ratio.of(1, 3).fixture.toDecimalString))
   }
 
   test("terminating decimals round-trip through their rendering") {

@@ -101,7 +101,7 @@ object CanonicalValueSuite extends SimpleIOSuite with Checkers {
     forall(Gen.listOfN(30, step)) { steps =>
       val (_, checks) = steps.foldLeft((CanonicalValue.EmptyMap, success)) {
         case ((m, acc), (k, v)) =>
-          val next = CanonicalValue.updated(m, t(k), v).toOption.getOrElse(m)
+          val next = CanonicalValue.updated(m, t(k), v).fixture
           val fresh = CanonicalValue.map(next.entries.toList)
           (next, acc.and(expect.same(shape(fresh), shape(Right(next)))))
       }
