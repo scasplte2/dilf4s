@@ -81,6 +81,7 @@ text_field!(
     dilf4s_core::generated::codec_errors::NotJson,
     dilf4s_core::generated::crypto_errors::PathRefusal,
     dilf4s_core::generated::hash_errors::ExpansionRefusal,
+    dilf4s_core::generated::hash_errors::HashAlgorithm,
     dilf4s_core::generated::proofs_errors::VtRootComponent,
     dilf4s_core::generated::jlvm_errors::JlvmSite
 );

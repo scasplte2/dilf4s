@@ -354,6 +354,7 @@ object CanonicalEmitter {
     case Trie extends NativeErrorFamily(QName("proofs-errors", "trie-error"))
     case PoseidonMerkle extends NativeErrorFamily(QName("proofs-errors", "poseidon-merkle-error"))
     case VersionedTrie extends NativeErrorFamily(QName("proofs-errors", "versioned-trie-error"))
+    case Store extends NativeErrorFamily(QName("store-errors", "store-error"))
   }
 
   object NativeErrorFamily {

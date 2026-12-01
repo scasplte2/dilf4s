@@ -11,6 +11,16 @@ from typing import Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
 
+HashAlgorithm: TypeAlias = Literal[
+    "SHA-256",
+    "SHA-512",
+    "SHA3-256",
+    "SHA3-512",
+    "Keccak-256",
+    "BLAKE2b-256",
+    "BLAKE2b-512",
+]
+
 ExpansionRefusal: TypeAlias = Literal["emptyDst", "outputLength"]
 
 HashErrorKind: TypeAlias = Literal[
@@ -33,7 +43,7 @@ class InvalidLength:
         actual: See the schema.
     """
 
-    algorithm: str
+    algorithm: HashAlgorithm
     expected: int
     actual: int
     kind: Literal["InvalidLength"] = field(default="InvalidLength", init=False)
@@ -77,7 +87,7 @@ class InvalidExpansion:
     """
 
     refusal: ExpansionRefusal
-    algorithm: str
+    algorithm: HashAlgorithm
     limit: int
     kind: Literal["InvalidExpansion"] = field(default="InvalidExpansion", init=False)
 

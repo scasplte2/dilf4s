@@ -75,9 +75,9 @@ object HasherSuite extends SimpleIOSuite with Checkers {
     expect(Digest.fromBytes[Sha256](ByteVector.fill(32)(0)).isRight, "32 bytes is a SHA-256 digest")
       .and(expect(Digest.fromBytes[Sha256](ByteVector.fill(31)(0)).isLeft, "31 bytes is not"))
       .and(expect(Digest.fromBytes[Sha3_512](ByteVector.fill(32)(0)).isLeft, "32 bytes is not a SHA3-512 digest"))
-      .and(expect.same(Left(HashError.InvalidLength("SHA-256", 32, 31)), Digest.fromBytes[Sha256](ByteVector.fill(31)(0))))
+      .and(expect.same(Left(HashError.InvalidLength(HashAlgorithm.Sha256, 32, 31)), Digest.fromBytes[Sha256](ByteVector.fill(31)(0))))
       .and(expect.same(Left(HashError.InvalidHex(0)), Digest.fromHex[Sha256]("zz")))
-      .and(expect.same(Left(HashError.InvalidLength("SHA-256", 32, 1L << 19)), Digest.fromHex[Sha256]("ab" * (1 << 19))))
+      .and(expect.same(Left(HashError.InvalidLength(HashAlgorithm.Sha256, 32, 1L << 19)), Digest.fromHex[Sha256]("ab" * (1 << 19))))
   }
 
   pureTest("digest hex is an optional 0x and exactly the width's ASCII hex digits, in either case") {
@@ -94,10 +94,10 @@ object HasherSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(HashError.InvalidHex(0)), hex("１" + d.drop(1)))) // a fullwidth digit is not a hex digit
       .and(expect.same(Left(HashError.InvalidHex(63)), hex(d.drop(1)))) // an odd number of digits, at the text's end
       .and(expect.same(Left(HashError.InvalidHex(65)), hex("0x" + d.drop(1)))) // the offset counts the prefix
-      .and(expect.same(Left(HashError.InvalidLength("SHA-256", 32, 31)), hex(d.drop(2))))
-      .and(expect.same(Left(HashError.InvalidLength("SHA-256", 32, 33)), hex(d + "a"))) // one digit past the width
+      .and(expect.same(Left(HashError.InvalidLength(HashAlgorithm.Sha256, 32, 31)), hex(d.drop(2))))
+      .and(expect.same(Left(HashError.InvalidLength(HashAlgorithm.Sha256, 32, 33)), hex(d + "a"))) // one digit past the width
       .and(expect.same(Left(HashError.InvalidHex(64)), hex(d + "é"))) // a non-digit within one past the width
-      .and(expect.same(Left(HashError.InvalidLength("SHA-256", 32, 0)), hex("0x")))
+      .and(expect.same(Left(HashError.InvalidLength(HashAlgorithm.Sha256, 32, 0)), hex("0x")))
   }
 
   pureTest("a hash function by name; any other name is UnknownAlgorithm, previewed") {
@@ -106,5 +106,31 @@ object HasherSuite extends SimpleIOSuite with Checkers {
       .same(names, Hasher.all.map(_.name).toList)
       .and(names.foldMap(n => expect.same(Right(n), Hasher.named(n).map(_.name))))
       .and(expect.same(Left(HashError.UnknownAlgorithm(Preview.of("sha-256"))), Hasher.named("sha-256").map(_.name)))
+  }
+
+  pureTest("each hash function is one member of the closed HashAlgorithm, which an error names, in the specs' order") {
+    val all = HashAlgorithm.values.toVector
+    expect
+      .same(
+        Vector(
+          HashAlgorithm.Sha256,
+          HashAlgorithm.Sha512,
+          HashAlgorithm.Sha3_256,
+          HashAlgorithm.Sha3_512,
+          HashAlgorithm.Keccak256,
+          HashAlgorithm.Blake2b256,
+          HashAlgorithm.Blake2b512
+        ),
+        Hasher.all.map(_.algorithm)
+      )
+      .and(expect.same(all, all.map(a => Hasher.of(a).algorithm)))
+      .and(expect.same(all.map(Some(_)), all.map(a => HashAlgorithm.fromWire(Hasher.of(a).name))))
+      .and(expect.same(Left(HashError.InvalidLength(HashAlgorithm.Sha3_512, 64, 1)), Digest.fromBytes[Sha3_512](ByteVector(1))))
+      .and(
+        expect.same(
+          Left(HashError.InvalidExpansion(ExpansionRefusal.EmptyDst, HashAlgorithm.Blake2b512, 16320)),
+          ExpandMessage.xmd[Blake2b512](ByteVector.empty, ByteVector.empty, 32)
+        )
+      )
   }
 }

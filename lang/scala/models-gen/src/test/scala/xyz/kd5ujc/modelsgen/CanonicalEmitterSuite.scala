@@ -52,7 +52,8 @@ object CanonicalEmitterSuite extends FunSuite {
       QName("proofs-errors", "merkle-error"),
       QName("proofs-errors", "trie-error"),
       QName("proofs-errors", "poseidon-merkle-error"),
-      QName("proofs-errors", "versioned-trie-error")
+      QName("proofs-errors", "versioned-trie-error"),
+      QName("store-errors", "store-error")
     )
     val cddl = """extra-kind = "Failed" / "Missing"
                   |extra = { "kind": "Failed" // "kind": "Missing" }

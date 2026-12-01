@@ -899,7 +899,6 @@ object GoEmitter {
     "FromCBOR",
     "FromHex",
     "FromJSON",
-    "HashAlgorithm",
     "HashAlgorithms",
     "HashCommitment",
     "HashParts",

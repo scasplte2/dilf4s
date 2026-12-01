@@ -131,10 +131,13 @@ fn a_1_mib_domain_tag_or_algorithm_name_is_a_preview() {
 fn a_1_mib_digest_hex_is_refused_by_its_width_holding_sizes_only() {
     let huge = u64::try_from(HUGE).unwrap();
     let cases = [
-        ("a".repeat(HUGE), HashError::InvalidLength { algorithm: "SHA-256".into(), expected: 32, actual: huge / 2 }),
+        (
+            "a".repeat(HUGE),
+            HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual: huge / 2 },
+        ),
         (
             format!("0x{}", "a".repeat(HUGE)),
-            HashError::InvalidLength { algorithm: "SHA-256".into(), expected: 32, actual: huge / 2 },
+            HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual: huge / 2 },
         ),
         (format!("{}{}", "a".repeat(64), "é".repeat(HUGE)), HashError::InvalidHex { offset: 64 }),
         ("é".repeat(HUGE), HashError::InvalidHex { offset: 0 }),

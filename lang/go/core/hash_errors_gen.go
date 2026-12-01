@@ -40,6 +40,57 @@ func DecodeExpansionRefusal(v Value) (ExpansionRefusal, error) {
 	return DecodeTextChoice(v, ExpansionRefusal.Valid)
 }
 
+// HashAlgorithm is `hash-algorithm` (shared/schemas/hash-errors.cddl).
+//
+// The seven hash functions of canonical-encoding.md section 4, by the names the specs and vectors write: a closed
+// type in every SDK, so an error names its algorithm as a member, never as text.
+type HashAlgorithm string
+
+// SHA-256 (FIPS 180-4).
+const HashAlgorithmSha256 HashAlgorithm = "SHA-256"
+
+// SHA-512 (FIPS 180-4).
+const HashAlgorithmSha512 HashAlgorithm = "SHA-512"
+
+// SHA3-256 (FIPS 202).
+const HashAlgorithmSha3_256 HashAlgorithm = "SHA3-256"
+
+// SHA3-512 (FIPS 202).
+const HashAlgorithmSha3_512 HashAlgorithm = "SHA3-512"
+
+// Keccak-256 as Ethereum uses it: the pre-standard padding, not SHA3-256's.
+const HashAlgorithmKeccak256 HashAlgorithm = "Keccak-256"
+
+// BLAKE2b with a 32-byte output parameter (RFC 7693), not a truncated BLAKE2b-512.
+const HashAlgorithmBlake2b256 HashAlgorithm = "BLAKE2b-256"
+
+// BLAKE2b-512 (RFC 7693).
+const HashAlgorithmBlake2b512 HashAlgorithm = "BLAKE2b-512"
+
+// Valid reports whether x is a member of HashAlgorithm.
+func (x HashAlgorithm) Valid() bool {
+	switch x {
+	case HashAlgorithmSha256, HashAlgorithmSha512, HashAlgorithmSha3_256, HashAlgorithmSha3_512, HashAlgorithmKeccak256, HashAlgorithmBlake2b256, HashAlgorithmBlake2b512:
+		return true
+	}
+	return false
+}
+
+// AllHashAlgorithm is every member of HashAlgorithm, in schema order: a fresh slice.
+func AllHashAlgorithm() []HashAlgorithm {
+	return []HashAlgorithm{HashAlgorithmSha256, HashAlgorithmSha512, HashAlgorithmSha3_256, HashAlgorithmSha3_512, HashAlgorithmKeccak256, HashAlgorithmBlake2b256, HashAlgorithmBlake2b512}
+}
+
+// EncodeHashAlgorithm is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeHashAlgorithm(x HashAlgorithm, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "HashAlgorithm", at)
+}
+
+// DecodeHashAlgorithm is the member of HashAlgorithm that v is.
+func DecodeHashAlgorithm(v Value) (HashAlgorithm, error) {
+	return DecodeTextChoice(v, HashAlgorithm.Valid)
+}
+
 // HashError is `hash-error` (shared/schemas/hash-errors.cddl): an error family, by kind (HashErrorKind).
 //
 // A digest of the wrong length (`expected`, the algorithm's output size, and `actual`); text that is not hexadecimal
@@ -56,7 +107,7 @@ type HashError interface {
 // HashErrorInvalidLength is the kind InvalidLength.
 type HashErrorInvalidLength struct {
 	// Algorithm is its `algorithm`.
-	Algorithm string
+	Algorithm HashAlgorithm
 
 	// Expected is its `expected`.
 	Expected uint64
@@ -119,7 +170,7 @@ type HashErrorInvalidExpansion struct {
 	Refusal ExpansionRefusal
 
 	// Algorithm is its `algorithm`.
-	Algorithm string
+	Algorithm HashAlgorithm
 
 	// Limit is its `limit`.
 	Limit uint64
