@@ -1,6 +1,8 @@
 package xyz.kd5ujc.accumulators.merkle
 
-import cats.effect.IO
+import java.nio.charset.StandardCharsets.UTF_8
+
+import cats.effect.{IO, Ref}
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all._
 
@@ -34,6 +36,7 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
   private def leaf(i: Int): Digest[Sha256] = m.leaf(ByteVector.fromInt(i))
 
   private val nodes = Namespace("log/node").fixture.prefix
+  private val stateRecord = Namespace("log/meta").fixture.prefix ++ ByteVector("state".getBytes(UTF_8))
   private def node(level: Int, index: Long): ByteVector = nodes ++ KeyCodec[(Int, Long)].encode((level, index))
 
   private type Log = MerkleLog[IO, Sha256]
@@ -141,20 +144,48 @@ object MerkleLogStableReadSuite extends SimpleIOSuite {
     }
   }
 
+  /** Counts every later point read of the state record: each hook runs once, so it arms the next. */
+  private def countStateReads(raw: WatchedRawStore, count: Ref[IO, Int]): IO[Unit] =
+    raw.beforeNextGetOf(stateRecord, count.update(_ + 1) >> countStateReads(raw, count))
+
   test("an update that read nothing a racing update changed is refused by its one compare-and-write, as that finds it") {
-    // the racing update of leaf 0 leaves node (0,4) alone: the reads succeed and the guarded write is what refuses
-    raced((raw, w) => raw.beforeNextGetOf(node(0, 4L), w.update(0L, leaf(90))))(log => log.update(5L, leaf(95)) >> log.root).map { result =>
-      val now = tree(List(90, 1, 2, 3, 4, 95, 6).map(leaf))
-      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), (0, 1), now.root)), result)
+    run { (rs, rm) =>
+      given Handle[IO, StoreError] = rs
+      given Raise[IO, MerkleError] = rm
+      for {
+        s     <- logs
+        count <- IO.ref(0)
+        // the racing update of leaf 0 leaves node (0,4) alone: the reads succeed and the guarded write is what refuses.
+        // The state record is read once before this point, as the guard, and counted from here on
+        _       <- s._1.beforeNextGetOf(node(0, 4L), s._3.update(0L, leaf(90)) >> countStateReads(s._1, count))
+        refused <- rs.attempt(s._2.update(5L, leaf(95)))
+        writes  <- s._1.writes
+        reads   <- count.get
+        root    <- s._2.root
+      } yield (refused, writes, reads, root)
+    }.map { result =>
+      // one compare-and-write, then one read of the state record to report the conflict: nothing rereads it after that
+      val now = tree(List(90, 1, 2, 3, 4, 5, 6).map(leaf))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), (0, 1), 1, now.root)), result)
     }
   }
 
-  test("a remove whose leaf scan follows another writer's remove is refused, not judged on the shorter log") {
-    // leaf 6 exists in the generation the remove started from; the scan sees six leaves, where index 6 is out of range
-    raced((raw, w) => raw.beforeNextScanOf(nodes, w.remove(0L)))(log => log.size.flatMap(n => log.remove(n - 1)) >> log.root).map {
-      result =>
-        val now = tree((1 until 6).toList.map(leaf))
-        expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), (0, 0), now.root)), result)
+  test("a remove is judged on the state its write is guarded on, not on one another writer's remove made since") {
+    run { (rs, rm) =>
+      given Handle[IO, StoreError] = rs
+      given Raise[IO, MerkleError] = rm
+      for {
+        s <- logs
+        // the first read of the state record is the remove's guard, at seven leaves; the racing remove lands just
+        // before the next read of it, so a remove that took its size from a second read would find index 6 out of range
+        _       <- s._1.beforeNextGetOf(stateRecord, s._1.beforeNextGetOf(stateRecord, s._3.remove(0L)))
+        refused <- rs.attempt(s._2.remove(6L))
+        writes  <- s._1.writes
+        root    <- s._2.root
+      } yield (refused, writes, root)
+    }.map { result =>
+      val now = tree((1 until 7).toList.map(leaf))
+      expect.same(Right((Left(StoreError.VersionConflict(1L, 2L)), (0, 0), now.root)), result)
     }
   }
 
