@@ -258,6 +258,21 @@ object ProofOpsSuite extends IOSuite {
             call(f.jlvm, Op.TrieVerify, m("fixed" -> CInt(2), "raw" -> True), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
           )
         )
+        // a mode of the right shape but an impossible width is the trie's own key refusal, with the width and its limit
+        .and(
+          expect.same(
+            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(0, 1024))))),
+            call(f.jlvm, Op.TrieVerify, m("fixed" -> CInt(0)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
+          )
+        )
+        .and(
+          expect.same(
+            Left(
+              JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.VariableWidth(65536, 65535))))
+            ),
+            call(f.jlvm, Op.TrieVerify, m("variable" -> CInt(65536)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
+          )
+        )
     }
   }
 

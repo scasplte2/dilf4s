@@ -227,6 +227,16 @@ object TrieSuite extends SimpleIOSuite with Checkers {
     }
   }
 
+  /** A partial trie's root, hashed here from its nodes, independently of the verifier: the evidence a mismatch must carry. */
+  private def hashedRoot(p: TrieProof[Sha256]): Digest[Sha256] = {
+    def rootOf(n: ProofNode[Sha256]): Digest[Sha256] = n match {
+      case ProofNode.Stub(h)               => h
+      case ProofNode.PLeaf(seg, v)         => T.leaf(seg, v)
+      case ProofNode.PBranch(seg, v, l, r) => T.branch(seg, v, l.map(rootOf), r.map(rootOf))
+    }
+    p.top.map(rootOf).getOrElse(T.empty)
+  }
+
   test("tampered proofs fail to verify") {
     forall(twoKeyOps) {
       case (ops, key, _) =>
@@ -234,14 +244,15 @@ object TrieSuite extends SimpleIOSuite with Checkers {
         val proof = t.prove(List(key)).toOption.get
         val bumped = mapLeaves(proof)(v => T.value(v.bytes ++ hex"00"))
         val other = T.value(hex"00")
-        val altered = TrieProofs.verify(fixed2, t.root, bumped) match {
-          case Left(TrieError.RootMismatch(expected, computed)) =>
-            expect.same(t.root.bytes, expected).and(expect(computed != expected, "an altered value hash changes the root"))
-          case refused => failure(s"an altered proof is a RootMismatch against the trusted root, not $refused")
-        }
-        altered.and(
-          expect.same(Left(TrieError.RootMismatch(other.bytes, t.root.bytes)), TrieProofs.verify(fixed2, other, proof).map(_ => ()))
-        )
+        val bumpedRoot = hashedRoot(bumped)
+        expect(bumpedRoot != t.root, "an altered value hash changes the root")
+          .and(
+            expect
+              .same(Left(TrieError.RootMismatch(t.root.bytes, bumpedRoot.bytes)), TrieProofs.verify(fixed2, t.root, bumped).map(_ => ()))
+          )
+          .and(
+            expect.same(Left(TrieError.RootMismatch(other.bytes, t.root.bytes)), TrieProofs.verify(fixed2, other, proof).map(_ => ()))
+          )
     }
   }
 
@@ -401,12 +412,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
         )
         // a and b differ only in their last bit, so a's leaf has an empty segment at bit 16: one more bit passes fixed(2),
         // and a stub in its place keeps the shape, so the recomputed root, hashed here from the edited nodes, differs
-        def rootOf(n: ProofNode[Sha256]): Digest[Sha256] = n match {
-          case ProofNode.Stub(h)               => h
-          case ProofNode.PLeaf(seg, v)         => T.leaf(seg, v)
-          case ProofNode.PBranch(seg, v, l, r) => T.branch(seg, v, l.map(rootOf), r.map(rootOf))
-        }
-        val stubbedRoot = stubbed.top.map(rootOf).getOrElse(T.empty)
+        val stubbedRoot = hashedRoot(stubbed)
         expect(stubbedRoot != t.root, "the stub changes the root")
           .and(
             expect
