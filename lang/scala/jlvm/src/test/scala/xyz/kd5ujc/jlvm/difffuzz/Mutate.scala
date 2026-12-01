@@ -7,8 +7,6 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.jlvm.{Op, Ops, Parser, Program}
-import xyz.kd5ujc.test.fixtureAt
-
 import scodec.bits.ByteVector
 
 import Gen._
@@ -370,7 +368,9 @@ object Mutate {
       weighted(9 -> pure[CanonicalValue](CInt(1)), 1 -> oneOf[CanonicalValue](CInt(2), text("1"), CNull)),
       between(0, 4).flatMap(randomNode)
     ).mapN { (v, e) =>
-      CanonicalValue.map(List("jlvm" -> v, "expr" -> e)).flatMap(Cbor.encode(_)).fixtureAt("a random canonical form")
+      // a random form may nest past the canonical depth bound: it is then the empty input, which every implementation
+      // refuses, as a fuzzed input should be able to be; this is generation, not a fixture the run depends on
+      CanonicalValue.map(List("jlvm" -> v, "expr" -> e)).flatMap(Cbor.encode(_)).fold(_ => ByteVector.empty, identity)
     }
 
   /** A program's canonical form, edited at the value level (then encoded canonically) or at the byte level. */
