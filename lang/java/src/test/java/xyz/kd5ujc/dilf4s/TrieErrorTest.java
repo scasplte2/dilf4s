@@ -36,16 +36,16 @@ final class TrieErrorTest {
     final List<Value.Map> malformed = rows(file("trie_v1.json"), "malformed");
     final Value.Map undecodable = named(malformed, "trailing-record");
     final Value.Map unstructured = named(malformed, "fixed-leaf-too-short");
-    assertEquals("Encoding", str(undecodable, "error"));
-    assertEquals("InvalidProof", str(unstructured, "error"));
     final byte[] wide = new byte[33];
     final Trie.KeyMode variable1 = ok(Trie.variable(1), "variable");
     final Trie.KeyMode fixed2 = ok(Trie.fixed(2), "fixed");
-    final TrieError decoding = err(Trie.check(SHA256, variable1, wide, cbor(str(undecodable, "cbor"))), "an undecodable proof");
-    final TrieError structure = err(Trie.check(SHA256, fixed2, wide, cbor(str(unstructured, "cbor"))), "an unstructured proof");
-    assertEquals(err(Trie.check(SHA256, variable1, hexAt(undecodable, "root"), cbor(str(undecodable, "cbor"))), "its own root"), decoding);
-    assertEquals(err(Trie.check(SHA256, fixed2, hexAt(unstructured, "root"), cbor(str(unstructured, "cbor"))), "its own root"), structure);
-    assertEquals("Encoding", decoding.kind());
-    assertEquals("InvalidProof", structure.kind());
+    assertEquals(new TrieError.Encoding("trailing proof records"),
+      err(Trie.check(SHA256, variable1, wide, cbor(str(undecodable, "cbor"))), "an undecodable proof, a wide root"));
+    assertEquals(new TrieError.Encoding("trailing proof records"),
+      err(Trie.check(SHA256, variable1, hexAt(undecodable, "root"), cbor(str(undecodable, "cbor"))), "an undecodable proof, its own root"));
+    assertEquals(new TrieError.InvalidProof("leaf ends at bit 8, invalid for Fixed(2)"),
+      err(Trie.check(SHA256, fixed2, wide, cbor(str(unstructured, "cbor"))), "an unstructured proof, a wide root"));
+    assertEquals(new TrieError.InvalidProof("leaf ends at bit 8, invalid for Fixed(2)"),
+      err(Trie.check(SHA256, fixed2, hexAt(unstructured, "root"), cbor(str(unstructured, "cbor"))), "an unstructured proof, its own root"));
   }
 }

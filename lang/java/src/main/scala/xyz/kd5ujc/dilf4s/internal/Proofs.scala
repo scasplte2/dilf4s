@@ -328,10 +328,13 @@ object Proofs {
     Values.result(
       for {
         p <- TrieProofs.decode[H](proof).leftMap(Errors.trieError)
-        v <- digestOf[H](root).fold(
-          _ => TrieProofs.computedRoot(m, p).leftMap(Errors.trieError).flatMap(Errors.trieRootWidth(root.length, _).asLeft),
-          TrieProofs.verify(m, _, p).leftMap(Errors.trieError)
-        )
+        v <-
+          if (root.length.toLong == h.outputSize)
+            digestOf[H](root)
+              .leftMap(trieDigest(TrieError.DigestSubject.Root))
+              .flatMap(TrieProofs.verify(m, _, p))
+              .leftMap(Errors.trieError)
+          else TrieProofs.computedRoot(m, p).leftMap(Errors.trieError).flatMap(Errors.trieRootWidth(root.length, _).asLeft)
       } yield
         new VerifiedTrie(
           key =>

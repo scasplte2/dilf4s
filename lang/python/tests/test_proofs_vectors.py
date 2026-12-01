@@ -252,11 +252,34 @@ def test_trie_fixtures() -> None:
         assert kind_of(err(trie_check(T, mode, other, proof), "mismatch")) == "RootMismatch"
 
 
+def listed_range(row: Json) -> Json:
+    """A range row's expected listing, in `listing_hex`'s form: its entries, or the label of a range not covered."""
+    match row["result"]:
+        case {"entries": entries}:
+            return entries
+        case "notCovered" as label:
+            return label
+    msg = f"not a range result: {row['result']!r}"
+    raise AssertionError(msg)
+
+
 def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
     """One check, kept: repeated and interleaved queries of one checked proof give the vectors' answers each time."""
+    assert [f["name"] for f in TRIE["fixtures"]] == [
+        "fixed-2",
+        "fixed-2-prefix",
+        "variable-3",
+        "variable-3-prefix",
+        "fixed-2-range",
+        "variable-3-range",
+        "variable-3-everything",
+    ]
+    queries = {"lookups": 0, "prefixListings": 0, "rangeListings": 0}
     for f in TRIE["fixtures"]:
         mode, proof = mode_of(f["mode"]), value_of(f["proof"]["cbor"])
         checked = ok(trie_check(T, mode, bytes.fromhex(f["root"]), proof), f["name"])
+        for section in queries:
+            queries[section] += len(f["proof"][section])
         for turn in range(3):
             for row in f["proof"]["lookups"]:
                 got = lookup_hex(ok(checked.lookup(bytes.fromhex(row["key"])), "lookup"))
@@ -267,9 +290,9 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
             for row in f["proof"]["rangeListings"]:
                 until = None if row.get("until") is None else bytes.fromhex(row["until"])
                 got = listing_hex(ok(checked.range(bytes.fromhex(row["from"]), until), "range"))
-                expected = row["result"] if row["result"] == "notCovered" else row["result"]["entries"]
-                assert got == expected, f"{f['name']}: range from {row['from']}, turn {turn}"
+                assert got == listed_range(row), f"{f['name']}: range from {row['from']}, turn {turn}"
             assert ok(checked.encode(), "encode") == proof, f"{f['name']}: encode, turn {turn}"
+    assert queries == {"lookups": 24, "prefixListings": 2, "rangeListings": 15}
 
 
 def test_trie_malformed_rows() -> None:
