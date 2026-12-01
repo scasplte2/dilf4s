@@ -6,7 +6,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CText
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Codec}
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{FixtureFault, fixture}
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -29,7 +29,7 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
     Handle.allowF[IO, StoreError](h => f(h).map(_.asRight[StoreError])).rescue(e => IO.pure(e.asLeft[A]))
 
   def expectOk(f: Handle[IO, StoreError] => IO[Expectations]): IO[Expectations] =
-    attempt(f).map(_.fold(e => failure(s"unexpected store error $e"), identity))
+    attempt(f).flatMap(_.leftMap(FixtureFault.Refused(_, Some("a store call the test expects to succeed"))).liftTo[IO])
 
   implicit private val intValue: ValueCodec[Int] = ValueCodec.fromCodec(Codec.intIn(Int.MinValue, Int.MaxValue))
 

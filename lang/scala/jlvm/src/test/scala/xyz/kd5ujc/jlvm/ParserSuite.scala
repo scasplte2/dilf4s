@@ -8,7 +8,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import io.circe.Json
 import org.scalacheck.Gen
@@ -35,15 +35,19 @@ object ParserSuite extends SimpleIOSuite with Checkers {
   pureTest("a refusal previews a 1 MiB name or path, never echoes it (conformance.md §8)") {
     val huge = "q" * (1 << 20)
     List(
-      "an unknown operation"  -> s"""{"$huge": 1}""",
-      "an empty path segment" -> s"""{"var": "$huge..x"}""",
-      "an empty binding name" -> s"""{"var": "$$.$huge"}""",
-      "an unbindable name"    -> s"""{"let": [[["$huge.x", 1]], 1]}"""
+      ("an unknown operation", s"""{"$huge": 1}""", JlvmError.Malformed(MalformedReason.UnknownOperation(Preview.of(huge)))),
+      ("an empty path segment", s"""{"var": "$huge..x"}""", JlvmError.Malformed(MalformedReason.EmptyPathSegment(Preview.of(s"$huge..x")))),
+      ("an empty binding name", s"""{"var": "$$.$huge"}""", JlvmError.Malformed(MalformedReason.EmptyBindingName(Preview.of(s"$$.$huge")))),
+      // a binding name is not read until the program fits its size bound, which this one does not
+      ("an unbindable name", s"""{"let": [[["$huge.x", 1]], 1]}""", JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize)))
     ).map {
-      case (what, program) =>
-        p(program).left.toOption.fold(failure(s"$what is refused")) { e =>
-          expect(e.message.length <= 1024, s"$what renders ${e.message.length} characters")
-        }
+      case (what, program, error) =>
+        val refused = p(program)
+        expect
+          .same(Left(error), refused)
+          .and(refused.left.toOption.fold(failure(s"$what is refused")) { e =>
+            expect(e.message.length <= 1024, s"$what renders ${e.message.length} characters")
+          })
     }.reduce(_ and _)
   }
 
@@ -292,9 +296,9 @@ object ParserSuite extends SimpleIOSuite with Checkers {
    */
   private val exprs: Gen[Expr] = Gen.choose(0, 4).flatMap(expr)
 
-  /** A generated tree as a program; a tree Program.from rejects is a failure of the generator, reported, not thrown. */
+  /** A generated tree as a program; a tree Program.from rejects is a failure of the generator, raised with its refusal. */
   private def accepted(e: Expr)(f: Program => Expectations): Expectations =
-    Program.from(e).fold(err => failure(s"the generator built a tree Program.from rejects: $err\n$e"), f)
+    f(Program.from(e).fixtureAt("a generated tree Program.from must accept"))
 
   test("the program generator stays within Program.from's bounds: depth, surface depth and canonical depth") {
     forall(exprs) { e =>

@@ -27,9 +27,8 @@ object StackProbe {
     }
 
   /** What a read threw on the probe's stack: `cause` is the throwable itself; `what` names the read for the report. */
-  final case class Threw(what: String, stackBytes: Long, cause: Throwable) extends RuntimeException(cause) {
-    override def getMessage: String = s"$what: ${cause.getClass.getName} on a ${stackBytes / 1024} KiB stack"
-  }
+  final case class Threw(what: String, stackBytes: Long, cause: Throwable)
+      extends RuntimeException(s"$what: ${cause.getClass.getName} on a ${stackBytes / 1024} KiB stack", cause)
 
   /** [[run]], then `check` of the result; what was thrown fails the test as [[Threw]], keeping it as the cause. */
   def fits[A](what: String)(f: => A)(check: A => Expectations): IO[Expectations] =

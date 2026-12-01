@@ -191,7 +191,14 @@ object EthereumContractsSuite extends IOSuite with Checkers {
     forall(Gen.listOfN(12, Gen.zip(Gen.oneOf(true, false), Gen.choose(1L, 2000000L)))) { swaps =>
       val states = swaps.scanLeft(seeded) {
         case (s, (dir, in)) =>
-          c.next(s, s"""{"method": "swap", "zeroForOne": $dir, "amountIn": $in, "minOut": 0}""", sender("t")).fixtureAt("swap")
+          val (rin, rout) =
+            if (dir) (int(at(s, "reserve0")), int(at(s, "reserve1"))) else (int(at(s, "reserve1")), int(at(s, "reserve0")))
+          // the contract refuses a swap whose output floors to zero; with minOut 0 that is its only refusal
+          val out = BigInt(in) * 997 * rout / (rin * 1000 + BigInt(in) * 997)
+          c.next(s, s"""{"method": "swap", "zeroForOne": $dir, "amountIn": $in, "minOut": 0}""", sender("t")) match {
+            case Left(ContractHarness.StepError.Rejected(_)) if out == 0 => s
+            case other                                                   => other.fixtureAt("swap")
+          }
       }
       val ks = states.map(s => int(at(s, "reserve0")) * int(at(s, "reserve1")))
       expect(ks.zip(ks.drop(1)).forall { case (a, b) => b >= a }, s"k fell: $ks")

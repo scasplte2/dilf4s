@@ -26,16 +26,28 @@ final class V {
     return ok(Backends.load(), "the native backends");
   }
 
+  /** A result that was not the one a test expected: it keeps the typed result, which its message only renders. */
+  static final class UnexpectedResult extends AssertionError {
+    private static final long serialVersionUID = 1L;
+
+    final transient Result<?, ?> result;
+
+    UnexpectedResult(String what, Result<?, ?> result) {
+      super(what + ": " + result);
+      this.result = result;
+    }
+  }
+
   static <T, E> T ok(Result<T, E> r, String what) {
     return switch (r) {
       case Result.Ok<T, E> o -> o.value();
-      case Result.Err<T, E> e -> fail(what + ": expected a success, got " + e.error());
+      case Result.Err<T, E> e -> throw new UnexpectedResult(what + ": expected a success", r);
     };
   }
 
   static <T, E> E err(Result<T, E> r, String what) {
     return switch (r) {
-      case Result.Ok<T, E> o -> fail(what + ": expected a refusal, got " + o.value());
+      case Result.Ok<T, E> o -> throw new UnexpectedResult(what + ": expected a refusal", r);
       case Result.Err<T, E> e -> e.error();
     };
   }

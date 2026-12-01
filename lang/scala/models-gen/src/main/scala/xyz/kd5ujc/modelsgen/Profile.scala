@@ -356,14 +356,14 @@ final class Profile(val schema: Schema) {
       }
     }.flatMap { cases =>
       val kinds = cases.map(_.kind)
-      val listed = textChoice(kindRule).toOption.flatten
       if (kinds.distinct.size != kinds.size)
         outside(q, ProfileRefusal.RepeatedErrorKinds(kinds.diff(kinds.distinct))).asLeft
       else
-        listed match {
+        // a family without a kind rule lists no kinds; a kind rule that is there but does not resolve keeps its own error
+        schema.lookup(kindRule).fold(none[TextChoice].asRight[GenError])(_ => textChoice(kindRule)).flatMap {
           case Some(choice) if choice.texts == kinds =>
             ModelRule.ErrorFamily(kindRule, cases.zip(choice.names).map((c, member) => c.copy(member = member))).asRight
-          case _ => outside(q, ProfileRefusal.ErrorKindOrder(kindRule, kinds, listed.map(_.texts))).asLeft
+          case listed => outside(q, ProfileRefusal.ErrorKindOrder(kindRule, kinds, listed.map(_.texts))).asLeft
         }
     }
   }

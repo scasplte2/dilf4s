@@ -96,10 +96,14 @@ object DiagnosticsSuite extends SimpleIOSuite {
     val literal = Codec.literalText("a").decoder.decode(huge)
     val pattern = Codec.matching("[a-z]".r).decoder.decode(txt("X" * Huge))
     val alternative = Codec.selectAlternative[Int](huge, Nil, List("a" -> 1))
-    List("literal" -> literal, "pattern" -> pattern, "alternative" -> alternative).map {
-      case (what, r) =>
-        expect(r.isLeft, s"$what refused").and(bounded(what, r.left.toOption.fold("")(f => f.message + f.toString)))
-    }.reduce(_ and _)
+    expect
+      .same(Left(DecodeFailure(Nil, DecodeReason.TextLiteral(Preview.of("a"), Preview.of("x" * Huge)))), literal)
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(Preview.of("[a-z]"), Preview.of("X" * Huge)))), pattern))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of("x" * Huge)))), alternative))
+      .and(List("literal" -> literal, "pattern" -> pattern, "alternative" -> alternative).map {
+        case (what, r) =>
+          expect(r.isLeft, s"$what refused").and(bounded(what, r.left.toOption.fold("")(f => f.message + f.toString)))
+      }.reduce(_ and _))
   }
 
   pureTest("unknown keys are counted and the first, in canonical order, previewed; never listed") {

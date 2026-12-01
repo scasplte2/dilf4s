@@ -5,7 +5,7 @@ import cats.effect.{IO, Resource}
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
-import xyz.kd5ujc.test.fixture
+import xyz.kd5ujc.test.{fixture, fixtureAt}
 
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
@@ -679,9 +679,9 @@ object EvaluatorSuite extends IOSuite with Checkers {
   /** Depth at most 5, a few canonical levels per level: far inside Program.from's bounds, by construction. */
   private val programs: Gen[Expr] = Gen.choose(1, 5).flatMap(expr(_, Nil))
 
-  /** A tree Program.from rejects is a failure of the generator: reported with the tree, not thrown. */
+  /** A tree Program.from rejects is a failure of the generator, raised with its refusal (the property reports the tree). */
   private def accepted(e: Expr)(f: Program => Expectations): Expectations =
-    Program.from(e).fold(err => failure(s"the generator built a tree Program.from rejects: $err\n$e"), f)
+    f(Program.from(e).fixtureAt("a generated tree Program.from must accept"))
 
   private val limits: Gen[Long] = Gen.frequency(1 -> Gen.choose(0L, 300L), 1 -> Gen.const(GasLimit.Default.amount.value))
 

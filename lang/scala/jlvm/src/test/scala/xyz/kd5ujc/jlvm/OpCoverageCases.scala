@@ -14,7 +14,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
-import xyz.kd5ujc.test.{absent, fixture}
+import xyz.kd5ujc.test.{absent, fixture, unexpected}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -175,7 +175,7 @@ object OpCoverageCases extends IOApp {
     } yield probe(s"$name, $kind", Op.SigmaVerify, field(r, "proposition"), field(r, "proof"), field(r, "message"))
     val schnorrRows = for {
       r  <- row("dlog", "flipped-response").toList
-      pk <- r.hcursor.downField("proposition").get[String]("pk").toOption.toList
+      pk <- List(r.hcursor.downField("proposition").get[String]("pk").fixture)
     } yield probe("dlog, flipped-response", Op.SchnorrVerify, surface(s"\"$pk\""), field(r, "message"), field(r, "proof"))
     val digest = EthKeys.keccak("transfer 10 to bob")
     val signature = EthKeys.sign(BigInt(7), digest)
@@ -377,6 +377,20 @@ object OpCoverageCases extends IOApp {
     )
   }
 
+  /** A trie lookup's result in `trie_v1.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
+  enum LookupResult(val wire: String) {
+    case Present extends LookupResult("present")
+    case Absent extends LookupResult("absent")
+    case NotCovered extends LookupResult("notCovered")
+  }
+
+  private def lookupResult(c: io.circe.ACursor): LookupResult = c.as[String] match {
+    case Right(LookupResult.Absent.wire)     => LookupResult.Absent
+    case Right(LookupResult.NotCovered.wire) => LookupResult.NotCovered
+    case Right(other)                        => unexpected(other, "a trie lookup result")
+    case Left(_) => c.downField("present").focus.fold(unexpected(c.focus, "a trie lookup result"))(_ => LookupResult.Present)
+  }
+
   def tries(v: Json): List[Case] =
     v.hcursor.downField("fixtures").as[List[Json]].fixture.flatMap { fx =>
       val c = fx.hcursor
@@ -388,16 +402,16 @@ object OpCoverageCases extends IOApp {
         .downField("lookups")
         .as[List[Json]]
         .fixture
-        .groupBy(_.hcursor.downField("result").as[String].getOrElse("present"))
+        .groupBy(l => lookupResult(l.hcursor.downField("result")))
         .toList
-        .sortBy(_._1)
+        .sortBy(_._1.wire)
         .flatMap {
           case (kind, l :: _) =>
             val key = str(l.hcursor.downField("key"))
-            val claimed = if (kind == "present") CBytes(vs(key)) else CNull
+            val claimed = if (kind == LookupResult.Present) CBytes(vs(key)) else CNull
             List(
-              probe(s"$name, $kind $key", Op.TrieVerify, md, root, bytes(key), claimed, proof),
-              probe(s"$name, $kind $key, another value", Op.TrieVerify, md, root, bytes(key), bytes("01"), proof)
+              probe(s"$name, ${kind.wire} $key", Op.TrieVerify, md, root, bytes(key), claimed, proof),
+              probe(s"$name, ${kind.wire} $key, another value", Op.TrieVerify, md, root, bytes(key), bytes("01"), proof)
             )
           case _ => Nil
         }
@@ -412,8 +426,12 @@ object OpCoverageCases extends IOApp {
       val ranges = c.downField("proof").downField("rangeListings").as[List[Json]].fixture.take(1).flatMap { l =>
         val from = str(l.hcursor.downField("from"))
         val until = rangeEnd(l).fold[CanonicalValue](CNull)(CBytes(_))
-        val listed =
-          l.hcursor.downField("result").downField("entries").as[List[Json]].getOrElse(Nil).map(e => str(e.hcursor.downField("key")))
+        val result = l.hcursor.downField("result")
+        val listed = result.as[String] match {
+          case Right(LookupResult.NotCovered.wire) => Nil
+          case Right(other)                        => unexpected(other, "a trie range result")
+          case Left(_) => result.downField("entries").as[List[Json]].fixture.map(e => str(e.hcursor.downField("key")))
+        }
         List(
           probe(s"$name, range from $from", Op.TrieRangeVerify, md, root, bytes(from), until, entries(listed), proof),
           probe(

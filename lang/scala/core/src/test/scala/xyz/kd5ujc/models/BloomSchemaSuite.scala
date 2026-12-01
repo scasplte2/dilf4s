@@ -32,7 +32,7 @@ object BloomSchemaSuite extends SimpleIOSuite with Checkers {
             viaSchema.map(xyz.kd5ujc.core.canonical.CanonicalGens.encoded),
             Right(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(handWritten))
           )
-          .and(expect.same(Right(Wire(p.bits, p.hashes, f.bits.bytes)), Wire.codec.decoder.decode(handWritten).left.map(_.message)))
+          .and(expect.same(Right(Wire(p.bits, p.hashes, f.bits.bytes)), Wire.codec.decoder.decode(handWritten)))
           .and(expect.same(Right(f), BloomFilter.decode[Sha256](handWritten)))
     }
   }
