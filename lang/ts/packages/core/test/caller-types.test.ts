@@ -334,6 +334,19 @@ describe("bytes are read through the array's own slots, never its overridable pr
     for (const depth of ["1", Number.NaN, 1n, null]) expect(cbor.decode(Uint8Array.of(0x80), bad(depth)), label(depth)).toEqual(mismatch("the depth limit is not a number"));
     expect(expectOk(cbor.decode(Uint8Array.of(0x80), Number.POSITIVE_INFINITY), "an unbounded limit is the largest").kind).toBe("array");
   });
+
+  it("cbor.decode takes a depth limit as a whole number from 0: a fractional one is rounded down, a negative one is 0", () => {
+    const nested = Uint8Array.of(0x81, 0x81, 0x00);
+    const exceeded = (limit: number): unknown => ({ ok: false, error: { kind: "DepthExceeded", limit } });
+    for (const depth of [-1, -0.5, -1e300, Number.NEGATIVE_INFINITY, Number.MIN_SAFE_INTEGER]) {
+      expect(cbor.decode(Uint8Array.of(0x80), depth), label(depth)).toEqual(exceeded(0));
+      expect(cbor.decode(Uint8Array.of(0xa0), depth), label(depth)).toEqual(exceeded(0));
+      expect(expectOk(cbor.decode(Uint8Array.of(0x00), depth), "a scalar needs no depth").kind).toBe("int");
+    }
+    for (const depth of [0, 0.5, 0.999]) expect(cbor.decode(nested, depth), label(depth)).toEqual(exceeded(0));
+    for (const depth of [1, 1.5, 1.999]) expect(cbor.decode(nested, depth), label(depth)).toEqual(exceeded(1));
+    for (const depth of [2, 2.5]) expect(expectOk(cbor.decode(nested, depth), label(depth)).kind).toBe("array");
+  });
 });
 
 describe("a decimal is of a rational this package made", () => {
