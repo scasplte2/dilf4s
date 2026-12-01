@@ -9,7 +9,7 @@ import xyz.kd5ujc.crypto.keys.{Ed25519Bip32, Secret}
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf._
 
-import cafe.cryptography.curve25519.CompressedEdwardsY
+import cafe.cryptography.curve25519.{CompressedEdwardsY, Constants, Scalar}
 import io.circe.Json
 import io.circe.syntax._
 import scodec.bits.ByteVector
@@ -134,6 +134,19 @@ object SigningRejections {
       (a, i) <- smallOrder.zipWithIndex
       (r, j) <- smallOrder.zipWithIndex
     } yield (s"small-order-a$i-r$j", a, r ++ zero)
+    // A non-zero S beside a non-canonical encoding of the identity (y = p + 1). As R, under the seed's key: [S]B = [k]A
+    // with S = k·a, so the verdict depends on the challenge hashing R as given. As A, under an honest R = [r]B: S = r.
+    // A large-order A with a non-canonical encoding has no known discrete logarithm, so only a small-order A can be signed for.
+    val sha512 = (b: ByteVector) => xyz.kd5ujc.core.hash.Hasher[xyz.kd5ujc.core.hash.Sha512].digest(b).bytes
+    val expanded = sha512(seed)
+    val clamped = expanded.take(32).update(0, (expanded(0) & 0xf8).toByte).update(31, ((expanded(31) & 0x7f) | 0x40).toByte)
+    val identity = smallOrder(12)
+    val challenge = Scalar.fromBytesModOrderWide(sha512(identity ++ vk ++ abc).toArray)
+    val nonCanonicalR = identity ++ ByteVector.view(challenge.multiply(Scalar.fromBytesModOrder(clamped.toArray)).toByteArray)
+    val nonce = Scalar.fromBytesModOrderWide(sha512(expanded.drop(32) ++ abc).toArray)
+    val nonCanonicalA = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).compress().toByteArray) ++
+      ByteVector.view(nonce.toByteArray)
+    List(nonCanonicalR, nonCanonicalA).foreach(s => FixtureViolation.ensure(s.drop(32) != zero, FixtureInvariant.ZeroScalar))
     def both(name: String, k: ByteVector, m: ByteVector, s: ByteVector, zip: VerificationVerdict, sodium: VerificationVerdict): List[Json] =
       List(
         row[Ed25519]("Ed25519", name, k, m, s, zip)(using codec, Ed25519.verifier),
@@ -146,7 +159,9 @@ object SigningRejections {
     both("key-not-a-point", notAPoint, abc, sig, MalformedKey, MalformedKey) ++
     both("short-key", vk.take(31), abc, sig, MalformedKey, MalformedKey) ++
     both("short-signature", vk, abc, sig.take(63), MalformedSignature, MalformedSignature) ++
-    zip215.flatMap { case (name, a, s) => both(name, a, zcash, s, Valid, Invalid) }
+    zip215.flatMap { case (name, a, s) => both(name, a, zcash, s, Valid, Invalid) } ++
+    both("non-canonical-r-nonzero-s", vk, abc, nonCanonicalR, Valid, Invalid) ++
+    both("non-canonical-a-nonzero-s", identity, abc, nonCanonicalA, Valid, Invalid)
   }
 
   private def ecdsa[S](scheme: String, n: BigInt, kp: KeyPair[S], sig: ByteVector)(
@@ -355,6 +370,11 @@ object SigningRejections {
       )
     )(using Ed25519Bip32.codec) ++
     ecdsaKeys[P256Ecdsa]("P-256-ECDSA", "secp256r1", nP256, pP256, get(P256Ecdsa.seedDerivation.fromSeed(seed)))(using P256Ecdsa.codec) ++
+    // P-256 has points at x = 0 (b is a square); secp256k1 has none (7 is not)
+    List("x-zero" -> 0x02, "x-zero-odd" -> 0x03).map {
+      case (name, tag) =>
+        keyRow("P-256-ECDSA", name, "verifyingKey", ByteVector(tag.toByte) ++ ByteVector.low(32), None)(P256Ecdsa.codec.verifyingKey)
+    } ++
     ecdsaKeys[Secp256k1Ecdsa]("secp256k1-ECDSA", "secp256k1", nSecp256k1, pSecp256k1, get(ecdsaSeedDerivation.fromSeed(seed))) ++
     schnorrKeys[Bip340]("BIP-340", bip) ++
     schnorrKeys[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", bip) ++

@@ -64,7 +64,7 @@ fn verification_verdicts() {
         })
         .collect();
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
-    assert_eq!(v.verification.len(), 453, "verification cases");
+    assert_eq!(v.verification.len(), 457, "verification cases");
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn verifying_key_decoding() {
         })
         .collect();
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
-    assert_eq!(rows.len(), 53, "verifying-key rows");
+    assert_eq!(rows.len(), 55, "verifying-key rows");
 }
 
 /// Every `paths` row: nothing trimmed, ASCII digits only, no empty segment or leading zero, at most ten digits and 255

@@ -208,6 +208,22 @@ object ZkVectors {
         setWord(p, 3, Bn254.P),
         malformed(MalformedReason.NonCanonical(Groth16Error.ProofCoordinate.AX))
       ),
+      // two faults: the points are read in the order A, B, C, each whole (its coordinates, then its curve), so an
+      // earlier point off its curve is an invalid proof although a later one's coordinate is not canonical
+      sp1(
+        "A off the curve and B.x equal to p",
+        f.vkey,
+        f.publicValues,
+        setWord(setWord(p, 4, (wordAt(p, 4) + 1).mod(Bn254.P)), 5, Bn254.P),
+        g1OffCurve
+      ),
+      sp1(
+        "B off the curve and C.x equal to p",
+        f.vkey,
+        f.publicValues,
+        setWord(setWord(p, 8, (wordAt(p, 8) + 1).mod(Bn254.P)), 9, Bn254.P),
+        curve(ZkError.PointReason.NotOnCurve(ZkError.Group.G2))
+      ),
       sp1("a program key not in Fr", ByteVector.high(32), f.publicValues, p, invalid(InvalidReason.InputNotInField(0))),
       sp1("a 31-byte program key", f.vkey.drop(1), f.publicValues, p, malformed(MalformedReason.Width(Subject.ProgramVKey, 32, 31))),
       sp1(

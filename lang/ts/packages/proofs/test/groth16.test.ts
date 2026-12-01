@@ -51,7 +51,7 @@ function patched(b: Uint8Array, at: number, with_: Uint8Array): Uint8Array {
 
 describe("zk_v1.json sp1Groth16", { timeout: 120_000 }, () => {
   it("every row, under a key built once", () => {
-    expect(rows).toHaveLength(16);
+    expect(rows).toHaveLength(18);
     expect(vk.publicInputs).toBe(5);
     for (const c of rows) expect(outcome(sp1.verifyWith(vk, bytes(c.programVKey), bytes(c.publicValues), bytes(c.proofBytes))), c.name).toBe(c.result);
   });
