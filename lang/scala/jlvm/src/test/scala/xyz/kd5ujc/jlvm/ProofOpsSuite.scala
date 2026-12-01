@@ -4,13 +4,13 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
-import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleErrorKind, MerkleHashing, MerkleTree}
+import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleHashing, MerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieErrorKind, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
-import xyz.kd5ujc.models.merkle_vectors.MerkleProofKind
+import xyz.kd5ujc.models.merkle_vectors.{MerkleMalformed, MerkleProofKind}
 import xyz.kd5ujc.models.trie_vectors.{TrieLookup, TrieLookupResult, TriePresent, TrieRangeEntries, TrieRangeListing, TrieRangeResult}
 
 import io.circe.Json
@@ -84,9 +84,11 @@ object ProofOpsSuite extends IOSuite {
       // each row's exact refusal is pinned where the vectors are generated (MerkleVectors, TrieVectors); here, that the
       // JLVM carries the reference's refusal whole, as the Crypto error's cause
       val merkle = merkleRows.foldMap { c =>
-        val (name, proof) = (str(c.hcursor.downField("name")), cbor(str(c.hcursor.downField("cbor"))))
+        // each row read through the generated codec: its proof kind and error kind are the schema's closed sets
+        val row = get(MerkleMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
+        val proof = cbor(row.cbor)
         val (op, reference, r) =
-          get(MerkleProofKind.fromWire(str(c.hcursor.downField("kind"))).toRight(FixtureIssue.MissingNamed(name))) match {
+          row.kind match {
             case MerkleProofKind.Inclusion =>
               (
                 Op.MerkleVerify,
@@ -102,7 +104,7 @@ object ProofOpsSuite extends IOSuite {
           }
         val refusal = reference.swap.toOption
         expect
-          .same(MerkleErrorKind.fromWire(str(c.hcursor.downField("error"))), refusal.map(_.kind))
+          .same(Some(row.error), refusal.map(_.kind))
           .and(expect.same(refusal.map(merkleRefused(op, _)), Some(r)))
       }
       val trie = trieRows.foldMap { c =>

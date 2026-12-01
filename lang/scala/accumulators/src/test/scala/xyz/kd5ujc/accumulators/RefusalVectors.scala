@@ -1090,15 +1090,21 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "trie prefix verify: two values of 2^23, together 2^24",
       "trie prefix verify: values of 2^23 and 2^23 + 1, each under the cap, together over it"
     )
-    (IO.blocking(new String(Files.readAllBytes(RefusalVectors.path), UTF_8)), RefusalVectors.cases).mapN { (text, generated) =>
-      val committed = io.circe.parser
-        .parse(text)
-        .flatMap(_.hcursor.downField("cases").as[List[Json]])
-        .map(_.map(j => j.hcursor.get[String]("name").getOrElse("") -> j))
-        .getOrElse(Nil)
-        .toMap
+    // the committed rows, each by its name, read with typed refusals: a row that does not read stops the test with its cause
+    val rows: IO[List[(String, Json)]] =
+      IO.blocking(new String(Files.readAllBytes(RefusalVectors.path), UTF_8)).flatMap { text =>
+        io.circe.parser
+          .parse(text)
+          .flatMap(_.hcursor.downField("cases").as[List[Json]])
+          .flatMap(_.traverse(j => j.hcursor.get[String]("name").map(_ -> j)))
+          .leftMap(e => RefusalVectors.Failure(RefusalVectors.path.toString, RefusalVectors.ReadError.Json(e)))
+          .liftTo[IO]
+      }
+    (rows, RefusalVectors.cases).mapN { (named, generated) =>
+      val committed = named.toMap
       val proofs = generated.filter(c => RefusalVectors.ProofCheck.of(c.check).isDefined)
-      expect.same(proofCases, proofs.map(_.name)) |+| proofs.foldMap { c =>
+      // every committed row is a generated one, once and in order, before any is looked up by its name
+      expect.same(generated.map(_.name), named.map(_._1)) |+| expect.same(proofCases, proofs.map(_.name)) |+| proofs.foldMap { c =>
         val replayed = committed.get(c.name).map(j => RefusalVectors.ProofCheck.of(c.check).map(RefusalVectors.proofResult(_, j.hcursor)))
         expect(c.expected.isDefined, s"${c.name} holds its native result")
           .and(expect.same(Some(c.expected.map(Right(_))), replayed))
