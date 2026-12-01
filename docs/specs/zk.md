@@ -31,7 +31,7 @@ A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
 | Error | Meaning |
 |---|---|
 | Malformed | Wrong lengths, a non-canonical field element, or the wrong number of inputs. |
-| Invalid proof | A point off the curve, outside the subgroup, or the identity; or an input `≥ r`. |
+| Invalid proof | A point off the curve, outside the subgroup, or the identity; or an input outside `[0, r)`. |
 | Pairing check failed | The pairing equation does not hold. |
 
 **Order.** A proof with several faults is refused for the first met, in this order:
@@ -39,7 +39,7 @@ A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
 1. the proof's width;
 2. an identity among `A`, `B` and `C`, in that order;
 3. `A`'s coordinates canonical;
-4. the number of inputs, then an input `≥ r`;
+4. the number of inputs, then an input outside `[0, r)`;
 5. the points `A`, `B` and `C`, in that order, each whole: its coordinates canonical (malformed), then on its curve,
    then for `B` in the subgroup (invalid proof).
 

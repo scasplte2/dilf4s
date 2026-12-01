@@ -96,6 +96,8 @@ fn scheme(names: &'static [&'static str]) -> impl Fn(&str) -> bool {
 #[tokio::test]
 async fn ed25519() {
     let cases = vectors::signatures(scheme(&["Ed25519", "Ed25519-libsodium"])).unwrap();
+    // the 410 verification rows of the two rules, and the 9 committed Ed25519 signatures
+    assert_eq!(cases.len(), 419, "ed25519: case count");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
@@ -139,12 +141,10 @@ async fn sigma() {
 
 #[tokio::test]
 async fn bn254_and_groth16() {
-    check(
-        "bn254",
-        vectors::bn254().unwrap(),
-        &[SyscallCode::BN254_FP_ADD, SyscallCode::BN254_FP_MUL, SyscallCode::BN254_FP2_MUL],
-    )
-    .await;
+    let cases = vectors::bn254().unwrap();
+    // zk_v1.json: 20 additions, 23 multiplications, 21 pairings and 18 SP1 Groth16 rows
+    assert_eq!(cases.len(), 82, "bn254: case count");
+    check("bn254", cases, &[SyscallCode::BN254_FP_ADD, SyscallCode::BN254_FP_MUL, SyscallCode::BN254_FP2_MUL]).await;
 }
 
 #[tokio::test]
