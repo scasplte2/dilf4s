@@ -5,7 +5,7 @@ import org.bouncycastle.crypto.digests.SHA512Digest
 import scodec.bits.{ByteVector, hex}
 import weaver.SimpleIOSuite
 
-/** ZIP-215 against RFC 8032 strict verification, on signatures constructed from first principles. */
+/** ZIP-215 against strict verification (RFC 8032 section 5.1.7), on signatures constructed from first principles. */
 object Zip215Suite extends SimpleIOSuite {
 
   private def sha512(b: ByteVector): Array[Byte] = {
@@ -37,8 +37,11 @@ object Zip215Suite extends SimpleIOSuite {
       .and(expect.same(kp.verifying.bytes, ByteVector(Constants.ED25519_BASEPOINT.multiply(a).compress().toByteArray)))
   }
 
-  pureTest("a mixed-order signature (valid only cofactored) is accepted by ZIP-215") {
-    expect(Ed25519.verifier.verify(kp.verifying, message, Signature[Ed25519](mixedOrderSignature)))
+  pureTest("a mixed-order signature (valid only cofactored) is accepted by ZIP-215 and strict, refused by libsodium") {
+    val sig = Signature[Ed25519](mixedOrderSignature)
+    expect(Ed25519.verifier.verify(kp.verifying, message, sig), "ZIP-215 is cofactored")
+      .and(expect(Ed25519.strictVerifier.verify(kp.verifying, message, sig), "strict is cofactored, and R' is canonical, not small-order"))
+      .and(expect(!Ed25519.libsodiumVerifier.verify(kp.verifying, message, sig), "libsodium is cofactorless"))
   }
 
   /** r = 0, so R is the identity, encoded non-canonically as y = p + 1; S = H(R || A || M) a. */
@@ -48,7 +51,7 @@ object Zip215Suite extends SimpleIOSuite {
     rBytes ++ ByteVector(k.multiply(a).toByteArray)
   }
 
-  pureTest("a non-canonical R encoding: ZIP-215 accepts, BouncyCastle's strict RFC 8032 rejects") {
+  pureTest("a non-canonical R encoding: ZIP-215 accepts, strict verification rejects") {
     val sig = Signature[Ed25519](nonCanonicalRSignature)
     expect(Ed25519.verifier.verify(kp.verifying, message, sig), "ZIP-215 accepts non-canonical R")
       .and(expect(!Ed25519.strictVerifier.verify(kp.verifying, message, sig), "strict verification requires canonical R"))

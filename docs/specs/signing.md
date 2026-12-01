@@ -40,15 +40,31 @@ Signing follows RFC 8032 §5.1.6 (pure Ed25519, no context). The secret key is t
 - `S` must be canonical (`S < L`).
 - Accept if and only if `[8]([S]B − R − [k]A) = 0`, where `k = SHA-512(R ‖ A ‖ M) mod L` over the encodings as given.
 
-A third rule, **libsodium** (`crypto_sign_ed25519_verify_detached`), exists only for compatibility with systems built on
+Another rule, **libsodium** (`crypto_sign_ed25519_verify_detached`), exists only for compatibility with systems built on
 it, such as Cardano KES leaves. It requires all of the following:
 
 - `S < L`;
 - `A` with canonical `y` and not of small order;
 - `[S]B − [k]A`, computed cofactorless, encodes exactly to `R` and is not of small order.
 
-ZIP-215 fixes the accept set exactly, so every implementation agrees on every signature (batch-compatible). An
-RFC 8032 strict verifier, which additionally requires canonical `A` and `R`, may be offered but is not the default.
+**Strict verification** is RFC 8032 §5.1.7 with its open choices fixed. It is offered beside ZIP-215, never in place of
+it, and requires all of the following:
+
+- `S < L`;
+- `A` and `R` canonical encodings: `y < p`, and no sign bit when `x = 0`. Equivalently, each decodes and re-encodes to
+  the same 32 bytes;
+- neither `A` nor `R` of small order (`[8]P ≠ 0`);
+- the cofactored equation `[8]([S]B − R − [k]A) = 0`, with `k = SHA-512(R ‖ A ‖ M) mod L`.
+
+Every signature strict verification accepts, ZIP-215 accepts. It refuses what ZIP-215 accepts only for non-canonical
+`A` or `R` and for small-order `A` or `R`, which include the all-zero signature under a small-order key. Unlike
+libsodium's rule it is cofactored, so a mixed-order `A` or `R` (a canonical point with a torsion component) verifies.
+Use ZIP-215 where every node must reach the same verdict, as in consensus and batch verification. Use strict where a
+signature must bind its key: a small-order key verifies an `S = 0` signature on every message under ZIP-215.
+
+ZIP-215 fixes the accept set exactly, so every implementation agrees on every signature (batch-compatible). Strict
+verification and libsodium's rule are fixed exactly too. A verifying key decodes under ZIP-215 in every mode, so a
+non-canonical or small-order key is a key, and strict verification reports `false` for it rather than a refusal.
 
 ### 1.2 Ed25519-BIP32 (Khovratovich–Law, as used by Icarus / CIP-0003)
 

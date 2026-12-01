@@ -338,6 +338,7 @@ final class Labels {
   /** A signature scheme of {@code signing_v1.json}, by the name its rows write. */
   enum Scheme implements V.Wire {
     ED25519("Ed25519"),
+    ED25519_STRICT("Ed25519-strict"),
     ED25519_LIBSODIUM("Ed25519-libsodium"),
     P256("P-256-ECDSA"),
     RISTRETTO255("ristretto255-Schnorr"),
@@ -360,7 +361,7 @@ final class Labels {
     /** The name the binding's {@code CryptoError.InvalidEncoding} gives this scheme's {@code part} ({@code what}). */
     String subject(Part part) {
       final String keys = switch (this) {
-        case ED25519, ED25519_LIBSODIUM -> "Ed25519";
+        case ED25519, ED25519_STRICT, ED25519_LIBSODIUM -> "Ed25519";
         case P256 -> "P-256";
         case RISTRETTO255 -> "ristretto255";
         case SECP256K1 -> "secp256k1";

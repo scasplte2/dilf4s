@@ -482,11 +482,21 @@ All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signatu
 | Operation | Arguments | Scheme |
 |---|---|---|
 | `ed25519_verify` | `[key32, message, sig64]` | Ed25519 under ZIP-215 rules (`signing.md`) |
+| `ed25519_verify_strict` | `[key32, message, sig64]` | Ed25519 under strict rules (`signing.md` §1.1): canonical key and `R`, neither of small order |
 | `secp256k1_verify` | `[key33, message, sig64]` | ECDSA over SHA-256 of the message; compact `r‖s`, low-S |
 | `bip340_verify` | `[key32, message32, sig64]` | Standard BIP-340. The message must be exactly 32 bytes |
 | `bls_verify` | `[key48, message, sig96]` | BLS12-381, minimal-pubkey-size, proof-of-possession ciphersuite |
 | `bls_aggregate_verify` | `[[key48, ...], message, sig96]` | Fast aggregate verification: one message, every key |
 | `ecrecover` | `[digest32, sig65]` | Ethereum's signer recovery. `sig65` is `r ‖ s ‖ v`, with `v` in {27, 28} or {0, 1}. The result is the signer's 20-byte address. A signature that recovers no key is a `Crypto` error, never a value: Ethereum's precompile returns the zero address, and a null would likewise equal an unset owner, so a comparison would accept any signature. It recovers no key when `r` or `s` is zero or not below the order, `s` is above half the order (EIP-2's twin signature: OpenZeppelin's `ECDSA.recover` rule, stricter than the precompile), or `r` is not an x-coordinate. Other sizes, or another `v`, are malformed. |
+
+`ed25519_verify` and `ed25519_verify_strict` decode a key the same way, so a malformed key or signature is the same
+`Crypto` error under both. They differ only on keys and `R` values that are non-canonical encodings or of small order,
+which `ed25519_verify` accepts and `ed25519_verify_strict` reports as `false`. Under a small-order key, ZIP-215 accepts
+`S = 0` with a small-order `R` on every message: `ed25519_verify` is `true` for the all-zero signature under the
+all-zero key. A program that authorises with `ed25519_verify` must therefore use only a key it trusts, never an unset,
+zeroed or caller-supplied one. Use `ed25519_verify_strict` where the key comes from the caller, or where a signature
+must bind one key and one message. Use `ed25519_verify` where every verifier must agree with ZIP-215 consensus
+verification, and the key is known to be honest.
 
 `bls_aggregate_verify` assumes every key carries a proof of possession, checked when the key was admitted. Without
 that check, a rogue key can forge an aggregate.
@@ -841,6 +851,7 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `keccak256` | 150 | 1 per `Weight` |  |
 | `blake2b256` | 115 | 1 per `Weight` |  |
 | `ed25519_verify` | 20000 | 1 per `Weight` |  |
+| `ed25519_verify_strict` | 20000 | 1 per `Weight` |  |
 | `secp256k1_verify` | 7200 | 1 per `Weight` |  |
 | `bip340_verify` | 9000 | 1 per `Weight` |  |
 | `ecrecover` | 32500 |  |  |

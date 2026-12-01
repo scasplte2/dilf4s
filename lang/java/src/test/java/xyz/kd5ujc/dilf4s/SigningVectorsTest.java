@@ -55,6 +55,7 @@ public class SigningVectorsTest {
     final Backends b = V.backends();
     return switch (scheme) {
       case ED25519 -> Ed25519::verify;
+      case ED25519_STRICT -> Ed25519::verifyStrict;
       case ED25519_LIBSODIUM -> Ed25519::verifyLibsodium;
       case P256 -> P256::verify;
       case RISTRETTO255 -> Ristretto255::verify;
@@ -72,7 +73,7 @@ public class SigningVectorsTest {
   @Test
   void verification() {
     final List<Value.Map> rows = rows(signing, "verification");
-    assertEquals(457, rows.size());
+    assertEquals(668, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
       final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
@@ -154,8 +155,8 @@ public class SigningVectorsTest {
       case BIP340 -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.bip340Sign(b, k, m, randomness));
       case TAGGED_SCHNORR -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.taggedSign(b, k, m, randomness));
       case BLS_POP -> new Scheme(x -> Bls.fromSeed(b, x), (k, m) -> Bls.sign(b, k, m));
-      // the libsodium rule only verifies: signing_v1.json signs nothing under it
-      case ED25519_LIBSODIUM -> throw new MisplacedLabel("signing_v1.json's signing rows", scheme);
+      // the strict and libsodium rules only verify: signing_v1.json signs nothing under them
+      case ED25519_STRICT, ED25519_LIBSODIUM -> throw new MisplacedLabel("signing_v1.json's signing rows", scheme);
     };
     final List<Value.Map> rows = rows(signing, "signing");
     assertEquals(7, rows.size());

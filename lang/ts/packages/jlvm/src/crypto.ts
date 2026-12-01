@@ -620,6 +620,7 @@ const trieRangeVerify: CryptoHandler = (args) => {
 /** The cryptographic operations, one handler each. */
 export const CRYPTO: Readonly<Record<CryptoOp, CryptoHandler>> = Object.freeze({
   ed25519_verify: signature("ed25519_verify", ed25519.verifyBytes),
+  ed25519_verify_strict: signature("ed25519_verify_strict", ed25519.verifyStrictBytes),
   secp256k1_verify: signature("secp256k1_verify", secp256k1Ecdsa.verifyBytes),
   bip340_verify: bip340Verify,
   ecrecover: ecrecoverOp,

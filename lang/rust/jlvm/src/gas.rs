@@ -432,7 +432,7 @@ const fn v1(op: Op) -> OpCost {
         Op::Sha3_256 => c(130, 1, Weight),
         Op::Keccak256 => c(150, 1, Weight),
         Op::Blake2b256 => c(115, 1, Weight),
-        Op::Ed25519Verify => c(20000, 1, Weight),
+        Op::Ed25519Verify | Op::Ed25519VerifyStrict => c(20000, 1, Weight),
         Op::Secp256k1Verify => c(7200, 1, Weight),
         Op::Bip340Verify => c(9000, 1, Weight),
         Op::Ecrecover => c(32500, 0, None),

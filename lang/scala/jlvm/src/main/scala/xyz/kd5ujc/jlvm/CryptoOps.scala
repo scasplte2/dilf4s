@@ -29,6 +29,7 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
   def apply(op: Op, args: Vector[CanonicalValue]): Option[Result] =
     op match {
       case Op.Ed25519Verify      => Option(signature(op, args)(Ed25519.codec, Ed25519.verifier))
+      case Op.Ed25519VerifyStrict => Option(signature(op, args)(Ed25519.codec, Ed25519.strictVerifier))
       case Op.Secp256k1Verify    => Option(signature(op, args)(secp.ecdsaCodec, secp.ecdsaVerifier))
       case Op.BlsVerify          => Option(signature(op, args)(bls.codec, bls.verifier))
       case Op.Bip340Verify       => Option(bip340(op, args))

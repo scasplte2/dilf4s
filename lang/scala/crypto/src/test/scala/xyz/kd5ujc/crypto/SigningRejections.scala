@@ -149,21 +149,43 @@ object SigningRejections {
     val nonCanonicalA = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).compress().toByteArray) ++
       ByteVector.view(nonce.toByteArray)
     List(nonCanonicalR, nonCanonicalA).foreach(s => FixtureViolation.ensure(s.drop(32) != zero, FixtureInvariant.ZeroScalar))
-    def both(name: String, k: ByteVector, m: ByteVector, s: ByteVector, zip: VerificationVerdict, sodium: VerificationVerdict): List[Json] =
+    // An order-8 point T added to an honest R (or A) gives a mixed-order point: a canonical encoding, not of small order.
+    // The cofactored check (ZIP-215 and strict) clears T; libsodium's cofactorless check does not.
+    val torsion = edwards(smallOrder(4)).toTry.get
+    val secret = Scalar.fromBytesModOrder(clamped.toArray)
+    val mixedR = Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).add(torsion).compress().toByteArray
+    val mixedRChallenge = Scalar.fromBytesModOrderWide(sha512(ByteVector.view(mixedR) ++ vk ++ abc).toArray)
+    val mixedOrderR = ByteVector.view(mixedR) ++ ByteVector.view(mixedRChallenge.multiplyAndAdd(secret, nonce).toByteArray)
+    val mixedA = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(secret).add(torsion).compress().toByteArray)
+    val honestR = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).compress().toByteArray)
+    val mixedAChallenge = Scalar.fromBytesModOrderWide(sha512(honestR ++ mixedA ++ abc).toArray)
+    val mixedOrderA = honestR ++ ByteVector.view(mixedAChallenge.multiplyAndAdd(secret, nonce).toByteArray)
+    def rules(
+      name:   String,
+      k:      ByteVector,
+      m:      ByteVector,
+      s:      ByteVector,
+      zip:    VerificationVerdict,
+      sodium: VerificationVerdict,
+      strict: VerificationVerdict
+    ): List[Json] =
       List(
         row[Ed25519]("Ed25519", name, k, m, s, zip)(using codec, Ed25519.verifier),
-        row[Ed25519]("Ed25519-libsodium", name, k, m, s, sodium)(using codec, libsodium)
+        row[Ed25519]("Ed25519-libsodium", name, k, m, s, sodium)(using codec, libsodium),
+        row[Ed25519]("Ed25519-strict", name, k, m, s, strict)(using codec, Ed25519.strictVerifier)
       )
-    both("valid", vk, abc, sig, Valid, Valid) ++
-    both("wrong-message", vk, abd, sig, Invalid, Invalid) ++
-    both("s-plus-l", vk, abc, highS, Invalid, Invalid) ++
-    both("r-not-a-point", vk, abc, badR, Invalid, Invalid) ++
-    both("key-not-a-point", notAPoint, abc, sig, MalformedKey, MalformedKey) ++
-    both("short-key", vk.take(31), abc, sig, MalformedKey, MalformedKey) ++
-    both("short-signature", vk, abc, sig.take(63), MalformedSignature, MalformedSignature) ++
-    zip215.flatMap { case (name, a, s) => both(name, a, zcash, s, Valid, Invalid) } ++
-    both("non-canonical-r-nonzero-s", vk, abc, nonCanonicalR, Valid, Invalid) ++
-    both("non-canonical-a-nonzero-s", identity, abc, nonCanonicalA, Valid, Invalid)
+    rules("valid", vk, abc, sig, Valid, Valid, Valid) ++
+    rules("wrong-message", vk, abd, sig, Invalid, Invalid, Invalid) ++
+    rules("s-plus-l", vk, abc, highS, Invalid, Invalid, Invalid) ++
+    rules("r-not-a-point", vk, abc, badR, Invalid, Invalid, Invalid) ++
+    rules("key-not-a-point", notAPoint, abc, sig, MalformedKey, MalformedKey, MalformedKey) ++
+    rules("short-key", vk.take(31), abc, sig, MalformedKey, MalformedKey, MalformedKey) ++
+    rules("short-signature", vk, abc, sig.take(63), MalformedSignature, MalformedSignature, MalformedSignature) ++
+    zip215.flatMap { case (name, a, s) => rules(name, a, zcash, s, Valid, Invalid, Invalid) } ++
+    rules("non-canonical-r-nonzero-s", vk, abc, nonCanonicalR, Valid, Invalid, Invalid) ++
+    rules("non-canonical-a-nonzero-s", identity, abc, nonCanonicalA, Valid, Invalid, Invalid) ++
+    rules("mixed-order-r", vk, abc, mixedOrderR, Valid, Invalid, Valid) ++
+    rules("mixed-order-a", mixedA, abc, mixedOrderA, Valid, Invalid, Valid)
   }
 
   private def ecdsa[S](scheme: String, n: BigInt, kp: KeyPair[S], sig: ByteVector)(

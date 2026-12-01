@@ -326,6 +326,8 @@ pub enum JlvmOp {
     Blake2b256,
     /// Ed25519 under ZIP-215 rules.
     Ed25519Verify,
+    /// Ed25519 under strict rules: canonical A and R, neither of small order.
+    Ed25519VerifyStrict,
     /// ECDSA on secp256k1 over SHA-256, low-S.
     Secp256k1Verify,
     /// BIP-340 Schnorr.
@@ -368,7 +370,7 @@ pub enum JlvmOp {
 
 impl JlvmOp {
     /// Every member, in schema order.
-    pub const ALL: [Self; 93] = [Self::If, Self::And, Self::Or, Self::Not, Self::Truthy, Self::Default, Self::Let, Self::Eq, Self::Ne, Self::StrictEq, Self::StrictNe, Self::Lt, Self::Le, Self::Gt, Self::Ge, Self::Add, Self::Sub, Self::Mul, Self::Div, Self::Mod, Self::Min, Self::Max, Self::Abs, Self::Round, Self::RoundHalfUp, Self::Floor, Self::Ceil, Self::Pow, Self::Map, Self::Filter, Self::Reduce, Self::All, Self::Some, Self::None, Self::Find, Self::Count, Self::Merge, Self::In, Self::Intersect, Self::Unique, Self::Slice, Self::Reverse, Self::Flatten, Self::Length, Self::Cat, Self::Substr, Self::Lower, Self::Upper, Self::Join, Self::Split, Self::Trim, Self::StartsWith, Self::EndsWith, Self::Keys, Self::Values, Self::Entries, Self::Get, Self::Has, Self::Set, Self::Unset, Self::Exists, Self::Missing, Self::MissingSome, Self::TypeOf, Self::Hex, Self::Unhex, Self::HexToInt, Self::BytesToInt, Self::IntToBytes, Self::Sha256, Self::Sha3_256, Self::Keccak256, Self::Blake2b256, Self::Ed25519Verify, Self::Secp256k1Verify, Self::Bip340Verify, Self::Ecrecover, Self::BlsVerify, Self::BlsAggregateVerify, Self::Poseidon, Self::PmtVerify, Self::Groth16Verify, Self::EcvrfVerify, Self::Bn254Add, Self::Bn254Mul, Self::Bn254Pairing, Self::SchnorrVerify, Self::SigmaVerify, Self::MerkleVerify, Self::MerkleConsistencyVerify, Self::TrieVerify, Self::TriePrefixVerify, Self::TrieRangeVerify];
+    pub const ALL: [Self; 94] = [Self::If, Self::And, Self::Or, Self::Not, Self::Truthy, Self::Default, Self::Let, Self::Eq, Self::Ne, Self::StrictEq, Self::StrictNe, Self::Lt, Self::Le, Self::Gt, Self::Ge, Self::Add, Self::Sub, Self::Mul, Self::Div, Self::Mod, Self::Min, Self::Max, Self::Abs, Self::Round, Self::RoundHalfUp, Self::Floor, Self::Ceil, Self::Pow, Self::Map, Self::Filter, Self::Reduce, Self::All, Self::Some, Self::None, Self::Find, Self::Count, Self::Merge, Self::In, Self::Intersect, Self::Unique, Self::Slice, Self::Reverse, Self::Flatten, Self::Length, Self::Cat, Self::Substr, Self::Lower, Self::Upper, Self::Join, Self::Split, Self::Trim, Self::StartsWith, Self::EndsWith, Self::Keys, Self::Values, Self::Entries, Self::Get, Self::Has, Self::Set, Self::Unset, Self::Exists, Self::Missing, Self::MissingSome, Self::TypeOf, Self::Hex, Self::Unhex, Self::HexToInt, Self::BytesToInt, Self::IntToBytes, Self::Sha256, Self::Sha3_256, Self::Keccak256, Self::Blake2b256, Self::Ed25519Verify, Self::Ed25519VerifyStrict, Self::Secp256k1Verify, Self::Bip340Verify, Self::Ecrecover, Self::BlsVerify, Self::BlsAggregateVerify, Self::Poseidon, Self::PmtVerify, Self::Groth16Verify, Self::EcvrfVerify, Self::Bn254Add, Self::Bn254Mul, Self::Bn254Pairing, Self::SchnorrVerify, Self::SigmaVerify, Self::MerkleVerify, Self::MerkleConsistencyVerify, Self::TrieVerify, Self::TriePrefixVerify, Self::TrieRangeVerify];
 
     /// The text this member is written as.
     pub const fn wire(self) -> &'static str {
@@ -447,6 +449,7 @@ impl JlvmOp {
             Self::Keccak256 => "keccak256",
             Self::Blake2b256 => "blake2b256",
             Self::Ed25519Verify => "ed25519_verify",
+            Self::Ed25519VerifyStrict => "ed25519_verify_strict",
             Self::Secp256k1Verify => "secp256k1_verify",
             Self::Bip340Verify => "bip340_verify",
             Self::Ecrecover => "ecrecover",
@@ -546,6 +549,7 @@ impl JlvmOp {
             "keccak256" => Some(Self::Keccak256),
             "blake2b256" => Some(Self::Blake2b256),
             "ed25519_verify" => Some(Self::Ed25519Verify),
+            "ed25519_verify_strict" => Some(Self::Ed25519VerifyStrict),
             "secp256k1_verify" => Some(Self::Secp256k1Verify),
             "bip340_verify" => Some(Self::Bip340Verify),
             "ecrecover" => Some(Self::Ecrecover),
@@ -582,7 +586,7 @@ impl c::Model for JlvmOp {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"])? {
+        match c::select_alternative(value, &[], &["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"])? {
             c::Alternative::Text(i) => Self::ALL.get(i).copied().ok_or_else(|| c::unknown_alternative(c::Alternative::Text(i))),
             record @ c::Alternative::Record(_) => Err(c::unknown_alternative(record)),
         }

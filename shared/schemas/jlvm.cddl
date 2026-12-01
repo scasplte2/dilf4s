@@ -44,8 +44,8 @@ jlvm-op = op-if / op-and / op-or / op-not / op-truthy / op-default / op-let / op
   op-length / op-cat / op-substr / op-lower / op-upper / op-join / op-split / op-trim / op-starts-with / op-ends-with /
   op-keys / op-values / op-entries / op-get / op-has / op-set / op-unset / op-exists / op-missing / op-missing-some /
   op-type-of / op-hex / op-unhex / op-hex-to-int / op-bytes-to-int / op-int-to-bytes / op-sha256 / op-sha3_256 /
-  op-keccak256 / op-blake2b256 / op-ed25519-verify / op-secp256k1-verify / op-bip340-verify / op-ecrecover /
-  op-bls-verify / op-bls-aggregate-verify / op-poseidon / op-pmt-verify / op-groth16-verify / op-ecvrf-verify /
+  op-keccak256 / op-blake2b256 / op-ed25519-verify / op-ed25519-verify-strict / op-secp256k1-verify / op-bip340-verify /
+  op-ecrecover / op-bls-verify / op-bls-aggregate-verify / op-poseidon / op-pmt-verify / op-groth16-verify / op-ecvrf-verify /
   op-bn254-add / op-bn254-mul / op-bn254-pairing / op-schnorr-verify / op-sigma-verify / op-merkle-verify /
   op-merkle-consistency-verify / op-trie-verify / op-trie-prefix-verify / op-trie-range-verify
 
@@ -288,6 +288,9 @@ op-blake2b256 = "blake2b256"
 
 ; Ed25519 under ZIP-215 rules.
 op-ed25519-verify = "ed25519_verify"
+
+; Ed25519 under strict rules: canonical A and R, neither of small order.
+op-ed25519-verify-strict = "ed25519_verify_strict"
 
 ; ECDSA on secp256k1 over SHA-256, low-S.
 op-secp256k1-verify = "secp256k1_verify"

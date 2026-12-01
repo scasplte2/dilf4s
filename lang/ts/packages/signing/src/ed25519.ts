@@ -44,6 +44,20 @@ export function verifyZip215(key: Uint8Array, message: Uint8Array, signature: Ui
   return key.length === 32 && signature.length === SIG && noble.verify(signature, message, key, { zip215: true });
 }
 
+/** A canonical encoding (`y < p`, no sign bit on `x = 0`) of a point not of small order. */
+const strictPoint = (bytes: Uint8Array): boolean => {
+  const p = decodeZip215(bytes);
+  return p !== undefined && equal(p.toBytes(), bytes) && !isSmallOrder(p);
+};
+
+/**
+ * Strict (RFC 8032 section 5.1.7): `A` and `R` canonical encodings, neither of small order, then ZIP-215's `S < L` and
+ * cofactored equation. It accepts a subset of what `verifyZip215` accepts. Over this package's own plain bytes, unchecked.
+ */
+export function verifyStrictRule(key: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean {
+  return key.length === 32 && signature.length === SIG && strictPoint(key) && strictPoint(signature.subarray(0, 32)) && verifyZip215(key, message, signature);
+}
+
 /**
  * libsodium's `crypto_sign_ed25519_verify_detached`: `S < L`; `A` with canonical `y` and not of small order; and the
  * cofactorless `[S]B - [k]A` encodes exactly to `R` and is not of small order. noble has no such rule, so it is built
@@ -64,6 +78,10 @@ export function verifyLibsodiumRule(key: Uint8Array, message: Uint8Array, signat
 export interface Ed25519Scheme extends SchemeCodec<"Ed25519">, Verifier<"Ed25519">, SeedDerivation<"Ed25519"> {
   /** RFC 8032 section 5.1.6 (pure Ed25519). A key that is not an Ed25519 `SigningKey`, or a message that is not bytes, is a `TypeMismatch`. */
   readonly sign: (key: SigningKey<"Ed25519">, message: Uint8Array) => Result<Signature<"Ed25519">, TypeMismatch>;
+  /** Strict verification (RFC 8032 section 5.1.7); `verify` is ZIP-215. */
+  readonly verifyStrict: (key: VerifyingKey<"Ed25519">, message: Uint8Array, signature: Signature<"Ed25519">) => Result<boolean, TypeMismatch>;
+  /** Strict verification over raw encodings, decoded as `verifyBytes` decodes them. */
+  readonly verifyStrictBytes: (key: Uint8Array, message: Uint8Array, signature: Uint8Array) => Result<boolean, CryptoRefusal>;
   /** libsodium's rule (Cardano KES leaves); `verify` is ZIP-215. */
   readonly verifyLibsodium: (key: VerifyingKey<"Ed25519">, message: Uint8Array, signature: Signature<"Ed25519">) => Result<boolean, TypeMismatch>;
   /** libsodium's rule over raw encodings, decoded as `verifyBytes` decodes them. */
@@ -96,6 +114,8 @@ export const ed25519: Ed25519Scheme = Object.freeze({
   sign: checkedSign("Ed25519", (sk, message) => noble.sign(message, sk)),
   verify: checkedVerify("Ed25519", verifiedMessage, verifyZip215),
   verifyBytes: verifyBytesWith(edCodec, verifiedMessage, verifyZip215),
+  verifyStrict: checkedVerify("Ed25519", verifiedMessage, verifyStrictRule),
+  verifyStrictBytes: verifyBytesWith(edCodec, verifiedMessage, verifyStrictRule),
   verifyLibsodium: checkedVerify("Ed25519", verifiedMessage, verifyLibsodiumRule),
   verifyLibsodiumBytes: verifyBytesWith(edCodec, verifiedMessage, verifyLibsodiumRule),
 });

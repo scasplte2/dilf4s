@@ -17,8 +17,8 @@ import scodec.bits.ByteVector
  * **Verification follows ZIP-215** (the default [[Ed25519.verifier]]): `A` and `R` may be non-canonical encodings but
  * must decode to curve points, `S` must be canonical, and the check is cofactored, `[8]([S]B - R - [k]A) = 0`. ZIP-215
  * fully specifies validity, so every implementation agrees on every signature (consensus-safe, batch-compatible).
- * BouncyCastle's RFC 8032 verifier, which additionally requires canonical encodings of `A` and `R`, is available as
- * [[Ed25519.strictVerifier]].
+ * [[Ed25519.strictVerifier]] is RFC 8032 section 5.1.7 made exact: ZIP-215's check, plus canonical encodings of `A`
+ * and `R`, neither of small order.
  */
 sealed trait Ed25519
 
@@ -49,11 +49,13 @@ object Ed25519 {
   implicit val verifier: Verifier[Ed25519] = (key: VerifyingKey[Ed25519], message: ByteVector, signature: Signature[Ed25519]) =>
     Zip215.verify(key.bytes, message, signature.bytes)
 
-  /** BouncyCastle's RFC 8032 verification: rejects non-canonical encodings of `A` and `R` that ZIP-215 accepts. */
-  val strictVerifier: Verifier[Ed25519] = (key: VerifyingKey[Ed25519], message: ByteVector, signature: Signature[Ed25519]) => {
-    val m = message.toArray
-    Rfc8032.verify(signature.bytes.toArray, 0, key.bytes.toArray, 0, m, 0, m.length)
-  }
+  /**
+   * Strict verification (RFC 8032 section 5.1.7): canonical `S`; `A` and `R` canonical encodings (`y < p`, and no sign
+   * bit on `x = 0`), neither of small order; and the cofactored check `[8]([S]B - R - [k]A) = 0`. It accepts a subset
+   * of what ZIP-215 accepts.
+   */
+  val strictVerifier: Verifier[Ed25519] = (key: VerifyingKey[Ed25519], message: ByteVector, signature: Signature[Ed25519]) =>
+    Zip215.verifyStrict(key.bytes, message, signature.bytes)
 
   /**
    * libsodium's `crypto_sign_ed25519_verify_detached` (as used by Cardano, e.g. for KES leaves): canonical `S`;
@@ -110,6 +112,18 @@ object Ed25519 {
       signature.size == SignatureLength && key.size == KeyLength && (for {
         a <- decode(key)
         r <- decode(signature.take(32))
+        s <- canonicalScalar(signature.drop(32))
+        k = challenge(signature, key, message)
+      } yield Point.cofactoredEquation(s, k, a, r)).getOrElse(false)
+
+    /** A canonical encoding of a point not of small order: it decodes, re-encodes to itself, and `[8]P` is not `0`. */
+    private def strictPoint(bytes: ByteVector): Option[Point] =
+      decode(bytes).filter(p => p.compress == bytes && !p.isSmallOrder)
+
+    def verifyStrict(key: ByteVector, message: ByteVector, signature: ByteVector): Boolean =
+      signature.size == SignatureLength && key.size == KeyLength && (for {
+        a <- strictPoint(key)
+        r <- strictPoint(signature.take(32))
         s <- canonicalScalar(signature.drop(32))
         k = challenge(signature, key, message)
       } yield Point.cofactoredEquation(s, k, a, r)).getOrElse(false)

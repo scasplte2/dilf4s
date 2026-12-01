@@ -338,6 +338,8 @@ object GasSchedule {
       // the anchor: libsecp256k1 (native, JNI) on the JVM, k256 on Rust. Ed25519 (ZIP-215) is the pure-Scala
       // edwards25519 core on the JVM, its slowest node; BLS is blst (JNI) on the JVM and zkcrypto's bls12_381 on Rust
       Ed25519Verify   -> c(20000, 1, Weight),
+      // ZIP-215's check plus two encodings and two cofactor multiplications: priced as ed25519_verify until calibrated
+      Ed25519VerifyStrict -> c(20000, 1, Weight),
       Secp256k1Verify -> c(7200, 1, Weight),
       Bip340Verify    -> c(9000, 1, Weight),
       Ecrecover       -> c(32500),

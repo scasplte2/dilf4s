@@ -1,5 +1,6 @@
-//! Ed25519 (`signing.md` section 1.1): RFC 8032 signing, **ZIP-215** verification (the consensus rule), and
-//! libsodium's `crypto_sign_ed25519_verify_detached` rule for compatibility (Cardano KES leaves).
+//! Ed25519 (`signing.md` section 1.1): RFC 8032 signing, **ZIP-215** verification (the consensus rule), RFC 8032
+//! strict verification, and libsodium's `crypto_sign_ed25519_verify_detached` rule for compatibility (Cardano KES
+//! leaves).
 //!
 //! Both verifiers are written on curve25519-dalek, whose `CompressedEdwardsY::decompress` accepts non-canonical `y`
 //! and the sign bit on `x = 0` (ZIP-215's decoding). Neither of ed25519-dalek's verifiers is either rule.
@@ -120,6 +121,25 @@ pub fn verify(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool
     check.mul_by_cofactor().is_identity()
 }
 
+/// A canonical encoding (`y < p`, no sign bit on `x = 0`) of a point not of small order: it decodes and re-encodes to
+/// itself.
+fn strict_point(bytes: &[u8; 32]) -> Option<EdwardsPoint> {
+    decode_zip215(bytes).filter(|p| p.compress().to_bytes() == *bytes && !p.is_small_order())
+}
+
+/// Strict (RFC 8032 section 5.1.7): `S < L`; `A` and `R` canonical encodings, neither of small order; and
+/// `[8]([S]B - R - [k]A) = 0`. It accepts a subset of what ZIP-215 accepts.
+pub fn verify_strict(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool {
+    let (r_bytes, s_bytes) = halves(&signature.0);
+    let (Some(a), Some(r), Some(s)) = (strict_point(&key.bytes), strict_point(&r_bytes), canonical_scalar(&s_bytes))
+    else {
+        return false;
+    };
+    let k = challenge(&r_bytes, &key.bytes, message);
+    let check = EdwardsPoint::vartime_double_scalar_mul_basepoint(&-k, &a, &s) - r;
+    check.mul_by_cofactor().is_identity()
+}
+
 /// libsodium's rule: `S < L`; `A` with canonical `y` and not of small order; and `[S]B - [k]A`, computed
 /// cofactorless, encodes exactly to `R` and is not of small order.
 pub fn verify_libsodium(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool {
@@ -140,6 +160,13 @@ pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool
     let key = VerifyingKey::from_bytes(key)?;
     let signature = Signature::from_bytes(signature)?;
     Ok(verify(&key, message, &signature))
+}
+
+/// Strict verification over raw encodings, decoded as [`verify_bytes`] decodes them.
+pub fn verify_strict_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
+    let key = VerifyingKey::from_bytes(key)?;
+    let signature = Signature::from_bytes(signature)?;
+    Ok(verify_strict(&key, message, &signature))
 }
 
 /// libsodium verification over raw encodings.

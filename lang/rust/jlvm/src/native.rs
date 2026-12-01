@@ -144,6 +144,10 @@ impl CryptoBackend for Native {
         ed25519::verify_bytes(key, message, signature).map_err(fail)
     }
 
+    fn ed25519_verify_strict(&self, key: &[u8], message: &[u8], signature: &[u8]) -> R<bool> {
+        ed25519::verify_strict_bytes(key, message, signature).map_err(fail)
+    }
+
     fn secp256k1_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> R<bool> {
         ecdsa::secp256k1::verify_bytes(key, message, signature).map_err(fail)
     }
