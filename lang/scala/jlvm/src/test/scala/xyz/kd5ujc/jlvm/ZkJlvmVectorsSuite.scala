@@ -8,7 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure}
 import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
 
 import io.circe.syntax._
@@ -55,11 +55,11 @@ object ZkJlvmVectorsSuite extends IOSuite {
   private def tag(t: String): TaggedHash[Sha256] = TaggedHash[Sha256](DomainTag.literal(t))
 
   private def commitment(v: CanonicalValue): ByteVector =
-    ValueCommitment.bytes(v).fold(e => sys.error(e.toString), b => ByteVector(b.toArray))
+    ByteVector(JlvmFixtureFailure.value(ValueCommitment.bytes(v)).toArray)
 
   private def digest(t: String, v: CanonicalValue): ByteVector = tag(t)(commitment(v)).bytes
 
-  private def right[A](e: Either[?, A]): A = e.fold(x => sys.error(x.toString), identity)
+  private def right[E <: JlvmFixtureFailure.Refusal, A](e: Either[E, A]): A = JlvmFixtureFailure.value(e)
 
   /** The bindings' digest: each binding's digest of `cbor(name) || commit(value)`, in UTF-8 byte order of the names. */
   private def bindings(env: Map[String, CanonicalValue]): ByteVector = {
@@ -130,7 +130,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
           val public = ByteVector.fromValidHex(c.publicValues)
           val decoded = right(Cbor.decode(public))
           val generated = xyz.kd5ujc.models.zk_jlvm.ZkJlvmStatement.codec
-          val again = generated.decoder.decode(decoded).leftMap(_.message).flatMap(generated.encode(_).leftMap(_.toString))
+          val again = generated.decoder.decode(decoded).flatMap[DecodeFailure | CanonicalError, CanonicalValue](generated.encode(_))
           val encoded = ByteVector(right(Cbor.encode(value)).toArray).toHex
           acc
             .and(expect(c.statement == json, s"${c.name}: the statement is ${json.noSpaces}, the file's ${c.statement.noSpaces}"))

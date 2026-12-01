@@ -395,6 +395,53 @@ object JlvmVectorsSuite extends IOSuite {
     }
   }
 
+  test("observed-value comparison checks the zk, Groth16 and VRF causes' exact payloads, ordinals and retained causes") { _ =>
+    IO {
+      import xyz.kd5ujc.crypto.vrf.{Vrf, VrfError}
+      import xyz.kd5ujc.crypto.zk.{Groth16Error, ZkError}
+      def refused(cause: CryptoCause): JlvmError = JlvmError.Crypto(Op.Bn254Pairing, CryptoReason.Refused(cause, Role.Pairing))
+      def zk(e:          ZkError): JlvmError = refused(CryptoCause.Zk(e))
+      def same(a:        Any, b: Any): Boolean = sameObservedValue(a, b).run.isValid
+      val coordinate = zk(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X)))
+      val gnark = (m: String) => zk(ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(new IllegalStateException(m))))
+      val decode = (m: String) => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(new IllegalArgumentException(m)))
+      val groth16 = (r: ZkError.PointReason) => refused(CryptoCause.Groth16(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(r))))
+      val vrf = (s: Vrf.Suite) => refused(CryptoCause.Vrf(VrfError.Malformed(VrfError.Subject.PublicKey(s), 32, 31)))
+      expect
+        .same(true, same(coordinate, zk(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X)))))
+        .and(expect.same(false, same(coordinate, zk(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1Y))))))
+        .and(
+          expect.same(
+            false,
+            same(
+              zk(ZkError.Malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))),
+              zk(ZkError.Malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 62)))
+            )
+          )
+        )
+        .and(
+          expect.same(
+            false,
+            same(zk(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)), zk(ZkError.InvalidPoint(ZkError.PointReason.GnarkNotOnCurve)))
+          )
+        )
+        .and(expect.same(true, same(gnark("native"), gnark("native"))))
+        .and(expect.same(false, same(gnark("native"), gnark("other"))))
+        .and(
+          expect.same(
+            false,
+            same(groth16(ZkError.PointReason.NotOnCurve(ZkError.Group.G1)), groth16(ZkError.PointReason.NotOnCurve(ZkError.Group.G2)))
+          )
+        )
+        .and(expect.same(true, same(refused(CryptoCause.Vrf(decode("bad"))), refused(CryptoCause.Vrf(decode("bad"))))))
+        .and(expect.same(false, same(refused(CryptoCause.Vrf(decode("bad"))), refused(CryptoCause.Vrf(decode("worse"))))))
+        .and(
+          expect.same(false, same(refused(CryptoCause.Vrf(VrfError.InvalidGamma)), refused(CryptoCause.Vrf(VrfError.ChallengeMismatch))))
+        )
+        .and(expect.same(false, same(vrf(Vrf.Suite.Tai), vrf(Vrf.Suite.Ell2))))
+    }
+  }
+
   test("every driver gives every vector case the same outcome and gas") {
     case (jlvm, in) =>
       IO {

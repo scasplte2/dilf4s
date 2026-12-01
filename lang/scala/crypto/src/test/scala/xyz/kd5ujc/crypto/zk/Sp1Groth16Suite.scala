@@ -23,6 +23,9 @@ abstract class Sp1Groth16Checks extends IOSuite {
   /** The engine under test. */
   def engine: Resource[IO, Bn254Engine]
 
+  /** How the engine refuses a pairing's G1 point off the curve: the reference names the group, gnark does not. */
+  def offCurveInPairing: ZkError.PointReason
+
   def sharedResource: Resource[IO, Env] =
     engine.evalMap(e => IO.blocking(Env(e, fixture("sp1-groth16-premium.json"), fixture("sp1-groth16-shielded.json"))))
 
@@ -56,17 +59,46 @@ abstract class Sp1Groth16Checks extends IOSuite {
       List(premium, shielded).foldMap(f => expect.same(Right(()), Sp1Groth16.verify(engine)(f.vkey, f.publicValues, f.proofBytes)))
   }
 
-  envTest("tampering with the proof, public values, selector or program key is rejected") {
+  envTest("tampering with the proof, public values, framing or program key is rejected with its exact refusal") {
     case Env(engine, premium, shielded) =>
       val f = premium
-      expect(Sp1Groth16.verify(engine)(f.vkey, f.publicValues, flip(f.proofBytes, f.proofBytes.size - 1)).isLeft, "last proof byte")
+      def frameWord(i: Int, v: BigInt) = f.proofBytes.patch(4L + 32L * i, Bn254.be32(v))
+      expect
+        .same(
+          Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(offCurveInPairing))),
+          Sp1Groth16.verify(engine)(f.vkey, f.publicValues, flip(f.proofBytes, f.proofBytes.size - 1))
+        )
         .and(expect.same(Left(Groth16Error.PairingCheckFailed), Sp1Groth16.verify(engine)(f.vkey, flip(f.publicValues, 0), f.proofBytes)))
         .and(
           expect
             .same(
-              Left(Groth16Error.Rejected("wrong verifier selector")),
+              Left(Groth16Error.Rejected(Groth16Error.Framing.Selector)),
               Sp1Groth16.verify(engine)(f.vkey, f.publicValues, flip(f.proofBytes, 0))
             )
+        )
+        .and(
+          expect.same(
+            Left(Groth16Error.Rejected(Groth16Error.Framing.ExitCode)),
+            Sp1Groth16.verify(engine)(f.vkey, f.publicValues, frameWord(0, 1))
+          )
+        )
+        .and(
+          expect.same(
+            Left(Groth16Error.Rejected(Groth16Error.Framing.VkRoot)),
+            Sp1Groth16.verify(engine)(f.vkey, f.publicValues, frameWord(1, Sp1Groth16.VkRoot + 1))
+          )
+        )
+        .and(
+          expect.same(
+            Left(Groth16Error.Malformed(Groth16Error.MalformedReason.Width(Groth16Error.Subject.ProgramVKey, 32, 31))),
+            Sp1Groth16.verify(engine)(f.vkey.drop(1), f.publicValues, f.proofBytes)
+          )
+        )
+        .and(
+          expect.same(
+            Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.InputNotInField(0))),
+            Sp1Groth16.verify(engine)(ByteVector.high(32), f.publicValues, f.proofBytes)
+          )
         )
         .and(expect.same(Left(Groth16Error.PairingCheckFailed), Sp1Groth16.verify(engine)(flip(f.vkey, 31), f.publicValues, f.proofBytes)))
         .and(
@@ -93,21 +125,40 @@ abstract class Sp1Groth16Checks extends IOSuite {
         )
       )
       val nonCanonical = setWord(f.proofBytes, 0, Bn254.P)
-      def kind(e: Either[Groth16Error, Unit]) = e.leftMap(_.getClass.getSimpleName)
+      val identityA = setWord(setWord(f.proofBytes, 0, 0), 1, 0)
       expect
-        .same(Left("InvalidProof"), kind(Sp1Groth16.verify(engine)(f.vkey, f.publicValues, offCurve)))
+        .same(
+          Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(offCurveInPairing))),
+          Sp1Groth16.verify(engine)(f.vkey, f.publicValues, offCurve)
+        )
         .and(expect(Bn254.onCurveG2(planted) && !Bn254.inSubgroupG2(planted), "the planted point isolates the subgroup check"))
-        .and(expect.same(Left(ZkError.InvalidPoint("G2 point is not in the order-r subgroup")), Bn254.G2.from(planted.x, planted.y)))
-        .and(expect(Bn254.G1.from(1, 3).isLeft, "off-curve G1 is unconstructible"))
-        .and(expect(Bn254.G1.from(Bn254.P, 2).isLeft, "non-canonical G1 is unconstructible"))
+        .and(expect.same(Left(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)), Bn254.G2.from(planted.x, planted.y)))
+        .and(expect.same(Left(ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))), Bn254.G1.from(1, 3)))
+        .and(expect.same(Left(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X))), Bn254.G1.from(Bn254.P, 2)))
         .and(
           expect.same(
-            Left(Groth16Error.InvalidProof("G2 point is not in the order-r subgroup")),
+            Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(ZkError.PointReason.NotInSubgroup))),
             Sp1Groth16.verify(engine)(f.vkey, f.publicValues, nonSub)
           )
         )
-        .and(expect.same(Left("Malformed"), kind(Sp1Groth16.verify(engine)(f.vkey, f.publicValues, nonCanonical))))
-        .and(expect.same(Left("Malformed"), kind(Sp1Groth16.verify(engine)(f.vkey, f.publicValues, f.proofBytes.dropRight(1)))))
+        .and(
+          expect.same(
+            Left(Groth16Error.Malformed(Groth16Error.MalformedReason.NonCanonical(Groth16Error.ProofCoordinate.AX))),
+            Sp1Groth16.verify(engine)(f.vkey, f.publicValues, nonCanonical)
+          )
+        )
+        .and(
+          expect.same(
+            Left(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Identity(Groth16Error.ProofPoint.A))),
+            Sp1Groth16.verify(engine)(f.vkey, f.publicValues, identityA)
+          )
+        )
+        .and(
+          expect.same(
+            Left(Groth16Error.Malformed(Groth16Error.MalformedReason.Width(Groth16Error.Subject.Sp1ProofBytes, 356, 355))),
+            Sp1Groth16.verify(engine)(f.vkey, f.publicValues, f.proofBytes.dropRight(1))
+          )
+        )
   }
 
   pureTest("pairing algebra: e(G1, G2) e(-G1, G2) = 1, bilinearity, and e(G1, G2) alone is not 1") {
@@ -129,8 +180,10 @@ object Sp1Groth16Checks {
 
 object Sp1Groth16Suite extends Sp1Groth16Checks {
   def engine: Resource[IO, Bn254Engine] = Resource.pure(Bn254Engine.reference)
+  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.NotOnCurve(ZkError.Group.G1)
 }
 
 object Sp1Groth16GnarkSuite extends Sp1Groth16Checks {
   def engine: Resource[IO, Bn254Engine] = Resource.eval(Bn254Engine.gnark[IO])
+  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.GnarkNotOnCurve
 }

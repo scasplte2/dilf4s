@@ -27,9 +27,9 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     if (c.contains("NULL")) "MALFORMED"
     else
       Vrf.draft03.verifyBytes(hex(c(1)), hex(c(3)), hex(c(2))) match {
-        case Right(beta)                    => s"VALID:${beta.bytes.toHex}"
-        case Left(VrfError.Malformed(_, _)) => "MALFORMED"
-        case Left(_)                        => "INVALID"
+        case Right(beta)                       => s"VALID:${beta.bytes.toHex}"
+        case Left(VrfError.Malformed(_, _, _)) => "MALFORMED"
+        case Left(_)                           => "INVALID"
       }
   }
 

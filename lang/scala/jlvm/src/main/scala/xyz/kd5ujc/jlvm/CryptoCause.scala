@@ -28,9 +28,9 @@ enum CryptoCause {
   def message: String = this match {
     case Signing(e)        => e.message
     case Sigma(e)          => e.message
-    case Zk(e)             => e.toString
-    case Groth16(e)        => e.toString
-    case Vrf(e)            => e.toString
+    case Zk(e)             => e.message
+    case Groth16(e)        => e.message
+    case Vrf(e)            => e.message
     case Hash(e)           => e.toString
     case Merkle(e)         => e.toString
     case Trie(e)           => e.toString

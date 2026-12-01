@@ -108,8 +108,8 @@ final class ZkOps(engine: Bn254Engine) {
           alpha <- bytes(op, Role.Alpha, alphaV)
           proof <- sized(op, Role.Proof, proofV, Vrf.ProofLength)
           out <- Vrf[EcVrfTai].verifyBytes(pk, alpha, proof) match {
-            case Right(beta)                        => Values.map(op, List("valid" -> True, "beta" -> Values.bytes(FlatBytes(beta.bytes))))
-            case Left(e @ VrfError.Malformed(_, _)) => JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Vrf(e))).asLeft
+            case Right(beta) => Values.map(op, List("valid" -> True, "beta" -> Values.bytes(FlatBytes(beta.bytes))))
+            case Left(e @ VrfError.Malformed(_, _, _)) => JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Vrf(e))).asLeft
             case Left(
                   VrfError.InvalidPublicKey | VrfError.SmallOrderPublicKey | VrfError.InvalidGamma | VrfError.NonCanonicalScalar |
                   VrfError.ChallengeMismatch | VrfError.KeyMismatch | VrfError.HashToCurveFailed(_)
@@ -211,10 +211,7 @@ final class ZkOps(engine: Bn254Engine) {
     )
 
   /** For the curve operations a point off the curve or outside the subgroup is malformed input, as in metakit. */
-  private def zkError(op: Op, role: Role)(e: ZkError): JlvmError = e match {
-    case ZkError.Malformed(_)    => JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Zk(e), role))
-    case ZkError.InvalidPoint(_) => JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Zk(e), role))
-  }
+  private def zkError(op: Op, role: Role)(e: ZkError): JlvmError = JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Zk(e), role))
 }
 
 object ZkOps {

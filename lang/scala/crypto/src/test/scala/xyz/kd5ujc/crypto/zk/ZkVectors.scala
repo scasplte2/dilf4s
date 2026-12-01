@@ -5,6 +5,9 @@ import java.nio.file.{Files, Path, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 
+import xyz.kd5ujc.models.crypto_errors.Groth16ErrorKind
+import xyz.kd5ujc.models.zk_vectors.ZkGroth16Result
+
 import io.circe.syntax._
 import io.circe.{Json, parser}
 import scodec.bits.ByteVector
@@ -18,7 +21,8 @@ object ZkVectors {
 
   val path: Path = Paths.get("shared", "vectors", "zk_v1.json")
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  /** A committed fixture that does not parse or decode fails generation with circe's own failure. */
+  private def get[A](e: Either[io.circe.Error, A]): A = e.toTry.get
 
   private def read(name: String): Json =
     get(parser.parse(new String(Files.readAllBytes(Paths.get("docs", "test-vectors", "zk", name)), UTF_8)))
@@ -51,13 +55,8 @@ object ZkVectors {
     )
   )
 
-  private def kind(e: ZkError): String = e match {
-    case ZkError.Malformed(_)    => "Malformed"
-    case ZkError.InvalidPoint(_) => "InvalidPoint"
-  }
-
   private def point(r: Either[ZkError, ByteVector]): Json =
-    r.fold(e => Json.obj("error" -> kind(e).asJson), p => Json.obj("point" -> p.toHex.asJson))
+    r.fold(e => Json.obj("error" -> e.kind.wire.asJson), p => Json.obj("point" -> p.toHex.asJson))
 
   private def add(name: String, a: ByteVector, b: ByteVector): Json =
     Json.obj("name" -> name.asJson, "a" -> a.toHex.asJson, "b" -> b.toHex.asJson, "result" -> point(engine.add(a, b)))
@@ -69,7 +68,7 @@ object ZkVectors {
     Json.obj(
       "name"   -> name.asJson,
       "pairs"  -> pairs.map { case (a, b) => Json.obj("g1" -> a.toHex.asJson, "g2" -> b.toHex.asJson) }.asJson,
-      "result" -> engine.pairing(pairs).fold(e => Json.obj("error" -> kind(e).asJson), v => Json.obj("value" -> v.asJson))
+      "result" -> engine.pairing(pairs).fold(e => Json.obj("error" -> e.kind.wire.asJson), v => Json.obj("value" -> v.asJson))
     )
 
   val adds: List[Json] =
@@ -121,13 +120,11 @@ object ZkVectors {
   private def setWord(b: ByteVector, i: Int, v: BigInt): ByteVector = b.patch(4L + 32L * i, word(v))
   private def wordAt(b:  ByteVector, i: Int): BigInt = BigInt(1, b.slice(4L + 32L * i, 4L + 32L * (i + 1)).toArray)
 
-  private def groth16Kind(r: Either[Groth16Error, Unit]): String = r match {
-    case Right(())                             => "verified"
-    case Left(Groth16Error.Malformed(_))       => "Malformed"
-    case Left(Groth16Error.InvalidProof(_))    => "InvalidProof"
-    case Left(Groth16Error.PairingCheckFailed) => "PairingCheckFailed"
-    case Left(Groth16Error.Rejected(_))        => "Rejected"
-  }
+  private def groth16Result(r: Either[Groth16Error, Unit]): String =
+    r.fold[ZkGroth16Result](_.kind, _ => ZkGroth16Result.Verified) match {
+      case k: Groth16ErrorKind        => k.wire
+      case l: ZkGroth16Result.Literal => l.wire
+    }
 
   private def sp1(name: String, vkey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector): Json =
     Json.obj(
@@ -135,7 +132,7 @@ object ZkVectors {
       "programVKey"  -> vkey.toHex.asJson,
       "publicValues" -> publicValues.toHex.asJson,
       "proofBytes"   -> proofBytes.toHex.asJson,
-      "result"       -> groth16Kind(Sp1Groth16.verify(engine)(vkey, publicValues, proofBytes)).asJson
+      "result"       -> groth16Result(Sp1Groth16.verify(engine)(vkey, publicValues, proofBytes)).asJson
     )
 
   val sp1Groth16: List[Json] = {

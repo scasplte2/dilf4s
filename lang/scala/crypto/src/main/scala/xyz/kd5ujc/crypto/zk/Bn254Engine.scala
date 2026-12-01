@@ -3,8 +3,6 @@ package xyz.kd5ujc.crypto.zk
 import cats.effect.Sync
 import cats.syntax.all._
 
-import xyz.kd5ujc.crypto.zk.ZkError
-
 import org.hyperledger.besu.nativelib.gnark.LibGnarkEIP196
 import scodec.bits.ByteVector
 
@@ -28,8 +26,8 @@ trait Bn254Engine {
 
 object Bn254Engine {
 
-  private def width(b: ByteVector, n: Long, role: String): Either[ZkError, ByteVector] =
-    Either.cond(b.size == n, b, ZkError.Malformed(s"$role must be $n bytes, got ${b.size}"))
+  private def width(b: ByteVector, n: Long, encoding: ZkError.Encoding): Either[ZkError, ByteVector] =
+    Either.cond(b.size == n, b, ZkError.Malformed(ZkError.MalformedReason.Width(encoding, n, b.size)))
 
   /** The pure-Scala implementation ([[Bn254]]): the reference the native engine is checked against. Slow. */
   val reference: Bn254Engine = new Bn254Engine {
@@ -37,7 +35,9 @@ object Bn254Engine {
       (Bn254.decodeG1(a), Bn254.decodeG1(b)).mapN((p, q) => Bn254.encodeG1(Bn254.addG1(p, q)))
 
     def mul(p: ByteVector, k: ByteVector): Either[ZkError, ByteVector] =
-      (Bn254.decodeG1(p), width(k, 32, "a scalar")).mapN((q, s) => Bn254.encodeG1(Bn254.mulG1(q, BigInt(1, s.toArray).mod(Bn254.R))))
+      (Bn254.decodeG1(p), width(k, 32, ZkError.Encoding.Scalar)).mapN((q, s) =>
+        Bn254.encodeG1(Bn254.mulG1(q, BigInt(1, s.toArray).mod(Bn254.R)))
+      )
 
     def pairing(pairs: Vector[(ByteVector, ByteVector)]): Either[ZkError, Boolean] =
       pairs.traverse { case (g1, g2) => (Bn254.decodeG1(g1), Bn254.decodeG2(g2)).tupled }.map(Bn254.pairingProductIsOne)
@@ -56,43 +56,52 @@ object Bn254Engine {
 
   private object Gnark extends Bn254Engine {
 
-    /** The precompile's error codes (LibGnarkEIP196). */
-    private def failure(code: Int): ZkError = code match {
-      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD          => ZkError.Malformed("a coordinate is not a canonical field element")
-      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED => ZkError.InvalidPoint("a point is not on the curve")
-      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_IN_SUBGROUP_CHECK_FAILED => ZkError.InvalidPoint("G2 point is not in the order-r subgroup")
-      case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_INPUT_PAIRING_LENGTH   => ZkError.Malformed("pairing input is not whole pairs")
-      case other                                                         => ZkError.Malformed(s"gnark failed with code $other")
+    /**
+     * The precompile's error codes (LibGnarkEIP196). An off-curve point of an addition or multiplication is a G1 point;
+     * gnark's pairing does not say which of a pair's points is off its curve.
+     */
+    private def failure(offCurve: ZkError.PointReason, input: ByteVector)(code: Int): ZkError = code match {
+      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD             => ZkError.Malformed(ZkError.MalformedReason.GnarkNonCanonical)
+      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED    => ZkError.InvalidPoint(offCurve)
+      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_IN_SUBGROUP_CHECK_FAILED => ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)
+      case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_INPUT_PAIRING_LENGTH =>
+        ZkError.Malformed(ZkError.MalformedReason.PairingInputWidth(input.size))
+      case other => ZkError.Malformed(ZkError.MalformedReason.GnarkCode(other))
     }
 
     /** One call into the native library, with a fresh output buffer that never escapes. */
-    private def run(operation: Byte, input: ByteVector, outputSize: Int): Either[ZkError, ByteVector] = {
+    private def run(operation: Byte, input: ByteVector, outputSize: Int, offCurve: ZkError.PointReason): Either[ZkError, ByteVector] = {
       val out = new Array[Byte](outputSize)
       Either
         .catchNonFatal(LibGnarkEIP196.eip196_perform_operation(operation, input.toArray, input.size.toInt, out))
-        .leftMap(e => ZkError.Malformed(s"gnark: ${e.getMessage}"))
-        .flatMap(code => Either.cond(code == LibGnarkEIP196.EIP196_ERR_CODE_SUCCESS, ByteVector.view(out), failure(code)))
+        .leftMap(e => ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(e)))
+        .flatMap(code => Either.cond(code == LibGnarkEIP196.EIP196_ERR_CODE_SUCCESS, ByteVector.view(out), failure(offCurve, input)(code)))
     }
 
+    private val g1OffCurve: ZkError.PointReason = ZkError.PointReason.NotOnCurve(ZkError.Group.G1)
+
     def add(a: ByteVector, b: ByteVector): Either[ZkError, ByteVector] =
-      (width(a, 64, "a G1 point"), width(b, 64, "a G1 point")).tupled.flatMap {
-        case (x, y) => run(LibGnarkEIP196.EIP196_ADD_OPERATION_RAW_VALUE, x ++ y, LibGnarkEIP196.EIP196_PREALLOCATE_FOR_RESULT_BYTES)
+      (width(a, 64, ZkError.Encoding.G1Point), width(b, 64, ZkError.Encoding.G1Point)).tupled.flatMap {
+        case (x, y) =>
+          run(LibGnarkEIP196.EIP196_ADD_OPERATION_RAW_VALUE, x ++ y, LibGnarkEIP196.EIP196_PREALLOCATE_FOR_RESULT_BYTES, g1OffCurve)
       }
 
     def mul(p: ByteVector, k: ByteVector): Either[ZkError, ByteVector] =
-      (width(p, 64, "a G1 point"), width(k, 32, "a scalar")).tupled.flatMap {
-        case (x, s) => run(LibGnarkEIP196.EIP196_MUL_OPERATION_RAW_VALUE, x ++ s, LibGnarkEIP196.EIP196_PREALLOCATE_FOR_RESULT_BYTES)
+      (width(p, 64, ZkError.Encoding.G1Point), width(k, 32, ZkError.Encoding.Scalar)).tupled.flatMap {
+        case (x, s) =>
+          run(LibGnarkEIP196.EIP196_MUL_OPERATION_RAW_VALUE, x ++ s, LibGnarkEIP196.EIP196_PREALLOCATE_FOR_RESULT_BYTES, g1OffCurve)
       }
 
     def pairing(pairs: Vector[(ByteVector, ByteVector)]): Either[ZkError, Boolean] =
       if (pairs.isEmpty) true.asRight
       else
-        pairs.traverse { case (g1, g2) => (width(g1, 64, "a G1 point"), width(g2, 128, "a G2 point")).mapN(_ ++ _) }
+        pairs.traverse { case (g1, g2) => (width(g1, 64, ZkError.Encoding.G1Point), width(g2, 128, ZkError.Encoding.G2Point)).mapN(_ ++ _) }
           .flatMap(ps =>
             run(
               LibGnarkEIP196.EIP196_PAIR_OPERATION_RAW_VALUE,
               ps.foldLeft(ByteVector.empty)(_ ++ _),
-              LibGnarkEIP196.EIP196_PAIR_PREALLOCATE_FOR_RESULT_BYTES
+              LibGnarkEIP196.EIP196_PAIR_PREALLOCATE_FOR_RESULT_BYTES,
+              ZkError.PointReason.GnarkNotOnCurve
             )
           )
           .map(out => out == ByteVector.low(31) :+ 1.toByte)

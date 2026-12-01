@@ -12,6 +12,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError, SigmaProp, SigmaProver}
 import xyz.kd5ujc.crypto.signing._
+import xyz.kd5ujc.crypto.zk.ZkError
 
 import io.circe.{Json, parser}
 import org.scalacheck.Gen
@@ -77,7 +78,12 @@ object CryptoOpsSuite extends IOSuite with Checkers {
             cause(badPoint)
           )
         )
-        .and(expect(badG1.flatMap(r => cause(r)).exists(_.kind == CryptoCauseKind.Zk), s"$badG1"))
+        .and(
+          expect.same(
+            Some(CryptoCause.Zk(ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1)))),
+            badG1.flatMap(r => cause(r))
+          )
+        )
         .and(expect(shortG1.exists(r => crypto(r) && cause(r).isEmpty), s"a width the operation checks itself: $shortG1"))
     }
   }
@@ -184,19 +190,19 @@ object CryptoOpsSuite extends IOSuite with Checkers {
 
   private def run(jlvm: Jlvm, program: String, data: String, env: Map[String, CanonicalValue] = Map.empty): Outcome =
     jlvm.evaluate(
-      Parser.parse(program).fold(e => sys.error(e.toString), identity),
-      JsonSurface.parse(data).fold(e => sys.error(e.toString), identity),
+      JlvmFixtureFailure.value(Parser.parse(program)),
+      JlvmFixtureFailure.value(JsonSurface.parse(data)),
       env,
       Config()
     )
 
-  private def key(pk: xyz.kd5ujc.crypto.sigma.GroupElement): SigmaProp = SigmaProp.dlog(pk).fold(e => sys.error(e.message), identity)
+  private def key(pk: xyz.kd5ujc.crypto.sigma.GroupElement): SigmaProp = JlvmFixtureFailure.value(SigmaProp.dlog(pk))
   private def tuple(
     g: xyz.kd5ujc.crypto.sigma.GroupElement,
     h: xyz.kd5ujc.crypto.sigma.GroupElement,
     u: xyz.kd5ujc.crypto.sigma.GroupElement,
     v: xyz.kd5ujc.crypto.sigma.GroupElement
-  ): SigmaProp = SigmaProp.dhTuple(g, h, u, v).fold(e => sys.error(e.message), identity)
+  ): SigmaProp = JlvmFixtureFailure.value(SigmaProp.dhTuple(g, h, u, v))
 
   private def h(b:  ByteVector): String = "\"0x" + b.toHex + "\""
   private def pk(w: BigInt): ByteVector = Secp256k1Group.base(w).bytes
@@ -207,7 +213,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     secrets: Vector[BigInt],
     message: ByteVector
   ): IO[ByteVector] =
-    IO.fromEither(prop.leftMap(e => new IllegalArgumentException(e.message)))
+    IO.fromEither(prop.leftMap(JlvmFixtureFailure(_)))
       .flatMap(p => SigmaProver.prove[IO](p, secrets, message)(using summon, r))
       .flatMap(e => e.leftMap(SigmaProver.Failure(_)).liftTo[IO])
 
@@ -420,7 +426,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
 
   // ---- programs over verified facts (metakit's worked examples)
 
-  private def text(s: String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  private def text(s: String): CanonicalValue = JlvmFixtureFailure.value(CanonicalValue.text(s))
 
   /** The arguments of the first metakit zk vector of `op` whose expected result is `true`. */
   private def validArgs(op: String): IO[Vector[Json]] =
@@ -499,7 +505,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       val pair = s"""["$g1", "$g2"]"""
       def gas(n: Int) = run(b.jlvm, s"""{"bn254_pairing": [${List.fill(n)(pair).mkString(", ")}]}""", "{}").gasUsed.value
       val schedule = Config().schedule
-      val pairValue = JsonSurface.parse(pair).fold(e => sys.error(e.toString), identity)
+      val pairValue = JlvmFixtureFailure.value(JsonSurface.parse(pair))
       // one more array expression of two byte literals, and the pair's weight at the pairing's per-unit rate
       val perPair = 3 * schedule.literal.value + 2 * schedule.element.value + schedule.sized(Op.Bn254Pairing, Vector(pairValue)).value
       expect
@@ -580,7 +586,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     } yield CBytes(if (n == 0) ByteVector.empty else ByteVector(head +: tail))
 
   private def array(xs: Seq[CanonicalValue]): CanonicalValue =
-    CanonicalValue.array(xs.toVector).fold(e => sys.error(e.toString), identity)
+    JlvmFixtureFailure.value(CanonicalValue.array(xs.toVector))
 
   private val cryptoArg: Gen[CanonicalValue] = Gen.frequency(
     6 -> biasedBytes,
@@ -606,7 +612,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         expect(o == want, s"${op.wire}(${args.map(_.toString.take(48)).mkString(", ")}): expected $want, got $o")
       }
       def arr(vs:   CanonicalValue*): CanonicalValue = array(vs)
-      def node(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs.toList).fold(e => sys.error(e.toString), identity)
+      def node(kvs: (String, CanonicalValue)*): CanonicalValue = JlvmFixtureFailure.value(CanonicalValue.map(kvs.toList))
       def int(n:    Int): CanonicalValue = CInt(n)
       val g = CBytes(hex"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
       val identity33 = CBytes(ByteVector.low(33))
@@ -676,7 +682,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
 
   /** Random, mostly malformed proposition trees: unknown types, missing and extra fields, any k, identity points. */
   private def sigmaNode(depth: Int): Gen[CanonicalValue] = {
-    def m(kvs: List[(String, CanonicalValue)]) = CanonicalValue.map(kvs).fold(e => sys.error(e.toString), identity)
+    def m(kvs: List[(String, CanonicalValue)]) = JlvmFixtureFailure.value(CanonicalValue.map(kvs))
     val point = Gen.frequency(4 -> Gen.oneOf(knownBytes).map(CBytes(_): CanonicalValue), 3 -> biasedBytes)
     val tpe = Gen.oneOf("dlog", "dhtuple", "and", "or", "threshold", "xor", "", "DLOG").map(text)
     val leaf = for {
@@ -759,7 +765,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         )}}, ${h(proof)}, ${h(message)}]}"""
     def at(program: String, limit: Long) =
       b.jlvm
-        .evaluate(Parser.parse(program).fold(e => sys.error(e.toString), identity), CNull, Map.empty, Config(limit = GasLimit(Gas(limit))))
+        .evaluate(JlvmFixtureFailure.value(Parser.parse(program)), CNull, Map.empty, Config(limit = GasLimit(Gas(limit))))
     (
       prove(b.random, SigmaProp.dlog(Secp256k1Group.base(w)), Vector(w), message),
       prove(b.random, Right(tuple(g, base, g * w, base * w)), Vector(w), message)

@@ -8,12 +8,6 @@ import xyz.kd5ujc.crypto.signing.{Ed25519, Signature, SigningKey, VerifyingKey}
 import scodec.bits.ByteVector
 
 /**
- * A KES refusal, by kind: generated from `shared/schemas/crypto-errors.cddl`. `Exhausted` is a key that cannot evolve
- * further: its last period has been reached.
- */
-export xyz.kd5ujc.models.crypto_errors.KesError
-
-/**
  * Cardano's `SumKES Blake2b_256 (... (SingleKES Ed25519DSIGN))` of depth `d` (cardano-crypto-class
  * `Cardano.Crypto.KES.Sum`), byte-compatible: `Sum6KES` (d = 6, 64 periods) is the Praos hot key.
  *
@@ -31,6 +25,9 @@ final class CardanoSumKes private (val depth: Int) {
   val totalPeriods: Long = 1L << depth
   val signingKeyLength: Long = 32L + 96L * depth
   val signatureLength: Long = 64L + 64L * depth
+
+  private def width(subject: KesError.Subject, expected: Long, actual: Long): KesError =
+    KesError.Malformed(KesError.MalformedReason.Width(subject, expected, actual))
 
   private val blake = Hasher[Blake2b256]
   private def h(b: ByteVector): ByteVector = blake.digest(b).bytes
@@ -85,7 +82,7 @@ final class CardanoSumKes private (val depth: Int) {
         Either.cond(
           vkOf(right, d - 1) == vks.drop(32),
           Some(right ++ zeroSeed ++ vks),
-          KesError.InconsistentKey(s"r1 at depth $d does not match vk1")
+          KesError.InconsistentKey(KesError.Inconsistency.RightSeed(d))
         )
       } else update(inner, d - 1, t - half).map(_.map(_ ++ r1 ++ vks))
     }
@@ -99,11 +96,11 @@ final class CardanoSumKes private (val depth: Int) {
       val (r1, vk0, vk1) =
         (sk.slice(skLen(d - 1), skLen(d - 1) + 32), sk.slice(skLen(d - 1) + 32, skLen(d - 1) + 64), sk.drop(skLen(d - 1) + 64))
       for {
-        _ <- Either.cond((t >= half) == (r1 == zeroSeed), (), KesError.InconsistentKey(s"r1 state does not match period $t at depth $d"))
+        _ <- Either.cond((t >= half) == (r1 == zeroSeed), (), KesError.InconsistentKey(KesError.Inconsistency.RightSeedState(t, d)))
         _ <- Either.cond(
           vkOf(inner, d - 1) == (if (t < half) vk0 else vk1),
           (),
-          KesError.InconsistentKey(s"active subtree does not match its vk at depth $d")
+          KesError.InconsistentKey(KesError.Inconsistency.ActiveSubtree(d))
         )
         _ <- check(inner, d - 1, t % half)
       } yield ()
@@ -121,16 +118,12 @@ final class CardanoSumKes private (val depth: Int) {
 
   /** The period-0 key for a 32-byte seed (`genKeyKES`). */
   def generate(seed: ByteVector): Either[KesError, Key] =
-    Either.cond(seed.size == 32L, new Key(gen(seed, depth), 0L), KesError.Malformed("KES seed", s"expected 32 bytes, got ${seed.size}"))
+    Either.cond(seed.size == 32L, new Key(gen(seed, depth), 0L), width(KesError.Subject.Seed, 32L, seed.size))
 
   /** Loads Cardano's raw signing key (`kes.skey` payload) at the period the caller knows it to be at. */
   def load(raw: ByteVector, period: Long): Either[KesError, Key] =
     for {
-      _ <- Either.cond(
-        raw.size == signingKeyLength,
-        (),
-        KesError.Malformed("KES signing key", s"expected $signingKeyLength bytes, got ${raw.size}")
-      )
+      _ <- Either.cond(raw.size == signingKeyLength, (), width(KesError.Subject.SigningKey, signingKeyLength, raw.size))
       _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
       _ <- check(raw, depth, period)
     } yield new Key(raw, period)
@@ -159,12 +152,8 @@ final class CardanoSumKes private (val depth: Int) {
 
   def verify(vk: ByteVector, period: Long, message: ByteVector, signature: ByteVector): Either[KesError, Boolean] =
     for {
-      _ <- Either.cond(vk.size == 32L, (), KesError.Malformed("KES verifying key", s"expected 32 bytes, got ${vk.size}"))
-      _ <- Either.cond(
-        signature.size == signatureLength,
-        (),
-        KesError.Malformed("KES signature", s"expected $signatureLength bytes, got ${signature.size}")
-      )
+      _ <- Either.cond(vk.size == 32L, (), width(KesError.Subject.VerifyingKey, 32L, vk.size))
+      _ <- Either.cond(signature.size == signatureLength, (), width(KesError.Subject.Signature, signatureLength, signature.size))
       _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
     } yield verify(vk, depth, period, message, signature)
 }
@@ -179,7 +168,7 @@ object CardanoSumKes {
     Either.cond(
       depth >= 0 && depth <= MaxDepth,
       new CardanoSumKes(depth),
-      KesError.Malformed("KES depth", s"expected 0..$MaxDepth, got $depth")
+      KesError.Malformed(KesError.MalformedReason.Depth(depth, MaxDepth))
     )
 
   /** The Praos hot-key scheme. */

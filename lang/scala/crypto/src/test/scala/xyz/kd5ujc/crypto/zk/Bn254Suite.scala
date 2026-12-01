@@ -58,7 +58,7 @@ object Bn254Suite extends IOSuite with Checkers {
       engineOf(gnark).mul(x.take(64), x.drop(64))
     }
     replay("bn256Pairing", 14, label) { gnark => in =>
-      if (in.size % 192 != 0) Left(ZkError.Malformed("not whole pairs"))
+      if (in.size % 192 != 0) Left(ZkError.Malformed(ZkError.MalformedReason.PairingInputWidth(in.size)))
       else engineOf(gnark).pairing(in.grouped(192).map(c => c.take(64) -> c.drop(64)).toVector).map(word)
     }
   }
@@ -79,6 +79,45 @@ object Bn254Suite extends IOSuite with Checkers {
       .and(expect(generator.isDefined, "the generator decodes"))
       .and(expect.same(None, Bn254.mulG1(generator, Bn254.R)))
       .and(expect.same(Bn254.negG1(generator), Bn254.mulG1(generator, Bn254.R - 1)))
+  }
+
+  test("both engines refuse with the same exact reasons, except what gnark leaves unnamed: a coordinate, a pairing's curve") { gnark =>
+    IO {
+      import ZkError.{Coordinate, Encoding, Group, MalformedReason, PointReason}
+      def word(x: BigInt) = Bn254.be32(x)
+      val g2 = Bn254.encodeG2(Some(Sp1Groth16.VerifyingKey.gamma))
+      val offCurve = word(1) ++ word(3)
+      val nonCanonical = word(Bn254.P) ++ word(2)
+      val offTwist = g2.update(127, (g2(127) ^ 1).toByte)
+      val nonSubgroup = word(1) ++ word(2) ++
+        word(BigInt("19659275751359636165940301690575149581329631496732780143538578556285923319774")) ++
+        word(BigInt("7292567877523311580221095596750716176434782432868683424513645834767876293070"))
+      def refusals[A](f: Bn254Engine => Either[ZkError, A])(reference: ZkError, native: ZkError) =
+        expect.same(Left(reference), f(Bn254Engine.reference)).and(expect.same(Left(native), f(gnark)))
+      def same[A](f:   Bn254Engine => Either[ZkError, A])(e: ZkError) = refusals(f)(e, e)
+      def malformed(r: MalformedReason): ZkError = ZkError.Malformed(r)
+      def invalid(r:   PointReason): ZkError = ZkError.InvalidPoint(r)
+      same(_.add(g1.drop(1), g1))(malformed(MalformedReason.Width(Encoding.G1Point, 64, 63)))
+        .and(same(_.mul(g1, word(2).drop(1)))(malformed(MalformedReason.Width(Encoding.Scalar, 32, 31))))
+        .and(same(_.pairing(Vector(g1 -> g2.drop(1))))(malformed(MalformedReason.Width(Encoding.G2Point, 128, 127))))
+        .and(same(_.add(g1, offCurve))(invalid(PointReason.NotOnCurve(Group.G1))))
+        .and(same(_.mul(offCurve, word(2)))(invalid(PointReason.NotOnCurve(Group.G1))))
+        .and(same(_.pairing(Vector(g1 -> nonSubgroup)))(invalid(PointReason.NotInSubgroup)))
+        .and(
+          refusals(_.add(nonCanonical, g1))(
+            malformed(MalformedReason.NonCanonical(Coordinate.G1X)),
+            malformed(MalformedReason.GnarkNonCanonical)
+          )
+        )
+        .and(
+          refusals(_.pairing(Vector(g1 -> (word(Bn254.P) ++ g2.drop(32)))))(
+            malformed(MalformedReason.NonCanonical(Coordinate.G2XImag)),
+            malformed(MalformedReason.GnarkNonCanonical)
+          )
+        )
+        .and(refusals(_.pairing(Vector(offCurve -> g2)))(invalid(PointReason.NotOnCurve(Group.G1)), invalid(PointReason.GnarkNotOnCurve)))
+        .and(refusals(_.pairing(Vector(g1 -> offTwist)))(invalid(PointReason.NotOnCurve(Group.G2)), invalid(PointReason.GnarkNotOnCurve)))
+    }
   }
 
   test("gnark agrees with the reference on k·G and on sums of multiples, for random 256-bit scalars") { gnark =>

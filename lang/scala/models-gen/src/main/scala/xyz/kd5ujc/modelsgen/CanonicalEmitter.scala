@@ -346,6 +346,10 @@ object CanonicalEmitter {
     case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"))
     case Signing extends NativeErrorFamily(QName("crypto-errors", "crypto-error"))
     case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"))
+    case Vrf extends NativeErrorFamily(QName("crypto-errors", "vrf-error"))
+    case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"))
+    case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"))
+    case Groth16 extends NativeErrorFamily(QName("crypto-errors", "groth16-error"))
   }
 
   object NativeErrorFamily {

@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 
-import xyz.kd5ujc.crypto.CryptoVectors
+import xyz.kd5ujc.crypto.{CryptoFixtureFailure, CryptoVectors}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -20,13 +20,13 @@ object VrfVectors {
     Json.obj(
       "suite" -> V.name.asJson,
       "keys" -> CryptoVectors.seeds.map { seed =>
-        val kp = Vrf.fromSeed[S](seed).fold(e => sys.error(e.toString), identity)
+        val kp = Vrf.fromSeed[S](seed).left.map(CryptoFixtureFailure(_)).toTry.get
         Json.obj(
           "seed"         -> seed.toHex.asJson,
           "signingKey"   -> kp.signing.bytes.toHex.asJson,
           "verifyingKey" -> kp.verifying.bytes.toHex.asJson,
           "proofs" -> CryptoVectors.messages.map { alpha =>
-            val (pi, beta) = V.prove(kp.signing, alpha).fold(e => sys.error(e.toString), identity)
+            val (pi, beta) = V.prove(kp.signing, alpha).left.map(CryptoFixtureFailure(_)).toTry.get
             Json.obj("alpha" -> alpha.toHex.asJson, "pi" -> pi.bytes.toHex.asJson, "beta" -> beta.bytes.toHex.asJson)
           }.asJson
         )

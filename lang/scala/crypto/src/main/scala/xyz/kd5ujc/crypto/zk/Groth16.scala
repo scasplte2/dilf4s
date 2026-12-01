@@ -8,19 +8,6 @@ import xyz.kd5ujc.crypto.zk.Bn254.{G1, G2}
 import scodec.bits.{ByteVector, hex}
 
 /**
- * A Groth16 refusal, by kind: generated from `shared/schemas/crypto-errors.cddl`. `Malformed` is a wrong shape
- * (lengths, non-canonical field elements); `InvalidProof` well-formed but invalid (off-curve, outside the subgroup, the
- * identity, or an input outside Fr); `Rejected` a wrapper's framing check (SP1's selector, exit code or VK root).
- */
-export xyz.kd5ujc.models.crypto_errors.Groth16Error
-
-/** A BN254 refusal inside a Groth16 check: a malformed encoding is malformed, an invalid point an invalid proof. */
-private[zk] def groth16Of(e: ZkError): Groth16Error = e match {
-  case ZkError.Malformed(r)    => Groth16Error.Malformed(r)
-  case ZkError.InvalidPoint(r) => Groth16Error.InvalidProof(r)
-}
-
-/**
  * A Groth16 verifying key over BN254: `ic(0) + sum_i x_i ic(i + 1)` is the public-input commitment. Its points are
  * valid by construction ([[G1]], [[G2]]), so only the shape is checked here.
  */
@@ -39,7 +26,7 @@ object Groth16VerifyingKey {
     Either.cond(
       ic.nonEmpty,
       Groth16VerifyingKey(alpha, beta, gamma, delta, ic),
-      Groth16Error.Malformed("a verifying key needs at least the constant IC point")
+      Groth16Error.Malformed(Groth16Error.MalformedReason.EmptyIc)
     )
 }
 
@@ -54,26 +41,34 @@ object Groth16 {
 
   /** The engine validates every point; here only the identities, and A's coordinates, which negating it needs. */
   def verify(engine: Bn254Engine)(vk: Groth16VerifyingKey, proof: ByteVector, inputs: Vector[BigInt]): Either[Groth16Error, Unit] = {
+    import Groth16Error.{InvalidReason, MalformedReason, ProofCoordinate, ProofPoint}
     val (a, b, c) = (proof.take(64), proof.slice(64, 192), proof.drop(192))
-    def nonIdentity(p: ByteVector, role: String): Either[Groth16Error, Unit] =
-      Either.cond(p != ByteVector.low(p.size), (), Groth16Error.InvalidProof(s"$role is the identity"))
-    def field(w: ByteVector, role: String): Either[Groth16Error, BigInt] = {
+    def nonIdentity(p: ByteVector, point: ProofPoint): Either[Groth16Error, Unit] =
+      Either.cond(p != ByteVector.low(p.size), (), Groth16Error.InvalidProof(InvalidReason.Identity(point)))
+    def field(w: ByteVector, coordinate: ProofCoordinate): Either[Groth16Error, BigInt] = {
       val x = BigInt(1, w.toArray)
-      Either.cond(x < Bn254.P, x, Groth16Error.Malformed(s"$role is not a canonical field element"))
+      Either.cond(x < Bn254.P, x, Groth16Error.Malformed(MalformedReason.NonCanonical(coordinate)))
     }
-    def zk[A](r: Either[ZkError, A]): Either[Groth16Error, A] = r.leftMap(groth16Of)
+    def zk[A](r: Either[ZkError, A]): Either[Groth16Error, A] = r.leftMap(Groth16Error.of)
     for {
-      _  <- Either.cond(proof.size == ProofSize, (), Groth16Error.Malformed(s"a proof is $ProofSize bytes, got ${proof.size}"))
-      _  <- nonIdentity(a, "A") >> nonIdentity(b, "B") >> nonIdentity(c, "C")
-      ax <- field(a.take(32), "A.x")
-      ay <- field(a.drop(32), "A.y")
+      _ <- Either.cond(
+        proof.size == ProofSize,
+        (),
+        Groth16Error.Malformed(MalformedReason.Width(Groth16Error.Subject.Proof, ProofSize, proof.size))
+      )
+      _  <- nonIdentity(a, ProofPoint.A) >> nonIdentity(b, ProofPoint.B) >> nonIdentity(c, ProofPoint.C)
+      ax <- field(a.take(32), ProofCoordinate.AX)
+      ay <- field(a.drop(32), ProofCoordinate.AY)
       negA = Bn254.be32(ax) ++ Bn254.be32((Bn254.P - ay).mod(Bn254.P))
       _ <- Either.cond(
         inputs.size == vk.publicInputs,
         (),
-        Groth16Error.Malformed(s"expected ${vk.publicInputs} public inputs, got ${inputs.size}")
+        Groth16Error.Malformed(MalformedReason.InputCount(vk.publicInputs, inputs.size))
       )
-      _ <- Either.cond(inputs.forall(x => x >= 0 && x < Bn254.R), (), Groth16Error.InvalidProof("a public input is not in Fr"))
+      _ <- inputs.zipWithIndex.collectFirst {
+        case (x, i) if x < 0 || x >= Bn254.R => Groth16Error.InvalidProof(InvalidReason.InputNotInField(i))
+      }
+        .toLeft(())
       l <- inputs.zip(vk.ic.drop(1)).foldLeftM(vk.icBytes(0)) {
         case (acc, (x, p)) => zk(engine.mul(Bn254.encodeG1(Some(p)), Bn254.be32(x)).flatMap(engine.add(acc, _)))
       }
@@ -166,17 +161,16 @@ object Sp1Groth16 {
     BigInt(1, Hasher[Sha256].digest(publicValues).bytes.toArray) & ((BigInt(1) << 253) - 1)
 
   def verify(engine: Bn254Engine)(programVKey: ByteVector, publicValues: ByteVector, proofBytes: ByteVector): Either[Groth16Error, Unit] = {
+    import Groth16Error.{Framing, MalformedReason, Subject}
     def word(i: Int): BigInt = BigInt(1, proofBytes.slice(4L + 32L * i, 4L + 32L * (i + 1)).toArray)
+    def width(b: ByteVector, subject: Subject, n: Long): Either[Groth16Error, Unit] =
+      Either.cond(b.size == n, (), Groth16Error.Malformed(MalformedReason.Width(subject, n, b.size)))
     for {
-      _ <- Either.cond(programVKey.size == 32L, (), Groth16Error.Malformed(s"programVKey must be 32 bytes, got ${programVKey.size}"))
-      _ <- Either.cond(
-        proofBytes.size == ProofLength,
-        (),
-        Groth16Error.Malformed(s"proofBytes must be $ProofLength bytes, got ${proofBytes.size}")
-      )
-      _ <- Either.cond(proofBytes.take(4) == Selector, (), Groth16Error.Rejected("wrong verifier selector"))
-      _ <- Either.cond(word(0) == 0, (), Groth16Error.Rejected("non-zero exit code"))
-      _ <- Either.cond(word(1) == VkRoot, (), Groth16Error.Rejected("wrong VK root"))
+      _ <- width(programVKey, Subject.ProgramVKey, 32L)
+      _ <- width(proofBytes, Subject.Sp1ProofBytes, ProofLength)
+      _ <- Either.cond(proofBytes.take(4) == Selector, (), Groth16Error.Rejected(Framing.Selector))
+      _ <- Either.cond(word(0) == 0, (), Groth16Error.Rejected(Framing.ExitCode))
+      _ <- Either.cond(word(1) == VkRoot, (), Groth16Error.Rejected(Framing.VkRoot))
       inputs = Vector(BigInt(1, programVKey.toArray), hashPublicValues(publicValues), word(0), word(1), word(2))
       _ <- Groth16.verify(engine)(VerifyingKey, proofBytes.drop(4L + 32L * 3), inputs)
     } yield ()

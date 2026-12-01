@@ -32,9 +32,9 @@ import weaver.{Expectations, SimpleIOSuite}
 /**
  * The coverage gate of docs/specs/conformance.md §6 for the signing, key, VRF, KES, sigma and zk families: every case
  * of their error types has a vector row pinning it by kind, or an exemption with its reason. The error types are
- * generated from `shared/schemas/crypto-errors.cddl`; their cases come from the compiler (`Mirror.SumOf`), and the
- * path refusals (a choice of texts) from the generated `values`, so a new kind fails this suite until it is pinned or
- * exempted; the pinned kinds come from the committed vector files.
+ * native, with kinds generated from `shared/schemas/crypto-errors.cddl`; their cases come from the compiler
+ * (`Mirror.SumOf`), and the path refusals (a choice of texts) from the generated `values`, so a new kind fails this
+ * suite until it is pinned or exempted; the pinned kinds come from the committed vector files.
  */
 object CryptoRefusalCoverageSuite extends SimpleIOSuite {
 

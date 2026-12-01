@@ -1,10 +1,14 @@
 package xyz.kd5ujc.crypto
 
+import xyz.kd5ujc.crypto.kes.KesError
 import xyz.kd5ujc.crypto.keys.KeyError
 import xyz.kd5ujc.crypto.signing.CryptoError
 import xyz.kd5ujc.crypto.vrf.VrfError
+import xyz.kd5ujc.crypto.zk.{Groth16Error, ZkError}
+import xyz.kd5ujc.models.kes_vectors.{KesCheck, KesConstruction, KesOutcome}
 
-final case class CryptoFixtureFailure(error: CryptoError | KeyError | VrfError) extends RuntimeException {
+final case class CryptoFixtureFailure(error: CryptoError | KeyError | VrfError | KesError | ZkError | Groth16Error)
+    extends RuntimeException {
   override def getMessage: String = error.toString
 }
 
@@ -20,6 +24,8 @@ private[crypto] enum FixtureInvariant {
   )
   case Derivation(expected: xyz.kd5ujc.models.crypto_errors.KeyErrorKind, actual: Option[xyz.kd5ujc.models.crypto_errors.KeyErrorKind])
   case Vrf(expected: Option[xyz.kd5ujc.models.crypto_errors.VrfErrorKind], actual: Option[xyz.kd5ujc.models.crypto_errors.VrfErrorKind])
+  case Kes(construction: KesConstruction, check: KesCheck, expected: KesOutcome, actual: KesOutcome)
+  case MissingKesKey(period: Long)
   case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch
 }
 

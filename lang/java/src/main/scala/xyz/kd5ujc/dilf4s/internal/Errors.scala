@@ -170,26 +170,28 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.KeyError.InvalidPath(pathRefusal(reason.refusal), e.message)
     }
 
-  def vrfError(e: xyz.kd5ujc.models.crypto_errors.VrfError): xyz.kd5ujc.dilf4s.error.VrfError =
+  def vrfError(e: xyz.kd5ujc.crypto.vrf.VrfError): xyz.kd5ujc.dilf4s.error.VrfError =
     e match {
-      case xyz.kd5ujc.models.crypto_errors.VrfError.Malformed(what, reason) => new xyz.kd5ujc.dilf4s.error.VrfError.Malformed(what, reason)
-      case xyz.kd5ujc.models.crypto_errors.VrfError.InvalidPublicKey        => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidPublicKey()
-      case xyz.kd5ujc.models.crypto_errors.VrfError.SmallOrderPublicKey     => new xyz.kd5ujc.dilf4s.error.VrfError.SmallOrderPublicKey()
-      case xyz.kd5ujc.models.crypto_errors.VrfError.InvalidGamma            => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidGamma()
-      case xyz.kd5ujc.models.crypto_errors.VrfError.NonCanonicalScalar      => new xyz.kd5ujc.dilf4s.error.VrfError.NonCanonicalScalar()
-      case xyz.kd5ujc.models.crypto_errors.VrfError.ChallengeMismatch       => new xyz.kd5ujc.dilf4s.error.VrfError.ChallengeMismatch()
-      case xyz.kd5ujc.models.crypto_errors.VrfError.KeyMismatch             => new xyz.kd5ujc.dilf4s.error.VrfError.KeyMismatch()
-      case xyz.kd5ujc.models.crypto_errors.VrfError.HashToCurveFailed(reason) =>
-        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveFailed(reason)
+      case xyz.kd5ujc.crypto.vrf.VrfError.Malformed(subject, expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.Malformed(subject.label, s"expected $expected bytes, got $actual")
+      case xyz.kd5ujc.crypto.vrf.VrfError.InvalidPublicKey    => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidPublicKey()
+      case xyz.kd5ujc.crypto.vrf.VrfError.SmallOrderPublicKey => new xyz.kd5ujc.dilf4s.error.VrfError.SmallOrderPublicKey()
+      case xyz.kd5ujc.crypto.vrf.VrfError.InvalidGamma        => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidGamma()
+      case xyz.kd5ujc.crypto.vrf.VrfError.NonCanonicalScalar  => new xyz.kd5ujc.dilf4s.error.VrfError.NonCanonicalScalar()
+      case xyz.kd5ujc.crypto.vrf.VrfError.ChallengeMismatch   => new xyz.kd5ujc.dilf4s.error.VrfError.ChallengeMismatch()
+      case xyz.kd5ujc.crypto.vrf.VrfError.KeyMismatch         => new xyz.kd5ujc.dilf4s.error.VrfError.KeyMismatch()
+      case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveFailed(reason) =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveFailed(reason.message)
     }
 
-  def kesError(e: xyz.kd5ujc.models.crypto_errors.KesError): xyz.kd5ujc.dilf4s.error.KesError =
+  def kesError(e: xyz.kd5ujc.crypto.kes.KesError): xyz.kd5ujc.dilf4s.error.KesError =
     e match {
-      case xyz.kd5ujc.models.crypto_errors.KesError.Malformed(what, reason) => new xyz.kd5ujc.dilf4s.error.KesError.Malformed(what, reason)
-      case xyz.kd5ujc.models.crypto_errors.KesError.PeriodOutOfRange(period, total) =>
+      case xyz.kd5ujc.crypto.kes.KesError.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.KesError.Malformed(reason.what, reason.message)
+      case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, total) =>
         new xyz.kd5ujc.dilf4s.error.KesError.PeriodOutOfRange(period, total)
-      case xyz.kd5ujc.models.crypto_errors.KesError.Exhausted(period)       => new xyz.kd5ujc.dilf4s.error.KesError.Exhausted(period)
-      case xyz.kd5ujc.models.crypto_errors.KesError.InconsistentKey(reason) => new xyz.kd5ujc.dilf4s.error.KesError.InconsistentKey(reason)
+      case xyz.kd5ujc.crypto.kes.KesError.Exhausted(period) => new xyz.kd5ujc.dilf4s.error.KesError.Exhausted(period)
+      case xyz.kd5ujc.crypto.kes.KesError.InconsistentKey(reason) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.InconsistentKey(reason.message)
     }
 
   def sigmaError(e: xyz.kd5ujc.crypto.sigma.SigmaError): xyz.kd5ujc.dilf4s.error.SigmaError =
@@ -203,19 +205,19 @@ object Errors {
       case xyz.kd5ujc.crypto.sigma.SigmaError.ResponseOutOfRange => new xyz.kd5ujc.dilf4s.error.SigmaError.ResponseOutOfRange()
     }
 
-  def zkError(e: xyz.kd5ujc.models.crypto_errors.ZkError): xyz.kd5ujc.dilf4s.error.ZkError =
+  def zkError(e: xyz.kd5ujc.crypto.zk.ZkError): xyz.kd5ujc.dilf4s.error.ZkError =
     e match {
-      case xyz.kd5ujc.models.crypto_errors.ZkError.Malformed(reason)    => new xyz.kd5ujc.dilf4s.error.ZkError.Malformed(reason)
-      case xyz.kd5ujc.models.crypto_errors.ZkError.InvalidPoint(reason) => new xyz.kd5ujc.dilf4s.error.ZkError.InvalidPoint(reason)
+      case xyz.kd5ujc.crypto.zk.ZkError.Malformed(reason)    => new xyz.kd5ujc.dilf4s.error.ZkError.Malformed(reason.message)
+      case xyz.kd5ujc.crypto.zk.ZkError.InvalidPoint(reason) => new xyz.kd5ujc.dilf4s.error.ZkError.InvalidPoint(reason.message)
     }
 
-  def groth16Error(e: xyz.kd5ujc.models.crypto_errors.Groth16Error): xyz.kd5ujc.dilf4s.error.Groth16Error =
+  def groth16Error(e: xyz.kd5ujc.crypto.zk.Groth16Error): xyz.kd5ujc.dilf4s.error.Groth16Error =
     e match {
-      case xyz.kd5ujc.models.crypto_errors.Groth16Error.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.Groth16Error.Malformed(reason)
-      case xyz.kd5ujc.models.crypto_errors.Groth16Error.InvalidProof(reason) =>
-        new xyz.kd5ujc.dilf4s.error.Groth16Error.InvalidProof(reason)
-      case xyz.kd5ujc.models.crypto_errors.Groth16Error.PairingCheckFailed => new xyz.kd5ujc.dilf4s.error.Groth16Error.PairingCheckFailed()
-      case xyz.kd5ujc.models.crypto_errors.Groth16Error.Rejected(reason)   => new xyz.kd5ujc.dilf4s.error.Groth16Error.Rejected(reason)
+      case xyz.kd5ujc.crypto.zk.Groth16Error.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.Groth16Error.Malformed(reason.message)
+      case xyz.kd5ujc.crypto.zk.Groth16Error.InvalidProof(reason) =>
+        new xyz.kd5ujc.dilf4s.error.Groth16Error.InvalidProof(reason.message)
+      case xyz.kd5ujc.crypto.zk.Groth16Error.PairingCheckFailed => new xyz.kd5ujc.dilf4s.error.Groth16Error.PairingCheckFailed()
+      case xyz.kd5ujc.crypto.zk.Groth16Error.Rejected(reason)   => new xyz.kd5ujc.dilf4s.error.Groth16Error.Rejected(reason.message)
     }
 
   def merkleError(e: xyz.kd5ujc.models.proofs_errors.MerkleError): xyz.kd5ujc.dilf4s.error.MerkleError =

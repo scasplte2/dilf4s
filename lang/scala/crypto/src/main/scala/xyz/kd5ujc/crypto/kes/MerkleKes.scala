@@ -34,6 +34,9 @@ private[kes] object MerkleKes {
 
   def leafVk(seed: ByteVector): ByteVector = Ed25519.publicKeyOf.verifyingKey(new SigningKey[Ed25519](seed)).bytes
 
+  def width(subject: KesError.Subject, expected: Long, actual: Long): KesError =
+    KesError.Malformed(KesError.MalformedReason.Width(subject, expected, actual))
+
   def eraseActiveLeaf(t: Tree): Tree = t match {
     case Leaf(_, vk)              => Leaf(None, vk)
     case Node(active, seed, l, r) => Node(eraseActiveLeaf(active), seed, l, r)
@@ -113,7 +116,7 @@ private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
           .map(gen(_, d - 1))
           .filter(root(_) == r)
           .map(sub => Node(sub, None, l, r): Tree)
-          .toRight(KesError.InconsistentKey(s"the right seed at height $d does not match its root"))
+          .toRight(KesError.InconsistentKey(KesError.Inconsistency.RightSeed(d)))
       else evolve(active, d - 1, period - half).map(Node(_, None, l, r))
   }
 
@@ -150,7 +153,7 @@ private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
         case (true, true) => (Leaf(None, vk): Tree).asRight
         // an active leaf is checked against its key, never by its bytes: an all-zero seed is a valid Ed25519 seed
         case (false, _) if leafVk(seed) == vk => (Leaf(Some(seed), vk): Tree).asRight
-        case _                                => KesError.InconsistentKey("leaf seed and verifying key disagree").asLeft
+        case _                                => KesError.InconsistentKey(KesError.Inconsistency.LeafKey).asLeft
       }
     } else {
       val half = 1L << (d - 1)
@@ -162,12 +165,12 @@ private[kes] final class MerkleKesOps[H](implicit H: Hasher[H]) {
         _ <- Either.cond(
           (period < half) == (seed != Zero32),
           (),
-          KesError.InconsistentKey(s"right seed state does not match period $period at height $d")
+          KesError.InconsistentKey(KesError.Inconsistency.RightSeedState(period, d))
         )
         _ <- Either.cond(
           root(active) == (if (period < half) l else r),
           (),
-          KesError.InconsistentKey(s"active subtree root mismatch at height $d")
+          KesError.InconsistentKey(KesError.Inconsistency.ActiveSubtree(d))
         )
       } yield Node(active, Option.when(period < half)(seed), l, r)
     }
@@ -189,11 +192,11 @@ final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
   }
 
   def generate(seed: ByteVector): Either[KesError, Key] =
-    Either.cond(seed.size == 32L, new Key(gen(seed, height), 0L), KesError.Malformed("KES seed", s"expected 32 bytes, got ${seed.size}"))
+    Either.cond(seed.size == 32L, new Key(gen(seed, height), 0L), width(KesError.Subject.Seed, 32L, seed.size))
 
   def load(raw: ByteVector, period: Long): Either[KesError, Key] =
     for {
-      _ <- Either.cond(raw.size == keyLength, (), KesError.Malformed("KES key", s"expected $keyLength bytes, got ${raw.size}"))
+      _ <- Either.cond(raw.size == keyLength, (), width(KesError.Subject.SigningKey, keyLength, raw.size))
       _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
       t <- decode(raw, height, period, leafErased = false)
     } yield new Key(t, period)
@@ -202,7 +205,9 @@ final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
   def verifyingKey(key: Key): ByteVector = root(key.tree)
 
   def sign(key: Key, message: ByteVector): Either[KesError, ByteVector] =
-    ops.sign(key.tree, height, key.period, message).toRight(KesError.InconsistentKey("the active leaf is erased"))
+    ops
+      .sign(key.tree, height, key.period, message)
+      .toRight(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(KesError.TreeRole.Sum)))
 
   def evolve(key: Key): Either[KesError, Key] =
     ops
@@ -225,12 +230,8 @@ final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
 
   def verify(vk: ByteVector, period: Long, message: ByteVector, signature: ByteVector): Either[KesError, Boolean] =
     for {
-      _ <- Either.cond(vk.size == n, (), KesError.Malformed("KES verifying key", s"expected $n bytes, got ${vk.size}"))
-      _ <- Either.cond(
-        signature.size == signatureLength,
-        (),
-        KesError.Malformed("KES signature", s"expected $signatureLength bytes, got ${signature.size}")
-      )
+      _ <- Either.cond(vk.size == n, (), width(KesError.Subject.VerifyingKey, n, vk.size))
+      _ <- Either.cond(signature.size == signatureLength, (), width(KesError.Subject.Signature, signatureLength, signature.size))
       _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
     } yield ops.verify(vk, height, period, message, signature)
 }
@@ -242,12 +243,8 @@ object KesSum {
 
   def apply[H](height: Int)(implicit H: Hasher[H]): Either[KesError, KesSum[H]] =
     for {
-      _ <- Either.cond(
-        H.outputSize >= 32L,
-        (),
-        KesError.Malformed("KES hash", s"${H.name} has a ${H.outputSize}-byte output; at least 32 required")
-      )
-      _ <- Either.cond(height >= 0 && height <= MaxHeight, (), KesError.Malformed("KES height", s"expected 0..$MaxHeight, got $height"))
+      _ <- Either.cond(H.outputSize >= 32L, (), KesError.Malformed(KesError.MalformedReason.HashOutput(H.outputSize, 32L)))
+      _ <- Either.cond(height >= 0 && height <= MaxHeight, (), KesError.Malformed(KesError.MalformedReason.Height(height, MaxHeight)))
     } yield new KesSum[H](height)
 }
 
@@ -286,12 +283,12 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
     val sub = gen(subSeed, subHeight)
     ops
       .sign(superTree, superHeight, superPeriod, productMessage(root(sub)))
-      .toRight(KesError.InconsistentKey("the super leaf is erased"))
+      .toRight(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(KesError.TreeRole.Super)))
       .map(sig => new Key(eraseActiveLeaf(superTree), sub, next, sig, period))
   }
 
   def generate(seed: ByteVector): Either[KesError, Key] =
-    Either.cond(seed.size == 32L, expand(seed), KesError.Malformed("KES seed", s"expected 32 bytes, got ${seed.size}")).flatMap {
+    Either.cond(seed.size == 32L, expand(seed), width(KesError.Subject.Seed, 32L, seed.size)).flatMap {
       case (superSeed, chainSeed) => certify(gen(superSeed, superHeight), 0L, chainSeed, 0L)
     }
 
@@ -300,7 +297,7 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
   def sign(key: Key, message: ByteVector): Either[KesError, ByteVector] =
     ops
       .sign(key.subTree, subHeight, key.period % subPeriods, message)
-      .toRight(KesError.InconsistentKey("the sub leaf is erased"))
+      .toRight(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(KesError.TreeRole.Sub)))
       .map(sub => key.superSig ++ root(key.subTree) ++ sub)
 
   def evolve(key: Key): Either[KesError, Key] = {
@@ -318,7 +315,7 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
     val (supLen, subLen) = (encodedLength(superHeight), encodedLength(subHeight))
     val (tSup, tSub) = (period / subPeriods, period % subPeriods)
     for {
-      _   <- Either.cond(raw.size == keyLength, (), KesError.Malformed("KES key", s"expected $keyLength bytes, got ${raw.size}"))
+      _   <- Either.cond(raw.size == keyLength, (), width(KesError.Subject.SigningKey, keyLength, raw.size))
       _   <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
       sup <- decode(raw.take(supLen), superHeight, tSup, leafErased = true)
       sub <- decode(raw.slice(supLen, supLen + subLen), subHeight, tSub, leafErased = false)
@@ -326,7 +323,7 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
       _ <- Either.cond(
         ops.verify(root(sup), superHeight, tSup, productMessage(root(sub)), sig),
         (),
-        KesError.InconsistentKey("the super signature does not certify the sub tree")
+        KesError.InconsistentKey(KesError.Inconsistency.UncertifiedSubtree)
       )
     } yield new Key(sup, sub, next, sig, period)
   }
@@ -346,12 +343,8 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
 
   def verify(vk: ByteVector, period: Long, message: ByteVector, signature: ByteVector): Either[KesError, Boolean] =
     for {
-      _ <- Either.cond(vk.size == n, (), KesError.Malformed("KES verifying key", s"expected $n bytes, got ${vk.size}"))
-      _ <- Either.cond(
-        signature.size == signatureLength,
-        (),
-        KesError.Malformed("KES signature", s"expected $signatureLength bytes, got ${signature.size}")
-      )
+      _ <- Either.cond(vk.size == n, (), width(KesError.Subject.VerifyingKey, n, vk.size))
+      _ <- Either.cond(signature.size == signatureLength, (), width(KesError.Subject.Signature, signatureLength, signature.size))
       _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
     } yield {
       val supLen = ops.signatureLength(superHeight)
@@ -364,16 +357,11 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
 object KesProduct {
   def apply[H](superHeight: Int, subHeight: Int)(implicit H: Hasher[H]): Either[KesError, KesProduct[H]] =
     for {
-      _ <- Either.cond(
-        H.outputSize >= 32L,
-        (),
-        KesError.Malformed("KES hash", s"${H.name} has a ${H.outputSize}-byte output; at least 32 required")
-      )
+      _ <- Either.cond(H.outputSize >= 32L, (), KesError.Malformed(KesError.MalformedReason.HashOutput(H.outputSize, 32L)))
       _ <- Either.cond(
         superHeight >= 0 && subHeight >= 0 && superHeight.toLong + subHeight.toLong <= KesSum.MaxHeight,
         (),
-        KesError
-          .Malformed("KES heights", s"expected non-negative heights summing to at most ${KesSum.MaxHeight}, got ($superHeight, $subHeight)")
+        KesError.Malformed(KesError.MalformedReason.Heights(superHeight, subHeight, KesSum.MaxHeight))
       )
     } yield new KesProduct[H](superHeight, subHeight)
 }

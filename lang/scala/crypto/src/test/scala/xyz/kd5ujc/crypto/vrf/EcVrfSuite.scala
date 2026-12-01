@@ -125,15 +125,20 @@ object EcVrfSuite extends SimpleIOSuite with Checkers {
     val kp = Vrf.fromSeed[EcVrfTai](ByteVector.fill(32)(9)).toOption.get
     val (pi, _) = Vrf.tai.prove(kp.signing, hex"").toOption.get
     val l = Curve25519Maps.le32(Curve25519Maps.L)
-    def malformed(e: Either[VrfError, ?]) = e match {
-      case Left(VrfError.Malformed(_, _)) => true
-      case _                              => false
-    }
     val identity = hex"0100000000000000000000000000000000000000000000000000000000000000"
     val negZero = hex"0100000000000000000000000000000000000000000000000000000000000080"
     val nonCanonical = hex"edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
-    expect(malformed(Vrf.tai.verifyBytes(kp.verifying.bytes.drop(1), hex"", pi.bytes)), "31-byte key")
-      .and(expect(malformed(Vrf.tai.verifyBytes(kp.verifying.bytes, hex"", pi.bytes.drop(1))), "79-byte proof"))
+    expect
+      .same(
+        Left(VrfError.Malformed(VrfError.Subject.PublicKey(Vrf.Suite.Tai), 32, 31)),
+        Vrf.tai.verifyBytes(kp.verifying.bytes.drop(1), hex"", pi.bytes)
+      )
+      .and(
+        expect.same(
+          Left(VrfError.Malformed(VrfError.Subject.Proof(Vrf.Suite.Tai), 80, 79)),
+          Vrf.tai.verifyBytes(kp.verifying.bytes, hex"", pi.bytes.drop(1))
+        )
+      )
       .and(expect.same(Left(VrfError.SmallOrderPublicKey), Vrf.tai.verifyBytes(identity, hex"", pi.bytes)))
       .and(expect.same(Left(VrfError.InvalidPublicKey), Vrf.tai.verifyBytes(negZero, hex"", pi.bytes)))
       .and(expect.same(Left(VrfError.InvalidPublicKey), Vrf.tai.verifyBytes(nonCanonical, hex"", pi.bytes)))

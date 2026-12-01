@@ -22,36 +22,6 @@ object CryptoErrorKind {
   )
 }
 
-/**
- * `groth16-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[Groth16ErrorKind]]).
- *
- * A Groth16 refusal (zk.md section 2): a wrong shape; a point off the curve, outside the subgroup or the identity, or
- * an input not in Fr; the pairing equation failing; or a wrapper's framing (SP1's selector, exit code or VK root).
- */
-sealed trait Groth16Error extends Product with Serializable {
-
-  /** This error's kind. */
-  def kind: Groth16ErrorKind
-}
-
-object Groth16Error {
-  final case class Malformed(reason: String) extends Groth16Error {
-    def kind: Groth16ErrorKind = Groth16ErrorKind.Malformed
-  }
-
-  final case class InvalidProof(reason: String) extends Groth16Error {
-    def kind: Groth16ErrorKind = Groth16ErrorKind.InvalidProof
-  }
-
-  case object PairingCheckFailed extends Groth16Error {
-    def kind: Groth16ErrorKind = Groth16ErrorKind.PairingCheckFailed
-  }
-
-  final case class Rejected(reason: String) extends Groth16Error {
-    def kind: Groth16ErrorKind = Groth16ErrorKind.Rejected
-  }
-}
-
 enum Groth16ErrorKind(val wire: String) {
   case Malformed extends Groth16ErrorKind("Malformed")
   case InvalidProof extends Groth16ErrorKind("InvalidProof")
@@ -70,36 +40,6 @@ object Groth16ErrorKind {
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[Groth16ErrorKind](v, List(), List(("Malformed", Groth16ErrorKind.Malformed), ("InvalidProof", Groth16ErrorKind.InvalidProof), ("PairingCheckFailed", Groth16ErrorKind.PairingCheckFailed), ("Rejected", Groth16ErrorKind.Rejected)))
   )
-}
-
-/**
- * `kes-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[KesErrorKind]]).
- *
- * A KES refusal (kes.md section 5): a wrong size, a period outside [0, total), a key at its last period asked to
- * evolve, or a key whose parts disagree.
- */
-sealed trait KesError extends Product with Serializable {
-
-  /** This error's kind. */
-  def kind: KesErrorKind
-}
-
-object KesError {
-  final case class Malformed(what: String, reason: String) extends KesError {
-    def kind: KesErrorKind = KesErrorKind.Malformed
-  }
-
-  final case class PeriodOutOfRange(period: Long, total: Long) extends KesError {
-    def kind: KesErrorKind = KesErrorKind.PeriodOutOfRange
-  }
-
-  final case class Exhausted(period: Long) extends KesError {
-    def kind: KesErrorKind = KesErrorKind.Exhausted
-  }
-
-  final case class InconsistentKey(reason: String) extends KesError {
-    def kind: KesErrorKind = KesErrorKind.InconsistentKey
-  }
 }
 
 enum KesErrorKind(val wire: String) {
@@ -191,52 +131,6 @@ object SigmaErrorKind {
   )
 }
 
-/**
- * `vrf-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[VrfErrorKind]]).
- *
- * A VRF refusal (vrf.md section 3). Malformed is a wrong length; KeyMismatch a draft-03 signing key whose stored
- * public key is not its seed's; HashToCurveFailed is TAI finding no point in 256 counters (probability about 2^-256).
- */
-sealed trait VrfError extends Product with Serializable {
-
-  /** This error's kind. */
-  def kind: VrfErrorKind
-}
-
-object VrfError {
-  final case class Malformed(what: String, reason: String) extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.Malformed
-  }
-
-  case object InvalidPublicKey extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.InvalidPublicKey
-  }
-
-  case object SmallOrderPublicKey extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.SmallOrderPublicKey
-  }
-
-  case object InvalidGamma extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.InvalidGamma
-  }
-
-  case object NonCanonicalScalar extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.NonCanonicalScalar
-  }
-
-  case object ChallengeMismatch extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.ChallengeMismatch
-  }
-
-  case object KeyMismatch extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.KeyMismatch
-  }
-
-  final case class HashToCurveFailed(reason: String) extends VrfError {
-    def kind: VrfErrorKind = VrfErrorKind.HashToCurveFailed
-  }
-}
-
 enum VrfErrorKind(val wire: String) {
   case Malformed extends VrfErrorKind("Malformed")
   case InvalidPublicKey extends VrfErrorKind("InvalidPublicKey")
@@ -259,28 +153,6 @@ object VrfErrorKind {
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[VrfErrorKind](v, List(), List(("Malformed", VrfErrorKind.Malformed), ("InvalidPublicKey", VrfErrorKind.InvalidPublicKey), ("SmallOrderPublicKey", VrfErrorKind.SmallOrderPublicKey), ("InvalidGamma", VrfErrorKind.InvalidGamma), ("NonCanonicalScalar", VrfErrorKind.NonCanonicalScalar), ("ChallengeMismatch", VrfErrorKind.ChallengeMismatch), ("KeyMismatch", VrfErrorKind.KeyMismatch), ("HashToCurveFailed", VrfErrorKind.HashToCurveFailed)))
   )
-}
-
-/**
- * `zk-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[ZkErrorKind]]).
- *
- * A BN254 operation's refusal (zk.md section 1): a wrong length or a coordinate not below p; or a point off the curve
- * or twist, or a G2 point outside the order-r subgroup.
- */
-sealed trait ZkError extends Product with Serializable {
-
-  /** This error's kind. */
-  def kind: ZkErrorKind
-}
-
-object ZkError {
-  final case class Malformed(reason: String) extends ZkError {
-    def kind: ZkErrorKind = ZkErrorKind.Malformed
-  }
-
-  final case class InvalidPoint(reason: String) extends ZkError {
-    def kind: ZkErrorKind = ZkErrorKind.InvalidPoint
-  }
 }
 
 enum ZkErrorKind(val wire: String) {
