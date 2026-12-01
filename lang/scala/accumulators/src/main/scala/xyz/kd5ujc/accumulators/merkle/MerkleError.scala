@@ -43,6 +43,12 @@ enum MerkleError {
 
 object MerkleError {
 
+  /**
+   * A mismatch holding detached, digest-width copies of both roots: a digest can be a view of a larger caller buffer,
+   * and a refusal must not keep it reachable (docs/specs/conformance.md §8).
+   */
+  def rootMismatch(expected: ByteVector, computed: ByteVector): MerkleError = RootMismatch(expected.copy, computed.copy)
+
   /** Which proof a path belongs to. */
   enum ProofForm {
     case Inclusion, Consistency

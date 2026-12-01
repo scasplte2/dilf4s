@@ -65,7 +65,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       PoseidonMerkleError.OccupiedPosition(3L) -> new JPoseidonMerkle.OccupiedPosition(3L),
       PoseidonMerkleError.Encoding(
         PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(254L))
-      ) -> new JPoseidonMerkle.Encoding("the root is not below r (254 bits)")
+      ) -> new JPoseidonMerkle.Encoding("the root is outside [0, r) (254 bits)")
     )
     expect
       .same(PoseidonMerkleErrorKind.values.toVector, cases.map(_._1.kind))
@@ -82,11 +82,23 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       case _                   => None
     }
     expect
-      .same(Some(new JPoseidonMerkle.Encoding("sibling 1 is not below r (254 bits)")), err(Proofs.poseidonProofCheck(proof)))
+      .same(Some(new JPoseidonMerkle.Encoding("sibling 1 is outside [0, r) (254 bits)")), err(Proofs.poseidonProofCheck(proof)))
       .and(
         expect.same(
-          Some(new JPoseidonMerkle.Encoding("leaf 0 is not below r (254 bits)")),
+          Some(new JPoseidonMerkle.Encoding("leaf 0 is outside [0, r) (254 bits)")),
           err(Proofs.poseidonTreeRoot(2, List[java.util.Map.Entry[BigInteger, BigInteger]](entry).asJava))
+        )
+      )
+      .and(
+        expect.same(
+          Some(new JPoseidonMerkle.Encoding("the leaf is outside [0, r) (1 bits)")),
+          err(
+            Proofs.poseidonVerifyInclusion(
+              BigInteger.valueOf(-2),
+              new Poseidon.MerkleProof(BigInteger.ZERO, List(BigInteger.ZERO).asJava),
+              BigInteger.ZERO
+            )
+          )
         )
       )
       .and(

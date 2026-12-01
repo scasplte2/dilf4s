@@ -37,7 +37,7 @@ final class Trie[H] private (
   private[trie] def storedNodes: TreeMap[Digest[H], (Node[H], Int)] = nodes
   private[trie] def rootOption: Option[Digest[H]] = rootHash
 
-  private def node(h: Digest[H]): Result[Node[H]] = nodes.get(h).map(_._1).toRight(TrieError.MissingNode(h.bytes))
+  private def node(h: Digest[H]): Result[Node[H]] = nodes.get(h).map(_._1).toRight(TrieError.missingNode(h.bytes))
 
   def get(key: ByteVector): Result[Option[Digest[H]]] =
     mode.path(key).flatMap(p => TrieEngine.get[Result, H](node, rootHash, p))

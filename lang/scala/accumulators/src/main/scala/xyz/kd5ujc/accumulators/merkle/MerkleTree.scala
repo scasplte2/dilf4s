@@ -227,7 +227,7 @@ object MerkleVerifier {
       walkInclusion(proof.path.toList, proof.index, proof.size - 1, leafHash).flatMap {
         case (sn, computed) =>
           if (sn != 0) MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Inclusion)).asLeft
-          else Either.cond(computed == root, (), MerkleError.RootMismatch(root.bytes, computed.bytes))
+          else Either.cond(computed == root, (), MerkleError.rootMismatch(root.bytes, computed.bytes))
       }
 
   @tailrec
@@ -263,8 +263,8 @@ object MerkleVerifier {
           walkConsistency(rest, fn, sn, first, first).flatMap {
             case (s, fr, sr) =>
               if (s != 0) MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Consistency)).asLeft
-              else if (fr != oldRoot) MerkleError.RootMismatch(oldRoot.bytes, fr.bytes).asLeft
-              else Either.cond(sr == newRoot, (), MerkleError.RootMismatch(newRoot.bytes, sr.bytes))
+              else if (fr != oldRoot) MerkleError.rootMismatch(oldRoot.bytes, fr.bytes).asLeft
+              else Either.cond(sr == newRoot, (), MerkleError.rootMismatch(newRoot.bytes, sr.bytes))
           }
       }
     }

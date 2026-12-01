@@ -71,7 +71,7 @@ object PoseidonMerkleError {
       case Canonical(cause)                                       => s"the proof does not encode: $cause"
       case Decode(cause)                                          => cause.message
       case ProofWeight(limit)                                     => s"the input weighs over $limit"
-      case Element(subject, PoseidonError.NonCanonical(bits))     => s"${subject.label} is not below r ($bits bits)"
+      case Element(subject, PoseidonError.NonCanonical(bits))     => s"${subject.label} is outside [0, r) ($bits bits)"
       case Element(subject, PoseidonError.InputCount(count, max)) => s"${subject.label}: $count inputs, not 1..$max"
     }
   }

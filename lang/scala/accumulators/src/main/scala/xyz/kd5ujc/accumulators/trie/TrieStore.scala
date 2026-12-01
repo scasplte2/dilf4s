@@ -214,7 +214,7 @@ object TrieStore {
 
     private def entry(h: Digest[H]): F[Option[(Node[H], Int)]] = raw.get(nodeKey(h)).flatMap(_.traverse(decodeEntry(h, _)))
 
-    private def node(h: Digest[H]): F[Node[H]] = entry(h).flatMap(_.fold(failT[Node[H]](TrieError.MissingNode(h.bytes)))(e => e._1.pure[F]))
+    private def node(h: Digest[H]): F[Node[H]] = entry(h).flatMap(_.fold(failT[Node[H]](TrieError.missingNode(h.bytes)))(e => e._1.pure[F]))
 
     // every record is encoded first, and one refusal, if any, is raised once
     private def planBatch(plan: RefCounting.Plan[H]): F[RawBatch] =
@@ -310,7 +310,7 @@ object TrieStore {
       ops:        List[(ByteVector, Option[Digest[H]])]
     ): F[Staged[H]] = {
       val view: RefCounting.View[F, H] = h => overlay.get(h).fold(entry(h))(_.pure[F])
-      val lookup: Digest[H] => F[Node[H]] = h => view(h).flatMap(_.fold(failT[Node[H]](TrieError.MissingNode(h.bytes)))(e => e._1.pure[F]))
+      val lookup: Digest[H] => F[Node[H]] = h => view(h).flatMap(_.fold(failT[Node[H]](TrieError.missingNode(h.bytes)))(e => e._1.pure[F]))
       val next = current + 1
       for {
         trieOps <- liftT(ops.traverse { case (k, v) => mode.path(k).map(TrieOp(_, v)) })

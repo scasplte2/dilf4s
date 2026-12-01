@@ -20,11 +20,13 @@ object MerkleCodec {
   private def encoding(e:        CanonicalError): MerkleError = MerkleError.Encoding(MerkleError.EncodingReason.Canonical(e))
 
   /** `d` as a digest of `H`, or `Encoding` naming `subject` and retaining the length refusal. */
-  def digest[H: Hasher](subject: MerkleError.DigestSubject)(d: ByteVector): Either[MerkleError, Digest[H]] =
+  private def digest[H: Hasher](subject: MerkleError.DigestSubject)(d: ByteVector): Either[MerkleError, Digest[H]] =
     Digest.fromBytes[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
 
   /** Each of `ds` as a digest of `H`, the first that is not named by `subject` of its index. */
-  def digests[H: Hasher](subject: Int => MerkleError.DigestSubject)(ds: Vector[ByteVector]): Either[MerkleError, Vector[Digest[H]]] =
+  private def digests[H: Hasher](subject: Int => MerkleError.DigestSubject)(
+    ds: Vector[ByteVector]
+  ): Either[MerkleError, Vector[Digest[H]]] =
     ds.zipWithIndex.traverse { case (d, i) => digest[H](subject(i))(d) }
 
   private def inclusionValue[H](p: InclusionProof[H]): Either[CanonicalError, CanonicalValue] =

@@ -233,8 +233,15 @@ object TrieSuite extends SimpleIOSuite with Checkers {
         val t = build(fixed2, ops)
         val proof = t.prove(List(key)).toOption.get
         val bumped = mapLeaves(proof)(v => T.value(v.bytes ++ hex"00"))
-        expect(TrieProofs.verify(fixed2, t.root, bumped).isLeft, "an altered value hash changes the root")
-          .and(expect(TrieProofs.verify(fixed2, T.value(hex"00"), proof).isLeft, "a proof verifies only against its own root"))
+        val other = T.value(hex"00")
+        val altered = TrieProofs.verify(fixed2, t.root, bumped) match {
+          case Left(TrieError.RootMismatch(expected, computed)) =>
+            expect.same(t.root.bytes, expected).and(expect(computed != expected, "an altered value hash changes the root"))
+          case refused => failure(s"an altered proof is a RootMismatch against the trusted root, not $refused")
+        }
+        altered.and(
+          expect.same(Left(TrieError.RootMismatch(other.bytes, t.root.bytes)), TrieProofs.verify(fixed2, other, proof).map(_ => ()))
+        )
     }
   }
 

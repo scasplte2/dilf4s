@@ -46,13 +46,18 @@ object Proofs {
   private def hashing[H](tagged: Boolean)(using Hasher[H]): MerkleHashing[H] =
     if (tagged) MerkleHashing.tagged[H] else MerkleHashing.rfc6962[H]
 
+  /** `d` as a digest of `H`: its length is checked on a view, so a refused array is never copied. */
+  private def digestOf[H](d: Array[Byte])(using h: Hasher[H]): Either[xyz.kd5ujc.core.hash.HashError, Digest[H]] =
+    Digest.fromBytes[H](ByteVector.view(d)).flatMap(_ => Digest.fromBytes[H](bv(d)))
+
+  /** Each array as a digest, failing at the first refused one, which is named by `subject` of its index. */
   private def digests[H](subject: Int => MerkleError.DigestSubject)(ds: java.util.List[Array[Byte]])(
     using h: Hasher[H]
   ): Either[MerkleError, Vector[Digest[H]]] =
-    MerkleCodec.digests[H](subject)(ds.asScala.toVector.map(bv))
+    ds.asScala.toVector.zipWithIndex.traverse { case (d, i) => digest[H](d, subject(i)) }
 
   private def digest[H](d: Array[Byte], subject: MerkleError.DigestSubject)(using h: Hasher[H]): Either[MerkleError, Digest[H]] =
-    MerkleCodec.digest[H](subject)(bv(d))
+    digestOf[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
 
   // ---- Merkle trees (docs/specs/merkle.md)
 
@@ -270,7 +275,7 @@ object Proofs {
     given Hasher[H] = h
     trie(
       entries.asScala.toList.zipWithIndex.traverse {
-        case (e, i) => Digest.fromBytes[H](bv(e.getValue)).bimap(trieDigest(TrieError.DigestSubject.ValueHash(i)), bv(e.getKey) -> _)
+        case (e, i) => digestOf[H](e.getValue).bimap(trieDigest(TrieError.DigestSubject.ValueHash(i)), bv(e.getKey) -> _)
       }
         .flatMap(Trie.fromEntries[H](m, _)(using TrieHashing.tagged[H]))
         .map(_.root.bytes.toArray)
@@ -306,7 +311,7 @@ object Proofs {
     }
     trie(
       for {
-        r <- Digest.fromBytes[H](bv(root)).leftMap(trieDigest(TrieError.DigestSubject.Root))
+        r <- digestOf[H](root).leftMap(trieDigest(TrieError.DigestSubject.Root))
         p <- TrieProofs.decode[H](proof)
         v <- TrieProofs.verify(m, r, p)
       } yield
@@ -414,7 +419,7 @@ object Proofs {
           case (p, v) =>
             ValueCommitment.source(v).bimap(e => TrieError.TooLarge(e.limit): TrieError, s => p -> summon[TrieHashing[H]].valueOf(s))
         }
-        r <- Digest.fromBytes[H](bv(root)).leftMap(trieDigest(TrieError.DigestSubject.Root))
+        r <- digestOf[H](root).leftMap(trieDigest(TrieError.DigestSubject.Root))
         p <- TrieProofs.decode[H](proof)
         v <- TrieProofs.verify(m, r, p) match {
           case Right(v)                           => Option(v).asRight

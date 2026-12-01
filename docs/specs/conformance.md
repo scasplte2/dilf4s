@@ -438,7 +438,7 @@ is a fresh copy, never a view of the caller's text (an engine may keep a slice's
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
 | Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | within the signed 64-bit range, as the reference's `Long`: TypeScript saturates a wider caller value |
 | versioned trie `VersionNotIncreasing`, `UnknownVersion`, `CommitRewrite`, `NotRetained`, `VersionConflict` | `head`, `next`, `version`, `expected`, `actual` | a version key's full lowercase hex: at most 2048 characters, the width being the verifier's configuration (below) |
-| trie and versioned-trie `RootMismatch` | `expected` | the trusted root's hex at the digest's width; any other width by its length |
+| trie and versioned-trie `RootMismatch` | `expected` | the trusted root's hex at the digest's width; any other width by its length. Scala's Merkle and trie `RootMismatch` and trie `MissingNode` hold detached digest-width bytes, rendered as hex only at the Java boundary |
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
 | signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
 

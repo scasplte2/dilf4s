@@ -28,6 +28,16 @@ object TrieErrorSuite extends FunSuite {
     expect.same(Left(TrieError.RootMismatch(other.bytes, trie.root.bytes)), TrieProofs.verify(fixed2, other, proof).map(_ => ()))
   }
 
+  test("a mismatch holds a detached copy of the trusted root, never a view of the caller's buffer") {
+    val proof = ProofFixture.get(trie.prove(List(hex"0001")))
+    val buffer = Array.fill[Byte](1 << 16)(7)
+    val trusted = ProofFixture.get(Digest.fromBytes[Sha256](ByteVector.view(buffer).slice(1024L, 1056L)))
+    val refused = TrieProofs.verify(fixed2, trusted, proof).map(_ => ())
+    // the caller reuses its buffer after the refusal: the refusal must not change with it
+    buffer.update(1024, 8.toByte)
+    expect.same(Left(TrieError.RootMismatch(ByteVector.fill(32)(7), trie.root.bytes)), refused)
+  }
+
   test("a stub on the query is NotCovered, by the query's kind") {
     val proof = ProofFixture.get(trie.prove(List(hex"0001")))
     val verified = ProofFixture.get(TrieProofs.verify(fixed2, trie.root, proof))

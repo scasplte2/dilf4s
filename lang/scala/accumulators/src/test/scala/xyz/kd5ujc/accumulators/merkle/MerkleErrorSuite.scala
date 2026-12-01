@@ -2,7 +2,7 @@ package xyz.kd5ujc.accumulators.merkle
 
 import xyz.kd5ujc.accumulators.{ProofFixture, ProofInput}
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalError, SchemaReason}
-import xyz.kd5ujc.core.hash.{HashError, Hasher, Sha256}
+import xyz.kd5ujc.core.hash.{Digest, HashError, Hasher, Sha256}
 import xyz.kd5ujc.models.merkle.{MerkleConsistency, MerkleInclusion}
 
 import scodec.bits.ByteVector
@@ -37,6 +37,16 @@ object MerkleErrorSuite extends FunSuite {
           MerkleVerifier.inclusion(tree.root, leaf(2), proof.copy(path = proof.path.take(1)))
         )
       )
+  }
+
+  test("a mismatch holds a detached copy of the trusted root, never a view of the caller's buffer") {
+    val proof = ProofFixture.get(tree.inclusionProof(2L))
+    val buffer = Array.fill[Byte](1 << 16)(7)
+    val trusted = ProofFixture.get(Digest.fromBytes[Sha256](ByteVector.view(buffer).slice(1024L, 1056L)))
+    val refused = MerkleVerifier.inclusion(trusted, leaf(2), proof)
+    // the caller reuses its buffer after the refusal: the refusal must not change with it
+    buffer.update(1024, 8.toByte)
+    expect.same(Left(MerkleError.RootMismatch(ByteVector.fill(32)(7), tree.root.bytes)), refused)
   }
 
   test("consistency refusals name the empty and equal-size cases, the path, and the mismatched root") {

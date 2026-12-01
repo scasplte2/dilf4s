@@ -397,7 +397,7 @@ object TrieProofs {
         else TrieError.Encoding(TrieError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight)).asLeft
       )
       .flatMap(computed =>
-        Either.cond(computed == root, new VerifiedProof[H](proof.top), TrieError.RootMismatch(root.bytes, computed.bytes))
+        Either.cond(computed == root, new VerifiedProof[H](proof.top), TrieError.rootMismatch(root.bytes, computed.bytes))
       )
 
   private def hash[H](mode: KeyMode, node: ProofNode[H], depth: Long)(implicit T: TrieHashing[H]): Eval[Either[TrieError, Digest[H]]] =

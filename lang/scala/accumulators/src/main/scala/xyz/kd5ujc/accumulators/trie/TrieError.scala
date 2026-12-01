@@ -49,6 +49,15 @@ enum TrieError {
 
 object TrieError {
 
+  /**
+   * A mismatch holding detached, digest-width copies of both roots: a digest can be a view of a larger caller buffer,
+   * and a refusal must not keep it reachable (docs/specs/conformance.md §8).
+   */
+  def rootMismatch(expected: ByteVector, computed: ByteVector): TrieError = RootMismatch(expected.copy, computed.copy)
+
+  /** A missing node, by a detached copy of its hash's bytes. */
+  def missingNode(hash: ByteVector): TrieError = MissingNode(hash.copy)
+
   /** A key, or a key mode, invalid for the mode's limits. */
   enum KeyReason {
 

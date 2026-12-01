@@ -1,7 +1,7 @@
 package xyz.kd5ujc.accumulators
 
 import scala.compiletime.testing.{ErrorKind, typeCheckErrors}
-import scala.compiletime.{erasedValue, summonFrom}
+import scala.compiletime.{constValueTuple, erasedValue, summonFrom}
 import scala.deriving.Mirror
 
 import xyz.kd5ujc.accumulators.merkle.{MerkleError, MerkleErrorKind}
@@ -87,7 +87,18 @@ object TypedProofErrorSuite extends FunSuite {
       .and(expect(typedPayloads[PoseidonMerkleError.EncodingReason], "Poseidon encoding reasons retain causes"))
   }
 
-  test("each family's cases are the wire's kinds, in order") {
+  /** A sum's case names, in declaration order. */
+  private inline def labels[T](using m: Mirror.SumOf[T]): Vector[String] =
+    constValueTuple[m.MirroredElemLabels].productIterator.map(_.toString).toVector
+
+  test("each family declares exactly the wire's kinds, in order") {
+    expect
+      .same(MerkleErrorKind.values.toVector.map(_.wire), labels[MerkleError])
+      .and(expect.same(TrieErrorKind.values.toVector.map(_.wire), labels[TrieError]))
+      .and(expect.same(PoseidonMerkleErrorKind.values.toVector.map(_.wire), labels[PoseidonMerkleError]))
+  }
+
+  test("each case maps to its own kind") {
     val cause = DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of("index")))
     val merkle = Vector(
       MerkleError.IndexOutOfRange(1, 1),
@@ -113,13 +124,14 @@ object TypedProofErrorSuite extends FunSuite {
       PoseidonMerkleError.OccupiedPosition(1),
       PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Decode(cause))
     )
+    // one sample per case, in declaration order, each carrying the kind of the same position
     expect
-      .same(MerkleErrorKind.values.toVector, merkle.map(_.kind))
-      .and(expect.same(MerkleErrorKind.values.toVector.map(_.wire), merkle.map(_.productPrefix)))
+      .same(labels[MerkleError], merkle.map(_.productPrefix))
+      .and(expect.same(MerkleErrorKind.values.toVector, merkle.map(_.kind)))
+      .and(expect.same(labels[TrieError], trie.map(_.productPrefix)))
       .and(expect.same(TrieErrorKind.values.toVector, trie.map(_.kind)))
-      .and(expect.same(TrieErrorKind.values.toVector.map(_.wire), trie.map(_.productPrefix)))
+      .and(expect.same(labels[PoseidonMerkleError], poseidon.map(_.productPrefix)))
       .and(expect.same(PoseidonMerkleErrorKind.values.toVector, poseidon.map(_.kind)))
-      .and(expect.same(PoseidonMerkleErrorKind.values.toVector.map(_.wire), poseidon.map(_.productPrefix)))
   }
 
   test("typed constructor positive controls compile") {

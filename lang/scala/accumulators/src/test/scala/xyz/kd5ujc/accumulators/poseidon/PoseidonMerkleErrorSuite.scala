@@ -17,7 +17,7 @@ object PoseidonMerkleErrorSuite extends FunSuite {
     expect
       .same(Left(r), Fr.from(Fr.Modulus))
       .and(expect.same(PoseidonMerkleError.Encoding(EncodingReason.Element(ElementSubject.Sibling(1), r)), refused))
-      .and(expect.same("sibling 1 is not below r (254 bits)", refused.message))
+      .and(expect.same("sibling 1 is outside [0, r) (254 bits)", refused.message))
   }
 
   test("on the wire, a sibling outside the field is the schema's refusal, retained as the decoder's failure") {
