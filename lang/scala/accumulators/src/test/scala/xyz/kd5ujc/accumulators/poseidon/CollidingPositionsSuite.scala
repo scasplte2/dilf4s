@@ -87,7 +87,7 @@ object CollidingPositionsSuite extends SimpleIOSuite {
       val proof = tree.proof(p)
       // the levels below 32 hold every position's node; the ones above hold fewer, and the top ones one
       within("proof", 32L, order.comparisons.get - before, Depth.toLong * perOp(N))
-        .and(expect(proof.exists(PoseidonMerkleTree.verifyInclusion(fr(N / 3 + 1), _, tree.root)), s"the proof verifies: $proof"))
+        .and(expect(proof.flatMap(PoseidonMerkleTree.verifyInclusion(fr(N / 3 + 1), _, tree.root, tree.depth)) == Right(true), s"the proof verifies: $proof"))
     }
   }
 }

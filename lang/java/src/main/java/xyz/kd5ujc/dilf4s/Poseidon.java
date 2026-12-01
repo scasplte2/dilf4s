@@ -106,29 +106,37 @@ public final class Poseidon {
   }
 
   /**
-   * Whether {@code proof} places {@code leaf} under {@code root}. The leaf, the siblings and the root are field
-   * elements: any outside the field is {@code Encoding}, never a mismatch.
+   * Whether {@code proof} places {@code leaf} under {@code root} in a tree of {@code depth}, the verifier's own depth:
+   * a path's length is the prover's choice, and a shorter one would authenticate an inner node as a leaf. A depth
+   * outside {@code 1..MAX_DEPTH} is {@code Depth}, checked first; a proof of any other number of siblings is
+   * {@code DepthMismatch}. The leaf, the siblings and the root are field elements: any outside the field is
+   * {@code Encoding}, never a mismatch.
    *
    * @param leaf the leaf
    * @param proof the proof
    * @param root the root
+   * @param depth the tree's depth, which the verifier knows independently of the proof
    * @return the verdict, or the refusal
    */
-  public static Result<Boolean, PoseidonMerkleError> verifyInclusion(BigInteger leaf, MerkleProof proof, BigInteger root) {
+  public static Result<Boolean, PoseidonMerkleError> verifyInclusion(BigInteger leaf, MerkleProof proof, BigInteger root, int depth) {
     return leaf == null || root == null || malformed(proof)
       ? Result.err(Wrap.nullArgument("a leaf, a proof and a root"))
-      : Proofs.poseidonVerifyInclusion(leaf, proof, root);
+      : Proofs.poseidonVerifyInclusion(leaf, proof, root, depth);
   }
 
   /**
-   * Whether {@code proof} shows its position empty (a zero leaf) under {@code root}.
+   * Whether {@code proof} shows its position empty (a zero leaf) under {@code root} in a tree of {@code depth}, refused
+   * as {@link #verifyInclusion} refuses.
    *
    * @param proof the proof
    * @param root the root
+   * @param depth the tree's depth, which the verifier knows independently of the proof
    * @return the verdict, or the refusal
    */
-  public static Result<Boolean, PoseidonMerkleError> verifyAbsence(MerkleProof proof, BigInteger root) {
-    return root == null || malformed(proof) ? Result.err(Wrap.nullArgument("a proof and a root")) : Proofs.poseidonVerifyAbsence(proof, root);
+  public static Result<Boolean, PoseidonMerkleError> verifyAbsence(MerkleProof proof, BigInteger root, int depth) {
+    return root == null || malformed(proof)
+      ? Result.err(Wrap.nullArgument("a proof and a root"))
+      : Proofs.poseidonVerifyAbsence(proof, root, depth);
   }
 
   /**

@@ -238,10 +238,10 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
     `{"poseidon": ["0x${"00".repeat(31)}01"]}`,
   ),
   pmt_verify: sig(
-    "[root, leaf, index, [sibling, ...]]: a Poseidon Merkle tree inclusion, at most 256 siblings, root first.",
-    [4, 4],
-    [p("root", "bytes"), p("leaf", "bytes"), p("index", "integer"), p("siblings", "array")],
-    `{"pmt_verify": ["${B32}", "${B32}", 0, []]}`,
+    "[root, leaf, index, [sibling, ...], depth]: a Poseidon Merkle tree inclusion in a tree of the given depth (1 to 256, the program's, never the proof's), exactly depth siblings, root first.",
+    [5, 5],
+    [p("root", "bytes"), p("leaf", "bytes"), p("index", "integer"), p("siblings", "array"), p("depth", "integer")],
+    `{"pmt_verify": ["${B32}", "${B32}", 0, ["${B32}"], 1]}`,
   ),
   groth16_verify: sig(
     "[vkey32, publicValues, proof]: an SP1 Groth16 proof of a program (by its verifying-key hash) with these public values (docs/specs/zk.md).",

@@ -55,7 +55,7 @@ enum JlvmError {
 object JlvmError {
   enum Role {
     case Argument, Key, Keys, Mode, Entries, Prefix, From, Until, Root, Leaf, Rfc6962Leaf
-    case Head, OldHead, NewHead, Index, Siblings, Vkey, PublicValues, Proof, PublicKey, Alpha, A, B, Point, Scalar, Sum, Product, Pairing
+    case Head, OldHead, NewHead, Index, Siblings, Depth, Vkey, PublicValues, Proof, PublicKey, Alpha, A, B, Point, Scalar, Sum, Product, Pairing
     case Input(index: Int)
     case Sibling(index: Int)
     case Pair(index: Int)
@@ -86,6 +86,7 @@ object JlvmError {
       case NewHead      => "newHead"
       case Index        => "index"
       case Siblings     => "siblings"
+      case Depth        => "depth"
       case Vkey         => "vkey"
       case PublicValues => "publicValues"
       case Proof        => "proof"
@@ -273,7 +274,6 @@ object JlvmError {
     case Refused(cause: CryptoCause, role: Role = Role.Argument)
     case Unavailable, NoRecoveredKey
     case ByteWidth(role: Role, expected: Long, actual: Long)
-    case SiblingCount(max: Int, actual: Int)
     case PairCount(max: Int, actual: Int)
     case PairWidth(index: Int, actual: Int)
     case MissingHeadRoot(role: Role)
@@ -284,7 +284,6 @@ object JlvmError {
       case Unavailable                => "not available yet"
       case NoRecoveredKey             => "the signature recovers no key (r or s out of range, high s, or r not an x-coordinate)"
       case ByteWidth(role, n, actual) => s"${role.message}: expected $n bytes, got $actual"
-      case SiblingCount(n, actual)    => s"at most $n siblings, got $actual"
       case PairCount(n, actual)       => s"at most $n pairs, got $actual"
       case PairWidth(i, n)            => s"pair[$i]: expected [g1, g2], got $n elements"
       case MissingHeadRoot(role)      => s"${role.message}.root"

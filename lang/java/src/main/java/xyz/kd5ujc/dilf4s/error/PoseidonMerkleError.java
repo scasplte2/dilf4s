@@ -7,6 +7,7 @@ public sealed interface PoseidonMerkleError
     PoseidonMerkleError.Depth,
     PoseidonMerkleError.OccupiedPosition,
     PoseidonMerkleError.Encoding,
+    PoseidonMerkleError.DepthMismatch,
     TypeMismatch {
 
   /** The kind, as the schema and the vectors name it. */
@@ -41,6 +42,14 @@ public sealed interface PoseidonMerkleError
     @Override
     public String kind() {
       return "Encoding";
+    }
+  }
+
+  /** {@code DepthMismatch}: a proof of {@code actual} siblings, where the verifier's depth is {@code expected}. */
+  record DepthMismatch(long expected, long actual) implements PoseidonMerkleError {
+    @Override
+    public String kind() {
+      return "DepthMismatch";
     }
   }
 }

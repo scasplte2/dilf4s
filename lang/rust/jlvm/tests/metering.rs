@@ -11,6 +11,8 @@ use alloc::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use dilf4s_core::BigInt;
+use dilf4s_core::generated::jlvm_errors::JlvmCryptoCause;
+use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
     Compiled, Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Outcome, Site, Value, Warning, parse,
     parse_value,
@@ -509,8 +511,39 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
     }
     // a pmt_verify index of 33219 bits, charged as one element, is refused before it is copied or rendered
     let zero = format!("0x{}", "00".repeat(32));
-    let pmt = eval(&format!(r#"{{"pmt_verify": ["{zero}", "{zero}", {{"var": "n"}}, []]}}"#), &obj(vec![("n", huge)]));
-    assert!(matches!(pmt.result, Err(JlvmError::Crypto { .. })), "{:?}", pmt.result);
+    let pmt = eval(
+        &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", {{"var": "n"}}, ["{zero}"], 1]}}"#),
+        &obj(vec![("n", huge.clone())]),
+    );
+    assert!(
+        matches!(
+            &pmt.result,
+            Err(JlvmError::Crypto {
+                cause: Some(JlvmCryptoCause::PoseidonMerkle {
+                    error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
+                }),
+                ..
+            })
+        ),
+        "{:?}",
+        pmt.result
+    );
+    // and a depth of 33219 bits is refused by its range, reported saturated to 64 bits, before any sibling is read
+    let deep = eval(
+        &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", 0, ["{zero}"], {{"var": "n"}}]}}"#),
+        &obj(vec![("n", huge)]),
+    );
+    assert!(
+        matches!(
+            &deep.result,
+            Err(JlvmError::Crypto {
+                cause: Some(JlvmCryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } }),
+                ..
+            })
+        ),
+        "{:?}",
+        deep.result
+    );
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
 

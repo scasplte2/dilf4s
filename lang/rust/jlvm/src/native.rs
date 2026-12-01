@@ -185,29 +185,29 @@ impl CryptoBackend for Native {
         poseidon::hash(&xs).map(|h| poseidon::fr_to_be_bytes(h).to_vec()).map_err(fail)
     }
 
-    fn pmt_verify(&self, root: &[u8], leaf: &[u8], index: &BigInt, siblings: &[&[u8]]) -> R<bool> {
+    fn pmt_verify(&self, root: &[u8], leaf: &[u8], index: &BigInt, siblings: &[&[u8]], depth: usize) -> R<bool> {
         let fr = |b: &[u8]| poseidon::fr_from_be_bytes(b).map_err(fail);
         let (root, leaf) = (fr(root)?, fr(leaf)?);
         let sibs = siblings.iter().map(|b| fr(b)).collect::<R<Vec<_>>>()?;
-        let depth = sibs.len();
+        let count = sibs.len();
         // decided on the borrowed index, before any copy, and never rendered: it may be millions of bits; the cause is
         // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
         let out_of_range = || CryptoFailure {
             cause: Some(CryptoCause::PoseidonMerkle {
                 error: pmt::PoseidonMerkleError::Position {
                     position_bits: bit_length(index),
-                    depth: u64::try_from(depth).unwrap_or(u64::MAX),
+                    depth: u64::try_from(count).unwrap_or(u64::MAX),
                 },
             }),
-            message: alloc::format!("index is out of range for depth {depth}"),
+            message: alloc::format!("index is out of range for depth {count}"),
         };
-        let fits = u64::try_from(depth).is_ok_and(|d| index.bits() <= d);
+        let fits = u64::try_from(count).is_ok_and(|d| index.bits() <= d);
         if index.sign() == Sign::Minus || !fits {
             return Err(out_of_range());
         }
         let position = index.magnitude().clone();
         let proof = pmt::PoseidonMerkleProof::new(position, sibs).map_err(fail)?;
-        Ok(pmt::verify_inclusion(leaf, &proof, root))
+        pmt::verify_inclusion(leaf, &proof, root, depth).map_err(fail)
     }
 
     fn groth16_verify(&self, vkey: &[u8], public_values: &[u8], proof: &[u8]) -> R<bool> {

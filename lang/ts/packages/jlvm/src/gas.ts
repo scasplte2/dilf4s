@@ -219,7 +219,8 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   // the message is only hashed: it pays the hashing rate per unit of weight, as sigma_verify's does
   bls_aggregate_verify: at(c(250_000, 33000, "Elements"), 1, 1, "Weight"),
   poseidon: c(1800, 3900, "Elements"),
-  pmt_verify: c(1000, 11000, "Elements"),
+  // the depth is a scalar compared once, with no size charge: the base pays for it
+  pmt_verify: at(c(1000, 11000, "Elements"), 4, 0, "None"),
   groth16_verify: c(480_000, 1, "Weight"),
   ecvrf_verify: c(130_000, 1, "Weight"),
   bn254_add: c(700, 0, "None"),

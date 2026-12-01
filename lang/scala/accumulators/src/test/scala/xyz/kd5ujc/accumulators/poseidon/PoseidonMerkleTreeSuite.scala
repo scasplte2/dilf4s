@@ -62,18 +62,18 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
         .and(last.toList.foldMap {
           case (p, l) =>
             val pr = t.proof(p).toOption.get
-            expect(PoseidonMerkleTree.verifyInclusion(l, pr, t.root))
-              .and(expect(!PoseidonMerkleTree.verifyInclusion(Fr.reduce(l.value + 1), pr, t.root), "tampered leaf"))
+            expect.same(Right(true), PoseidonMerkleTree.verifyInclusion(l, pr, t.root, depth))
+              .and(expect.same(Right(false), PoseidonMerkleTree.verifyInclusion(Fr.reduce(l.value + 1), pr, t.root, depth)))
               .and(
                 expect(
                   PoseidonMerkleProof
                     .from(pr.position, pr.siblings.updated(3, Fr.reduce(pr.siblings(3).value + 1)))
-                    .forall(bad => !PoseidonMerkleTree.verifyInclusion(l, bad, t.root)),
+                    .forall(bad => PoseidonMerkleTree.verifyInclusion(l, bad, t.root, depth) == Right(false)),
                   "tampered sibling"
                 )
               )
               .and(expect.same(Right(pr), PoseidonMerkleProof.toCanonical(pr).flatMap(PoseidonMerkleProof.fromCanonical)))
-              .and(expect(!PoseidonMerkleTree.verifyAbsence(pr, t.root), "a set position has no absence proof"))
+              .and(expect.same(Right(false), PoseidonMerkleTree.verifyAbsence(pr, t.root, depth)))
         })
     }
   }
@@ -82,12 +82,40 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
     val t = tree0.insert(5, fr(42)).toOption.get
     val absent = t.absenceProof(6).toOption.get
     val cleared = t.insert(5, Fr.Zero).toOption.get
-    expect(PoseidonMerkleTree.verifyAbsence(absent, t.root))
+    expect.same(Right(true), PoseidonMerkleTree.verifyAbsence(absent, t.root, depth))
       .and(expect.same(Left(PoseidonMerkleError.OccupiedPosition(3)), t.absenceProof(5)))
-      .and(expect(!PoseidonMerkleTree.verifyAbsence(tree0.absenceProof(5).toOption.get, t.root), "stale absence proof"))
+      .and(expect.same(Right(false), PoseidonMerkleTree.verifyAbsence(tree0.absenceProof(5).toOption.get, t.root, depth)))
       .and(expect.same(tree0.root, cleared.root))
       .and(expect.same(Left(PoseidonMerkleError.Position(9L, 8L)), t.insert(256, fr(1))))
       .and(expect.same(Left(PoseidonMerkleError.Position(3L, 2L)), PoseidonMerkleProof.from(4, Vector(Fr.Zero, Fr.Zero))))
+  }
+
+  pureTest("a verifier binds the depth: a path of any other length is refused, an inner node is no leaf") {
+    // a depth-2 tree holding l at 0 and r at 1: its root is compress(compress(l, r), z1)
+    val (l, r) = (fr(5), fr(9))
+    val t = PoseidonMerkleTree.empty(2).flatMap(_.insertAll(List(BigInt(0) -> l, BigInt(1) -> r))).toOption.get
+    val inner = Poseidon.compress(l, r)
+    val z1 = PoseidonMerkleTree.zeroHashes(2)(1)
+    val full = t.proof(0).toOption.get
+    val short = PoseidonMerkleProof.from(0, Vector(z1)).toOption.get
+    val empty = PoseidonMerkleProof.from(0, Vector.empty).toOption.get
+    val long = PoseidonMerkleProof.from(0, Fr.Zero +: full.siblings).toOption.get
+    expect
+      .same(Right(true), PoseidonMerkleTree.verifyInclusion(l, full, t.root, 2))
+      // the forgery a length-chosen verifier accepts: the inner node compress(l, r) as a leaf on a one-sibling path
+      .and(expect.same(t.root, PoseidonMerkleTree.computeRoot(inner, short)))
+      .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(2L, 1L)), PoseidonMerkleTree.verifyInclusion(inner, short, t.root, 2)))
+      // and the root as a leaf on the empty path
+      .and(expect.same(t.root, PoseidonMerkleTree.computeRoot(t.root, empty)))
+      .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(2L, 0L)), PoseidonMerkleTree.verifyInclusion(t.root, empty, t.root, 2)))
+      .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(2L, 3L)), PoseidonMerkleTree.verifyInclusion(l, long, t.root, 2)))
+      .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(1L, 2L)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, 1)))
+      .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(2L, 1L)), PoseidonMerkleTree.verifyAbsence(short, t.root, 2)))
+      // the depth's range is checked before the path's length
+      .and(List(0, -1, PoseidonMerkleTree.MaxDepth + 1, Int.MinValue).foldMap { d =>
+        expect.same(Left(PoseidonMerkleError.Depth(d.toLong)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, d))
+      })
+      .and(expect.same(Left("1 siblings, where the depth is 2"), PoseidonMerkleTree.verifyInclusion(inner, short, t.root, 2).left.map(_.message)))
   }
 
   pureTest("a build applies entries in order: a later entry replaces an earlier one, and a later 0 empties it") {

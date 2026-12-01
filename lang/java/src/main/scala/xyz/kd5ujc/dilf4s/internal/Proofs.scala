@@ -698,26 +698,38 @@ object Proofs {
   ): Result[java.math.BigInteger, JPoseidonMerkleError] =
     poseidonTree((element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p)).mapN(PoseidonMerkleTree.computeRoot).map(out))
 
-  /** `PoseidonMerkleTree.verifyInclusion`: the leaf, the proof and the root checked first, each as the reference types it. */
+  /** The verifier's depth, in `1..MaxDepth`, checked before the leaf, the proof and the root are read. */
+  private def expectedDepth(depth: Int): Either[PoseidonMerkleError, Int] =
+    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.Depth(depth.toLong))
+
+  /**
+   * `PoseidonMerkleTree.verifyInclusion`: the depth's range first, then the leaf, the proof and the root, each as the
+   * reference types it.
+   */
   def poseidonVerifyInclusion(
-    leaf: java.math.BigInteger,
-    p:    xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
-    root: java.math.BigInteger
+    leaf:  java.math.BigInteger,
+    p:     xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
+    root:  java.math.BigInteger,
+    depth: Int
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      (element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
-        .mapN(PoseidonMerkleTree.verifyInclusion)
+      expectedDepth(depth)
+        .flatMap(d =>
+          (element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
+            .flatMapN(PoseidonMerkleTree.verifyInclusion(_, _, _, d))
+        )
         .map(java.lang.Boolean.valueOf)
     )
 
-  /** `PoseidonMerkleTree.verifyAbsence`: the proof and the root checked first. */
+  /** `PoseidonMerkleTree.verifyAbsence`: the depth's range first, then the proof and the root. */
   def poseidonVerifyAbsence(
-    p:    xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
-    root: java.math.BigInteger
+    p:     xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
+    root:  java.math.BigInteger,
+    depth: Int
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      (proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
-        .mapN(PoseidonMerkleTree.verifyAbsence)
+      expectedDepth(depth)
+        .flatMap(d => (proof(p), element(PoseidonMerkleError.ElementSubject.Root, root)).flatMapN(PoseidonMerkleTree.verifyAbsence(_, _, d)))
         .map(java.lang.Boolean.valueOf)
     )
 

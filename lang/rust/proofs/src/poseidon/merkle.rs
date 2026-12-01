@@ -16,8 +16,8 @@ use super::{Fr, compress, fr_from_int, fr_to_int};
 pub const MAX_DEPTH: usize = dilf4s_core::generated::limits::as_usize::POSEIDON_MAX_DEPTH;
 
 /// Why a Poseidon Merkle proof is malformed: generated from `shared/schemas/proofs-errors.cddl`, with the reference's
-/// and the TypeScript SDK's kinds and fields. `Depth` and `OccupiedPosition` are a tree's, which this SDK does not
-/// build.
+/// and the TypeScript SDK's kinds and fields. `OccupiedPosition` is a tree's, which this SDK does not build; `Depth`
+/// and `DepthMismatch` are the verifiers' refusals of the depth they are given.
 pub use dilf4s_core::generated::proofs_errors::{PoseidonMerkleError, PoseidonMerkleErrorKind};
 
 /// A path of siblings, root-first, with `position < 2^depth` and at most 256 siblings.
@@ -98,14 +98,39 @@ pub fn compute_root(leaf: Fr, proof: &PoseidonMerkleProof) -> Fr {
     current
 }
 
-/// Whether `leaf` is at the proof's position of the tree with `root`.
-pub fn verify_inclusion(leaf: Fr, proof: &PoseidonMerkleProof, root: Fr) -> bool {
-    compute_root(leaf, proof) == root
+/// Whether `leaf` is at the proof's position of the tree of `depth` with `root`. The depth is the verifier's, never the
+/// proof's: a depth outside `1..=MAX_DEPTH` is `Depth`, and a proof with another number of siblings is
+/// `DepthMismatch`, both before any hashing (zk.md section 4).
+pub fn verify_inclusion(
+    leaf: Fr,
+    proof: &PoseidonMerkleProof,
+    root: Fr,
+    depth: usize,
+) -> Result<bool, PoseidonMerkleError> {
+    check_depth(proof, depth)?;
+    Ok(compute_root(leaf, proof) == root)
 }
 
-/// Whether the proof's position is empty (holds 0) in the tree with `root`.
-pub fn verify_absence(proof: &PoseidonMerkleProof, root: Fr) -> bool {
-    verify_inclusion(Fr::ZERO, proof, root)
+/// Whether the proof's position is empty (holds 0) in the tree of `depth` with `root`, refused as
+/// [`verify_inclusion`] refuses.
+pub fn verify_absence(proof: &PoseidonMerkleProof, root: Fr, depth: usize) -> Result<bool, PoseidonMerkleError> {
+    verify_inclusion(Fr::ZERO, proof, root, depth)
+}
+
+/// The verifier's depth in `1..=MAX_DEPTH`, then the proof's number of siblings equal to it.
+fn check_depth(proof: &PoseidonMerkleProof, depth: usize) -> Result<(), PoseidonMerkleError> {
+    if depth == 0 || depth > MAX_DEPTH {
+        return Err(PoseidonMerkleError::Depth { depth: i64::try_from(depth).unwrap_or(i64::MAX) });
+    }
+    let actual = proof.depth();
+    if actual == depth {
+        Ok(())
+    } else {
+        Err(PoseidonMerkleError::DepthMismatch {
+            expected: u64::try_from(depth).unwrap_or(u64::MAX),
+            actual: u64::try_from(actual).unwrap_or(u64::MAX),
+        })
+    }
 }
 
 /// The empty subtree hashes `zero_0 = 0`, `zero_{i+1} = poseidon([zero_i, zero_i])`, for levels `0..=depth`.

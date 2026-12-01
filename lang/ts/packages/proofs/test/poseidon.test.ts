@@ -35,15 +35,58 @@ describe("poseidon_v1.json", () => {
     const proof = expectOk(poseidon.PoseidonMerkleProof.of(BigInt(p.position), p.siblings.map(fr)), "proof");
     expect(proof.depth).toBe(depth);
     const leaf = leaves.get(BigInt(p.position)) ?? poseidon.Fr.zero;
-    expect(expectOk(poseidon.verifyInclusion(leaf, proof, root), "verifyInclusion")).toBe(true);
-    expect(expectOk(poseidon.verifyInclusion(expectOk(poseidon.Fr.reduce(leaf.value + 1n), "Fr.reduce"), proof, root), "verifyInclusion"), "a tampered leaf").toBe(false);
-    expect(expectOk(poseidon.verifyAbsence(proof, root), "verifyAbsence"), "absence holds exactly when the leaf is empty").toBe(leaf.equals(poseidon.Fr.zero));
+    expect(expectOk(poseidon.verifyInclusion(leaf, proof, root, depth), "verifyInclusion")).toBe(true);
+    expect(expectOk(poseidon.verifyInclusion(expectOk(poseidon.Fr.reduce(leaf.value + 1n), "Fr.reduce"), proof, root, depth), "verifyInclusion"), "a tampered leaf").toBe(false);
+    expect(expectOk(poseidon.verifyAbsence(proof, root, depth), "verifyAbsence"), "absence holds exactly when the leaf is empty").toBe(leaf.equals(poseidon.Fr.zero));
     const siblings = [...proof.siblings];
     siblings[3] = expectOk(poseidon.Fr.reduce((siblings[3]?.value ?? 0n) + 1n), "Fr.reduce");
-    expect(expectOk(poseidon.verifyInclusion(leaf, expectOk(poseidon.PoseidonMerkleProof.of(proof.position, siblings), "proof"), root), "verifyInclusion"), "a tampered sibling").toBe(false);
+    expect(expectOk(poseidon.verifyInclusion(leaf, expectOk(poseidon.PoseidonMerkleProof.of(proof.position, siblings), "proof"), root, depth), "verifyInclusion"), "a tampered sibling").toBe(false);
+    // the verifier's depth, never the proof's: one level short of the tree, or one past it, is refused
+    expect(expectErr(poseidon.verifyInclusion(leaf, proof, root, depth - 1), "shorter")).toEqual({ kind: "DepthMismatch", expected: depth - 1, actual: depth });
+    expect(expectErr(poseidon.verifyInclusion(leaf, proof, root, depth + 1), "longer")).toEqual({ kind: "DepthMismatch", expected: depth + 1, actual: depth });
+    expect(expectErr(poseidon.verifyAbsence(proof, root, depth + 1), "absence, longer")).toEqual({ kind: "DepthMismatch", expected: depth + 1, actual: depth });
     const decoded = expectOk(poseidon.PoseidonMerkleProof.decode(expectOk(proof.encode(), "encodes")), "decodes");
     expect(decoded.position).toBe(proof.position);
     expect(decoded.siblings.map((s) => s.value)).toEqual(proof.siblings.map((s) => s.value));
+  });
+});
+
+describe("Poseidon Merkle verification binds the verifier's depth", () => {
+  const leaf = fr(5n);
+  const right = fr(9n);
+  const inner = expectOk(poseidon.compress(leaf, right), "inner node");
+  const sibling = fr(11n);
+  const root = expectOk(poseidon.compress(inner, sibling), "root");
+  const proof2 = expectOk(poseidon.PoseidonMerkleProof.of(0n, [sibling, right]), "a depth-2 proof");
+
+  it("a proof of the tree's depth verifies, and folds to another root as false", () => {
+    expect(expectOk(poseidon.verifyInclusion(leaf, proof2, root, 2), "verdict")).toBe(true);
+    expect(expectOk(poseidon.verifyInclusion(leaf, proof2, inner, 2), "verdict"), "a wrong root").toBe(false);
+  });
+
+  it("a shorter or a longer path is DepthMismatch, with the verifier's depth and the proof's", () => {
+    const shorter = expectOk(poseidon.PoseidonMerkleProof.of(0n, [right]), "a depth-1 proof");
+    expect(expectErr(poseidon.verifyInclusion(leaf, shorter, inner, 2), "shorter")).toEqual({ kind: "DepthMismatch", expected: 2, actual: 1 });
+    expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, 1), "longer")).toEqual({ kind: "DepthMismatch", expected: 1, actual: 2 });
+    expect(expectErr(poseidon.verifyAbsence(shorter, inner, 2), "absence, shorter")).toEqual({ kind: "DepthMismatch", expected: 2, actual: 1 });
+  });
+
+  it("an inner node presented as a leaf, or the root as a leaf on an empty path, is refused", () => {
+    // root R = poseidon(inner, sibling): [R, inner, 0, [sibling]] folds to R, at depth 1, not the tree's 2
+    const forged = expectOk(poseidon.PoseidonMerkleProof.of(0n, [sibling]), "a one-level path");
+    expect(expectOk(poseidon.computeRoot(inner, forged), "the raw fold").equals(root), "the raw fold still reaches the root").toBe(true);
+    expect(expectErr(poseidon.verifyInclusion(inner, forged, root, 2), "inner node")).toEqual({ kind: "DepthMismatch", expected: 2, actual: 1 });
+    const empty = expectOk(poseidon.PoseidonMerkleProof.of(0n, []), "an empty path");
+    expect(expectErr(poseidon.verifyInclusion(root, empty, root, 2), "root as a leaf")).toEqual({ kind: "DepthMismatch", expected: 2, actual: 0 });
+    expect(expectErr(poseidon.verifyInclusion(root, empty, root, 1), "root as a leaf, depth 1")).toEqual({ kind: "DepthMismatch", expected: 1, actual: 0 });
+  });
+
+  it("a depth outside 1..MAX_DEPTH is Depth, checked before the proof", () => {
+    for (const d of [0, -1, poseidon.MAX_DEPTH + 1]) {
+      expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
+      expect(expectErr(poseidon.verifyAbsence(proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
+    }
+    for (const d of [Number.NaN, 1.5]) expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString()).kind).toBe("TypeMismatch");
   });
 });
 

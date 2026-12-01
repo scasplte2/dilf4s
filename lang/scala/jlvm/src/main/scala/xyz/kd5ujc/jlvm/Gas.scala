@@ -346,10 +346,11 @@ object GasSchedule {
       BlsAggregateVerify -> c(250000, 33000, Elements).at(1, 1, Weight),
       // BN254 and Groth16: gnark (JNI) on the JVM, substrate-bn on Rust, which is the slower (a pairing about 2.3 times
       // the JVM's), so they are priced from Rust, well above EIP-1108. Poseidon is convex in the width, so the linear
-      // fit bounds two and three inputs; pmt_verify's elements are its siblings plus three. ecvrf_verify's base pays for
-      // 64 hash-to-curve counters: an alpha whose first k counters fail takes about 2^k tries to find (jlvm.md §7)
+      // fit bounds two and three inputs; pmt_verify's elements are its siblings plus three, and its depth (a scalar
+      // compared twice before any hashing) is paid for by the base. ecvrf_verify's base pays for 64 hash-to-curve
+      // counters: an alpha whose first k counters fail takes about 2^k tries to find (jlvm.md §7)
       Poseidon      -> c(1800, 3900, Elements),
-      PmtVerify     -> c(1000, 11000, Elements),
+      PmtVerify     -> c(1000, 11000, Elements).at(4, 0, SizeUnit.None),
       Groth16Verify -> c(480000, 1, Weight),
       EcvrfVerify   -> c(130000, 1, Weight),
       Bn254Add      -> c(700),

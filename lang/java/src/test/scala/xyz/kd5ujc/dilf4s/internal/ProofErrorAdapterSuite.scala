@@ -65,7 +65,8 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       PoseidonMerkleError.OccupiedPosition(3L) -> new JPoseidonMerkle.OccupiedPosition(3L),
       PoseidonMerkleError.Encoding(
         PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(254L))
-      ) -> new JPoseidonMerkle.Encoding("the root is outside [0, r) (254 bits)")
+      ) -> new JPoseidonMerkle.Encoding("the root is outside [0, r) (254 bits)"),
+      PoseidonMerkleError.DepthMismatch(16L, 1L) -> new JPoseidonMerkle.DepthMismatch(16L, 1L)
     )
     expect
       .same(PoseidonMerkleErrorKind.values.toVector, cases.map(_._1.kind))

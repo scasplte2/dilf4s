@@ -279,30 +279,42 @@ export function computeRoot(leaf: Fr, proof: PoseidonMerkleProof): Result<Fr, Ty
   return isMerkleProof(proof) ? ok(rootOf(leaf, proof)) : err(NOT_A_PROOF);
 }
 
-/** Whether `leaf` folds along `proof` to `root`. What is not an `Fr` or a `PoseidonMerkleProof` is a `TypeMismatch`, never `false`. */
-export function verifyInclusion(leaf: Fr, proof: PoseidonMerkleProof, root: Fr): Result<boolean, TypeMismatch> {
-  if (!isFr(root)) return err(NOT_AN_FR);
-  const r = computeRoot(leaf, proof);
-  return r.ok ? ok(r.value.equals(root)) : r;
-}
-
-/** An absence proof is an inclusion proof of 0; arguments are checked as {@link verifyInclusion} checks them. */
-export function verifyAbsence(proof: PoseidonMerkleProof, root: Fr): Result<boolean, TypeMismatch> {
-  return verifyInclusion(Fr.zero, proof, root);
-}
-
 /**
- * `zero_0 = 0`, `zero_{i+1} = poseidon(zero_i, zero_i)`, for `i <= depth`: an integer depth outside `1..MAX_DEPTH`
- * is `Depth` (its field a signed 64-bit integer, as the schema's), and a number that is not a safe integer (`NaN`,
- * `Infinity`, `1.5`, `1e30`) a `TypeMismatch`,
- * and one that is not a number is a `TypeMismatch`.
+ * A tree depth: an integer outside `1..MAX_DEPTH` is `Depth` (its field a signed 64-bit integer, as the schema's), a
+ * number that is not a safe integer (`NaN`, `Infinity`, `1.5`, `1e30`) a `TypeMismatch`, and one that is not a number is
+ * a `TypeMismatch`.
  */
 const NOT_AN_INTEGER_DEPTH = expected("a depth that is a safe integer");
 
-export function zeroHashes(depth: number): Result<readonly Fr[], PoseidonMerkleError | TypeMismatch> {
+function depthArg(depth: number): Result<number, PoseidonMerkleError | TypeMismatch> {
   if (typeof (depth as unknown) !== "number") return err(NOT_A_NUMBER);
   if (!Number.isSafeInteger(depth)) return err(NOT_AN_INTEGER_DEPTH);
-  if (depth < 1 || depth > MAX_DEPTH) return err({ kind: "Depth", depth });
+  return depth < 1 || depth > MAX_DEPTH ? err({ kind: "Depth", depth }) : ok(depth);
+}
+
+/**
+ * Whether `leaf` folds along `proof` to `root` in a tree of `depth`, the depth the verifier trusts (zk.md section 4),
+ * never the proof's: a depth outside `1..MAX_DEPTH` is `Depth`, checked first, and a proof whose number of siblings is
+ * not `depth` is `DepthMismatch`. What is not an `Fr` or a `PoseidonMerkleProof` is a `TypeMismatch`, never `false`.
+ */
+export function verifyInclusion(leaf: Fr, proof: PoseidonMerkleProof, root: Fr, depth: number): Result<boolean, PoseidonMerkleError | TypeMismatch> {
+  const d = depthArg(depth);
+  if (!d.ok) return d;
+  if (!isFr(root) || !isFr(leaf)) return err(NOT_AN_FR);
+  if (!isMerkleProof(proof)) return err(NOT_A_PROOF);
+  if (proof.depth !== d.value) return err({ kind: "DepthMismatch", expected: d.value, actual: proof.depth });
+  return ok(rootOf(leaf, proof).equals(root));
+}
+
+/** An absence proof is an inclusion proof of 0; arguments are checked as {@link verifyInclusion} checks them. */
+export function verifyAbsence(proof: PoseidonMerkleProof, root: Fr, depth: number): Result<boolean, PoseidonMerkleError | TypeMismatch> {
+  return verifyInclusion(Fr.zero, proof, root, depth);
+}
+
+/** `zero_0 = 0`, `zero_{i+1} = poseidon(zero_i, zero_i)`, for `i <= depth`, a depth checked as {@link depthArg} checks it. */
+export function zeroHashes(depth: number): Result<readonly Fr[], PoseidonMerkleError | TypeMismatch> {
+  const d = depthArg(depth);
+  if (!d.ok) return d;
   const out = [Fr.zero];
   for (let i = 0; i < depth; i++) {
     const prev = out[i] ?? Fr.zero;

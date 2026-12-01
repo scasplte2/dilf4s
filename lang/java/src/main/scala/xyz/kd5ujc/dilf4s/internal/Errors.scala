@@ -251,6 +251,8 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.OccupiedPosition(positionBits)
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(reason) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Encoding(reason.message)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.DepthMismatch(expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.DepthMismatch(expected, actual)
     }
 
   def trieError(e: xyz.kd5ujc.accumulators.trie.TrieError): xyz.kd5ujc.dilf4s.error.TrieError =

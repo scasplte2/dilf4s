@@ -552,7 +552,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     a.flatMap(v => Either.cond(!empty(v), v, FixtureShape.EmptyArgument(op, index)))
 
   private final case class Groth16Call(vkey: ByteVector, publicValues: ByteVector, proof: ByteVector)
-  private final case class PmtCall(root: ByteVector, leaf: ByteVector, index: BigInt, siblings: Vector[ByteVector])
+  private final case class PmtCall(root: ByteVector, leaf: ByteVector, index: BigInt, siblings: Vector[ByteVector], depth: BigInt)
 
   /** A verifying `groth16_verify` call's three byte strings, or the fixture fails with the field it cannot read. */
   private val groth16Call: IO[Groth16Call] = validArgs(Op.Groth16Verify).flatMap { args =>
@@ -565,11 +565,11 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     }).leftMap(JlvmFixtureFailure(_)).liftTo[IO]
   }
 
-  /** A verifying `pmt_verify` call: root, leaf, index and siblings, each read as its type. */
+  /** A verifying `pmt_verify` call: root, leaf, index, siblings and depth, each read as its type. */
   private val pmtCall: IO[PmtCall] = validArgs(Op.PmtVerify).flatMap { args =>
     val hex = hexArgument(Op.PmtVerify, _)
     (args match {
-      case Vector(root, leaf, index, siblings) =>
+      case Vector(root, leaf, index, siblings, depth) =>
         (
           hex(0)(root),
           hex(1)(leaf),
@@ -578,9 +578,10 @@ object CryptoOpsSuite extends IOSuite with Checkers {
           nonEmpty(Op.PmtVerify, 3)(
             siblings.asArray.toRight(FixtureShape.ArrayArgument(Op.PmtVerify, 3)).flatMap(_.traverse(hex(3))),
             _.isEmpty
-          )
+          ),
+          depth.asNumber.flatMap(_.toBigInt).toRight(FixtureShape.IntegerArgument(Op.PmtVerify, 4))
         ).mapN(PmtCall.apply)
-      case other => Left(FixtureShape.Arguments(Op.PmtVerify, 4, other.size))
+      case other => Left(FixtureShape.Arguments(Op.PmtVerify, 5, other.size))
     }).leftMap(JlvmFixtureFailure(_)).liftTo[IO]
   }
 
@@ -589,7 +590,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       val program =
         """{"if": [{"and": [
           |  {"groth16_verify": [{"var": "vkey"}, {"var": "publicValues"}, {"var": "proof"}]},
-          |  {"pmt_verify": [{"var": "root"}, {"var": "leaf"}, {"var": "index"}, {"var": "siblings"}]}]},
+          |  {"pmt_verify": [{"var": "root"}, {"var": "leaf"}, {"var": "index"}, {"var": "siblings"}, {"var": "depth"}]}]},
           |  "granted", "denied"]}""".stripMargin
       def hex(b: ByteVector) = Json.fromString("0x" + b.toHex)
       // the lowest bit of the last public-values byte flipped: the proof is well formed, but the pairing check fails
@@ -604,7 +605,8 @@ object CryptoOpsSuite extends IOSuite with Checkers {
             "root"         -> hex(pmt.root),
             "leaf"         -> hex(pmt.leaf),
             "index"        -> Json.fromBigInt(pmt.index),
-            "siblings"     -> Json.fromValues(siblings.map(hex))
+            "siblings"     -> Json.fromValues(siblings.map(hex)),
+            "depth"        -> Json.fromBigInt(pmt.depth)
           )
           .noSpaces
       expect

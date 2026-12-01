@@ -27,9 +27,9 @@ use common::load;
 use dilf4s_core::generated::poseidon_vectors::PoseidonVectors;
 use dilf4s_core::hash::{Digest, Hasher, Sha256};
 use dilf4s_core::value::Value;
-use dilf4s_proofs::poseidon::merkle::PoseidonMerkleErrorKind;
 use dilf4s_proofs::poseidon::merkle::{
-    PoseidonMerkleProof, compute_root, verify_absence, verify_inclusion, zero_hashes,
+    MAX_DEPTH, PoseidonMerkleError, PoseidonMerkleErrorKind, PoseidonMerkleProof, compute_root, verify_absence,
+    verify_inclusion, zero_hashes,
 };
 use dilf4s_proofs::poseidon::{
     self, FULL_ROUNDS, Fr, Params, PoseidonError, compress, constants, fr_from_be_bytes, fr_from_int, fr_to_be_bytes,
@@ -338,19 +338,62 @@ fn merkle_vectors() {
         let value = proof.to_value().unwrap();
         assert_eq!(PoseidonMerkleProof::from_value(&value).unwrap(), proof);
         if let Some(leaf) = leaves.get(&position) {
-            assert!(verify_inclusion(*leaf, &proof, root), "position {position}");
-            assert!(!verify_absence(&proof, root));
-            assert!(!verify_inclusion(*leaf + fr("1"), &proof, root));
+            assert_eq!(verify_inclusion(*leaf, &proof, root, depth), Ok(true), "position {position}");
+            assert_eq!(verify_absence(&proof, root, depth), Ok(false));
+            assert_eq!(verify_inclusion(*leaf + fr("1"), &proof, root, depth), Ok(false));
         } else {
-            assert!(verify_absence(&proof, root), "position {position} empty");
-            assert!(!verify_inclusion(fr("1"), &proof, root));
+            assert_eq!(verify_absence(&proof, root, depth), Ok(true), "position {position} empty");
+            assert_eq!(verify_inclusion(fr("1"), &proof, root, depth), Ok(false));
         }
         assert_ne!(compute_root(fr("0"), &proof), compute_root(fr("5"), &proof));
     }
     // an empty tree's root is the top zero hash
     let empty = PoseidonMerkleProof::new(BigUint::from(3u32), zeros[..depth].iter().rev().copied().collect()).unwrap();
-    assert!(verify_absence(&empty, zeros[depth]));
+    assert_eq!(verify_absence(&empty, zeros[depth], depth), Ok(true));
     eprintln!("poseidon: merkle depth {depth}, {} proofs", m.proofs.len());
+}
+
+/// The verifier's depth binds the proof's: a path of another length is refused before it is folded, so neither an
+/// inner node nor the root can be shown as a leaf by a shorter path (zk.md section 4).
+#[test]
+fn the_verifier_depth_binds_the_proof() {
+    let (l, rr) = (fr("5"), fr("7"));
+    let r = compress(l, rr);
+    let path = |position: u32, siblings: Vec<Fr>| PoseidonMerkleProof::new(BigUint::from(position), siblings).unwrap();
+    // depth 1: the matching path is accepted, a wrong root is false
+    assert_eq!(verify_inclusion(l, &path(0, vec![rr]), r, 1), Ok(true));
+    assert_eq!(verify_inclusion(l, &path(0, vec![rr]), r + fr("1"), 1), Ok(false));
+    assert_eq!(verify_absence(&path(0, vec![rr]), r, 1), Ok(false));
+    // a depth-2 tree whose left subtree is R: R's children are not leaves of it
+    let r2 = compress(r, fr("0"));
+    let full = path(0, vec![fr("0"), rr]);
+    assert_eq!(verify_inclusion(l, &full, r2, 2), Ok(true));
+    let forged = path(0, vec![fr("0")]);
+    assert_eq!(compute_root(r, &forged), r2, "the inner node R folds to the root through a one-sibling path");
+    assert_eq!(
+        verify_inclusion(r, &forged, r2, 2),
+        Err(PoseidonMerkleError::DepthMismatch { expected: 2, actual: 1 }),
+        "an inner node as a leaf"
+    );
+    // the root as a leaf through an empty path
+    assert_eq!(
+        verify_inclusion(r, &path(0, vec![]), r, 1),
+        Err(PoseidonMerkleError::DepthMismatch { expected: 1, actual: 0 })
+    );
+    // shorter and longer than the verifier's depth
+    assert_eq!(
+        verify_inclusion(l, &path(0, vec![rr]), r, 2),
+        Err(PoseidonMerkleError::DepthMismatch { expected: 2, actual: 1 })
+    );
+    assert_eq!(verify_absence(&full, r2, 1), Err(PoseidonMerkleError::DepthMismatch { expected: 1, actual: 2 }));
+    // the depth's range is checked first, whatever the path
+    assert_eq!(verify_inclusion(l, &path(0, vec![]), l, 0), Err(PoseidonMerkleError::Depth { depth: 0 }));
+    assert_eq!(verify_inclusion(l, &full, r2, MAX_DEPTH + 1), Err(PoseidonMerkleError::Depth { depth: 257 }));
+    assert_eq!(verify_absence(&full, r2, usize::MAX), Err(PoseidonMerkleError::Depth { depth: i64::MAX }));
+    let zeros = zero_hashes(MAX_DEPTH);
+    let deepest =
+        PoseidonMerkleProof::new(BigUint::from(0u32), zeros[..MAX_DEPTH].iter().rev().copied().collect()).unwrap();
+    assert_eq!(verify_absence(&deepest, zeros[MAX_DEPTH], MAX_DEPTH), Ok(true));
 }
 
 #[test]
