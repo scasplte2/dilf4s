@@ -431,8 +431,9 @@ impl PySigningKey {
     ///
     /// For ristretto255 the `randomness` should be fresh for every signature (for example `secrets.token_bytes(32)`
     /// on each call). Its nonce is hedged: derived from the randomness, the signing key and the message
-    /// (docs/specs/signing.md section 1.5), so the same randomness used by one key for two different messages does not
-    /// reveal that key. Fresh randomness still guards against faults and side channels.
+    /// (docs/specs/signing.md section 1.5), so the same randomness used by one key for two different messages no
+    /// longer forces a repeated nonce and does not reveal that key. Fresh randomness can still mitigate some fault and
+    /// side-channel attacks.
     #[pyo3(signature = (message, randomness = None))]
     fn sign(&self, message: &Bound<'_, PyAny>, randomness: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = message.py();

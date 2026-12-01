@@ -8,8 +8,8 @@ Randomised signers take their randomness explicitly.
 
 `SigningKey.sign` for "ristretto255-Schnorr" derives a hedged nonce from the 32 bytes of `randomness`, the signing key
 and the message (docs/specs/signing.md section 1.5). The same randomness used by one key for two different messages
-gives unrelated nonces and does not reveal the key. Still pass new bytes from `secrets.token_bytes(32)` on every call:
-fresh randomness guards against faults and side channels.
+no longer forces a repeated nonce and does not reveal the key. Still pass new bytes from `secrets.token_bytes(32)` on
+every call: fresh randomness can mitigate some fault and side-channel attacks.
 """
 
 from typing import Final
