@@ -281,7 +281,7 @@ fn every_canonical_form_is_read_as_its_row_says() {
 #[test]
 fn every_vector_program_round_trips_through_its_canonical_form() {
     let vectors = load();
-    let programs = programs::read(&vectors, |text| parse(text).map_err(|e| format!("{:?}", e.kind())));
+    let programs = programs::read(&vectors, |text| parse(text).map_err(|e| e.kind()));
     for p in programs {
         let text = format!("{p:?}");
         let bytes = p.encode().unwrap();

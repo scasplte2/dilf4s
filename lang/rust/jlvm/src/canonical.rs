@@ -370,7 +370,7 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shared/vectors/jlvm_v1.json");
         let text = std::fs::read_to_string(path).unwrap();
         let v = JlvmVectors::from_value(&json::parse(&text).unwrap()).unwrap();
-        let programs = programs::read(&v, |text| crate::parse(text).map_err(|e| alloc::format!("{:?}", e.kind())));
+        let programs = programs::read(&v, |text| crate::parse(text).map_err(|e| e.kind()));
         let aliases =
             v.aliases.iter().flat_map(|a| [&a.program, &a.own]).map(|text| crate::parse(text).unwrap()).collect();
         (programs, aliases)

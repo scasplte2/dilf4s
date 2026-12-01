@@ -996,6 +996,8 @@ pub enum LimitReason {
         /// The bound.
         max: u64,
     },
+    /// A negative gas limit (a binding's caller can write one).
+    NegativeGas,
     /// A gas limit past 2^53 - 1, by its bit length.
     GasRange {
         /// The limit's bit length.
@@ -1029,6 +1031,7 @@ impl fmt::Display for LimitReason {
             Self::Canonical { at, cause } => write!(f, "{at}: {cause}"),
             Self::ValueEncoding { op, cause } => write!(f, "{}: {cause}", op.wire()),
             Self::KeyBytes { op, max } => write!(f, "{}: a byte string past {max} bytes", op.wire()),
+            Self::NegativeGas => f.write_str("a gas limit is negative"),
             Self::GasRange { bits } => write!(f, "a gas limit of {bits} bits is over 2^53 - 1"),
             Self::SurfaceDepth { actual, max } => {
                 write!(f, "the program's JSON surface nests {actual} deep, deeper than {max}")
