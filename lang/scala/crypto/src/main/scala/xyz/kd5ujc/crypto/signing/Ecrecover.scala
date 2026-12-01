@@ -21,7 +21,7 @@ object Ecrecover {
   /**
    * Why bytes are not a public key. A key is SEC1's compressed form (`02` or `03`, then x: 33 bytes) or its uncompressed
    * form (`04`, then x and y: 65 bytes). SEC1's identity (`00`), X9.62's hybrid forms (`06`, `07`) and the compact form
-   * some libraries read (`05`, then x) are not keys.
+   * of RustCrypto's `sec1` crate (`05`, then x) are not keys.
    */
   enum KeyFault {
 

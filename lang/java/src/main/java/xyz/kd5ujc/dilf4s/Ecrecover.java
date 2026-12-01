@@ -29,7 +29,8 @@ public final class Ecrecover {
    *
    * <p>A key is exactly SEC1's compressed form ({@code 02} or {@code 03}, then x: 33 bytes) or its uncompressed form
    * ({@code 04}, then x and y: 65 bytes). Every other encoding is refused: SEC1's identity ({@code 00}), X9.62's
-   * hybrid forms ({@code 06}, {@code 07}) and the compact form some libraries read ({@code 05}, then x) among them.
+   * hybrid forms ({@code 06}, {@code 07}) and the compact form of RustCrypto's {@code sec1} crate ({@code 05}, then x)
+   * among them.
    *
    * @param publicKey a SEC1 key, 33 bytes compressed or 65 uncompressed
    * @return the address, or {@code InvalidKey} for bytes that are not such an encoding of a curve point
