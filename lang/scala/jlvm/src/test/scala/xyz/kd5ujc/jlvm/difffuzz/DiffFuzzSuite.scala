@@ -112,7 +112,7 @@ object DiffFuzzSuite extends IOSuite {
           Evaluate.Error.Binding(
             "a",
             BuiltValues.ReadError.Decode(
-              DecodeFailure(List(Preview.of("leaf")), DecodeReason.PatternMismatch("([0-9a-f]{2})*", Preview.of("zz")))
+              DecodeFailure(List(Preview.of("leaf")), DecodeReason.PatternMismatch(Preview.of("([0-9a-f]{2})*"), Preview.of("zz")))
             )
           )
         ),

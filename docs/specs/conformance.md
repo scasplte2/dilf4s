@@ -400,9 +400,9 @@ renders, is then bounded by constants, however long the input was.
 - `head`: its first **32 code points**, cut on a code-point boundary, each unpaired surrogate replaced by U+FFFD;
 - `length`: the whole text's length in **UTF-8 bytes**, an unpaired surrogate counting 3 (as its replacement does).
 
-It is truncated when the head is shorter than the text (`utf8(head) < length`). Only JSON `\u` escapes produce unpaired
-surrogates; they reach a preview through a repeated member name (below), since a repeat is found before the name is
-checked. The rendering is informative; every SDK writes the head quoted, with JSON's escapes for `"`, `\` and the
+It is truncated when the head is shorter than the text (`utf8(head) < length`). In parsed JSON text only `\u` escapes
+produce unpaired surrogates; they reach a preview through a repeated member name (below), since a repeat is found before
+the name is checked. (A text a program supplies, such as a circe decoder's own reason, can hold one directly.) The rendering is informative; every SDK writes the head quoted, with JSON's escapes for `"`, `\` and the
 control characters U+0000 to U+001F and U+007F, then `…` when truncated, then the length: `"abc" (UTF-8 length 3)`. A
 path segment renders as the escaped head and `…`, unquoted.
 
@@ -440,9 +440,11 @@ reports it, with one exception. circe's `DecodingFailure` is not retained: its w
 rejected JSON value, and its custom reason and cursor history hold the decoder's and the caller's text, all unbounded.
 Scala's `CanonicalCirce.decode` projects it instead into a closed typed `SchemaReason.JsonDecoderRefusal`: the reason
 (`WrongType`, with the decoder's expected type name previewed and the value's JSON kind; `MissingField`; or `Custom`,
-the decoder's text previewed) and the path, read from the cursor history as circe reads it (`None` when the history
-names no path from the root), as at most 16 segments and the path's depth. Nothing of circe's is reachable from the
-error. Every other foreign exception stays a retained cause.
+the decoder's text previewed) and the path, read from the failure's public cursor history as circe reads a history, as
+at most 16 segments and the path's depth. The path is `None` when the history names none from the root, as for a move
+left of an array's start: circe can still render a position it kept privately from a cursor, but exposes it only as
+text, which is not parsed. Nothing of circe's is reachable from the error. Every other foreign exception stays a
+retained cause.
 
 **Refused before converting.** An input over a length limit is refused by its length before it is split, decoded as
 text or hex-encoded: a state key over 256 characters before it is split into segments, trie-key bytes over 256 before
@@ -464,12 +466,13 @@ checked wrapper of a caller's key) before a refusal names it.
 **Exemptions.** Three things are outside the guarantee, each for a stated reason.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). Generated decoders pass their own messages as
-  text, so `DecodeFailure.reason`, `TypeMismatch.reason` (in every SDK but Scala, whose reason is typed) and the other
-  free-text fields, and raw-string fields such as
+  text, so `DecodeFailure.reason` and `TypeMismatch.reason` (in every SDK but Scala, whose reasons are typed:
+  `DecodeReason` and `SchemaReason`) and the other free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length),
   stay strings: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
-  codec's expected literal is a schema constant, quoted as it is. The crypto and hash families' error types are
+  codec's expected literal and its integer bounds are schema constants, held and quoted as they are; a refused integer is
+  named by its bit length (Scala also previews a pattern). The crypto and hash families' error types are
   generated from `crypto-errors.cddl` and `hash-errors.cddl` (§6), which admit text, integers, booleans, kinds and
   previews as fields and never bytes or collections; caller text is a `preview` field, and `what` and `reason` stay
   informative text, written by the implementation from sizes, positions and previews.

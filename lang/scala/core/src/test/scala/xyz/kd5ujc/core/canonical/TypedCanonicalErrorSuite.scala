@@ -76,8 +76,8 @@ object TypedCanonicalErrorSuite extends FunSuite {
   test("schema refusals retain exact range and size bounds") {
     val cases: Vector[(Either[CanonicalError, CanonicalValue], SchemaReason)] = Vector(
       Codec.intRange(Some(BigInt(0)), Some(BigInt(7))).encode(BigInt(8)) -> SchemaReason.IntegerRange(4, Some(BigInt(0)), Some(BigInt(7))),
-      Codec.intIn(0, 12).encode(13)                                      -> SchemaReason.BoundedIntegerRange(13, 0, 12),
-      Codec.longIn(0, 12).encode(-1)                                     -> SchemaReason.BoundedIntegerRange(-1, 0, 12),
+      Codec.intIn(0, 12).encode(13)                                      -> SchemaReason.IntegerRange(4, Some(BigInt(0)), Some(BigInt(12))),
+      Codec.longIn(0, 12).encode(-1)                                     -> SchemaReason.IntegerRange(0, Some(BigInt(0)), Some(BigInt(12))),
       Codec.sizedBytes(2, Some(4)).encode(ByteVector.empty)              -> SchemaReason.ByteSize(0, 2, Some(4)),
       Codec.sizedText(2, Some(4)).encode("éé€")                          -> SchemaReason.TextSize(7, 2, Some(4)),
       Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty)          -> SchemaReason.ArraySize(0, 1, Some(2)),

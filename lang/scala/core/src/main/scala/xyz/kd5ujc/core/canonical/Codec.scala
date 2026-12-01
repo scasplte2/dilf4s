@@ -58,13 +58,17 @@ object Codec {
 
   def intIn(lo: Int, hi: Int): Codec[Int] =
     Codec(
-      i => Either.cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.BoundedIntegerRange(i.toLong, lo.toLong, hi.toLong))),
+      i =>
+        Either
+          .cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(BigInt(lo)), Some(BigInt(hi))))),
       CanonicalDecoder.intIn(lo, hi)
     )
 
   def longIn(lo: Long, hi: Long): Codec[Long] =
     Codec(
-      i => Either.cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.BoundedIntegerRange(i.toLong, lo.toLong, hi.toLong))),
+      i =>
+        Either
+          .cond(i >= lo && i <= hi, CInt(i), mismatch(SchemaReason.IntegerRange(BigInt(i).bitLength, Some(BigInt(lo)), Some(BigInt(hi))))),
       CanonicalDecoder.longIn(lo, hi)
     )
 
@@ -107,7 +111,9 @@ object Codec {
     Codec(
       t =>
         Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(Preview.of(pattern.regex)))).flatMap(CanonicalValue.text),
-      CanonicalDecoder.text.emap(t => Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(pattern.regex, Preview.of(t))))
+      CanonicalDecoder.text.emap(t =>
+        Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(Preview.of(pattern.regex), Preview.of(t)))
+      )
     )
 
   /**

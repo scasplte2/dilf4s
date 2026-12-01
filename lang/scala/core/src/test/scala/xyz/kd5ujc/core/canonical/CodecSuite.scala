@@ -80,8 +80,8 @@ object CodecSuite extends SimpleIOSuite {
     // "é" is 1 UTF-16 unit and 2 UTF-8 bytes; "😀" is 2 units and 4 bytes; "éé€" is 3 units and 7 bytes
     expect(codec.decoder.decode(txt("é")).isRight, "2 bytes fits 2..4")
       .and(expect(codec.decoder.decode(txt("😀")).isRight, "4 bytes fits 2..4"))
-      .and(expect(codec.decoder.decode(txt("éé€")).isLeft, "7 bytes exceeds 4"))
-      .and(expect(codec.decoder.decode(txt("a")).isLeft, "1 byte is below 2"))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.TextLength(7, 2, Some(4)))), codec.decoder.decode(txt("éé€"))))
+      .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.TextLength(1, 2, Some(4)))), codec.decoder.decode(txt("a"))))
       .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.TextSize(7, 2, Some(4)))), codec.encode("éé€")))
       .and(expect.same(Right(txt("é")), codec.encode("é")))
   }

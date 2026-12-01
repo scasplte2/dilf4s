@@ -170,7 +170,10 @@ trait StoreBehaviours { self: SimpleIOSuite & Checkers =>
                         .Encoding(
                           StoreContext.Value,
                           EncodingReason
-                            .Canonical(CanonicalError.TypeMismatch(xyz.kd5ujc.core.canonical.SchemaReason.BoundedIntegerRange(13, 0, 12)))
+                            .Canonical(
+                              CanonicalError
+                                .TypeMismatch(xyz.kd5ujc.core.canonical.SchemaReason.IntegerRange(4, Some(BigInt(0)), Some(BigInt(12))))
+                            )
                         )
                     ),
                     result

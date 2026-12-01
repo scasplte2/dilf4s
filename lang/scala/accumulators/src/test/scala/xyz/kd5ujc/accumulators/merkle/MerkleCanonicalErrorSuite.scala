@@ -7,7 +7,7 @@ import weaver.FunSuite
 
 object MerkleCanonicalErrorSuite extends FunSuite {
   test("canonical proof encoders retain the schema refusal without a Merkle text round-trip") {
-    val expected = Left(CanonicalError.TypeMismatch(SchemaReason.BoundedIntegerRange(-1, 0, Long.MaxValue)))
+    val expected = Left(CanonicalError.TypeMismatch(SchemaReason.IntegerRange(0, Some(BigInt(0)), Some(BigInt(Long.MaxValue)))))
     expect
       .same(expected, MerkleCodec.inclusionCanonical[Sha256].canonical(InclusionProof[Sha256](-1, 1, Vector.empty)))
       .and(expect.same(expected, MerkleCodec.inclusionCanonical[Sha256].canonical(InclusionProof[Sha256](0, -1, Vector.empty))))

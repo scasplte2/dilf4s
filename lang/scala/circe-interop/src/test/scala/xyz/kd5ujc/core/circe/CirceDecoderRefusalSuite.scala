@@ -86,6 +86,19 @@ object CirceDecoderRefusalSuite extends FunSuite {
     }
   }
 
+  test("a cursor-built refusal's path is read from its history, as a history-built one's is") {
+    val array = Json.arr(Json.Null, Json.Null)
+    val within = DecodingFailure(Reason.MissingField, Json.obj("a" -> array).hcursor.downField("a").downN(1))
+    // circe keeps a cursor's own position privately, and renders it where no history names one: left of an array's start
+    val before = DecodingFailure(Reason.MissingField, array.hcursor.downArray.left)
+    expect
+      .same(mismatch(MissingField, path(Key(Preview.of("a")), Index(1))), refusing(within))
+      .and(expect.same(Some(".a[1]"), within.pathToRootString))
+      .and(expect.same(List(CursorOp.MoveLeft, CursorOp.DownArray), before.history))
+      .and(expect.same(mismatch(MissingField, None), refusing(before)))
+      .and(expect.same(Some("[-1]"), before.pathToRootString))
+  }
+
   test("a refused value is held by its JSON kind alone") {
     val cases = Vector(
       Json.Null                         -> JsonKind.Null,

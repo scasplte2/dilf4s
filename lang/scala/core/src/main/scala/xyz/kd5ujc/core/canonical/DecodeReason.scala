@@ -34,7 +34,7 @@ enum DecodeReason {
   case UnknownKeys(count: Int, first: Preview)
   case IntegerLiteral(expected: BigInt, actualBits: Int)
   case TextLiteral(expected: Preview, actual: Preview)
-  case PatternMismatch(pattern: String, actual: Preview)
+  case PatternMismatch(pattern: Preview, actual: Preview)
   case UnknownTextAlternative(actual: Preview)
   case NoMapAlternative(keys: Int)
   case UnknownEnumInteger(enumName: String, actualBits: Int)
@@ -50,7 +50,7 @@ enum DecodeReason {
     case UnknownKeys(count, first)        => s"$count unknown ${if (count == 1) "key" else "keys"}, the first $first"
     case IntegerLiteral(expected, bits)   => s"expected $expected, got an integer of $bits bits"
     case TextLiteral(expected, actual)    => s"expected $expected, got $actual"
-    case PatternMismatch(pattern, actual) => s"$actual does not match $pattern"
+    case PatternMismatch(pattern, actual) => s"$actual does not match ${pattern.short}"
     case UnknownTextAlternative(actual)   => s"$actual is not an alternative"
     case NoMapAlternative(keys)           => s"no alternative fits a map of $keys keys"
     case UnknownEnumInteger(name, bits)   => s"an integer of $bits bits is not a $name"

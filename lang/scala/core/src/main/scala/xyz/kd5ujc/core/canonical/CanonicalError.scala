@@ -87,21 +87,19 @@ enum SchemaReason {
    */
   case JsonDecoderRefusal(reason: JsonDecoderReason, path: Option[JsonDecoderPath])
   case IntegerRange(actualBits: Int, minimum: Option[BigInt], maximum: Option[BigInt])
-  case BoundedIntegerRange(actual: Long, minimum: Long, maximum: Long)
   case ByteSize(actual: Long, minimum: Long, maximum: Option[Long])
   case TextSize(actual: Long, minimum: Long, maximum: Option[Long])
   case ArraySize(actual: Int, minimum: Int, maximum: Option[Int])
   case PatternMismatch(pattern: Preview)
 
   def message: String = this match {
-    case ScaleBound(_, maximum)                        => s"the scale bound is not an integer from 0 to $maximum"
-    case JsonDecoderRefusal(reason, path)              => s"JSON decoder refusal: ${reason.message}${path.fold("")(p => s" at ${p.short}")}"
-    case IntegerRange(bits, _, _)                      => s"integer of $bits bits outside the schema range"
-    case BoundedIntegerRange(actual, minimum, maximum) => s"integer $actual outside $minimum..$maximum"
-    case ByteSize(actual, _, _)                        => s"byte string of $actual bytes outside the schema size"
-    case TextSize(actual, _, _)                        => s"text of $actual UTF-8 bytes outside the schema size"
-    case ArraySize(actual, _, _)                       => s"array of $actual elements outside the schema size"
-    case PatternMismatch(pattern)                      => s"text does not match ${pattern.short}"
+    case ScaleBound(_, maximum)           => s"the scale bound is not an integer from 0 to $maximum"
+    case JsonDecoderRefusal(reason, path) => s"JSON decoder refusal: ${reason.message}${path.fold("")(p => s" at ${p.short}")}"
+    case IntegerRange(bits, lo, hi)       => s"integer of $bits bits outside ${lo.fold("")(_.toString)}..${hi.fold("")(_.toString)}"
+    case ByteSize(actual, _, _)           => s"byte string of $actual bytes outside the schema size"
+    case TextSize(actual, _, _)           => s"text of $actual UTF-8 bytes outside the schema size"
+    case ArraySize(actual, _, _)          => s"array of $actual elements outside the schema size"
+    case PatternMismatch(pattern)         => s"text does not match ${pattern.short}"
   }
 }
 
