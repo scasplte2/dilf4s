@@ -13,7 +13,6 @@ describe("a map key that is not text", () => {
     ["a1a161610000", 5],
     ["a181810000", 4],
   ] as const)("CBOR %s is refused at offset %d, as in every language", (input, offset) => {
-    const r = cbor.decode(expectOk(fromHex(input), "hex"));
-    expect(r.ok ? "accepted" : r.error).toEqual({ kind: "Unsupported", offset, item: { kind: "NonTextKey" } });
+    expect(cbor.decode(expectOk(fromHex(input), "hex"))).toEqual({ ok: false, error: { kind: "Unsupported", offset, item: { kind: "NonTextKey" } } });
   });
 });

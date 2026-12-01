@@ -216,8 +216,8 @@ def checkEncoding (path : String) : IO Bool := do
     if got == want then ok := ok + 1 else failures := failures.push s!"cbor {h.take 40}: got {got}, want {want}"
   IO.println s!"canonical_encoding_v1.json: {ok} checks pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  if ok != 269 then IO.println s!"  FAIL check count: got {ok}, want 269"
-  pure (failures.isEmpty && ok == 269)
+  if ok != 271 then IO.println s!"  FAIL check count: got {ok}, want 271"
+  pure (failures.isEmpty && ok == 271)
 
 /-- Theorem 2 counts paid steps only: 50 computed paths around a literal enter 51 nodes, pay one step (the literal's 10
 gas) and fail at the innermost path, as the reference does (README). -/
