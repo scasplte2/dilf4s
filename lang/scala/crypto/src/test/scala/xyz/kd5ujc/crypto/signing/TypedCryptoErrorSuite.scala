@@ -7,7 +7,7 @@ import scala.deriving.Mirror
 import xyz.kd5ujc.crypto.kes.KesError
 import xyz.kd5ujc.crypto.keys.{Bip39, KeyError}
 import xyz.kd5ujc.crypto.vrf.{Vrf, VrfError}
-import xyz.kd5ujc.crypto.zk.{Groth16Error, ZkError}
+import xyz.kd5ujc.crypto.zk.{Bn254Engine, Groth16Error, ZkError}
 
 import weaver.FunSuite
 
@@ -128,6 +128,7 @@ object TypedCryptoErrorSuite extends FunSuite {
       .and(expect(typedPayloads[KesError.Subject], "KES subjects are closed cases"))
       .and(expect(typedPayloads[KesError.Inconsistency], "KES inconsistencies are typed"))
       .and(expect(typedPayloads[KesError.TreeRole], "KES tree roles are closed cases"))
+      .and(expect(typedProduct[Bn254Engine.GnarkUnavailable], "gnark's startup refusal has no string payload"))
   }
 
   test("typed constructor positive controls compile") {

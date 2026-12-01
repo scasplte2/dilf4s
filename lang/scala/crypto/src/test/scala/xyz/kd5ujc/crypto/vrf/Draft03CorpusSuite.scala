@@ -32,7 +32,8 @@ object Draft03CorpusSuite extends SimpleIOSuite {
   /**
    * Why the corpus is not what this suite was written for, by file and 0-based line: a line with the wrong number of
    * columns, a cell that is not hex (by its 0-based column), a verdict or helper step it does not know, a step with the
-   * wrong number of inputs, or a checksum manifest that does not list exactly the corpus files.
+   * wrong number of inputs, an input or result at the wrong width, a helper result file without a line per helper row,
+   * or a checksum manifest that does not list exactly the corpus files.
    */
   enum CorpusFault {
     case Columns(file: CorpusFile, line: Int, expected: Int, actual: Int)
@@ -43,6 +44,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     case StepInputs(file: CorpusFile, line: Int, step: Step, expected: Int, actual: Int)
     case StepWidth(file: CorpusFile, line: Int, column: Int, expected: Long, actual: Long)
     case ResultWidth(file: CorpusFile, line: Int, column: Int, expected: Long, actual: Long)
+    case ResultCount(file: CorpusFile, expected: Int, actual: Int)
     case ManifestLine(line: Int)
     case ManifestHex(line: Int)
     case ManifestWidth(line: Int, expected: Long, actual: Long)
@@ -68,12 +70,15 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     case Invalid, Malformed
   }
 
-  /** The oracle helper's intermediate steps, by the tag its rows carry. */
-  enum Step(val tag: String, val widths: Vector[Option[Long]]) {
-    case Decode extends Step("d", Vector(Some(32L)))
-    case Uniform extends Step("u", Vector(Some(32L)))
-    case Equation extends Step("e", Vector(Some(32L), Some(32L), Some(16L), Some(32L)))
-    case Transcript extends Step("t", Vector(Some(32L), Some(80L), None))
+  /**
+   * The oracle helper's intermediate steps, by the tag its rows carry, with their inputs' widths and their result's: a
+   * point's encoding (32 bytes), or a transcript's `h || U || V || c || beta` (3 * 32 + 16 + 64 = 176).
+   */
+  enum Step(val tag: String, val widths: Vector[Option[Long]], val resultWidth: Long) {
+    case Decode extends Step("d", Vector(Some(32L)), 32L)
+    case Uniform extends Step("u", Vector(Some(32L)), 32L)
+    case Equation extends Step("e", Vector(Some(32L), Some(32L), Some(16L), Some(32L)), 32L)
+    case Transcript extends Step("t", Vector(Some(32L), Some(80L), None), 176L)
 
     /** How many inputs the step takes. */
     def inputs: Int = widths.size
@@ -165,16 +170,25 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     case (other, i) => Left(CorpusFault.NoStep(file, i, other.size))
   }
 
-  /** Helper results: `id, INVALID | SMALL:<point> | POINT:<point> | <bytes>`. */
-  def parseResults(file: CorpusFile, lines: Vector[String]): Either[CorpusFault, Vector[(String, StepResult)]] = parse(lines) {
-    case (Vector(id, "INVALID"), _) => Right(id -> StepResult.Invalid)
-    case (Vector(id, result), i) =>
-      val point = sized(file, i, 1, 32L)
-      (if (result.startsWith("SMALL:")) point(result.stripPrefix("SMALL:")).map(StepResult.Small(_))
-       else if (result.startsWith("POINT:")) point(result.stripPrefix("POINT:")).map(StepResult.PointOf(_))
-       else hex(file, i, 1)(result).map(StepResult.Bytes(_))).map(id -> _)
-    case (other, i) => Left(CorpusFault.Columns(file, i, 2, other.size))
-  }
+  /**
+   * Helper results, a line for each helper row, whose steps are `steps`: `id, INVALID | SMALL:<point> | POINT:<point> |
+   * <bytes>`, the untagged bytes at the paired step's result width.
+   */
+  def parseResults(file: CorpusFile, steps: Vector[Step], lines: Vector[String]): Either[CorpusFault, Vector[(String, StepResult)]] =
+    Either.cond(lines.size == steps.size, lines.zip(steps), CorpusFault.ResultCount(file, steps.size, lines.size)).flatMap {
+      _.zipWithIndex.traverse {
+        case ((l, step), i) =>
+          cols(l) match {
+            case Vector(id, "INVALID") => Right(id -> StepResult.Invalid)
+            case Vector(id, result) =>
+              val point = sized(file, i, 1, 32L)
+              (if (result.startsWith("SMALL:")) point(result.stripPrefix("SMALL:")).map(StepResult.Small(_))
+               else if (result.startsWith("POINT:")) point(result.stripPrefix("POINT:")).map(StepResult.PointOf(_))
+               else sized(file, i, 1, step.resultWidth)(result).map(StepResult.Bytes(_))).map(id -> _)
+            case other => Left(CorpusFault.Columns(file, i, 2, other.size))
+          }
+      }
+    }
 
   /** `SHA256SUMS`: `<sha-256>  <name>` for exactly the corpus files, each once; nothing is read before this holds. */
   def parseManifest(lines: Vector[String]): Either[CorpusFault, Vector[(ByteVector, CorpusFile)]] =
@@ -243,13 +257,19 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       // a lone digit or upper case is not corpus hex, though scodec would read them
       parseRows(CorpusFile.Vectors, Vector("x\t0\t00\t00")),
       parseHelpers(CorpusFile.Helpers, Vector("x\te\t00\tzz\t00\t00")),
-      parseResults(CorpusFile.HelperResults, Vector("x\ta\tb")),
-      parseResults(CorpusFile.HelperResults, Vector("x\tSMALL:zz")),
-      parseResults(CorpusFile.HelperResults, Vector("x\tAB")),
-      // a VRF output is 64 bytes and a point's encoding 32
+      parseResults(CorpusFile.HelperResults, Vector(Step.Decode), Vector("x\ta\tb")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Decode), Vector("x\tSMALL:zz")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Uniform), Vector("x\tAB")),
+      // a VRF output is 64 bytes, a point's encoding 32 and a transcript 176
       parseVerdicts(CorpusFile.Expected, Vector("x\tVALID:00")),
-      parseResults(CorpusFile.HelperResults, Vector("x\tSMALL:01")),
-      parseResults(CorpusFile.HelperResults, Vector(s"x\tPOINT:${"00" * 33}")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Decode), Vector("x\tSMALL:01")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Decode), Vector(s"x\tPOINT:${"00" * 33}")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Uniform), Vector("x\t01")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Decode, Step.Equation), Vector("x\tINVALID", s"y\t${"00" * 33}")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Transcript), Vector(s"x\t${"00" * 32}")),
+      // a result line for each helper row
+      parseResults(CorpusFile.HelperResults, Vector(Step.Decode), Vector("x\tINVALID", "y\tINVALID")),
+      parseResults(CorpusFile.HelperResults, Vector(Step.Decode, Step.Uniform), Vector("x\tINVALID")),
       parseManifest(Vector("no separator")),
       parseManifest(Vector(s"zz  ${CorpusFile.Vectors.name}")),
       parseManifest(Vector(s"00  ${CorpusFile.Vectors.name}")),
@@ -276,6 +296,11 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       ResultWidth(CorpusFile.Expected, 0, 1, 64, 1),
       ResultWidth(CorpusFile.HelperResults, 0, 1, 32, 1),
       ResultWidth(CorpusFile.HelperResults, 0, 1, 32, 33),
+      ResultWidth(CorpusFile.HelperResults, 0, 1, 32, 1),
+      ResultWidth(CorpusFile.HelperResults, 1, 1, 32, 33),
+      ResultWidth(CorpusFile.HelperResults, 0, 1, 176, 32),
+      ResultCount(CorpusFile.HelperResults, 1, 2),
+      ResultCount(CorpusFile.HelperResults, 2, 1),
       ManifestLine(0),
       ManifestHex(0),
       ManifestWidth(0, 32, 1),
@@ -289,8 +314,28 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       .and(expect.same(xyz.kd5ujc.crypto.CryptoRefusalCoverageSuite.kinds[CorpusFault].size, faults.distinctBy(_.ordinal).size))
       .and(
         expect.same(
-          Right(Vector(StepResult.Small(ByteVector.low(32)), StepResult.PointOf(ByteVector.low(32)), StepResult.Bytes(ByteVector(1)))),
-          parseResults(CorpusFile.HelperResults, Vector(s"x\tSMALL:${"00" * 32}", s"y\tPOINT:${"00" * 32}", "z\t01")).map(_.map(_._2))
+          Right(
+            Vector(
+              StepResult.Small(ByteVector.low(32)),
+              StepResult.PointOf(ByteVector.low(32)),
+              StepResult.Bytes(ByteVector.low(32)),
+              StepResult.Bytes(ByteVector.low(32)),
+              StepResult.Bytes(ByteVector.low(176)),
+              StepResult.Invalid
+            )
+          ),
+          parseResults(
+            CorpusFile.HelperResults,
+            Vector(Step.Decode, Step.Decode, Step.Uniform, Step.Equation, Step.Transcript, Step.Transcript),
+            Vector(
+              s"x\tSMALL:${"00" * 32}",
+              s"y\tPOINT:${"00" * 32}",
+              s"u\t${"00" * 32}",
+              s"e\t${"00" * 32}",
+              s"t\t${"00" * 176}",
+              "i\tINVALID"
+            )
+          ).map(_.map(_._2))
         )
       )
       .and(
@@ -456,7 +501,9 @@ object Draft03CorpusSuite extends SimpleIOSuite {
 
   private def helperRows: Vector[HelperRow] = read(CorpusFile.Helpers)(parseHelpers)
 
-  private def stepResults: Vector[(String, StepResult)] = read(CorpusFile.HelperResults)(parseResults)
+  /** The helper results, each line paired with the helper row on the same line. */
+  private def stepResults(helpers: Vector[HelperRow]): Vector[(String, StepResult)] =
+    read(CorpusFile.HelperResults)(parseResults(_, helpers.map(_.step), _))
 
   /** The four helper steps, evaluated with the production functions. */
   private def helper(row: HelperRow): StepResult = row.input match {
@@ -501,7 +548,7 @@ object Draft03CorpusSuite extends SimpleIOSuite {
   List(Step.Decode -> 612, Step.Uniform -> 519, Step.Equation -> 240, Step.Transcript -> 2055).foreach {
     case (step, count) =>
       test(s"helper '${step.tag}': $count intermediate-step comparisons") {
-        cats.effect.IO((helperRows, stepResults)).map {
+        cats.effect.IO(helperRows).map(all => (all, stepResults(all))).map {
           case (all, expected) =>
             val rows = all.zip(expected).filter { case (r, _) => r.step == step }
             val mismatches = rows.filter { case (r, (id, e)) => r.id != id || helper(r) != e }

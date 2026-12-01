@@ -203,20 +203,13 @@ object ZkErrorSuite extends SimpleIOSuite {
       .and(expect.same(Right(true), Bn254Engine.native(status(2)).pairing(Vector.empty)))
   }
 
-  test("gnark unregistered by its loader is refused as unavailable, by whether its build covers the platform") {
-    import Bn254Engine.{GnarkUnavailability, GnarkUnavailable}
+  test("gnark unregistered by its loader is refused as unavailable, and a registered one is the native engine") {
     val succeed: Bn254Engine.Perform = (_, _, _, _) => 0
-    val load = (registered: Boolean, supported: Boolean) =>
-      Bn254Engine.loadGnark[cats.effect.IO](cats.effect.IO.pure(registered), cats.effect.IO.pure(supported), succeed).attempt
-    (load(false, true), load(false, false), load(true, false)).mapN { (unregistered, unsupported, loaded) =>
+    val load = (registered: Boolean) => Bn254Engine.loadGnark[cats.effect.IO](cats.effect.IO.pure(registered), succeed).attempt
+    (load(false), load(true)).mapN { (unregistered, loaded) =>
       expect
-        .same(Left(GnarkUnavailable(GnarkUnavailability.NotRegistered)), unregistered)
-        .and(expect.same(Left(GnarkUnavailable(GnarkUnavailability.UnsupportedPlatform)), unsupported))
+        .same(Left(Bn254Engine.GnarkUnavailable()), unregistered)
         .and(expect.same(Right(Right(ByteVector.low(64))), loaded.map(_.add(g1, g1))))
-        .and(expect.same(true, Bn254Engine.supportedPlatform("Linux", "amd64")))
-        .and(expect.same(true, Bn254Engine.supportedPlatform("Mac OS X", "aarch64")))
-        .and(expect.same(false, Bn254Engine.supportedPlatform("Windows 11", "amd64")))
-        .and(expect.same(false, Bn254Engine.supportedPlatform("Linux", "riscv64")))
     }
   }
 

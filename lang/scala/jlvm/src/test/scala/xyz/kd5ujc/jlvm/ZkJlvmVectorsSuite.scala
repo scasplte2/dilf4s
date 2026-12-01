@@ -8,8 +8,10 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, ValueKind}
 import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
+import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError}
+import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, CryptoReason, TypeReason}
 
 import io.circe.syntax._
 import io.circe.{Decoder, Json}
@@ -107,8 +109,11 @@ object ZkJlvmVectorsSuite extends IOSuite {
     tag("dilf4s/zk/jlvm/bindings/v1")(each.foldLeft(ByteVector.empty)(_ ++ _)).bytes
   }
 
-  /** The statement of a call by the spec alone, as the file writes it (digests in hex), and as its canonical value. */
-  private def statement(jlvm: Jlvm, c: Call): (Json, CanonicalValue) = {
+  /**
+   * The statement of a call by the spec alone, as the file writes it (digests in hex), and as its canonical value, with
+   * the call's refusal, if it is refused, before it is projected to the statement's fields.
+   */
+  private def statement(jlvm: Jlvm, c: Call): (Json, CanonicalValue, Option[JlvmError]) = {
     val program = right(Parser.parse(c.program))
     val data = right(JsonSurface.parse(c.data))
     val env = c.env.getOrElse(Map.empty).map { case (k, v) => k -> right(JsonSurface.parse(v)) }
@@ -155,7 +160,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
         )
       )
     )
-    (json, value)
+    (json, value, o.result.left.toOption)
   }
 
   /** The file's calls, by name, and the one of them with a pinned SP1 Groth16 proof. */
@@ -171,16 +176,33 @@ object ZkJlvmVectorsSuite extends IOSuite {
   )
   private val provedNames = Vector("contract multisig_wallet: 2 of 3 owners sign")
 
-  test("each statement is its call's, and the public values are its canonical CBOR") {
+  /** The refused calls, by name, and each one's whole refusal; every other call has a result. */
+  private val refusals: Map[String, JlvmError] = Map(
+    "contract multisig_wallet: an unrecoverable signature is an error" -> JlvmError.Crypto(Op.Ecrecover, CryptoReason.NoRecoveredKey),
+    "contract erc721: mint with too little gas"                        -> JlvmError.OutOfGas(534L, 500L),
+    "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)" ->
+    JlvmError.Type(Op.HexToInt, TypeReason.Expected(Vector(ValueKind.Bytes, ValueKind.Text), ValueKind.Int)),
+    "metakit JsonLogicSpec: division by zero should throw error for integer division" ->
+    JlvmError.Arithmetic(Op.Div, ArithmeticReason.DivisionByZero),
+    "metakit gas vector 203" -> JlvmError.Crypto(
+      Op.SigmaVerify,
+      CryptoReason.Refused(
+        CryptoCause.Sigma(SigmaError.InvalidPoint(SigmaError.PointRole.PublicKey, Secp256k1Group.DecodeError.WrongSize(64L, 33)))
+      )
+    )
+  )
+
+  test("each statement is its call's, each refusal is exact, and the public values are its canonical CBOR") {
     case (jlvm, file) =>
       IO {
-        file.calls.foldLeft(expect.same(callNames, file.calls.map(_.name).toVector)) { (acc, c) =>
-          val (json, value) = statement(jlvm, c)
+        file.calls.foldLeft(expect.same(callNames, file.calls.map(_.name).toVector).and(expect.same(5, refusals.size))) { (acc, c) =>
+          val (json, value, refusal) = statement(jlvm, c)
           val decoded = right(Cbor.decode(c.publicValues))
           val generated = xyz.kd5ujc.models.zk_jlvm.ZkJlvmStatement.codec
           val again = generated.decoder.decode(decoded).flatMap[DecodeFailure | CanonicalError, CanonicalValue](generated.encode(_))
           val encoded = ByteVector(right(Cbor.encode(value)).toArray)
           acc
+            .and(expect.same(refusals.get(c.name), refusal))
             .and(expect(c.statement == json, s"${c.name}: the statement is ${json.noSpaces}, the file's ${c.statement.noSpaces}"))
             .and(
               expect(c.publicValues == encoded, s"${c.name}: the public values are ${encoded.toHex}, the file's ${c.publicValues.toHex}")
