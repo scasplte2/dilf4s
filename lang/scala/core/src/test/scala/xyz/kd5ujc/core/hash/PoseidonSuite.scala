@@ -151,7 +151,7 @@ object PoseidonSuite extends SimpleIOSuite with Checkers {
     forall(Gen.choose(1, 4).flatMap(n => Gen.listOfN(n, element))) { xs =>
       expect.same(
         PoseidonDerivation.referencePermute(derived(xs.size + 1)._1, BigInt(0) +: xs.toVector),
-        Poseidon.hash(xs.map(fr)).map(_.value).getOrElse(BigInt(-1))
+        Poseidon.hash(xs.map(fr)).map(_.value).fixture
       )
     }
   }

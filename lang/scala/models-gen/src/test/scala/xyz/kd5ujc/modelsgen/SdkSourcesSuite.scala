@@ -535,12 +535,10 @@ object SdkSourcesSuite extends SimpleIOSuite {
   }
 
   pureTest("a kind rule naming a rule that does not resolve keeps that resolution error") {
-    def unresolved(e: Either[GenError, ?]) = e.swap.exists {
-      case GenError.UnresolvedName(_, "missing") => true
-      case _                                     => false
-    }
-    val cddl = "e-kind = \"A\" / missing\ne = { \"kind\": \"A\" }\n"
-    expect(unresolved(gen(cddl)), "SDKs").and(expect(unresolved(Main.generate(Vector("t" -> cddl), "p")), "Scala"))
+    val cddl = "e-kind = \"A\" / missing\ne = { \"kind\": \"A\" // \"kind\": \"B\" }\n"
+    expect
+      .same(Left(GenError.UnresolvedName("t", "missing")), gen(cddl).map(_ => ()))
+      .and(expect.same(Left(GenError.UnresolvedName("t", "missing")), Main.generate(Vector("t" -> cddl), "p").map(_ => ())))
   }
 
   pureTest("an error family's shape is checked in every language") {

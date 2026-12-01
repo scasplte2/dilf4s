@@ -390,8 +390,8 @@ object OpCoverageCases extends IOApp {
     case Right(LookupResult.Absent.wire)     => LookupResult.Absent
     case Right(LookupResult.NotCovered.wire) => LookupResult.NotCovered
     case Right(other)                        => unexpected(other, "a trie lookup result")
-    case Left(notText) =>
-      c.downField("present").as[String].fold(_ => Left(notText).fixtureAt("a trie lookup result"), _ => LookupResult.Present)
+    case Left(_) =>
+      c.downField("present").as[String].map(_ => LookupResult.Present).fixtureAt("a trie lookup result's present value")
   }
 
   def tries(v: Json): List[Case] =

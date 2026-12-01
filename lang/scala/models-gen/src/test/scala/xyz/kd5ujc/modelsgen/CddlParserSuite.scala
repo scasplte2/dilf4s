@@ -3,13 +3,14 @@ package xyz.kd5ujc.modelsgen
 import cats.parse.Parser
 
 import xyz.kd5ujc.modelsgen.Ast._
+import xyz.kd5ujc.test.fixture
 
 import weaver.FunSuite
 
 object CddlParserSuite extends FunSuite {
 
   private def parse(text: String): Either[CddlParser.ParseFailure, File] = CddlParser.parse(text)
-  private def body(text:  String): Option[Ty] = parse(text).toOption.flatMap(_.rules.headOption).map(_.body)
+  private def body(text:  String): Option[Ty] = parse(text).fixture.rules.headOption.map(_.body)
   private def firstGroup(t: Option[Ty]): Option[Vector[Entry]] = t.collect {
     case Ty.Array(Group(Vector(es))) => es
     case Ty.MapT(Group(Vector(es)))  => es
