@@ -7,6 +7,8 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.hash.{Hasher, Sha256}
 import xyz.kd5ujc.crypto.curve25519.Point
+import xyz.kd5ujc.crypto.vrf.VrfError.Subject
+import xyz.kd5ujc.models.crypto_errors.VrfErrorKind
 
 import cafe.cryptography.curve25519.Scalar
 import scodec.bits.ByteVector
@@ -89,18 +91,20 @@ object Draft03CorpusSuite extends SimpleIOSuite {
   }
 
   /** `NULL` cells are the oracle's null-pointer envelopes; a typed API cannot receive null, so they are malformed. */
-  private def outcome(row: Row): Verdict = (row.publicKey, row.proof, row.alpha) match {
-    case (Cell.Bytes(pk), Cell.Bytes(proof), Cell.Bytes(alpha)) =>
-      Vrf.draft03.verifyBytes(pk, alpha, proof) match {
-        case Right(beta)                       => Verdict.Valid(beta.bytes)
-        case Left(VrfError.Malformed(_, _, _)) => Verdict.Malformed
-        case Left(
-              VrfError.InvalidPublicKey | VrfError.SmallOrderPublicKey | VrfError.InvalidGamma | VrfError.NonCanonicalScalar |
-              VrfError.ChallengeMismatch | VrfError.KeyMismatch | VrfError.HashToCurveFailed(_)
-            ) =>
-          Verdict.Invalid
-      }
-    case _ => Verdict.Malformed
+  /** The verifier's whole result on a row, or none for a row it is never called on (a `NULL` among its cells). */
+  private def verified(row: Row): Option[Either[VrfError, VrfOutput[EcVrfDraft03]]] = (row.publicKey, row.proof, row.alpha) match {
+    case (Cell.Bytes(pk), Cell.Bytes(proof), Cell.Bytes(alpha))    => Some(Vrf.draft03.verifyBytes(pk, alpha, proof))
+    case (Cell.Null, _, _) | (_, Cell.Null, _) | (_, _, Cell.Null) => None
+  }
+
+  private def outcome(row: Row): Verdict = verified(row).fold(Verdict.Malformed) {
+    case Right(beta)                       => Verdict.Valid(beta.bytes)
+    case Left(VrfError.Malformed(_, _, _)) => Verdict.Malformed
+    case Left(
+          VrfError.InvalidPublicKey | VrfError.SmallOrderPublicKey | VrfError.InvalidGamma | VrfError.NonCanonicalScalar |
+          VrfError.ChallengeMismatch | VrfError.KeyMismatch | VrfError.HashToCurveFailed(_)
+        ) =>
+      Verdict.Invalid
   }
 
   test("corpus files match their recorded SHA-256 sums") {
@@ -131,7 +135,8 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     count:        Int,
     valid:        Int,
     malformed:    Int,
-    unverified:   Vector[String]
+    unverified:   Vector[String],
+    refusals:     Vector[(String, VrfError)]
   ) =
     test(s"$name: $count oracle verdicts") {
       cats.effect.IO((rows(rowsFile), verdicts(expectedFile))).map {
@@ -139,8 +144,15 @@ object Draft03CorpusSuite extends SimpleIOSuite {
           val actual = rs.map(r => r.id -> outcome(r))
           val mismatches = actual.zip(expected).filter { case (a, e) => a != e }
           val nulls = rs.filter(r => isNull(r.publicKey) || isNull(r.proof) || isNull(r.alpha)).map(_.id)
+          val malformedRows = rs.filter(r => verified(r).exists(_.left.exists(_.kind == VrfErrorKind.Malformed)))
           expect
             .same(unverified, nulls)
+            .and(
+              expect.same(
+                refusals,
+                malformedRows.map(r => r.id -> verified(r).flatMap(_.left.toOption)).collect { case (id, Some(e)) => id -> e }
+              )
+            )
             .and(expect.same(unverified.map(_ -> Verdict.Malformed), expected.filter { case (id, _) => unverified.contains(id) }))
             .and(expect.same(count, rs.size))
             .and(expect.same(count, expected.size))
@@ -158,9 +170,15 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     2048,
     3,
     27,
-    Vector("v0", "v1", "v2").flatMap(v => Vector(s"$v-pk-null", s"$v-proof-null", s"$v-alpha-null"))
+    Vector("v0", "v1", "v2").flatMap(v => Vector(s"$v-pk-null", s"$v-proof-null", s"$v-alpha-null")),
+    // the verified malformed rows: each base vector's key and proof cut and extended by a byte, and emptied
+    for {
+      v                      <- Vector("v0", "v1", "v2")
+      (part, subject, width) <- Vector(("pk", Subject.PublicKey(Vrf.Suite.Draft03), 32L), ("proof", Subject.Proof(Vrf.Suite.Draft03), 80L))
+      n                      <- Vector(0L, width - 1, width + 1)
+    } yield s"$v-$part-length-$n" -> VrfError.Malformed(subject, width, n)
   )
-  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0, Vector.empty)
+  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0, Vector.empty, Vector.empty)
 
   private val profile = Vrf.Draft03Profile
   private def b(pt: Point) = Curve25519Maps.bytes(pt)

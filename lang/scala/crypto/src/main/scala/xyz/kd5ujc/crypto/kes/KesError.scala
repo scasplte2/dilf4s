@@ -9,22 +9,24 @@ import xyz.kd5ujc.models.crypto_errors.KesErrorKind
  */
 enum KesError {
   case Malformed(reason: KesError.MalformedReason)
-  case PeriodOutOfRange(period: Long, total: Long)
+
+  /** A period outside `[first, total)`: `first` is 0, or the key's own period when evolving it forward. */
+  case PeriodOutOfRange(period: Long, first: Long, total: Long)
   case Exhausted(period: Long)
   case InconsistentKey(reason: KesError.Inconsistency)
 
   def kind: KesErrorKind = this match {
-    case Malformed(_)           => KesErrorKind.Malformed
-    case PeriodOutOfRange(_, _) => KesErrorKind.PeriodOutOfRange
-    case Exhausted(_)           => KesErrorKind.Exhausted
-    case InconsistentKey(_)     => KesErrorKind.InconsistentKey
+    case Malformed(_)              => KesErrorKind.Malformed
+    case PeriodOutOfRange(_, _, _) => KesErrorKind.PeriodOutOfRange
+    case Exhausted(_)              => KesErrorKind.Exhausted
+    case InconsistentKey(_)        => KesErrorKind.InconsistentKey
   }
 
   def message: String = this match {
-    case Malformed(reason)               => s"${reason.what}: ${reason.message}"
-    case PeriodOutOfRange(period, total) => s"period $period is outside [0, $total)"
-    case Exhausted(period)               => s"the key at period $period is at its last period"
-    case InconsistentKey(reason)         => reason.message
+    case Malformed(reason)                      => s"${reason.what}: ${reason.message}"
+    case PeriodOutOfRange(period, first, total) => s"period $period is outside [$first, $total)"
+    case Exhausted(period)                      => s"the key at period $period is at its last period"
+    case InconsistentKey(reason)                => reason.message
   }
 }
 

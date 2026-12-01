@@ -107,11 +107,7 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
 
   private def check(index: Int, c: Case)(using zk: ZkOps) = {
     val clue = s"${c.category} ${c.op.wire} ${c.note.getOrElse("")}"
-    val args = JlvmFixtureFailure.value(surface(c.args) match {
-      case CArray(args) => Right(args)
-      case other        => Left(FixtureShape.ZkVector(c.op, ValueKind.of(other)))
-    })
-    val result = zk(c.op, args)
+    val result = zk(c.op, c.args.map(surface))
     (c.expected, c.error, errorRows.get(index)) match {
       case (Some(e), None, None) => expect(result == Some(Right(surface(e))), s"$clue: expected ${e.noSpaces}, got $result")
       case (None, Some(k), Some(Pinned.Exact(error))) =>

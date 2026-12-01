@@ -131,10 +131,17 @@ object ZkErrorSuite extends SimpleIOSuite {
     def onEach(engine: Bn254Engine) =
       (engine.add(g1, g1), engine.mul(g1, word(2)), engine.pairing(Vector(g1 -> g2)))
     def all(e: ZkError) = (Left(e), Left(e), Left(e))
+    // an addition's input is 128 bytes, a multiplication's 96, one pair 192
+    def pairingOnly(status: Int, pairing: ZkError) =
+      (
+        Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Add, status, 128))),
+        Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Mul, status, 96))),
+        Left(pairing)
+      )
     val notInField = ZkError.Malformed(MalformedReason.GnarkNonCanonical)
     expect
       .same(all(notInField), onEach(Bn254Engine.native(status(2))))
-      .and(expect.same(all(ZkError.InvalidPoint(PointReason.NotInSubgroup)), onEach(Bn254Engine.native(status(3)))))
+      .and(expect.same(pairingOnly(3, ZkError.InvalidPoint(PointReason.NotInSubgroup)), onEach(Bn254Engine.native(status(3)))))
       .and(
         expect.same(
           (
@@ -145,17 +152,8 @@ object ZkErrorSuite extends SimpleIOSuite {
           onEach(Bn254Engine.native(status(4)))
         )
       )
-      .and(
-        expect.same(
-          (
-            Left(ZkError.Malformed(MalformedReason.GnarkPairingLength(128))),
-            Left(ZkError.Malformed(MalformedReason.GnarkPairingLength(96))),
-            Left(ZkError.Malformed(MalformedReason.GnarkPairingLength(192)))
-          ),
-          onEach(Bn254Engine.native(status(1)))
-        )
-      )
-      .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkPairingError)), onEach(Bn254Engine.native(status(5)))))
+      .and(expect.same(pairingOnly(1, ZkError.Malformed(MalformedReason.GnarkPairingLength(192))), onEach(Bn254Engine.native(status(1)))))
+      .and(expect.same(pairingOnly(5, ZkError.Malformed(MalformedReason.GnarkPairingError)), onEach(Bn254Engine.native(status(5)))))
       .and(
         expect.same(
           (
@@ -166,7 +164,16 @@ object ZkErrorSuite extends SimpleIOSuite {
           onEach(Bn254Engine.native(status(6)))
         )
       )
-      .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkCode(99))), onEach(Bn254Engine.native(status(99)))))
+      .and(
+        expect.same(
+          (
+            Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Add, 99, 128))),
+            Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Mul, 99, 96))),
+            Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Pairing, 99, 192)))
+          ),
+          onEach(Bn254Engine.native(status(99)))
+        )
+      )
       .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkFailure(thrown))), onEach(throwing)))
       .and(throwing.add(g1, g1) match {
         case Left(ZkError.Malformed(MalformedReason.GnarkFailure(retained))) =>
@@ -193,7 +200,12 @@ object ZkErrorSuite extends SimpleIOSuite {
           ZkError.Malformed(MalformedReason.GnarkFailure(new IllegalStateException("native detail"))).message
         )
       )
-      .and(expect.same("gnark failed with code 7", ZkError.Malformed(MalformedReason.GnarkCode(7)).message))
+      .and(
+        expect.same(
+          "gnark's addition of 128 input bytes returned status 5",
+          ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Add, 5, 128)).message
+        )
+      )
       .and(expect.same("gnark refused a 32-byte output buffer", ZkError.Malformed(MalformedReason.GnarkOutputLength(32)).message))
       .and(
         expect

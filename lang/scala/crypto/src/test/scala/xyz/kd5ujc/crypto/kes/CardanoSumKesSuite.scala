@@ -154,7 +154,7 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
     val sig = sum6.sign(k, hex"")
     expect(sum6.verify(vk.drop(1), 0, hex"", sig).isLeft)
       .and(expect(sum6.verify(vk, 0, hex"", sig.drop(1)).isLeft))
-      .and(expect.same(Left(KesError.PeriodOutOfRange(64, 64)), sum6.verify(vk, 64, hex"", sig)))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(64, 0, 64)), sum6.verify(vk, 64, hex"", sig)))
       .and(expect(sum6.generate(ByteVector.fill(31)(0)).isLeft))
       .and(expect(sum6.load(k.bytes, 64).isLeft))
       .and(expect(CardanoSumKes(8).isLeft))

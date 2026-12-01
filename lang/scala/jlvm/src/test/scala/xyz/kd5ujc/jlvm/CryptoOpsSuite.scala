@@ -431,41 +431,70 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   /** The arguments of the first metakit zk vector of `op` whose expected result is `true`. */
   private def validArgs(op: Op): IO[Vector[Json]] =
     MetakitZkCases.cases.flatMap { cases =>
-      val found = cases.find(c => c.op == op && c.expected.contains(Json.True)).flatMap(_.args.asArray)
-      IO.fromOption(found)(JlvmFixtureFailure(FixtureShape.NoValidVector(op)))
+      IO.fromOption(cases.find(c => c.op == op && c.expected.contains(Json.True)).map(_.args))(
+        JlvmFixtureFailure(FixtureShape.NoValidVector(op))
+      )
     }
 
+  private def hexArgument(op: Op, index: Int)(j: Json): Either[FixtureShape, ByteVector] =
+    j.asString.flatMap(t => ByteVector.fromHex(t.stripPrefix("0x"))).toRight(FixtureShape.HexArgument(op, index))
+
+  private final case class Groth16Call(vkey: ByteVector, publicValues: ByteVector, proof: ByteVector)
+  private final case class PmtCall(root: ByteVector, leaf: ByteVector, index: BigInt, siblings: Vector[ByteVector])
+
+  /** A verifying `groth16_verify` call's three byte strings, or the fixture fails with the field it cannot read. */
+  private val groth16Call: IO[Groth16Call] = validArgs(Op.Groth16Verify).flatMap { args =>
+    val hex = hexArgument(Op.Groth16Verify, _)
+    (args match {
+      case Vector(vkey, values, proof) => (hex(0)(vkey), hex(1)(values), hex(2)(proof)).mapN(Groth16Call.apply)
+      case other                       => Left(FixtureShape.Arguments(Op.Groth16Verify, 3, other.size))
+    }).leftMap(JlvmFixtureFailure(_)).liftTo[IO]
+  }
+
+  /** A verifying `pmt_verify` call: root, leaf, index and siblings, each read as its type. */
+  private val pmtCall: IO[PmtCall] = validArgs(Op.PmtVerify).flatMap { args =>
+    val hex = hexArgument(Op.PmtVerify, _)
+    (args match {
+      case Vector(root, leaf, index, siblings) =>
+        (
+          hex(0)(root),
+          hex(1)(leaf),
+          index.asNumber.flatMap(_.toBigInt).toRight(FixtureShape.IntegerArgument(Op.PmtVerify, 2)),
+          siblings.asArray.toRight(FixtureShape.ArrayArgument(Op.PmtVerify, 3)).flatMap(_.traverse(hex(3)))
+        ).mapN(PmtCall.apply)
+      case other => Left(FixtureShape.Arguments(Op.PmtVerify, 4, other.size))
+    }).leftMap(JlvmFixtureFailure(_)).liftTo[IO]
+  }
+
   test("a policy over verified facts: granted only when the Groth16 proof and the Merkle path both verify") { b =>
-    (validArgs(Op.Groth16Verify), validArgs(Op.PmtVerify)).mapN { (groth16, pmt) =>
+    (groth16Call, pmtCall).mapN { (groth16, pmt) =>
       val program =
         """{"if": [{"and": [
           |  {"groth16_verify": [{"var": "vkey"}, {"var": "publicValues"}, {"var": "proof"}]},
           |  {"pmt_verify": [{"var": "root"}, {"var": "leaf"}, {"var": "index"}, {"var": "siblings"}]}]},
           |  "granted", "denied"]}""".stripMargin
-      def hex(j: Json) = ByteVector.fromValidHex(j.asString.getOrElse("").stripPrefix("0x"))
-      val (vkey, publicValues, proof) = (hex(groth16(0)), hex(groth16(1)), hex(groth16(2)))
+      def hex(b: ByteVector) = Json.fromString("0x" + b.toHex)
       // the lowest bit of the last public-values byte flipped: the proof is well formed, but the pairing check fails
-      val otherValues = publicValues.update(publicValues.size - 1, (publicValues.last ^ 1).toByte)
-      val siblings = pmt(3).asArray.getOrElse(Vector.empty)
-      val badSiblings = Json.fromValues(Json.fromString("0x" + "00" * 31 + "07") +: siblings.drop(1))
-      def data(values: ByteVector, sibs: Json) =
+      val otherValues = groth16.publicValues.update(groth16.publicValues.size - 1, (groth16.publicValues.last ^ 1).toByte)
+      val badSiblings = (ByteVector.low(31) :+ 7.toByte) +: pmt.siblings.drop(1)
+      def data(values: ByteVector, siblings: Vector[ByteVector]) =
         Json
           .obj(
-            "vkey"         -> groth16(0),
-            "publicValues" -> Json.fromString("0x" + values.toHex),
-            "proof"        -> groth16(2),
-            "root"         -> pmt(0),
-            "leaf"         -> pmt(1),
-            "index"        -> pmt(2),
-            "siblings"     -> sibs
+            "vkey"         -> hex(groth16.vkey),
+            "publicValues" -> hex(values),
+            "proof"        -> hex(groth16.proof),
+            "root"         -> hex(pmt.root),
+            "leaf"         -> hex(pmt.leaf),
+            "index"        -> Json.fromBigInt(pmt.index),
+            "siblings"     -> Json.fromValues(siblings.map(hex))
           )
           .noSpaces
       expect
-        .same(Left(Groth16Error.PairingCheckFailed), Sp1Groth16.verify(Bn254Engine.reference)(vkey, otherValues, proof))
-        .and(expect.same(Right(()), Sp1Groth16.verify(Bn254Engine.reference)(vkey, publicValues, proof)))
-        .and(expect.same(Right(text("granted")), run(b.jlvm, program, data(publicValues, Json.fromValues(siblings))).result))
-        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(otherValues, Json.fromValues(siblings))).result))
-        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(publicValues, badSiblings)).result))
+        .same(Left(Groth16Error.PairingCheckFailed), Sp1Groth16.verify(Bn254Engine.reference)(groth16.vkey, otherValues, groth16.proof))
+        .and(expect.same(Right(()), Sp1Groth16.verify(Bn254Engine.reference)(groth16.vkey, groth16.publicValues, groth16.proof)))
+        .and(expect.same(Right(text("granted")), run(b.jlvm, program, data(groth16.publicValues, pmt.siblings)).result))
+        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(otherValues, pmt.siblings)).result))
+        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(groth16.publicValues, badSiblings)).result))
     }
   }
 

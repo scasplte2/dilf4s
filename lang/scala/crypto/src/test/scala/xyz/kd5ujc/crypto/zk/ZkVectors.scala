@@ -32,11 +32,21 @@ object ZkVectors {
    * go-ethereum's precompile vectors as (name, input, expected output); the precompiles zero-pad short input, which is
    * applied here.
    */
-  private def geth(name: String): List[(String, ByteVector, ByteVector)] =
-    read(s"$name.json").asArray.toList.flatten.map { m =>
+  private def geth(corpus: GethCorpus): List[(String, ByteVector, ByteVector)] = {
+    val rows = get(read(s"${corpus.file}.json").as[List[Json]]).map { m =>
       val hx = (k: String) => ByteVector.fromValidHex(get(m.hcursor.get[String](k)))
       (get(m.hcursor.get[String]("Name")), hx("Input"), hx("Expected"))
     }
+    FixtureViolation.ensure(rows.size == corpus.rows, FixtureInvariant.GethRows(corpus, rows.size))
+    rows
+  }
+
+  /** go-ethereum's corpora and their row counts: each is replayed whole. */
+  enum GethCorpus(val file: String, val rows: Int) {
+    case Add extends GethCorpus("bn256Add", 16)
+    case Mul extends GethCorpus("bn256ScalarMul", 19)
+    case Pairing extends GethCorpus("bn256Pairing", 14)
+  }
 
   private val engine = Bn254Engine.reference
 
@@ -97,7 +107,7 @@ object ZkVectors {
   private def invalid(r:   ZkError.PointReason): Either[ZkError, Nothing] = Left(ZkError.InvalidPoint(r))
 
   val adds: List[Json] =
-    geth("bn256Add").map {
+    geth(GethCorpus.Add).map {
       case (n, in, out) => val x = in.take(128).padRight(128); add(s"go-ethereum $n", x.take(64), x.drop(64), Right(out))
     } ++
     List(
@@ -108,7 +118,7 @@ object ZkVectors {
     )
 
   val muls: List[Json] =
-    geth("bn256ScalarMul").map {
+    geth(GethCorpus.Mul).map {
       case (n, in, out) => val x = in.take(96).padRight(96); mul(s"go-ethereum $n", x.take(64), x.drop(64), Right(out))
     } ++
     List(
@@ -125,8 +135,10 @@ object ZkVectors {
     )
 
   val pairings: List[Json] =
-    geth("bn256Pairing").filter(_._2.size % 192 == 0).map {
+    geth(GethCorpus.Pairing).map {
       case (n, in, out) =>
+        // every row is whole pairs: a row of another width would fail generation here, not be skipped
+        FixtureViolation.ensure(in.size % 192 == 0, FixtureInvariant.GethPartialPair(in.size))
         pairing(s"go-ethereum $n", in.grouped(192).map(c => c.take(64) -> c.drop(64)).toVector, Right(out == word(1)))
     } ++
     List(

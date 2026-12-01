@@ -124,7 +124,7 @@ final class CardanoSumKes private (val depth: Int) {
   def load(raw: ByteVector, period: Long): Either[KesError, Key] =
     for {
       _ <- Either.cond(raw.size == signingKeyLength, (), width(KesError.Subject.SigningKey, signingKeyLength, raw.size))
-      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
+      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, 0L, totalPeriods))
       _ <- check(raw, depth, period)
     } yield new Key(raw, period)
 
@@ -147,14 +147,16 @@ final class CardanoSumKes private (val depth: Int) {
           case Right(next) => loop(next)
           case left        => left
         }
-    Either.cond(target >= key.period && target < totalPeriods, key, KesError.PeriodOutOfRange(target, totalPeriods)).flatMap(loop)
+    Either
+      .cond(target >= key.period && target < totalPeriods, key, KesError.PeriodOutOfRange(target, key.period, totalPeriods))
+      .flatMap(loop)
   }
 
   def verify(vk: ByteVector, period: Long, message: ByteVector, signature: ByteVector): Either[KesError, Boolean] =
     for {
       _ <- Either.cond(vk.size == 32L, (), width(KesError.Subject.VerifyingKey, 32L, vk.size))
       _ <- Either.cond(signature.size == signatureLength, (), width(KesError.Subject.Signature, signatureLength, signature.size))
-      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
+      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, 0L, totalPeriods))
     } yield verify(vk, depth, period, message, signature)
 }
 

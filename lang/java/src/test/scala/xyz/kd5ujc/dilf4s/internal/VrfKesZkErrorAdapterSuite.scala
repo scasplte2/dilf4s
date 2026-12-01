@@ -32,7 +32,7 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
   test("all KES cases retain Java record kinds, periods, and render what was refused and where keys disagree") {
     val cases: Vector[(KesError, JKes)] = Vector(
       KesError.Malformed(KesError.MalformedReason.Depth(8, 7)) -> new JKes.Malformed("KES depth", "expected 0..7, got 8"),
-      KesError.PeriodOutOfRange(64, 64)                        -> new JKes.PeriodOutOfRange(64, 64),
+      KesError.PeriodOutOfRange(64, 0, 64)                     -> new JKes.PeriodOutOfRange(64, 64),
       KesError.Exhausted(63)                                   -> new JKes.Exhausted(63),
       KesError.InconsistentKey(KesError.Inconsistency.LeafKey) -> new JKes.InconsistentKey("leaf seed and verifying key disagree")
     )

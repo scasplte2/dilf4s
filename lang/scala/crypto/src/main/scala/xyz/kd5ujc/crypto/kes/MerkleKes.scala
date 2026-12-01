@@ -204,7 +204,7 @@ final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
   def load(raw: ByteVector, period: Long): Either[KesError, Key] =
     for {
       _ <- Either.cond(raw.size == keyLength, (), width(KesError.Subject.SigningKey, keyLength, raw.size))
-      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
+      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, 0L, totalPeriods))
       t <- decode(raw, height, period, LeafState.Live)
     } yield new Key(t, period)
 
@@ -232,14 +232,16 @@ final class KesSum[H] private (val height: Int)(implicit H: Hasher[H]) {
           case Right(next) => loop(next)
           case left        => left
         }
-    Either.cond(target >= key.period && target < totalPeriods, key, KesError.PeriodOutOfRange(target, totalPeriods)).flatMap(loop)
+    Either
+      .cond(target >= key.period && target < totalPeriods, key, KesError.PeriodOutOfRange(target, key.period, totalPeriods))
+      .flatMap(loop)
   }
 
   def verify(vk: ByteVector, period: Long, message: ByteVector, signature: ByteVector): Either[KesError, Boolean] =
     for {
       _ <- Either.cond(vk.size == n, (), width(KesError.Subject.VerifyingKey, n, vk.size))
       _ <- Either.cond(signature.size == signatureLength, (), width(KesError.Subject.Signature, signatureLength, signature.size))
-      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
+      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, 0L, totalPeriods))
     } yield ops.verify(vk, height, period, message, signature)
 }
 
@@ -323,7 +325,7 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
     val (tSup, tSub) = (period / subPeriods, period % subPeriods)
     for {
       _   <- Either.cond(raw.size == keyLength, (), width(KesError.Subject.SigningKey, keyLength, raw.size))
-      _   <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
+      _   <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, 0L, totalPeriods))
       sup <- decode(raw.take(supLen), superHeight, tSup, LeafState.Erased(KesError.TreeRole.Super))
       sub <- decode(raw.slice(supLen, supLen + subLen), subHeight, tSub, LeafState.Live)
       (next, sig) = (raw.slice(supLen + subLen, supLen + subLen + 32), raw.drop(supLen + subLen + 32))
@@ -345,14 +347,16 @@ final class KesProduct[H] private (val superHeight: Int, val subHeight: Int)(imp
           case Right(next) => loop(next)
           case left        => left
         }
-    Either.cond(target >= key.period && target < totalPeriods, key, KesError.PeriodOutOfRange(target, totalPeriods)).flatMap(loop)
+    Either
+      .cond(target >= key.period && target < totalPeriods, key, KesError.PeriodOutOfRange(target, key.period, totalPeriods))
+      .flatMap(loop)
   }
 
   def verify(vk: ByteVector, period: Long, message: ByteVector, signature: ByteVector): Either[KesError, Boolean] =
     for {
       _ <- Either.cond(vk.size == n, (), width(KesError.Subject.VerifyingKey, n, vk.size))
       _ <- Either.cond(signature.size == signatureLength, (), width(KesError.Subject.Signature, signatureLength, signature.size))
-      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, totalPeriods))
+      _ <- Either.cond(period >= 0 && period < totalPeriods, (), KesError.PeriodOutOfRange(period, 0L, totalPeriods))
     } yield {
       val supLen = ops.signatureLength(superHeight)
       val (superSig, subRoot, subSig) = (signature.take(supLen), signature.slice(supLen, supLen + n), signature.drop(supLen + n))

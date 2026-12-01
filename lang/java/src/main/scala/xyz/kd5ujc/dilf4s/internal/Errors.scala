@@ -187,7 +187,7 @@ object Errors {
   def kesError(e: xyz.kd5ujc.crypto.kes.KesError): xyz.kd5ujc.dilf4s.error.KesError =
     e match {
       case xyz.kd5ujc.crypto.kes.KesError.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.KesError.Malformed(reason.what, reason.message)
-      case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, total) =>
+      case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, _, total) =>
         new xyz.kd5ujc.dilf4s.error.KesError.PeriodOutOfRange(period, total)
       case xyz.kd5ujc.crypto.kes.KesError.Exhausted(period) => new xyz.kd5ujc.dilf4s.error.KesError.Exhausted(period)
       case xyz.kd5ujc.crypto.kes.KesError.InconsistentKey(reason) =>

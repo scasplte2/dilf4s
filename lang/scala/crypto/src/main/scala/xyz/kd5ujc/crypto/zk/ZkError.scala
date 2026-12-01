@@ -29,6 +29,13 @@ object ZkError {
     case G2 extends Group("G2")
   }
 
+  /** An engine operation. */
+  enum Operation(val label: String) {
+    case Add extends Operation("addition")
+    case Mul extends Operation("multiplication")
+    case Pairing extends Operation("pairing")
+  }
+
   /** An exact-width encoding an operation reads. */
   enum Encoding(val label: String) {
     case G1Point extends Encoding("a G1 point")
@@ -67,8 +74,8 @@ object ZkError {
     /** gnark refused the output buffer's width (its `INVALID_OUTPUT_LENGTH`). */
     case GnarkOutputLength(width: Int)
 
-    /** gnark returned an error code this binding does not know. */
-    case GnarkCode(code: Int)
+    /** gnark returned a status that `operation` does not have (a pairing status from an addition, or an unknown one). */
+    case GnarkUnexpected(operation: Operation, status: Int, inputWidth: Long)
 
     /** The native gnark call failed with an exception, retained as the cause. */
     case GnarkFailure(cause: Throwable)
@@ -81,8 +88,9 @@ object ZkError {
       case GnarkPairingLength(actual)        => s"gnark refused a $actual-byte pairing input"
       case GnarkPairingError                 => "gnark's pairing check failed"
       case GnarkOutputLength(width)          => s"gnark refused a $width-byte output buffer"
-      case GnarkCode(code)                   => s"gnark failed with code $code"
-      case GnarkFailure(cause)               => s"gnark: ${Option(cause.getMessage).getOrElse(cause.getClass.getName)}"
+      case GnarkUnexpected(operation, status, inputWidth) =>
+        s"gnark's ${operation.label} of $inputWidth input bytes returned status $status"
+      case GnarkFailure(cause) => s"gnark: ${Option(cause.getMessage).getOrElse(cause.getClass.getName)}"
     }
   }
 

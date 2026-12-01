@@ -21,7 +21,7 @@ object MetakitZkCases {
   final case class Case(
     category: String,
     op:       Op,
-    args:     Json,
+    args:     Vector[Json],
     expected: Option[Json],
     error:    Option[JlvmErrorKind],
     status:   Provenance,

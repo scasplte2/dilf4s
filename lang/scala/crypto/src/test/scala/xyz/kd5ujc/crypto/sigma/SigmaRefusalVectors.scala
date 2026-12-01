@@ -138,7 +138,20 @@ object SigmaRefusalVectors {
   private def ours(file: Path): IO[List[String]] =
     SigmaVectors
       .load(file)
-      .map(_.map(c => wire(verdict(Sigma.check(c.prop, c.proof, c.message)))))
+      .map(_.map { c =>
+        val actual = verdict(Sigma.check(c.prop, c.proof, c.message))
+        FixtureViolation.ensure(actual == expected(c), FixtureInvariant.Sigma(expected(c), actual))
+        wire(actual)
+      })
+
+  /** What each case of a vector file must give: its whole outcome, by the tampering it records. */
+  private def expected(c: SigmaVectors.Case): Outcome = c.kind match {
+    case SigmaVectors.Kind.Valid => Right(SigmaOutcome.Accepted)
+    case SigmaVectors.Kind.TrailingByte | SigmaVectors.Kind.Truncated =>
+      Left(SigmaError.ProofLength(Sigma.proofLength(c.prop), c.proof.size))
+    case SigmaVectors.Kind.FlippedChallenge | SigmaVectors.Kind.FlippedResponse | SigmaVectors.Kind.OtherMessage =>
+      Right(SigmaOutcome.Rejected)
+  }
 
   val render: IO[String] =
     (ours(SigmaVectors.ergoPath), ours(SigmaVectors.oursPath)).mapN { (ergo, dilf4s) =>

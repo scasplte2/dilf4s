@@ -61,15 +61,17 @@ object Bn254Engine {
   private[zk] def native(perform: Perform): Bn254Engine = new Gnark(perform)
 
   /** gnark's operations: the JNI code, the output it fills, and the curve an off-curve refusal names. */
-  private enum GnarkOperation(val code: Byte, val outputSize: Int, val offCurve: ZkError.PointReason) {
+  private enum GnarkOperation(val operation: ZkError.Operation, val code: Byte, val outputSize: Int, val offCurve: ZkError.PointReason) {
     case Add
         extends GnarkOperation(
+          ZkError.Operation.Add,
           LibGnarkEIP196.EIP196_ADD_OPERATION_RAW_VALUE,
           LibGnarkEIP196.EIP196_PREALLOCATE_FOR_RESULT_BYTES,
           ZkError.PointReason.NotOnCurve(ZkError.Group.G1)
         )
     case Mul
         extends GnarkOperation(
+          ZkError.Operation.Mul,
           LibGnarkEIP196.EIP196_MUL_OPERATION_RAW_VALUE,
           LibGnarkEIP196.EIP196_PREALLOCATE_FOR_RESULT_BYTES,
           ZkError.PointReason.NotOnCurve(ZkError.Group.G1)
@@ -78,6 +80,7 @@ object Bn254Engine {
     /** gnark does not say which of a pair's points is off its curve. */
     case Pairing
         extends GnarkOperation(
+          ZkError.Operation.Pairing,
           LibGnarkEIP196.EIP196_PAIR_OPERATION_RAW_VALUE,
           LibGnarkEIP196.EIP196_PAIR_PREALLOCATE_FOR_RESULT_BYTES,
           ZkError.PointReason.GnarkNotOnCurve
@@ -86,17 +89,25 @@ object Bn254Engine {
 
   private final class Gnark(perform: Perform) extends Bn254Engine {
 
-    /** The precompile's error codes (LibGnarkEIP196). */
-    private def failure(operation: GnarkOperation, input: ByteVector)(code: Int): ZkError = code match {
-      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD             => ZkError.Malformed(ZkError.MalformedReason.GnarkNonCanonical)
-      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED    => ZkError.InvalidPoint(operation.offCurve)
-      case LibGnarkEIP196.EIP196_ERR_CODE_POINT_IN_SUBGROUP_CHECK_FAILED => ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)
-      case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_INPUT_PAIRING_LENGTH =>
-        ZkError.Malformed(ZkError.MalformedReason.GnarkPairingLength(input.size))
-      case LibGnarkEIP196.EIP196_ERR_CODE_PAIRING_CHECK_ERROR => ZkError.Malformed(ZkError.MalformedReason.GnarkPairingError)
-      case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_OUTPUT_LENGTH =>
-        ZkError.Malformed(ZkError.MalformedReason.GnarkOutputLength(operation.outputSize))
-      case other => ZkError.Malformed(ZkError.MalformedReason.GnarkCode(other))
+    /**
+     * The precompile's error codes (LibGnarkEIP196). The subgroup check, the pairing length and the pairing's own
+     * failure are a pairing's statuses: from an addition or multiplication, as any status gnark does not define, they
+     * are unexpected.
+     */
+    private def failure(operation: GnarkOperation, input: ByteVector)(code: Int): ZkError = {
+      val isPairing = operation == GnarkOperation.Pairing
+      code match {
+        case LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD          => ZkError.Malformed(ZkError.MalformedReason.GnarkNonCanonical)
+        case LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED => ZkError.InvalidPoint(operation.offCurve)
+        case LibGnarkEIP196.EIP196_ERR_CODE_POINT_IN_SUBGROUP_CHECK_FAILED if isPairing =>
+          ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)
+        case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_INPUT_PAIRING_LENGTH if isPairing =>
+          ZkError.Malformed(ZkError.MalformedReason.GnarkPairingLength(input.size))
+        case LibGnarkEIP196.EIP196_ERR_CODE_PAIRING_CHECK_ERROR if isPairing => ZkError.Malformed(ZkError.MalformedReason.GnarkPairingError)
+        case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_OUTPUT_LENGTH =>
+          ZkError.Malformed(ZkError.MalformedReason.GnarkOutputLength(operation.outputSize))
+        case other => ZkError.Malformed(ZkError.MalformedReason.GnarkUnexpected(operation.operation, other, input.size))
+      }
     }
 
     /** One call into the library, with a fresh output buffer that never escapes; a failure it throws is retained. */

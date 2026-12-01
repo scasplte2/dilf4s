@@ -60,11 +60,11 @@ object KesErrorSuite extends SimpleIOSuite {
       .same(width(Subject.Seed, 32, 31), generate(seed.take(31)))
       .and(expect.same(width(Subject.Seed, 32, 33), generate(seed :+ 0.toByte)))
       .and(expect.same(width(Subject.SigningKey, keyLength, keyLength - 1), load(key.dropRight(1), 0)))
-      .and(expect.same(Left(KesError.PeriodOutOfRange(total, total)), load(key, total)))
-      .and(expect.same(Left(KesError.PeriodOutOfRange(-1, total)), load(key, -1)))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(total, 0, total)), load(key, total)))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(-1, 0, total)), load(key, -1)))
       .and(expect.same(width(Subject.VerifyingKey, 32, 31), verify(vk.dropRight(1), 0, message, signature)))
       .and(expect.same(width(Subject.Signature, signatureLength, signatureLength - 1), verify(vk, 0, message, signature.dropRight(1))))
-      .and(expect.same(Left(KesError.PeriodOutOfRange(total, total)), verify(vk, total, message, signature)))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(total, 0, total)), verify(vk, total, message, signature)))
   }
 
   pureTest("widths and periods name the refused part, the exact widths and the period's bound, in every construction") {
@@ -103,7 +103,8 @@ object KesErrorSuite extends SimpleIOSuite {
         cardano.signatureLength,
         4
       )
-    ).and(expect.same(Left(KesError.PeriodOutOfRange(4, 4)), sum.evolveTo(s0, 4)))
+    ).and(expect.same(Left(KesError.PeriodOutOfRange(4, 0, 4)), sum.evolveTo(s0, 4)))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(1, 2, 4)), sum.evolveTo(s0, 2).flatMap(sum.evolveTo(_, 1))))
       .and(expect.same(Left(KesError.Exhausted(3)), sum.evolveTo(s0, 3).flatMap(sum.evolve)))
   }
 
@@ -143,7 +144,7 @@ object KesErrorSuite extends SimpleIOSuite {
   pureTest("each case has its generated kind, and presentation renders what was refused and where keys disagree") {
     val cases = Vector(
       KesError.Malformed(MalformedReason.Width(Subject.Seed, 32, 0)),
-      KesError.PeriodOutOfRange(4, 4),
+      KesError.PeriodOutOfRange(4, 0, 4),
       KesError.Exhausted(3),
       KesError.InconsistentKey(Inconsistency.ErasedLeaf(TreeRole.Sub))
     )
@@ -151,6 +152,7 @@ object KesErrorSuite extends SimpleIOSuite {
       .same(KesErrorKind.values.toVector, cases.map(_.kind))
       .and(expect.same("KES seed: expected 32 bytes, got 0", cases.head.message))
       .and(expect.same("the sub leaf is erased", cases.last.message))
+      .and(expect.same("period 1 is outside [2, 4)", KesError.PeriodOutOfRange(1, 2, 4).message))
       .and(
         expect.same(
           "the super leaf holds a seed it must have erased",

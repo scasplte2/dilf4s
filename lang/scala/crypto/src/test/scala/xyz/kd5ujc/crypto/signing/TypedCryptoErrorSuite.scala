@@ -29,6 +29,7 @@ object TypedCryptoErrorSuite extends FunSuite {
     case _: KeyError.DerivationReason | _: KeyError.PathReason | _: Ecrecover.Error | _: Bip39.Language                     => true
     case _: ZkError | _: ZkError.MalformedReason | _: ZkError.PointReason | _: ZkError.Group                                => true
     case _: ZkError.Encoding | _: ZkError.Coordinate | _: Groth16Error | _: Groth16Error.MalformedReason                    => true
+    case _: ZkError.Operation                                                                                               => true
     case _: Groth16Error.InvalidReason | _: Groth16Error.Framing | _: Groth16Error.Subject | _: Groth16Error.ProofPoint     => true
     case _: Groth16Error.ProofCoordinate | _: VrfError | _: VrfError.Subject | _: VrfError.HashToCurveReason                => true
     case _: Vrf.Suite | _: KesError | _: KesError.MalformedReason | _: KesError.Subject                                     => true
@@ -110,6 +111,7 @@ object TypedCryptoErrorSuite extends FunSuite {
       .and(expect(typedPayloads[ZkError.Group], "groups are closed cases"))
       .and(expect(typedPayloads[ZkError.Encoding], "encodings are closed cases"))
       .and(expect(typedPayloads[ZkError.Coordinate], "coordinates are closed cases"))
+      .and(expect(typedPayloads[ZkError.Operation], "engine operations are closed cases"))
       .and(expect(typedPayloads[Groth16Error], "Groth16Error payloads must be typed"))
       .and(expect(typedPayloads[Groth16Error.MalformedReason], "Groth16 malformed reasons retain the BN254 reason"))
       .and(expect(typedPayloads[Groth16Error.InvalidReason], "Groth16 invalid reasons retain the BN254 reason"))

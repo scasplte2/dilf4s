@@ -130,8 +130,8 @@ object MerkleKesSuite extends SimpleIOSuite with Checkers {
     val c0 = sum.generate(ByteVector.fill(32)(3)).toOption.get
     expect
       .same(Right(stepwise.bytes), prod.evolveTo(k0, 9).map(_.bytes))
-      .and(expect(prod.evolveTo(stepwise, 3).isLeft, "backwards"))
-      .and(expect(prod.evolveTo(k0, 16).isLeft, "beyond the last period"))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(3, 9, 16)), prod.evolveTo(stepwise, 3)))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(16, 0, 16)), prod.evolveTo(k0, 16)))
       .and(expect.same(Right(63L), sum.evolveTo(c0, 63).map(_.period)))
   }
 

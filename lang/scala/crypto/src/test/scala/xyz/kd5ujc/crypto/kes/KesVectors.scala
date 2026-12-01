@@ -176,7 +176,7 @@ object KesVectors {
       )(verdict(o.verify(vk, period, m, sig)))
     val (k0, last) = (o.keyAt(0L), o.keyAt(o.total - 1))
     val sig1 = o.signatureAt(1L)
-    val pastTheEnd: Outcome = Left(KesError.PeriodOutOfRange(o.total, o.total))
+    val pastTheEnd: Outcome = Left(KesError.PeriodOutOfRange(o.total, 0, o.total))
     val shortKey = width(Subject.SigningKey, k0.size, k0.size - 1)
     val shortVk = width(Subject.VerifyingKey, o.vk.size, o.vk.size - 1)
     val shortSignature = width(Subject.Signature, sig1.size, sig1.size - 1)
