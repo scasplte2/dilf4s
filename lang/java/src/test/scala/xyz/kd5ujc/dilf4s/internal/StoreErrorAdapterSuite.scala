@@ -3,7 +3,16 @@ package xyz.kd5ujc.dilf4s.internal
 import xyz.kd5ujc.accumulators.versioned.{VersionedTrieError, VtRootComponent}
 import xyz.kd5ujc.core.canonical.Preview
 import xyz.kd5ujc.dilf4s.error.{Preview => JPreview, RootComponent, StoreError => JStoreError, VersionedTrieError => JVersionedTrieError}
-import xyz.kd5ujc.storage.{BackendOperation, CorruptionReason, EncodingReason, StoreContext, StoreError, StoreErrorKind, StoredRecord}
+import xyz.kd5ujc.storage.{
+  BackendOperation,
+  ConfigReason,
+  CorruptionReason,
+  EncodingReason,
+  StoreContext,
+  StoreError,
+  StoreErrorKind,
+  StoredRecord
+}
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -31,6 +40,18 @@ object StoreErrorAdapterSuite extends SimpleIOSuite {
       new JStoreError.Backend("get", "java.lang.RuntimeException"),
       Errors.storeError(StoreError.Backend(BackendOperation.Get, new RuntimeException()))
     )
+  }
+
+  pureTest("a refused backend setting is a Backend kind that names the setting and both bounds in Java") {
+    val cases: Vector[(StoreError, JStoreError)] = Vector(
+      StoreError.InvalidConfig(ConfigReason.ScanChunkSize(0, 1)) ->
+      new JStoreError.Backend("configure scanChunkSize", "0 is below the minimum 1"),
+      StoreError.InvalidConfig(ConfigReason.BlockCacheBytes(-1L, 0L)) ->
+      new JStoreError.Backend("configure blockCacheBytes", "-1 is below the minimum 0")
+    )
+    expect
+      .same(Vector(StoreErrorKind.Backend, StoreErrorKind.Backend), cases.map(_._1.kind))
+      .and(expect.same(cases.map(_._2), cases.map(c => Errors.storeError(c._1))))
   }
 
   pureTest("an absent parent root remains optional until Java rendering") {

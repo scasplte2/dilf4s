@@ -209,29 +209,36 @@ object VersionedStore {
 
     // ---- reads
 
+    private def readable(v: Version, l: Long, f: Long): F[Unit] =
+      if (v.value > l) fail(StoreError.UnknownVersion(v.value, l))
+      else if (v.value < f) fail(StoreError.Pruned(v.value, f))
+      else ().pure[F]
+
     private def checkReadable(v: Version): F[Unit] =
-      (latest, floor).tupled.flatMap {
-        case (l, f) =>
-          if (v.value > l.value) fail(StoreError.UnknownVersion(v.value, l.value))
-          else if (v.value < f.value) fail(StoreError.Pruned(v.value, f.value))
-          else ().pure[F]
-      }
+      (latest, floor).tupled.flatMap { case (l, f) => readable(v, l.value, f.value) }
 
     def get(key: K): F[Option[V]] = raw.get(dataKey(K.encode(key))).flatMap(decodeValue)
 
+    /**
+     * Several reads of one revision: the version records are taken first and compared afterwards, so a mutation landing
+     * between the reads is a `VersionConflict`, never a value assembled from two states. Generations never repeat, so
+     * equal records mean the store was not mutated.
+     */
     def getAt(key: K, version: Version): F[Option[V]] = {
       val ek = K.encode(key)
       val prefix = histPrefix(ek)
-      checkReadable(version) >>
-      raw
-        .scan(ByteRange(Some(prefix ++ ver(version.value + 1)), ByteRange.successor(prefix)))
-        .head
-        .compile
-        .last
-        .flatMap {
-          case None         => get(key)
-          case Some((_, r)) => readRecord(r).flatMap { case (before, _) => decodeValue(before) }
-        }
+      for {
+        records <- versionRecords
+        current <- parseVersion(records.latest)
+        f       <- parseVersion(records.floor)
+        _       <- readable(version, current, f)
+        // the earliest change after `version` holds the value as of it; a key unchanged since still has it
+        change <- raw.scan(ByteRange(Some(prefix ++ ver(version.value + 1)), ByteRange.successor(prefix))).head.compile.last
+        value  <- change.fold(get(key)) { case (_, r) => readRecord(r).flatMap { case (before, _) => decodeValue(before) } }
+        after  <- versionRecords
+        now    <- parseVersion(after.latest)
+        _      <- fail[Unit](StoreError.VersionConflict(current, now)).whenA(after.guards != records.guards)
+      } yield value
     }
 
     def scan(range: KeyRange[K]): Stream[F, (K, V)] = {

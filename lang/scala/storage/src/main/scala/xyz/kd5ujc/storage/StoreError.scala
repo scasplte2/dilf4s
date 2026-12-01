@@ -19,6 +19,9 @@ enum StoreError {
   case Backend(operation: BackendOperation, cause: Throwable)
   case Corrupt(reason: CorruptionReason)
 
+  /** A backend refused to open with a setting it cannot honour; its kind is the backend's. */
+  case InvalidConfig(reason: ConfigReason)
+
   def kind: StoreErrorKind = this match {
     case Encoding(_, _)        => StoreErrorKind.Encoding
     case NotFound(_, _)        => StoreErrorKind.NotFound
@@ -27,6 +30,7 @@ enum StoreError {
     case Pruned(_, _)          => StoreErrorKind.Pruned
     case Backend(_, _)         => StoreErrorKind.Backend
     case Corrupt(_)            => StoreErrorKind.Corrupt
+    case InvalidConfig(_)      => StoreErrorKind.Backend
   }
 }
 
@@ -109,6 +113,22 @@ enum CorruptionReason {
     case MissingHead(sequence)                   => s"no head at sequence $sequence"
     case StoresOutOfStep(state, history, values) => s"stores out of step: state $state, history $history, values $values"
     case IndexOutOfStep(sequence, _, _)          => s"version index out of step at sequence $sequence"
+  }
+}
+
+/** A backend setting outside the range it works in, with the value given and the least one allowed. */
+enum ConfigReason {
+  case ScanChunkSize(actual: Int, minimum: Int)
+  case BlockCacheBytes(actual: Long, minimum: Long)
+
+  def setting: String = this match {
+    case ScanChunkSize(_, _)   => "scanChunkSize"
+    case BlockCacheBytes(_, _) => "blockCacheBytes"
+  }
+
+  def message: String = this match {
+    case ScanChunkSize(actual, minimum)   => s"$actual is below the minimum $minimum"
+    case BlockCacheBytes(actual, minimum) => s"$actual is below the minimum $minimum"
   }
 }
 
