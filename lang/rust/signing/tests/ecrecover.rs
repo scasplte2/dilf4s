@@ -152,10 +152,11 @@ const NEG_GY: &str = "b7c52588d95c3b9aa25b0403f1eef75702e84bb7597aabe663b82f6f04
 /// The field prime `p`: an x-coordinate must be below it.
 const P: &str = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f";
 
-/// A key is exactly a 33-byte `02`/`03` or a 65-byte `04` encoding of a point of the curve: SEC 1's identity (`00`),
-/// X9.62's hybrid forms (`06`/`07`) and every other length are refused, with the one refusal.
+/// A key is a 33-byte `02`/`03` or a 65-byte `04` encoding of a point of the curve, or the `sec1` crate's compact form
+/// (`05 || x`, 33 bytes), which the reference refuses (parity.md GAP-22). SEC 1's identity (`00`), X9.62's hybrid forms
+/// (`06`/`07`) and every other length are refused, with the one refusal.
 #[test]
-fn an_address_is_of_a_compressed_or_uncompressed_key_only() {
+fn an_address_is_of_a_compressed_uncompressed_or_compact_key() {
     let generator = "7e5f4552091a69125d5dfcb7b8c2659029395bdf";
     for accepted in [format!("02{GX}"), format!("04{GX}{GY}")] {
         assert_eq!(hex::encode(&address_of_key(&b(&accepted)).unwrap()), generator, "{accepted}");
