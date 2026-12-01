@@ -33,13 +33,32 @@ object ZkVectors {
    * applied here.
    */
   private def geth(corpus: GethCorpus): List[(String, ByteVector, ByteVector)] = {
-    val rows = get(read(s"${corpus.file}.json").as[List[Json]]).map { m =>
-      val hx = (k: String) => ByteVector.fromValidHex(get(m.hcursor.get[String](k)))
-      (get(m.hcursor.get[String]("Name")), hx("Input"), hx("Expected"))
+    val rows = get(read(s"${corpus.file}.json").as[List[Json]]).zipWithIndex.map {
+      case (m, row) =>
+        def hx(field: GethField) =
+          ByteVector
+            .fromHex(get(m.hcursor.get[String](field.name)))
+            .toRight(FixtureViolation(FixtureInvariant.GethHex(corpus, row, field)))
+            .toTry
+            .get
+        (get(m.hcursor.get[String]("Name")), hx(GethField.Input), hx(GethField.Expected))
     }
     FixtureViolation.ensure(rows.size == corpus.rows, FixtureInvariant.GethRows(corpus, rows.size))
     rows
   }
+
+  /** A go-ethereum row's hex fields. */
+  enum GethField(val name: String) {
+    case Input extends GethField("Input")
+    case Expected extends GethField("Expected")
+  }
+
+  /** A pairing precompile's output: one, or zero; any other word is not a result. */
+  private def pairingOutput(row: Int, out: ByteVector): Boolean =
+    (if (out == word(1)) Some(true) else if (out == word(0)) Some(false) else None)
+      .toRight(FixtureViolation(FixtureInvariant.GethPairingOutput(row)))
+      .toTry
+      .get
 
   /** go-ethereum's corpora and their row counts: each is replayed whole. */
   enum GethCorpus(val file: String, val rows: Int) {
@@ -135,11 +154,11 @@ object ZkVectors {
     )
 
   val pairings: List[Json] =
-    geth(GethCorpus.Pairing).map {
-      case (n, in, out) =>
+    geth(GethCorpus.Pairing).zipWithIndex.map {
+      case ((n, in, out), row) =>
         // every row is whole pairs: a row of another width would fail generation here, not be skipped
         FixtureViolation.ensure(in.size % 192 == 0, FixtureInvariant.GethPartialPair(in.size))
-        pairing(s"go-ethereum $n", in.grouped(192).map(c => c.take(64) -> c.drop(64)).toVector, Right(out == word(1)))
+        pairing(s"go-ethereum $n", in.grouped(192).map(c => c.take(64) -> c.drop(64)).toVector, Right(pairingOutput(row, out)))
     } ++
     List(
       pairing("no pairs", Vector.empty, Right(true)),

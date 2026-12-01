@@ -36,6 +36,8 @@ private[crypto] enum FixtureInvariant {
   case Groth16(expected: Either[Groth16Error, Unit], actual: Either[Groth16Error, Unit])
   case GethRows(corpus: xyz.kd5ujc.crypto.zk.ZkVectors.GethCorpus, actual: Int)
   case GethPartialPair(width: Long)
+  case GethHex(corpus: xyz.kd5ujc.crypto.zk.ZkVectors.GethCorpus, row: Int, field: xyz.kd5ujc.crypto.zk.ZkVectors.GethField)
+  case GethPairingOutput(row: Int)
   case Sigma(
     expected: Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal],
     actual:   Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal]

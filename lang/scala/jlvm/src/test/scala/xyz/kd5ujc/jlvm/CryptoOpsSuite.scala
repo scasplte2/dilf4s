@@ -436,8 +436,12 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       )
     }
 
+  /** An argument the JLVM surface reads as bytes, as it reads it. */
   private def hexArgument(op: Op, index: Int)(j: Json): Either[FixtureShape, ByteVector] =
-    j.asString.flatMap(t => ByteVector.fromHex(t.stripPrefix("0x"))).toRight(FixtureShape.HexArgument(op, index))
+    j.asString.flatMap(JsonSurface.hexBytes).toRight(FixtureShape.HexArgument(op, index))
+
+  private def nonEmpty[A](op: Op, index: Int)(a: Either[FixtureShape, A], empty: A => Boolean): Either[FixtureShape, A] =
+    a.flatMap(v => Either.cond(!empty(v), v, FixtureShape.EmptyArgument(op, index)))
 
   private final case class Groth16Call(vkey: ByteVector, publicValues: ByteVector, proof: ByteVector)
   private final case class PmtCall(root: ByteVector, leaf: ByteVector, index: BigInt, siblings: Vector[ByteVector])
@@ -446,8 +450,10 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   private val groth16Call: IO[Groth16Call] = validArgs(Op.Groth16Verify).flatMap { args =>
     val hex = hexArgument(Op.Groth16Verify, _)
     (args match {
-      case Vector(vkey, values, proof) => (hex(0)(vkey), hex(1)(values), hex(2)(proof)).mapN(Groth16Call.apply)
-      case other                       => Left(FixtureShape.Arguments(Op.Groth16Verify, 3, other.size))
+      // the public values are mutated, so they must have a byte to flip
+      case Vector(vkey, values, proof) =>
+        (hex(0)(vkey), nonEmpty(Op.Groth16Verify, 1)(hex(1)(values), _.isEmpty), hex(2)(proof)).mapN(Groth16Call.apply)
+      case other => Left(FixtureShape.Arguments(Op.Groth16Verify, 3, other.size))
     }).leftMap(JlvmFixtureFailure(_)).liftTo[IO]
   }
 
@@ -460,7 +466,11 @@ object CryptoOpsSuite extends IOSuite with Checkers {
           hex(0)(root),
           hex(1)(leaf),
           index.asNumber.flatMap(_.toBigInt).toRight(FixtureShape.IntegerArgument(Op.PmtVerify, 2)),
-          siblings.asArray.toRight(FixtureShape.ArrayArgument(Op.PmtVerify, 3)).flatMap(_.traverse(hex(3)))
+          // the first sibling is replaced, so there must be one
+          nonEmpty(Op.PmtVerify, 3)(
+            siblings.asArray.toRight(FixtureShape.ArrayArgument(Op.PmtVerify, 3)).flatMap(_.traverse(hex(3))),
+            _.isEmpty
+          )
         ).mapN(PmtCall.apply)
       case other => Left(FixtureShape.Arguments(Op.PmtVerify, 4, other.size))
     }).leftMap(JlvmFixtureFailure(_)).liftTo[IO]

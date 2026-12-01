@@ -16,6 +16,9 @@ enum FixtureShape {
   case HexArgument(op: Op, index: Int)
   case IntegerArgument(op: Op, index: Int)
   case ArrayArgument(op: Op, index: Int)
+
+  /** A metakit call's argument, by position, that is empty where the fixture needs an element of it. */
+  case EmptyArgument(op: Op, index: Int)
 }
 
 /**

@@ -420,7 +420,7 @@ object SigningRejections {
       .toTry
       .get
 
-  private def vrfSuite[S](implicit V: Vrf[S]): List[Json] = {
+  private def vrfSuite[S](suite: Vrf.Suite)(implicit V: Vrf[S]): List[Json] = {
     val kp = get(Vrf.fromSeed[S](CryptoVectors.seeds.head))
     val vk = kp.verifying.bytes
     val pi = get(V.prove(kp.signing, abc))._1.bytes
@@ -435,12 +435,13 @@ object SigningRejections {
       vrfRow[S]("key-non-canonical", nonCanonicalPoint, abc, pi, Some(VrfError.InvalidPublicKey)),
       vrfRow[S]("key-identity", smallOrder.head, abc, pi, Some(VrfError.SmallOrderPublicKey)),
       vrfRow[S]("key-order-8", smallOrder(4), abc, pi, Some(VrfError.SmallOrderPublicKey)),
-      vrfRow[S]("short-key", vk.take(31), abc, pi, Some(VrfError.Malformed(VrfError.Subject.PublicKey(V.suite), 32, 31))),
-      vrfRow[S]("short-proof", vk, abc, pi.take(79), Some(VrfError.Malformed(VrfError.Subject.Proof(V.suite), 80, 79)))
+      vrfRow[S]("short-key", vk.take(31), abc, pi, Some(VrfError.Malformed(VrfError.Subject.PublicKey(suite), 32, 31))),
+      vrfRow[S]("short-proof", vk, abc, pi.take(79), Some(VrfError.Malformed(VrfError.Subject.Proof(suite), 80, 79)))
     )
   }
 
-  def vrf: List[Json] = vrfSuite[EcVrfTai] ++ vrfSuite[EcVrfEll2] ++ vrfSuite[EcVrfDraft03]
+  def vrf: List[Json] =
+    vrfSuite[EcVrfTai](Vrf.Suite.Tai) ++ vrfSuite[EcVrfEll2](Vrf.Suite.Ell2) ++ vrfSuite[EcVrfDraft03](Vrf.Suite.Draft03)
 
   private def vrfKeyRow[S](name: String, bytes: ByteVector, expected: Option[VrfError])(implicit V: Vrf[S]): Json = {
     val refusal = V.signingKey(bytes).left.toOption
@@ -454,9 +455,9 @@ object SigningRejections {
     )
   }
 
-  private def vrfKeys[S](implicit V: Vrf[S]): List[Json] = {
+  private def vrfKeys[S](suite: Vrf.Suite)(implicit V: Vrf[S]): List[Json] = {
     val sk = get(Vrf.fromSeed[S](CryptoVectors.seeds.head)).signing.bytes
-    def width(actual: Long) = Some(VrfError.Malformed(VrfError.Subject.SigningKey(V.suite), sk.size, actual))
+    def width(actual: Long) = Some(VrfError.Malformed(VrfError.Subject.SigningKey(suite), sk.size, actual))
     List(
       vrfKeyRow[S]("valid", sk, None),
       vrfKeyRow[S]("short", sk.dropRight(1), width(sk.size - 1)),
@@ -469,7 +470,7 @@ object SigningRejections {
   def vrfKeyDecoding: List[Json] = {
     val other = get(Vrf.fromSeed[EcVrfDraft03](CryptoVectors.seeds(1))).signing.bytes
     val sk = get(Vrf.fromSeed[EcVrfDraft03](CryptoVectors.seeds.head)).signing.bytes
-    vrfKeys[EcVrfTai] ++ vrfKeys[EcVrfEll2] ++ vrfKeys[EcVrfDraft03] :+
+    vrfKeys[EcVrfTai](Vrf.Suite.Tai) ++ vrfKeys[EcVrfEll2](Vrf.Suite.Ell2) ++ vrfKeys[EcVrfDraft03](Vrf.Suite.Draft03) :+
     vrfKeyRow[EcVrfDraft03]("other-public-key", sk.take(32) ++ other.drop(32), Some(VrfError.KeyMismatch))
   }
 }

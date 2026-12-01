@@ -136,7 +136,8 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     valid:        Int,
     malformed:    Int,
     unverified:   Vector[String],
-    refusals:     Vector[(String, VrfError)]
+    refusals:     Vector[(String, VrfError)],
+    classified:   Vector[(String, VrfError)]
   ) =
     test(s"$name: $count oracle verdicts") {
       cats.effect.IO((rows(rowsFile), verdicts(expectedFile))).map {
@@ -145,8 +146,12 @@ object Draft03CorpusSuite extends SimpleIOSuite {
           val mismatches = actual.zip(expected).filter { case (a, e) => a != e }
           val nulls = rs.filter(r => isNull(r.publicKey) || isNull(r.proof) || isNull(r.alpha)).map(_.id)
           val malformedRows = rs.filter(r => verified(r).exists(_.left.exists(_.kind == VrfErrorKind.Malformed)))
+          val byId = rs.map(r => r.id -> r).toMap
+          def refusal(id: String) = byId.get(id).flatMap(verified).flatMap(_.left.toOption)
           expect
-            .same(unverified, nulls)
+            .same(classified.map { case (id, e) => id -> Some(e) }, classified.map { case (id, _) => id -> refusal(id) })
+            .and(expect.same(classified.size, classified.map(_._1).distinct.size))
+            .and(expect.same(unverified, nulls))
             .and(
               expect.same(
                 refusals,
@@ -176,9 +181,32 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       v                      <- Vector("v0", "v1", "v2")
       (part, subject, width) <- Vector(("pk", Subject.PublicKey(Vrf.Suite.Draft03), 32L), ("proof", Subject.Proof(Vrf.Suite.Draft03), 80L))
       n                      <- Vector(0L, width - 1, width + 1)
-    } yield s"$v-$part-length-$n" -> VrfError.Malformed(subject, width, n)
+    } yield s"$v-$part-length-$n" -> VrfError.Malformed(subject, width, n),
+    classified("")
   )
-  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0, Vector.empty, Vector.empty)
+  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0, Vector.empty, Vector.empty, reruns)
+
+  /**
+   * The invalid rows whose refusal follows from how they are built, apart from the verifier, by base vector: a key or
+   * Gamma of each special encoding (a small-order point decodes, a non-canonical y does not), `s + kL`, and another
+   * message. The oracle records only "invalid" for them; bit flips are pinned by that verdict alone.
+   */
+  private def classified(prefix: String): Vector[(String, VrfError)] =
+    Vector("v0", "v1", "v2").flatMap { v =>
+      val base = s"$prefix$v"
+      val smallOrder = Vector("zero", "identity", "minus-one", "negative-zero")
+      val nonCanonical = Vector("p", "p-plus-one")
+      smallOrder.map(e => s"$base-pk-$e" -> VrfError.SmallOrderPublicKey) ++
+      nonCanonical.map(e => s"$base-pk-$e" -> VrfError.InvalidPublicKey) ++
+      smallOrder.map(e => s"$base-gamma-$e" -> VrfError.ChallengeMismatch) ++
+      nonCanonical.map(e => s"$base-gamma-$e" -> VrfError.InvalidGamma) ++
+      (1 to 15).map(k => s"$base-s-plus-${k}L" -> VrfError.NonCanonicalScalar) :+
+      (s"$base-wrong-message" -> VrfError.ChallengeMismatch)
+    }
+
+  /** The additional corpus reruns the scalar and message rows only. */
+  private def reruns: Vector[(String, VrfError)] =
+    classified("rerun-").filter { case (id, _) => id.contains("-s-plus-") || id.endsWith("-wrong-message") }
 
   private val profile = Vrf.Draft03Profile
   private def b(pt: Point) = Curve25519Maps.bytes(pt)

@@ -48,7 +48,7 @@ object VrfErrorSuite extends SimpleIOSuite {
         expect(cause eq injected, "the decoder's exception is the cause")
       case other => failure(s"expected the decoder's exception retained, got $other")
     }).and(expect.same(Vrf.tai.prove(key, ByteVector.empty), proved))
-      .and(expect.same(Vrf.Suite.Tai, failing.suite))
+
   }
 
   pureTest("each case has its generated kind, and presentation renders the subject, widths and hash-to-curve reason") {

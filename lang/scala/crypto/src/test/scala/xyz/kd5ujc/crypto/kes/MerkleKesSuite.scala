@@ -115,11 +115,17 @@ object MerkleKesSuite extends SimpleIOSuite with Checkers {
     val badLeaf = b.update(0, (b(0) ^ 1).toByte)
     val badTopSeed = b.update(160L, (b(160L) ^ 1).toByte)
     val k1 = kes.load(badTopSeed, 0).flatMap(kes.evolve)
-    expect(kes.load(badLeaf, 0).isLeft, "leaf seed/vk mismatch")
-      .and(expect(kes.load(b, 2).isLeft, "pending seeds at a later period"))
-      .and(expect(k1.flatMap(kes.evolve).isLeft, "a corrupted right seed is caught on activation"))
-      .and(expect(KesSum[Blake2b256](31).isLeft))
-      .and(expect(kes.verify(kes.verifyingKey(k), 4, hex"", kes.sign(k, hex"").toOption.get).isLeft))
+    def inconsistent(r: KesError.Inconsistency) = Left(KesError.InconsistentKey(r))
+    expect
+      .same(inconsistent(KesError.Inconsistency.LeafKey), kes.load(badLeaf, 0))
+      // pending seeds at a later period
+      .and(expect.same(inconsistent(KesError.Inconsistency.RightSeedState(2, 2)), kes.load(b, 2)))
+      // a corrupted right seed is caught when its half activates
+      .and(expect.same(inconsistent(KesError.Inconsistency.RightSeed(2)), k1.flatMap(kes.evolve)))
+      .and(expect.same(Left(KesError.Malformed(KesError.MalformedReason.Height(31, 30))), KesSum[Blake2b256](31)))
+      .and(
+        expect.same(Left(KesError.PeriodOutOfRange(4, 0, 4)), kes.verify(kes.verifyingKey(k), 4, hex"", kes.sign(k, hex"").toOption.get))
+      )
   }
 
   pureTest("evolveTo jumps forward like repeated evolution and refuses the past") {

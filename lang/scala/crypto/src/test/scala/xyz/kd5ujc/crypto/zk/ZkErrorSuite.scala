@@ -141,7 +141,16 @@ object ZkErrorSuite extends SimpleIOSuite {
     val notInField = ZkError.Malformed(MalformedReason.GnarkNonCanonical)
     expect
       .same(all(notInField), onEach(Bn254Engine.native(status(2))))
-      .and(expect.same(pairingOnly(3, ZkError.InvalidPoint(PointReason.NotInSubgroup)), onEach(Bn254Engine.native(status(3)))))
+      .and(
+        expect.same(
+          (
+            Left(ZkError.InvalidPoint(PointReason.GnarkUnexpected(ZkError.Operation.Add, 3, 128))),
+            Left(ZkError.InvalidPoint(PointReason.GnarkUnexpected(ZkError.Operation.Mul, 3, 96))),
+            Left(ZkError.InvalidPoint(PointReason.NotInSubgroup))
+          ),
+          onEach(Bn254Engine.native(status(3)))
+        )
+      )
       .and(
         expect.same(
           (
@@ -199,6 +208,9 @@ object ZkErrorSuite extends SimpleIOSuite {
           "gnark: native detail",
           ZkError.Malformed(MalformedReason.GnarkFailure(new IllegalStateException("native detail"))).message
         )
+      )
+      .and(
+        expect.same("gnark: the native call failed", ZkError.Malformed(MalformedReason.GnarkFailure(new IllegalStateException())).message)
       )
       .and(
         expect.same(

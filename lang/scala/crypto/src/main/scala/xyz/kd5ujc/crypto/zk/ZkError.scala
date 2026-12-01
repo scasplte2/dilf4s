@@ -90,7 +90,7 @@ object ZkError {
       case GnarkOutputLength(width)          => s"gnark refused a $width-byte output buffer"
       case GnarkUnexpected(operation, status, inputWidth) =>
         s"gnark's ${operation.label} of $inputWidth input bytes returned status $status"
-      case GnarkFailure(cause) => s"gnark: ${Option(cause.getMessage).getOrElse(cause.getClass.getName)}"
+      case GnarkFailure(cause) => s"gnark: ${Option(cause.getMessage).getOrElse("the native call failed")}"
     }
   }
 
@@ -103,11 +103,16 @@ object ZkError {
     /** gnark refused a pairing's point as off its curve, without naming its group. */
     case GnarkNotOnCurve
 
+    /** gnark's subgroup-check status from an operation that reads no G2 point (an addition or multiplication). */
+    case GnarkUnexpected(operation: Operation, status: Int, inputWidth: Long)
+
     def message: String = this match {
       case NotOnCurve(Group.G1) => "G1 point is not on the curve"
       case NotOnCurve(Group.G2) => "G2 point is not on the twist"
       case NotInSubgroup        => "G2 point is not in the order-r subgroup"
       case GnarkNotOnCurve      => "a point is not on the curve"
+      case GnarkUnexpected(operation, status, inputWidth) =>
+        s"gnark's ${operation.label} of $inputWidth input bytes returned status $status, a pairing's subgroup check"
     }
   }
 }

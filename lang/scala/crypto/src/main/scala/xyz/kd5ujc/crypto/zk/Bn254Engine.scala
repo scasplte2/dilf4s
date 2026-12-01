@@ -91,8 +91,8 @@ object Bn254Engine {
 
     /**
      * The precompile's error codes (LibGnarkEIP196). The subgroup check, the pairing length and the pairing's own
-     * failure are a pairing's statuses: from an addition or multiplication, as any status gnark does not define, they
-     * are unexpected.
+     * failure are a pairing's statuses: from an addition or multiplication they are unexpected, as is any status gnark
+     * does not define, each keeping its kind (a subgroup check names a point; the others are malformed input).
      */
     private def failure(operation: GnarkOperation, input: ByteVector)(code: Int): ZkError = {
       val isPairing = operation == GnarkOperation.Pairing
@@ -101,6 +101,8 @@ object Bn254Engine {
         case LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED => ZkError.InvalidPoint(operation.offCurve)
         case LibGnarkEIP196.EIP196_ERR_CODE_POINT_IN_SUBGROUP_CHECK_FAILED if isPairing =>
           ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)
+        case LibGnarkEIP196.EIP196_ERR_CODE_POINT_IN_SUBGROUP_CHECK_FAILED =>
+          ZkError.InvalidPoint(ZkError.PointReason.GnarkUnexpected(operation.operation, code, input.size))
         case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_INPUT_PAIRING_LENGTH if isPairing =>
           ZkError.Malformed(ZkError.MalformedReason.GnarkPairingLength(input.size))
         case LibGnarkEIP196.EIP196_ERR_CODE_PAIRING_CHECK_ERROR if isPairing => ZkError.Malformed(ZkError.MalformedReason.GnarkPairingError)

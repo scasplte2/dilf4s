@@ -455,6 +455,15 @@ object JlvmVectorsSuite extends IOSuite {
           expect.same(false, same(refused(CryptoCause.Vrf(VrfError.InvalidGamma)), refused(CryptoCause.Vrf(VrfError.ChallengeMismatch))))
         )
         .and(expect.same(false, same(vrf(Vrf.Suite.Tai), vrf(Vrf.Suite.Ell2))))
+        .and {
+          import xyz.kd5ujc.crypto.kes.KesError
+          val unexpected = (o: ZkError.Operation) => zk(ZkError.Malformed(ZkError.MalformedReason.GnarkUnexpected(o, 5, 128)))
+          expect
+            .same(true, same(unexpected(ZkError.Operation.Add), unexpected(ZkError.Operation.Add)))
+            .and(expect.same(false, same(unexpected(ZkError.Operation.Add), unexpected(ZkError.Operation.Mul))))
+            .and(expect.same(true, same(KesError.PeriodOutOfRange(3, 9, 16), KesError.PeriodOutOfRange(3, 9, 16))))
+            .and(expect.same(false, same(KesError.PeriodOutOfRange(3, 9, 16), KesError.PeriodOutOfRange(3, 0, 16))))
+        }
     }
   }
 

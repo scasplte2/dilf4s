@@ -35,7 +35,6 @@ final case class VrfOutput[S] private[crypto] (bytes: ByteVector)
 
 /** Proving and verification for one suite. Proof-to-hash is never exposed for an unverified proof. */
 trait Vrf[S] {
-  def suite: Vrf.Suite
   def name: String
   def signingKey(bytes:   ByteVector): Either[VrfError, SigningKey[S]]
   def verifyingKey(bytes: ByteVector): Either[VrfError, VerifyingKey[S]]
@@ -181,8 +180,7 @@ object Vrf {
 
   private class Impl[S](profile: Profile, seedOf: SigningKey[S] => ByteVector, val signingKeyLength: Long, decoder: Decoder)
       extends Vrf[S] {
-    val suite: Suite = profile.id
-    val name: String = suite.label
+    val name: String = profile.id.label
 
     /** The hashed point, carried to elisabeth through its encoding; a decoder failure is retained as the cause. */
     private def decompress(encoding: ByteVector): Either[VrfError, EdwardsPoint] =
