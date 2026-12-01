@@ -17,13 +17,11 @@ object TypedCanonicalErrorSuite extends FunSuite {
     case _: String                                  => false
     case _: Boolean | _: Int | _: Long | _: Preview => true
     // an exact bound holds a BigInt of at most MaxExactBits bits: IntegerBound.of is its only constructor
-    case _: IntegerBound.Exact => true
-    case _: IntegerBound.Wide  => typedProduct[IntegerBound.Wide]
-    case _: IntegerBound       => typedField[IntegerBound.Exact] && typedField[IntegerBound.Wide]
-    case _: JsonDecoderPath    => typedField[Vector[JsonPathSegment]]
-    // a refused literal is a schema constant, from an Int (Codec.literalInt)
-    case _: BigInt                                                                                                        => true
-    case _: CanonicalError | _: ValueKind                                                                                 => true
+    case _: IntegerBound.Exact            => true
+    case _: IntegerBound.Wide             => typedProduct[IntegerBound.Wide]
+    case _: IntegerBound                  => typedField[IntegerBound.Exact] && typedField[IntegerBound.Wide]
+    case _: JsonDecoderPath               => typedField[Vector[JsonPathSegment]]
+    case _: CanonicalError | _: ValueKind => true
     case _: SchemaReason | _: JsonSyntaxReason | _: NonCanonicalReason | _: NotJson | _: NumberBound | _: UnsupportedItem => true
     case _: Option[t]                                                                                                     => typedField[t]
     case _: List[t]                                                                                                       => typedField[t]
@@ -41,8 +39,13 @@ object TypedCanonicalErrorSuite extends FunSuite {
     case _: (h *: t)   => typedField[h] && typedFields[t]
   }
 
-  private inline def typedProduct[T]: Boolean = summonFrom {
-    case m: Mirror.ProductOf[T] => typedFields[m.MirroredElemTypes]
+  private inline def typedProduct[T]: Boolean = inline erasedValue[T] match {
+    // a CBOR tag number, the one BigInt field: CBOR encodes it in at most 64 bits
+    case _: xyz.kd5ujc.models.codec_errors.UnsupportedItem.Tag => true
+    case _ =>
+      summonFrom {
+        case m: Mirror.ProductOf[T] => typedFields[m.MirroredElemTypes]
+      }
   }
 
   private inline def typedCases[T <: Tuple]: Boolean = inline erasedValue[T] match {
@@ -65,6 +68,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect(typedPayloads[DecodeReason], "decoder reasons"))
       .and(expect(typedField[IntegerBound], "integer bounds"))
       .and(expect.same(false, typedField[Option[Any]]))
+      .and(expect.same(false, typedField[BigInt]))
       .and(expect(typedPayloads[JsonPathSegment], "JSON decoder path segments"))
       .and(expect(typedPayloads[JsonKind], "JSON kinds"))
       .and(expect.same(false, typedField[Throwable]))
@@ -190,7 +194,8 @@ object TypedCanonicalErrorSuite extends FunSuite {
   }
 
   test("an oversized pattern is held as a bounded preview by the encoder and the decoder") {
-    val regex = "a" * (1 << 20)
+    // 4,096 characters: a long literal pattern costs the JDK's compiler quadratic time
+    val regex = "a" * 4096
     val codec = Codec.matching(regex.r)
     val pattern = Preview.of(regex)
     val encoded = codec.encode("b")
@@ -203,7 +208,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
     expect
       .same(Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(pattern))), encoded)
       .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(pattern, Preview.of("b")))), decoded))
-      .and(expect.same(Vector.fill(2)(("a" * Preview.MaxCodePoints, 1L << 20, true)), held.map(p => (p.head, p.length, p.truncated))))
+      .and(expect.same(Vector.fill(2)(("a" * Preview.MaxCodePoints, 4096L, true)), held.map(p => (p.head, p.length, p.truncated))))
   }
 
   test("an exact integer bound is a fresh copy, never the instance a codec was given") {
@@ -218,6 +223,13 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect.same(Some(BigInt(1) << 64), held))
       .and(expect.same(Some(false), held.map(_.bigInteger.isInstanceOf[Heavy])))
       .and(expect.same(1 << 20, new Heavy().payload.length))
+  }
+
+  test("a generated enumeration refuses an unknown integer by its bit length and previewed name") {
+    expect.same(
+      Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 3))),
+      xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(CanonicalValue.CInt(4L))
+    )
   }
 
   test("schema and canonical validation retain their refusal precedence") {

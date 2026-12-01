@@ -402,10 +402,11 @@ renders, is then bounded by constants, however long the input was.
 It is truncated when the head is shorter than the text (`utf8(head) < length`). In JSON text read as UTF-8 only `\u`
 escapes produce unpaired surrogates; they reach a preview through a repeated member name (below), since a repeat is
 found before the name is checked. A parser that takes UTF-16 text (Scala's `CanonicalJson.parse` takes a `String`) can
-also be given a raw one, which a repeated member name previews in the same way, and a text a program supplies, such as
-a circe decoder's own reason, can hold one too. The rendering is informative; every SDK writes the head quoted, with
-JSON's escapes for `"`, `\` and the control characters U+0000 to U+001F and U+007F, then `…` when truncated, then the length: `"abc" (UTF-8 length 3)`. A
-path segment renders as the escaped head and `…`, unquoted.
+also be given a raw one, which a repeated member name previews in the same way, and a text a program supplies, such as a
+circe decoder's own reason, can hold one too. The rendering is informative; every SDK writes the head quoted, with
+JSON's escapes for `"`, `\` and the control characters U+0000 to U+001F and U+007F, then `…` when truncated, then the
+length: `"abc" (UTF-8 length 3)`. A path segment renders as the escaped head and `…`, unquoted, without its length;
+Scala renders a pattern, an enumeration's name and a circe decoder's expected type name the same way.
 
 The preview type admits no other construction: Scala's `Preview` is a sealed abstract case class built only by
 `Preview.of`, Rust's has private fields and `Preview::of`, TypeScript's a private constructor and `Preview.of`. Its head

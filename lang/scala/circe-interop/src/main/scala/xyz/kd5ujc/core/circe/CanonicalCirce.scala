@@ -108,29 +108,36 @@ object CanonicalCirce {
   def decode[A: Decoder](value: CanonicalValue): Either[CanonicalError, A] =
     toCirce(value).flatMap(_.as[A].leftMap(e => TypeMismatch(refusal(e))))
 
+  // A decoder is the program's, and the projection never throws on what it returns: an absent (null) text is previewed
+  // as empty, an absent value is JSON null, an absent reason is an empty custom one, and an absent history or step
+  // names no path.
   private def refusal(e: DecodingFailure): SchemaReason =
     SchemaReason.JsonDecoderRefusal(
-      e.reason match {
-        case Reason.WrongTypeExpectation(expected, json) => JsonDecoderReason.WrongType(Preview.of(expected), kind(json))
+      Option(e.reason).fold[JsonDecoderReason](JsonDecoderReason.Custom(text(Option.empty))) {
+        case Reason.WrongTypeExpectation(expected, json) => JsonDecoderReason.WrongType(text(Option(expected)), kind(Option(json)))
         case Reason.MissingField                         => JsonDecoderReason.MissingField
-        case Reason.CustomReason(message)                => JsonDecoderReason.Custom(Preview.of(message))
+        case Reason.CustomReason(message)                => JsonDecoderReason.Custom(text(Option(message)))
       },
-      path(e.history)
+      Option(e.history).flatMap(path)
     )
 
-  private def kind(json: Json): JsonKind =
-    json.fold(
-      jsonNull = JsonKind.Null,
-      jsonBoolean = _ => JsonKind.Boolean,
-      jsonNumber = _ => JsonKind.Number,
-      jsonString = _ => JsonKind.String,
-      jsonArray = _ => JsonKind.Array,
-      jsonObject = _ => JsonKind.Object
+  private def text(s: Option[String]): Preview = Preview.of(s.getOrElse(""))
+
+  private def kind(json: Option[Json]): JsonKind =
+    json.fold(JsonKind.Null)(
+      _.fold(
+        jsonNull = JsonKind.Null,
+        jsonBoolean = _ => JsonKind.Boolean,
+        jsonNumber = _ => JsonKind.Number,
+        jsonString = _ => JsonKind.String,
+        jsonArray = _ => JsonKind.Array,
+        jsonObject = _ => JsonKind.Object
+      )
     )
 
   // a step of a decoder's path from the root, the caller's member name held only until the path is previewed
   private enum Step {
-    case Member(name: String)
+    case Member(name: Option[String])
     case Element(index: Long)
   }
 
@@ -144,10 +151,10 @@ object CanonicalCirce {
    */
   private def path(history: List[CursorOp]): Option[JsonDecoderPath] =
     history.reverse
-      .foldLeftM(Vector.empty[Step])(move)
+      .foldLeftM(Vector.empty[Step])((steps, op) => Option(op).flatMap(move(steps, _)))
       .map(steps =>
         JsonDecoderPath.of(steps.view.map {
-          case Step.Member(name)   => JsonPathSegment.Key(Preview.of(name))
+          case Step.Member(name)   => JsonPathSegment.Key(text(name))
           case Step.Element(index) => JsonPathSegment.Index(index)
         })
       )
@@ -160,9 +167,9 @@ object CanonicalCirce {
       case (_, CursorOp.MoveLeft | CursorOp.MoveRight)                     => None
       case (Some(_), CursorOp.MoveUp | CursorOp.DeleteGoParent)            => Some(parent)
       case (None, CursorOp.MoveUp | CursorOp.DeleteGoParent)               => None
-      case (Some(Step.Member(_)), CursorOp.Field(name))                    => Some(parent :+ Step.Member(name))
+      case (Some(Step.Member(_)), CursorOp.Field(name))                    => Some(parent :+ Step.Member(Option(name)))
       case (_, CursorOp.Field(_))                                          => None
-      case (_, CursorOp.DownField(name))                                   => Some(steps :+ Step.Member(name))
+      case (_, CursorOp.DownField(name))                                   => Some(steps :+ Step.Member(Option(name)))
       case (_, CursorOp.DownArray)                                         => Some(steps :+ Step.Element(0))
       case (_, CursorOp.DownN(n))                                          => Some(steps :+ Step.Element(n.toLong))
     }

@@ -75,7 +75,7 @@ object CodecSuite extends SimpleIOSuite {
 
   pureTest("a refused literal is named by the size of what came instead") {
     expect.same(
-      Left(DecodeReason.IntegerLiteral(BigInt(7), 33219)),
+      Left(DecodeReason.IntegerLiteral(7, 33219)),
       Codec.literalInt(7).decoder.decode(CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)).left.map(_.reason)
     )
   }

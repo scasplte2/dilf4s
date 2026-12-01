@@ -32,7 +32,7 @@ enum DecodeReason {
   case ArrayLength(actual: Int, lower: Int, upper: Option[Int])
   case MissingKey(key: Preview)
   case UnknownKeys(count: Int, first: Preview)
-  case IntegerLiteral(expected: BigInt, actualBits: Int)
+  case IntegerLiteral(expected: Int, actualBits: Int)
   case TextLiteral(expected: Preview, actual: Preview)
   case PatternMismatch(pattern: Preview, actual: Preview)
   case UnknownTextAlternative(actual: Preview)

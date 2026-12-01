@@ -105,7 +105,7 @@ object Codec {
   def literalInt[A <: Int & Singleton](a: A): Codec[A] =
     Codec(
       _ => CInt(a).asRight,
-      CanonicalDecoder.int.emap(i => Either.cond(i == BigInt(a), a, DecodeReason.IntegerLiteral(BigInt(a), i.bitLength)))
+      CanonicalDecoder.int.emap(i => Either.cond(i == BigInt(a), a, DecodeReason.IntegerLiteral(a, i.bitLength)))
     )
 
   /** Exactly the text `a`, as its singleton type. */

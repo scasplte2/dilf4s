@@ -114,6 +114,25 @@ object CirceDecoderRefusalSuite extends FunSuite {
       .and(expect.same(Some("[0].x"), replayed.pathToRootString))
   }
 
+  test("a decoder's absent texts, value, reason, history or steps are projected without throwing") {
+    val absent = Option.empty[String].orNull
+    val cases = Vector(
+      DecodingFailure(Reason.WrongTypeExpectation(absent, Json.Null), Nil) -> mismatch(WrongType(Preview.of(""), JsonKind.Null), path()),
+      DecodingFailure(Reason.WrongTypeExpectation("T", Option.empty[Json].orNull), Nil) ->
+      mismatch(WrongType(Preview.of("T"), JsonKind.Null), path()),
+      DecodingFailure(Reason.CustomReason(absent), Nil)                      -> mismatch(Custom(Preview.of("")), path()),
+      DecodingFailure(Option.empty[Reason].orNull, Nil)                      -> mismatch(Custom(Preview.of("")), path()),
+      DecodingFailure(Reason.MissingField, List(CursorOp.DownField(absent))) -> mismatch(MissingField, path(Key(Preview.of("")))),
+      DecodingFailure(Reason.MissingField, List(CursorOp.Field(absent), CursorOp.DownField("a"))) ->
+      mismatch(MissingField, path(Key(Preview.of("")))),
+      DecodingFailure(Reason.MissingField, List(Option.empty[CursorOp].orNull)) -> mismatch(MissingField, None),
+      DecodingFailure(Reason.MissingField, Option.empty[List[CursorOp]].orNull) -> mismatch(MissingField, None)
+    )
+    cases.foldLeft(expect.same(8, cases.size)) {
+      case (acc, (failure, expected)) => acc.and(expect.same(expected, refusing(failure)))
+    }
+  }
+
   test("a refused value is held by its JSON kind alone") {
     val cases = Vector(
       Json.Null                         -> JsonKind.Null,
