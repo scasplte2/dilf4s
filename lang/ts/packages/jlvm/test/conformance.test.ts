@@ -10,8 +10,8 @@
 import { cbor, models, type Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, siteOf, type JlvmError, type Outcome } from "../src/index.js";
-import { built, expectOk, hex, loadVectors } from "./vectors.js";
+import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, type JlvmError, type Outcome } from "../src/index.js";
+import { built, expectOk, hex, loadVectors, site } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -22,13 +22,13 @@ const failed = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, er
 /** `JlvmVectors.run`: the first parse failure (program, then data, then bindings) is the outcome, with no gas. */
 export function run(c: Case, defaultLimit: bigint): Outcome {
   const program = parse(c.program);
-  if (!program.ok) return program.error.kind === "TypeMismatch" ? failed({ kind: "Malformed", message: "not text" }) : failed(program.error);
+  if (!program.ok) return program.error.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : failed(program.error);
   const data = parseValue(c.data);
-  if (!data.ok) return data.error.kind === "TypeMismatch" ? failed({ kind: "Malformed", message: "not text" }) : failed(data.error);
+  if (!data.ok) return data.error.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : failed(data.error);
   const env: [string, Value][] = [];
   for (const [k, v] of c.env ?? []) {
     const x = parseValue(v);
-    if (!x.ok) return x.error.kind === "TypeMismatch" ? failed({ kind: "Malformed", message: "not text" }) : failed(x.error);
+    if (!x.ok) return x.error.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : failed(x.error);
     env.push([k, x.value]);
   }
   for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
@@ -62,7 +62,7 @@ function expected(c: Case): string {
 function actual(o: Outcome): string {
   if (o.result.ok) return `value ${hex(expectOk(cbor.encode(o.result.value), "encodes"))}`;
   const e = o.result.error;
-  return `error ${e.kind} op ${siteOf(e) ?? "none"} cause ${cause(e)}`;
+  return `error ${e.kind} op ${site(e)} cause ${cause(e)}`;
 }
 
 describe("jlvm_v1.json", { timeout: 600_000 }, () => {

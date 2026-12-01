@@ -4,7 +4,7 @@
  * codec. {@link Program} bounds a tree's size and depth before anything else reads it, and checks that it has exactly
  * one surface and canonical form (jlvm.md section 1).
  */
-import { cbor, DomainTag, describeFailure, models, NullValue, Preview, taggedHash, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { cbor, DomainTag, models, NullValue, Preview, taggedHash, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { compareCodePoints, isAlgorithm } from "@kd5ujc/dilf4s-core/internal";
 
 import { limit, malformed, type JlvmError } from "./error.js";
@@ -45,11 +45,11 @@ export const segments = (s: string): readonly string[] => s.split(".");
 export function parseVar(s: string): Result<VarRef, JlvmError> {
   if (s.length === 0) return { ok: true, value: { bound: false, path: [] } };
   const segs = segments(s);
-  if (segs.some((g) => g.length === 0)) return { ok: false, error: malformed(`empty segment in var path ${Preview.of(s).toString()}`) };
+  if (segs.some((g) => g.length === 0)) return { ok: false, error: malformed({ kind: "EmptyPathSegment", path: Preview.of(s) }) };
   const [head = "", ...rest] = segs;
   if (!head.startsWith("$")) return { ok: true, value: { bound: false, path: segs } };
   const name = head.slice(1);
-  return name.length === 0 ? { ok: false, error: malformed(`empty binding name in ${Preview.of(s).toString()}`) } : { ok: true, value: { bound: true, name, path: rest } };
+  return name.length === 0 ? { ok: false, error: malformed({ kind: "EmptyBindingName", path: Preview.of(s) }) } : { ok: true, value: { bound: true, name, path: rest } };
 }
 
 /** What an expression is, read off its fields. */
@@ -188,9 +188,9 @@ function measure(root: Expr): JlvmError | undefined {
   let seen = 0;
   for (let top = todo.pop(); top !== undefined; top = todo.pop()) {
     const [e, d] = top;
-    if (d > MAX_PROGRAM_DEPTH) return limit(`the program nests deeper than ${MAX_PROGRAM_DEPTH.toString()}`);
+    if (d > MAX_PROGRAM_DEPTH) return limit({ kind: "ProgramDepth", max: MAX_PROGRAM_DEPTH });
     seen = Math.min(seen + size(e), Number.MAX_SAFE_INTEGER);
-    if (seen > MAX_PROGRAM_SIZE) return limit(`the program is larger than ${MAX_PROGRAM_SIZE.toString()}`);
+    if (seen > MAX_PROGRAM_SIZE) return limit({ kind: "ProgramSize", max: MAX_PROGRAM_SIZE });
     // a map's fields are read without sorting them: their order does not change the size or the depth
     const v = view(e);
     if (v.t === "map") for (const x of v.fields.values()) todo.push([x, d + 1]);
@@ -224,11 +224,11 @@ function check(root: Expr): JlvmError | undefined {
   for (let e = todo.pop(); e !== undefined; e = todo.pop()) {
     const v = view(e);
     // an operation this package knows, by its own list: whatever the decoder was given to accept, nothing else runs
-    if ((v.t === "apply" || v.t === "spread") && opFromWire(v.op) === undefined) return malformed("not an operation of this language version");
-    if (v.t === "spread" && !isVariadic(v.op)) return malformed(`${v.op} does not spread its argument`);
-    if (v.t === "spread" && view(v.arg).t === "arr") return malformed(`a spread ${v.op} takes one expression, not an argument list`);
-    if ((v.t === "var" || v.t === "varAt") && v.default?.kind === "null") return malformed("a var default is never null: the canonical form cannot tell it from no default");
-    if (v.t === "lit" && v.value?.kind === "null") return malformed("the null literal is written as {}, never as a literal of null");
+    if ((v.t === "apply" || v.t === "spread") && opFromWire(v.op) === undefined) return malformed({ kind: "NotAnOperation", name: Preview.of(v.op) });
+    if (v.t === "spread" && !isVariadic(v.op)) return malformed({ kind: "SpreadUnsupported", op: v.op });
+    if (v.t === "spread" && view(v.arg).t === "arr") return malformed({ kind: "SpreadArgumentList", op: v.op });
+    if ((v.t === "var" || v.t === "varAt") && v.default?.kind === "null") return malformed({ kind: "NullDefault" });
+    if (v.t === "lit" && v.value?.kind === "null") return malformed({ kind: "NullLiteral" });
     const kids = children(e);
     for (let i = kids.length - 1; i >= 0; i--) {
       const k = kids[i];
@@ -363,7 +363,7 @@ function isCallText(e: Expr): boolean {
 
 /** A depth bound is `Limit`, however it is reached; anything else malformed is `Malformed`. */
 export function canonicalError(e: CanonicalError): JlvmError {
-  return e.kind === "DepthExceeded" ? limit(`the program nests deeper than its canonical form allows (${e.limit.toString()} levels)`) : malformed(`not a canonical program: ${e.kind}`);
+  return e.kind === "DepthExceeded" ? limit({ kind: "CanonicalDepth", max: e.limit }) : malformed({ kind: "NotCanonicalProgram", cause: e });
 }
 
 /** The key the constructor takes, private to this module: without it, what it builds is not a program. */
@@ -409,7 +409,7 @@ export class Program {
   encode(): Result<Uint8Array, JlvmError | TypeMismatch> {
     if (!this.#made) return { ok: false, error: { kind: "TypeMismatch", reason: "expected a Program this package made" } };
     const e = cbor.encode(this.#canonical);
-    return e.ok ? e : { ok: false, error: limit("the program's encoding is over the encoding ceiling") };
+    return e.ok ? e : { ok: false, error: limit({ kind: "ProgramEncoding", cause: e.error }) };
   }
 
   /**
@@ -419,7 +419,7 @@ export class Program {
   id(hash: HashAlgorithm = "SHA-256"): Result<Uint8Array, JlvmError | TypeMismatch> {
     if (!isAlgorithm(hash)) return { ok: false, error: { kind: "TypeMismatch", reason: "expected a hash algorithm" } };
     const tag = DomainTag.of(PROGRAM_TAG);
-    if (!tag.ok) return { ok: false, error: malformed("the program tag is not a domain tag") };
+    if (!tag.ok) return { ok: false, error: malformed({ kind: "ProgramTag", cause: tag.error }) };
     const e = this.encode();
     if (!e.ok) return e;
     // the algorithm is checked above, so core's refusal of one is not reached; it would be the TypeMismatch above
@@ -438,7 +438,7 @@ export function programOf(expr: Expr): Result<Program, JlvmError> {
   const bounded = paths(expr) ?? measure(expr) ?? check(expr);
   if (bounded !== undefined) return { ok: false, error: bounded };
   const surface = surfaceDepth(expr);
-  if (surface > MAX_SURFACE_DEPTH) return { ok: false, error: limit(`the program's JSON surface nests ${surface.toString()} deep, deeper than ${MAX_SURFACE_DEPTH.toString()}`) };
+  if (surface > MAX_SURFACE_DEPTH) return { ok: false, error: limit({ kind: "SurfaceDepth", actual: surface, max: MAX_SURFACE_DEPTH }) };
   const c = models.jlvm.JlvmProgram.encode({ jlvm: 1n, expr });
   return c.ok ? { ok: true, value: make(expr, c.value) } : { ok: false, error: canonicalError(c.error) };
 }
@@ -447,9 +447,9 @@ export function programOf(expr: Expr): Result<Program, JlvmError> {
 export function fromCanonicalValue(value: Value): Result<Program, JlvmError> {
   // the normative order (jlvm.md section 1, "Reading a canonical form"): the weight guard, in O(1) from the cached
   // weight, before the decoder expands a value's shared parts; then the decoder's shape errors; then programOf's
-  if (value.weight > MAX_CANONICAL_WEIGHT) return { ok: false, error: limit(`the form weighs more than any program's, ${MAX_CANONICAL_WEIGHT.toString()}`) };
+  if (value.weight > MAX_CANONICAL_WEIGHT) return { ok: false, error: limit({ kind: "CanonicalWeight", max: MAX_CANONICAL_WEIGHT }) };
   const w = models.jlvm.JlvmProgram.decode(value);
-  return w.ok ? programOf(w.value.expr) : { ok: false, error: malformed(`not a canonical program: ${describeFailure(w.error)}`) };
+  return w.ok ? programOf(w.value.expr) : { ok: false, error: malformed({ kind: "Decode", cause: w.error }) };
 }
 
 /** The program a canonical encoding denotes (`Parser.decode`). */

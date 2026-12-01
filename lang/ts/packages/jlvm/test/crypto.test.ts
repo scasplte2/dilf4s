@@ -10,8 +10,8 @@
 import { cbor, models } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, MAX_GAS_LIMIT, parse, parseValue, siteOf, type Outcome } from "../src/index.js";
-import { built, expectOk, hex, loadVectors } from "./vectors.js";
+import { Bindings, evaluate, MAX_GAS_LIMIT, parse, parseValue, type Outcome } from "../src/index.js";
+import { built, expectOk, hex, loadVectors, site } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -48,7 +48,7 @@ const cause = (e: { kind: string; cause?: { kind: string; error: { kind: string 
 function outcome(o: Outcome): string {
   if (o.result.ok) return `value ${hex(expectOk(cbor.encode(o.result.value), "encodes"))}`;
   const e = o.result.error;
-  return `error ${e.kind} op ${siteOf(e) ?? "none"} cause ${cause(e)}`;
+  return `error ${e.kind} op ${site(e)} cause ${cause(e)}`;
 }
 
 function expected(c: Case): string {

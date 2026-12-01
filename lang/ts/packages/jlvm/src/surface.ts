@@ -53,9 +53,9 @@ export class Spans {
   /** The canonical value of this JSON, with `0x`-hex strings as bytes (`JsonSurface.value`). */
   literal(j: Json): Out<Value> {
     const v = this.value(j);
-    if (!v.ok) return bad(malformed(`not a value: ${v.error.kind}`));
+    if (!v.ok) return bad(malformed({ kind: "NotAValue", cause: v.error }));
     const b = fromCanonicalJson(v.value);
-    return b.ok ? b : bad(malformed(`not a value: ${b.error.kind}`));
+    return b.ok ? b : bad(malformed({ kind: "NotAValue", cause: b.error }));
   }
 }
 
@@ -122,7 +122,7 @@ function tree(text: string, r: Spans): Json | undefined {
 function strict(text: string, depthIsLimit: boolean): Out<Value> {
   const v = json.parse(text);
   if (v.ok) return v;
-  return bad(v.error.kind === "DepthExceeded" && depthIsLimit ? canonicalError(v.error) : malformed(`not canonical JSON: ${v.error.kind}`));
+  return bad(v.error.kind === "DepthExceeded" && depthIsLimit ? canonicalError(v.error) : malformed({ kind: "NotCanonicalJson", cause: v.error }));
 }
 
 /** Parses a program from its JSON surface text (`Parser.parse`). */
@@ -130,7 +130,7 @@ export function parseProgram(text: string, spans: Spans = new Spans(text)): Resu
   const checked = strict(text, true);
   if (!checked.ok) return checked;
   const j = tree(text, spans);
-  if (j === undefined) return bad(malformed("not JSON"));
+  if (j === undefined) return bad(malformed({ kind: "NotJson" }));
   const expr = build(j, spans);
   return expr.ok ? programOf(expr.value) : expr;
 }
@@ -140,7 +140,7 @@ export function parseData(text: string): Result<Value, JlvmError> {
   const v = strict(text, false);
   if (!v.ok) return v;
   const b = fromCanonicalJson(v.value);
-  return b.ok ? b : bad(malformed(`not a value: ${b.error.kind}`));
+  return b.ok ? b : bad(malformed({ kind: "NotAValue", cause: b.error }));
 }
 
 // ---- building the program, bottom up
@@ -182,7 +182,7 @@ function build(root: Json, r: Spans): Out<Expr> {
     if (below === undefined) return done;
     below.out.push(done.value);
   }
-  return bad(malformed("not JSON"));
+  return bad(malformed({ kind: "NotJson" }));
 }
 
 const each = (items: readonly Json[], ctx: Ctx = "expr"): readonly (readonly [Json, Ctx])[] => items.map((j) => [j, ctx] as const);
@@ -223,9 +223,7 @@ function array(items: readonly Json[], r: Spans): Planned {
   const head = items[0];
   const name = head === undefined ? undefined : r.str(head);
   if (name === undefined || !callName(name)) return elements(items);
-  const hint = removed(name);
-  const call = hint === undefined ? `write the call as {"${name}": [...]}` : `"${name}" is not an operation: ${hint}`;
-  return bad(malformed(`an array may not start with "${name}", which reads as a call: ${call}; quote data as {"literal": [...]}, or start it with {"literal": "${name}"}`));
+  return bad(malformed({ kind: "ArrayCall", name: Preview.of(name), removed: removed(name) }));
 }
 
 /** A map expression: its fields' keys are distinct, as the strict parser checked. */
@@ -242,13 +240,13 @@ function single(key: string, arg: Json, r: Spans): Planned {
     case "var":
       return variable(arg, r);
     case "object":
-      return arg.kind === "obj" ? mapExpr(arg.fields) : bad(malformed('object takes an object: {"object": {key: expression, ...}}'));
+      return arg.kind === "obj" ? mapExpr(arg.fields) : bad(malformed({ kind: "ObjectShape" }));
   }
   if (key.startsWith("_")) return mapExpr([[key, arg]]);
-  const hint = removed(key);
-  if (hint !== undefined) return bad(malformed(`"${key}" is not an operation: ${hint}`));
+  const gone = removed(key);
+  if (gone !== undefined) return bad(malformed({ kind: "RemovedOperation", op: gone }));
   const op = opNamed(key);
-  if (op === undefined) return bad(malformed(`unknown operation ${Preview.of(key).toString()}: write single-key data as {"object": {...}} or {"literal": {...}}`));
+  if (op === undefined) return bad(malformed({ kind: "UnknownOperation", name: Preview.of(key) }));
   return operation(op, arg);
 }
 
@@ -285,7 +283,7 @@ function path(j: Json, d: Value | undefined, r: Spans): Planned {
     case "null":
     case "scalar":
     case "str":
-      return bad(malformed("a var path is text, an integer, or an expression computing one"));
+      return bad(malformed({ kind: "VarPathShape" }));
   }
 }
 
@@ -298,17 +296,16 @@ function variable(arg: Json, r: Spans): Planned {
     // a null default is no default: the canonical form drops null
     return dv.ok ? path(p, dv.value.kind === "null" ? undefined : dv.value, r) : dv;
   }
-  return bad(malformed("var takes a path, or [path, default]"));
+  return bad(malformed({ kind: "VarArguments" }));
 }
 
 /** A default is a literal value, never evaluated; an object or array default is quoted, `{"literal": ...}`. */
 function defaultValue(j: Json, r: Spans): Out<Value> {
-  const quote = 'a var default is a literal value: quote an object or array default with {"literal": ...}';
   if (j.kind === "obj") {
     const [only] = j.fields;
-    return j.fields.length === 1 && only?.[0] === "literal" ? r.literal(only[1]) : bad(malformed(quote));
+    return j.fields.length === 1 && only?.[0] === "literal" ? r.literal(only[1]) : bad(malformed({ kind: "UnquotedDefault" }));
   }
-  return j.kind === "arr" ? bad(malformed(quote)) : r.literal(j);
+  return j.kind === "arr" ? bad(malformed({ kind: "UnquotedDefault" })) : r.literal(j);
 }
 
 // ---- 0x strings as bytes

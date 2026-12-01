@@ -47,7 +47,7 @@ export function multiply(op: JlvmOp, a: Num, b: Num): Out<Num> {
 
 const isZero = (x: Num): boolean => x.kind === "int" && x.value === 0n;
 
-const divisionByZero = (op: JlvmOp) => bad<Num>(arithmetic(op, "division by zero"));
+const divisionByZero = (op: JlvmOp) => bad<Num>(arithmetic(op, { kind: "DivisionByZero" }));
 
 /** `a / b`; division by zero is an `Arithmetic` error. */
 export function divide(op: JlvmOp, a: Num, b: Num): Out<Num> {

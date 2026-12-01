@@ -31,7 +31,28 @@ import { parseData, parseProgram } from "./surface.js";
 
 export { Bindings, isBindings } from "./bindings.js";
 export { MAX_CANONICAL_WEIGHT, MAX_PROGRAM_DEPTH, MAX_PROGRAM_SIZE, MAX_SURFACE_DEPTH, PROGRAM_TAG, Program, VERSION } from "./ast.js";
-export type { JlvmError, JlvmErrorKind, JlvmSite } from "./error.js";
+export type {
+  ArgumentCount,
+  ArithmeticReason,
+  Construct,
+  CryptoFacility,
+  CryptoFamily,
+  CryptoReason,
+  DomainReason,
+  ExpectedKind,
+  HeadRole,
+  JlvmCryptoCause,
+  JlvmError,
+  JlvmErrorKind,
+  JlvmSite,
+  JlvmWireError,
+  LimitReason,
+  MalformedReason,
+  RemovedOp,
+  Role,
+  TypeReason,
+  ValueKind,
+} from "./error.js";
 export { NOT_A_JLVM_ERROR, siteOf } from "./error.js";
 export { DEFAULT_GAS_LIMIT, GCD_LIMBS, LATEST_SCHEDULE, MAX_GAS_LIMIT, RENDER_LIMBS, SCHEDULE_V1, type GasSchedule, type Merging, type OpCost, type Rate, type Search, type SizeUnit } from "./gas.js";
 export { MAX_WARNINGS, type Warning } from "./machine.js";
@@ -171,8 +192,8 @@ export function evaluate(program: Program | Compiled, data: Value, options: Eval
   if (published === undefined) return notA("a published gas schedule");
   // a limit outside [0, 2^53 - 1] is Limit, as in every language, checked before the program is compiled: a negative
   // one (a host's arithmetic gone below zero), or one over the maximum, named by its bit length
-  if (gasLimit < 0) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError("a gas limit is negative") }, warnings: [] } };
-  if (gasLimit > MAX_GAS_LIMIT) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError(`a gas limit of ${BigInt(gasLimit).toString(2).length.toString()} bits is over 2^53 - 1`) }, warnings: [] } };
+  if (gasLimit < 0) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError({ kind: "NegativeGas", requested: gasLimit }) }, warnings: [] } };
+  if (gasLimit > MAX_GAS_LIMIT) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError({ kind: "GasRange", requested: gasLimit, max: MAX_GAS_LIMIT }) }, warnings: [] } };
   let root: Node;
   if (isCompiled(program)) root = rootOf(program);
   else {
