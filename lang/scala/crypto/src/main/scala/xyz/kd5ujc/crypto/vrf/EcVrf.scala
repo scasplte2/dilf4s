@@ -27,12 +27,6 @@ sealed trait EcVrfEll2
  */
 sealed trait EcVrfDraft03
 
-/**
- * A VRF refusal, by kind: generated from `shared/schemas/crypto-errors.cddl`. `Malformed` is a wrong length (the input
- * is not a key or proof of this suite at all); `HashToCurveFailed` is TAI finding no point (probability ~2^-256).
- */
-export xyz.kd5ujc.models.crypto_errors.VrfError
-
 /** An 80-byte proof `Gamma || c (16) || s (32)`; its fields are checked only by verification. */
 final case class VrfProof[S] private[crypto] (bytes: ByteVector)
 
@@ -60,12 +54,19 @@ object Vrf {
   val ProofLength: Long = 80
   val OutputLength: Long = 64
 
+  /** The suites, by the names their specifications give them. */
+  enum Suite(val label: String) {
+    case Tai extends Suite("ECVRF-EDWARDS25519-SHA512-TAI")
+    case Ell2 extends Suite("ECVRF-EDWARDS25519-SHA512-ELL2")
+    case Draft03 extends Suite("ECVRF-ED25519-SHA512-Elligator2 (draft-03)")
+  }
+
   private val sha512 = Hasher[Sha512]
   private def hash(parts: ByteVector*): ByteVector = sha512.digest(parts.foldLeft(ByteVector.empty)(_ ++ _)).bytes
 
   /** The per-suite differences; everything else is shared. */
   private[crypto] trait Profile {
-    def name: String
+    def id: Suite
     def suite: Int
     def decode(b:       ByteVector): Option[Point]
     def hashToCurve(pk: ByteVector, alpha: ByteVector): Either[VrfError, Point]
@@ -94,7 +95,7 @@ object Vrf {
   }
 
   private object TaiProfile extends Rfc9381Profile {
-    val name = "ECVRF-EDWARDS25519-SHA512-TAI"
+    val id: Suite = Suite.Tai
     val suite: Int = 0x03
 
     /**
@@ -120,7 +121,7 @@ object Vrf {
     def hashToCurve(pk: ByteVector, alpha: ByteVector): Either[VrfError, Point] = {
       val hashed = counterHashes(pk, alpha)
       @tailrec def loop(ctr: Int): Either[VrfError, Point] =
-        if (ctr > 255) VrfError.HashToCurveFailed("no counter in 0..255 gave a curve point").asLeft
+        if (ctr > 255) VrfError.HashToCurveFailed(VrfError.HashToCurveReason.CountersExhausted).asLeft
         else
           Curve25519Maps.decodeStrict(hashed(ctr).take(32)) match {
             case Some(pt) => pt.multiplyByCofactor().asRight
@@ -131,13 +132,13 @@ object Vrf {
   }
 
   private object Ell2Profile extends Rfc9381Profile {
-    val name = "ECVRF-EDWARDS25519-SHA512-ELL2"
+    val id: Suite = Suite.Ell2
     val suite: Int = 0x04
     private val dst = ByteVector("ECVRF_edwards25519_XMD:SHA-512_ELL2_NU_".getBytes(US_ASCII)) ++ ByteVector(suite)
 
     /** §5.4.1.2: `encode_to_curve(PK || alpha)` with DST `"ECVRF_" || h2c_suite_ID_string || suite_string`. */
     def hashToCurve(pk: ByteVector, alpha: ByteVector): Either[VrfError, Point] =
-      Curve25519Maps.encodeToCurveEll2(pk ++ alpha, dst).toRight(VrfError.HashToCurveFailed("Elligator 2 produced no point"))
+      Curve25519Maps.encodeToCurveEll2(pk ++ alpha, dst).toRight(VrfError.HashToCurveFailed(VrfError.HashToCurveReason.Elligator2NoPoint))
   }
 
   /**
@@ -145,11 +146,11 @@ object Vrf {
    * zero octets, and `U = (-c mod L) Y + s B` (which differs from `s B - c Y` on mixed-order points).
    */
   private[crypto] object Draft03Profile extends Profile {
-    val name = "ECVRF-ED25519-SHA512-Elligator2 (draft-03)"
+    val id: Suite = Suite.Draft03
     val suite: Int = 0x04
     def decode(b: ByteVector): Option[Point] = Curve25519Maps.decodeDraft03(b)
     def hashToCurve(pk: ByteVector, alpha: ByteVector): Either[VrfError, Point] =
-      Curve25519Maps.hashToCurveDraft03(pk, alpha).toRight(VrfError.HashToCurveFailed("Elligator 2 produced no point"))
+      Curve25519Maps.hashToCurveDraft03(pk, alpha).toRight(VrfError.HashToCurveFailed(VrfError.HashToCurveReason.Elligator2NoPoint))
     def challenge(pk: ByteVector, h: ByteVector, gamma: ByteVector, u: ByteVector, v: ByteVector): ByteVector =
       hash(ByteVector(suite, 0x02), h, gamma, u, v).take(16)
     def equation(p: Point, q: Point, c: Scalar, s: Scalar): Point =
@@ -168,19 +169,31 @@ object Vrf {
     (Scalar.fromBytesModOrder(a.update(0, (a(0) & 0xf8).toByte).update(31, ((a(31) & 0x7f) | 0x40).toByte).toArray), h.drop(32))
   }
 
+  /** elisabeth's decoding of a point's encoding, which throws on bytes that are not one. */
+  private[vrf] type Decoder = ByteVector => EdwardsPoint
+
+  private val elisabeth: Decoder = b => new CompressedEdwardsY(b.toArray).decompress()
+
   private def encoded(pt: EdwardsPoint): ByteVector = ByteVector.view(pt.compress().toByteArray)
 
   private def publicFromSeed(seed: ByteVector): ByteVector = encoded(Constants.ED25519_BASEPOINT_TABLE.multiply(expand(seed)._1))
 
-  private class Impl[S](profile: Profile, seedOf: SigningKey[S] => ByteVector, val signingKeyLength: Long) extends Vrf[S] {
-    val name: String = profile.name
+  private class Impl[S](profile: Profile, seedOf: SigningKey[S] => ByteVector, val signingKeyLength: Long, decoder: Decoder)
+      extends Vrf[S] {
+    val name: String = profile.id.label
+
+    /** The hashed point, carried to elisabeth through its encoding; a decoder failure is retained as the cause. */
+    private def decompress(encoding: ByteVector): Either[VrfError, EdwardsPoint] =
+      Either
+        .catchNonFatal(decoder(encoding))
+        .leftMap(e => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(e)))
 
     def signingKey(bytes: ByteVector): Either[VrfError, SigningKey[S]] =
       Either
         .cond(
           bytes.size == signingKeyLength,
           bytes,
-          VrfError.Malformed(s"$name signing key", s"expected $signingKeyLength bytes, got ${bytes.size}")
+          VrfError.Malformed(VrfError.Subject.SigningKey(profile.id), signingKeyLength, bytes.size)
         )
         .flatMap { b =>
           // draft-03 keys are libsodium's `seed || pk`: the stored public key must be the seed's
@@ -189,10 +202,13 @@ object Vrf {
 
     private def decodeKey(bytes: ByteVector): Either[VrfError, Point] =
       for {
-        _  <- Either.cond(bytes.size == 32L, (), VrfError.Malformed(s"$name public key", s"expected 32 bytes, got ${bytes.size}"))
+        _  <- publicKeyLength(bytes)
         pt <- profile.decode(bytes).toRight(VrfError.InvalidPublicKey)
         _  <- Either.cond(!Curve25519Maps.isSmallOrder(pt), (), VrfError.SmallOrderPublicKey)
       } yield pt
+
+    private def publicKeyLength(bytes: ByteVector): Either[VrfError, Unit] =
+      Either.cond(bytes.size == 32L, (), VrfError.Malformed(VrfError.Subject.PublicKey(profile.id), 32L, bytes.size))
 
     def verifyingKey(bytes: ByteVector): Either[VrfError, VerifyingKey[S]] = decodeKey(bytes).as(VerifyingKey[S](bytes))
 
@@ -200,7 +216,7 @@ object Vrf {
       Either.cond(
         bytes.size == ProofLength,
         VrfProof[S](bytes),
-        VrfError.Malformed(s"$name proof", s"expected $ProofLength bytes, got ${bytes.size}")
+        VrfError.Malformed(VrfError.Subject.Proof(profile.id), ProofLength, bytes.size)
       )
 
     def publicKey(key: SigningKey[S]): VerifyingKey[S] = VerifyingKey[S](publicFromSeed(seedOf(key)))
@@ -218,9 +234,7 @@ object Vrf {
       for {
         point <- profile.hashToCurve(pk, alpha)
         hb = Curve25519Maps.bytes(point)
-        h <- Either
-          .catchNonFatal(new CompressedEdwardsY(hb.toArray).decompress())
-          .leftMap(_ => VrfError.HashToCurveFailed("the point's encoding did not decode"))
+        h <- decompress(hb)
       } yield {
         val gamma = h.multiply(x)
         val gb = encoded(gamma)
@@ -237,7 +251,7 @@ object Vrf {
     def verifyBytes(key: ByteVector, alpha: ByteVector, proof: ByteVector): Either[VrfError, VrfOutput[S]] =
       for {
         _ <- this.proof(proof)
-        _ <- Either.cond(key.size == 32L, (), VrfError.Malformed(s"$name public key", s"expected 32 bytes, got ${key.size}"))
+        _ <- publicKeyLength(key)
         y <- decodeKey(key)
         gb = proof.take(32)
         gamma <- profile.decode(gb).toRight(VrfError.InvalidGamma)
@@ -254,18 +268,21 @@ object Vrf {
       } yield output(gamma8)
   }
 
-  implicit val tai: Vrf[EcVrfTai] = new Impl[EcVrfTai](TaiProfile, _.bytes, 32)
-  implicit val ell2: Vrf[EcVrfEll2] = new Impl[EcVrfEll2](Ell2Profile, _.bytes, 32)
+  implicit val tai: Vrf[EcVrfTai] = new Impl[EcVrfTai](TaiProfile, _.bytes, 32, elisabeth)
+  implicit val ell2: Vrf[EcVrfEll2] = new Impl[EcVrfEll2](Ell2Profile, _.bytes, 32, elisabeth)
+
+  /** TAI over another point decoder: the prover's handling of a decoder failure, under test. */
+  private[vrf] def taiWith(decoder: Decoder): Vrf[EcVrfTai] = new Impl[EcVrfTai](TaiProfile, _.bytes, 32, decoder)
 
   /** Cardano keys: 64-byte `seed || pk` (the `vrf.skey` payload). */
-  implicit val draft03: Vrf[EcVrfDraft03] = new Impl[EcVrfDraft03](Draft03Profile, _.bytes.take(32), 64)
+  implicit val draft03: Vrf[EcVrfDraft03] = new Impl[EcVrfDraft03](Draft03Profile, _.bytes.take(32), 64, elisabeth)
 
   implicit def publicKeyOf[S](implicit V: Vrf[S]): PublicKeyOf[S] = (key: SigningKey[S]) => V.publicKey(key)
 
   /** Key pair from a 32-byte seed (draft-03 keys become `seed || pk`). */
   def fromSeed[S](seed: ByteVector)(implicit V: Vrf[S]): Either[VrfError, KeyPair[S]] =
     Either
-      .cond(seed.size == 32L, seed, VrfError.Malformed("VRF seed", s"expected 32 bytes, got ${seed.size}"))
+      .cond(seed.size == 32L, seed, VrfError.Malformed(VrfError.Subject.Seed, 32L, seed.size))
       .flatMap(s => V.signingKey(s).orElse(V.signingKey(s ++ publicFromSeed(s))))
       .map(sk => KeyPair(sk, V.publicKey(sk)))
 }

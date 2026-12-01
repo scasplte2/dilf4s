@@ -65,7 +65,7 @@ object EcVrfSuite extends SimpleIOSuite with Checkers {
           .and(expect.same(Right(hx(r, "beta")), proved.map(_._2.bytes)))
           .and(expect.same(Right(hx(r, "beta")), V.verify(vk, alpha, pi).map(_.bytes)))
           .and(expect.same(Left(VrfError.ChallengeMismatch), V.verify(vk, alpha ++ hex"00", pi)))
-          .and(expect(V.verify(vk, alpha, tampered).isLeft, "tampered proof"))
+          .and(expect.same(Left(VrfError.ChallengeMismatch), V.verify(vk, alpha, tampered)))
           .and(extra(r))
       })
 
@@ -118,27 +118,33 @@ object EcVrfSuite extends SimpleIOSuite with Checkers {
     val s = ByteVector.fill(32)(5)
     val ell2 = Vrf.fromSeed[EcVrfEll2](s).toOption.get
     val (pi, _) = Vrf.ell2.prove(ell2.signing, hex"01").toOption.get
-    expect(Vrf.draft03.verifyBytes(ell2.verifying.bytes, hex"01", pi.bytes).isLeft)
+    expect.same(Left(VrfError.ChallengeMismatch), Vrf.draft03.verifyBytes(ell2.verifying.bytes, hex"01", pi.bytes))
   }
 
   pureTest("malformed envelopes, small-order keys, non-canonical encodings and mismatched keys are typed errors") {
     val kp = Vrf.fromSeed[EcVrfTai](ByteVector.fill(32)(9)).toOption.get
     val (pi, _) = Vrf.tai.prove(kp.signing, hex"").toOption.get
     val l = Curve25519Maps.le32(Curve25519Maps.L)
-    def malformed(e: Either[VrfError, ?]) = e match {
-      case Left(VrfError.Malformed(_, _)) => true
-      case _                              => false
-    }
     val identity = hex"0100000000000000000000000000000000000000000000000000000000000000"
     val negZero = hex"0100000000000000000000000000000000000000000000000000000000000080"
     val nonCanonical = hex"edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
-    expect(malformed(Vrf.tai.verifyBytes(kp.verifying.bytes.drop(1), hex"", pi.bytes)), "31-byte key")
-      .and(expect(malformed(Vrf.tai.verifyBytes(kp.verifying.bytes, hex"", pi.bytes.drop(1))), "79-byte proof"))
+    expect
+      .same(
+        Left(VrfError.Malformed(VrfError.Subject.PublicKey(Vrf.Suite.Tai), 32, 31)),
+        Vrf.tai.verifyBytes(kp.verifying.bytes.drop(1), hex"", pi.bytes)
+      )
+      .and(
+        expect.same(
+          Left(VrfError.Malformed(VrfError.Subject.Proof(Vrf.Suite.Tai), 80, 79)),
+          Vrf.tai.verifyBytes(kp.verifying.bytes, hex"", pi.bytes.drop(1))
+        )
+      )
       .and(expect.same(Left(VrfError.SmallOrderPublicKey), Vrf.tai.verifyBytes(identity, hex"", pi.bytes)))
       .and(expect.same(Left(VrfError.InvalidPublicKey), Vrf.tai.verifyBytes(negZero, hex"", pi.bytes)))
       .and(expect.same(Left(VrfError.InvalidPublicKey), Vrf.tai.verifyBytes(nonCanonical, hex"", pi.bytes)))
       .and(expect.same(Left(VrfError.NonCanonicalScalar), Vrf.tai.verifyBytes(kp.verifying.bytes, hex"", pi.bytes.take(48) ++ l)))
       .and(expect.same(Left(VrfError.KeyMismatch), Vrf.draft03.signingKey(ByteVector.fill(32)(1) ++ ByteVector.fill(32)(2))))
-      .and(expect(Vrf.draft03.verifyingKey(negZero).isLeft, "draft-03 decodes -0 to the identity, which is small order"))
+      // draft-03 decodes -0 to the identity, which is small order
+      .and(expect.same(Left(VrfError.SmallOrderPublicKey), Vrf.draft03.verifyingKey(negZero)))
   }
 }

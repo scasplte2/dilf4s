@@ -6,9 +6,6 @@ import scala.annotation.tailrec
 
 import scodec.bits.ByteVector
 
-/** A BN254 operation's refusal, by kind: generated from `shared/schemas/crypto-errors.cddl`. */
-export xyz.kd5ujc.models.crypto_errors.ZkError
-
 /**
  * BN254 (alt_bn128) in pure Scala `BigInt`: the base field, G1, G2 on the sextic twist, and the optimal ate pairing,
  * byte-compatible with the EVM precompiles (EIP-196/197).
@@ -25,6 +22,13 @@ object Bn254 {
 
   private def md(a:  BigInt): BigInt = a.mod(P)
   private def inv(a: BigInt): BigInt = md(a).modPow(P - 2, P)
+
+  /** `x` in `[0, p)`, or the coordinate it was read as. */
+  private def canonical(x: BigInt, coordinate: ZkError.Coordinate): Either[ZkError, BigInt] =
+    Either.cond(x >= 0 && x < P, x, ZkError.Malformed(ZkError.MalformedReason.NonCanonical(coordinate)))
+
+  private def notOnCurve(group: ZkError.Group): ZkError = ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(group))
+  private val notInSubgroup: ZkError = ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)
 
   // ------------------------------------------------------------------ Fp2 = Fp[i] / (i^2 + 1)
 
@@ -55,7 +59,10 @@ object Bn254 {
 
     /** `real + imag i` with both coordinates in `[0, p)`. */
     def from(real: BigInt, imag: BigInt): Either[ZkError, Fp2] =
-      Either.cond(real >= 0 && real < P && imag >= 0 && imag < P, Fp2(real, imag), ZkError.Malformed("Fp2 coordinates must be in [0, p)"))
+      for {
+        _ <- canonical(real, ZkError.Coordinate.Fp2Real)
+        _ <- canonical(imag, ZkError.Coordinate.Fp2Imag)
+      } yield Fp2(real, imag)
   }
 
   /** `xi = 9 + i`; the twist is `y^2 = x^3 + 3 / xi`. */
@@ -106,16 +113,17 @@ object Bn254 {
   object G1 {
     def from(x: BigInt, y: BigInt): Either[ZkError, G1] =
       for {
-        _ <- Either.cond(x >= 0 && x < P && y >= 0 && y < P, (), ZkError.Malformed("G1 coordinates must be in [0, p)"))
-        p <- Either.cond(onCurveG1(new G1(x, y)), new G1(x, y), ZkError.InvalidPoint("G1 point is not on the curve"))
+        _ <- canonical(x, ZkError.Coordinate.G1X)
+        _ <- canonical(y, ZkError.Coordinate.G1Y)
+        p <- Either.cond(onCurveG1(new G1(x, y)), new G1(x, y), notOnCurve(ZkError.Group.G1))
       } yield p
   }
 
   object G2 {
     def from(x: Fp2, y: Fp2): Either[ZkError, G2] = {
       val q = new G2(x, y)
-      if (!onCurveG2(q)) ZkError.InvalidPoint("G2 point is not on the twist").asLeft
-      else Either.cond(inSubgroupG2(q), q, ZkError.InvalidPoint("G2 point is not in the order-r subgroup"))
+      if (!onCurveG2(q)) notOnCurve(ZkError.Group.G2).asLeft
+      else Either.cond(inSubgroupG2(q), q, notInSubgroup)
     }
   }
 
@@ -203,20 +211,20 @@ object Bn254 {
   private def word(b: ByteVector): BigInt = BigInt(1, b.toArray)
   def be32(x:         BigInt): ByteVector = ByteVector.view(x.toByteArray).takeRight(32).padLeft(32)
 
-  private def fieldElement(b: ByteVector, role: String): Either[ZkError, BigInt] = {
-    val x = word(b)
-    Either.cond(x < P, x, ZkError.Malformed(s"$role is not a canonical field element"))
-  }
+  private def fieldElement(b: ByteVector, coordinate: ZkError.Coordinate): Either[ZkError, BigInt] = canonical(word(b), coordinate)
+
+  private def width(b: ByteVector, encoding: ZkError.Encoding, n: Long): Either[ZkError, Unit] =
+    Either.cond(b.size == n, (), ZkError.Malformed(ZkError.MalformedReason.Width(encoding, n, b.size)))
 
   /** 64 bytes `x || y`; `(0, 0)` is infinity; otherwise on the curve. */
   def decodeG1(b: ByteVector): Either[ZkError, Option[G1]] =
     for {
-      _ <- Either.cond(b.size == 64L, (), ZkError.Malformed(s"G1 point must be 64 bytes, got ${b.size}"))
-      x <- fieldElement(b.take(32), "G1 x")
-      y <- fieldElement(b.drop(32), "G1 y")
+      _ <- width(b, ZkError.Encoding.G1Point, 64L)
+      x <- fieldElement(b.take(32), ZkError.Coordinate.G1X)
+      y <- fieldElement(b.drop(32), ZkError.Coordinate.G1Y)
       p <-
         if (x == 0 && y == 0) None.asRight
-        else Either.cond(onCurveG1(G1(x, y)), Some(G1(x, y)), ZkError.InvalidPoint("G1 point is not on the curve"))
+        else Either.cond(onCurveG1(G1(x, y)), Some(G1(x, y)), notOnCurve(ZkError.Group.G1))
     } yield p
 
   def encodeG1(p: Option[G1]): ByteVector = p.fold(ByteVector.low(64))(a => be32(a.x) ++ be32(a.y))
@@ -226,21 +234,21 @@ object Bn254 {
   /** 128 bytes `x.imag || x.real || y.imag || y.real` (EIP-197 order); on the twist and in the order-r subgroup. */
   def decodeG2(b: ByteVector): Either[ZkError, Option[G2]] =
     for {
-      _  <- Either.cond(b.size == 128L, (), ZkError.Malformed(s"G2 point must be 128 bytes, got ${b.size}"))
-      xi <- fieldElement(b.take(32), "G2 x.imag")
-      xr <- fieldElement(b.slice(32, 64), "G2 x.real")
-      yi <- fieldElement(b.slice(64, 96), "G2 y.imag")
-      yr <- fieldElement(b.drop(96), "G2 y.real")
+      _  <- width(b, ZkError.Encoding.G2Point, 128L)
+      xi <- fieldElement(b.take(32), ZkError.Coordinate.G2XImag)
+      xr <- fieldElement(b.slice(32, 64), ZkError.Coordinate.G2XReal)
+      yi <- fieldElement(b.slice(64, 96), ZkError.Coordinate.G2YImag)
+      yr <- fieldElement(b.drop(96), ZkError.Coordinate.G2YReal)
       q = G2(Fp2(xr, xi), Fp2(yr, yi))
       p <-
         if (q.x.isZero && q.y.isZero) None.asRight
-        else if (!onCurveG2(q)) ZkError.InvalidPoint("G2 point is not on the twist").asLeft
-        else Either.cond(inSubgroupG2(q), Some(q), ZkError.InvalidPoint("G2 point is not in the order-r subgroup"))
+        else if (!onCurveG2(q)) notOnCurve(ZkError.Group.G2).asLeft
+        else Either.cond(inSubgroupG2(q), Some(q), notInSubgroup)
     } yield p
 
   /** The ECPAIRING (0x08) precompile: `k * 192` bytes of `(G1, G2)` pairs; returns whether the product is 1. */
   def ecPairing(input: ByteVector): Either[ZkError, Boolean] =
-    if (input.size % 192 != 0) ZkError.Malformed(s"pairing input must be a multiple of 192 bytes, got ${input.size}").asLeft
+    if (input.size % 192 != 0) ZkError.Malformed(ZkError.MalformedReason.PairingInputWidth(input.size)).asLeft
     else input.grouped(192).toList.traverse(c => (decodeG1(c.take(64)), decodeG2(c.drop(64))).tupled).map(pairingProductIsOne)
 
   /** ECADD (0x06): inputs shorter than 128 bytes are zero-padded, as in the EVM. */

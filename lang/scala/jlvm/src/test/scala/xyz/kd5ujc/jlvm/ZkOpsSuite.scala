@@ -1,17 +1,15 @@
 package xyz.kd5ujc.jlvm
 
-import java.nio.charset.StandardCharsets.UTF_8
-
 import cats.Show
 import cats.effect.{IO, Resource}
 
-import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Fr, Poseidon => PoseidonHash}
-import xyz.kd5ujc.crypto.zk.Bn254
+import xyz.kd5ujc.crypto.zk.{Bn254, Groth16Error, ZkError}
 import xyz.kd5ujc.jlvm.JlvmError._
 
-import io.circe.{Decoder, Json, parser}
+import io.circe.Json
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
 import weaver.scalacheck.{CheckConfig, Checkers}
@@ -24,6 +22,12 @@ import weaver.{Expectations, IOSuite}
 abstract class ZkOpsChecks extends IOSuite with Checkers {
 
   type Res = ZkOps
+
+  /** How the engine refuses a G1 coordinate equal to p: the reference names the coordinate, gnark does not. */
+  def nonCanonicalG1X: ZkError.MalformedReason
+
+  /** How the engine refuses a pairing's G1 point off the curve: the reference names the group, gnark does not. */
+  def offCurveInPairing: ZkError.PointReason
 
   /** A test on the operations, run inside IO so a failure stays in the test. */
   private def zkTest(name: String)(body: ZkOps ?=> Expectations): Unit = test(name)(zk => IO(body(using zk)))
@@ -39,7 +43,7 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
   private def run(op: Op, args: CanonicalValue*)(using zk: ZkOps): Either[JlvmError, CanonicalValue] =
     zk(op, args.toVector).getOrElse(Left(JlvmError.Malformed(MalformedReason.UnsupportedOperation(op, OperationForm.ZeroKnowledge))))
 
-  private def a(vs: CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)
+  private def a(vs: CanonicalValue*): CanonicalValue = JlvmFixtureFailure.value(CanonicalValue.array(vs.toVector))
   private def b(h:  ByteVector): CanonicalValue = CBytes(h)
 
   /** The outcome's category: `value`, or the error's kind. */
@@ -47,52 +51,86 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
 
   // ---- metakit conformance vectors (lang/scala/jlvm/src/test/resources/vectors/jlvm_zk_from_metakit.json)
 
-  final private case class Case(
-    category: String,
-    op:       String,
-    args:     Json,
-    expected: Option[Json],
-    error:    Option[JlvmErrorKind],
-    status:   String,
-    note:     Option[String]
-  )
+  import MetakitZkCases.{Case, Provenance}
 
-  private given Decoder[JlvmErrorKind] = Decoder.instance(c =>
-    c.as[String].flatMap(s => JlvmErrorKind.fromWire(s).toRight(io.circe.DecodingFailure(s"unknown JLVM error kind: $s", c.history)))
-  )
+  private def surface(j: Json): CanonicalValue = JlvmFixtureFailure.value(JsonSurface.parse(j.noSpaces))
 
-  private given Decoder[Case] =
-    Decoder.forProduct7("category", "op", "args", "expected", "error", "status", "note")(Case.apply)
+  /** How a metakit error row is pinned: the whole refusal, or, where its cause is another family's, op, role and cause kind. */
+  private enum Pinned {
+    case Exact(error: JlvmError)
+    case ForeignCause(op: Op, role: Role, cause: CryptoCauseKind)
+  }
 
-  private val cases: IO[List[Case]] =
-    Resource
-      .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream("/vectors/jlvm_zk_from_metakit.json")))
-      .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
-      .flatMap(text => IO.fromEither(parser.parse(text).flatMap(_.hcursor.downField("cases").as[List[Case]])))
+  /** Every error row, by its index in the file, with the refusal it must give on this engine. */
+  private def errorRows: Map[Int, Pinned] = {
+    import Pinned.{Exact, ForeignCause}
+    def width(op: Op, role: Role, expected: Long, actual: Long) = Exact(
+      JlvmError.Crypto(op, CryptoReason.ByteWidth(role, expected, actual))
+    )
+    def text(op: Op, role: Role) = Exact(JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, role)))
+    def zk(op:   Op, role: Role)(e: ZkError) = Exact(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Zk(e), role)))
+    val g1OffCurve = ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))
+    Map(
+      4  -> Exact(JlvmError.Arity(Op.Poseidon, ArgumentCount.Between(1, PoseidonHash.MaxInputs), 5)),
+      5  -> ForeignCause(Op.Poseidon, Role.Input(0), CryptoCauseKind.Poseidon),
+      6  -> ForeignCause(Op.Poseidon, Role.Input(0), CryptoCauseKind.Poseidon),
+      7  -> width(Op.Poseidon, Role.Input(0), 32, 4),
+      8  -> width(Op.Poseidon, Role.Input(0), 32, 0),
+      9  -> text(Op.Poseidon, Role.Input(0)),
+      10 -> text(Op.Poseidon, Role.Input(0)),
+      11 -> Exact(JlvmError.Arity(Op.Poseidon, ArgumentCount.Between(1, PoseidonHash.MaxInputs), 0)),
+      16 -> ForeignCause(Op.PmtVerify, Role.Index, CryptoCauseKind.PoseidonMerkle),
+      18 -> ForeignCause(Op.PmtVerify, Role.Leaf, CryptoCauseKind.Poseidon),
+      19 -> text(Op.PmtVerify, Role.Leaf),
+      24 -> zk(Op.Bn254Add, Role.Sum)(g1OffCurve),
+      25 -> width(Op.Bn254Add, Role.A, 64, 2),
+      29 -> zk(Op.Bn254Mul, Role.Point)(g1OffCurve),
+      30 -> width(Op.Bn254Mul, Role.Point, 64, 2),
+      31 -> width(Op.Bn254Mul, Role.Scalar, 32, 2),
+      35 -> width(Op.Bn254Pairing, Role.PairG2(0), 128, 2),
+      36 -> zk(Op.Bn254Pairing, Role.Pairing)(ZkError.InvalidPoint(offCurveInPairing)),
+      37 -> zk(Op.Bn254Pairing, Role.Pairing)(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)),
+      41 -> text(Op.EcvrfVerify, Role.PublicKey),
+      42 -> width(Op.EcvrfVerify, Role.Proof, 80, 79),
+      49 -> width(Op.Groth16Verify, Role.Vkey, 32, 31),
+      50 -> width(Op.Groth16Verify, Role.Vkey, 32, 33),
+      53 -> Exact(
+        JlvmError.Crypto(
+          Op.Groth16Verify,
+          CryptoReason.Refused(
+            CryptoCause.Groth16(Groth16Error.Malformed(Groth16Error.MalformedReason.NonCanonical(Groth16Error.ProofCoordinate.AX)))
+          )
+        )
+      )
+    )
+  }
 
-  private def surface(j: Json): CanonicalValue = JsonSurface.parse(j.noSpaces).fold(e => sys.error(e.toString), identity)
-
-  private def check(c: Case)(using zk: ZkOps) = {
-    val clue = s"${c.category} ${c.op} ${c.note.getOrElse("")}"
-    val result = (Op.fromWire(c.op), surface(c.args)) match {
-      case (Some(op), CArray(args)) => zk(op, args)
-      case other                    => sys.error(s"bad vector: $other")
-    }
-    (c.expected, c.error) match {
-      case (Some(e), None) => expect(result == Some(Right(surface(e))), s"$clue: expected ${e.noSpaces}, got $result")
-      case (None, Some(k)) => expect(result.flatMap(kind).contains(k), s"$clue: expected a $k error, got $result")
-      case _               => failure(s"$clue: a vector needs exactly one of expected and error")
+  private def check(index: Int, c: Case)(using zk: ZkOps) = {
+    val clue = s"${c.category} ${c.op.wire} ${c.note.getOrElse("")}"
+    val result = zk(c.op, c.args.map(surface))
+    (c.expected, c.error, errorRows.get(index)) match {
+      case (Some(e), None, None) => expect(result == Some(Right(surface(e))), s"$clue: expected ${e.noSpaces}, got $result")
+      case (None, Some(k), Some(Pinned.Exact(error))) =>
+        expect.same(Some(Left(error)), result).and(expect.same(k, error.kind))
+      case (None, Some(k), Some(Pinned.ForeignCause(op, role, cause))) =>
+        result match {
+          case Some(Left(e @ JlvmError.Crypto(`op`, CryptoReason.Refused(actual, `role`)))) =>
+            expect.same(cause, actual.kind).and(expect.same(k, e.kind))
+          case other => failure(s"$clue: expected a ${cause.wire} cause at ${role.message}, got $other")
+        }
+      case other => failure(s"$clue: a vector needs exactly one of expected and error, and an error row its pinned refusal: $other")
     }
   }
 
-  test("metakit zk conformance vectors: every value and error category is reproduced") { zk =>
+  test("metakit zk conformance vectors: every value and every refusal is reproduced") { zk =>
     given ZkOps = zk
-    cases.map { cs =>
-      cs.map(check)
+    MetakitZkCases.cases.map { cs =>
+      cs.zipWithIndex.map { case (c, i) => check(i, c) }
         .foldLeft(expect.same(54, cs.size))(_ and _)
-        .and(expect.same(48, cs.count(_.status == "ported")))
-        .and(expect.same(6, cs.count(_.status == "adapted")))
-        .and(expect.same(zkOps.map(_.wire), cs.map(_.op).toSet))
+        .and(expect.same(errorRows.keySet, cs.zipWithIndex.collect { case (c, i) if c.error.isDefined => i }.toSet))
+        .and(expect.same(48, cs.count(_.status == Provenance.Ported)))
+        .and(expect.same(6, cs.count(_.status == Provenance.Adapted)))
+        .and(expect.same(zkOps, cs.map(_.op).toSet))
     }
   }
 
@@ -160,16 +198,26 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
   }
 
   zkTest("bn254_pairing takes pairs as arguments or one array of pairs; e(P, Q) * e(-P, Q) is the identity") {
-    val neg = run(Op.Bn254Mul, g1Gen, minusOne).fold(e => sys.error(e.toString), identity)
+    val neg = JlvmFixtureFailure.value(run(Op.Bn254Mul, g1Gen, minusOne))
     expect
       .same(Right(True), run(Op.Bn254Pairing, a(g1Gen, g2Gen), a(neg, g2Gen)))
       .and(expect.same(Right(True), run(Op.Bn254Pairing, a(a(g1Gen, g2Gen), a(neg, g2Gen)))))
       .and(expect.same(Right(False), run(Op.Bn254Pairing, a(g1Gen, g2Gen))))
       .and(expect.same(Right(True), run(Op.Bn254Pairing)))
       .and(expect.same(Right(True), run(Op.Bn254Pairing, a(infinity, g2Gen))))
-      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.Bn254Pairing, a(g1Gen)))))
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.Bn254Pairing, g1Gen))))
-      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.Bn254Pairing, a(Vector.fill(ZkOps.MaxPairs + 1)(a(infinity, g2Gen))*)))))
+      .and(expect.same(Left(JlvmError.Crypto(Op.Bn254Pairing, CryptoReason.PairWidth(0, 1))), run(Op.Bn254Pairing, a(g1Gen))))
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.Bn254Pairing, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Bytes, Role.Pair(0)))),
+          run(Op.Bn254Pairing, g1Gen)
+        )
+      )
+      .and(
+        expect.same(
+          Left(JlvmError.Crypto(Op.Bn254Pairing, CryptoReason.PairCount(ZkOps.MaxPairs, ZkOps.MaxPairs + 1))),
+          run(Op.Bn254Pairing, a(Vector.fill(ZkOps.MaxPairs + 1)(a(infinity, g2Gen))*))
+        )
+      )
   }
 
   zkTest("bn254_add and bn254_mul agree: P + P = 2P, P + (-P) = O, 0P = O, and any 256-bit scalar is accepted") {
@@ -179,8 +227,13 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .and(expect.same(Right(infinity), run(Op.Bn254Mul, g1Gen, b(ByteVector.low(32)))))
       .and(expect.same(Right(g1Gen), run(Op.Bn254Add, infinity, g1Gen)))
       .and(expect(run(Op.Bn254Mul, g1Gen, b(ByteVector.high(32))).isRight, "mul takes any 256-bit scalar"))
-      .and(expect.same(Some(JlvmErrorKind.Arity), kind(run(Op.Bn254Add, g1Gen))))
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.Bn254Mul, g1Gen, CInt(2)))))
+      .and(expect.same(Left(JlvmError.Arity(Op.Bn254Add, ArgumentCount.Exactly(2), 1)), run(Op.Bn254Add, g1Gen)))
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.Bn254Mul, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Int, Role.Scalar))),
+          run(Op.Bn254Mul, g1Gen, CInt(2))
+        )
+      )
   }
 
   zkTest("pmt_verify: a depth-0 proof checks leaf == root; shapes and bounds are typed errors") {
@@ -218,24 +271,77 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
   zkTest("ecvrf_verify and groth16_verify: invalid is false, wrong widths are Crypto errors, wrong kinds Type errors") {
     val pk = b(ByteVector.low(32))
     val proof = b(ByteVector.low(80))
-    val invalid = CanonicalValue.map(List("valid" -> False)).fold(e => sys.error(e.toString), identity)
+    val invalid = JlvmFixtureFailure.value(CanonicalValue.map(List("valid" -> False)))
     expect
       .same(Right(invalid), run(Op.EcvrfVerify, pk, b(ByteVector.empty), proof))
-      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.EcvrfVerify, pk, b(ByteVector.empty), b(ByteVector.low(79))))))
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.EcvrfVerify, pk, CInt(1), proof))))
-      .and(expect.same(Some(JlvmErrorKind.Arity), kind(run(Op.EcvrfVerify, pk, proof))))
       .and(
-        expect
-          .same(Some(JlvmErrorKind.Crypto), kind(run(Op.Groth16Verify, b(ByteVector.low(32)), b(ByteVector.empty), b(ByteVector.low(355)))))
+        expect.same(
+          Left(JlvmError.Crypto(Op.EcvrfVerify, CryptoReason.ByteWidth(Role.Proof, 80, 79))),
+          run(Op.EcvrfVerify, pk, b(ByteVector.empty), b(ByteVector.low(79)))
+        )
+      )
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.EcvrfVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Int, Role.Alpha))),
+          run(Op.EcvrfVerify, pk, CInt(1), proof)
+        )
+      )
+      .and(expect.same(Left(JlvmError.Arity(Op.EcvrfVerify, ArgumentCount.Exactly(3), 2)), run(Op.EcvrfVerify, pk, proof)))
+      .and(
+        expect.same(
+          Left(
+            JlvmError.Crypto(
+              Op.Groth16Verify,
+              CryptoReason.Refused(
+                CryptoCause.Groth16(
+                  Groth16Error.Malformed(Groth16Error.MalformedReason.Width(Groth16Error.Subject.Sp1ProofBytes, 356, 355))
+                )
+              )
+            )
+          ),
+          run(Op.Groth16Verify, b(ByteVector.low(32)), b(ByteVector.empty), b(ByteVector.low(355)))
+        )
       )
       .and(expect.same(Right(False), run(Op.Groth16Verify, b(ByteVector.low(32)), b(ByteVector.empty), b(ByteVector.low(356)))))
   }
 
-  zkTest("ecvrf_verify: a key of the wrong width is a Crypto error") {
+  zkTest("ecvrf_verify: a key of the wrong width is a Crypto error naming the key's role and exact widths") {
     val proof = b(ByteVector.low(80))
-    List(0L, 2L, 31L, 33L, 64L)
-      .map(n => expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.EcvrfVerify, b(ByteVector.low(n)), b(ByteVector.empty), proof))))
-      .foldLeft(success)(_ and _)
+    val widths = List(0L, 2L, 31L, 33L, 64L)
+    widths
+      .map(n =>
+        expect.same(
+          Left(JlvmError.Crypto(Op.EcvrfVerify, CryptoReason.ByteWidth(Role.PublicKey, 32, n))),
+          run(Op.EcvrfVerify, b(ByteVector.low(n)), b(ByteVector.empty), proof)
+        )
+      )
+      .foldLeft(expect.same(5, widths.size))(_ and _)
+  }
+
+  zkTest("curve refusals retain the exact BN254 cause and the argument's role") {
+    def zk(op: Op, role: Role)(e: ZkError) = Left(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Zk(e), role)))
+    val offCurve = b(Bn254.be32(1) ++ Bn254.be32(3))
+    val nonCanonical = b(Bn254.be32(Bn254.P) ++ Bn254.be32(2))
+    // on the twist, outside the order-r subgroup (x = 2 + i), in EIP-197 order
+    val nonSubgroup = b(
+      Bn254.be32(1) ++ Bn254.be32(2) ++
+      Bn254.be32(BigInt("19659275751359636165940301690575149581329631496732780143538578556285923319774")) ++
+      Bn254.be32(BigInt("7292567877523311580221095596750716176434782432868683424513645834767876293070"))
+    )
+    val g1OffCurve = ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))
+    expect
+      .same(zk(Op.Bn254Add, Role.Sum)(g1OffCurve), run(Op.Bn254Add, g1Gen, offCurve))
+      .and(expect.same(zk(Op.Bn254Add, Role.Sum)(ZkError.Malformed(nonCanonicalG1X)), run(Op.Bn254Add, nonCanonical, g1Gen)))
+      .and(expect.same(zk(Op.Bn254Mul, Role.Point)(g1OffCurve), run(Op.Bn254Mul, offCurve, two)))
+      .and(
+        expect.same(zk(Op.Bn254Pairing, Role.Pairing)(ZkError.InvalidPoint(offCurveInPairing)), run(Op.Bn254Pairing, a(offCurve, g2Gen)))
+      )
+      .and(
+        expect.same(
+          zk(Op.Bn254Pairing, Role.Pairing)(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)),
+          run(Op.Bn254Pairing, a(g1Gen, nonSubgroup))
+        )
+      )
   }
 
   zkTest("poseidon output is a canonical field element: it feeds back into poseidon and pmt_verify") {
@@ -252,8 +358,12 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
 
 object ZkOpsSuite extends ZkOpsChecks {
   def sharedResource: Resource[IO, ZkOps] = Resource.pure(ZkOps.reference)
+  def nonCanonicalG1X: ZkError.MalformedReason = ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X)
+  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.NotOnCurve(ZkError.Group.G1)
 }
 
 object ZkOpsGnarkSuite extends ZkOpsChecks {
   def sharedResource: Resource[IO, ZkOps] = Resource.eval(xyz.kd5ujc.crypto.zk.Bn254Engine.gnark[IO].map(new ZkOps(_)))
+  def nonCanonicalG1X: ZkError.MalformedReason = ZkError.MalformedReason.GnarkNonCanonical
+  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.GnarkNotOnCurve
 }

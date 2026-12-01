@@ -139,10 +139,14 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
     val k0 = sum6.generate(ByteVector.fill(32)(5)).toOption.get
     val k31 = sum6.evolveTo(k0, 31).toOption.get
     val badR1 = k31.bytes.update(512L, (k31.bytes(512L) ^ 1).toByte)
-    expect(sum6.load(k0.bytes, 32).isLeft, "period-0 key as period 32")
-      .and(expect(sum6.load(k0.bytes, 1).isLeft, "period-0 key as period 1"))
-      .and(expect(sum6.load(sum6.evolve(k31).toOption.get.bytes, 31).isLeft, "period-32 key as period 31"))
-      .and(expect(sum6.load(badR1, 31).flatMap(sum6.evolve).isLeft, "corrupted r1 caught on activation"))
+    def inconsistent(r: KesError.Inconsistency) = Left(KesError.InconsistentKey(r))
+    expect
+      .same(inconsistent(KesError.Inconsistency.RightSeedState(32, 6)), sum6.load(k0.bytes, 32))
+      .and(expect.same(inconsistent(KesError.Inconsistency.RightSeedState(1, 1)), sum6.load(k0.bytes, 1)))
+      .and(expect.same(inconsistent(KesError.Inconsistency.RightSeedState(31, 6)), sum6.load(sum6.evolve(k31).toOption.get.bytes, 31)))
+      // the corrupted r1 loads, and is caught when the right half activates
+      .and(expect.same(inconsistent(KesError.Inconsistency.RightSeed(6)), sum6.load(badR1, 31).flatMap(sum6.evolve)))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(3, 31, 64)), sum6.evolveTo(k31, 3)))
       .and(
         expect((0L until 64L).forall(p => sum6.evolveTo(k0, p).flatMap(k => sum6.load(k.bytes, p)).isRight), "every honest period loads")
       )
@@ -152,11 +156,14 @@ object CardanoSumKesSuite extends SimpleIOSuite with Checkers {
     val k = sum6.generate(ByteVector.fill(32)(2)).toOption.get
     val vk = sum6.verifyingKey(k)
     val sig = sum6.sign(k, hex"")
-    expect(sum6.verify(vk.drop(1), 0, hex"", sig).isLeft)
-      .and(expect(sum6.verify(vk, 0, hex"", sig.drop(1)).isLeft))
-      .and(expect.same(Left(KesError.PeriodOutOfRange(64, 64)), sum6.verify(vk, 64, hex"", sig)))
-      .and(expect(sum6.generate(ByteVector.fill(31)(0)).isLeft))
-      .and(expect(sum6.load(k.bytes, 64).isLeft))
-      .and(expect(CardanoSumKes(8).isLeft))
+    def width(subject: KesError.Subject, expected: Long, actual: Long) =
+      Left(KesError.Malformed(KesError.MalformedReason.Width(subject, expected, actual)))
+    expect
+      .same(width(KesError.Subject.VerifyingKey, 32, 31), sum6.verify(vk.drop(1), 0, hex"", sig))
+      .and(expect.same(width(KesError.Subject.Signature, 448, 447), sum6.verify(vk, 0, hex"", sig.drop(1))))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(64, 0, 64)), sum6.verify(vk, 64, hex"", sig)))
+      .and(expect.same(width(KesError.Subject.Seed, 32, 31), sum6.generate(ByteVector.fill(31)(0))))
+      .and(expect.same(Left(KesError.PeriodOutOfRange(64, 0, 64)), sum6.load(k.bytes, 64)))
+      .and(expect.same(Left(KesError.Malformed(KesError.MalformedReason.Depth(8, 7))), CardanoSumKes(8)))
   }
 }

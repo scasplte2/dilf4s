@@ -20,7 +20,7 @@ import scodec.bits.ByteVector
  * before the signature, so no case has both malformed.
  */
 object SigningRejections {
-  import xyz.kd5ujc.models.crypto_errors.{CryptoErrorKind, VrfErrorKind}
+  import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
   import xyz.kd5ujc.crypto.keys.KeyError
   import VerificationVerdict.{Invalid, MalformedKey, MalformedSignature, Valid}
 
@@ -393,11 +393,13 @@ object SigningRejections {
 
   // ---- VRF
 
-  private def vrfRow[S](name: String, vk: ByteVector, alpha: ByteVector, pi: ByteVector, expected: Option[VrfErrorKind])(
+  /** The whole refusal is checked; the vectors pin its kind. */
+  private def vrfRow[S](name: String, vk: ByteVector, alpha: ByteVector, pi: ByteVector, expected: Option[VrfError])(
     implicit V: Vrf[S]
   ): Json = {
-    val result = V.verifyBytes(vk, alpha, pi).left.toOption.map(_.kind)
-    FixtureViolation.ensure(result == expected, FixtureInvariant.Vrf(expected, result))
+    val refusal = V.verifyBytes(vk, alpha, pi).left.toOption
+    FixtureViolation.ensure(refusal == expected, FixtureInvariant.Vrf(expected, refusal))
+    val result = refusal.map(_.kind)
     Json.obj(
       "suite"        -> V.name.asJson,
       "name"         -> name.asJson,
@@ -418,31 +420,33 @@ object SigningRejections {
       .toTry
       .get
 
-  private def vrfSuite[S](implicit V: Vrf[S]): List[Json] = {
+  private def vrfSuite[S](suite: Vrf.Suite)(implicit V: Vrf[S]): List[Json] = {
     val kp = get(Vrf.fromSeed[S](CryptoVectors.seeds.head))
     val vk = kp.verifying.bytes
     val pi = get(V.prove(kp.signing, abc))._1.bytes
     val (gamma, c, s) = (pi.take(32), pi.slice(32, 48), pi.drop(48))
     List(
       vrfRow[S]("valid", vk, abc, pi, None),
-      vrfRow[S]("wrong-alpha", vk, abd, pi, Some(VrfErrorKind.ChallengeMismatch)),
-      vrfRow[S]("flipped-challenge", vk, abc, gamma ++ c.update(0, (c(0) ^ 1).toByte) ++ s, Some(VrfErrorKind.ChallengeMismatch)),
-      vrfRow[S]("s-plus-l", vk, abc, gamma ++ c ++ le32(leInt(s) + L), Some(VrfErrorKind.NonCanonicalScalar)),
-      vrfRow[S]("gamma-not-a-point", vk, abc, notAPoint ++ c ++ s, Some(VrfErrorKind.InvalidGamma)),
-      vrfRow[S]("key-not-a-point", notAPoint, abc, pi, Some(VrfErrorKind.InvalidPublicKey)),
-      vrfRow[S]("key-non-canonical", nonCanonicalPoint, abc, pi, Some(VrfErrorKind.InvalidPublicKey)),
-      vrfRow[S]("key-identity", smallOrder.head, abc, pi, Some(VrfErrorKind.SmallOrderPublicKey)),
-      vrfRow[S]("key-order-8", smallOrder(4), abc, pi, Some(VrfErrorKind.SmallOrderPublicKey)),
-      vrfRow[S]("short-key", vk.take(31), abc, pi, Some(VrfErrorKind.Malformed)),
-      vrfRow[S]("short-proof", vk, abc, pi.take(79), Some(VrfErrorKind.Malformed))
+      vrfRow[S]("wrong-alpha", vk, abd, pi, Some(VrfError.ChallengeMismatch)),
+      vrfRow[S]("flipped-challenge", vk, abc, gamma ++ c.update(0, (c(0) ^ 1).toByte) ++ s, Some(VrfError.ChallengeMismatch)),
+      vrfRow[S]("s-plus-l", vk, abc, gamma ++ c ++ le32(leInt(s) + L), Some(VrfError.NonCanonicalScalar)),
+      vrfRow[S]("gamma-not-a-point", vk, abc, notAPoint ++ c ++ s, Some(VrfError.InvalidGamma)),
+      vrfRow[S]("key-not-a-point", notAPoint, abc, pi, Some(VrfError.InvalidPublicKey)),
+      vrfRow[S]("key-non-canonical", nonCanonicalPoint, abc, pi, Some(VrfError.InvalidPublicKey)),
+      vrfRow[S]("key-identity", smallOrder.head, abc, pi, Some(VrfError.SmallOrderPublicKey)),
+      vrfRow[S]("key-order-8", smallOrder(4), abc, pi, Some(VrfError.SmallOrderPublicKey)),
+      vrfRow[S]("short-key", vk.take(31), abc, pi, Some(VrfError.Malformed(VrfError.Subject.PublicKey(suite), 32, 31))),
+      vrfRow[S]("short-proof", vk, abc, pi.take(79), Some(VrfError.Malformed(VrfError.Subject.Proof(suite), 80, 79)))
     )
   }
 
-  def vrf: List[Json] = vrfSuite[EcVrfTai] ++ vrfSuite[EcVrfEll2] ++ vrfSuite[EcVrfDraft03]
+  def vrf: List[Json] =
+    vrfSuite[EcVrfTai](Vrf.Suite.Tai) ++ vrfSuite[EcVrfEll2](Vrf.Suite.Ell2) ++ vrfSuite[EcVrfDraft03](Vrf.Suite.Draft03)
 
-  private def vrfKeyRow[S](name: String, bytes: ByteVector, expected: Option[VrfErrorKind])(implicit V: Vrf[S]): Json = {
-    val result = V.signingKey(bytes).left.toOption.map(_.kind)
-    FixtureViolation.ensure(result == expected, FixtureInvariant.Vrf(expected, result))
+  private def vrfKeyRow[S](name: String, bytes: ByteVector, expected: Option[VrfError])(implicit V: Vrf[S]): Json = {
+    val refusal = V.signingKey(bytes).left.toOption
+    FixtureViolation.ensure(refusal == expected, FixtureInvariant.Vrf(expected, refusal))
+    val result = refusal.map(_.kind)
     Json.obj(
       "suite"  -> V.name.asJson,
       "name"   -> name.asJson,
@@ -451,13 +455,14 @@ object SigningRejections {
     )
   }
 
-  private def vrfKeys[S](implicit V: Vrf[S]): List[Json] = {
+  private def vrfKeys[S](suite: Vrf.Suite)(implicit V: Vrf[S]): List[Json] = {
     val sk = get(Vrf.fromSeed[S](CryptoVectors.seeds.head)).signing.bytes
+    def width(actual: Long) = Some(VrfError.Malformed(VrfError.Subject.SigningKey(suite), sk.size, actual))
     List(
       vrfKeyRow[S]("valid", sk, None),
-      vrfKeyRow[S]("short", sk.dropRight(1), Some(VrfErrorKind.Malformed)),
-      vrfKeyRow[S]("long", sk :+ 0.toByte, Some(VrfErrorKind.Malformed)),
-      vrfKeyRow[S]("empty", ByteVector.empty, Some(VrfErrorKind.Malformed))
+      vrfKeyRow[S]("short", sk.dropRight(1), width(sk.size - 1)),
+      vrfKeyRow[S]("long", sk :+ 0.toByte, width(sk.size + 1)),
+      vrfKeyRow[S]("empty", ByteVector.empty, width(0))
     )
   }
 
@@ -465,7 +470,7 @@ object SigningRejections {
   def vrfKeyDecoding: List[Json] = {
     val other = get(Vrf.fromSeed[EcVrfDraft03](CryptoVectors.seeds(1))).signing.bytes
     val sk = get(Vrf.fromSeed[EcVrfDraft03](CryptoVectors.seeds.head)).signing.bytes
-    vrfKeys[EcVrfTai] ++ vrfKeys[EcVrfEll2] ++ vrfKeys[EcVrfDraft03] :+
-    vrfKeyRow[EcVrfDraft03]("other-public-key", sk.take(32) ++ other.drop(32), Some(VrfErrorKind.KeyMismatch))
+    vrfKeys[EcVrfTai](Vrf.Suite.Tai) ++ vrfKeys[EcVrfEll2](Vrf.Suite.Ell2) ++ vrfKeys[EcVrfDraft03](Vrf.Suite.Draft03) :+
+    vrfKeyRow[EcVrfDraft03]("other-public-key", sk.take(32) ++ other.drop(32), Some(VrfError.KeyMismatch))
   }
 }
