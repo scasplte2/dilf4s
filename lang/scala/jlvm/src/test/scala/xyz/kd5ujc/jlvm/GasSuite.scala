@@ -1,5 +1,7 @@
 package xyz.kd5ujc.jlvm
 
+import cats.syntax.all._
+
 import xyz.kd5ujc.test.fixture
 
 import weaver.SimpleIOSuite
@@ -103,5 +105,75 @@ object GasSuite extends SimpleIOSuite {
       .same((plain + merged).value, GasSchedule.V1.sized(Op.Merge, Vector(a, b, c)).value)
       .and(expect.same((perUnit * a.weight).value, GasSchedule.V1.sized(Op.Merge, Vector(a)).value))
       .and(expect.same((perUnit * (a.weight + arr.weight)).value, GasSchedule.V1.sized(Op.Merge, Vector(a, arr)).value))
+  }
+
+  pureTest("sizedWithin is sized's sum when the cap pays for it, and otherwise the first prefix's sum above the cap") {
+    import xyz.kd5ujc.core.canonical.CanonicalValue
+    import xyz.kd5ujc.numerics.Ratio
+    val V1 = GasSchedule.V1
+    val text = CanonicalValue.text("k" * 300).fixture
+    val small = CanonicalValue.map(Vector("a" -> CanonicalValue.CInt(1))).fixture
+    val large = CanonicalValue.map((0 until 40).map(i => s"key$i" -> CanonicalValue.CInt(i))).fixture
+    val third = CanonicalValue.number(Ratio.of(1, 3).fixture).fixture
+    val wide: CanonicalValue = CanonicalValue.int(BigInt(1) << 300).fixture
+    val lists: Vector[Vector[CanonicalValue]] = Vector(
+      Vector.empty,
+      Vector(small),
+      Vector(large, text),
+      Vector(large, text, small),
+      Vector(small, large, small, large),
+      Vector(third, wide, third, CanonicalValue.CInt(7), text),
+      Vector.fill(50)(wide)
+    )
+    // the charge by its definition: each argument at its position's rate and the extra rates, a search with the second
+    // argument, a merging after the last
+    def prefixes(c: OpCost, args: Vector[CanonicalValue]): Vector[Gas] =
+      args.indices.toVector
+        .scanLeft(Gas.Zero) { (total, i) =>
+          val own = (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, args(i)))
+          if (i == 1) c.search.fold(own)(s => own + GasSchedule.searched(s, args)) else own
+        }
+        .drop(1)
+    def whole(c: OpCost, args: Vector[CanonicalValue]): Gas = {
+      val each = args.zipWithIndex.foldLeft(Gas.Zero) {
+        case (total, (v, i)) => (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, v))
+      }
+      val searched = c.search.fold(each)(s => each + GasSchedule.searched(s, args))
+      c.merging.fold(searched)(mg => searched + GasSchedule.merged(mg, args))
+    }
+    val cases = for {
+      op   <- Op.values.toVector
+      args <- lists
+    } yield (op, args)
+    val searching = cases.count { case (op, args) => V1.cost(op).search.exists(GasSchedule.searched(_, args).value > 0) }
+    val merging = cases.count { case (op, args) => V1.cost(op).merging.exists(GasSchedule.merged(_, args).value > 0) }
+    expect(searching > 0, "some case pays a search")
+      .and(expect(merging > 0, "some case pays a merging"))
+      .and(cases.foldMap {
+        case (op, args) =>
+          val c = V1.cost(op)
+          val full = whole(c, args)
+          val sums = prefixes(c, args)
+          val caps = (Vector(Gas.Zero, Gas(1), full, Gas(full.value - 1), Gas.Max) ++ sums ++ sums.map(g => Gas(g.value - 1))).distinct
+          expect
+            .same(full.value, V1.sized(op, args).value)
+            .and(caps.foldMap { cap =>
+              val expected = sums.find(g => !(g <= cap)).getOrElse(full)
+              expect.same(expected.value, V1.sizedWithin(op, args, cap).value)
+            })
+      })
+  }
+
+  pureTest("within stops at the first sum above the cap and reads no position past it") {
+    final case class ReadPast(index: Int) extends RuntimeException(s"position $index was read past the cap")
+    def upTo(last: Int)(total: Gas, i: Int): Gas = if (i > last) throw ReadPast(i) else total + Gas(10)
+    def within(start: Long, count: Int, cap: Long, last: Int): Either[Long, Long] =
+      GasSchedule.within(Gas(start), count, Gas(cap))(upTo(last)).bimap(_.value, _.value)
+    expect
+      .same(Left(35L), within(5, 1000000, 34, last = 2))
+      .and(expect.same(Left(35L), within(5, Int.MaxValue, 25, last = 2)))
+      .and(expect.same(Right(35L), within(5, 3, 35, last = 2)))
+      .and(expect.same(Right(5L), within(5, 0, 0, last = -1)))
+      .and(expect.same(Left(15L), within(5, 3, 0, last = 0)))
   }
 }

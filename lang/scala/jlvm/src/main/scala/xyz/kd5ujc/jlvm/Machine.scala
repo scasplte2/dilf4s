@@ -92,6 +92,12 @@ enum Step {
   /** Pay `amount`, then continue. `next` is not run unless the charge succeeds: no work happens before it is paid for. */
   case Charge(amount: Gas, next: () => Step)
 
+  /**
+   * Pay `amount` of the gas left, then continue: a charge summed over values a caller supplies, which stops summing at
+   * the first sum the gas left cannot pay ([[GasSchedule.within]]), so nothing is sized that is not paid for.
+   */
+  case ChargeWithin(amount: Gas => Gas, next: () => Step)
+
   /** Evaluate `node` in `scope`, then continue with its value. */
   case Eval(node: Node, scope: Scope, k: CanonicalValue => Step)
 
@@ -136,9 +142,15 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
                 schedule.pathText(t),
                 () => VarRef.parse(text).fold(e => Fail(JlvmError.Domain(Site.Var, DomainReason.ComputedPath(e))), read(_, default, scope))
               )
+            // each segment's count is O(1), and the segments are counted only as far as the gas left can pay for
             case CArray(ss) =>
-              Charge(
-                readCost(ss.foldLeft(0L)((n, s) => n + segments(s))) + frameCost(scope, ss.headOption.fold(0L)(segments)),
+              ChargeWithin(
+                left =>
+                  GasSchedule
+                    .within(readCost(0L) + frameCost(scope, ss.headOption.fold(0L)(segments)), ss.size, left)((g, i) =>
+                      g + schedule.perPathSegment * segments(ss(i))
+                    )
+                    .merge,
                 () => ss.traverse(segment).fold(Fail(_), p => lookup(VarRef.Data(p), default, scope))
               )
             case other => Fail(JlvmError.Type(Site.Var, TypeReason.Expected(Vector(ValueKind.Text, ValueKind.Array), ValueKind.of(other))))
@@ -171,9 +183,11 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
               arg,
               scope,
               {
-                // each element is an argument: it pays `element` first, so sizing a long spread is paid for
-                case CArray(vs) => Charge(schedule.element * vs.size.toLong, () => Charge(sized(op, vs), () => operate(op, vs)))
-                case other      => Fail(JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.of(other))))
+                // each element is an argument: it pays `element` first, and the elements are then sized only as far as
+                // the gas left can pay for
+                case CArray(vs) =>
+                  Charge(schedule.element * vs.size.toLong, () => ChargeWithin(schedule.sizedWithin(op, vs, _), () => operate(op, vs)))
+                case other => Fail(JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.of(other))))
               }
             )
         )
@@ -228,10 +242,16 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
           base(op),
           () =>
             all(args, scope) { vs =>
+              // each key's charge is O(1), and the keys are priced only as far as the gas left can pay for
               val keys = Lookups.paths(op, vs)
-              // a key's whole text bounds its first segment, which every frame compares: priced without parsing it
-              val paths = keys.foldLeft(Gas.Zero)((g, k) => g + schedule.pathText(k) + frameCost(scope, segments(k)))
-              Charge(sized(op, vs) + paths, () => result(Lookups(op, vs, p => scope.resolve(p).value)))
+              ChargeWithin(
+                left =>
+                  // a key's whole text bounds its first segment, which every frame compares: priced without parsing it
+                  GasSchedule
+                    .within(sized(op, vs), keys.size, left)((g, i) => g + schedule.pathText(keys(i)) + frameCost(scope, segments(keys(i))))
+                    .merge,
+                () => result(Lookups(op, vs, p => scope.resolve(p).value))
+              )
             }
         )
 
@@ -481,8 +501,9 @@ object Machine {
           val total = m.used + g
           if (total <= m.limit) loop(next(), ks, m.copy(used = total))
           else (m.copy(used = m.limit), Left(JlvmError.OutOfGas(total.value, m.limit.value)))
-        case Eval(n, s, k) => loop(semantics.start(n, s), k :: ks, m)
-        case Note(w, next) => loop(next(), ks, m.warn(w))
+        case ChargeWithin(amount, next) => loop(Charge(amount(m.limit - m.used), next), ks, m)
+        case Eval(n, s, k)              => loop(semantics.start(n, s), k :: ks, m)
+        case Note(w, next)              => loop(next(), ks, m.warn(w))
       }
     loop(first, Nil, meter)
   }
@@ -503,8 +524,10 @@ object Machine {
       case (Done(v), k :: ks)    => (k(v), ks).asLeft[CanonicalValue].pure[F]
       case (Fail(e), _)          => R.raise(e)
       case (Charge(g, next), ks) => charge[F](g).map(_ => (next(), ks).asLeft[CanonicalValue])
-      case (Eval(n, s, k), ks)   => (semantics.start(n, s), k :: ks).asLeft[CanonicalValue].pure[F]
-      case (Note(w, next), ks)   => S.modify(_.warn(w)).map(_ => (next(), ks).asLeft[CanonicalValue])
+      case (ChargeWithin(amount, next), ks) =>
+        S.get.map(m => (Charge(amount(m.limit - m.used), next), ks).asLeft[CanonicalValue])
+      case (Eval(n, s, k), ks) => (semantics.start(n, s), k :: ks).asLeft[CanonicalValue].pure[F]
+      case (Note(w, next), ks) => S.modify(_.warn(w)).map(_ => (next(), ks).asLeft[CanonicalValue])
     }
 
   /** The reference driver: each node is a nested computation in `F`, mirroring the program's structure. */
@@ -513,7 +536,9 @@ object Machine {
       case Done(v)         => v.pure[F]
       case Fail(e)         => R.raise(e)
       case Charge(g, next) => charge[F](g) >> recursive(semantics, next())
-      case Eval(n, s, k)   => recursive(semantics, semantics.start(n, s)).flatMap(v => recursive(semantics, k(v)))
-      case Note(w, next)   => S.modify(_.warn(w)) >> recursive(semantics, next())
+      case ChargeWithin(amount, next) =>
+        S.get.flatMap(m => recursive(semantics, Charge(amount(m.limit - m.used), next)))
+      case Eval(n, s, k) => recursive(semantics, semantics.start(n, s)).flatMap(v => recursive(semantics, k(v)))
+      case Note(w, next) => S.modify(_.warn(w)) >> recursive(semantics, next())
     }
 }
