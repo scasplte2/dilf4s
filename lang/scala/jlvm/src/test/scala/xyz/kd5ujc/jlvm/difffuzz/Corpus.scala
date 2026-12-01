@@ -7,6 +7,7 @@ import cats.effect.IO
 import cats.syntax.all._
 
 import xyz.kd5ujc.jlvm.{EthKeys, JlvmVectors, Op}
+import xyz.kd5ujc.models.sigma_vectors.SigmaType
 import xyz.kd5ujc.test.{fixtureAt, unexpected}
 
 import io.circe.{ACursor, Json}
@@ -31,7 +32,37 @@ object Corpus {
   private def vector(file: String): IO[Json] =
     IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", file)), UTF_8)).flatMap(io.circe.parser.parse(_).liftTo[IO])
 
-  private def str(c: ACursor, field: String): Option[String] = c.downField(field).as[String].toOption
+  /** A text field every row of its section has (each vector schema requires it): a row without it is a broken fixture. */
+  private def str(c: ACursor, field: String): String = c.downField(field).as[String].fixtureAt(field)
+
+  /** A signing scheme of `signing_v1.json`, by its wire name, and the JLVM operation that verifies it, if one does. */
+  private enum Scheme(val wire: String, val op: Option[Op]) {
+    case Ed25519 extends Scheme("Ed25519", Some(Op.Ed25519Verify))
+    case Ed25519Libsodium extends Scheme("Ed25519-libsodium", None)
+    case P256 extends Scheme("P-256-ECDSA", None)
+    case Secp256k1 extends Scheme("secp256k1-ECDSA", Some(Op.Secp256k1Verify))
+    case Bip340 extends Scheme("BIP-340", Some(Op.Bip340Verify))
+    case TaggedSchnorr extends Scheme("secp256k1-tagged-Schnorr", None)
+    case Ristretto255 extends Scheme("ristretto255-Schnorr", None)
+    case BlsPop extends Scheme("BLS12-381-PoP", Some(Op.BlsVerify))
+  }
+
+  private def scheme(c: ACursor): Scheme = {
+    val wire = str(c, "scheme")
+    Scheme.values.find(_.wire == wire).getOrElse(unexpected(wire, "a signing scheme of signing_v1.json"))
+  }
+
+  /** A VRF suite of `vrf_v1.json`, by its wire name: the JLVM's `ecvrf_verify` is TAI's. */
+  private enum Suite(val wire: String) {
+    case Tai extends Suite("ECVRF-EDWARDS25519-SHA512-TAI")
+    case Ell2 extends Suite("ECVRF-EDWARDS25519-SHA512-ELL2")
+    case Draft03 extends Suite("ECVRF-ED25519-SHA512-Elligator2 (draft-03)")
+  }
+
+  private def suite(c: ACursor): Suite = {
+    val wire = str(c, "suite")
+    Suite.values.find(_.wire == wire).getOrElse(unexpected(wire, "a VRF suite of vrf_v1.json"))
+  }
 
   private def bytes(hex: String): Sj = Sj.Str("0x" + hex.stripPrefix("0x").toLowerCase(java.util.Locale.ROOT))
 
@@ -62,7 +93,7 @@ object Corpus {
    * sweep's probes of argument counts and kinds, which hold no cryptographic input.
    */
   private def fromCase(c: FuzzCase): Option[CryptoSeed] =
-    if (c.name.contains(" \u00d7 ") || c.name.endsWith(": no arguments")) None
+    if (xyz.kd5ujc.jlvm.OpCoverageCases.Sweep.parse(c.name).isDefined) None
     else
       (c.source match {
         case FuzzCase.Source.Surface(t) => io.circe.parser.parse(t).toOption
@@ -109,26 +140,19 @@ object Corpus {
   )
 
   private def signing(j: Json): Vector[CryptoSeed] = {
-    val scheme: Map[String, Op] =
-      Map(
-        "Ed25519"         -> Op.Ed25519Verify,
-        "secp256k1-ECDSA" -> Op.Secp256k1Verify,
-        "BIP-340"         -> Op.Bip340Verify,
-        "BLS12-381-PoP"   -> Op.BlsVerify
-      )
+    // a scheme the JLVM has no operation for seeds nothing
     val verification = rows(j, "verification").flatMap { r =>
-      (str(r, "scheme").flatMap(scheme.get), str(r, "verifyingKey"), str(r, "message"), str(r, "signature")).mapN { (op, k, m, s) =>
-        CryptoSeed(op, Vector(bytes(k), bytes(m), bytes(s)), s"signing_v1 verification ${str(r, "name").getOrElse("")}")
+      scheme(r).op.map { op =>
+        val (k, m, s) = (str(r, "verifyingKey"), str(r, "message"), str(r, "signature"))
+        CryptoSeed(op, Vector(bytes(k), bytes(m), bytes(s)), s"signing_v1 verification ${str(r, "name")}")
       }
     }
     val signatures = rows(j, "signing").flatMap { s =>
-      str(s, "scheme").flatMap(scheme.get).toVector.flatMap { op =>
+      scheme(s).op.toVector.flatMap { op =>
         rows(s.focus.getOrElse(Json.Null), "keys").flatMap { k =>
-          str(k, "verifyingKey").toVector.flatMap { vk =>
-            rows(k.focus.getOrElse(Json.Null), "signatures").flatMap { sig =>
-              (str(sig, "message"), str(sig, "signature"))
-                .mapN((m, x) => CryptoSeed(op, Vector(bytes(vk), bytes(m), bytes(x)), "signing_v1 signing"))
-            }
+          val vk = str(k, "verifyingKey")
+          rows(k.focus.getOrElse(Json.Null), "signatures").map { sig =>
+            CryptoSeed(op, Vector(bytes(vk), bytes(str(sig, "message")), bytes(str(sig, "signature"))), "signing_v1 signing")
           }
         }
       }
@@ -138,53 +162,45 @@ object Corpus {
 
   private def sigma(j: Json): Vector[CryptoSeed] =
     rows(j, "cases").flatMap { r =>
-      (r.downField("proposition").focus, str(r, "proof"), str(r, "message")).mapN { (prop, proof, msg) =>
-        val name = s"sigma_v1 ${str(r, "name").getOrElse("")} ${str(r, "kind").getOrElse("")}"
-        val leaf = prop.hcursor.get[String]("type").contains("dlog")
-        Vector(CryptoSeed(Op.SigmaVerify, Vector(Sj.fromCirce(prop), Sj.Str(proof), Sj.Str(msg)), name)) ++
-        prop.hcursor
-          .get[String]("pk")
-          .toOption
-          .filter(_ => leaf)
-          .map(pk => CryptoSeed(Op.SchnorrVerify, Vector(Sj.Str(pk), Sj.Str(msg), Sj.Str(proof)), name))
-          .toVector
-      }.toVector.flatten
+      val (prop, proof, msg) = (r.downField("proposition").as[Json].fixtureAt("proposition"), str(r, "proof"), str(r, "message"))
+      val name = s"sigma_v1 ${str(r, "name")} ${str(r, "kind")}"
+      val kind = str(prop.hcursor, "type")
+      // a one-leaf dlog proposition's proof is also a Schnorr proof of its key
+      val schnorr = SigmaType.fromWire(kind).getOrElse(unexpected(kind, "a sigma proposition's type")) match {
+        case SigmaType.Dlog =>
+          Vector(CryptoSeed(Op.SchnorrVerify, Vector(Sj.Str(str(prop.hcursor, "pk")), Sj.Str(msg), Sj.Str(proof)), name))
+        case SigmaType.Dhtuple | SigmaType.And | SigmaType.Or | SigmaType.Threshold => Vector.empty
+      }
+      CryptoSeed(Op.SigmaVerify, Vector(Sj.fromCirce(prop), Sj.Str(proof), Sj.Str(msg)), name) +: schnorr
     }
 
   private def zk(j: Json): Vector[CryptoSeed] =
-    rows(j, "add").flatMap(r =>
-      (str(r, "a"), str(r, "b")).mapN((a, b) => CryptoSeed(Op.Bn254Add, Vector(bytes(a), bytes(b)), "zk_v1 add"))
-    ) ++
-    rows(j, "mul").flatMap(r =>
-      (str(r, "point"), str(r, "scalar")).mapN((p, s) => CryptoSeed(Op.Bn254Mul, Vector(bytes(p), bytes(s)), "zk_v1 mul"))
-    ) ++
+    rows(j, "add").map(r => CryptoSeed(Op.Bn254Add, Vector(bytes(str(r, "a")), bytes(str(r, "b"))), "zk_v1 add")) ++
+    rows(j, "mul").map(r => CryptoSeed(Op.Bn254Mul, Vector(bytes(str(r, "point")), bytes(str(r, "scalar"))), "zk_v1 mul")) ++
     rows(j, "pairing").map { r =>
-      val pairs = rows(r.focus.getOrElse(Json.Null), "pairs").flatMap(p =>
-        (str(p, "g1"), str(p, "g2")).mapN((a, b) => Sj.Arr(Vector(bytes(a), bytes(b))))
-      )
+      val pairs = rows(r.focus.getOrElse(Json.Null), "pairs").map(p => Sj.Arr(Vector(bytes(str(p, "g1")), bytes(str(p, "g2")))))
       CryptoSeed(Op.Bn254Pairing, pairs, "zk_v1 pairing")
     } ++
-    rows(j, "sp1Groth16").flatMap(r =>
-      (str(r, "programVKey"), str(r, "publicValues"), str(r, "proofBytes")).mapN((k, v, p) =>
-        CryptoSeed(Op.Groth16Verify, Vector(bytes(k), bytes(v), bytes(p)), s"zk_v1 groth16 ${str(r, "name").getOrElse("")}")
+    rows(j, "sp1Groth16").map(r =>
+      CryptoSeed(
+        Op.Groth16Verify,
+        Vector(bytes(str(r, "programVKey")), bytes(str(r, "publicValues")), bytes(str(r, "proofBytes"))),
+        s"zk_v1 groth16 ${str(r, "name")}"
       )
     )
 
-  private val Tai = "ECVRF-EDWARDS25519-SHA512-TAI"
-
   private def vrf(j: Json): Vector[CryptoSeed] =
-    rows(j, "suites").filter(s => str(s, "suite").contains(Tai)).flatMap { s =>
+    rows(j, "suites").filter(s => suite(s) == Suite.Tai).flatMap { s =>
       rows(s.focus.getOrElse(Json.Null), "keys").flatMap { k =>
-        str(k, "verifyingKey").toVector.flatMap { vk =>
-          rows(k.focus.getOrElse(Json.Null), "proofs").flatMap(p =>
-            (str(p, "alpha"), str(p, "pi"))
-              .mapN((a, pi) => CryptoSeed(Op.EcvrfVerify, Vector(bytes(vk), bytes(a), bytes(pi)), "vrf_v1 proof"))
-          )
-        }
+        val vk = str(k, "verifyingKey")
+        rows(k.focus.getOrElse(Json.Null), "proofs")
+          .map(p => CryptoSeed(Op.EcvrfVerify, Vector(bytes(vk), bytes(str(p, "alpha")), bytes(str(p, "pi"))), "vrf_v1 proof"))
       }
-    } ++ rows(j, "rejections").filter(r => str(r, "suite").contains(Tai)).flatMap { r =>
-      (str(r, "verifyingKey"), str(r, "alpha"), str(r, "pi")).mapN((vk, a, pi) =>
-        CryptoSeed(Op.EcvrfVerify, Vector(bytes(vk), bytes(a), bytes(pi)), s"vrf_v1 rejection ${str(r, "name").getOrElse("")}")
+    } ++ rows(j, "rejections").filter(r => suite(r) == Suite.Tai).map { r =>
+      CryptoSeed(
+        Op.EcvrfVerify,
+        Vector(bytes(str(r, "verifyingKey")), bytes(str(r, "alpha")), bytes(str(r, "pi"))),
+        s"vrf_v1 rejection ${str(r, "name")}"
       )
     }
 

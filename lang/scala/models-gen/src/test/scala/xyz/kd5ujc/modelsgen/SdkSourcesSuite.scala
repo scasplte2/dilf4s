@@ -3,8 +3,10 @@ package xyz.kd5ujc.modelsgen
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import cats.effect.IO
+import cats.effect.{IO, Resource}
 import cats.syntax.all._
+
+import scala.jdk.CollectionConverters._
 
 import weaver.SimpleIOSuite
 
@@ -173,7 +175,45 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   test("a missing schema directory is an error, not an empty schema set (SdkMain would delete every model)") {
     val dir = java.nio.file.Paths.get("shared", "no-such-schemas")
-    SdkSources.readSchemas(dir).attempt.map(r => expect.same(Left(GenError.Failure(GenError.NoSchemas(dir.toString))), r))
+    SdkSources.readSchemas(dir).attempt.map(r => expect.same(Left(GenError.Failure(GenError.SchemaDirMissing(dir.toString))), r))
+  }
+
+  private val tempDir: Resource[IO, java.nio.file.Path] =
+    Resource.make(IO.blocking(java.nio.file.Files.createTempDirectory("dilf4s-schemas"))) { d =>
+      IO.blocking {
+        java.nio.file.Files.setPosixFilePermissions(d, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+        java.nio.file.Files.list(d).iterator().asScala.foreach(java.nio.file.Files.delete)
+        java.nio.file.Files.delete(d)
+      }
+    }
+
+  test("an empty schema directory, a file and an unreadable directory are each their own refusal") {
+    tempDir.use { d =>
+      val file = d.resolve("schema.txt")
+      val locked = d.resolve("locked")
+      for {
+        empty   <- SdkSources.readSchemas(d).attempt
+        _       <- IO.blocking(java.nio.file.Files.writeString(file, "not a directory"))
+        notADir <- SdkSources.readSchemas(file).attempt
+        _       <- IO.blocking(java.nio.file.Files.createDirectory(locked))
+        _ <- IO.blocking(
+          java.nio.file.Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("---------"))
+        )
+        unreadable <- SdkSources.readSchemas(locked).attempt
+        _ <- IO.blocking(
+          java.nio.file.Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+        )
+        _ <- IO.blocking(java.nio.file.Files.delete(locked))
+      } yield
+        expect
+          .same(Left(GenError.Failure(GenError.NoSchemas(d.toString))), empty)
+          .and(expect.same(Left(GenError.Failure(GenError.SchemaDirNotADirectory(file.toString))), notADir))
+          .and(unreadable match {
+            case Left(f @ GenError.Failure(GenError.SchemaDirUnreadable(dir, cause: java.nio.file.AccessDeniedException))) =>
+              expect.same(locked.toString, dir).and(expect(f.getCause eq cause, "the listing's failure is the cause"))
+            case other => failure(s"expected an unreadable schema directory, got $other")
+          })
+    }
   }
 
   pureTest("enumeration wire values beyond CDDL int are rejected in every language") {

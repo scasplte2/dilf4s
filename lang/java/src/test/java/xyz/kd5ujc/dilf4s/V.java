@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /** Reading the shared vectors through the Java API itself: the files are parsed by {@link Json}. */
@@ -49,6 +50,62 @@ final class V {
     return switch (r) {
       case Result.Ok<T, E> o -> throw new UnexpectedResult(what + ": expected a refusal", r);
       case Result.Err<T, E> e -> e.error();
+    };
+  }
+
+  /** A label of the shared vectors that its typed reading does not know: what it was read as, and the label itself. */
+  static final class UnknownLabel extends AssertionError {
+    private static final long serialVersionUID = 1L;
+
+    final String label;
+
+    UnknownLabel(String what, String label) {
+      super("no " + what + " is labelled " + label);
+      this.label = label;
+    }
+  }
+
+  /** A label naming one constant of a Java enum of labels: its wire name as the vectors write it. */
+  interface Wire {
+    String wire();
+  }
+
+  /** A label read into the enum of labels whose constants are {@code values}; one it lacks fails the test. */
+  static <L extends Enum<L> & Wire> L label(L[] values, String label) {
+    return find(values, label).orElseThrow(() -> new UnknownLabel(values.getClass().getComponentType().getSimpleName(), label));
+  }
+
+  /** The constant of {@code values} a label names, if one does. */
+  static <L extends Enum<L> & Wire> Optional<L> find(L[] values, String label) {
+    return java.util.Arrays.stream(values).filter(l -> l.wire().equals(label)).findFirst();
+  }
+
+  /** A kind label read into its generated kind enum ({@code fromWire}); one the enum lacks fails the test. */
+  static <K> K kind(Function<String, scala.Option<K>> fromWire, String label) {
+    final scala.Option<K> k = fromWire.apply(label);
+    if (k.isEmpty()) {
+      throw new UnknownLabel("kind", label);
+    }
+    return k.get();
+  }
+
+  /** A row's outcome, typed: a success, or a refusal of a kind. */
+  sealed interface Outcome<K> permits Outcome.Success, Outcome.Refused {
+    record Success<K>() implements Outcome<K> {}
+
+    record Refused<K>(K kind) implements Outcome<K> {}
+  }
+
+  /** A vector's outcome label: the word {@code success} names a success; any other label is a refusal's kind. */
+  static <K> Outcome<K> outcome(String label, String success, Function<String, scala.Option<K>> fromWire) {
+    return label.equals(success) ? new Outcome.Success<>() : new Outcome.Refused<>(kind(fromWire, label));
+  }
+
+  /** What a call gave, typed as an {@link Outcome}: a success, or its refusal's kind read into the same enum. */
+  static <T, E, K> Outcome<K> outcome(Result<T, E> r, Function<E, String> kindOf, Function<String, scala.Option<K>> fromWire) {
+    return switch (r) {
+      case Result.Ok<T, E> o -> new Outcome.Success<>();
+      case Result.Err<T, E> e -> new Outcome.Refused<>(kind(fromWire, kindOf.apply(e.error())));
     };
   }
 

@@ -239,6 +239,16 @@ object JlvmVectorGen extends IOApp {
       .as(ExitCode.Success)
 }
 
+/** Where a gas case comes from, read from its name's prefix: metakit's out-of-gas cases, and dilf4s's boundary cases. */
+enum GasCase(val prefix: String) {
+  case MetakitOutOfGas extends GasCase("metakit gas oog: ")
+  case Boundary extends GasCase("dilf4s gas boundary: ")
+}
+
+object GasCase {
+  def of(name: String): Option[GasCase] = GasCase.values.find(g => name.startsWith(g.prefix))
+}
+
 object JlvmVectorsSuite extends IOSuite {
 
   type Res = (Jlvm, JlvmVectors.Inputs)
@@ -490,7 +500,7 @@ object JlvmVectorsSuite extends IOSuite {
   test("metakit's out-of-gas cases: every charge is taken before the work, and running out uses the whole limit") {
     case (jlvm, in) =>
       IO {
-        val gas = in.cases.filter(i => i.name.startsWith("metakit gas oog: ") || i.name.startsWith("dilf4s gas boundary: "))
+        val gas = in.cases.filter(i => GasCase.of(i.name).isDefined)
         // dilf4s's dlog sigma_verify costs less than metakit's limit: it runs, and metakit's BN254 proof is malformed here
         val finishes = Set(
           "metakit gas oog: sigma_verify dlog at 90004",

@@ -5,8 +5,9 @@ import cats.data.NonEmptyVector
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
-import xyz.kd5ujc.jlvm.{Op, Ops, Parser, Program}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor}
+import xyz.kd5ujc.jlvm.{JlvmError, Op, Ops, Parser, Program}
+import xyz.kd5ujc.test.fixtureAt
 
 import scodec.bits.ByteVector
 
@@ -369,28 +370,32 @@ object Mutate {
       weighted(9 -> pure[CanonicalValue](CInt(1)), 1 -> oneOf[CanonicalValue](CInt(2), text("1"), CNull)),
       between(0, 4).flatMap(randomNode)
     ).mapN { (v, e) =>
-      // a random form may nest past the canonical depth bound: it is then the empty input, which every implementation
-      // refuses, as a fuzzed input should be able to be; this is generation, not a fixture the run depends on
-      CanonicalValue.map(List("jlvm" -> v, "expr" -> e)).flatMap(Cbor.encode(_)).fold(_ => ByteVector.empty, identity)
+      // a random form nests past the canonical depth bound when an edge value at the bound is wrapped once more: it is
+      // then the empty input, which every implementation refuses; anything else refused is a broken generator
+      CanonicalValue.map(List("jlvm" -> v, "expr" -> e)) match {
+        case Right(form)                           => Cbor.encode(form).fixtureAt("a random form")
+        case Left(CanonicalError.DepthExceeded(_)) => ByteVector.empty
+        case Left(other)                           => Left(other).fixtureAt("a random form")
+      }
     }
 
   /** A program's canonical form, edited at the value level (then encoded canonically) or at the byte level. */
   def form(p: Program): G[ByteVector] =
-    Parser
-      .canonical(p)
-      .fold(
-        _ => pure(ByteVector.empty),
-        v =>
-          weighted(
-            1 -> bounds,
-            2 -> randomForm,
-            2 -> pure(Cbor.encode(v).fold(_ => ByteVector.empty, identity)),
-            4 -> pick(NonEmptyVector(Nil, maps(v))).flatMap(path =>
-              formNode(Mutate.at(v, path)).map(n => Cbor.encode(edit(v, path, _ => n)).fold(_ => ByteVector.empty, identity))
-            ),
-            3 -> bytes(Cbor.encode(v).fold(_ => ByteVector.empty, identity))
-          )
-      )
+    Parser.canonical(p) match {
+      // a program at the canonical depth bound has no canonical form: its form is then the empty input
+      case Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalDepth(_))) => pure(ByteVector.empty)
+      case Left(other)                                                    => Left(other).fixtureAt("a program's canonical form")
+      case Right(v) =>
+        weighted(
+          1 -> bounds,
+          2 -> randomForm,
+          2 -> pure(Cbor.encode(v).fixtureAt("a program's canonical form")),
+          4 -> pick(NonEmptyVector(Nil, maps(v))).flatMap(path =>
+            formNode(Mutate.at(v, path)).map(n => Cbor.encode(edit(v, path, _ => n)).fixtureAt("an edited canonical form"))
+          ),
+          3 -> bytes(Cbor.encode(v).fixtureAt("a program's canonical form"))
+        )
+    }
 
   private def at(v: CanonicalValue, path: List[Either[Int, String]]): CanonicalValue =
     path.foldLeft(v) {

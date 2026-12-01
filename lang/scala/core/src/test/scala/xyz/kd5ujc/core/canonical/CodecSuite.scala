@@ -2,14 +2,12 @@ package xyz.kd5ujc.core.canonical
 
 import cats.syntax.either._
 
+import xyz.kd5ujc.test.fixture
+
 import weaver.SimpleIOSuite
 
 object CodecSuite extends SimpleIOSuite {
-  private final case class FixtureFailure(error: CanonicalError) extends RuntimeException {
-    override def getMessage: String = error.toString
-  }
-
-  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).leftMap(FixtureFailure(_)).toTry.get
+  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fixture
 
   private val two64 = BigInt(1) << 64
 
@@ -36,12 +34,10 @@ object CodecSuite extends SimpleIOSuite {
   pureTest("a name the schema lists twice counts once: it cannot make room for an unknown key") {
     val m = CanonicalValue
       .map(List("a" -> CanonicalValue.CInt(1), "unexpected" -> CanonicalValue.CInt(2)))
-      .leftMap(FixtureFailure(_))
-      .toTry
-      .get
+      .fixture
     val record = CanonicalDecoder.record(List("a", "a"))(f => f.required[BigInt]("a")).decode(m)
     val chosen = Codec.selectAlternative(m, List((List("a"), List("a", "a"), CanonicalDecoder.record(List("a", "a"))(_ => 1.asRight))))
-    val fits = CanonicalValue.map(List("a" -> CanonicalValue.CInt(1))).leftMap(FixtureFailure(_)).toTry.get
+    val fits = CanonicalValue.map(List("a" -> CanonicalValue.CInt(1))).fixture
     expect
       .same(Left(DecodeFailure(Nil, DecodeReason.UnknownKeys(1, Preview.of("unexpected")))), record)
       .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.NoMapAlternative(2))), chosen))

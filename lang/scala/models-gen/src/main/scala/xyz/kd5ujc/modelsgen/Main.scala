@@ -24,7 +24,7 @@ object Main extends IOApp {
     args match {
       case schemaDir :: outDir :: packagePrefix :: Nil =>
         for {
-          // the SDK generator's reader: a missing directory, or one with no schema, is GenError.NoSchemas for both
+          // the SDK generator's reader, so both refuse a missing, non-directory, unreadable or empty schema directory alike
           texts <- SdkSources.readSchemas(Paths.get(schemaDir))
           out   <- IO.fromEither(generate(texts, packagePrefix).leftMap(e => GenError.Failure(e)))
           _     <- IO.blocking(Files.createDirectories(Paths.get(outDir)))

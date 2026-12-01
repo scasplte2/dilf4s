@@ -4,6 +4,8 @@ import scala.compiletime.testing.{ErrorKind, typeCheckErrors}
 import scala.compiletime.{erasedValue, summonFrom}
 import scala.deriving.Mirror
 
+import xyz.kd5ujc.test.fixture
+
 import scodec.bits.ByteVector
 import weaver.FunSuite
 
@@ -205,7 +207,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
     val codec = Codec.matching(regex.r)
     val pattern = Preview.of(regex)
     val encoded = codec.encode("b")
-    val decoded = codec.decoder.decode(CanonicalValue.text("b").toOption.get)
+    val decoded = codec.decoder.decode(CanonicalValue.text("b").fixture)
     val held = Vector(encoded, decoded).flatMap {
       case Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(p))) => Vector(p)
       case Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(p, _)))       => Vector(p)

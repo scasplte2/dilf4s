@@ -24,8 +24,17 @@ enum GenError:
   case SamplingCycle(rule: QName)
   case EmptyIntegerDomain(lower: BigInt, upper: BigInt)
 
-  /** A schema directory that is missing or holds no `.cddl` file: generating from it would empty every output. */
+  /** A schema directory that holds no `.cddl` file: generating from it would empty every output. */
   case NoSchemas(dir: String)
+
+  /** A schema directory path that names nothing. */
+  case SchemaDirMissing(dir: String)
+
+  /** A schema directory path that names something other than a directory. */
+  case SchemaDirNotADirectory(path: String)
+
+  /** A schema directory that could not be listed: `cause` is the listing's own failure. */
+  case SchemaDirUnreadable(dir: String, cause: java.io.IOException)
 
   def message: String = this match
     case Parse(f, e)            => s"$f: ${e.message}"
@@ -44,15 +53,20 @@ enum GenError:
     case EmptyIntegerDomain(lo, hi) => s"cannot sample an empty integer domain ($lo .. $hi)"
     case SamplingCycle(q)           => s"recursive sampling of `$q` cannot terminate beyond the depth cutoff"
     case NoSchemas(d)               => s"no .cddl schemas in $d"
+    case SchemaDirMissing(d)        => s"no schema directory $d"
+    case SchemaDirNotADirectory(p)  => s"$p is not a schema directory"
+    case SchemaDirUnreadable(d, c)  => s"cannot list schema directory $d: $c"
 
 object GenError {
   final case class Failure(error: GenError) extends RuntimeException(error.message) {
     override def getCause: Throwable = error match {
-      case GenError.Io(_, cause)     => cause
-      case GenError.Defect(_, cause) => cause
+      case GenError.Io(_, cause)                  => cause
+      case GenError.Defect(_, cause)              => cause
+      case GenError.SchemaDirUnreadable(_, cause) => cause
       case GenError.Parse(_, _) | GenError.UnknownModule(_, _) | GenError.UnresolvedName(_, _) | GenError.ArityMismatch(_, _, _) |
           GenError.Unsupported(_, _) | GenError.NameClash(_, _, _) | GenError.ReservedName(_, _, _) | GenError.BadConfig(_, _) |
-          GenError.CyclicExpansion(_) | GenError.SamplingCycle(_) | GenError.EmptyIntegerDomain(_, _) | GenError.NoSchemas(_) =>
+          GenError.CyclicExpansion(_) | GenError.SamplingCycle(_) | GenError.EmptyIntegerDomain(_, _) | GenError.NoSchemas(_) |
+          GenError.SchemaDirMissing(_) | GenError.SchemaDirNotADirectory(_) =>
         super.getCause
     }
   }

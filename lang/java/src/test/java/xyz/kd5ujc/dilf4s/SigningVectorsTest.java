@@ -26,6 +26,11 @@ import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
 import xyz.kd5ujc.dilf4s.error.VrfError;
+import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind;
+import xyz.kd5ujc.models.crypto_errors.KesErrorKind;
+import xyz.kd5ujc.models.crypto_errors.KeyErrorKind;
+import xyz.kd5ujc.models.crypto_errors.SigmaErrorKind;
+import xyz.kd5ujc.models.crypto_errors.VrfErrorKind;
 
 /**
  * The signing, VRF, KES and sigma vectors through the Java API: every row of every scheme this layer has. The
@@ -70,9 +75,9 @@ public class SigningVectorsTest {
       final Result<Boolean, CryptoError> got = verifiers.get(str(r, "scheme")).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
       final Value result = get(r, "result");
       if (result instanceof Value.Text t) {
-        assertEquals(t.value().equals("valid"), ok(got, what), what);
+        assertEquals(label(Labels.Verdict.values(), t.value()).holds(), ok(got, what), what);
       } else {
-        assertEquals(str(map(result), "kind"), err(got, what).kind(), what);
+        assertEquals(kind(CryptoErrorKind::fromWire, str(map(result), "kind")), kind(CryptoErrorKind::fromWire, err(got, what).kind()), what);
       }
     }));
   }
@@ -128,24 +133,40 @@ public class SigningVectorsTest {
     }));
   }
 
+  private static Vrf.Suite suite(String wire) {
+    return Arrays.stream(Vrf.Suite.values()).filter(x -> x.wire().equals(wire)).findFirst().orElseThrow(() -> new UnknownLabel("VRF suite", wire));
+  }
+
+  private static Labels.KeyCheck check(Value.Map r) {
+    return label(Labels.KeyCheck.values(), str(r, "check"));
+  }
+
   /** The keyRefusals rows of BIP-39 phrases and passphrases holding a code point Unicode 15.0 does not assign. */
   @Test
   void bip39Refusals() throws IOException {
     final Bip39.WordList words = english();
-    final List<Value.Map> rows = rows(signing, "keyRefusals").stream().filter(r -> str(r, "check").startsWith("bip39-")).toList();
-    assertTrue(rows.stream().anyMatch(r -> str(r, "check").equals("bip39-seed")), "bip39-seed rows");
+    final List<Value.Map> rows = rows(signing, "keyRefusals").stream().filter(r -> check(r).bip39()).toList();
+    assertTrue(rows.stream().anyMatch(r -> check(r) == Labels.KeyCheck.BIP39_SEED), "bip39-seed rows");
     assertAll(rows.stream().map(r -> () -> {
-      final Result<?, KeyError> got = switch (str(r, "check")) {
-        case "bip39-entropy" -> Bip39.toMnemonic(hexAt(r, "entropy"), words);
-        case "bip39-phrase" -> Bip39.toEntropy(str(r, "phrase"), words);
-        case "bip39-seed" -> Bip39.toEntropy(str(r, "phrase"), words).flatMap(d -> Bip39.seed(d.mnemonic(), str(r, "passphrase")));
-        default -> throw new AssertionError("unknown check " + str(r, "check"));
+      final Result<?, KeyError> got = switch (check(r)) {
+        case BIP39_ENTROPY -> Bip39.toMnemonic(hexAt(r, "entropy"), words);
+        case BIP39_PHRASE -> Bip39.toEntropy(str(r, "phrase"), words);
+        case BIP39_SEED -> Bip39.toEntropy(str(r, "phrase"), words).flatMap(d -> Bip39.seed(d.mnemonic(), str(r, "passphrase")));
+        case WORD_LIST, SLIP10, BIP32, BIP32_PUBLIC, ICARUS_PUBLIC -> throw new UnknownLabel("BIP-39 check", str(r, "check"));
       };
-      assertEquals(Optional.of(str(r, "kind")), got.failure().map(KeyError::kind), str(r, "check") + " " + str(r, "name"));
+      assertEquals(
+        Optional.of(kind(KeyErrorKind::fromWire, str(r, "kind"))),
+        got.failure().map(e -> kind(KeyErrorKind::fromWire, e.kind())),
+        str(r, "check") + " " + str(r, "name")
+      );
     }));
     // a lone surrogate, which JSON vectors cannot carry
     final Bip39.Mnemonic m = ok(Bip39.toMnemonic(new byte[16], words), "mnemonic");
-    assertEquals(Optional.of("InvalidPassphrase"), Bip39.seed(m, "dilf4s\ud800").failure().map(KeyError::kind), "a lone surrogate");
+    assertEquals(
+      Optional.of(kind(KeyErrorKind::fromWire, "InvalidPassphrase")),
+      Bip39.seed(m, "dilf4s\ud800").failure().map(e -> kind(KeyErrorKind::fromWire, e.kind())),
+      "a lone surrogate"
+    );
   }
 
   /** Icarus's secret, PBKDF2-HMAC-SHA512(passphrase, entropy, 4096, 96), by BouncyCastle's generator (the caller's part). */
@@ -222,12 +243,10 @@ public class SigningVectorsTest {
   @Test
   void vrf() throws IOException {
     final Value.Map vrf = file("vrf_v1.json");
-    final Map<String, Vrf.Suite> suites = Map.of(
-      Vrf.Suite.TAI.wire(), Vrf.Suite.TAI, Vrf.Suite.ELL2.wire(), Vrf.Suite.ELL2, Vrf.Suite.DRAFT03.wire(), Vrf.Suite.DRAFT03);
     final List<Value.Map> rejections = rows(vrf, "rejections");
     assertAll(Stream.concat(
       rows(vrf, "suites").stream().flatMap(s -> rows(s, "keys").stream().flatMap(k -> rows(k, "proofs").stream().map(p -> (Executable) () -> {
-        final Vrf.Suite suite = suites.get(str(s, "suite"));
+        final Vrf.Suite suite = suite(str(s, "suite"));
         final Signing.KeyPair pair = ok(Vrf.fromSeed(suite, hexAt(k, "seed")), "seed");
         same(hexAt(k, "verifyingKey"), pair.verifyingKey(), "the verifying key");
         final Vrf.Proof proof = ok(Vrf.prove(suite, pair.signingKey(), hexAt(p, "alpha")), "prove");
@@ -236,9 +255,12 @@ public class SigningVectorsTest {
         same(hexAt(p, "beta"), ok(Vrf.verify(suite, pair.verifyingKey(), hexAt(p, "alpha"), proof.pi()), "verify"), "verified beta");
       }))),
       rejections.stream().map(r -> (Executable) () -> {
-        final Result<byte[], VrfError> got = Vrf.verify(suites.get(str(r, "suite")), hexAt(r, "verifyingKey"), hexAt(r, "alpha"), hexAt(r, "pi"));
-        final String expected = str(r, "result");
-        assertEquals(expected, got.isOk() ? "valid" : err(got, "vrf").kind(), str(r, "suite") + " " + str(r, "name"));
+        final Result<byte[], VrfError> got = Vrf.verify(suite(str(r, "suite")), hexAt(r, "verifyingKey"), hexAt(r, "alpha"), hexAt(r, "pi"));
+        assertEquals(
+          outcome(str(r, "result"), "valid", VrfErrorKind::fromWire),
+          outcome(got, VrfError::kind, VrfErrorKind::fromWire),
+          str(r, "suite") + " " + str(r, "name")
+        );
       })
     ));
     assertEquals(33, rejections.size());
@@ -260,19 +282,19 @@ public class SigningVectorsTest {
         assertEquals(true, ok(Kes.verify(c, key.verifyingKey(), num(p, "period"), hexAt(v, "message"), sig), "verify"), "verifies");
       }));
     }));
-    final List<Value.Map> parameters = rows(kes, "refusals").stream().filter(r -> str(r, "check").equals("parameters")).toList();
+    final List<Value.Map> parameters =
+      rows(kes, "refusals").stream().filter(r -> label(Labels.KesCheck.values(), str(r, "check")) == Labels.KesCheck.PARAMETERS).toList();
     assertAll(parameters.stream().map(r -> () -> {
       final Result<Kes.Shape, KesError> shape = Kes.shape(construction(str(r, "construction"), map(get(r, "parameters"))));
-      assertEquals(str(r, "outcome"), shape.isOk() ? "accepted" : err(shape, "shape").kind(), str(r, "name"));
+      assertEquals(outcome(str(r, "outcome"), "accepted", KesErrorKind::fromWire), outcome(shape, KesError::kind, KesErrorKind::fromWire), str(r, "name"));
     }));
   }
 
   private static Kes.Construction construction(String name, Value.Map p) {
-    return switch (name) {
-      case "dilf4s-sum" -> new Kes.Construction.Sum(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "height"));
-      case "dilf4s-product" -> new Kes.Construction.Product(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "superHeight"), (int) num(p, "subHeight"));
-      case "cardano-sum" -> new Kes.Construction.CardanoSum((int) num(p, "depth"));
-      default -> org.junit.jupiter.api.Assertions.fail("no construction " + name);
+    return switch (label(Labels.KesConstruction.values(), name)) {
+      case SUM -> new Kes.Construction.Sum(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "height"));
+      case PRODUCT -> new Kes.Construction.Product(ok(Hashing.algorithm(str(p, "hash")), "hash"), (int) num(p, "superHeight"), (int) num(p, "subHeight"));
+      case CARDANO_SUM -> new Kes.Construction.CardanoSum((int) num(p, "depth"));
     };
   }
 
@@ -283,9 +305,11 @@ public class SigningVectorsTest {
     assertEquals(20, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final Result<Boolean, SigmaError> got = Sigma.verify(cbor(str(r, "proposition")), hexAt(r, "proof"), hexAt(r, "message"));
-      final String outcome = str(r, "outcome");
-      final String actual = got.fold(SigmaError::kind, b -> b ? "accepted" : "rejected");
-      assertEquals(outcome, actual, str(r, "name"));
+      final Labels.SigmaOutcome actual = got.fold(
+        e -> new Labels.SigmaOutcome.Refused(kind(SigmaErrorKind::fromWire, e.kind())),
+        Labels.SigmaOutcome.Verdict::new
+      );
+      assertEquals(Labels.SigmaOutcome.of(str(r, "outcome")), actual, str(r, "name"));
     }));
   }
 }

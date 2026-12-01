@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import xyz.kd5ujc.dilf4s.error.CryptoCause;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.Preview;
+import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind;
 
 /**
  * {@code shared/vectors/jlvm_v1.json} through the Java API: every case evaluated by {@link Jlvm#evaluate} on the
@@ -58,7 +59,7 @@ public class JlvmVectorsTest {
       final Value.Map outcome = map(get(r, "outcome"));
       final Result<Jlvm.Program, JlvmError> read = Jlvm.fromCanonical(form);
       if (outcome.get("error").isPresent()) {
-        assertEquals(str(outcome, "error"), err(read, str(r, "name")).kind(), str(r, "name"));
+        assertEquals(kind(JlvmErrorKind::fromWire, str(outcome, "error")), kind(JlvmErrorKind::fromWire, err(read, str(r, "name")).kind()), str(r, "name"));
       } else {
         assertEquals(str(outcome, "cbor"), hex(ok(Jlvm.encode(ok(read, str(r, "name"))), "encode")), str(r, "name"));
       }
@@ -87,35 +88,45 @@ public class JlvmVectorsTest {
     });
   }
 
-  private static Optional<String> op(JlvmError e) {
+  private static Optional<Labels.Site> op(JlvmError e) {
     return switch (e) {
-      case JlvmError.Type t -> Optional.of(t.op());
-      case JlvmError.Arity a -> Optional.of(a.op());
-      case JlvmError.Arithmetic a -> Optional.of(a.op());
-      case JlvmError.Domain d -> Optional.of(d.op());
-      case JlvmError.Crypto c -> Optional.of(c.op());
+      case JlvmError.Type t -> Optional.of(Labels.Site.of(t.op()));
+      case JlvmError.Arity a -> Optional.of(Labels.Site.of(a.op()));
+      case JlvmError.Arithmetic a -> Optional.of(Labels.Site.of(a.op()));
+      case JlvmError.Domain d -> Optional.of(Labels.Site.of(d.op()));
+      case JlvmError.Crypto c -> Optional.of(Labels.Site.of(c.op()));
       default -> Optional.empty();
     };
   }
 
-  /** A Crypto error's cause as the vectors record it: {@code {family: kind}}, the family in lower camel case. */
-  private static Optional<Map<String, String>> cause(JlvmError e) {
-    return e instanceof JlvmError.Crypto c ? c.cause().map(x -> Map.of(Character.toLowerCase(x.kind().charAt(0)) + x.kind().substring(1), causeKind(x))) : Optional.empty();
+  /** A Crypto error's cause, typed: its family and that family's kind. */
+  private static Optional<Labels.Cause> cause(JlvmError e) {
+    return e instanceof JlvmError.Crypto c ? c.cause().map(JlvmVectorsTest::cause) : Optional.empty();
   }
 
-  private static String causeKind(CryptoCause c) {
+  private static Labels.Cause cause(CryptoCause c) {
     return switch (c) {
-      case CryptoCause.Signing s -> s.error().kind();
-      case CryptoCause.Sigma s -> s.error().kind();
-      case CryptoCause.Zk z -> z.error().kind();
-      case CryptoCause.Groth16 g -> g.error().kind();
-      case CryptoCause.Vrf v -> v.error().kind();
-      case CryptoCause.Hash h -> h.error().kind();
-      case CryptoCause.Merkle m -> m.error().kind();
-      case CryptoCause.Trie t -> t.error().kind();
-      case CryptoCause.Poseidon p -> p.error().kind();
-      case CryptoCause.PoseidonMerkle p -> p.error().kind();
+      case CryptoCause.Signing s -> new Labels.Cause(Labels.CauseFamily.SIGNING, Labels.CauseFamily.SIGNING.kind(s.error().kind()));
+      case CryptoCause.Sigma s -> new Labels.Cause(Labels.CauseFamily.SIGMA, Labels.CauseFamily.SIGMA.kind(s.error().kind()));
+      case CryptoCause.Zk z -> new Labels.Cause(Labels.CauseFamily.ZK, Labels.CauseFamily.ZK.kind(z.error().kind()));
+      case CryptoCause.Groth16 g -> new Labels.Cause(Labels.CauseFamily.GROTH16, Labels.CauseFamily.GROTH16.kind(g.error().kind()));
+      case CryptoCause.Vrf v -> new Labels.Cause(Labels.CauseFamily.VRF, Labels.CauseFamily.VRF.kind(v.error().kind()));
+      case CryptoCause.Hash h -> new Labels.Cause(Labels.CauseFamily.HASH, Labels.CauseFamily.HASH.kind(h.error().kind()));
+      case CryptoCause.Merkle m -> new Labels.Cause(Labels.CauseFamily.MERKLE, Labels.CauseFamily.MERKLE.kind(m.error().kind()));
+      case CryptoCause.Trie t -> new Labels.Cause(Labels.CauseFamily.TRIE, Labels.CauseFamily.TRIE.kind(t.error().kind()));
+      case CryptoCause.Poseidon p -> new Labels.Cause(Labels.CauseFamily.POSEIDON, Labels.CauseFamily.POSEIDON.kind(p.error().kind()));
+      case CryptoCause.PoseidonMerkle p ->
+        new Labels.Cause(Labels.CauseFamily.POSEIDON_MERKLE, Labels.CauseFamily.POSEIDON_MERKLE.kind(p.error().kind()));
     };
+  }
+
+  /** The cause a vector records, {@code {family: kind}}, typed. */
+  private static Labels.Cause expectedCause(Value x) {
+    final Map<String, Value> entries = map(x).entries();
+    assertEquals(1, entries.size(), "a cause names one family");
+    final Map.Entry<String, Value> only = entries.entrySet().iterator().next();
+    final Labels.CauseFamily family = label(Labels.CauseFamily.values(), only.getKey());
+    return new Labels.Cause(family, family.kind(text(only.getValue())));
   }
 
   @Test
@@ -129,9 +140,10 @@ public class JlvmVectorsTest {
       assertEquals(num(c, "gasUsed"), o.gasUsed(), name + ": the gas used");
       final List<Jlvm.Warning> warnings = arr(get(c, "warnings")).items().stream().map(v -> {
         final Value.Map warning = map(v);
-        assertEquals("AmbiguousPath", str(warning, "kind"), name + ": warning kind");
         final Value.Map path = map(get(warning, "path"));
-        return (Jlvm.Warning) new Jlvm.Warning.AmbiguousPath(new Preview(str(path, "head"), num(path, "length"), bool(path, "truncated")));
+        return switch (label(Labels.WarningKind.values(), str(warning, "kind"))) {
+          case AMBIGUOUS_PATH -> (Jlvm.Warning) new Jlvm.Warning.AmbiguousPath(new Preview(str(path, "head"), num(path, "length"), bool(path, "truncated")));
+        };
       }).toList();
       assertEquals(warnings, o.warnings(), name + ": the warnings in order");
       switch (o.result()) {
@@ -140,13 +152,13 @@ public class JlvmVectorsTest {
           assertEquals(opt(expected, "json").map(V::text), Jlvm.renderValue(v.value()).success(), name + ": the value's JSON surface");
         }
         case Result.Err<Value, JlvmError> e -> {
-          assertEquals(opt(expected, "error").map(V::text), Optional.of(e.error().kind()), name + ": the refusal");
-          assertEquals(opt(expected, "op").map(V::text), op(e.error()), name + ": the refusal's op");
           assertEquals(
-            opt(expected, "cause").map(x -> map(x).entries().entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, y -> text(y.getValue())))),
-            cause(e.error()),
-            name + ": the refusal's cause"
+            opt(expected, "error").map(x -> kind(JlvmErrorKind::fromWire, text(x))),
+            Optional.of(kind(JlvmErrorKind::fromWire, e.error().kind())),
+            name + ": the refusal"
           );
+          assertEquals(opt(expected, "op").map(x -> Labels.Site.of(text(x))), op(e.error()), name + ": the refusal's op");
+          assertEquals(opt(expected, "cause").map(JlvmVectorsTest::expectedCause), cause(e.error()), name + ": the refusal's cause");
         }
       }
     }));

@@ -19,6 +19,13 @@ import org.junit.jupiter.api.function.Executable;
 
 import xyz.kd5ujc.dilf4s.error.StateKeyError;
 import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
+import xyz.kd5ujc.models.codec_errors.StateKeyErrorKind;
+import xyz.kd5ujc.models.crypto_errors.Groth16ErrorKind;
+import xyz.kd5ujc.models.crypto_errors.ZkErrorKind;
+import xyz.kd5ujc.models.proofs_errors.MerkleErrorKind;
+import xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind;
+import xyz.kd5ujc.models.proofs_errors.TrieErrorKind;
+import xyz.kd5ujc.models.proofs_errors.VersionedTrieErrorKind;
 
 /** The proof vectors (Merkle, trie, versioned trie, Poseidon, BN254 and SP1) through the Java API. */
 public class ProofVectorsTest {
@@ -57,10 +64,11 @@ public class ProofVectorsTest {
       }),
       rows(m, "malformed").stream().map(x -> (Executable) () -> {
         final Value v = cbor(str(x, "cbor"));
-        final String kind = str(x, "kind").equals("inclusion")
-          ? err(Merkle.decodeInclusion(SHA256, v), str(x, "name")).kind()
-          : err(Merkle.decodeConsistency(SHA256, v), str(x, "name")).kind();
-        assertEquals(str(x, "error"), kind, str(x, "name"));
+        final String kind = switch (label(Labels.MerkleProof.values(), str(x, "kind"))) {
+          case INCLUSION -> err(Merkle.decodeInclusion(SHA256, v), str(x, "name")).kind();
+          case CONSISTENCY -> err(Merkle.decodeConsistency(SHA256, v), str(x, "name")).kind();
+        };
+        assertEquals(kind(MerkleErrorKind::fromWire, str(x, "error")), kind(MerkleErrorKind::fromWire, kind), str(x, "name"));
       })
     ).flatMap(s -> s));
   }
@@ -129,7 +137,11 @@ public class ProofVectorsTest {
         );
       }),
       rows(t, "malformed").stream().map(x -> (Executable) () ->
-        assertEquals(str(x, "error"), err(Trie.check(SHA256, mode(map(get(x, "mode"))), hexAt(x, "root"), cbor(str(x, "cbor"))), str(x, "name")).kind(), str(x, "name")))
+        assertEquals(
+          kind(TrieErrorKind::fromWire, str(x, "error")),
+          kind(TrieErrorKind::fromWire, err(Trie.check(SHA256, mode(map(get(x, "mode"))), hexAt(x, "root"), cbor(str(x, "cbor"))), str(x, "name")).kind()),
+          str(x, "name")
+        ))
     ));
   }
 
@@ -145,9 +157,10 @@ public class ProofVectorsTest {
       proofs.stream().map(p -> (Executable) () -> {
         final Value proof = cbor(str(p, "cbor"));
         final String name = str(p, "name");
-        switch (str(p, "kind")) {
-          case "state", "historical" -> {
-            final VersionedTrie.State state = str(p, "kind").equals("state")
+        final Labels.VtProof kind = label(Labels.VtProof.values(), str(p, "kind"));
+        switch (kind) {
+          case STATE, HISTORICAL -> {
+            final VersionedTrie.State state = kind == Labels.VtProof.STATE
               ? ok(VersionedTrie.verifyState(width, SHA256, root, proof), name)
               : ok(VersionedTrie.verifyHistoricalKey(width, SHA256, root, proof, num(p, "at")), name);
             assertAll(
@@ -161,46 +174,50 @@ public class ProofVectorsTest {
               }))
             );
           }
-          case "version" -> {
+          case VERSION -> {
             final Optional<byte[]> got = ok(VersionedTrie.verifyVersion(width, SHA256, root, proof, num(p, "at")), name);
             final Optional<String> expected = map(get(p, "answer")).get("stateRoot").map(V::text);
             assertEquals(expected, got.map(V::hex), name);
           }
-          case "asOf" -> {
+          case AS_OF -> {
             final Optional<Map.Entry<Long, byte[]>> got = ok(VersionedTrie.verifyAsOf(width, SHA256, root, proof, num(p, "at")), name);
             final Value.Map answer = map(get(p, "answer"));
             assertEquals(answer.get("version").map(x -> big(x).longValueExact()), got.map(Map.Entry::getKey), name + ": the version");
             assertEquals(answer.get("stateRoot").map(V::text), got.map(e -> hex(e.getValue())), name + ": the state root");
           }
-          case "head" -> {
+          case HEAD -> {
             final VersionedTrie.Head h = ok(VersionedTrie.verifyHead(width, SHA256, root, proof), name);
             assertEquals(new VersionedTrie.Head(num(head, "version"), hexAt(head, "stateRoot"), hexAt(head, "historyRoot")), h, name);
           }
-          case "versions" -> {
+          case VERSIONS -> {
             final OptionalLong until = p.get("until").map(u -> OptionalLong.of(big(u).longValueExact())).orElse(OptionalLong.empty());
             final List<Map.Entry<Long, byte[]>> claimed = rows(p, "versions").stream().map(c -> Map.entry(num(c, "version"), hexAt(c, "stateRoot"))).toList();
             assertEquals(true, ok(VersionedTrie.verifyVersions(width, SHA256, root, proof, num(p, "at"), until, claimed), name), name);
           }
-          default -> org.junit.jupiter.api.Assertions.fail("no proof kind " + str(p, "kind"));
         }
       }),
       rows(v, "stateKeys").stream().map(k -> (Executable) () -> {
         final Result<String, StateKeyError> got = VersionedTrie.stateKey(str(k, "key"));
-        assertEquals(kindOf(get(k, "outcome")), got.isOk() ? "accepted" : err(got, "key").kind(), str(k, "key"));
+        assertEquals(outcome(kindOf(get(k, "outcome")), "accepted", StateKeyErrorKind::fromWire), outcome(got, StateKeyError::kind, StateKeyErrorKind::fromWire), str(k, "key"));
       }),
       rows(v, "namespaces").stream().map(n -> (Executable) () -> {
         final Result<String, StateKeyError> got = VersionedTrie.namespace(str(n, "namespace"));
-        assertEquals(kindOf(get(n, "outcome")), got.isOk() ? "accepted" : err(got, "namespace").kind(), str(n, "namespace"));
+        assertEquals(
+          outcome(kindOf(get(n, "outcome")), "accepted", StateKeyErrorKind::fromWire),
+          outcome(got, StateKeyError::kind, StateKeyErrorKind::fromWire),
+          str(n, "namespace")
+        );
       }),
       rows(v, "versionKeys").stream().map(k -> (Executable) () -> {
         final BigInteger version = big(get(k, "version"));
         final Result<byte[], VersionedTrieError> got = VersionedTrie.version(width, hexAt(k, "key")).flatMap(x -> VersionedTrie.versionKey(width, x));
-        final String outcome = kindOf(get(k, "outcome"));
-        if (outcome.equals("accepted")) {
-          assertEquals(str(k, "key"), hex(ok(VersionedTrie.versionKey(width, version.longValueExact()), "key")), "the key of " + version);
-          assertEquals(version.longValueExact(), ok(VersionedTrie.version(width, hexAt(k, "key")), "version"), "the version of " + str(k, "key"));
-        } else {
-          assertEquals(outcome, err(got, "version key").kind(), str(k, "key"));
+        final Outcome<VersionedTrieErrorKind> expected = outcome(kindOf(get(k, "outcome")), "accepted", VersionedTrieErrorKind::fromWire);
+        switch (expected) {
+          case Outcome.Success<VersionedTrieErrorKind> s -> {
+            assertEquals(str(k, "key"), hex(ok(VersionedTrie.versionKey(width, version.longValueExact()), "key")), "the key of " + version);
+            assertEquals(version.longValueExact(), ok(VersionedTrie.version(width, hexAt(k, "key")), "version"), "the version of " + str(k, "key"));
+          }
+          case Outcome.Refused<VersionedTrieErrorKind> r -> assertEquals(expected, outcome(got, VersionedTrieError::kind, VersionedTrieErrorKind::fromWire), str(k, "key"));
         }
       })
     ).flatMap(s -> s));
@@ -227,10 +244,11 @@ public class ProofVectorsTest {
         final BigInteger leaf = leaves.stream().filter(e -> e.getKey().equals(position)).map(Map.Entry::getValue).findFirst().orElse(BigInteger.ZERO);
         assertEquals(true, ok(Poseidon.verifyInclusion(leaf, proof, root), "verify"), "the proof of " + position + " verifies");
         // a root, like a leaf, is a field element: one outside the field is refused, never a mismatch
+        final PoseidonMerkleErrorKind encoding = kind(PoseidonMerkleErrorKind::fromWire, "Encoding");
         assertAll(Stream.of(Poseidon.MODULUS, BigInteger.ONE.negate()).flatMap(bad -> Stream.of(
-          () -> assertEquals("Encoding", err(Poseidon.verifyInclusion(leaf, proof, bad), "a bad root").kind(), "inclusion under root " + bad),
-          () -> assertEquals("Encoding", err(Poseidon.verifyAbsence(proof, bad), "a bad root").kind(), "absence under root " + bad),
-          () -> assertEquals("Encoding", err(Poseidon.verifyInclusion(bad, proof, root), "a bad leaf").kind(), "inclusion of leaf " + bad)
+          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(leaf, proof, bad), "a bad root").kind()), "inclusion under root " + bad),
+          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyAbsence(proof, bad), "a bad root").kind()), "absence under root " + bad),
+          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(bad, proof, root), "a bad leaf").kind()), "inclusion of leaf " + bad)
         )));
         assertEquals(proof, ok(Poseidon.decode(ok(Poseidon.encode(proof), "encode")), "decode"), "its canonical form reads back");
       }),
@@ -254,12 +272,12 @@ public class ProofVectorsTest {
         if (result.get("value").isPresent()) {
           assertEquals(bool(result, "value"), ok(got, str(r, "name")), str(r, "name"));
         } else {
-          assertEquals(str(result, "error"), err(got, str(r, "name")).kind(), str(r, "name"));
+          assertEquals(kind(ZkErrorKind::fromWire, str(result, "error")), kind(ZkErrorKind::fromWire, err(got, str(r, "name")).kind()), str(r, "name"));
         }
       }),
       rows(z, "sp1Groth16").stream().map(r -> (Executable) () -> {
         final var got = Zk.sp1Verify(hexAt(r, "programVKey"), hexAt(r, "publicValues"), hexAt(r, "proofBytes"));
-        assertEquals(str(r, "result"), got.isOk() ? "verified" : err(got, str(r, "name")).kind(), str(r, "name"));
+        assertEquals(outcome(str(r, "result"), "verified", Groth16ErrorKind::fromWire), outcome(got, xyz.kd5ujc.dilf4s.error.Groth16Error::kind, Groth16ErrorKind::fromWire), str(r, "name"));
       })
     ).flatMap(s -> s));
   }
@@ -269,7 +287,7 @@ public class ProofVectorsTest {
     if (result.get("point").isPresent()) {
       assertEquals(str(result, "point"), hex(ok(got, str(r, "name"))), str(r, "name"));
     } else {
-      assertEquals(str(result, "error"), err(got, str(r, "name")).kind(), str(r, "name"));
+      assertEquals(kind(ZkErrorKind::fromWire, str(result, "error")), kind(ZkErrorKind::fromWire, err(got, str(r, "name")).kind()), str(r, "name"));
     }
   }
 
@@ -279,10 +297,11 @@ public class ProofVectorsTest {
     final List<Value.Map> cases = rows(s, "cases");
     assertEquals(120, cases.size());
     assertAll(cases.stream().map(c -> () -> {
-      final Value proposition = ok(Jlvm.parseValue(Json.render(get(c, "proposition")).fold(e -> "null", x -> x)), "proposition");
+      final Value proposition = ok(Jlvm.parseValue(ok(Json.render(get(c, "proposition")), "the proposition's JSON")), "proposition");
       final var got = Sigma.verify(proposition, hexAt(c, "proof"), hexAt(c, "message"));
-      assertTrue(got.isOk() || !str(c, "kind").equals("valid"), str(c, "name") + " " + str(c, "kind") + ": " + got);
-      got.success().ifPresent(b -> assertEquals(str(c, "kind").equals("valid"), b, str(c, "name") + " " + str(c, "kind")));
+      final boolean valid = label(Labels.SigmaCase.values(), str(c, "kind")).valid();
+      assertTrue(got.isOk() || !valid, str(c, "name") + " " + str(c, "kind") + ": " + got);
+      got.success().ifPresent(b -> assertEquals(valid, b, str(c, "name") + " " + str(c, "kind")));
     }));
   }
 }

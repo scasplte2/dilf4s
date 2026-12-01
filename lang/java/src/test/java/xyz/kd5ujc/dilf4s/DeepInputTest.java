@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.HashError;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
+import xyz.kd5ujc.dilf4s.error.Preview;
 
 /**
  * The deepest inputs, first, in a JVM of their own (lang/scala/build.sbt forks each suite) at the 1 MB thread stack the README's
@@ -46,7 +47,11 @@ public class DeepInputTest {
       () -> assertInstanceOf(JlvmError.Limit.class, err(Jlvm.parse(nested(100_000)), "a very deep program"), "a program nested 100,000 deep: Limit"),
       // the domain-tag grammar recurses per segment: cold at 1 MB it holds to about 1,245 (README, "Thread stacks")
       () -> assertEquals("a" + "/a".repeat(1_000) + "/v1", ok(Hashing.domainTag("a" + "/a".repeat(1_000) + "/v1"), "a long tag").value(), "a tag of 1,000 segments"),
-      () -> assertInstanceOf(HashError.InvalidDomainTag.class, err(Hashing.domainTag("a" + "/a".repeat(1_000) + "/x1"), "a long bad tag"), "a bad tag of 1,000 segments")
+      () -> assertEquals(
+        new HashError.InvalidDomainTag(new Preview("a" + "/a".repeat(15) + "/", 2_004L, true)),
+        err(Hashing.domainTag("a" + "/a".repeat(1_000) + "/x1"), "a long bad tag"),
+        "a bad tag of 1,000 segments, previewed"
+      )
     );
   }
 }

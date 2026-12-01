@@ -49,6 +49,24 @@ object OpCoverageCases extends IOApp {
     env:      Map[String, String] = Map.empty
   )
 
+  /** A sweep row, read back from the name [[probe]] gives it: an operation with no arguments, or with 1 to 3 of one kind. */
+  enum Sweep {
+    case NoArguments(op: Op)
+    case Repeated(op: Op, count: Int, kind: String)
+  }
+
+  object Sweep {
+    private val NoArgs = """dilf4s (\S+): no arguments""".r
+    private val Same = """dilf4s (\S+): ([1-3]) \u00d7 (\S+)""".r
+
+    /** The sweep a row's name says it is, or none: the parse of the names [[sweep]] writes, and only those. */
+    def parse(name: String): Option[Sweep] = name match {
+      case NoArgs(op)        => Op.fromWire(op).map(NoArguments(_))
+      case Same(op, n, kind) => Op.fromWire(op).filter(_ => samples.exists(_._1 == kind)).map(Repeated(_, n.toInt, kind))
+      case _                 => None
+    }
+  }
+
   /** `{"<op>": [{"var": "a0"}, ...]}` over the arguments as data, so a null argument stays null. */
   def probe(name: String, op: Op, args: CanonicalValue*): Case =
     Case(
@@ -394,6 +412,15 @@ object OpCoverageCases extends IOApp {
       c.downField("present").as[String].map(_ => LookupResult.Present).fixtureAt("a trie lookup result's present value")
   }
 
+  /** A range listing's `until`: absent is unbounded; present, it must be hex, or the fixture is refused. */
+  private def rangeUntil(l: Json): Option[ByteVector] =
+    l.hcursor
+      .downField("until")
+      .focus
+      .map(j =>
+        ByteVector.fromHexDescriptive(j.as[String].fixtureAt("a range listing's until")).fixtureAt("a range listing's until, as hex")
+      )
+
   def tries(v: Json): List[Case] =
     v.hcursor.downField("fixtures").as[List[Json]].fixture.flatMap { fx =>
       val c = fx.hcursor
@@ -411,7 +438,10 @@ object OpCoverageCases extends IOApp {
         .flatMap {
           case (kind, l :: _) =>
             val key = str(l.hcursor.downField("key"))
-            val claimed = if (kind == LookupResult.Present) CBytes(vs(key)) else CNull
+            val claimed = kind match {
+              case LookupResult.Present                          => CBytes(vs(key))
+              case LookupResult.Absent | LookupResult.NotCovered => CNull
+            }
             List(
               probe(s"$name, ${kind.wire} $key", Op.TrieVerify, md, root, bytes(key), claimed, proof),
               probe(s"$name, ${kind.wire} $key, another value", Op.TrieVerify, md, root, bytes(key), bytes("01"), proof)
@@ -428,7 +458,7 @@ object OpCoverageCases extends IOApp {
       }
       val ranges = c.downField("proof").downField("rangeListings").as[List[Json]].fixture.take(1).flatMap { l =>
         val from = str(l.hcursor.downField("from"))
-        val until = rangeEnd(l).fold[CanonicalValue](CNull)(CBytes(_))
+        val until = rangeUntil(l).fold[CanonicalValue](CNull)(CBytes(_))
         val result = l.hcursor.downField("result")
         val listed = result.as[String] match {
           case Right(LookupResult.NotCovered.wire) => Nil

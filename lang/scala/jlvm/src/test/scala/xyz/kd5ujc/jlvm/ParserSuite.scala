@@ -49,6 +49,14 @@ object ParserSuite extends SimpleIOSuite with Checkers {
             expect(e.message.length <= 1024, s"$what renders ${e.message.length} characters")
           })
     }.reduce(_ and _)
+      // within the size bound, a name the let form cannot bind is refused when the program compiles, previewed
+      .and {
+        val name = "q" * 100000 + ".x"
+        val compiled = Parser.parse(s"""{"let": [[["$name", 1]], 1]}""").flatMap(Compiled(_))
+        expect
+          .same(Left(JlvmError.Malformed(MalformedReason.BindingName(Preview.of(name)))), compiled.map(_ => ()))
+          .and(expect(compiled.left.exists(_.message.length <= 1024), "the refusal renders within a bound"))
+      }
   }
 
   pureTest("operations, arguments, arrays as data, and the null literal") {
@@ -95,9 +103,21 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   pureTest("names that read like operations but are not are rejected, naming the operation to use") {
     def message(e: Either[JlvmError, ?]) = e.left.toOption.map(_.message).getOrElse("")
-    JlvmError.RemovedOp.values.toList.foldLeft(expect.same(Parser.Removed.size, JlvmError.RemovedOp.values.size)) {
-      case (acc, op) =>
-        val (name, use) = (op.wire, op.hint)
+    // the removed names, written out here so that removing or renaming one fails this test
+    val removed = List(
+      "prove_dlog_verify"    -> JlvmError.RemovedOp.ProveDlog,
+      "prove_dhtuple_verify" -> JlvmError.RemovedOp.ProveDhTuple,
+      "mpt_verify"           -> JlvmError.RemovedOp.Mpt,
+      "mpt_prefix_verify"    -> JlvmError.RemovedOp.MptPrefix,
+      "smt_verify"           -> JlvmError.RemovedOp.Smt,
+      "noop"                 -> JlvmError.RemovedOp.Noop
+    )
+    val exact = expect
+      .same(JlvmError.RemovedOp.values.toList, removed.map(_._2))
+      .and(expect.same(removed.map { case (name, op) => name -> op.hint }.toMap, Parser.Removed))
+    removed.foldLeft(exact) {
+      case (acc, (name, op)) =>
+        val use = op.hint
         acc
           .and(expect.same(Left(JlvmError.Malformed(JlvmError.MalformedReason.RemovedOperation(op))), p(s"""{"$name": [1]}""")))
           .and(

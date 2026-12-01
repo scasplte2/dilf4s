@@ -4,6 +4,7 @@ import cats.data.{NonEmptyVector, State}
 import cats.syntax.all._
 
 import xyz.kd5ujc.jlvm.{JlvmErrorKind, Op, Parser}
+import xyz.kd5ujc.test.fixtureAt
 
 import Gen._
 import Sj._
@@ -70,7 +71,11 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
         case _ => Sj.call("length", Sj.call("keys", Sj.call("set", lit(Obj(Vector.empty)), Str("k"), join)))
       }
       val leaf =
-        xyz.kd5ujc.core.canonical.CanonicalValue.text("k" * l).flatMap(xyz.kd5ujc.core.canonical.Cbor.encode(_)).fold(_ => "f6", _.toHex)
+        xyz.kd5ujc.core.canonical.CanonicalValue
+          .text("k" * l)
+          .flatMap(xyz.kd5ujc.core.canonical.Cbor.encode(_))
+          .map(_.toHex)
+          .fixtureAt("a weight case's leaf")
       FuzzCase(
         "",
         FuzzCase.Source.Surface(Sj.print(program)),

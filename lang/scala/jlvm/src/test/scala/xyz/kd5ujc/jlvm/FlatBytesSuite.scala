@@ -127,22 +127,19 @@ object FlatBytesSuite extends IOSuite {
     IO((deepest(jlvm, search), deepest(jlvm, compare))).flatMap {
       case (d, e) =>
         // one element fewer than `in` affords leaves room for an operation's larger base charge
+        // every read finishes: a value, or bytes_to_int's refusal of a number past its bit bound once all is read
+        val tooWide = JlvmError.Limit(JlvmError.LimitReason.NumberBits(Op.BytesToInt, Values.MaxNumberBits))
         val reads =
-          List("in" -> search) ++ List("hex", "sha256", "keccak256", "bytes_to_int", "length").map(op => op -> s"""{"$op": $prepend}""")
-        val runs = reads.map { case (name, p) => (name, p, d - 1) } :+ (("==", compare, e))
+          List(("in", search, None)) ++
+          List(Op.Hex, Op.Sha256, Op.Keccak256, Op.BytesToInt, Op.Length).map(op =>
+            (op.wire, s"""{"${op.wire}": $prepend}""", Option.when(op == Op.BytesToInt)(tooWide))
+          )
+        val runs = reads.map { case (name, p, refusal) => (name, p, d - 1, refusal) } :+ (("==", compare, e, None))
         runs.traverse {
-          case (name, p, n) =>
-            onStack(SmallStackKb)(eval(jlvm, p, prepending(n)).result).map { r =>
-              val finished = r.exists(
-                _.fold(
-                  {
-                    case JlvmError.OutOfGas(_, _) => false
-                    case _                        => true
-                  },
-                  _ => true
-                )
-              )
-              expect(finished, s"$name over $n prepends: ${r.leftMap(_.getClass.getSimpleName)}")
+          case (name, p, n, refusal) =>
+            // what the read threw on the small stack fails the test with it as the cause
+            onStack(SmallStackKb)(eval(jlvm, p, prepending(n)).result).rethrow.map { r =>
+              expect.same(name -> refusal.toLeft(()), name -> r.map(_ => ()))
             }
         }.map(_.combineAll)
     }
@@ -159,12 +156,10 @@ object FlatBytesSuite extends IOSuite {
       """{"cat": [{"var": "r"}, "0x01"]}"""
     )
     programs
-      .traverse(p => onStack(SmallStackKb)(eval(jlvm, p, obj("r" -> rope)).result).map(p -> _))
+      .traverse(p => onStack(SmallStackKb)(eval(jlvm, p, obj("r" -> rope)).result).rethrow.map(p -> _))
       .map { results =>
-        val all = results.foldMap {
-          case (p, r) => expect(r.exists(_.isRight), s"$p: ${r.leftMap(_.getClass.getSimpleName)}")
-        }
-        val made = results.drop(3).foldMap { case (p, r) => expect(r.exists(_.exists(isFlat)), s"$p gives flat bytes") }
+        val all = results.foldMap { case (p, r) => expect(r.isRight, s"$p: $r") }
+        val made = results.drop(3).foldMap { case (p, r) => expect(r.exists(isFlat), s"$p gives flat bytes") }
         all.and(made)
       }
   }
@@ -175,25 +170,27 @@ object FlatBytesSuite extends IOSuite {
     def run(op: Op, args: CanonicalValue*) = PureOps(op, args.toVector, Kernels.Default).getOrElse(
       Left(JlvmError.Malformed(MalformedReason.UnsupportedOperation(op, OperationForm.Strict)))
     )
+    // whether a result copies its operands' bytes into one array, or is new bytes of its own
+    enum Made { case Copy, Fresh }
     val made = List(
-      "cat of one"          -> run(Op.Cat, rope),
-      "cat appending"       -> run(Op.Cat, flat, rope, flat),
-      "cat prepending"      -> run(Op.Cat, flat, rope),
-      "unhex of bytes"      -> run(Op.Unhex, rope),
-      "unhex of text"       -> run(Op.Unhex, get(CanonicalValue.text("0x0102"))),
-      "int_to_bytes"        -> run(Op.IntToBytes, CInt(258)),
-      "int_to_bytes [n, w]" -> run(Op.IntToBytes, CInt(258), CInt(32)),
-      "sha256"              -> run(Op.Sha256, rope),
-      "keccak256 of text"   -> run(Op.Keccak256, get(CanonicalValue.text("a")))
+      ("cat of one", Made.Copy, run(Op.Cat, rope)),
+      ("cat appending", Made.Copy, run(Op.Cat, flat, rope, flat)),
+      ("cat prepending", Made.Copy, run(Op.Cat, flat, rope)),
+      ("unhex of bytes", Made.Copy, run(Op.Unhex, rope)),
+      ("unhex of text", Made.Fresh, run(Op.Unhex, get(CanonicalValue.text("0x0102")))),
+      ("int_to_bytes", Made.Fresh, run(Op.IntToBytes, CInt(258))),
+      ("int_to_bytes [n, w]", Made.Fresh, run(Op.IntToBytes, CInt(258), CInt(32))),
+      ("sha256", Made.Copy, run(Op.Sha256, rope)),
+      ("keccak256 of text", Made.Fresh, run(Op.Keccak256, get(CanonicalValue.text("a"))))
     )
     // a copy is one whole array, read in place, never a lazy view over its operands
     def wholeArray(v: CanonicalValue): Boolean = v match {
       case CBytes(b) => b.toArrayUnsafe eq b.toArrayUnsafe
       case _         => false
     }
-    val copies = made.filter { case (name, _) => name.startsWith("cat") || name == "unhex of bytes" || name == "sha256" }
+    val copies = made.collect { case (name, Made.Copy, r) => (name, r) }
     IO.pure(
-      made.foldMap { case (name, r) => expect(r.exists(isFlat), s"$name: $r") }
+      made.foldMap { case (name, _, r) => expect(r.exists(isFlat), s"$name: $r") }
         .and(copies.foldMap { case (name, r) => expect(r.exists(wholeArray), s"$name is one whole array") })
     )
   }
