@@ -2,6 +2,8 @@ package xyz.kd5ujc.numerics
 
 import cats.kernel.laws.discipline.OrderTests
 
+import xyz.kd5ujc.test.fixture
+
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 import weaver.discipline.Discipline
 import weaver.scalacheck.Checkers
@@ -20,7 +22,7 @@ object RatioGens {
     for {
       n <- bigIntGen
       d <- nonZeroGen
-    } yield Ratio.of(n, d).fold(e => sys.error(e.toString), identity)
+    } yield Ratio.of(n, d).fixture
 
   implicit val arbRatio: Arbitrary[Ratio] = Arbitrary(ratioGen)
   implicit val cogenRatio: Cogen[Ratio] = Cogen[(BigInt, BigInt)].contramap(r => (r.numerator, r.denominator))
@@ -50,7 +52,7 @@ object RatioSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("half-even rounding: ties to the even neighbour, everything else to the nearest") {
-    def r(n: Int, d: Int) = Ratio.of(BigInt(n), BigInt(d)).toOption.get.roundHalfEven
+    def r(n: Int, d: Int) = Ratio.of(BigInt(n), BigInt(d)).fixture.roundHalfEven
     expect
       .same(BigInt(2), r(5, 2))
       .and(expect.same(BigInt(4), r(7, 2)))
@@ -65,7 +67,7 @@ object RatioSuite extends SimpleIOSuite with Checkers {
   test("half-even rounding lands within 1/2 of the value") {
     forall(RatioGens.ratioGen) { x =>
       val diff = (Ratio.integer(x.roundHalfEven) - x).abs
-      expect(diff <= Ratio.of(1, 2).toOption.get)
+      expect(diff <= Ratio.of(1, 2).fixture)
     }
   }
 

@@ -23,7 +23,7 @@ final class WatchedRawStore private (
   def crashNextWrites(on: Boolean): IO[Unit] = crashing.set(on)
 
   private def crashOr[A](fa: IO[A]): IO[A] =
-    crashing.get.flatMap(c => if (c) IO.raiseError(new RuntimeException("crash before the batch landed")) else fa)
+    crashing.get.flatMap(c => if (c) IO.raiseError(WatchedRawStore.InjectedCrash) else fa)
 
   /** Runs `action` once, just before the next point read of a key starting with `prefix`. */
   def beforeNextGetOf(prefix: ByteVector, action: IO[Unit]): IO[Unit] = getHook.set(Some(prefix -> action))
@@ -61,6 +61,12 @@ final class WatchedRawStore private (
 }
 
 object WatchedRawStore {
+
+  /** The failure a write raises while [[WatchedRawStore.crashNextWrites]] is on: the batch never lands. */
+  case object InjectedCrash extends RuntimeException {
+    override def getMessage: String = "crash before the batch landed"
+  }
+
   def apply(underlying: RawStore[IO]): IO[WatchedRawStore] =
     (
       Ref.of[IO, (Int, Int)]((0, 0)),

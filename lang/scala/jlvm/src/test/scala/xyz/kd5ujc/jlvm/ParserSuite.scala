@@ -4,10 +4,11 @@ import cats.Show
 
 import scala.collection.immutable.TreeMap
 
-import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.test.fixture
 
 import io.circe.Json
 import org.scalacheck.Gen
@@ -19,7 +20,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   private def p(json: String) = Parser.parse(json).map(_.expr)
   private def int(i:  Int): Expr = Expr.Lit(CInt(i))
-  private def text(s: String): Expr = Expr.Lit(CanonicalValue.text(s).toOption.get)
+  private def text(s: String): Expr = Expr.Lit(CanonicalValue.text(s).fixture)
 
   pureTest("a number of more than 10,000 digits is refused before it is converted, as a literal or a path") {
     val most = "1" * 10000
@@ -57,13 +58,15 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   pureTest("an array headed by a call's name is rejected, naming the call form; data quotes it") {
     def message(e: Either[JlvmError, ?]) = e.left.toOption.map(_.message).getOrElse("")
-    expect(p("""["+", 1, 2]""").isLeft, "an operation's name")
-      .and(expect(p("""{"in": ["a", ["var", "x"]]}""").isLeft, "var heads count too"))
-      .and(expect(p("""["getKey", 1]""").isLeft, "an alias heads count too"))
+    def call(name: JlvmError.CallName) = Left(JlvmError.Malformed(JlvmError.MalformedReason.ArrayCall(name)))
+    expect
+      .same(call(JlvmError.CallName.Operation(Op.Add, Preview.of("+"))), p("""["+", 1, 2]"""))
+      .and(expect.same(call(JlvmError.CallName.Variable), p("""{"in": ["a", ["var", "x"]]}""")))
+      .and(expect.same(call(JlvmError.CallName.Operation(Op.Get, Preview.of("getKey"))), p("""["getKey", 1]""")))
       .and(expect(message(p("""["+", 1, 2]""")).contains("""{"+": [...]}"""), "the message names the call form"))
       .and(
         expect.same(
-          Right(Expr.Lit(CanonicalValue.array(Vector(CanonicalValue.text("+").toOption.get)).toOption.get)),
+          Right(Expr.Lit(CanonicalValue.array(Vector(CanonicalValue.text("+").fixture)).fixture)),
           p("""{"literal": ["+"]}""")
         )
       )
@@ -119,7 +122,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   pureTest("a shared value too heavy to render is refused from its weight, before it is converted") {
     // [$, $] applied 70 times: a weight that saturates, built in 70 steps; converting it whole would never end
-    val dag = (1 to 70).foldLeft(CInt(1): CanonicalValue)((v, _) => CanonicalValue.array(Vector(v, v)).toOption.get)
+    val dag = (1 to 70).foldLeft(CInt(1): CanonicalValue)((v, _) => CanonicalValue.array(Vector(v, v)).fixture)
     expect.same(
       Left(
         JlvmError.Malformed(
@@ -139,7 +142,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Right(Expr.Obj(TreeMap("price" -> int(5)))), p("""{"object": {"price": 5}}""")))
       .and(expect.same(Right(Expr.Apply(Op.Round, Vector(int(1)))), p("""{"round": [1]}""")))
       .and(expect.same(Right(Expr.Obj(TreeMap("price" -> int(5), "qty" -> int(1)))), p("""{"price": 5, "qty": 1}""")))
-      .and(expect.same(Right(Expr.Lit(CanonicalValue.map(List("if" -> CInt(1))).toOption.get)), p("""{"literal": {"if": 1}}""")))
+      .and(expect.same(Right(Expr.Lit(CanonicalValue.map(List("if" -> CInt(1))).fixture)), p("""{"literal": {"if": 1}}""")))
       .and(expect.same(Right(Expr.Obj(TreeMap("a" -> Expr.Lit(CNull), "b" -> int(1)))), p("""{"a": null, "b": 1}""")))
   }
 
@@ -152,7 +155,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
   pureTest("the canonical program form round-trips, and identity is stable") {
     val src =
       """{"if": [{"==": [{"var": "$current.a"}, "0x01"]}, {"map": [{"var": "items"}, {"+": [{"var": "$current"}, 1]}]}, {"k": null, "v": [1, 2.5]}]}"""
-    val prog = Parser.parse(src).toOption.get
+    val prog = Parser.parse(src).fixture
     val bytes = Parser.encode(prog)
     expect
       .same(Right(prog), bytes.flatMap(Parser.decode))
@@ -160,7 +163,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
       .and(expect(Parser.decode(hex"a0").isLeft, "a bare map is not a program"))
   }
 
-  private def v(path: String): Expr = Expr.Var(VarRef.parse(path).toOption.get, None)
+  private def v(path: String): Expr = Expr.Var(VarRef.parse(path).fixture, None)
 
   pureTest("{\"object\": ...} is a map expression with any keys, including operation names") {
     expect
@@ -209,7 +212,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("the SDK's names are aliases: accepted, and normalised in the canonical form") {
-    val prog = Parser.parse("""{"getKey": [{"var": "m"}, "k"]}""").toOption.get
+    val prog = Parser.parse("""{"getKey": [{"var": "m"}, "k"]}""").fixture
     expect
       .same(Expr.Apply(Op.Get, Vector(v("m"), text("k"))), prog.expr)
       .and(expect.same(Right(Expr.Apply(Op.Length, Vector(v("m")))), p("""{"size": {"var": "m"}}""")))
@@ -220,7 +223,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   pureTest("computed paths and spreads round-trip through the canonical form") {
     val src = """{"+": {"map": [{"var": "xs"}, {"var": [["o", {"var": "$current"}], 0]}]}}"""
-    val prog = Parser.parse(src).toOption.get
+    val prog = Parser.parse(src).fixture
     expect.same(Right(prog), Parser.encode(prog).flatMap(Parser.decode))
   }
 
@@ -233,10 +236,10 @@ object ParserSuite extends SimpleIOSuite with Checkers {
     Gen.oneOf[CanonicalValue](
       Gen.oneOf(CNull, CBool(true), CBool(false)),
       Gen.choose(-5, 5).map(i => CInt(i)),
-      texts.map(t => CanonicalValue.text(t).toOption.get),
+      texts.map(t => CanonicalValue.text(t).fixture),
       Gen.const(CBytes(hex"00ff")),
-      Gen.const(CanonicalValue.array(Vector(CInt(1), CBytes(hex"01"))).toOption.get),
-      keys.map(k => CanonicalValue.map(List(k -> CInt(1))).toOption.get)
+      Gen.const(CanonicalValue.array(Vector(CInt(1), CBytes(hex"01"))).fixture),
+      keys.map(k => CanonicalValue.map(List(k -> CInt(1))).fixture)
     )
 
   /** A default is never null (a null default is no default): mapped rather than filtered, so nothing is discarded. */
@@ -246,7 +249,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
     val leaf = Gen.oneOf[Expr](
       lit.map(Expr.Lit(_)),
       Gen.oneOf("a", "a.b", "", "$current", "$x.0", "0").map(v),
-      Gen.zip(Gen.oneOf("a", "$x"), default).map { case (q, d) => Expr.Var(VarRef.parse(q).toOption.get, Some(d)) }
+      Gen.zip(Gen.oneOf("a", "$x"), default).map { case (q, d) => Expr.Var(VarRef.parse(q).fixture, Some(d)) }
     )
     if (depth <= 0) leaf
     else {
@@ -312,7 +315,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("a var default is a literal; object and array defaults are quoted") {
-    val m = CanonicalValue.map(List("var" -> CanonicalValue.text("y").toOption.get)).toOption.get
+    val m = CanonicalValue.map(List("var" -> CanonicalValue.text("y").fixture)).fixture
     expect
       .same(Right(Expr.Var(VarRef.Data(Vector("x")), Some(m))), p("""{"var": ["x", {"literal": {"var": "y"}}]}"""))
       .and(expect(p("""{"var": ["x", {"var": "y"}]}""").isLeft, "an unquoted object default could be read as code"))
@@ -320,7 +323,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("values with no surface form are reported, not rendered wrongly") {
-    expect(Parser.render(Program.from(Expr.Lit(CanonicalValue.text("0xab").toOption.get)).toOption.get).isLeft, "0x-hex text")
+    expect(Parser.render(Program.from(Expr.Lit(CanonicalValue.text("0xab").fixture)).fixture).isLeft, "0x-hex text")
       .and(
         expect(
           Parser
@@ -328,7 +331,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
               Program
                 .from(
                   Expr.Lit(
-                    CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).toOption.get).fold(e => sys.error(e.toString), identity)
+                    CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 3).fixture).fixture
                   )
                 )
                 .toOption
@@ -405,16 +408,16 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   private val structured: Gen[CanonicalValue] =
     Gen.oneOf[CanonicalValue](
-      CanonicalValue.array(Vector(CInt(1))).toOption.get,
-      CanonicalValue.map(List("k" -> CanonicalValue.array(Vector(CInt(1))).toOption.get)).toOption.get,
-      CanonicalValue.array(Vector.empty).toOption.get
+      CanonicalValue.array(Vector(CInt(1))).fixture,
+      CanonicalValue.map(List("k" -> CanonicalValue.array(Vector(CInt(1))).fixture)).fixture,
+      CanonicalValue.array(Vector.empty).fixture
     )
 
   private val chainLeaf: Gen[Expr] =
     Gen.oneOf[Expr](
       Gen.const(v("a")),
       Gen.zip(Gen.oneOf("a", "$x"), Gen.oneOf(structured, Gen.const(CInt(1)))).map {
-        case (q, d) => Expr.Var(VarRef.parse(q).toOption.get, Some(d))
+        case (q, d) => Expr.Var(VarRef.parse(q).fixture, Some(d))
       },
       structured.map(Expr.Lit(_)),
       Gen.const(int(1))
@@ -461,15 +464,15 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   // ---- results: 0x-hex text has no surface form
 
-  private def t(s: String): CanonicalValue = CanonicalValue.text(s).toOption.get
+  private def t(s: String): CanonicalValue = CanonicalValue.text(s).fixture
 
   pureTest("rendering a value checks it reads back: 0x-hex text, at any depth, is an error rather than bytes") {
     val hexText = t("0xab")
     expect(JsonSurface.render(hexText).isLeft, "text 0xab")
-      .and(expect(JsonSurface.render(CanonicalValue.array(Vector(CInt(1), hexText)).toOption.get).isLeft, "in an array"))
-      .and(expect(JsonSurface.render(CanonicalValue.map(List("k" -> hexText)).toOption.get).isLeft, "in a map"))
+      .and(expect(JsonSurface.render(CanonicalValue.array(Vector(CInt(1), hexText)).fixture).isLeft, "in an array"))
+      .and(expect(JsonSurface.render(CanonicalValue.map(List("k" -> hexText)).fixture).isLeft, "in a map"))
       .and(expect.same(Right("\"0xab\""), JsonSurface.render(CBytes(hex"ab"))))
-      .and(expect.same(Right("""{"0xab":"0xab"}"""), JsonSurface.render(CanonicalValue.map(List("0xab" -> CBytes(hex"ab"))).toOption.get)))
+      .and(expect.same(Right("""{"0xab":"0xab"}"""), JsonSurface.render(CanonicalValue.map(List("0xab" -> CBytes(hex"ab"))).fixture)))
       .and(expect.same(Right("\"0xAB\""), JsonSurface.render(t("0xAB"))))
   }
 
@@ -483,14 +486,14 @@ object ParserSuite extends SimpleIOSuite with Checkers {
         m.entries.toList.foldLeft((m: CanonicalValue, n - 1)) {
           case ((acc: CMap, k), (key, x)) if k >= 0 =>
             val (y, left) = atMap(x, k, f)
-            (if (left < 0) CanonicalValue.updated(acc, CanonicalValue.text(key).toOption.get, y).toOption.get else acc, left)
+            (if (left < 0) CanonicalValue.updated(acc, CanonicalValue.text(key).fixture, y).fixture else acc, left)
           case (done, _) => done
         }
       case CArray(xs) =>
         xs.zipWithIndex.foldLeft((v, n)) {
           case ((acc: CArray, k), (x, i)) if k >= 0 =>
             val (y, left) = atMap(x, k, f)
-            (if (left < 0) CanonicalValue.array(acc.values.updated(i, y)).toOption.get else acc, left)
+            (if (left < 0) CanonicalValue.array(acc.values.updated(i, y)).fixture else acc, left)
           case (done, _) => done
         }
       case other => (other, n)
@@ -498,28 +501,28 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   private val replacements: List[CanonicalValue] = List(
     CInt(1),
-    CanonicalValue.text("x").toOption.get,
-    CanonicalValue.text("+").toOption.get,
-    CanonicalValue.text("getKey").toOption.get,
-    CanonicalValue.text("a..b").toOption.get,
-    CanonicalValue.text("$").toOption.get,
+    CanonicalValue.text("x").fixture,
+    CanonicalValue.text("+").fixture,
+    CanonicalValue.text("getKey").fixture,
+    CanonicalValue.text("a..b").fixture,
+    CanonicalValue.text("$").fixture,
     CBool(true),
     CanonicalValue.bytes(hex"00"),
     EmptyArray,
-    CanonicalValue.array(Vector(EmptyMap, CInt(1))).toOption.get,
+    CanonicalValue.array(Vector(EmptyMap, CInt(1))).fixture,
     EmptyMap,
-    CanonicalValue.map(List("lit" -> CInt(1))).toOption.get,
-    CanonicalValue.map(List("var" -> CInt(1))).toOption.get,
-    CanonicalValue.map(List("arr" -> EmptyMap)).toOption.get
+    CanonicalValue.map(List("lit" -> CInt(1))).fixture,
+    CanonicalValue.map(List("var" -> CInt(1))).fixture,
+    CanonicalValue.map(List("arr" -> EmptyMap)).fixture
   )
 
   /** A map changed: a key added, its first key removed, or its first key's value replaced. */
   private val mutations: Vector[CMap => CanonicalValue] =
     Vector[CMap => CanonicalValue](
-      m => CanonicalValue.updated(m, CanonicalValue.text("x").toOption.get, CInt(1)).toOption.get,
-      m => m.entries.keys.headOption.fold(m: CanonicalValue)(k => CanonicalValue.removed(m, CanonicalValue.text(k).toOption.get))
+      m => CanonicalValue.updated(m, CanonicalValue.text("x").fixture, CInt(1)).fixture,
+      m => m.entries.keys.headOption.fold(m: CanonicalValue)(k => CanonicalValue.removed(m, CanonicalValue.text(k).fixture))
     ) ++ replacements.map { r => (m: CMap) =>
-      m.entries.keys.headOption.fold(m: CanonicalValue)(k => CanonicalValue.updated(m, CanonicalValue.text(k).toOption.get, r).toOption.get)
+      m.entries.keys.headOption.fold(m: CanonicalValue)(k => CanonicalValue.updated(m, CanonicalValue.text(k).fixture, r).fixture)
     }
 
   test("the canonical form is the generated codec's both ways, and so is every refusal of a changed one, path and all") {

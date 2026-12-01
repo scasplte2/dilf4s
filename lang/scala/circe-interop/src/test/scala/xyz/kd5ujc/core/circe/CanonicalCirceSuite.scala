@@ -5,6 +5,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.vectors.CanonicalVectors
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import io.circe.syntax._
 import io.circe.{Json, ParsingFailure, parser}
@@ -38,7 +39,7 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
 
   pureTest("a refused rational is named by its size, never its digits, as render names it") {
     def rational(n: BigInt, d: BigInt) =
-      Ratio.of(n, d).fold(e => sys.error(e.toString), r => CanonicalValue.number(r).fold(e => sys.error(e.toString), identity))
+      CanonicalValue.number(Ratio.of(n, d).fixture).fixture
     val third = rational(BigInt(1) << 30000, BigInt(3))
     // a rational that wide is no value (CanonicalValue.MaxRationalBits); the widest integer is, and converts
     val huge = xyz.kd5ujc.core.canonical.CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
@@ -155,7 +156,7 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("a circe decoding failure names the value by kind, never by its text (conformance.md §8)") {
-    val huge = CanonicalValue.text("x" * (1 << 20)).toOption.get
+    val huge = CanonicalValue.text("x" * (1 << 20)).fixture
     val r = CanonicalCirce.decode[Int](huge)
     val rendered = r.left.toOption.fold("")(_.toString)
     expect
@@ -175,7 +176,7 @@ object CanonicalCirceSuite extends SimpleIOSuite with Checkers {
     final case class Point(x: Long, y: Long)
     implicit val dec: io.circe.Decoder[Point] = io.circe.generic.semiauto.deriveDecoder[Point]
     implicit val enc: io.circe.Encoder[Point] = io.circe.generic.semiauto.deriveEncoder[Point]
-    val text = CanonicalValue.text("a point").toOption.get
+    val text = CanonicalValue.text("a point").fixture
     val refusal =
       TypeMismatch(
         SchemaReason.JsonDecoderRefusal(JsonDecoderReason.WrongType(Preview.of("object"), JsonKind.String), Some(JsonDecoderPath.of(Nil)))

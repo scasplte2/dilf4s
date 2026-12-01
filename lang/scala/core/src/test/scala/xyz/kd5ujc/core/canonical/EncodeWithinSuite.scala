@@ -1,6 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -9,8 +10,8 @@ import weaver.scalacheck.Checkers
 /** `Cbor.encodeWithin` and `Cbor.encode` at their limits (docs/specs/conformance.md §4). */
 object EncodeWithinSuite extends SimpleIOSuite with Checkers {
 
-  private def txt(s:  String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
-  private def arr(vs: CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)
+  private def txt(s:  String): CanonicalValue = CanonicalValue.text(s).fixture
+  private def arr(vs: CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fixture
 
   /** `[x, x]` nested `k` deep over `leaf`: weight about `2^k`, a few hundred bytes in memory. */
   private def doubled(leaf: CanonicalValue, k: Int): CanonicalValue = (1 to k).foldLeft(leaf)((x, _) => arr(x, x))
@@ -32,11 +33,11 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
     True,
     CanonicalGens.int(BigInt(2).pow(70)),
     CanonicalValue
-      .number(xyz.kd5ujc.numerics.Ratio.of(BigInt(-7), BigInt(3)).fold(e => sys.error(e.toString), identity))
-      .fold(e => sys.error(e.toString), identity),
+      .number(xyz.kd5ujc.numerics.Ratio.of(BigInt(-7), BigInt(3)).fixture)
+      .fixture,
     txt("é😀\u0000"),
     CBytes(ByteVector.fill(300)(7)),
-    CanonicalValue.map(List("bb" -> CInt(1), "a" -> txt("x"))).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.map(List("bb" -> CInt(1), "a" -> txt("x"))).fixture
   )
 
   pureTest("an encoding of exactly the limit is written; one byte under it is TooLarge with the limit") {
@@ -117,8 +118,8 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
       "a 65-bit integer"            -> CanonicalGens.int(BigInt(2).pow(64)),
       "a 64-bit integer"            -> CanonicalGens.int(BigInt(2).pow(64) - 1),
       "the widest rational" -> CanonicalValue
-        .number(xyz.kd5ujc.numerics.Ratio.of(widest, widest - 1).fold(e => sys.error(e.toString), identity))
-        .fold(e => sys.error(e.toString), identity),
+        .number(xyz.kd5ujc.numerics.Ratio.of(widest, widest - 1).fixture)
+        .fixture,
       "2^32, a 9-byte head" -> CInt(1L << 32),
       "a 4-byte character"  -> txt("😀"),
       "an empty map"        -> EmptyMap

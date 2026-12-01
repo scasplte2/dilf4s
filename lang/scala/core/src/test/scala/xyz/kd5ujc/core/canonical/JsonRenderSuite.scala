@@ -8,6 +8,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalJson.{RenderError, TextSink}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.test.fixture
 
 import weaver.SimpleIOSuite
 import weaver.scalacheck.Checkers
@@ -18,7 +19,7 @@ import weaver.scalacheck.Checkers
  */
 object JsonRenderSuite extends SimpleIOSuite with Checkers {
 
-  private def get[A](e: Either[Any, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e: Either[Any, A]): A = e.fixture
 
   /** What reached the sink, as counts alone: characters, appends, and the longest append. */
   final private case class Count(chars: Long, appends: Long, longest: Int)

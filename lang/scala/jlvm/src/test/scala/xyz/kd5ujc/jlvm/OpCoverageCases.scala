@@ -14,6 +14,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
+import xyz.kd5ujc.test.absent
 
 import io.circe.Json
 import io.circe.syntax._
@@ -244,7 +245,7 @@ object OpCoverageCases extends IOApp {
           field(c, "kind") == "valid" && str(c.hcursor.downField("proposition").downField("type")) == ty &&
           c.hcursor.downField("ergo").as[Boolean].contains(true)
         )
-        .getOrElse(sys.error(s"sigma_v1.json: no valid Ergo-compatible $ty proof"))
+        .getOrElse(absent(s"sigma_v1.json: a valid Ergo-compatible $ty proof"))
     val dlog = valid("dlog")
     val threshold = valid("threshold")
     val pk = hex(str(dlog.hcursor.downField("proposition").downField("pk")))

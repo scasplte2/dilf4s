@@ -8,6 +8,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -24,12 +25,12 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
       Left(JlvmError.Malformed(MalformedReason.UnsupportedOperation(op, OperationForm.Strict)))
     )
 
-  private def t(s: String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  private def t(s: String): CanonicalValue = CanonicalValue.text(s).fixture
   private def i(n: Long): CanonicalValue = CInt(n)
   private def q(n: Long, d: Long): CanonicalValue =
-    CanonicalValue.number(Ratio.of(n, d).fold(e => sys.error(e.toString), identity)).fold(e => sys.error(e.toString), identity)
-  private def a(vs:  CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)
-  private def m(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.number(Ratio.of(n, d).fixture).fixture
+  private def a(vs:  CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fixture
+  private def m(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs).fixture
   private def ok(v:  CanonicalValue): Either[JlvmError, CanonicalValue] = Right(v)
 
   private def isType(r: Either[JlvmError, CanonicalValue]): Boolean = r match {
@@ -40,7 +41,7 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
   private val number: Gen[CanonicalValue] =
     Gen.oneOf(
       CanonicalGens.bigInt.map(CanonicalGens.int),
-      CanonicalGens.ratio.map(r => CanonicalValue.number(r).fold(e => sys.error(e.toString), identity))
+      CanonicalGens.ratio.map(r => CanonicalValue.number(r).fixture)
     )
 
   private val evaluatorOwned: Set[Op] = {
@@ -154,8 +155,8 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
 
   test("rounding: half-even within 1/2, floor <= x < floor + 1, ceil - 1 < x <= ceil") {
     forall(CanonicalGens.ratio) { r =>
-      val v = CanonicalValue.number(r).fold(e => sys.error(e.toString), identity)
-      val half = Ratio.of(1, 2).toOption.get
+      val v = CanonicalValue.number(r).fixture
+      val half = Ratio.of(1, 2).fixture
       def n(x: Either[JlvmError, CanonicalValue]): Ratio = x.toOption.flatMap(Values.number).get
       val (rd, fl, ce) = (n(run(Op.Round, v)), n(run(Op.Floor, v)), n(run(Op.Ceil, v)))
       expect((r - rd).abs <= half, s"round($r) = $rd")

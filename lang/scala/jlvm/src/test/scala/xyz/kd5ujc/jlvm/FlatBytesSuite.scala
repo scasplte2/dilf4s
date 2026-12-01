@@ -10,6 +10,7 @@ import scala.annotation.tailrec
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.ByteVector
 import weaver.IOSuite
@@ -26,7 +27,7 @@ object FlatBytesSuite extends IOSuite {
   type Res = Jlvm
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e: Either[?, A]): A = e.fixture
   private def arr(vs:   Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
   private def obj(kvs:  (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs.toVector))
 

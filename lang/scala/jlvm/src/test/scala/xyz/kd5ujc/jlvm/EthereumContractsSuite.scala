@@ -7,6 +7,7 @@ import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleTree}
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue.{CInt, CMap}
 import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
@@ -33,14 +34,14 @@ object EthereumContractsSuite extends IOSuite with Checkers {
   check("ERC-721: the minter mints once; transfers by the owner, the approved address or an operator") { r =>
     val c = r("erc721")
     val minted = c.next(nft0, """{"method": "mint", "tokenId": "7", "to": "alice"}""", sender("mint"))
-    val s1 = minted.fold(e => sys.error(s"mint: $e"), identity)
-    val approved = c.next(s1, """{"method": "approve", "tokenId": "7", "to": "bob"}""", sender("alice")).toOption.get
+    val s1 = minted.fixtureAt("mint")
+    val approved = c.next(s1, """{"method": "approve", "tokenId": "7", "to": "bob"}""", sender("alice")).fixture
     val byBob = c.next(approved, """{"method": "transferFrom", "from": "alice", "to": "carol", "tokenId": "7"}""", sender("bob"))
     val opAll = c
       .next(s1, """{"method": "setApprovalForAll", "operator": "dave", "approved": true}""", sender("alice"))
-      .fold(e => sys.error(s"opAll: $e"), identity)
+      .fixtureAt("opAll")
     val byDave = c.next(opAll, """{"method": "transferFrom", "from": "alice", "to": "erin", "tokenId": "7"}""", sender("dave"))
-    val revoked = c.next(opAll, """{"method": "setApprovalForAll", "operator": "dave", "approved": false}""", sender("alice")).toOption.get
+    val revoked = c.next(opAll, """{"method": "setApprovalForAll", "operator": "dave", "approved": false}""", sender("alice")).fixture
     expect
       .same(
         Right(value("""{"minter": "mint", "owners": {"7": "alice"}, "approvals": {}, "operators": {}, "balances": {"alice": 1}}""")),
@@ -61,7 +62,7 @@ object EthereumContractsSuite extends IOSuite with Checkers {
       .and(
         expect(
           rejected(
-            c.next(byBob.toOption.get, """{"method": "transferFrom", "from": "carol", "to": "bob", "tokenId": "7"}""", sender("bob"))
+            c.next(byBob.fixture, """{"method": "transferFrom", "from": "carol", "to": "bob", "tokenId": "7"}""", sender("bob"))
           ),
           "the approval clears on transfer"
         )
@@ -144,7 +145,7 @@ object EthereumContractsSuite extends IOSuite with Checkers {
   }
   private def int(v: CanonicalValue): BigInt = v match {
     case CInt(i) => i
-    case other   => sys.error(s"not an integer: $other")
+    case other   => unexpected(other, "an integer")
   }
 
   // ---- Uniswap v2: constant product, 0.3% fee
@@ -156,11 +157,11 @@ object EthereumContractsSuite extends IOSuite with Checkers {
 
   check("Uniswap v2: liquidity, quotes as getAmountOut, slippage limits, proportional withdrawal") { r =>
     val c = r("uniswap_v2")
-    val seeded = c.next(pool0, """{"method": "addLiquidity", "amount0": 1000000, "amount1": 4000000}""", sender("lp1")).toOption.get
+    val seeded = c.next(pool0, """{"method": "addLiquidity", "amount0": 1000000, "amount1": 4000000}""", sender("lp1")).fixture
     val swapped =
-      c.next(seeded, """{"method": "swap", "zeroForOne": true, "amountIn": 10000, "minOut": 0}""", sender("trader")).toOption.get
+      c.next(seeded, """{"method": "swap", "zeroForOne": true, "amountIn": 10000, "minOut": 0}""", sender("trader")).fixture
     val out = amountOut(10000, 1000000, 4000000)
-    val second = c.next(swapped, """{"method": "addLiquidity", "amount0": 101000, "amount1": 400000}""", sender("lp2")).toOption.get
+    val second = c.next(swapped, """{"method": "addLiquidity", "amount0": 101000, "amount1": 400000}""", sender("lp2")).fixture
     val removed = c.next(second, """{"method": "removeLiquidity", "liquidity": 500000}""", sender("lp1"))
     expect
       .same(BigInt(4000000) - out, int(at(swapped, "reserve1")))
@@ -186,7 +187,7 @@ object EthereumContractsSuite extends IOSuite with Checkers {
 
   test("Uniswap v2: any sequence of swaps never decreases k = reserve0 · reserve1") { r =>
     val c = r("uniswap_v2")
-    val seeded = c.next(pool0, """{"method": "addLiquidity", "amount0": 5000000, "amount1": 5000000}""", sender("lp")).toOption.get
+    val seeded = c.next(pool0, """{"method": "addLiquidity", "amount0": 5000000, "amount1": 5000000}""", sender("lp")).fixture
     forall(Gen.listOfN(12, Gen.zip(Gen.oneOf(true, false), Gen.choose(1L, 2000000L)))) { swaps =>
       val states = swaps.scanLeft(seeded) {
         case (s, (dir, in)) =>
@@ -220,8 +221,8 @@ object EthereumContractsSuite extends IOSuite with Checkers {
   check("Merkle airdrop: each listed (index, account, amount) claims once; anything else is refused") { r =>
     val c = r("merkle_airdrop")
     val entries = (0 until 5).toList.map(i => value(s"""[$i, "acct$i", ${(i + 1) * 100}]"""))
-    val tree = MerkleTree.fromLeaves[Sha256, CanonicalValue](entries).toOption.get
-    def proof(i: Int) = ContractHarness.render(tree.inclusionProof(i.toLong).flatMap(MerkleCodec.encodeInclusion(_)).toOption.get)
+    val tree = MerkleTree.fromLeaves[Sha256, CanonicalValue](entries).fixture
+    def proof(i: Int) = ContractHarness.render(tree.inclusionProof(i.toLong).flatMap(MerkleCodec.encodeInclusion(_)).fixture)
     val state = value(s"""{"head": {"root": "${EthKeys.hex(tree.root.bytes)}", "size": ${tree.size}}, "claimed": {}}""")
     def claim(i: Int, account: String, amount: Int, p: Int = -1) =
       s"""{"method": "claim", "index": $i, "account": "$account", "amount": $amount, "proof": ${proof(if (p < 0) i else p)}}"""

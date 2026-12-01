@@ -5,6 +5,8 @@ import java.nio.file.{Files, Path, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 
+import xyz.kd5ujc.test.FixtureFault
+
 import weaver.SimpleIOSuite
 
 /**
@@ -67,7 +69,7 @@ object GasTable {
 object GasTableGen extends IOApp {
   def run(args: List[String]): IO[ExitCode] =
     GasTable.read.flatMap { spec =>
-      IO.fromOption(GasTable.replaced(spec, GasTable.render(GasSchedule.V1)))(new IllegalStateException("no gas-table markers"))
+      IO.fromOption(GasTable.replaced(spec, GasTable.render(GasSchedule.V1)))(FixtureFault.Absent(s"gas-table markers in ${GasTable.path}"))
         .flatMap(s => IO.blocking(Files.write(GasTable.path, s.getBytes(UTF_8))))
     }.as(ExitCode.Success)
 }

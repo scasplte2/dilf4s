@@ -12,6 +12,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue.{CBytes, CInt}
 import xyz.kd5ujc.core.hash.{Blake2b256, Hasher, Sha256}
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaProp, SigmaProver}
+import xyz.kd5ujc.test.fixture
 
 import io.circe.Json
 import io.circe.syntax._
@@ -43,7 +44,7 @@ object ContractVectorCases extends IOApp {
 
   private def h(b:    ByteVector): String = "\"0x" + b.toHex + "\""
   private def pk(w:   BigInt): ByteVector = Secp256k1Group.base(w).bytes
-  private def dlog(w: BigInt): SigmaProp = SigmaProp.dlog(Secp256k1Group.base(w)).fold(e => sys.error(e.message), identity)
+  private def dlog(w: BigInt): SigmaProp = SigmaProp.dlog(Secp256k1Group.base(w)).fixture
   private def be(i:   BigInt, n: Int): ByteVector = ByteVector(i.toByteArray).takeRight(n.toLong).padLeft(n.toLong)
   private def s(v:    String) = "sender" -> text(v)
   private def t(n:    Long) = "ordinal"  -> CInt(n)
@@ -146,8 +147,8 @@ object ContractVectorCases extends IOApp {
       }
       airdrop <- IO.pure {
         val entries = (0 until 5).toList.map(i => value(s"""[$i, "acct$i", ${(i + 1) * 100}]"""))
-        val tree = MerkleTree.fromLeaves[Sha256, CanonicalValue](entries).toOption.get
-        val proof = render(tree.inclusionProof(3L).flatMap(MerkleCodec.encodeInclusion(_)).toOption.get)
+        val tree = MerkleTree.fromLeaves[Sha256, CanonicalValue](entries).fixture
+        val proof = render(tree.inclusionProof(3L).flatMap(MerkleCodec.encodeInclusion(_)).fixture)
         val state = value(s"""{"head": {"root": ${h(tree.root.bytes)}, "size": ${tree.size}}, "claimed": {}}""")
         List(
           Case(
@@ -296,7 +297,7 @@ object ContractVectorCases extends IOApp {
         val bh = u * r
         val bu = g * (y * r)
         val bv = u * (y * r)
-        prove(random, SigmaProp.dhTuple(bg, bh, bu, bv).fold(e => sys.error(e.message), identity), Vector(y), tx).map { p =>
+        prove(random, SigmaProp.dhTuple(bg, bh, bu, bv).fixture, Vector(y), tx).map { p =>
           val call = s"""{"method": "spend", "box": {"g": ${h(bg.bytes)}, "h": ${h(bh.bytes)}, "u": ${h(bu.bytes)}, "v": ${h(
               bv.bytes
             )}}, "proof": ${h(p)}}"""
@@ -342,7 +343,7 @@ object ContractVectorCases extends IOApp {
         val treasury = ByteVector.fill(8)(0x7e)
         val to = ByteVector.fill(20)(0x0c)
         val msg = Hasher[Blake2b256].digest(treasury ++ be(0, 8) ++ to ++ be(40, 32)).bytes
-        prove(random, SigmaProp.threshold(2, ws.map(dlog)).fold(e => sys.error(e.message), identity), ws.take(2), msg).map { p =>
+        prove(random, SigmaProp.threshold(2, ws.map(dlog)).fixture, ws.take(2), msg).map { p =>
           def state(n: Int) =
             value(s"""{"treasury": ${h(treasury)}, "signers": [${ws.map(w => h(pk(w))).mkString(", ")}], "k": 2, "nonce": $n}""")
           List(

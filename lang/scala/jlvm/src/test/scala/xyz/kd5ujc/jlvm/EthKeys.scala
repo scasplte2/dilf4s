@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 import xyz.kd5ujc.core.hash.{Hasher, Keccak256}
 import xyz.kd5ujc.crypto.signing.Ecrecover
+import xyz.kd5ujc.test.{fixture, unexpected}
 
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.ec.CustomNamedCurves
@@ -27,7 +28,7 @@ object EthKeys {
   def keccak(s: String): ByteVector = keccak(ByteVector(s.getBytes(UTF_8)))
 
   def address(key: BigInt): ByteVector =
-    Ecrecover.address(ByteVector.view(params.getG.multiply(key.bigInteger).normalize().getEncoded(false))).toOption.get
+    Ecrecover.address(ByteVector.view(params.getG.multiply(key.bigInteger).normalize().getEncoded(false))).fixture
 
   /** `r ‖ s ‖ v` over a 32-byte digest, `v` in {27, 28}. */
   def sign(key: BigInt, digest: ByteVector): ByteVector = {
@@ -35,7 +36,7 @@ object EthKeys {
     signer.init(true, new ECPrivateKeyParameters(key.bigInteger, domain))
     val rs = signer.generateSignature(digest.toArray).map(BigInt(_)).toList match {
       case List(r, s) => be32(r) ++ be32(if (s > N / 2) N - s else s)
-      case other      => sys.error(s"unexpected signature $other")
+      case other      => unexpected(other, "an ECDSA signature (r, s)")
     }
     List(27, 28).map(v => rs :+ v.toByte).find(sig => Ecrecover.recover(digest, sig) == Right(Some(address(key)))).get
   }

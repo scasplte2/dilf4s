@@ -4,6 +4,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -11,11 +12,11 @@ import weaver.SimpleIOSuite
 /** A value's `toString` is bounded however often it repeats a shared part, as the SDKs' `inspect` and `Debug` are. */
 object InspectSuite extends SimpleIOSuite {
 
-  private def get[A](e: Either[CanonicalError, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e: Either[CanonicalError, A]): A = e.fixture
   private def text(s:   String): CanonicalValue = get(CanonicalValue.text(s))
 
   pureTest("a small value reads as the TypeScript SDK shows it") {
-    val third = get(CanonicalValue.number(Ratio.of(1, 3).toOption.get))
+    val third = get(CanonicalValue.number(Ratio.of(1, 3).fixture))
     val small = get(
       CanonicalValue.map(
         List("a" -> get(CanonicalValue.array(Vector(CInt(1), text("x")))), "b" -> CBytes(ByteVector(0x00, 0xff)), "c" -> third)

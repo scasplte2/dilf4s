@@ -8,6 +8,7 @@ import cats.syntax.all._
 import scala.collection.immutable.TreeMap
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.test.fixture
 
 import weaver.{Expectations, SimpleIOSuite}
 
@@ -24,7 +25,7 @@ import weaver.{Expectations, SimpleIOSuite}
  */
 object CollidingKeysSuite extends SimpleIOSuite {
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e: Either[?, A]): A = e.fixture
   private def t(s:      String): CText = get(CanonicalValue.text(s))
 
   /** `2^k` distinct keys of `2k` units with one Java hash code: every combination of "Aa" and "BB". */

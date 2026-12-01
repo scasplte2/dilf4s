@@ -1,5 +1,7 @@
 package xyz.kd5ujc.jlvm
 
+import xyz.kd5ujc.test.fixture
+
 import weaver.SimpleIOSuite
 
 object GasSuite extends SimpleIOSuite {
@@ -53,7 +55,7 @@ object GasSuite extends SimpleIOSuite {
     import xyz.kd5ujc.numerics.Ratio
     val big = xyz.kd5ujc.core.canonical.CanonicalGens.int(BigInt(1) << 4000)
     val q =
-      CanonicalValue.number(Ratio.of(BigInt(1) << 1000, (BigInt(1) << 600) + 1).toOption.get).fold(e => sys.error(e.toString), identity)
+      CanonicalValue.number(Ratio.of(BigInt(1) << 1000, (BigInt(1) << 600) + 1).fixture).fixture
     val limbs = GasSchedule.GcdLimbs + 24
     expect
       .same(62L * 62, GasSchedule.units(SizeUnit.Limbs2, big))
@@ -75,8 +77,8 @@ object GasSuite extends SimpleIOSuite {
 
   pureTest("get, has, set and unset charge each level of the search, and each SearchBlock of the key at each level") {
     import xyz.kd5ujc.core.canonical.CanonicalValue
-    def text(s: String) = CanonicalValue.text(s).toOption.get
-    val map = CanonicalValue.map((0 until 1000).map(i => s"k$i" -> CanonicalValue.CInt(i))).toOption.get
+    def text(s: String) = CanonicalValue.text(s).fixture
+    val map = CanonicalValue.map((0 until 1000).map(i => s"k$i" -> CanonicalValue.CInt(i))).fixture
     val key = text("k" * (3 * Values.SearchBlock + 5))
     List(Op.Get, Op.Has, Op.Set, Op.Unset).foldLeft(success) { (acc, op) =>
       val s = GasSchedule.V1.cost(op).search.get
@@ -90,13 +92,13 @@ object GasSuite extends SimpleIOSuite {
 
   pureTest("merging maps charges each entry after the first map at each level of all their entries; arrays do not") {
     import xyz.kd5ujc.core.canonical.CanonicalValue
-    def m(n: Int) = CanonicalValue.map((0 until n).map(i => s"k$i" -> CanonicalValue.CInt(i))).toOption.get
+    def m(n: Int) = CanonicalValue.map((0 until n).map(i => s"k$i" -> CanonicalValue.CInt(i))).fixture
     val (a, b, c) = (m(100), m(30), m(5))
     val mg = GasSchedule.V1.cost(Op.Merge).merging.get
     val perUnit = GasSchedule.V1.cost(Op.Merge).perUnit
     val plain = perUnit * (a.weight + b.weight + c.weight)
     val merged = (mg.perLevel * 35L + mg.perBlock * ((b.weight + c.weight) / Values.SearchBlock)) * GasSchedule.levels(135L)
-    val arr = CanonicalValue.array(Vector(CanonicalValue.CInt(1))).toOption.get
+    val arr = CanonicalValue.array(Vector(CanonicalValue.CInt(1))).fixture
     expect
       .same((plain + merged).value, GasSchedule.V1.sized(Op.Merge, Vector(a, b, c)).value)
       .and(expect.same((perUnit * a.weight).value, GasSchedule.V1.sized(Op.Merge, Vector(a)).value))

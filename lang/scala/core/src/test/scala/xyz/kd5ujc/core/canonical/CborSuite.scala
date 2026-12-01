@@ -2,6 +2,7 @@ package xyz.kd5ujc.core.canonical
 
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.{ByteVector, hex}
 import weaver.SimpleIOSuite
@@ -9,9 +10,9 @@ import weaver.scalacheck.Checkers
 
 object CborSuite extends SimpleIOSuite with Checkers {
 
-  private def txt(s:   String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
-  private def arr(vs:  CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)
-  private def obj(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs).fold(e => sys.error(e.toString), identity)
+  private def txt(s:   String): CanonicalValue = CanonicalValue.text(s).fixture
+  private def arr(vs:  CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fixture
+  private def obj(kvs: (String, CanonicalValue)*): CanonicalValue = CanonicalValue.map(kvs).fixture
 
   /** RFC 8949 Appendix A examples that fall inside the deterministic profile. */
   private val rfcExamples: List[(String, CanonicalValue, ByteVector)] = List(
@@ -61,8 +62,8 @@ object CborSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("rationals are tag 30 over a reduced [numerator, denominator] pair") {
-    val half = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 2).toOption.get).fold(e => sys.error(e.toString), identity)
-    val negThird = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(-2, 6).toOption.get).fold(e => sys.error(e.toString), identity)
+    val half = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(1, 2).fixture).fixture
+    val negThird = CanonicalValue.number(xyz.kd5ujc.numerics.Ratio.of(-2, 6).fixture).fixture
     expect.same(hex"d81e820102", CanonicalGens.encoded(half)).and(expect.same(hex"d81e822003", CanonicalGens.encoded(negThird)))
   }
 
@@ -92,13 +93,13 @@ object CborSuite extends SimpleIOSuite with Checkers {
     val edges = List(0L, 23L, 24L, 255L, 256L, 65535L, 65536L, (1L << 32) - 1, 1L << 32).map(BigInt(_))
     val ints = (edges ++ List(BigInt(Long.MaxValue), BigInt(1) << 63, (BigInt(1) << 64) - 1, BigInt(1) << 64, BigInt(1) << 4000))
       .flatMap(n => List(n, -n, -n - 1))
-    def text(n: Int) = CanonicalValue.text("é" * n).fold(e => sys.error(e.toString), identity)
+    def text(n: Int) = CanonicalValue.text("é" * n).fixture
     val sized = List(0, 23, 24, 255, 256, 70000).flatMap { n =>
       List(
         text(n),
         CBytes(ByteVector.fill(n.toLong)(7)),
-        CanonicalValue.array(Vector.fill(n)(CNull)).fold(e => sys.error(e.toString), identity),
-        CanonicalValue.map((0 until n).map(i => s"k$i" -> CInt(i))).fold(e => sys.error(e.toString), identity)
+        CanonicalValue.array(Vector.fill(n)(CNull)).fixture,
+        CanonicalValue.map((0 until n).map(i => s"k$i" -> CInt(i))).fixture
       )
     }
     (ints.map(CanonicalGens.int) ++ sized).foldLeft(success) { (acc, v) =>

@@ -11,6 +11,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
+import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
 import io.circe.syntax._
 import io.circe.{Decoder, Json}
@@ -75,7 +76,7 @@ object JlvmVectors {
               .fromCirce(b)
               .leftMap(BuiltValues.ReadError.Canonical(_))
               .flatMap(BuiltValues.built)
-              .fold(e => sys.error(s"${i.name}: $k: $e"), identity)
+              .fixtureAt(s"${i.name}: $k")
         }
         (p, d, env ++ built)
     }
@@ -134,7 +135,7 @@ object JlvmVectors {
     case Op.Set    => """[{"var": "m"}, "k", 1]"""
     case Op.Unset  => """[{"var": "m"}, "k"]"""
     case Op.Length => """[{"var": "xs"}]"""
-    case other     => sys.error(s"no alias row for ${other.wire}")
+    case other     => unexpected(other, "an aliased operation")
   }
 
   /** Each alias of [[Ops.Aliases]]: what it parses to, its canonical form (the own name) and that form's identity. */
@@ -143,18 +144,18 @@ object JlvmVectors {
       case (alias, op) =>
         val program = s"""{"$alias": ${aliasArgs(op)}}"""
         val own = s"""{"${op.wire}": ${aliasArgs(op)}}"""
-        val parsed = Parser.parse(program).fold(e => sys.error(s"$alias: ${e.message}"), identity)
+        val parsed = Parser.parse(program).fixtureAt(alias)
         Json.obj(
           "alias"   -> alias.asJson,
           "op"      -> op.wire.asJson,
           "program" -> program.asJson,
           "own"     -> own.asJson,
-          "cbor"    -> Parser.encode(parsed).fold(e => sys.error(e.message), _.toHex).asJson,
-          "id"      -> Parser.id[Sha256](parsed).fold(e => sys.error(e.message), _.bytes.toHex).asJson
+          "cbor"    -> Parser.encode(parsed).map(_.toHex).fixture.asJson,
+          "id"      -> Parser.id[Sha256](parsed).map(_.bytes.toHex).fixture.asJson
         )
     }
 
-  def surfaceOf(json:       String): CanonicalValue = JsonSurface.parse(json).fold(e => sys.error(e.message), identity)
+  def surfaceOf(json:       String): CanonicalValue = JsonSurface.parse(json).fixture
   private def surface(json: String): CanonicalValue = surfaceOf(json)
 
   /**
@@ -183,16 +184,16 @@ object JlvmVectors {
   def decodings: List[Json] =
     decodingForms.map {
       case (name, b) =>
-        val form = BuiltValues.build(b).fold(e => sys.error(s"$name: $e"), identity)
+        val form = BuiltValues.build(b).fixtureAt(name)
         val outcome = Parser
           .fromCanonical(form)
           .fold(
             e => Json.obj("error" -> e.kind.wire.asJson),
-            p => Json.obj("cbor" -> Parser.encode(p).fold(e => sys.error(e.message), _.toHex).asJson)
+            p => Json.obj("cbor" -> Parser.encode(p).map(_.toHex).fixture.asJson)
           )
         Json.obj(
           "name"    -> name.asJson,
-          "form"    -> CanonicalCirce.toCirce(BuiltValues.value(b)).fold(e => sys.error(e.toString), identity),
+          "form"    -> CanonicalCirce.toCirce(BuiltValues.value(b)).fixture,
           "outcome" -> outcome
         )
     }

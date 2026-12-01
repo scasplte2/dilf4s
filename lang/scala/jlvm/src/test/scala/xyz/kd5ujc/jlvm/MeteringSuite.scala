@@ -10,6 +10,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.hash.{Digest, Sha256}
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.{BitVector, ByteVector}
 import weaver.{Expectations, IOSuite}
@@ -28,7 +29,7 @@ object MeteringSuite extends IOSuite {
 
   private val S = GasSchedule.V1
 
-  private def get[A](e:     Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e:     Either[?, A]): A = e.fixture
   private def t(s:          String): CanonicalValue = get(CanonicalValue.text(s))
   private def arr(vs:       Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
   private def obj(kvs:      (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs.toVector))
@@ -109,8 +110,8 @@ object MeteringSuite extends IOSuite {
   }
 
   test("cat and join charge for rendering numbers, which can be far longer than their weight") { jlvm =>
-    val fifth = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1764)))).fold(e => sys.error(e.toString), identity)
-    val half = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4095))).fold(e => sys.error(e.toString), identity)
+    val fifth = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(5).pow(1764)))).fixture
+    val half = CanonicalValue.number(get(Ratio.of(BigInt(1), BigInt(1) << 4095))).fixture
     val cat = program("""{"cat": {"var": "xs"}}""")
     val join = program("""{"join": [{"var": "xs"}, ""]}""")
     // the rendering charge grows with each number's decimal expansion ((6 + bits/64)^2 units), and is taken before it
@@ -169,9 +170,19 @@ object MeteringSuite extends IOSuite {
    * attacker-chosen values can be made to collide in (every "Aa"/"BB" string has one Java hash code), and a hash set of
    * colliding values compares each insertion for equality against all the others: quadratic work for linear gas.
    */
+  private enum Touched extends RuntimeException {
+    case Hashed(element: Int)
+    case Compared(element: Int)
+
+    override def getMessage: String = this match {
+      case Hashed(n)   => s"element $n was hashed"
+      case Compared(n) => s"element $n was compared for equality"
+    }
+  }
+
   private final class Opaque(val n: Int) {
-    override def hashCode: Int = sys.error(s"element $n was hashed")
-    override def equals(that: Any): Boolean = sys.error(s"element $n was compared for equality")
+    override def hashCode: Int = throw Touched.Hashed(n)
+    override def equals(that: Any): Boolean = throw Touched.Compared(n)
   }
 
   test("production dedup keys preserve unsigned bytes, Unicode and first occurrences") { jlvm =>

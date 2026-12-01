@@ -2,7 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, DecodeFailure, DecodeReason, Preview, ValueKind}
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.test.stack.StackProbe
 
@@ -57,9 +57,14 @@ object ProgramStackSuite extends SimpleIOSuite {
         case other                     => other
       }
     }
-    StackProbe.fits("the refused form")(form.flatMap(Parser.fromCanonical).leftMap(_.message)) { r =>
-      expect(r.left.exists(_.startsWith("expr.path.path.")), s"a refusal with the path from the root, got ${r.left.map(_.take(80))}")
-        .and(expect(r.left.exists(_.endsWith(": expected text, got int")), s"the leaf's refusal, got ${r.left.map(_.takeRight(80))}"))
+    StackProbe.fits("the refused form")(form.flatMap(Parser.fromCanonical)) {
+      case Left(e @ JlvmError.Malformed(JlvmError.MalformedReason.Decode(DecodeFailure(path, reason)))) =>
+        expect
+          .same(List("expr", "path", "path").map(Preview.of), path.take(3))
+          .and(expect.same(DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Int), reason))
+          .and(expect(e.message.startsWith("expr.path.path."), s"the rendered path is from the root: ${e.message.take(80)}"))
+          .and(expect(e.message.endsWith(": expected text, got int"), s"the rendered leaf refusal: ${e.message.takeRight(80)}"))
+      case other => failure(s"expected a decode refusal, got ${other.map(_ => "a program")}")
     }
   }
 

@@ -6,6 +6,8 @@ import cats.effect.IO
 
 import scala.annotation.tailrec
 
+import xyz.kd5ujc.test.fixture
+
 import org.scalacheck.Gen
 import weaver.SimpleIOSuite
 import weaver.scalacheck.{CheckConfig, Checkers}
@@ -20,7 +22,7 @@ object CodePointOrderSuite extends SimpleIOSuite with Checkers {
 
   override def checkConfig: CheckConfig = CheckConfig.default.withMinimumSuccessful(500)
 
-  private def get[A](e: Either[Any, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e: Either[Any, A]): A = e.fixture
 
   private def mapOf(keys: Iterable[String]): CanonicalEntries[CanonicalValue] =
     get(CanonicalValue.map(keys.zipWithIndex.map { case (k, i) => k -> CanonicalValue.CInt(i.toLong) })).entries

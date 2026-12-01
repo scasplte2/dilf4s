@@ -3,6 +3,7 @@ package xyz.kd5ujc.jlvm
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue}
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.hex
 import weaver.SimpleIOSuite
@@ -10,7 +11,7 @@ import weaver.SimpleIOSuite
 /** The JSON surface's conversions: stack-safe at the deepest value, and rendering without converting. */
 object JsonSurfaceSuite extends SimpleIOSuite {
 
-  private def get[A](e: Either[?, A]): A = e.fold(err => sys.error(err.toString), identity)
+  private def get[A](e: Either[?, A]): A = e.fixture
   private def text(s:   String): CanonicalValue = get(CanonicalValue.text(s))
   private def arr(vs:   CanonicalValue*): CanonicalValue = get(CanonicalValue.array(vs.toVector))
   private def obj(kvs:  (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs))

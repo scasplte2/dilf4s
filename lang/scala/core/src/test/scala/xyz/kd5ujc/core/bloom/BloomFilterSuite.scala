@@ -4,6 +4,7 @@ import scala.util.Random
 
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
@@ -60,7 +61,7 @@ object BloomFilterSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("parameters are validated and mismatched filters do not combine") {
-    val small = BloomParams(1024, 3).toOption.get
+    val small = BloomParams(1024, 3).fixture
     expect
       .same(Left(BloomError.InvalidBits(1000, BloomParams.MinBits, BloomParams.MaxBits)), BloomParams(1000, 4))
       .and(expect.same(Left(BloomError.InvalidHashes(0, BloomParams.MaxHashes)), BloomParams(2048, 0)))
@@ -69,7 +70,7 @@ object BloomFilterSuite extends SimpleIOSuite with Checkers {
 
   pureTest("a refused encoding never renders the values it was given") {
     val huge = xyz.kd5ujc.core.canonical.CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
-    val fields = CanonicalValue.map(List("m" -> huge, "k" -> huge, "b" -> huge)).fold(e => sys.error(e.toString), identity)
+    val fields = CanonicalValue.map(List("m" -> huge, "k" -> huge, "b" -> huge)).fixture
     expect
       .same(Left(BloomError.InvalidFields), BloomFilter.decode[Sha256](fields))
       .and(expect.same(Left(BloomError.InvalidShape), BloomFilter.decode[Sha256](huge)))

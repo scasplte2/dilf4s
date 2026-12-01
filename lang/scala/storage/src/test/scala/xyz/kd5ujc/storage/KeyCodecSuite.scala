@@ -3,6 +3,7 @@ package xyz.kd5ujc.storage
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue.CText
 import xyz.kd5ujc.storage.ByteOrder.unsigned
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
@@ -10,8 +11,6 @@ import weaver.SimpleIOSuite
 import weaver.scalacheck.Checkers
 
 object KeyCodecSuite extends SimpleIOSuite with Checkers {
-
-  private final case class FixtureFailure[E](error: E) extends RuntimeException(s"invalid fixture: $error")
 
   private def preservesOrder[K](gen: Gen[K])(implicit K: KeyCodec[K], O: Ordering[K], S: cats.Show[K]) =
     forall(Gen.zip(gen, gen)) {
@@ -84,7 +83,7 @@ object KeyCodecSuite extends SimpleIOSuite with Checkers {
     forall(Gen.zip(Gen.long, Gen.alphaStr, Gen.long, Gen.alphaStr)) {
       case (a1, a2, b1, b2) =>
         val K = KeyCodec[(Long, CText)]
-        val (ta, tb) = (CanonicalValue.text(a2).toOption.get, CanonicalValue.text(b2).toOption.get)
+        val (ta, tb) = (CanonicalValue.text(a2).fixture, CanonicalValue.text(b2).fixture)
         val expected = math.signum(Ordering[(Long, String)].compare((a1, a2), (b1, b2)))
         expect
           .same(expected, math.signum(unsigned.compare(K.encode((a1, ta)), K.encode((b1, tb)))))
@@ -112,9 +111,9 @@ object KeyCodecSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("a canonical value whose encoding is past the ceiling is a Codec failure naming the limit, never a throw") {
-    val abc = CanonicalValue.text("abc").fold(e => throw FixtureFailure(e), identity)
+    val abc = CanonicalValue.text("abc").fixture
     val heavy =
-      (1 to 70).foldLeft[CanonicalValue](abc)((x, _) => CanonicalValue.array(Vector(x, x)).fold(e => throw FixtureFailure(e), identity))
+      (1 to 70).foldLeft[CanonicalValue](abc)((x, _) => CanonicalValue.array(Vector(x, x)).fixture)
     val refused = Left(
       StoreError.Encoding(
         StoreContext.Value,

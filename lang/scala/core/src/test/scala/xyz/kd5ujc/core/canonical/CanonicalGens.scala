@@ -2,6 +2,7 @@ package xyz.kd5ujc.core.canonical
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
@@ -9,10 +10,10 @@ import scodec.bits.ByteVector
 object CanonicalGens {
 
   /** The integer `n`, which a test knows is within [[CanonicalValue.MaxIntegerBits]]. */
-  def int(n: BigInt): CInt = CanonicalValue.int(n).fold(e => sys.error(e.toString), identity)
+  def int(n: BigInt): CInt = CanonicalValue.int(n).fixture
 
   /** A test value's canonical CBOR: every one is far within [[Cbor.MaxEncodedBytes]], so a refusal fails the test. */
-  def encoded(v: CanonicalValue): FlatBytes = Cbor.encode(v).fold(e => sys.error(e.toString), identity)
+  def encoded(v: CanonicalValue): FlatBytes = Cbor.encode(v).fixture
 
   /**
    * The CBOR of the integer `n` in canonical form, of any width: the bytes [[Cbor.encode]] writes when `n` is a value,
@@ -49,7 +50,7 @@ object CanonicalGens {
     for {
       n <- bigInt
       d <- bigInt.map(_.abs + 1)
-    } yield Ratio.of(n, d).fold(e => sys.error(e.toString), identity)
+    } yield Ratio.of(n, d).fixture
 
   private val char: Gen[String] = Gen.frequency(
     8 -> Gen.alphaNumChar.map(_.toString),
@@ -62,8 +63,8 @@ object CanonicalGens {
     Gen.const(CNull),
     Gen.oneOf(True, False),
     bigInt.map(int),
-    ratio.map(r => CanonicalValue.number(r).fold(e => sys.error(e.toString), identity)),
-    text.map(t => CanonicalValue.text(t).fold(e => sys.error(e.toString), identity)),
+    ratio.map(r => CanonicalValue.number(r).fixture),
+    text.map(t => CanonicalValue.text(t).fixture),
     Gen.listOf(Gen.choose(Byte.MinValue, Byte.MaxValue)).map(bs => CBytes(ByteVector(bs)))
   )
 
@@ -75,23 +76,23 @@ object CanonicalGens {
         1 -> Gen
           .choose(0, 4)
           .flatMap(Gen.listOfN(_, value(depth - 1)))
-          .map(vs => CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)),
+          .map(vs => CanonicalValue.array(vs.toVector).fixture),
         1 -> Gen
           .choose(0, 4)
           .flatMap(Gen.listOfN(_, Gen.zip(text, value(depth - 1))))
-          .map(kvs => CanonicalValue.map(kvs.toMap).fold(e => sys.error(e.toString), identity))
+          .map(kvs => CanonicalValue.map(kvs.toMap).fixture)
       )
 
   /** Terminating decimals only: `unscaled / 10^scale`. */
   val decimal: Gen[Ratio] =
-    Gen.zip(bigInt, Gen.choose(0, 30)).map { case (u, k) => Ratio.fromDecimal(u, k).fold(e => sys.error(e.toString), identity) }
+    Gen.zip(bigInt, Gen.choose(0, 30)).map { case (u, k) => Ratio.fromDecimal(u, k).fixture }
 
   private val jsonScalar: Gen[CanonicalValue] = Gen.oneOf(
     Gen.const(CNull),
     Gen.oneOf(True, False),
     bigInt.map(int),
-    decimal.map(r => CanonicalValue.number(r).fold(e => sys.error(e.toString), identity)),
-    text.map(t => CanonicalValue.text(t).fold(e => sys.error(e.toString), identity))
+    decimal.map(r => CanonicalValue.number(r).fixture),
+    text.map(t => CanonicalValue.text(t).fixture)
   )
 
   /** Values with a JSON rendering: no bytes, only terminating rationals. */
@@ -103,10 +104,10 @@ object CanonicalGens {
         1 -> Gen
           .choose(0, 4)
           .flatMap(Gen.listOfN(_, jsonValue(depth - 1)))
-          .map(vs => CanonicalValue.array(vs.toVector).fold(e => sys.error(e.toString), identity)),
+          .map(vs => CanonicalValue.array(vs.toVector).fixture),
         1 -> Gen
           .choose(0, 4)
           .flatMap(Gen.listOfN(_, Gen.zip(text, jsonValue(depth - 1))))
-          .map(kvs => CanonicalValue.map(kvs.toMap).fold(e => sys.error(e.toString), identity))
+          .map(kvs => CanonicalValue.map(kvs.toMap).fixture)
       )
 }

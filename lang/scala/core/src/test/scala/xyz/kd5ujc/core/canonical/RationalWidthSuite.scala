@@ -11,6 +11,7 @@ import scala.annotation.tailrec
 import xyz.kd5ujc.core.canonical.CanonicalError._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.{ByteVector, hex}
 import weaver.SimpleIOSuite
@@ -32,7 +33,7 @@ object RationalWidthSuite extends SimpleIOSuite {
   }
 
   private def rational(n: BigInt, d: BigInt): CanonicalValue =
-    CanonicalValue.number(Ratio.of(n, d).fold(e => sys.error(e.toString), identity)).fold(e => sys.error(e.toString), identity)
+    CanonicalValue.number(Ratio.of(n, d).fixture).fixture
 
   /** Tag 30 around `[n, d]`, whatever `n` and `d` are. */
   private def rationalBytes(n: BigInt, d: BigInt): ByteVector =
@@ -66,7 +67,7 @@ object RationalWidthSuite extends SimpleIOSuite {
   test("k maximal rationals take exactly k gcds, each of operands within the bound") {
     val (n, d) = fibonacci(Max)
     val k = 8
-    val maximal = CanonicalValue.array(Vector.fill(k)(rational(n, d))).fold(e => sys.error(e.toString), identity)
+    val maximal = CanonicalValue.array(Vector.fill(k)(rational(n, d))).fixture
     val bytes = CanonicalGens.encoded(maximal)
     counted(bytes).map {
       case (decoded, calls, widest) =>
@@ -118,7 +119,7 @@ object RationalWidthSuite extends SimpleIOSuite {
   }
 
   pureTest("no rational is built that decoding refuses: the constructor checks the width after reducing") {
-    def built(n: BigInt, d: BigInt) = Ratio.of(n, d).fold(e => sys.error(e.toString), identity)
+    def built(n: BigInt, d: BigInt) = Ratio.of(n, d).fixture
     expect
       .same(Left(RationalTooWide(Max)), CanonicalValue.number(built(Edge, 3)))
       .and(expect.same(Left(RationalTooWide(Max)), CanonicalValue.number(built(3, Edge))))

@@ -3,6 +3,7 @@ package xyz.kd5ujc.models
 import xyz.kd5ujc.core.bloom.{BloomFilter, BloomParams}
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.models.bloom.{BloomFilter => Wire}
+import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
@@ -17,7 +18,7 @@ object BloomSchemaSuite extends SimpleIOSuite with Checkers {
 
   private val items: Gen[List[ByteVector]] = Gen.listOf(Gen.listOfN(8, Gen.choose(Byte.MinValue, Byte.MaxValue)).map(ByteVector(_)))
   private val params: Gen[BloomParams] =
-    Gen.zip(Gen.choose(6, 12), Gen.choose(1, 32)).map { case (e, k) => BloomParams(1 << e, k).toOption.get }
+    Gen.zip(Gen.choose(6, 12), Gen.choose(1, 32)).map { case (e, k) => BloomParams(1 << e, k).fixture }
   implicit private val show: cats.Show[(BloomParams, List[ByteVector])] = cats.Show.fromToString
 
   test("the hand-written Bloom codec encodes and decodes exactly as the generated bloom-filter codec") {

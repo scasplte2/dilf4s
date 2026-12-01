@@ -43,6 +43,12 @@ object Options {
   enum Error {
     case InvalidNumber(option: String, input: String)
     case UnknownOption(input: String)
+    case UnknownSource(input: String, known: Vector[String])
+  }
+
+  /** An option the run refuses once it knows what the option can name. */
+  final case class Rejected(error: Error) extends RuntimeException {
+    override def getMessage: String = error.toString
   }
 
   private def num[A](name: String, v: String, f: String => Option[A]): Either[Error, A] = f(v).toRight(Error.InvalidNumber(name, v))
@@ -610,7 +616,7 @@ object DiffFuzz extends IOApp {
                   Corpus.load.flatMap { corpus =>
                     val gen = new Generator(corpus, rs.attempt, o.source)
                     o.source.filterNot(gen.names.contains).fold(campaign(o, rs, gen, seed)) { s =>
-                      IO.raiseError(new IllegalArgumentException(s"--source $s: one of ${gen.names.mkString(", ")}"))
+                      IO.raiseError(Options.Rejected(Options.Error.UnknownSource(s, gen.names)))
                     }
                   }
               }

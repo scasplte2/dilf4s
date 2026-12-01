@@ -8,6 +8,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.hash.{Digest, DomainTag, HashError, Hasher, Sha256}
 import xyz.kd5ujc.models.diagnostic_vectors.DiagnosticVectors
+import xyz.kd5ujc.test.fixture
 
 import weaver.SimpleIOSuite
 
@@ -22,7 +23,7 @@ object DiagnosticsSuite extends SimpleIOSuite {
   private val MessageBound = 2 * PreviewBound + 256
   private val Huge = 1 << 20
 
-  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fixture
 
   private def bounded(what: String, rendered: String, bound: Int = MessageBound) =
     expect(rendered.length <= bound, s"$what renders ${rendered.length} characters, more than $bound")
@@ -105,12 +106,11 @@ object DiagnosticsSuite extends SimpleIOSuite {
     val record = CanonicalDecoder.record[Unit](Set("a"))(_ => ().asRight)
     val small = CanonicalValue.map(List("a" -> CInt(1), "zz" -> CInt(1), "é" -> CInt(1), "aaa" -> CInt(1), "b" -> CInt(1)))
     val many = CanonicalValue.map((0 until 4096).map(i => s"${"u" * 256}$i" -> CInt(i)))
+    val refused = record.decode(small.fixture)
     expect
-      .same(
-        Left("<root>: 4 unknown keys, the first \"b\" (UTF-8 length 1)"),
-        small.leftMap(_.toString).flatMap(record.decode(_).leftMap(_.message))
-      )
-      .and(many.toOption.map(record.decode).fold(failure("a map")) {
+      .same(Left(DecodeFailure(Nil, DecodeReason.UnknownKeys(4, Preview.of("b")))), refused)
+      .and(expect.same(Left("<root>: 4 unknown keys, the first \"b\" (UTF-8 length 1)"), refused.leftMap(_.message)))
+      .and(record.decode(many.fixture) match {
         case Left(f) =>
           bounded("unknown keys", f.message).and(expect.same(DecodeReason.UnknownKeys(4096, Preview.of("u" * 256 + "0")), f.reason))
         case Right(_) => failure("4096 unknown keys accepted")
@@ -120,13 +120,14 @@ object DiagnosticsSuite extends SimpleIOSuite {
   pureTest("no alternative fitting a map of many keys is a count, never the keys") {
     val many = CanonicalValue.map((0 until 4096).map(i => s"${"u" * 256}$i" -> CInt(i)))
     val one: CanonicalDecoder[Int] = _ => Right(1)
-    val r = many.toOption.map(Codec.selectAlternative[Int](_, List((Set("a"), Set("a"), one))))
-    expect.same(Some(Left("<root>: no alternative fits a map of 4096 keys")), r.map(_.leftMap(_.message)))
+    val r = Codec.selectAlternative[Int](many.fixture, List((Set("a"), Set("a"), one)))
+    expect
+      .same(Left(DecodeFailure(Nil, DecodeReason.NoMapAlternative(4096))), r)
+      .and(expect.same(Left("<root>: no alternative fits a map of 4096 keys"), r.leftMap(_.message)))
   }
 
   pureTest("a 1 MiB caller key on a failure's path is a preview") {
-    val r = CanonicalValue.map(List("k" * Huge -> txt("not an int"))).toOption.map(Codec.textMap(Codec.int).decoder.decode)
-    r.fold(failure("a map")) {
+    Codec.textMap(Codec.int).decoder.decode(CanonicalValue.map(List("k" * Huge -> txt("not an int"))).fixture) match {
       case Left(f)  => f.path.foldMap(kept).and(bounded("path", f.message)).and(bounded("failure", f.toString))
       case Right(_) => failure("text accepted as an int")
     }

@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Preview}
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -43,7 +44,7 @@ object HasherSuite extends SimpleIOSuite with Checkers {
   }
 
   test("tagged hash is H(H(tag) || H(tag) || msg)") {
-    val tag = DomainTag("dilf4s/test/v1").toOption.get
+    val tag = DomainTag("dilf4s/test/v1").fixture
     forall { (bytes: Array[Byte]) =>
       val sha = (b: Array[Byte]) => MessageDigest.getInstance("SHA-256").digest(b)
       val t = sha(tag.value.getBytes(UTF_8))
@@ -52,8 +53,8 @@ object HasherSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("different tags separate domains for identical content") {
-    val leaf = TaggedHash[Sha256](DomainTag("dilf4s/mpt/leaf/v1").toOption.get)
-    val node = TaggedHash[Sha256](DomainTag("dilf4s/mpt/branch/v1").toOption.get)
+    val leaf = TaggedHash[Sha256](DomainTag("dilf4s/mpt/leaf/v1").fixture)
+    val node = TaggedHash[Sha256](DomainTag("dilf4s/mpt/branch/v1").fixture)
     val v = CanonicalValue.CInt(42)
     expect(leaf.value(v) != node.value(v), "domains must not collide")
       .and(expect.same(Right(leaf(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v))), leaf.value(v)))

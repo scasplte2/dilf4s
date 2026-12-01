@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import xyz.kd5ujc.test.fixture
+
 import org.scalacheck.Gen
 import weaver.SimpleIOSuite
 import weaver.scalacheck.{CheckConfig, Checkers}
@@ -9,7 +11,7 @@ object KeyOrderingSuite extends SimpleIOSuite with Checkers {
 
   override def checkConfig: CheckConfig = CheckConfig.default.withMinimumSuccessful(2000)
 
-  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fold(e => sys.error(e.toString), identity)
+  private def txt(s: String): CanonicalValue = CanonicalValue.text(s).fixture
 
   /** Code points either side of every UTF-8 width boundary and of the surrogate range. */
   private val keyChar: Gen[String] =
@@ -31,7 +33,7 @@ object KeyOrderingSuite extends SimpleIOSuite with Checkers {
     forall(Gen.listOfN(30, key)) { keys =>
       val m = CanonicalValue
         .map(keys.zipWithIndex.map { case (k, i) => k -> CanonicalValue.CInt(i) }.toMap)
-        .fold(e => sys.error(e.toString), identity)
+        .fixture
       expect(CanonicalGens.encoded(m) == BufferedCbor.encode(m))
     }
   }
