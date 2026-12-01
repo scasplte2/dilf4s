@@ -10,6 +10,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.models.merkle_vectors.MerkleProofKind
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -79,22 +80,18 @@ object ProofOpsSuite extends IOSuite {
       val emptyRoot = str(f.trie.hcursor.downField("emptyRoot"))
       val merkleRows = get(f.merkle.hcursor.downField("malformed").as[List[Json]])
       val trieRows = get(f.trie.hcursor.downField("malformed").as[List[Json]])
-      val short = HashError.InvalidLength("SHA-256", 32L, 31L)
-      // rows whose refusal the fixture fixes outright, beside the reference decoder's for every row
-      val pinned: Map[String, MerkleError] = Map(
-        "index-equals-size" -> MerkleError.IndexOutOfRange(3, 3),
-        "short-digest"      -> MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.Path(0), short))
-      )
+      // each row's exact refusal is pinned where the vectors are generated (MerkleVectors, TrieVectors); here, that the
+      // JLVM carries the reference's refusal whole, as the Crypto error's cause
       val merkle = merkleRows.foldMap { c =>
         val (name, proof) = (str(c.hcursor.downField("name")), cbor(str(c.hcursor.downField("cbor"))))
-        val (op, reference, r) = str(c.hcursor.downField("kind")) match {
-          case "inclusion" =>
+        val (op, reference, r) = get(MerkleProofKind.fromWire(str(c.hcursor.downField("kind"))).toRight(MissingFixture.Named(name))) match {
+          case MerkleProofKind.Inclusion =>
             (
               Op.MerkleVerify,
               MerkleCodec.decodeInclusion[Sha256](proof).map(_ => ()),
               call(f.jlvm, Op.MerkleVerify, headOf(emptyRoot, 3), CBytes(ByteVector(1)), proof)
             )
-          case _ =>
+          case MerkleProofKind.Consistency =>
             (
               Op.MerkleConsistencyVerify,
               MerkleCodec.decodeConsistency[Sha256](proof).map(_ => ()),
@@ -105,7 +102,6 @@ object ProofOpsSuite extends IOSuite {
         expect
           .same(MerkleErrorKind.fromWire(str(c.hcursor.downField("error"))), refusal.map(_.kind))
           .and(expect.same(refusal.map(merkleRefused(op, _)), Some(r)))
-          .and(pinned.get(name).foldMap(e => expect.same(Some(e), refusal)))
       }
       val trie = trieRows.foldMap { c =>
         val md = get(c.hcursor.downField("mode").as[Json])

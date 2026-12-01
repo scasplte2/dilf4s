@@ -46,6 +46,13 @@ object Proofs {
   private def hashing[H](tagged: Boolean)(using Hasher[H]): MerkleHashing[H] =
     if (tagged) MerkleHashing.tagged[H] else MerkleHashing.rfc6962[H]
 
+  /**
+   * `f` of each element with its index, in order, stopping at the first refusal: nothing past it is read, indexed or
+   * copied, so a refusal of an early element costs nothing for the rest of a caller's list.
+   */
+  private def indexed[A, E, B](as: java.util.List[A])(f: (A, Int) => Either[E, B]): Either[E, Vector[B]] =
+    as.asScala.to(LazyList).foldLeftM(Vector.empty[B])((done, a) => f(a, done.size).map(done :+ _))
+
   /** `d` as a digest of `H`: its length is checked on a view, so a refused array is never copied. */
   private def digestOf[H](d: Array[Byte])(using h: Hasher[H]): Either[xyz.kd5ujc.core.hash.HashError, Digest[H]] =
     Digest.fromBytes[H](ByteVector.view(d)).flatMap(_ => Digest.fromBytes[H](bv(d)))
@@ -54,7 +61,7 @@ object Proofs {
   private def digests[H](subject: Int => MerkleError.DigestSubject)(ds: java.util.List[Array[Byte]])(
     using h: Hasher[H]
   ): Either[MerkleError, Vector[Digest[H]]] =
-    ds.asScala.toVector.foldLeftM(Vector.empty[Digest[H]])((done, d) => digest[H](d, subject(done.size)).map(done :+ _))
+    indexed(ds)((d, i) => digest[H](d, subject(i)))
 
   private def digest[H](d: Array[Byte], subject: MerkleError.DigestSubject)(using h: Hasher[H]): Either[MerkleError, Digest[H]] =
     digestOf[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
@@ -274,10 +281,8 @@ object Proofs {
   private def trieRootOf[H](h: Hasher[H], m: KeyMode, entries: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]) = {
     given Hasher[H] = h
     trie(
-      entries.asScala.toList.zipWithIndex.traverse {
-        case (e, i) => digestOf[H](e.getValue).bimap(trieDigest(TrieError.DigestSubject.ValueHash(i)), bv(e.getKey) -> _)
-      }
-        .flatMap(Trie.fromEntries[H](m, _)(using TrieHashing.tagged[H]))
+      indexed(entries)((e, i) => digestOf[H](e.getValue).bimap(trieDigest(TrieError.DigestSubject.ValueHash(i)), bv(e.getKey) -> _))
+        .flatMap(es => Trie.fromEntries[H](m, es.toList)(using TrieHashing.tagged[H]))
         .map(_.root.bytes.toArray)
     )
   }
@@ -661,11 +666,7 @@ object Proofs {
   private def proof(
     p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof
   ): Either[PoseidonMerkleError, PoseidonMerkleProof] =
-    p.siblings()
-      .asScala
-      .toVector
-      .zipWithIndex
-      .traverse { case (s, i) => fr(s).leftMap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Sibling(i))) }
+    indexed(p.siblings())((s, i) => fr(s).leftMap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Sibling(i))))
       .flatMap(PoseidonMerkleProof.from(BigInt(p.position()), _))
 
   def poseidonProofCheck(p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof): Result[xyz.kd5ujc.dilf4s.Poseidon.MerkleProof, JPoseidonMerkleError] =
@@ -711,9 +712,9 @@ object Proofs {
     poseidonTree(PoseidonMerkleProof.fromCanonical(v).map(proofOf))
 
   private def tree(depth: Int, entries: java.util.List[java.util.Map.Entry[java.math.BigInteger, java.math.BigInteger]]) =
-    entries.asScala.toList.zipWithIndex.traverse {
-      case (e, i) => fr(e.getValue).bimap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Entry(i)), BigInt(e.getKey) -> _)
-    }
+    indexed(entries)((e, i) =>
+      fr(e.getValue).bimap(PoseidonMerkleProof.element(PoseidonMerkleError.ElementSubject.Entry(i)), BigInt(e.getKey) -> _)
+    )
       .flatMap(es => PoseidonMerkleTree.empty(depth).flatMap(_.insertAll(es)))
 
   def poseidonTreeRoot(

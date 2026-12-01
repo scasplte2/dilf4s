@@ -72,6 +72,32 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.poseidonMerkleError(c._1))))
   }
 
+  /** A list whose elements past the first must never be read: reading one stops the test with that index. */
+  final private case class ReadPastRefusal(index: Int) extends RuntimeException(s"element $index was read past a refusal")
+  private def onlyFirst[A](first: A): java.util.List[A] = new java.util.AbstractList[A] {
+    def size: Int = 1000000
+    def get(index: Int): A = if (index == 0) first else throw ReadPastRefusal(index)
+  }
+
+  pureTest("a refusal of the first element of a caller's list reads nothing past it") {
+    def err[A, E](result: Result[A, E]): Option[E] = result match {
+      case e: Result.Err[A, E] => Some(e.error())
+      case _                   => None
+    }
+    val entry: java.util.Map.Entry[Array[Byte], Array[Byte]] = new java.util.AbstractMap.SimpleEntry(Array[Byte](0), new Array[Byte](31))
+    expect
+      .same(
+        Some(new JMerkle.Encoding("leaf hash 0: InvalidLength(SHA-256,32,31)")),
+        err(Proofs.merkleRoot(true, Algorithm.SHA_256, onlyFirst(new Array[Byte](31))))
+      )
+      .and(
+        expect.same(
+          Some(new JTrie.Encoding("value hash 0: InvalidLength(SHA-256,32,31)")),
+          err(Proofs.trieRoot(Algorithm.SHA_256, KeyMode.fixed(1).toOption.get, onlyFirst(entry)))
+        )
+      )
+  }
+
   pureTest("the Java API's own arguments are named by their typed subjects") {
     val r = Fr.Modulus.bigInteger
     val proof = new Poseidon.MerkleProof(BigInteger.ONE, List(BigInteger.ZERO, r).asJava)
