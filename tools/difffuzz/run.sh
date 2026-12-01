@@ -17,7 +17,19 @@ else
   (cd lang/rust/native && cargo build --locked --release --quiet -p dilf4s-difffuzz)
   [[ -d node_modules ]] || npm ci --silent
   npm run build --prefix lang/ts --silent
-  classpath=$(tools/sbt -batch -error "export jlvm/Test/fullClasspath" | tail -n 1)
+  # sbt can print after the exported line on a runner, so the classpath is the line that starts with the JLVM's test
+  # classes, found as CI's Scala job finds it, not the last line printed
+  # sbt writes build errors to standard output too, so a failed export prints what it captured before stopping
+  status=0
+  exported=$(tools/sbt -batch -error "export jlvm/Test/fullClasspath") || status=$?
+  if [[ "$status" -ne 0 ]]; then
+    printf 'tools/sbt "export jlvm/Test/fullClasspath" failed (%s):\n%s\n' "$status" "$exported" >&2
+    exit "$status"
+  fi
+  classpath=$(grep -m 1 -E '^/.*/jlvm/target/scala-[^/]+/test-classes' <<<"$exported") || {
+    printf 'no JLVM test classpath in the output of tools/sbt "export jlvm/Test/fullClasspath":\n%s\n' "$exported" >&2
+    exit 1
+  }
 fi
 
 exec java -Xss8m -Xmx4g -cp "$classpath" xyz.kd5ujc.jlvm.difffuzz.DiffFuzz "$@"
