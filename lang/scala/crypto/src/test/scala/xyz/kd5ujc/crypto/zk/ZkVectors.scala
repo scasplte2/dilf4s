@@ -211,7 +211,7 @@ object ZkVectors {
       // two faults: the points are read in the order A, B, C, each whole (its coordinates, then its curve), so an
       // earlier point off its curve is an invalid proof although a later one's coordinate is not canonical
       sp1(
-        "A off the curve and B.x equal to p",
+        "A off the curve and B.x.imag equal to p",
         f.vkey,
         f.publicValues,
         setWord(setWord(p, 4, (wordAt(p, 4) + 1).mod(Bn254.P)), 5, Bn254.P),

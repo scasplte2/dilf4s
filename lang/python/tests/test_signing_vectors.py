@@ -98,6 +98,7 @@ def test_verification_verdicts() -> None:
 
 
 def test_verifying_key_decoding() -> None:
+    assert len(VECTORS["keyDecoding"]) == 103, "every keyDecoding row is a signing key's or a verifying key's"
     rows = [c for c in VECTORS["keyDecoding"] if c["part"] == "verifyingKey"]
 
     def check(c: Json) -> str | None:

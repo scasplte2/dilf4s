@@ -140,7 +140,8 @@ object SigningRejections {
     val sha512 = (b: ByteVector) => xyz.kd5ujc.core.hash.Hasher[xyz.kd5ujc.core.hash.Sha512].digest(b).bytes
     val expanded = sha512(seed)
     val clamped = expanded.take(32).update(0, (expanded(0) & 0xf8).toByte).update(31, ((expanded(31) & 0x7f) | 0x40).toByte)
-    val identity = smallOrder(12)
+    val identity = le32(p25519 + 1)
+    FixtureViolation.ensure(edwards(identity).exists(_.isIdentity), FixtureInvariant.NotTheIdentity)
     val challenge = Scalar.fromBytesModOrderWide(sha512(identity ++ vk ++ abc).toArray)
     val nonCanonicalR = identity ++ ByteVector.view(challenge.multiply(Scalar.fromBytesModOrder(clamped.toArray)).toByteArray)
     val nonce = Scalar.fromBytesModOrderWide(sha512(expanded.drop(32) ++ abc).toArray)
