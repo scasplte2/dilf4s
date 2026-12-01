@@ -391,9 +391,9 @@ function claims(values: readonly Value[]): boolean {
   return total <= MAX_PROOF_WEIGHT;
 }
 
-const merkleTooLarge = (op: CryptoOp): JlvmError => refused(op, "Merkle", { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) }, "leaf");
+const merkleTooLarge = (op: CryptoOp): JlvmError => refused(op, "Merkle", { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
 
-const trieTooLarge = (op: CryptoOp): JlvmError => refused(op, "Trie", { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) }, "entries");
+const trieTooLarge = (op: CryptoOp): JlvmError => refused(op, "Trie", { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
 
 /** A SHA-256 digest: bytes (`Type`) of 32 bytes (`Crypto`, caused by the hash family's `InvalidLength`). */
 function digest(op: CryptoOp, role: Role, v: Value): Out<Uint8Array> {
