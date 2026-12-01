@@ -167,7 +167,19 @@ async fn ed25519() {
 
 #[tokio::test]
 async fn ristretto255() {
+    let v = signing_vectors();
+    let ristretto = |s: &str| matches!(VectorScheme::from_name(s), VectorScheme::Ristretto255Schnorr);
+    let rows = v.verification.iter().filter(|c| ristretto(&c.scheme)).count();
+    let committed: Vec<usize> = v
+        .signing
+        .iter()
+        .filter(|s| ristretto(&s.scheme))
+        .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
+        .collect();
+    assert_eq!(rows, 8, "ristretto255: verification rows, the hedged and legacy nonces among them");
+    assert_eq!(committed, [3, 3, 3], "ristretto255: committed signatures per key");
     let cases = vectors::signatures(scheme(&["ristretto255-Schnorr"])).unwrap();
+    assert_eq!(cases.len(), 17, "ristretto255: every verification row and committed signature is a case");
     check("ristretto255", cases, &[SyscallCode::ED_ADD]).await;
 }
 

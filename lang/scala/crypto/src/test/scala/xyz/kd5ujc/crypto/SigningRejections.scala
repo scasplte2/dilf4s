@@ -12,7 +12,7 @@ import xyz.kd5ujc.crypto.vrf._
 import cafe.cryptography.curve25519.{CompressedEdwardsY, Constants, Scalar}
 import io.circe.Json
 import io.circe.syntax._
-import scodec.bits.ByteVector
+import scodec.bits.{ByteVector, hex}
 
 /**
  * Verification verdicts for docs/specs/signing.md and vrf.md, for every SDK to reproduce: well-formed signatures that
@@ -227,10 +227,15 @@ object SigningRejections {
     val ristretto = {
       val kp = get(Ristretto255Schnorr.seedDerivation.fromSeed(seed))
       val vk = kp.verifying.bytes
-      val sig = get(Ristretto255Schnorr.signWithRandomness(kp.signing, abc, CryptoVectors.randomness)).bytes
+      val hedged = get(Ristretto255Schnorr.signWithRandomness(kp.signing, abc, CryptoVectors.randomness)).bytes
+      // signed under the earlier nonce, `SHA-512(ctx || "nonce" || a || sk) mod L` (`signing.md` 1.5), pinned so the
+      // mutated rows keep their bytes and an old signature keeps verifying
+      val sig =
+        hex"748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bd8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f40a"
       val scheme = "ristretto255-Schnorr"
       List(
-        row[Ristretto255Schnorr](scheme, "valid", vk, abc, sig, Valid),
+        row[Ristretto255Schnorr](scheme, "valid", vk, abc, hedged, Valid),
+        row[Ristretto255Schnorr](scheme, "legacy-nonce", vk, abc, sig, Valid),
         row[Ristretto255Schnorr](scheme, "wrong-message", vk, abd, sig, Invalid),
         row[Ristretto255Schnorr](scheme, "identity-key", ByteVector.low(32), abc, sig, MalformedKey),
         row[Ristretto255Schnorr](scheme, "non-canonical-key", ByteVector(1) ++ ByteVector.low(31), abc, sig, MalformedKey),

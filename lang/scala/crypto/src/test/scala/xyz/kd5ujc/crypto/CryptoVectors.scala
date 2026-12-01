@@ -359,6 +359,16 @@ object CryptoVectorsSuite extends SimpleIOSuite {
     }
   }
 
+  pureTest("ristretto255 nonces are bound to the message: one key and one randomness give a distinct R per message") {
+    CryptoVectors.seeds.foldMap { seed =>
+      val kp = Ristretto255Schnorr.seedDerivation.fromSeed(seed).toOption.get
+      val rs = CryptoVectors.messages.map(m =>
+        Ristretto255Schnorr.signWithRandomness(kp.signing, m, CryptoVectors.randomness).map(_.bytes.take(32))
+      )
+      expect.same(CryptoVectors.messages.size, rs.collect { case Right(r) => r }.distinct.size)
+    }
+  }
+
   test("every committed signature verifies, and public derivation reproduces the address key") {
     Secp256k1.load[IO].map { secp =>
       val instances = new Secp256k1.Instances(secp)

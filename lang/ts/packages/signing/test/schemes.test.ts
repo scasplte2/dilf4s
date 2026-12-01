@@ -212,4 +212,16 @@ describe("ristretto255 Schnorr", { timeout: 60_000 }, () => {
     expect(hexOf(a.bytes)).not.toBe(hexOf(b.bytes));
     expect(expectOk(ristretto255Schnorr.verify(kp.verifying, h("01"), a), "verify") && expectOk(ristretto255Schnorr.verify(kp.verifying, h("01"), b), "verify")).toBe(true);
   });
+
+  test("the hedged nonce is bound to the message: one key and one randomness give a distinct R per message", () => {
+    const kp = expectOk(ristretto255Schnorr.fromSeed(new Uint8Array(32).fill(1)), "kp");
+    const aux = new Uint8Array(32).fill(2);
+    const messages = [h(""), h("01"), h("02")];
+    const sigs = messages.map((m) => expectOk(ristretto255Schnorr.sign(kp.signing, m, aux), "sign").bytes);
+    expect(new Set(sigs.map((s) => hexOf(s.subarray(0, 32)))).size).toBe(3);
+    messages.forEach((m, i) => {
+      expect(ristretto255Schnorr.verifyBytes(kp.verifying.bytes, m, sigs[i] ?? new Uint8Array(0))).toEqual({ ok: true, value: true });
+    });
+    expect(hexOf(expectOk(ristretto255Schnorr.sign(kp.signing, h("01"), aux), "sign").bytes)).toBe(hexOf(sigs[1] ?? new Uint8Array(0)));
+  });
 });

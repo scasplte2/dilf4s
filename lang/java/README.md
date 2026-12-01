@@ -65,10 +65,10 @@ the ones `Backends.load()` returns.
 - **Signing with fresh randomness, key generation and the sigma prover**: they draw from `SecureRandom[F]`, and the
   sigma prover has no public pure form. Sign with your own randomness where a scheme takes it (`Ristretto255.sign`,
   `Secp256k1.bip340Sign`, `Secp256k1.taggedSign`).
-  **`Ristretto255.sign` needs new randomness for every signature.** Its nonce is derived from the randomness and the
-  signing key only, not from the message (`docs/specs/signing.md` §1.5), so the same 32 bytes used by one key for two
-  different messages reveal that key to anyone who sees both signatures. Draw the bytes from `SecureRandom` on each
-  call.
+  **`Ristretto255.sign` should get new randomness for every signature.** Its nonce is hedged: derived from the
+  randomness, the signing key and the message (`docs/specs/signing.md` §1.5), so reusing 32 bytes for two different
+  messages does not reveal the key. Fresh bytes still guard against faults and side channels, so draw them from
+  `SecureRandom` on each call.
 - **BN254 on gnark**: `Zk` runs on the reference's pure engine (`Bn254Engine.reference`); the native one also loads
   only in an effect (`Bn254Engine.gnark[F]`). The JLVM's BN254 operations run on gnark, inside the loaded evaluator.
 - **BIP-39 word lists**: the reference reads its bundled lists in `WordList.load[F]`. Pass the 2048 words to

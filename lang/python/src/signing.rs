@@ -429,10 +429,10 @@ impl PySigningKey {
     /// A signature on `message`. BIP-340, tagged Schnorr and ristretto255 take 32 bytes of `randomness` (the
     /// auxiliary randomness or nonce seed); the others are deterministic and take none. A BIP-340 message is 32 bytes.
     ///
-    /// For ristretto255 the `randomness` must be fresh for every signature (for example `secrets.token_bytes(32)` on
-    /// each call). Its nonce is derived from the randomness and the signing key only, not from the message
-    /// (docs/specs/signing.md section 1.5), so the same randomness used by one key for two different messages reveals
-    /// that key to anyone who sees both signatures. Never reuse a value.
+    /// For ristretto255 the `randomness` should be fresh for every signature (for example `secrets.token_bytes(32)`
+    /// on each call). Its nonce is hedged: derived from the randomness, the signing key and the message
+    /// (docs/specs/signing.md section 1.5), so the same randomness used by one key for two different messages does not
+    /// reveal that key. Fresh randomness still guards against faults and side channels.
     #[pyo3(signature = (message, randomness = None))]
     fn sign(&self, message: &Bound<'_, PyAny>, randomness: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = message.py();

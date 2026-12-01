@@ -89,17 +89,39 @@ In both schemes:
 
 ### 1.5 ristretto255 Schnorr (FROST ciphersuite)
 
-This is the single-signer form of FROST(ristretto255, SHA-512), RFC 9591. Let `ctx = "FROST-RISTRETTO255-SHA512-v1"`:
+This is a single-signer Schnorr signature that verifies under the rule of FROST(ristretto255, SHA-512), RFC 9591. Its
+signer is a dilf4s construction: the nonce is hedged, bound to the message as well as to fresh randomness and the
+secret. Let `ctx = "FROST-RISTRETTO255-SHA512-v1"`:
 
-- `H2(m) = SHA-512(ctx ‖ "chal" ‖ m) mod L`
-- `H3(m) = SHA-512(ctx ‖ "nonce" ‖ m) mod L`
+- `H2(m) = SHA-512(ctx ‖ "chal" ‖ m) mod L`, RFC 9591's challenge hash.
+- `Hn(m) = SHA-512(ctx ‖ "hedged-nonce-v1" ‖ m) mod L`, the signer's nonce hash.
 
 Signing:
 
-- `k = H3(a ‖ sk)`, where `a` is 32 bytes of fresh randomness (`42…42` in the vectors).
+- `k = Hn(a ‖ sk ‖ M)`, where `a` is 32 bytes of fresh randomness (`42…42` in the vectors), `sk` is the 32-byte
+  canonical little-endian secret scalar, and `M` is the message bytes, of any length including zero. `a` and `sk` are
+  fixed width, so the input needs no length prefix.
 - `R = [k]G`.
 - `c = H2(R ‖ PK ‖ M)`.
 - `z = k + c · sk mod L`.
+
+The nonce follows the precedents that bind it to the message. RFC 8032 derives it deterministically from the secret
+and the message. BIP-340 hashes fresh auxiliary randomness, the secret and the message. schnorrkel (sr25519) draws it
+from a transcript that has absorbed the message and is then keyed with the secret and fresh randomness. So reusing
+`a` for two different messages under one key gives two unrelated nonces and does not reveal `sk`. `a` should still be
+fresh for every signature: it protects against faults and side channels in the deterministic part, and a repeated `a`
+with the same message repeats the same signature.
+
+`Hn`'s label begins with a byte that no RFC 9591 label begins with, so no nonce input collides with an input of
+RFC 9591's hashes. In particular an empty `M` does not reproduce RFC 9591's `nonce_generate(a, sk)`, which is
+`SHA-512(ctx ‖ "nonce" ‖ a ‖ sk) mod L`.
+
+FROST threshold signing is outside this rule. Its participants commit to nonces before the message exists, so they
+generate them as RFC 9591 §4.1 does.
+
+Signatures made under the earlier derivation, `k = SHA-512(ctx ‖ "nonce" ‖ a ‖ sk) mod L`, still verify: the
+verification rule never sees the nonce. The `verification` vectors keep one such signature (`legacy-nonce`), and their
+mutated rows are built from it.
 
 Verification:
 

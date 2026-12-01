@@ -31,7 +31,8 @@ type RistrettoPoint = InstanceType<typeof ristretto255.Point>;
 const NAME = "ristretto255-Schnorr";
 const CONTEXT = "FROST-RISTRETTO255-SHA512-v1";
 const H2 = utf8ToBytes(`${CONTEXT}chal`);
-const H3 = utf8ToBytes(`${CONTEXT}nonce`);
+/** The signer's hedged nonce hash `Hn` (`signing.md` 1.5), bound to the message; not RFC 9591's `H3`. */
+const HN = utf8ToBytes(`${CONTEXT}hedged-nonce-v1`);
 
 const hashToScalar = (label: Uint8Array, ...parts: readonly Uint8Array[]): bigint => mod(leToBig(sha512(concat(label, ...parts))), L);
 
@@ -79,7 +80,7 @@ const publicOf = (sk: Uint8Array): Uint8Array => mulBase(leToBig(sk)).toBytes();
 /** A signature by the secret `sk` over a message read once, with 32 bytes of nonce randomness, all owned and checked. */
 function signWith(sk: Uint8Array, message: Uint8Array, randomness: Uint8Array): Signature<typeof NAME> {
   const x = leToBig(sk);
-  const k = hashToScalar(H3, randomness, sk);
+  const k = hashToScalar(HN, randomness, sk, message);
   const r = mulBase(k).toBytes();
   const c = hashToScalar(H2, r, publicOf(sk), message);
   return signatureOf(NAME, concat(r, scalarBytes(k + c * x)));
@@ -127,7 +128,10 @@ const verify = (kb: Uint8Array, message: Uint8Array, sb: Uint8Array): boolean =>
 };
 
 export interface Ristretto255Scheme extends SchemeCodec<typeof NAME>, Verifier<typeof NAME>, SeedDerivation<typeof NAME> {
-  /** `k = H3(randomness || sk)`: caller-supplied 32 bytes of nonce randomness (known answers, external RNGs). */
+  /**
+   * `k = Hn(randomness || sk || message)`: caller-supplied 32 bytes of nonce randomness (known answers, external RNGs).
+   * Reusing them for another message does not repeat the nonce, but they should still be fresh for each signature.
+   */
   readonly sign: (key: SigningKey<typeof NAME>, message: Uint8Array, randomness: Uint8Array) => Result<Signature<typeof NAME>, CryptoRefusal>;
   /** With fresh randomness from `@noble/hashes` `randomBytes`. */
   readonly signRandom: (key: SigningKey<typeof NAME>, message: Uint8Array) => Result<Signature<typeof NAME>, TypeMismatch>;

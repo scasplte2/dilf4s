@@ -120,6 +120,25 @@ fn every_scheme_signs_and_verifies_byte_for_byte() {
 }
 
 #[test]
+fn ristretto255_nonces_are_bound_to_the_message() {
+    // one key and one randomness: the hedged nonce gives each message its own commitment R
+    let v: SigningVectors = load("signing_v1.json");
+    let aux: [u8; 32] = bytes(&v.randomness).try_into().unwrap();
+    let scheme =
+        v.signing.iter().find(|s| SchemeId::from_name(&s.scheme) == Some(SchemeId::Ristretto255Schnorr)).unwrap();
+    for key in &scheme.keys {
+        let (sk, _) = ristretto255::from_seed(&bytes(&key.seed)).unwrap();
+        let rs: std::collections::BTreeSet<[u8; 32]> = key
+            .signatures
+            .iter()
+            .map(|s| sk.sign(&bytes(&s.message), &aux).as_bytes()[..32].try_into().unwrap())
+            .collect();
+        assert_eq!(rs.len(), key.signatures.len(), "ristretto255: a distinct R per message under {}", key.seed);
+    }
+    assert_eq!(scheme.keys.iter().map(|k| k.signatures.len()).collect::<Vec<_>>(), [3, 3, 3]);
+}
+
+#[test]
 fn bls_proofs_of_possession() {
     let v: SigningVectors = load("signing_v1.json");
     let n = run(&v.bls_pop, |p| {
