@@ -6,7 +6,7 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp, Resource}
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, Preview}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
@@ -293,10 +293,10 @@ object JlvmVectorsSuite extends IOSuite {
   test("each alias row: the alias parses to the program its own name writes, whose canonical form names the operation") {
     case (_, _) =>
       IO.blocking(new String(Files.readAllBytes(JlvmVectors.path), UTF_8)).flatMap(io.circe.parser.parse(_).liftTo[IO]).map { v =>
-        val rows = v.hcursor.downField("aliases").as[List[Json]].getOrElse(Nil)
+        val rows = v.hcursor.downField("aliases").as[List[Json]].fixture
         rows.foldLeft(expect.same(Ops.Aliases.size, rows.size)) { (acc, row) =>
           val c = row.hcursor
-          val field = (k: String) => c.get[String](k).getOrElse("")
+          val field = (k: String) => c.get[String](k).fixtureAt(k)
           val (alias, own) = (Parser.parse(field("program")), Parser.parse(field("own")))
           // the recorded form decodes to the program the own name writes
           val decoded = scodec.bits.ByteVector.fromHex(field("cbor")).map(Parser.decode)
@@ -553,15 +553,19 @@ object JlvmVectorsSuite extends IOSuite {
     case (_, _) =>
       IO {
         val kinds = JlvmVectors.decodingForms.map {
-          case (name, b) => name -> Parser.fromCanonical(BuiltValues.build(b).fixtureAt(name)).left.map(_.kind).map(_ => ())
+          case (name, b) => name -> Parser.fromCanonical(BuiltValues.build(b).fixtureAt(name)).map(_ => ())
         }
         expect.same(
           List(
-            Left(JlvmErrorKind.Limit),
-            Left(JlvmErrorKind.Limit),
-            Left(JlvmErrorKind.Malformed),
-            Left(JlvmErrorKind.Malformed),
-            Left(JlvmErrorKind.Limit),
+            Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalWeight(Parser.MaxCanonicalWeight))),
+            Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalWeight(Parser.MaxCanonicalWeight))),
+            Left(
+              JlvmError.Malformed(
+                JlvmError.MalformedReason.Decode(DecodeFailure(List(Preview.of("jlvm")), DecodeReason.IntegerLiteral(1, 2)))
+              )
+            ),
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.EmptyPathSegment(Preview.of("a..b")))),
+            Left(JlvmError.Limit(JlvmError.LimitReason.ProgramSize(Program.MaxSize))),
             Right(())
           ),
           kinds.map(_._2)

@@ -7,6 +7,7 @@ import cats.effect.IO
 import cats.syntax.all._
 
 import xyz.kd5ujc.jlvm.{EthKeys, JlvmVectors, Op}
+import xyz.kd5ujc.test.{fixtureAt, unexpected}
 
 import io.circe.{ACursor, Json}
 
@@ -188,14 +189,15 @@ object Corpus {
     }
 
   /** A field element, decimal in the vectors, as the JLVM's 32 big-endian bytes. */
-  private def element(decimal: String): Option[Sj] =
-    scala.util.Try(BigInt(decimal)).toOption.filter(_.signum >= 0).map { n =>
-      bytes(scodec.bits.ByteVector(n.toByteArray).takeRight(32).padLeft(32).toHex)
-    }
+  private def element(decimal: String): Sj = {
+    val n = Either.catchNonFatal(BigInt(decimal)).fixtureAt("poseidon_v1.json: a decimal field element")
+    if (n.signum < 0) unexpected(n, "poseidon_v1.json: a non-negative field element")
+    else bytes(scodec.bits.ByteVector(n.toByteArray).takeRight(32).padLeft(32).toHex)
+  }
 
   private def poseidon(j: Json): Vector[CryptoSeed] =
-    rows(j, "poseidon").flatMap(r =>
-      r.downField("inputs").as[Vector[String]].toOption.flatMap(_.traverse(element)).map(CryptoSeed(Op.Poseidon, _, "poseidon_v1"))
+    rows(j, "poseidon").map(r =>
+      CryptoSeed(Op.Poseidon, r.downField("inputs").as[Vector[String]].fixtureAt("poseidon_v1.json inputs").map(element), "poseidon_v1")
     )
 
   /** Ethereum signatures, which no vector file holds: deterministic (RFC 6979), so the corpus is the same every run. */

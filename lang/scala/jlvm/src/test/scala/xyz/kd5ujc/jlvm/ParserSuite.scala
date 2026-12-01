@@ -406,7 +406,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
   }
 
   /** Non-empty arrays and objects nested, as the canonical JSON parser counts them. */
-  private def textNesting(text: String): Int = io.circe.parser.parse(text).fold(_ => -1, j => nesting(j))
+  private def textNesting(text: String): Int = nesting(io.circe.parser.parse(text).fixture)
 
   private def nesting(j: Json): Int =
     j.arrayOrObject(

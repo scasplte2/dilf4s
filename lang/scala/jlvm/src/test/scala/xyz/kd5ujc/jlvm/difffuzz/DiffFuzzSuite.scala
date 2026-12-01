@@ -14,6 +14,7 @@ import xyz.kd5ujc.jlvm.{Jlvm, JlvmErrorKind, JlvmVectors, Op}
 import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
 import xyz.kd5ujc.models.jlvm_vectors.JlvmSigningCause
 import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
+import xyz.kd5ujc.test.fixtureAt
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -260,7 +261,7 @@ object DiffFuzzSuite extends IOSuite {
         Options
           .parse(List("--replay", in, "--out", out))
           .fold(
-            e => acc.and(failure(e.toString)),
+            e => Left(e).fixtureAt(s"--replay $in --out $out"),
             o => {
               val written = Options.findings(o).toAbsolutePath.normalize
               acc.and(expect(written != java.nio.file.Paths.get(in).toAbsolutePath.normalize, s"--replay $in --out $out writes $written"))

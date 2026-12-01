@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import cats.Show
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue, ValueKind}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.{fixture, unexpected}
@@ -417,9 +417,6 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
       .and(expect(run(Op.IntToBytes, i(-1)).isLeft, "unsigned"))
   }
 
-  /** The error's kind, or the value. */
-  private def outcome(r: Either[JlvmError, CanonicalValue]): Either[JlvmErrorKind, CanonicalValue] = r.left.map(_.kind)
-
   pureTest("hex_to_int reads 0x text and bytes alike, unsigned and arbitrarily wide; malformed text is a Domain error") {
     // metakit's HexOpsSuite vectors; text reaches hex_to_int when a program builds it, e.g. with cat
     val vectors = List(
@@ -440,11 +437,16 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
           .and(expect.same(ok(CanonicalGens.int(n)), run(Op.HexToInt, CBytes(ByteVector.fromValidHex(h.drop(2))))))
     }
       .foldLeft(success)(_ and _)
-      .and(expect.same(Left(JlvmErrorKind.Domain), outcome(run(Op.HexToInt, t("0xfff")))))
-      .and(expect.same(Left(JlvmErrorKind.Domain), outcome(run(Op.HexToInt, t("0xzz")))))
-      .and(expect.same(Left(JlvmErrorKind.Type), outcome(run(Op.HexToInt, i(5)))))
-      .and(expect.same(Left(JlvmErrorKind.Arity), outcome(run(Op.HexToInt))))
-      .and(expect.same(Left(JlvmErrorKind.Arity), outcome(run(Op.HexToInt, t("0x01"), t("0x02")))))
+      .and(expect.same(Left(JlvmError.Domain(Op.HexToInt, JlvmError.DomainReason.InvalidHex)), run(Op.HexToInt, t("0xfff"))))
+      .and(expect.same(Left(JlvmError.Domain(Op.HexToInt, JlvmError.DomainReason.InvalidHex)), run(Op.HexToInt, t("0xzz"))))
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.HexToInt, JlvmError.TypeReason.Expected(Vector(ValueKind.Bytes, ValueKind.Text), ValueKind.Int))),
+          run(Op.HexToInt, i(5))
+        )
+      )
+      .and(expect.same(Left(JlvmError.Arity(Op.HexToInt, JlvmError.ArgumentCount.Exactly(1), 0)), run(Op.HexToInt)))
+      .and(expect.same(Left(JlvmError.Arity(Op.HexToInt, JlvmError.ArgumentCount.Exactly(1), 2)), run(Op.HexToInt, t("0x01"), t("0x02"))))
   }
 
   pureTest("hashes of bytes and of UTF-8 text") {

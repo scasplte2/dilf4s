@@ -32,6 +32,7 @@ object Main extends IOApp {
       case schemaDir :: outDir :: packagePrefix :: Nil =>
         for {
           paths <- cddlFiles(Paths.get(schemaDir))
+          _     <- IO.raiseWhen(paths.isEmpty)(GenError.Failure(GenError.NoSchemas(schemaDir)))
           texts <- paths.traverse(p => IO.blocking(Files.readString(p, UTF_8)).map(p.getFileName.toString.stripSuffix(".cddl") -> _))
           out   <- IO.fromEither(generate(texts, packagePrefix).leftMap(e => GenError.Failure(e)))
           _     <- IO.blocking(Files.createDirectories(Paths.get(outDir)))

@@ -245,7 +245,7 @@ object OpCoverageCases extends IOApp {
       cases
         .find(c =>
           field(c, "kind") == "valid" && str(c.hcursor.downField("proposition").downField("type")) == ty &&
-          c.hcursor.downField("ergo").as[Boolean].contains(true)
+          c.hcursor.downField("ergo").as[Boolean].fixture
         )
         .getOrElse(absent(s"sigma_v1.json: a valid Ergo-compatible $ty proof"))
     val dlog = valid("dlog")
@@ -391,7 +391,7 @@ object OpCoverageCases extends IOApp {
     case Right(LookupResult.NotCovered.wire) => LookupResult.NotCovered
     case Right(other)                        => unexpected(other, "a trie lookup result")
     case Left(notText) =>
-      c.downField("present").focus.filterNot(_.isNull).fold(Left(notText).fixtureAt("a trie lookup result"))(_ => LookupResult.Present)
+      c.downField("present").as[String].fold(_ => Left(notText).fixtureAt("a trie lookup result"), _ => LookupResult.Present)
   }
 
   def tries(v: Json): List[Case] =

@@ -1,6 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.util.List;
@@ -44,7 +45,7 @@ public class JlvmGasLimitTest {
   void aLimitOutsideTheRangeIsLimit() {
     for (final long limit : new long[] {-1L, Long.MIN_VALUE, Jlvm.MAX_GAS_LIMIT + 1, Long.MAX_VALUE}) {
       for (final Jlvm.Outcome o : both(limit)) {
-        assertEquals(Optional.of("Limit"), o.result().failure().map(JlvmError::kind), limit + ": the refusal");
+        assertInstanceOf(JlvmError.Limit.class, o.result().failure().orElseThrow(), limit + ": the refusal");
         assertEquals(0L, o.gasUsed(), limit + ": no gas used");
       }
     }
