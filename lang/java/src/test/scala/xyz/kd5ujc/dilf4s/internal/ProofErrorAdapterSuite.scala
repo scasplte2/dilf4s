@@ -11,7 +11,7 @@ import xyz.kd5ujc.core.canonical.{DecodeFailure, DecodeReason, Preview}
 import xyz.kd5ujc.core.hash.{Fr, HashError, PoseidonError}
 import xyz.kd5ujc.dilf4s.Hashing.Algorithm
 import xyz.kd5ujc.dilf4s.error.{MerkleError => JMerkle, PoseidonMerkleError => JPoseidonMerkle, TrieError => JTrie}
-import xyz.kd5ujc.dilf4s.{Merkle, Poseidon, Result}
+import xyz.kd5ujc.dilf4s.{Merkle, Poseidon, Result, Value}
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -117,6 +117,23 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
           err(Proofs.triePrefixVerify(Algorithm.SHA_256, fixed1, new Array[Byte](33), Array.emptyByteArray, java.util.List.of(), proof))
         )
       )
+  }
+
+  pureTest("merkle_verify through the public API refuses a 31- or 33-byte head before an oversized claim") {
+    def err[A, E](result: Result[A, E]): Option[E] = result match {
+      case e: Result.Err[A, E] => Some(e.error())
+      case _                   => None
+    }
+    // a leaf of 2^24 bytes weighs over MaxProofWeight: the head is checked first, so its width answers
+    val claims = Value.bytes(new Array[Byte](1 << 24))
+    val proof = Value.nul()
+    def verify(root: Array[Byte]) = claims match {
+      case ok: Result.Ok[Value.Bytes, ?] => err(Merkle.verifyLeaf(Algorithm.SHA_256, root, 1L, ok.value(), proof))
+      case _                             => None
+    }
+    expect
+      .same(Some(new JMerkle.Encoding("head.root: InvalidLength(SHA-256,32,31)")), verify(new Array[Byte](31)))
+      .and(expect.same(Some(new JMerkle.Encoding("head.root: InvalidLength(SHA-256,32,33)")), verify(new Array[Byte](33))))
   }
 
   pureTest("the Java API's own arguments are named by their typed subjects") {

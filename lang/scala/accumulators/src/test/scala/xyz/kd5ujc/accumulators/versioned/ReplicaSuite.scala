@@ -189,18 +189,38 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
         sa <- snapshotOf(a._2)
         b  <- fresh
         hb <- commitAll(b._2, List(1L -> Batch.put(key("a"), int(1)), 2L -> Batch.put(key("b"), int(3))))
-      } yield (ha.last, sa, hb.last)
+        // the roots a forged snapshot recomputes, from stores that commit exactly what it holds
+        c  <- fresh
+        hc <- commitAll(c._2, List(1L -> (Batch.put(key("a"), int(1)) ++ Batch.put(key("b"), int(3))), 2L -> Batch.put(key("b"), int(2))))
+        d  <- fresh
+        hd <- commitAll(d._2, List(1L -> (Batch.put(key("a"), int(7)) ++ Batch.put(key("b"), int(7)))))
+      } yield (ha.last, sa, hb.last, hc.last.historyRoot, hd.last.stateRoot)
     }) {
-      case (trusted, snap, other) =>
+      case (trusted, snap, other, forgedHistoryRoot, tamperedStateRoot) =>
         val tamperedEntry = snap.copy(entries = snap.entries.map { case (k, _) => k -> int(7) })
         val claimsOther = snap.copy(head = other)
-        val forgedHistory = snap.copy(history = snap.history.map { case (v, _) => v -> other.stateRoot })
+        // an earlier version's state root replaced, the head's kept: the reader accepts its structure, the history differs
+        val forgedHistory = snap.copy(history = snap.history.map {
+          case (v, s) => if (v == trusted.version) v -> s else v -> other.stateRoot
+        })
         val reordered = snap.copy(history = snap.history.reverse)
         val repeated = snap.copy(entries = snap.entries ++ snap.entries.take(1))
         expect(Replica.fromSnapshot(other, snap).isLeft, "another trusted head")
-          .and(expect(Replica.fromSnapshot(trusted, tamperedEntry).isLeft, "a tampered entry"))
+          .and(
+            expect.same(
+              Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(trusted.stateRoot.bytes), Some(tamperedStateRoot.bytes))),
+              Replica.fromSnapshot(trusted, tamperedEntry).map(_ => ())
+            )
+          )
           .and(expect.same(Replica.fromSnapshot(trusted, snap).map(_.head), Replica.fromSnapshot(trusted, claimsOther).map(_.head)))
-          .and(expect(Replica.fromSnapshot(trusted, forgedHistory).isLeft, "forged history contents"))
+          .and(
+            expect.same(
+              Left(
+                VersionedTrieError.RootMismatch(VtRootComponent.History, Some(trusted.historyRoot.bytes), Some(forgedHistoryRoot.bytes))
+              ),
+              Replica.fromSnapshot(trusted, forgedHistory).map(_ => ())
+            )
+          )
           .and(expect(Replica.fromSnapshot(trusted, reordered).isLeft, "history out of order"))
           .and(expect(Replica.fromSnapshot(trusted, repeated).isLeft, "a repeated entry"))
     }
