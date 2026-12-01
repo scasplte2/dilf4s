@@ -147,6 +147,18 @@ object CborSuite extends SimpleIOSuite with Checkers {
       }
   }
 
+  pureTest("a map key that is not text is refused at an offset inside the input, whatever its shape") {
+    def refusedAt(offset: Long): Either[CanonicalError, CanonicalValue] = Left(Unsupported(offset, UnsupportedItem.NonTextKey))
+    expect
+      .same(refusedAt(1), Cbor.decode(hex"a10101"))
+      .and(expect.same(refusedAt(1), Cbor.decode(hex"a18000")))
+      .and(expect.same(refusedAt(1), Cbor.decode(hex"a1a000")))
+      // a key that closes a container is refused where that container ends, as Rust, Go and TypeScript do
+      .and(expect.same(refusedAt(3), Cbor.decode(hex"a1810000")))
+      .and(expect.same(refusedAt(5), Cbor.decode(hex"a1a161610000")))
+      .and(expect.same(refusedAt(4), Cbor.decode(hex"a181810000")))
+  }
+
   pureTest("nesting beyond the limit is a typed error at any depth, never a stack overflow") {
     val bomb = ByteVector.fill(200000)(0x81) ++ hex"00"
     val atLimit = ByteVector.fill(CanonicalValue.MaxDepth.toLong)(0x81) ++ hex"00"

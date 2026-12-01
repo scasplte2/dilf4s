@@ -348,6 +348,27 @@ func TestCountsAndDepthAreCheckedBeforeAllocation(t *testing.T) {
 	}
 }
 
+// A map key that is not text is refused at the key's start, or, for a key that closes a container, where that
+// container ends: the offset every implementation reports for the two container-key rows of cborRejections.
+func TestANonTextKeyIsRefusedAtTheSameOffsetInEveryLanguage(t *testing.T) {
+	for _, c := range []struct {
+		input  []byte
+		offset uint64
+	}{
+		{[]byte{0xa1, 0x01, 0x01}, 1},
+		{[]byte{0xa1, 0x80, 0x00}, 1},
+		{[]byte{0xa1, 0x81, 0x00, 0x00}, 3},
+		{[]byte{0xa1, 0xa1, 0x61, 0x61, 0x00, 0x00}, 5},
+		{[]byte{0xa1, 0x81, 0x81, 0x00, 0x00}, 4},
+	} {
+		_, err := Decode(c.input)
+		var u CanonicalErrorUnsupported
+		if !errors.As(err, &u) || u != (CanonicalErrorUnsupported{Offset: c.offset, Item: UnsupportedItemNonTextKey{}}) {
+			t.Errorf("%x: %#v, want offset %d", c.input, err, c.offset)
+		}
+	}
+}
+
 // Decoded byte strings and text are copies: the input is never kept.
 func TestDecodingKeepsNoViewOfItsInput(t *testing.T) {
 	input := []byte{0x82, 0x43, 1, 2, 3, 0x61, 'a'}

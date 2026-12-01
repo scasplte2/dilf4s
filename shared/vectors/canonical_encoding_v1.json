@@ -1019,6 +1019,14 @@
       "error" : "Unsupported"
     },
     {
+      "cbor" : "a1810000",
+      "error" : "Unsupported"
+    },
+    {
+      "cbor" : "a1a161610000",
+      "error" : "Unsupported"
+    },
+    {
       "cbor" : "63eda080",
       "error" : "InvalidUtf8"
     },
