@@ -19,9 +19,12 @@
 
 use std::collections::BTreeMap;
 
+use dilf4s_core::codec::Model as _;
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::JlvmSite;
 use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmErrorKind, JlvmOutcome, JlvmValue};
+use dilf4s_core::generated::signing_vectors::SigningVectors;
+use dilf4s_core::json;
 use dilf4s_zk_cases::vectors::{self, Expect, Named, Shows};
 use dilf4s_zk_cases::{Body, Case, Output, Request, Warning, run};
 use dilf4s_zk_host::execute;
@@ -93,11 +96,25 @@ fn scheme(names: &'static [&'static str]) -> impl Fn(&str) -> bool {
     move |s| names.contains(&s)
 }
 
+/// `signing_v1.json`, decoded into its generated type.
+fn signing_vectors() -> SigningVectors {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v1.json");
+    let text = std::fs::read_to_string(path).unwrap();
+    SigningVectors::from_value(&json::parse(&text).unwrap()).unwrap()
+}
+
 #[tokio::test]
 async fn ed25519() {
-    let cases = vectors::signatures(scheme(&["Ed25519", "Ed25519-libsodium"])).unwrap();
-    // the 410 verification rows of the two rules, and the 9 committed Ed25519 signatures
-    assert_eq!(cases.len(), 419, "ed25519: case count");
+    let keep = scheme(&["Ed25519", "Ed25519-libsodium"]);
+    // counted apart in the file, so a missing verification row cannot hide behind another committed signature
+    let v = signing_vectors();
+    let rows = v.verification.iter().filter(|c| keep(&c.scheme)).count();
+    let committed: Vec<usize> =
+        v.signing.iter().filter(|s| keep(&s.scheme)).flat_map(|s| s.keys.iter().map(|k| k.signatures.len())).collect();
+    assert_eq!(rows, 410, "ed25519: verification rows under the two rules");
+    assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
+    let cases = vectors::signatures(keep).unwrap();
+    assert_eq!(cases.len(), 419, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
@@ -142,8 +159,13 @@ async fn sigma() {
 #[tokio::test]
 async fn bn254_and_groth16() {
     let cases = vectors::bn254().unwrap();
-    // zk_v1.json: 20 additions, 23 multiplications, 21 pairings and 18 SP1 Groth16 rows
-    assert_eq!(cases.len(), 82, "bn254: case count");
+    // each section of zk_v1.json counted apart, by the case it becomes
+    let count = |pick: fn(&Case) -> bool| cases.iter().filter(|n| pick(&n.case)).count();
+    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 20, "bn254: additions");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 23, "bn254: multiplications");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 21, "bn254: pairings");
+    assert_eq!(count(|c| matches!(c, Case::Sp1Groth16 { .. })), 18, "bn254: SP1 Groth16 rows");
+    assert_eq!(cases.len(), 82, "bn254: every row is a case");
     check("bn254", cases, &[SyscallCode::BN254_FP_ADD, SyscallCode::BN254_FP_MUL, SyscallCode::BN254_FP2_MUL]).await;
 }
 

@@ -409,6 +409,25 @@ final class Labels {
     }
   }
 
+  /** A {@code keyDecoding} row's result ({@code key-decoding-result}): the key is accepted, or a CryptoError kind. */
+  enum KeyDecoding implements V.Wire {
+    ACCEPTED("accepted"),
+    INVALID_ENCODING("InvalidEncoding"),
+    INVALID_KEY("InvalidKey"),
+    BACKEND_FAILURE("BackendFailure");
+
+    private final String wire;
+
+    KeyDecoding(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
   /** A trie lookup's text result in {@code trie_v1.json}; a present value is a map instead. */
   enum LookupText implements V.Wire {
     ABSENT("absent"),

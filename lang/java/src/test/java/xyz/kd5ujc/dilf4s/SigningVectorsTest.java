@@ -105,10 +105,23 @@ public class SigningVectorsTest {
       .toList();
     assertEquals(16, rows.size());
     assertAll(rows.stream().map(r -> () -> assertEquals(
-      outcome(str(r, "result"), "accepted", CryptoErrorKind::fromWire),
-      outcome(P256.checkVerifyingKey(hexAt(r, "bytes")), CryptoError::kind, CryptoErrorKind::fromWire),
+      Optional.of(label(Labels.KeyDecoding.values(), str(r, "result"))),
+      decoded(P256.checkVerifyingKey(hexAt(r, "bytes"))),
       str(r, "name")
     )));
+  }
+
+  /** What a key decoder gave, by the variant it returned; none for a null argument, which no row holds. */
+  private static Optional<Labels.KeyDecoding> decoded(Result<byte[], CryptoError> r) {
+    return switch (r) {
+      case Result.Ok<byte[], CryptoError> o -> Optional.of(Labels.KeyDecoding.ACCEPTED);
+      case Result.Err<byte[], CryptoError> e -> switch (e.error()) {
+        case CryptoError.InvalidEncoding x -> Optional.of(Labels.KeyDecoding.INVALID_ENCODING);
+        case CryptoError.InvalidKey x -> Optional.of(Labels.KeyDecoding.INVALID_KEY);
+        case CryptoError.BackendFailure x -> Optional.of(Labels.KeyDecoding.BACKEND_FAILURE);
+        case TypeMismatch x -> Optional.empty();
+      };
+    };
   }
 
   /** A verification refusal: the input it names (none for one that names no input), and its kind. */

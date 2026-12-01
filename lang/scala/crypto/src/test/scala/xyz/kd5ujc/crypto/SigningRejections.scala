@@ -128,7 +128,8 @@ object SigningRejections {
     val sig = Ed25519.signer.sign(kp.signing, abc).bytes
     val highS = sig.take(32) ++ le32(leInt(sig.drop(32)) + L)
     val badR = notAPoint ++ sig.drop(32)
-    smallOrder.foreach(e => FixtureViolation.ensure(edwards(e).exists(_.multiplyByCofactor().isIdentity), FixtureInvariant.NotSmallOrder))
+    // a decoder's failure is rethrown as it is; a decoded point of another order is the fixture's own violation
+    smallOrder.foreach(e => FixtureViolation.ensure(edwards(e).toTry.get.multiplyByCofactor().isIdentity, FixtureInvariant.NotSmallOrder))
     val zero = ByteVector.low(32)
     val zip215 = for {
       (a, i) <- smallOrder.zipWithIndex
@@ -141,7 +142,6 @@ object SigningRejections {
     val expanded = sha512(seed)
     val clamped = expanded.take(32).update(0, (expanded(0) & 0xf8).toByte).update(31, ((expanded(31) & 0x7f) | 0x40).toByte)
     val identity = le32(p25519 + 1)
-    // a decoder's failure is rethrown as it is; a point that is not the identity is the fixture's own violation
     FixtureViolation.ensure(edwards(identity).toTry.get.isIdentity, FixtureInvariant.NotTheIdentity)
     val challenge = Scalar.fromBytesModOrderWide(sha512(identity ++ vk ++ abc).toArray)
     val nonCanonicalR = identity ++ ByteVector.view(challenge.multiply(Scalar.fromBytesModOrder(clamped.toArray)).toByteArray)
