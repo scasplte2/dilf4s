@@ -1,7 +1,5 @@
 package xyz.kd5ujc.jlvm
 
-import java.nio.charset.StandardCharsets.UTF_8
-
 import cats.Show
 import cats.effect.{IO, Resource}
 
@@ -11,7 +9,7 @@ import xyz.kd5ujc.core.hash.{Fr, Poseidon => PoseidonHash}
 import xyz.kd5ujc.crypto.zk.{Bn254, Groth16Error, ZkError}
 import xyz.kd5ujc.jlvm.JlvmError._
 
-import io.circe.{Decoder, Json, parser}
+import io.circe.Json
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
 import weaver.scalacheck.{CheckConfig, Checkers}
@@ -53,63 +51,87 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
 
   // ---- metakit conformance vectors (lang/scala/jlvm/src/test/resources/vectors/jlvm_zk_from_metakit.json)
 
-  /** Whether a metakit case is reproduced as metakit gives it, or adapted to dilf4s's definition. */
-  private enum Provenance(val wire: String) {
-    case Ported extends Provenance("ported")
-    case Adapted extends Provenance("adapted")
-  }
-
-  final private case class Case(
-    category: String,
-    op:       Op,
-    args:     Json,
-    expected: Option[Json],
-    error:    Option[JlvmErrorKind],
-    status:   Provenance,
-    note:     Option[String]
-  )
-
-  private given Decoder[JlvmErrorKind] = Decoder.instance(c =>
-    c.as[String].flatMap(s => JlvmErrorKind.fromWire(s).toRight(io.circe.DecodingFailure(s"unknown JLVM error kind: $s", c.history)))
-  )
-
-  private given Decoder[Op] =
-    Decoder.instance(c => c.as[String].flatMap(s => Op.fromWire(s).toRight(io.circe.DecodingFailure(s"unknown operation: $s", c.history))))
-
-  private given Decoder[Provenance] = Decoder.instance(c =>
-    c.as[String].flatMap(s => Provenance.values.find(_.wire == s).toRight(io.circe.DecodingFailure(s"unknown status: $s", c.history)))
-  )
-
-  private given Decoder[Case] =
-    Decoder.forProduct7("category", "op", "args", "expected", "error", "status", "note")(Case.apply)
-
-  private val cases: IO[List[Case]] =
-    Resource
-      .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream("/vectors/jlvm_zk_from_metakit.json")))
-      .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
-      .flatMap(text => IO.fromEither(parser.parse(text).flatMap(_.hcursor.downField("cases").as[List[Case]])))
+  import MetakitZkCases.{Case, Provenance}
 
   private def surface(j: Json): CanonicalValue = JlvmFixtureFailure.value(JsonSurface.parse(j.noSpaces))
 
-  private def check(c: Case)(using zk: ZkOps) = {
-    val clue = s"${c.category} ${c.op} ${c.note.getOrElse("")}"
+  /** How a metakit error row is pinned: the whole refusal, or, where its cause is another family's, op, role and cause kind. */
+  private enum Pinned {
+    case Exact(error: JlvmError)
+    case ForeignCause(op: Op, role: Role, cause: CryptoCauseKind)
+  }
+
+  /** Every error row, by its index in the file, with the refusal it must give on this engine. */
+  private def errorRows: Map[Int, Pinned] = {
+    import Pinned.{Exact, ForeignCause}
+    def width(op: Op, role: Role, expected: Long, actual: Long) = Exact(
+      JlvmError.Crypto(op, CryptoReason.ByteWidth(role, expected, actual))
+    )
+    def text(op: Op, role: Role) = Exact(JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, role)))
+    def zk(op:   Op, role: Role)(e: ZkError) = Exact(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Zk(e), role)))
+    val g1OffCurve = ZkError.InvalidPoint(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))
+    Map(
+      4  -> Exact(JlvmError.Arity(Op.Poseidon, ArgumentCount.Between(1, PoseidonHash.MaxInputs), 5)),
+      5  -> ForeignCause(Op.Poseidon, Role.Input(0), CryptoCauseKind.Poseidon),
+      6  -> ForeignCause(Op.Poseidon, Role.Input(0), CryptoCauseKind.Poseidon),
+      7  -> width(Op.Poseidon, Role.Input(0), 32, 4),
+      8  -> width(Op.Poseidon, Role.Input(0), 32, 0),
+      9  -> text(Op.Poseidon, Role.Input(0)),
+      10 -> text(Op.Poseidon, Role.Input(0)),
+      11 -> Exact(JlvmError.Arity(Op.Poseidon, ArgumentCount.Between(1, PoseidonHash.MaxInputs), 0)),
+      16 -> ForeignCause(Op.PmtVerify, Role.Index, CryptoCauseKind.PoseidonMerkle),
+      18 -> ForeignCause(Op.PmtVerify, Role.Leaf, CryptoCauseKind.Poseidon),
+      19 -> text(Op.PmtVerify, Role.Leaf),
+      24 -> zk(Op.Bn254Add, Role.Sum)(g1OffCurve),
+      25 -> width(Op.Bn254Add, Role.A, 64, 2),
+      29 -> zk(Op.Bn254Mul, Role.Point)(g1OffCurve),
+      30 -> width(Op.Bn254Mul, Role.Point, 64, 2),
+      31 -> width(Op.Bn254Mul, Role.Scalar, 32, 2),
+      35 -> width(Op.Bn254Pairing, Role.PairG2(0), 128, 2),
+      36 -> zk(Op.Bn254Pairing, Role.Pairing)(ZkError.InvalidPoint(offCurveInPairing)),
+      37 -> zk(Op.Bn254Pairing, Role.Pairing)(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)),
+      41 -> text(Op.EcvrfVerify, Role.PublicKey),
+      42 -> width(Op.EcvrfVerify, Role.Proof, 80, 79),
+      49 -> width(Op.Groth16Verify, Role.Vkey, 32, 31),
+      50 -> width(Op.Groth16Verify, Role.Vkey, 32, 33),
+      53 -> Exact(
+        JlvmError.Crypto(
+          Op.Groth16Verify,
+          CryptoReason.Refused(
+            CryptoCause.Groth16(Groth16Error.Malformed(Groth16Error.MalformedReason.NonCanonical(Groth16Error.ProofCoordinate.AX)))
+          )
+        )
+      )
+    )
+  }
+
+  private def check(index: Int, c: Case)(using zk: ZkOps) = {
+    val clue = s"${c.category} ${c.op.wire} ${c.note.getOrElse("")}"
     val args = JlvmFixtureFailure.value(surface(c.args) match {
       case CArray(args) => Right(args)
       case other        => Left(FixtureShape.ZkVector(c.op, ValueKind.of(other)))
     })
     val result = zk(c.op, args)
-    (c.expected, c.error) match {
-      case (Some(e), None) => expect(result == Some(Right(surface(e))), s"$clue: expected ${e.noSpaces}, got $result")
-      case (None, Some(k)) => expect(result.flatMap(kind).contains(k), s"$clue: expected a $k error, got $result")
-      case _               => failure(s"$clue: a vector needs exactly one of expected and error")
+    (c.expected, c.error, errorRows.get(index)) match {
+      case (Some(e), None, None) => expect(result == Some(Right(surface(e))), s"$clue: expected ${e.noSpaces}, got $result")
+      case (None, Some(k), Some(Pinned.Exact(error))) =>
+        expect.same(Some(Left(error)), result).and(expect.same(k, error.kind))
+      case (None, Some(k), Some(Pinned.ForeignCause(op, role, cause))) =>
+        result match {
+          case Some(Left(e @ JlvmError.Crypto(`op`, CryptoReason.Refused(actual, `role`)))) =>
+            expect.same(cause, actual.kind).and(expect.same(k, e.kind))
+          case other => failure(s"$clue: expected a ${cause.wire} cause at ${role.message}, got $other")
+        }
+      case other => failure(s"$clue: a vector needs exactly one of expected and error, and an error row its pinned refusal: $other")
     }
   }
 
-  test("metakit zk conformance vectors: every value and error category is reproduced") { zk =>
+  test("metakit zk conformance vectors: every value and every refusal is reproduced") { zk =>
     given ZkOps = zk
-    cases.map { cs =>
-      cs.map(check)
+    MetakitZkCases.cases.map { cs =>
+      cs.zipWithIndex.map { case (c, i) => check(i, c) }
         .foldLeft(expect.same(54, cs.size))(_ and _)
+        .and(expect.same(errorRows.keySet, cs.zipWithIndex.collect { case (c, i) if c.error.isDefined => i }.toSet))
         .and(expect.same(48, cs.count(_.status == Provenance.Ported)))
         .and(expect.same(6, cs.count(_.status == Provenance.Adapted)))
         .and(expect.same(zkOps, cs.map(_.op).toSet))

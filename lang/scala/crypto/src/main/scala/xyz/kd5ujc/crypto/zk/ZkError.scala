@@ -58,6 +58,9 @@ object ZkError {
     /** gnark refused a coordinate as not below p, without naming it. */
     case GnarkNonCanonical
 
+    /** gnark refused a pairing input of `actual` bytes as not whole pairs (its `INVALID_INPUT_PAIRING_LENGTH`). */
+    case GnarkPairingLength(actual: Long)
+
     /** gnark's pairing failed inside the library (its `PAIRING_CHECK_ERROR`), not by the product being other than one. */
     case GnarkPairingError
 
@@ -75,6 +78,7 @@ object ZkError {
       case PairingInputWidth(actual)         => s"pairing input must be a multiple of 192 bytes, got $actual"
       case NonCanonical(coordinate)          => s"${coordinate.label} is not a canonical field element"
       case GnarkNonCanonical                 => "a coordinate is not a canonical field element"
+      case GnarkPairingLength(actual)        => s"gnark refused a $actual-byte pairing input"
       case GnarkPairingError                 => "gnark's pairing check failed"
       case GnarkOutputLength(width)          => s"gnark refused a $width-byte output buffer"
       case GnarkCode(code)                   => s"gnark failed with code $code"

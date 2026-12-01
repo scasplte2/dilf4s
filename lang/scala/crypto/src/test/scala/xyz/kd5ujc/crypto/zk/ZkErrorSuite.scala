@@ -148,9 +148,9 @@ object ZkErrorSuite extends SimpleIOSuite {
       .and(
         expect.same(
           (
-            Left(ZkError.Malformed(MalformedReason.PairingInputWidth(128))),
-            Left(ZkError.Malformed(MalformedReason.PairingInputWidth(96))),
-            Left(ZkError.Malformed(MalformedReason.PairingInputWidth(192)))
+            Left(ZkError.Malformed(MalformedReason.GnarkPairingLength(128))),
+            Left(ZkError.Malformed(MalformedReason.GnarkPairingLength(96))),
+            Left(ZkError.Malformed(MalformedReason.GnarkPairingLength(192)))
           ),
           onEach(Bn254Engine.native(status(1)))
         )

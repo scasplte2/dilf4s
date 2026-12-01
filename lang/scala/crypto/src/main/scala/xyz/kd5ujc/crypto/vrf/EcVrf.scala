@@ -35,6 +35,7 @@ final case class VrfOutput[S] private[crypto] (bytes: ByteVector)
 
 /** Proving and verification for one suite. Proof-to-hash is never exposed for an unverified proof. */
 trait Vrf[S] {
+  def suite: Vrf.Suite
   def name: String
   def signingKey(bytes:   ByteVector): Either[VrfError, SigningKey[S]]
   def verifyingKey(bytes: ByteVector): Either[VrfError, VerifyingKey[S]]
@@ -169,18 +170,25 @@ object Vrf {
     (Scalar.fromBytesModOrder(a.update(0, (a(0) & 0xf8).toByte).update(31, ((a(31) & 0x7f) | 0x40).toByte).toArray), h.drop(32))
   }
 
-  /** The hashed point, carried to elisabeth through its encoding; a decoder failure is retained as the cause. */
-  private[vrf] def decompress(encoding: ByteVector): Either[VrfError, EdwardsPoint] =
-    Either
-      .catchNonFatal(new CompressedEdwardsY(encoding.toArray).decompress())
-      .leftMap(e => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(e)))
+  /** elisabeth's decoding of a point's encoding, which throws on bytes that are not one. */
+  private[vrf] type Decoder = ByteVector => EdwardsPoint
+
+  private val elisabeth: Decoder = b => new CompressedEdwardsY(b.toArray).decompress()
 
   private def encoded(pt: EdwardsPoint): ByteVector = ByteVector.view(pt.compress().toByteArray)
 
   private def publicFromSeed(seed: ByteVector): ByteVector = encoded(Constants.ED25519_BASEPOINT_TABLE.multiply(expand(seed)._1))
 
-  private class Impl[S](profile: Profile, seedOf: SigningKey[S] => ByteVector, val signingKeyLength: Long) extends Vrf[S] {
-    val name: String = profile.id.label
+  private class Impl[S](profile: Profile, seedOf: SigningKey[S] => ByteVector, val signingKeyLength: Long, decoder: Decoder)
+      extends Vrf[S] {
+    val suite: Suite = profile.id
+    val name: String = suite.label
+
+    /** The hashed point, carried to elisabeth through its encoding; a decoder failure is retained as the cause. */
+    private def decompress(encoding: ByteVector): Either[VrfError, EdwardsPoint] =
+      Either
+        .catchNonFatal(decoder(encoding))
+        .leftMap(e => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(e)))
 
     def signingKey(bytes: ByteVector): Either[VrfError, SigningKey[S]] =
       Either
@@ -262,11 +270,14 @@ object Vrf {
       } yield output(gamma8)
   }
 
-  implicit val tai: Vrf[EcVrfTai] = new Impl[EcVrfTai](TaiProfile, _.bytes, 32)
-  implicit val ell2: Vrf[EcVrfEll2] = new Impl[EcVrfEll2](Ell2Profile, _.bytes, 32)
+  implicit val tai: Vrf[EcVrfTai] = new Impl[EcVrfTai](TaiProfile, _.bytes, 32, elisabeth)
+  implicit val ell2: Vrf[EcVrfEll2] = new Impl[EcVrfEll2](Ell2Profile, _.bytes, 32, elisabeth)
+
+  /** TAI over another point decoder: the prover's handling of a decoder failure, under test. */
+  private[vrf] def taiWith(decoder: Decoder): Vrf[EcVrfTai] = new Impl[EcVrfTai](TaiProfile, _.bytes, 32, decoder)
 
   /** Cardano keys: 64-byte `seed || pk` (the `vrf.skey` payload). */
-  implicit val draft03: Vrf[EcVrfDraft03] = new Impl[EcVrfDraft03](Draft03Profile, _.bytes.take(32), 64)
+  implicit val draft03: Vrf[EcVrfDraft03] = new Impl[EcVrfDraft03](Draft03Profile, _.bytes.take(32), 64, elisabeth)
 
   implicit def publicKeyOf[S](implicit V: Vrf[S]): PublicKeyOf[S] = (key: SigningKey[S]) => V.publicKey(key)
 

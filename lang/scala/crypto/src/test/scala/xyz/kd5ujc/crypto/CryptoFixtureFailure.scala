@@ -23,7 +23,7 @@ private[crypto] enum FixtureInvariant {
     actual:   Option[xyz.kd5ujc.models.crypto_errors.CryptoErrorKind]
   )
   case Derivation(expected: xyz.kd5ujc.models.crypto_errors.KeyErrorKind, actual: Option[xyz.kd5ujc.models.crypto_errors.KeyErrorKind])
-  case Vrf(expected: Option[xyz.kd5ujc.models.crypto_errors.VrfErrorKind], actual: Option[xyz.kd5ujc.models.crypto_errors.VrfErrorKind])
+  case Vrf(expected: Option[VrfError], actual: Option[VrfError])
   case Kes(
     construction: KesConstruction,
     check:        KesCheck,
@@ -31,6 +31,13 @@ private[crypto] enum FixtureInvariant {
     actual:       Either[KesError, KesOutcome.Literal]
   )
   case MissingKesKey(period: Long)
+  case ZkPoint(expected: Either[ZkError, scodec.bits.ByteVector], actual: Either[ZkError, scodec.bits.ByteVector])
+  case ZkPairing(expected: Either[ZkError, Boolean], actual: Either[ZkError, Boolean])
+  case Groth16(expected: Either[Groth16Error, Unit], actual: Either[Groth16Error, Unit])
+  case Sigma(
+    expected: Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal],
+    actual:   Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal]
+  )
   case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch
 }
 

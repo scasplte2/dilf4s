@@ -12,9 +12,9 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError, SigmaProp, SigmaProver}
 import xyz.kd5ujc.crypto.signing._
-import xyz.kd5ujc.crypto.zk.ZkError
+import xyz.kd5ujc.crypto.zk.{Bn254Engine, Groth16Error, Sp1Groth16, ZkError}
 
-import io.circe.{Json, parser}
+import io.circe.Json
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
 import weaver.scalacheck.Checkers
@@ -430,19 +430,10 @@ object CryptoOpsSuite extends IOSuite with Checkers {
 
   /** The arguments of the first metakit zk vector of `op` whose expected result is `true`. */
   private def validArgs(op: Op): IO[Vector[Json]] =
-    Resource
-      .fromAutoCloseable(IO.blocking(getClass.getResourceAsStream("/vectors/jlvm_zk_from_metakit.json")))
-      .use(in => IO.blocking(new String(in.readAllBytes(), UTF_8)))
-      .flatMap(t => IO.fromEither(parser.parse(t).flatMap(_.hcursor.downField("cases").as[Vector[Json]])))
-      .flatMap { cases =>
-        val found = cases.find(c =>
-          c.hcursor.get[String]("op").toOption.flatMap(Op.fromWire).contains(op) && c.hcursor
-            .downField("expected")
-            .focus
-            .contains(Json.True)
-        )
-        IO.fromOption(found.flatMap(_.hcursor.get[Vector[Json]]("args").toOption))(JlvmFixtureFailure(FixtureShape.NoValidVector(op)))
-      }
+    MetakitZkCases.cases.flatMap { cases =>
+      val found = cases.find(c => c.op == op && c.expected.contains(Json.True)).flatMap(_.args.asArray)
+      IO.fromOption(found)(JlvmFixtureFailure(FixtureShape.NoValidVector(op)))
+    }
 
   test("a policy over verified facts: granted only when the Groth16 proof and the Merkle path both verify") { b =>
     (validArgs(Op.Groth16Verify), validArgs(Op.PmtVerify)).mapN { (groth16, pmt) =>
@@ -451,17 +442,18 @@ object CryptoOpsSuite extends IOSuite with Checkers {
           |  {"groth16_verify": [{"var": "vkey"}, {"var": "publicValues"}, {"var": "proof"}]},
           |  {"pmt_verify": [{"var": "root"}, {"var": "leaf"}, {"var": "index"}, {"var": "siblings"}]}]},
           |  "granted", "denied"]}""".stripMargin
-      val proof = groth16(2).asString.getOrElse("")
-      // the lowest bit of the last proof byte flipped: well formed, but the pairing check fails
-      val badProof = proof.dropRight(1) + Integer.toHexString(Integer.parseInt(proof.takeRight(1), 16) ^ 1)
+      def hex(j: Json) = ByteVector.fromValidHex(j.asString.getOrElse("").stripPrefix("0x"))
+      val (vkey, publicValues, proof) = (hex(groth16(0)), hex(groth16(1)), hex(groth16(2)))
+      // the lowest bit of the last public-values byte flipped: the proof is well formed, but the pairing check fails
+      val otherValues = publicValues.update(publicValues.size - 1, (publicValues.last ^ 1).toByte)
       val siblings = pmt(3).asArray.getOrElse(Vector.empty)
       val badSiblings = Json.fromValues(Json.fromString("0x" + "00" * 31 + "07") +: siblings.drop(1))
-      def data(p: String, sibs: Json) =
+      def data(values: ByteVector, sibs: Json) =
         Json
           .obj(
             "vkey"         -> groth16(0),
-            "publicValues" -> groth16(1),
-            "proof"        -> Json.fromString(p),
+            "publicValues" -> Json.fromString("0x" + values.toHex),
+            "proof"        -> groth16(2),
             "root"         -> pmt(0),
             "leaf"         -> pmt(1),
             "index"        -> pmt(2),
@@ -469,9 +461,11 @@ object CryptoOpsSuite extends IOSuite with Checkers {
           )
           .noSpaces
       expect
-        .same(Right(text("granted")), run(b.jlvm, program, data(proof, Json.fromValues(siblings))).result)
-        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(badProof, Json.fromValues(siblings))).result))
-        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(proof, badSiblings)).result))
+        .same(Left(Groth16Error.PairingCheckFailed), Sp1Groth16.verify(Bn254Engine.reference)(vkey, otherValues, proof))
+        .and(expect.same(Right(()), Sp1Groth16.verify(Bn254Engine.reference)(vkey, publicValues, proof)))
+        .and(expect.same(Right(text("granted")), run(b.jlvm, program, data(publicValues, Json.fromValues(siblings))).result))
+        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(otherValues, Json.fromValues(siblings))).result))
+        .and(expect.same(Right(text("denied")), run(b.jlvm, program, data(publicValues, badSiblings)).result))
     }
   }
 

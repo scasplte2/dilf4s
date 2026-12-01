@@ -92,7 +92,7 @@ object Bn254Engine {
       case LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED    => ZkError.InvalidPoint(operation.offCurve)
       case LibGnarkEIP196.EIP196_ERR_CODE_POINT_IN_SUBGROUP_CHECK_FAILED => ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)
       case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_INPUT_PAIRING_LENGTH =>
-        ZkError.Malformed(ZkError.MalformedReason.PairingInputWidth(input.size))
+        ZkError.Malformed(ZkError.MalformedReason.GnarkPairingLength(input.size))
       case LibGnarkEIP196.EIP196_ERR_CODE_PAIRING_CHECK_ERROR => ZkError.Malformed(ZkError.MalformedReason.GnarkPairingError)
       case LibGnarkEIP196.EIP196_ERR_CODE_INVALID_OUTPUT_LENGTH =>
         ZkError.Malformed(ZkError.MalformedReason.GnarkOutputLength(operation.outputSize))

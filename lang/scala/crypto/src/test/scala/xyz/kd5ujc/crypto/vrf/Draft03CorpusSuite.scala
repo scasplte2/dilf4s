@@ -94,7 +94,11 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       Vrf.draft03.verifyBytes(pk, alpha, proof) match {
         case Right(beta)                       => Verdict.Valid(beta.bytes)
         case Left(VrfError.Malformed(_, _, _)) => Verdict.Malformed
-        case Left(_)                           => Verdict.Invalid
+        case Left(
+              VrfError.InvalidPublicKey | VrfError.SmallOrderPublicKey | VrfError.InvalidGamma | VrfError.NonCanonicalScalar |
+              VrfError.ChallengeMismatch | VrfError.KeyMismatch | VrfError.HashToCurveFailed(_)
+            ) =>
+          Verdict.Invalid
       }
     case _ => Verdict.Malformed
   }
@@ -111,14 +115,34 @@ object Draft03CorpusSuite extends SimpleIOSuite {
     }
   }
 
-  private def replay(name: String, rowsFile: CorpusFile, expectedFile: CorpusFile, count: Int, valid: Int, malformed: Int) =
+  private def isNull(c: Cell): Boolean = c match {
+    case Cell.Null     => true
+    case Cell.Bytes(_) => false
+  }
+
+  /**
+   * The rows the verifier is never called on, a `NULL` among their cells, and the oracle's verdict on them; every other
+   * row is verified.
+   */
+  private def replay(
+    name:         String,
+    rowsFile:     CorpusFile,
+    expectedFile: CorpusFile,
+    count:        Int,
+    valid:        Int,
+    malformed:    Int,
+    unverified:   Vector[String]
+  ) =
     test(s"$name: $count oracle verdicts") {
       cats.effect.IO((rows(rowsFile), verdicts(expectedFile))).map {
         case (rs, expected) =>
           val actual = rs.map(r => r.id -> outcome(r))
           val mismatches = actual.zip(expected).filter { case (a, e) => a != e }
+          val nulls = rs.filter(r => isNull(r.publicKey) || isNull(r.proof) || isNull(r.alpha)).map(_.id)
           expect
-            .same(count, rs.size)
+            .same(unverified, nulls)
+            .and(expect.same(unverified.map(_ -> Verdict.Malformed), expected.filter { case (id, _) => unverified.contains(id) }))
+            .and(expect.same(count, rs.size))
             .and(expect.same(count, expected.size))
             .and(expect.same(count, rs.map(_.id).distinct.size))
             .and(expect.same(valid, expected.count { case (_, Verdict.Valid(_)) => true; case _ => false }))
@@ -127,8 +151,16 @@ object Draft03CorpusSuite extends SimpleIOSuite {
       }
     }
 
-  replay("original corpus", CorpusFile.Vectors, CorpusFile.Expected, 2048, 3, 27)
-  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0)
+  replay(
+    "original corpus",
+    CorpusFile.Vectors,
+    CorpusFile.Expected,
+    2048,
+    3,
+    27,
+    Vector("v0", "v1", "v2").flatMap(v => Vector(s"$v-pk-null", s"$v-proof-null", s"$v-alpha-null"))
+  )
+  replay("additional corpus", CorpusFile.Additional, CorpusFile.AdditionalResults, 2338, 3, 0, Vector.empty)
 
   private val profile = Vrf.Draft03Profile
   private def b(pt: Point) = Curve25519Maps.bytes(pt)
@@ -150,37 +182,49 @@ object Draft03CorpusSuite extends SimpleIOSuite {
   }
 
   /** The four helper steps, evaluated with the production functions; a row of the wrong arity for its step is unread. */
-  private def helper(row: HelperRow): Option[StepResult] = (row.step, row.inputs) match {
-    case (Step.Decode, Vector(in)) =>
-      Some(
-        Curve25519Maps
-          .decodeDraft03(in)
-          .fold(StepResult.Invalid)(p => if (Curve25519Maps.isSmallOrder(p)) StepResult.Small(b(p)) else StepResult.PointOf(b(p)))
-      )
-    case (Step.Uniform, Vector(in)) => Some(Curve25519Maps.fromUniformDraft03(in).fold(StepResult.Invalid)(p => StepResult.Bytes(b(p))))
-    case (Step.Equation, Vector(in, q, c, s)) =>
-      Some(
-        (Curve25519Maps.decodeDraft03(in), Curve25519Maps.decodeDraft03(q))
-          .mapN((p, q) => StepResult.Bytes(b(profile.equation(p, q, Vrf.scalar16(c), Scalar.fromBytesModOrder(s.toArray)))))
-          .getOrElse(StepResult.Invalid)
-      )
-    case (Step.Transcript, Vector(in, pi, alpha)) =>
-      val (gb, cb, sb) = (pi.take(32), pi.slice(32, 48), pi.drop(48))
-      Some(
-        (for {
-          y     <- Curve25519Maps.decodeDraft03(in).filterNot(Curve25519Maps.isSmallOrder)
-          gamma <- Curve25519Maps.decodeDraft03(gb)
-          s     <- Option.when(Curve25519Maps.le(sb) < Curve25519Maps.L)(Scalar.fromBytesModOrder(sb.toArray))
-          h     <- Curve25519Maps.hashToCurveDraft03(b(y), alpha)
-          u = profile.equation(y, Point.Basepoint, Vrf.scalar16(cb), s)
-          v = profile.equation(gamma, h, Vrf.scalar16(cb), s)
-        } yield
-          StepResult.Bytes(
-            b(h) ++ b(u) ++ b(v) ++ profile.challenge(in, b(h), gb, b(u), b(v)) ++
-            Hasher[xyz.kd5ujc.core.hash.Sha512].digest(ByteVector(0x04, 0x03) ++ b(gamma.multiplyByCofactor())).bytes
-          )).getOrElse(StepResult.Invalid)
-      )
-    case _ => None
+  private def helper(row: HelperRow): Option[StepResult] = row.step match {
+    case Step.Decode     => one(row.inputs).map(decode)
+    case Step.Uniform    => one(row.inputs).map(uniform)
+    case Step.Equation   => four(row.inputs).map(equation)
+    case Step.Transcript => three(row.inputs).map(transcript)
+  }
+
+  private def one(inputs: Vector[ByteVector]): Option[ByteVector] = inputs match { case Vector(a) => Some(a); case _ => None }
+  private def three(inputs: Vector[ByteVector]): Option[(ByteVector, ByteVector, ByteVector)] =
+    inputs match { case Vector(a, b, c) => Some((a, b, c)); case _ => None }
+  private def four(inputs: Vector[ByteVector]): Option[(ByteVector, ByteVector, ByteVector, ByteVector)] =
+    inputs match { case Vector(a, b, c, d) => Some((a, b, c, d)); case _ => None }
+
+  private def decode(in: ByteVector): StepResult =
+    Curve25519Maps
+      .decodeDraft03(in)
+      .fold(StepResult.Invalid)(p => if (Curve25519Maps.isSmallOrder(p)) StepResult.Small(b(p)) else StepResult.PointOf(b(p)))
+
+  private def uniform(in: ByteVector): StepResult =
+    Curve25519Maps.fromUniformDraft03(in).fold(StepResult.Invalid)(p => StepResult.Bytes(b(p)))
+
+  private def equation(inputs: (ByteVector, ByteVector, ByteVector, ByteVector)): StepResult = {
+    val (in, q, c, s) = inputs
+    (Curve25519Maps.decodeDraft03(in), Curve25519Maps.decodeDraft03(q))
+      .mapN((p, q) => StepResult.Bytes(b(profile.equation(p, q, Vrf.scalar16(c), Scalar.fromBytesModOrder(s.toArray)))))
+      .getOrElse(StepResult.Invalid)
+  }
+
+  private def transcript(inputs: (ByteVector, ByteVector, ByteVector)): StepResult = {
+    val (in, pi, alpha) = inputs
+    val (gb, cb, sb) = (pi.take(32), pi.slice(32, 48), pi.drop(48))
+    (for {
+      y     <- Curve25519Maps.decodeDraft03(in).filterNot(Curve25519Maps.isSmallOrder)
+      gamma <- Curve25519Maps.decodeDraft03(gb)
+      s     <- Option.when(Curve25519Maps.le(sb) < Curve25519Maps.L)(Scalar.fromBytesModOrder(sb.toArray))
+      h     <- Curve25519Maps.hashToCurveDraft03(b(y), alpha)
+      u = profile.equation(y, Point.Basepoint, Vrf.scalar16(cb), s)
+      v = profile.equation(gamma, h, Vrf.scalar16(cb), s)
+    } yield
+      StepResult.Bytes(
+        b(h) ++ b(u) ++ b(v) ++ profile.challenge(in, b(h), gb, b(u), b(v)) ++
+        Hasher[xyz.kd5ujc.core.hash.Sha512].digest(ByteVector(0x04, 0x03) ++ b(gamma.multiplyByCofactor())).bytes
+      )).getOrElse(StepResult.Invalid)
   }
 
   List(Step.Decode -> 612, Step.Uniform -> 519, Step.Equation -> 240, Step.Transcript -> 2055).foreach {

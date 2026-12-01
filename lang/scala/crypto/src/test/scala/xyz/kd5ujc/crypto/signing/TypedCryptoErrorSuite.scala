@@ -15,8 +15,13 @@ object TypedCryptoErrorSuite extends FunSuite {
   private inline def typedField[T]: Boolean = inline erasedValue[T] match {
     case _: String                     => false
     case _: Int | _: Long | _: Boolean => true
-    // Only foreign exceptions are opaque leaves; our domain sums are traversed below.
-    case _: Throwable => true
+    // A foreign cause is a field of type Throwable itself; an exception type of our own is a product and is traversed.
+    case _: Throwable =>
+      summonFrom {
+        case _: (T =:= Throwable)   => true
+        case m: Mirror.ProductOf[T] => typedFields[m.MirroredElemTypes]
+        case _                      => false
+      }
     // Each owned sum is checked separately below to stay within compiler inline depth.
     case _: CryptoError | _: CryptoError.BackendFailure | _: CryptoError.Subject | _: CryptoError.Scheme                    => true
     case _: CryptoError.Operation | _: CryptoError.DecodeFailure | _: CryptoError.EncodingReason | _: CryptoError.KeyReason => true
@@ -67,6 +72,17 @@ object TypedCryptoErrorSuite extends FunSuite {
       .and(expect.same(false, typedFields[(Int, String) *: EmptyTuple]))
       .and(expect.same(false, typedFields[Any *: EmptyTuple]))
       .and(expect.same(true, typedFields[Long *: Int *: EmptyTuple]))
+  }
+
+  /** An exception that is a string in disguise: what a cause slot must not admit. */
+  final case class Wrapped(reason: String) extends RuntimeException(reason)
+
+  test("payload checks admit a foreign cause only as Throwable itself, and inspect exception products") {
+    expect
+      .same(true, typedFields[Throwable *: EmptyTuple])
+      .and(expect.same(false, typedFields[Wrapped *: EmptyTuple]))
+      .and(expect.same(false, typedFields[Option[Wrapped] *: EmptyTuple]))
+      .and(expect.same(false, typedFields[IllegalStateException *: EmptyTuple]))
   }
 
   test("signing and key errors have no string payloads, including nested causes") {
