@@ -6,8 +6,10 @@ import cats.syntax.all._
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
 import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.hash.Digest
 import xyz.kd5ujc.storage.Batch
 
+import scodec.bits.ByteVector
 import weaver.scalacheck.Checkers
 import weaver.{Expectations, SimpleIOSuite}
 
@@ -110,15 +112,38 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
         val forgedState = d.copy(head = d.head.copy(stateRoot = heads.head.stateRoot))
         val forgedHistory = d.copy(head = d.head.copy(historyRoot = heads.head.historyRoot))
         val forgedVersion = d.copy(head = d.head.copy(version = 9L))
-        expect(Replica.applyDelta(r1, forgedState).left.exists {
-          case VersionedTrieError.RootMismatch(VtRootComponent.State, _, _) => true
-          case _                                                            => false
-        })
-          .and(expect(Replica.applyDelta(r1, forgedHistory).left.exists {
-            case VersionedTrieError.RootMismatch(VtRootComponent.History, _, _) => true
-            case _                                                              => false
-          }))
+        // the claimed root is the forged one, the recomputed one the delta's true root
+        expect
+          .same(
+            Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(heads.head.stateRoot.bytes), Some(d.head.stateRoot.bytes))),
+            Replica.applyDelta(r1, forgedState).map(_ => ())
+          )
+          .and(
+            expect.same(
+              Left(
+                VersionedTrieError.RootMismatch(VtRootComponent.History, Some(heads.head.historyRoot.bytes), Some(d.head.historyRoot.bytes))
+              ),
+              Replica.applyDelta(r1, forgedHistory).map(_ => ())
+            )
+          )
           .and(expect(Replica.applyDelta(r1, forgedVersion).isLeft, "the version is in the history key"))
+    }
+  }
+
+  test("a forged root mismatch holds a detached copy of the claimed root, never a view of the caller's buffer") {
+    ok(attempt(implicit h => threeDeltas)) {
+      case (_, deltas) =>
+        val r1 = get(Replica.applyDelta(empty, deltas.head))
+        val d = deltas(1)
+        val buffer = Array.fill[Byte](1 << 16)(7)
+        val claimed = get(Digest.fromBytes[H](ByteVector.view(buffer).slice(1024L, 1056L)))
+        val refused = Replica.applyDelta(r1, d.copy(head = d.head.copy(stateRoot = claimed))).map(_ => ())
+        // the caller reuses its buffer after the refusal: the refusal must not change with it
+        buffer.update(1024, 8.toByte)
+        expect.same(
+          Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(ByteVector.fill(32)(7)), Some(d.head.stateRoot.bytes))),
+          refused
+        )
     }
   }
 

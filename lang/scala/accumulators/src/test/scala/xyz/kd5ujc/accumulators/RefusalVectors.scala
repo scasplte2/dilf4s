@@ -13,9 +13,9 @@ import xyz.kd5ujc.accumulators.versioned.Harness.{attempt, commitAll, fresh, int
 import xyz.kd5ujc.accumulators.versioned._
 import xyz.kd5ujc.core.canonical.BuiltValues.{Built, Pair}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalError, CanonicalValue, Preview}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalError, CanonicalValue, DecodeFailure, DecodeReason, IntegerBound, Preview}
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
+import xyz.kd5ujc.core.hash.{Digest, Fr, HashError, Sha256}
 import xyz.kd5ujc.models.refusal_vectors.{MerkleRefusal, PoseidonRefusal, RefusalOutcome, TrieRefusal, VtKeyCause, VtRefusal, VtTrieCause}
 import xyz.kd5ujc.storage.Batch
 
@@ -149,13 +149,80 @@ object RefusalVectors {
       .flatMap(_.leftMap(ReadError.Trie(_)))
   }
 
+  /** A proof family's own refusal, before the vector projects it to its wire fields. */
+  enum ProofRefusal {
+    case Merkle(error: MerkleError)
+    case Trie(error: TrieError)
+    case PoseidonMerkle(error: PoseidonMerkleError)
+
+    def outcome: Outcome = this match {
+      case Merkle(e)         => merkle(e)
+      case Trie(e)           => trie(e)
+      case PoseidonMerkle(e) => poseidon(e)
+    }
+  }
+
+  /** A proof check's native result, as [[run]] reads its case: `Right(())` is accepted. */
+  def proofResult(c: ACursor): Either[ReadError, Either[ProofRefusal, Unit]] = {
+    def input = built(c.downField("input"))
+    val M = MerkleHashing.tagged[H]
+    val T = TrieHashing[H]
+    def merkleOf[A](r: Either[MerkleError, A]) = r.bimap(ProofRefusal.Merkle(_), _ => ())
+    def trieOf[A](r:   Either[TrieError, A]) = r.bimap(ProofRefusal.Trie(_), _ => ())
+    field[String](c, "check").flatMap {
+      case "merkle-inclusion" =>
+        (digest(c, "root"), digest(c, "leafHash"), input).mapN { (r, l, v) =>
+          merkleOf(MerkleCodec.decodeInclusion[H](v).flatMap(MerkleVerifier.inclusion(r, l, _)(using M)))
+        }
+      case "merkle-consistency" =>
+        (digest(c, "oldRoot"), digest(c, "root"), input).mapN { (o, r, v) =>
+          merkleOf(MerkleCodec.decodeConsistency[H](v).flatMap(MerkleVerifier.consistency(o, r, _)(using M)))
+        }
+      case "trie-lookup" =>
+        (mode(c), digest(c, "root"), bytes(c, "key"), input).mapN { (m, r, k, v) =>
+          trieOf(for {
+            p        <- TrieProofs.decode[H](v)
+            verified <- TrieProofs.verify(m, r, p)(using T)
+            path     <- m.path(k)
+            held     <- verified.holds(path, None)
+          } yield held)
+        }
+      case "poseidon-proof" => input.map(v => PoseidonMerkleProof.fromCanonical(v).bimap(ProofRefusal.PoseidonMerkle(_), _ => ()))
+      case "merkle-verify"  =>
+        // the trusted head is checked first (an SDK takes it parsed): a root of the wrong length is Encoding, naming it
+        (bytes(c, "root"), field[Long](c, "size"), built(c.downField("claim")), input).mapN { (rb, n, leaf, v) =>
+          merkleOf(
+            Digest
+              .fromBytes[H](rb)
+              .leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.HeadRoot, e)))
+              .flatMap(r => MerkleCodec.verifyLeaf[H](r, n, leaf, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], M))
+          )
+        }
+      case "trie-verify" =>
+        val claim = c.downField("claim").success.traverse(built(_))
+        (mode(c), bytes(c, "root"), bytes(c, "key"), claim, input).mapN { (m, r, k, cl, v) =>
+          trieOf(TrieProofs.verifyClaim[H](m, r, k, cl, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))
+        }
+      case "trie-prefix-verify" =>
+        val entries = c
+          .downField("entries")
+          .as[List[Json]]
+          .leftMap(ReadError.Json(_))
+          .flatMap(_.traverse { e =>
+            (bytes(e.hcursor, "key"), built(e.hcursor.downField("value"))).tupled
+          })
+        (mode(c), bytes(c, "root"), bytes(c, "prefix"), entries, input).mapN { (m, r, p, es, v) =>
+          trieOf(TrieProofs.verifyPrefixClaims[H](m, r, p, es, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))
+        }
+      case other => ReadError.UnknownCheck(Preview.of(other)).asLeft
+    }
+  }
+
   /** The outcome of one case, read from its JSON as an SDK loader reads it (conformance.md §6 defines each check). */
   def run(c: ACursor): Either[ReadError, Outcome] = {
     def input = built(c.downField("input"))
     def stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
     def proof = input.map(VersionedTrieWire.decodeProof[Long, H](_))
-    val M = MerkleHashing.tagged[H]
-    val T = TrieHashing[H]
     field[String](c, "check").flatMap {
       case "vt-value" => (stateKey, input).mapN((k, v) => outcome(VersionedTrie.checkValue(k, v))(versioned))
       case "vt-chunk" =>
@@ -179,50 +246,9 @@ object RefusalVectors {
               .flatMap(r0 => ds.foldLeftM(r0)((r, d) => VersionedTrieWire.decodeDelta[Long, H](d).flatMap(Replica.applyDelta(r, _))))
           )(versioned)
         }
-      case "merkle-inclusion" =>
-        (digest(c, "root"), digest(c, "leafHash"), input).mapN { (r, l, v) =>
-          outcome(MerkleCodec.decodeInclusion[H](v).flatMap(MerkleVerifier.inclusion(r, l, _)(using M)))(merkle)
-        }
-      case "merkle-consistency" =>
-        (digest(c, "oldRoot"), digest(c, "root"), input).mapN { (o, r, v) =>
-          outcome(MerkleCodec.decodeConsistency[H](v).flatMap(MerkleVerifier.consistency(o, r, _)(using M)))(merkle)
-        }
-      case "trie-lookup" =>
-        (mode(c), digest(c, "root"), bytes(c, "key"), input).mapN { (m, r, k, v) =>
-          outcome(for {
-            p        <- TrieProofs.decode[H](v)
-            verified <- TrieProofs.verify(m, r, p)(using T)
-            path     <- m.path(k)
-            held     <- verified.holds(path, None)
-          } yield held)(trie)
-        }
-      case "poseidon-proof" => input.map(v => outcome(PoseidonMerkleProof.fromCanonical(v))(poseidon))
-      case "merkle-verify"  =>
-        // the trusted head is checked first (an SDK takes it parsed): a root of the wrong length is Encoding
-        (bytes(c, "root"), field[Long](c, "size"), built(c.downField("claim")), input).mapN { (rb, n, leaf, v) =>
-          Digest
-            .fromBytes[H](rb)
-            .fold(
-              _ => MerkleRefusal(xyz.kd5ujc.models.proofs_errors.MerkleErrorKind.Encoding, None),
-              r => outcome(MerkleCodec.verifyLeaf[H](r, n, leaf, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], M))(merkle)
-            )
-        }
-      case "trie-verify" =>
-        val claim = c.downField("claim").success.traverse(built(_))
-        (mode(c), bytes(c, "root"), bytes(c, "key"), claim, input).mapN { (m, r, k, cl, v) =>
-          outcome(TrieProofs.verifyClaim[H](m, r, k, cl, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))(trie)
-        }
-      case "trie-prefix-verify" =>
-        val entries = c
-          .downField("entries")
-          .as[List[Json]]
-          .leftMap(ReadError.Json(_))
-          .flatMap(_.traverse { e =>
-            (bytes(e.hcursor, "key"), built(e.hcursor.downField("value"))).tupled
-          })
-        (mode(c), bytes(c, "root"), bytes(c, "prefix"), entries, input).mapN { (m, r, p, es, v) =>
-          outcome(TrieProofs.verifyPrefixClaims[H](m, r, p, es, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], T))(trie)
-        }
+      case "merkle-inclusion" | "merkle-consistency" | "trie-lookup" | "poseidon-proof" | "merkle-verify" | "trie-verify" |
+          "trie-prefix-verify" =>
+        proofResult(c).map(_.fold(_.outcome, _ => Accepted))
       case other => ReadError.UnknownCheck(Preview.of(other)).asLeft
     }
   }
@@ -532,7 +558,7 @@ object RefusalVectors {
             literal(
               obj(
                 "position" -> int(4),
-                "siblings" -> arr(int(0), xyz.kd5ujc.core.canonical.CanonicalGens.int(xyz.kd5ujc.core.hash.Fr.Modulus))
+                "siblings" -> arr(int(0), xyz.kd5ujc.core.canonical.CanonicalGens.int(Fr.Modulus))
               )
             )
           )
@@ -765,6 +791,59 @@ object RefusalVectorsSuite extends SimpleIOSuite {
         committed == rendered,
         s"${RefusalVectors.path} is stale; regenerate with: tools/sbt \"accumulators/Test/runMain xyz.kd5ujc.accumulators.RefusalVectorGen\""
       )
+    }
+  }
+
+  test("the proof checks' precedence and head cases give their exact native refusals, before the wire projects them") {
+    import RefusalVectors.ProofRefusal
+    import MerkleError.{DigestSubject => MerkleDigest, EncodingReason => MerkleEncoding, ProofForm, ProofReason => MerkleProof}
+    val sha256 = xyz.kd5ujc.core.hash.Hasher[Sha256].name
+    def width(actual: Long) = HashError.InvalidLength(sha256, 32L, actual)
+    val pinned: List[(String, ProofRefusal)] = List(
+      "merkle inclusion: a path one digest short" -> ProofRefusal.Merkle(
+        MerkleError.InvalidProof(MerkleProof.PathTooShort(ProofForm.Inclusion))
+      ),
+      "merkle inclusion: precedence: a path one digest short, against another root: the path first" ->
+      ProofRefusal.Merkle(MerkleError.InvalidProof(MerkleProof.PathTooShort(ProofForm.Inclusion))),
+      "merkle inclusion: precedence: an index not below the size, and a 31-byte path digest: the path first" ->
+      ProofRefusal.Merkle(MerkleError.Encoding(MerkleEncoding.InvalidDigest(MerkleDigest.Path(0), width(31L)))),
+      "merkle verify: a leaf over the cap with a 31-byte root: the head is checked first" ->
+      ProofRefusal.Merkle(MerkleError.Encoding(MerkleEncoding.InvalidDigest(MerkleDigest.HeadRoot, width(31L)))),
+      "merkle verify: a leaf over the cap with a 33-byte root: the head is checked first" ->
+      ProofRefusal.Merkle(MerkleError.Encoding(MerkleEncoding.InvalidDigest(MerkleDigest.HeadRoot, width(33L)))),
+      "trie verify: a 31-byte root, with no claim to refuse first" ->
+      ProofRefusal.Trie(TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, width(31L)))),
+      "trie verify: a 33-byte root, with no claim to refuse first" ->
+      ProofRefusal.Trie(TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, width(33L)))),
+      "trie prefix verify: an entry with an empty key and a null value: the null is refused first" ->
+      ProofRefusal.Trie(TrieError.Encoding(TrieError.EncodingReason.NullEntryValue)),
+      "trie: precedence: a proof invalid for the mode, against another root: the structure first" ->
+      ProofRefusal.Trie(
+        TrieError.InvalidProof(TrieError.ProofReason.LeafEnd(8L, ProofFixture.get(KeyMode.fixed(2))))
+      ),
+      "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first" ->
+      ProofRefusal.PoseidonMerkle(
+        PoseidonMerkleError.Encoding(
+          PoseidonMerkleError.EncodingReason.Decode(
+            DecodeFailure(
+              List(Preview.of("siblings"), Preview.of("[1]")),
+              DecodeReason.IntegerRange(
+                254,
+                Some(IntegerBound.of(BigInt(0))),
+                Some(IntegerBound.of(Fr.Modulus - 1))
+              )
+            )
+          )
+        )
+      )
+    )
+    IO.blocking(new String(Files.readAllBytes(RefusalVectors.path), UTF_8)).map { text =>
+      val cases = io.circe.parser.parse(text).toOption.flatMap(_.hcursor.downField("cases").as[List[Json]].toOption).getOrElse(Nil)
+      val byName = cases.map(j => j.hcursor.get[String]("name").getOrElse("") -> j).toMap
+      pinned.foldMap {
+        case (name, expected) =>
+          expect.same(Some(Right(Left(expected))), byName.get(name).map(j => RefusalVectors.proofResult(j.hcursor)))
+      }
     }
   }
 }
