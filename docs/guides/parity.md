@@ -259,6 +259,8 @@ Native error wrappers retain the module-owned cause types. Scala's crypto famili
 
 Scala native ecrecover now exposes structured refusal cases. Java `Ecrecover.address` maps an invalid public key to `InvalidKey`, matching Rust; it previously returned `InvalidEncoding`. Scala's `Ecrecover.Error.InvalidPublicKey` carries a `KeyFault`: a length that is neither 33 nor 65 bytes, a first byte that is not the tag of the form of that length, or a well-formed encoding of no point, with the decoder's cause; the Java adapter renders it as `InvalidKey`'s diagnostic and does not expose the fault (**GAP-24**: Rust accepts the compact form `05 ‖ x`). Decoder diagnostic wording may differ across implementations; messages remain informative under conformance §2, while failure kinds and normative payloads remain exact.
 
+Java's `KesError` (`Malformed`, `InconsistentKey`), `CryptoError` (`InvalidEncoding`, `BackendFailure`) and `StoreError` (`Backend`, `InvalidConfig`) records hold typed reasons that mirror Scala's, with `what()` and `message()` for presentation only. A backend failure keeps the backend's `Throwable` as its cause. The other Java records still hold rendered text, and `kind()` is still the kind's wire text.
+
 ### 3.3 Signatures and key derivation (`signing.md`)
 
 | Capability | Scala | Rust | TS |
