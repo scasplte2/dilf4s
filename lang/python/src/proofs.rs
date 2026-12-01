@@ -18,7 +18,7 @@ use dilf4s_proofs::merkle::{
 };
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof};
 use dilf4s_proofs::poseidon::{self, Fr, PoseidonError};
-use dilf4s_proofs::trie::{self, KeyMode, Lookup, TrieError, TrieHashing, TrieProof};
+use dilf4s_proofs::trie::{self, KeyMode, Lookup, TrieError, TrieHashing, TrieProof, VerifiedProof};
 use dilf4s_proofs::zk::groth16::{self, Groth16Error};
 use dilf4s_proofs::zk::{self, ZkError};
 use pyo3::prelude::*;
@@ -981,26 +981,96 @@ trait CheckedTrie: Send + Sync {
     fn encode(&self) -> Result<Value, TrieError>;
 }
 
-struct Checked<H: Hasher> {
-    hashing: TrieHashing<H>,
+/// A hasher whose trie proofs can be kept with what their check against a trusted root proved. The check's result
+/// borrows the proof it checked, so the two are held together: the check (which hashes every node) runs once, when the
+/// proof is kept, and every later answer reads that result.
+trait Keeps: Hasher + Sized {
+    /// The proof with its check's result.
+    type Kept: Send + Sync;
+
+    /// `proof` kept, if its check against `root` under `mode` passes; otherwise that check's refusal.
+    fn keep(
+        proof: TrieProof<Self>,
+        hashing: &TrieHashing<Self>,
+        mode: KeyMode,
+        root: &Digest<Self>,
+    ) -> Result<Self::Kept, TrieError>;
+
+    /// What the kept proof's check proved.
+    fn verified(kept: &Self::Kept) -> VerifiedProof<'_, Self>;
+
+    /// The kept proof.
+    fn proof(kept: &Self::Kept) -> &TrieProof<Self>;
+}
+
+/// [`Keeps`] for each `$H`, by a cell `$cell` that owns the proof beside the check's result `$verified` borrowing it.
+macro_rules! keeps {
+    ($($cell:ident, $verified:ident, $H:ty;)*) => {$(
+        type $verified<'a> = VerifiedProof<'a, $H>;
+
+        self_cell::self_cell!(
+            struct $cell {
+                owner: TrieProof<$H>,
+                #[covariant]
+                dependent: $verified,
+            }
+        );
+
+        impl Keeps for $H {
+            type Kept = $cell;
+
+            fn keep(
+                proof: TrieProof<Self>,
+                hashing: &TrieHashing<Self>,
+                mode: KeyMode,
+                root: &Digest<Self>,
+            ) -> Result<$cell, TrieError> {
+                $cell::try_new(proof, |p| p.check(hashing, mode, root))
+            }
+
+            fn verified(kept: &$cell) -> VerifiedProof<'_, Self> {
+                *kept.borrow_dependent()
+            }
+
+            fn proof(kept: &$cell) -> &TrieProof<Self> {
+                kept.borrow_owner()
+            }
+        }
+    )*};
+}
+
+// every hasher of `with_hasher`
+keeps! {
+    KeptSha256, VerifiedSha256, dilf4s_core::hash::Sha256;
+    KeptSha512, VerifiedSha512, dilf4s_core::hash::Sha512;
+    KeptSha3_256, VerifiedSha3_256, dilf4s_core::hash::Sha3_256;
+    KeptSha3_512, VerifiedSha3_512, dilf4s_core::hash::Sha3_512;
+    KeptKeccak256, VerifiedKeccak256, dilf4s_core::hash::Keccak256;
+    KeptBlake2b256, VerifiedBlake2b256, dilf4s_core::hash::Blake2b256;
+    KeptBlake2b512, VerifiedBlake2b512, dilf4s_core::hash::Blake2b512;
+}
+
+/// A proof checked once against its trusted root, with the mode its keys are checked against.
+struct Checked<H: Keeps> {
     mode: KeyMode,
-    root: Digest<H>,
-    proof: TrieProof<H>,
+    kept: H::Kept,
+}
+
+impl<H: Keeps> Checked<H> {
+    /// `proof` checked against `root` under `mode`: the only place its nodes are hashed.
+    fn new(proof: TrieProof<H>, hashing: &TrieHashing<H>, mode: KeyMode, root: &Digest<H>) -> Result<Self, TrieError> {
+        H::keep(proof, hashing, mode, root).map(|kept| Checked { mode, kept })
+    }
 }
 
 fn listing<H: Hasher>(l: Option<Vec<(Vec<u8>, Digest<H>)>>) -> Option<Listed> {
     l.map(|es| es.into_iter().map(|(k, v)| (k, v.as_bytes().to_vec())).collect())
 }
 
-impl<H: Hasher + Send + Sync> CheckedTrie for Checked<H>
-where
-    H::Output: Send + Sync,
-{
+impl<H: Keeps> CheckedTrie for Checked<H> {
     fn lookup(&self, key: &[u8]) -> Result<Found, TrieError> {
-        // checked against the trusted root when built; checked again here, as each answer stands alone
-        let v = self.proof.check(&self.hashing, self.mode, &self.root)?;
         self.mode.path(key)?;
-        Ok(match v.lookup(key) {
+        Ok(match H::verified(&self.kept).lookup(key) {
             Lookup::Present(h) => Found::Present(h.as_bytes().to_vec()),
             Lookup::Absent => Found::Absent,
             Lookup::NotCovered => Found::NotCovered,
@@ -1008,17 +1078,15 @@ where
     }
 
     fn prefix(&self, prefix: &[u8]) -> Result<Option<Listed>, TrieError> {
-        let v = self.proof.check(&self.hashing, self.mode, &self.root)?;
-        Ok(listing(v.prefix(prefix)))
+        Ok(listing(H::verified(&self.kept).prefix(prefix)))
     }
 
     fn range(&self, from: &[u8], until: Option<&[u8]>) -> Result<Option<Listed>, TrieError> {
-        let v = self.proof.check(&self.hashing, self.mode, &self.root)?;
-        Ok(listing(v.range(from, until)))
+        Ok(listing(H::verified(&self.kept).range(from, until)))
     }
 
     fn encode(&self) -> Result<Value, TrieError> {
-        self.proof.to_value()
+        H::proof(&self.kept).to_value()
     }
 }
 
@@ -1101,9 +1169,9 @@ fn trie_checked<'py>(
             expected: alloc::format!("a root of {} bytes", r.len()),
             computed: String::from("a root of the hashing's size"),
         });
-        match root.and_then(|root| proof.check(&hashing, m, &root).map(drop).map(|()| root)) {
-            Ok(root) => {
-                let c: Box<dyn CheckedTrie> = Box::new(Checked { hashing, mode: m, root, proof });
+        match root.and_then(|root| Checked::<H>::new(proof, &hashing, m, &root)) {
+            Ok(checked) => {
+                let c: Box<dyn CheckedTrie> = Box::new(checked);
                 Some(c)
             }
             Err(TrieError::RootMismatch { .. }) if verdict => None,
@@ -1571,9 +1639,113 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 #[allow(clippy::panic, reason = "unit tests fail with diagnostics")]
 mod tests {
-    use super::digest_list;
+    use core::cell::Cell;
+
+    use dilf4s_core::generated::trie::{TrieLeaf, TrieRecord, TrieSegment};
+    use dilf4s_core::hash::{Digest, Hasher, Sha256};
+    use dilf4s_proofs::trie::{KeyMode, TrieError, TrieHashing, TrieProof, VerifiedProof};
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyList};
+
+    use super::{Checked, CheckedTrie, Found, Keeps, digest_list};
+
+    std::thread_local! {
+        /// The hashes this thread's [`Counted`] has finished.
+        static FINISHED: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// SHA-256 that counts the hashes it finishes, so a test can tell whether an answer hashed anything.
+    #[derive(Clone, Copy, Debug)]
+    enum Counted {}
+
+    impl Hasher for Counted {
+        const NAME: &'static str = Sha256::NAME;
+        const OUTPUT_SIZE: usize = Sha256::OUTPUT_SIZE;
+        type Output = <Sha256 as Hasher>::Output;
+        type State = <Sha256 as Hasher>::State;
+
+        fn start() -> Self::State {
+            Sha256::start()
+        }
+
+        fn absorb(state: &mut Self::State, data: &[u8]) {
+            Sha256::absorb(state, data);
+        }
+
+        fn finish(state: Self::State) -> Self::Output {
+            FINISHED.set(FINISHED.get().saturating_add(1));
+            Sha256::finish(state)
+        }
+
+        fn output_from_slice(bytes: &[u8]) -> Option<Self::Output> {
+            Sha256::output_from_slice(bytes)
+        }
+    }
+
+    keeps! { KeptCounted, VerifiedCounted, Counted; }
+
+    /// What a checked trie says, in a form tests compare whole.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Said {
+        Present(alloc::vec::Vec<u8>),
+        Absent,
+        NotCovered,
+    }
+
+    fn said(found: Result<Found, TrieError>) -> Result<Said, TrieError> {
+        found.map(|f| match f {
+            Found::Present(h) => Said::Present(h),
+            Found::Absent => Said::Absent,
+            Found::NotCovered => Said::NotCovered,
+        })
+    }
+
+    #[test]
+    fn a_checked_trie_proof_hashes_once_and_answers_without_hashing() {
+        let key = [0xa5u8];
+        let value = alloc::vec![7u8; 32];
+        let leaf = TrieRecord::TrieLeaf(TrieLeaf { s: TrieSegment { n: 8, b: key.to_vec() }, v: value.clone() });
+        let proof = || TrieProof::<Counted>::from_records(core::slice::from_ref(&leaf));
+        let hashing = TrieHashing::<Counted>::new();
+        let mode = KeyMode::fixed(1).unwrap_or_else(|e| panic!("mode: {e:?}"));
+        let root =
+            proof().and_then(|p| p.compute_root(&hashing, mode)).unwrap_or_else(|e| panic!("the proof's root: {e:?}"));
+
+        // one check hashes the proof's nodes: the same count as the reference check, and more than none
+        let before = FINISHED.get();
+        let reference = proof().unwrap_or_else(|e| panic!("proof: {e:?}"));
+        reference.check(&hashing, mode, &root).map_or_else(|e| panic!("check: {e:?}"), drop);
+        let one_check = FINISHED.get().saturating_sub(before);
+        assert!(one_check > 0, "a check hashes the proof");
+
+        let before = FINISHED.get();
+        let checked = proof()
+            .and_then(|p| Checked::<Counted>::new(p, &hashing, mode, &root))
+            .unwrap_or_else(|e| panic!("checked: {e:?}"));
+        assert_eq!(FINISHED.get().saturating_sub(before), one_check, "keeping a proof checks it exactly once");
+
+        let after = FINISHED.get();
+        let entry = alloc::vec![(key.to_vec(), value.clone())];
+        for _ in 0..3 {
+            assert_eq!(said(checked.lookup(&key)), Ok(Said::Present(value.clone())));
+            assert_eq!(said(checked.lookup(&[0x00])), Ok(Said::Absent));
+            let long = said(checked.lookup(&[0xa5, 0x00])).err();
+            assert_eq!(long, mode.path(&[0xa5, 0x00]).err(), "a key the mode refuses");
+            assert!(matches!(long, Some(TrieError::InvalidKey { .. })), "a key the mode refuses: {long:?}");
+            assert_eq!(checked.prefix(&[]), Ok(Some(entry.clone())));
+            assert_eq!(checked.prefix(&[0x00]), Ok(Some(alloc::vec![])));
+            assert_eq!(checked.range(&[0x00], None), Ok(Some(entry.clone())));
+            assert_eq!(checked.range(&[0x00], Some(&[0xa5])), Ok(Some(alloc::vec![])));
+            assert_eq!(checked.encode(), reference.to_value());
+        }
+        assert_eq!(FINISHED.get(), after, "no answer hashes the proof again");
+
+        // another root is still refused by the check, as before
+        let other = Digest::<Counted>::from_slice(&[0u8; 32]).unwrap_or_else(|e| panic!("digest: {e:?}"));
+        let refused = proof().and_then(|p| Checked::<Counted>::new(p, &hashing, mode, &other)).map(drop);
+        assert_eq!(refused, reference.check(&hashing, mode, &other).map(drop));
+        assert!(matches!(refused, Err(TrieError::RootMismatch { .. })));
+    }
 
     #[test]
     fn digest_list_retains_exactly_the_prefix_through_the_first_bad_width() {
