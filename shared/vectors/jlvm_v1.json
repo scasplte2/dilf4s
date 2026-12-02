@@ -565,7 +565,7 @@
         "json" : "5",
         "cbor" : "05"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -577,7 +577,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -589,7 +589,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -601,7 +601,7 @@
         "json" : "-1",
         "cbor" : "20"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -973,7 +973,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 332,
+      "gasUsed" : 2072,
       "warnings" : [
       ]
     },
@@ -985,7 +985,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 256,
+      "gasUsed" : 1406,
       "warnings" : [
       ]
     },
@@ -997,7 +997,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 313,
+      "gasUsed" : 2787,
       "warnings" : [
       ]
     },
@@ -1009,7 +1009,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 225,
+      "gasUsed" : 1701,
       "warnings" : [
       ]
     },
@@ -2521,7 +2521,7 @@
         "json" : "3",
         "cbor" : "03"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -2533,7 +2533,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -2724,7 +2724,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 646,
+      "gasUsed" : 682,
       "warnings" : [
       ]
     },
@@ -3180,7 +3180,7 @@
         "json" : "2",
         "cbor" : "02"
       },
-      "gasUsed" : 637,
+      "gasUsed" : 673,
       "warnings" : [
       ]
     },
@@ -3336,7 +3336,7 @@
         "json" : "[1,2,3,4]",
         "cbor" : "8401020304"
       },
-      "gasUsed" : 401,
+      "gasUsed" : 3873,
       "warnings" : [
       ]
     },
@@ -3348,7 +3348,7 @@
         "json" : "[\"a\",\"b\",\"c\"]",
         "cbor" : "83616161626163"
       },
-      "gasUsed" : 428,
+      "gasUsed" : 2797,
       "warnings" : [
       ]
     },
@@ -3360,7 +3360,7 @@
         "json" : "[]",
         "cbor" : "80"
       },
-      "gasUsed" : 93,
+      "gasUsed" : 72,
       "warnings" : [
       ]
     },
@@ -3840,7 +3840,7 @@
         "json" : "[4,3,2,1]",
         "cbor" : "8404030201"
       },
-      "gasUsed" : 663,
+      "gasUsed" : 3636,
       "warnings" : [
       ]
     },
@@ -4236,7 +4236,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 180,
+      "gasUsed" : 1050,
       "warnings" : [
       ]
     },
@@ -4248,7 +4248,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 180,
+      "gasUsed" : 1050,
       "warnings" : [
       ]
     },
@@ -4332,7 +4332,7 @@
         "json" : "[3,1,2]",
         "cbor" : "83030102"
       },
-      "gasUsed" : 357,
+      "gasUsed" : 3330,
       "warnings" : [
       ]
     },
@@ -4344,7 +4344,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 332,
+      "gasUsed" : 2072,
       "warnings" : [
       ]
     },
@@ -4356,7 +4356,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 370,
+      "gasUsed" : 2405,
       "warnings" : [
       ]
     },
@@ -5025,7 +5025,7 @@
         "json" : "3",
         "cbor" : "03"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -5037,7 +5037,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 168,
+      "gasUsed" : 169,
       "warnings" : [
       ]
     },
@@ -5673,7 +5673,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 357,
+      "gasUsed" : 3330,
       "warnings" : [
       ]
     },
@@ -6633,7 +6633,7 @@
         "json" : "[\"Alice (30)\",\"Bob (25)\"]",
         "cbor" : "826a416c696365202833302968426f622028323529"
       },
-      "gasUsed" : 972,
+      "gasUsed" : 1020,
       "warnings" : [
       ]
     },
@@ -8982,7 +8982,7 @@
         "json" : "{\"effects\":[{\"data\":\"0x\",\"kind\":\"call\",\"to\":\"0x0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b\",\"value\":5}],\"state\":{\"nonce\":1,\"owners\":[\"0xe6b3367318c5e11a6eed3cd0d850ec06a02e9b90\",\"0xa9f161a2badd44f3fe45b91a044a9484b72f1dc4\",\"0x6b7f55f60b4c55ea1e8ec52a07f17b3c4ca648dd\"],\"threshold\":2,\"wallet\":\"0x7777777777777777777777777777777777777777\"}}",
         "cbor" : "a2657374617465a4656e6f6e636501666f776e6572738354e6b3367318c5e11a6eed3cd0d850ec06a02e9b9054a9f161a2badd44f3fe45b91a044a9484b72f1dc4546b7f55f60b4c55ea1e8ec52a07f17b3c4ca648dd6677616c6c6574547777777777777777777777777777777777777777697468726573686f6c6402676566666563747381a462746f540b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b646461746140646b696e646463616c6c6576616c756505"
       },
-      "gasUsed" : 71901,
+      "gasUsed" : 72038,
       "warnings" : [
       ]
     },
@@ -8994,7 +8994,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 71147,
+      "gasUsed" : 71284,
       "warnings" : [
       ]
     },
@@ -9006,7 +9006,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 70664,
+      "gasUsed" : 70722,
       "warnings" : [
       ]
     },
@@ -9042,7 +9042,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 70183,
+      "gasUsed" : 70162,
       "warnings" : [
       ]
     },
@@ -9314,7 +9314,7 @@
         "json" : "{\"effects\":[],\"state\":{\"epoch\":1,\"epochLength\":60,\"lastUpdate\":60,\"minDatapoints\":3,\"oracles\":[\"0x026a245bf6dc698504c89a20cfded60853152b695336c28063b61c65cbd269e6b4\",\"0x03d30199d74fb5a22d47b6e054e2f378cedacffcb89904a61d75d0dbd407143e65\",\"0x021697ffa6fd9de627c077e3d2fe541084ce13300b0bec1146f95ae57f0d0bd6a5\",\"0x031be68a5a028f2601d0e80d468c344ba331d611b96c358b6032e8b4da0547fc11\"],\"pool\":\"0x0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"rate\":100}}",
         "cbor" : "a2657374617465a764706f6f6c58200a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a647261746518646565706f636801676f7261636c6573845821026a245bf6dc698504c89a20cfded60853152b695336c28063b61c65cbd269e6b4582103d30199d74fb5a22d47b6e054e2f378cedacffcb89904a61d75d0dbd407143e655821021697ffa6fd9de627c077e3d2fe541084ce13300b0bec1146f95ae57f0d0bd6a55821031be68a5a028f2601d0e80d468c344ba331d611b96c358b6032e8b4da0547fc116a6c617374557064617465183c6b65706f63684c656e677468183c6d6d696e44617461706f696e747303676566666563747380"
       },
-      "gasUsed" : 202243,
+      "gasUsed" : 201446,
       "warnings" : [
       ]
     },
@@ -9329,7 +9329,7 @@
         "json" : "{\"reject\":\"one datapoint per oracle\"}",
         "cbor" : "a16672656a65637478186f6e652064617461706f696e7420706572206f7261636c65"
       },
-      "gasUsed" : 150501,
+      "gasUsed" : 149898,
       "warnings" : [
       ]
     },
@@ -9344,7 +9344,7 @@
         "json" : "{\"reject\":\"too few valid datapoints\"}",
         "cbor" : "a16672656a6563747818746f6f206665772076616c69642064617461706f696e7473"
       },
-      "gasUsed" : 192787,
+      "gasUsed" : 192766,
       "warnings" : [
       ]
     },
@@ -15918,7 +15918,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 360,
+      "gasUsed" : 361,
       "warnings" : [
       ]
     },
@@ -15930,7 +15930,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 447,
+      "gasUsed" : 477,
       "warnings" : [
       ]
     },
@@ -16218,7 +16218,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 360,
+      "gasUsed" : 361,
       "warnings" : [
       ]
     },
@@ -16230,7 +16230,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 447,
+      "gasUsed" : 477,
       "warnings" : [
       ]
     },
@@ -20999,7 +20999,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 141,
+      "gasUsed" : 436,
       "warnings" : [
       ]
     },
@@ -21011,7 +21011,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 141,
+      "gasUsed" : 436,
       "warnings" : [
       ]
     },
@@ -21023,7 +21023,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 141,
+      "gasUsed" : 436,
       "warnings" : [
       ]
     },
@@ -21035,7 +21035,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 158,
+      "gasUsed" : 438,
       "warnings" : [
       ]
     },
@@ -21047,7 +21047,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 175,
+      "gasUsed" : 440,
       "warnings" : [
       ]
     },
@@ -21059,7 +21059,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 158,
+      "gasUsed" : 438,
       "warnings" : [
       ]
     },
@@ -21071,7 +21071,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 175,
+      "gasUsed" : 750,
       "warnings" : [
       ]
     },
@@ -21083,7 +21083,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 192,
+      "gasUsed" : 442,
       "warnings" : [
       ]
     },
@@ -21095,7 +21095,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 232,
+      "gasUsed" : 822,
       "warnings" : [
       ]
     },
@@ -21107,7 +21107,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 232,
+      "gasUsed" : 822,
       "warnings" : [
       ]
     },
@@ -21119,7 +21119,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 232,
+      "gasUsed" : 822,
       "warnings" : [
       ]
     },
@@ -21131,7 +21131,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 266,
+      "gasUsed" : 826,
       "warnings" : [
       ]
     },
@@ -21143,7 +21143,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 300,
+      "gasUsed" : 830,
       "warnings" : [
       ]
     },
@@ -21155,7 +21155,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 266,
+      "gasUsed" : 826,
       "warnings" : [
       ]
     },
@@ -21167,7 +21167,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 300,
+      "gasUsed" : 1450,
       "warnings" : [
       ]
     },
@@ -21179,7 +21179,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 334,
+      "gasUsed" : 834,
       "warnings" : [
       ]
     },
@@ -21191,7 +21191,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 323,
+      "gasUsed" : 1208,
       "warnings" : [
       ]
     },
@@ -21203,7 +21203,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 323,
+      "gasUsed" : 1208,
       "warnings" : [
       ]
     },
@@ -21215,7 +21215,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 323,
+      "gasUsed" : 1208,
       "warnings" : [
       ]
     },
@@ -21227,7 +21227,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 374,
+      "gasUsed" : 1214,
       "warnings" : [
       ]
     },
@@ -21239,7 +21239,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 425,
+      "gasUsed" : 1220,
       "warnings" : [
       ]
     },
@@ -21251,7 +21251,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 374,
+      "gasUsed" : 1214,
       "warnings" : [
       ]
     },
@@ -21263,7 +21263,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 425,
+      "gasUsed" : 2150,
       "warnings" : [
       ]
     },
@@ -21275,7 +21275,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 476,
+      "gasUsed" : 1226,
       "warnings" : [
       ]
     },
@@ -21299,7 +21299,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 157,
+      "gasUsed" : 656,
       "warnings" : [
       ]
     },
@@ -21311,7 +21311,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 157,
+      "gasUsed" : 656,
       "warnings" : [
       ]
     },
@@ -21323,7 +21323,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 157,
+      "gasUsed" : 656,
       "warnings" : [
       ]
     },
@@ -21335,7 +21335,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 180,
+      "gasUsed" : 658,
       "warnings" : [
       ]
     },
@@ -21347,7 +21347,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 203,
+      "gasUsed" : 660,
       "warnings" : [
       ]
     },
@@ -21359,7 +21359,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 180,
+      "gasUsed" : 658,
       "warnings" : [
       ]
     },
@@ -21371,7 +21371,7 @@
         "json" : "[1,2]",
         "cbor" : "820102"
       },
-      "gasUsed" : 203,
+      "gasUsed" : 1180,
       "warnings" : [
       ]
     },
@@ -21383,7 +21383,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 226,
+      "gasUsed" : 662,
       "warnings" : [
       ]
     },
@@ -21395,7 +21395,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 254,
+      "gasUsed" : 1252,
       "warnings" : [
       ]
     },
@@ -21407,7 +21407,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 254,
+      "gasUsed" : 1252,
       "warnings" : [
       ]
     },
@@ -21419,7 +21419,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 254,
+      "gasUsed" : 1252,
       "warnings" : [
       ]
     },
@@ -21431,7 +21431,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 300,
+      "gasUsed" : 1256,
       "warnings" : [
       ]
     },
@@ -21443,7 +21443,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 346,
+      "gasUsed" : 1260,
       "warnings" : [
       ]
     },
@@ -21455,7 +21455,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 300,
+      "gasUsed" : 1256,
       "warnings" : [
       ]
     },
@@ -21467,7 +21467,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 346,
+      "gasUsed" : 2300,
       "warnings" : [
       ]
     },
@@ -21479,7 +21479,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 392,
+      "gasUsed" : 1264,
       "warnings" : [
       ]
     },
@@ -21491,7 +21491,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 351,
+      "gasUsed" : 1848,
       "warnings" : [
       ]
     },
@@ -21503,7 +21503,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 351,
+      "gasUsed" : 1848,
       "warnings" : [
       ]
     },
@@ -21515,7 +21515,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 351,
+      "gasUsed" : 1848,
       "warnings" : [
       ]
     },
@@ -21527,7 +21527,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 420,
+      "gasUsed" : 1854,
       "warnings" : [
       ]
     },
@@ -21539,7 +21539,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 489,
+      "gasUsed" : 1860,
       "warnings" : [
       ]
     },
@@ -21551,7 +21551,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 420,
+      "gasUsed" : 1854,
       "warnings" : [
       ]
     },
@@ -21563,7 +21563,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 489,
+      "gasUsed" : 3420,
       "warnings" : [
       ]
     },
@@ -21575,7 +21575,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 558,
+      "gasUsed" : 1866,
       "warnings" : [
       ]
     },
@@ -40194,7 +40194,7 @@
         "json" : "[[1]]",
         "cbor" : "818101"
       },
-      "gasUsed" : 404,
+      "gasUsed" : 436,
       "warnings" : [
       ]
     },
@@ -40206,7 +40206,7 @@
         "json" : "[[null]]",
         "cbor" : "8181f6"
       },
-      "gasUsed" : 404,
+      "gasUsed" : 436,
       "warnings" : [
       ]
     },
@@ -40218,7 +40218,7 @@
         "json" : "[[1]]",
         "cbor" : "818101"
       },
-      "gasUsed" : 840,
+      "gasUsed" : 872,
       "warnings" : [
       ]
     },
@@ -40230,7 +40230,7 @@
         "json" : "[[1]]",
         "cbor" : "818101"
       },
-      "gasUsed" : 414,
+      "gasUsed" : 446,
       "warnings" : [
       ]
     },
@@ -40242,7 +40242,7 @@
         "json" : "[[[\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkc\"]]]",
         "cbor" : "81818178466b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b63"
       },
-      "gasUsed" : 1323,
+      "gasUsed" : 1379,
       "warnings" : [
       ]
     },
@@ -41388,7 +41388,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 49392123877,
+      "gasUsed" : 4294967936,
       "warnings" : [
       ]
     },
@@ -41526,7 +41526,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 36507222129,
+      "gasUsed" : 4294968104,
       "warnings" : [
       ]
     },
@@ -41666,7 +41666,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 36507222146,
+      "gasUsed" : 4294968416,
       "warnings" : [
       ]
     },
@@ -41805,7 +41805,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 36507222146,
+      "gasUsed" : 4294968416,
       "warnings" : [
       ]
     },
@@ -42147,6 +42147,228 @@
       ]
     },
     {
+      "name" : "dilf4s min and max: a rational winner compared again with three 4001-bit integers",
+      "program" : "{\"min\": [{\"/\": [1, {\"var\": \"d\"}]}, {\"var\": \"w\"}, {\"var\": \"w\"}, {\"var\": \"w\"}]}",
+      "data" : "{\"d\":7888609052210118054117285652827862296732064351090230047702789306640625,\"w\":13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377}",
+      "outcome" : {
+        "json" : "0.0000000000000000000000000000000000000000000000000000000000000000000001267650600228229401496703205376",
+        "cbor" : "d81e8201c2581e01249ad2594c37ceb0b2784c4ce0bf38ace408e211a7caab24308a82e8f1"
+      },
+      "gasUsed" : 1321,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s min and max: the winner changes from a rational to a 4001-bit integer",
+      "program" : "{\"max\": [{\"/\": [1, {\"var\": \"d\"}]}, {\"var\": \"w\"}, {\"var\": \"w\"}, {\"var\": \"w\"}]}",
+      "data" : "{\"d\":7888609052210118054117285652827862296732064351090230047702789306640625,\"w\":13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377}",
+      "outcome" : {
+        "json" : "13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377",
+        "cbor" : "c25901f5010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "gasUsed" : 1297,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s min and max: a spread keeps the first of equal operands",
+      "program" : "{\"min\": {\"var\": \"xs\"}}",
+      "data" : "{\"xs\":[3,2.5,2.5,7]}",
+      "outcome" : {
+        "json" : "2.5",
+        "cbor" : "d81e820502"
+      },
+      "gasUsed" : 410,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s min and max: a non-numeric operand is Type before any comparison",
+      "program" : "{\"max\": [1, {\"var\": \"w\"}, \"a\", 2]}",
+      "data" : "{\"d\":7888609052210118054117285652827862296732064351090230047702789306640625,\"w\":13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377}",
+      "outcome" : {
+        "error" : "Type",
+        "op" : "max"
+      },
+      "gasUsed" : 341,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s min and max: a spread of nothing is Arity",
+      "program" : "{\"min\": {\"var\": \"xs\"}}",
+      "data" : "{\"xs\":[]}",
+      "outcome" : {
+        "error" : "Arity",
+        "op" : "min"
+      },
+      "gasUsed" : 104,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s frame search: a plain path searches a 64-entry map element",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"var\": \"k0007\"}]}",
+      "data" : "{\"ms\":[{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63},{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63}]}",
+      "outcome" : {
+        "json" : "[7,7]",
+        "cbor" : "820707"
+      },
+      "gasUsed" : 400,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s frame search: a plain path searches two enclosing map elements, then the data",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"map\": [{\"var\": \"ms\"}, {\"var\": \"k0007\"}]}]}",
+      "data" : "{\"ms\":[{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63},{\"k0000\":0,\"k0001\":1,\"k0002\":2}]}",
+      "outcome" : {
+        "json" : "[[7,7],[7,null]]",
+        "cbor" : "828207078207f6"
+      },
+      "gasUsed" : 1096,
+      "warnings" : [
+        {
+          "kind" : "AmbiguousPath",
+          "path" : {
+            "head" : "k0007",
+            "length" : 5,
+            "truncated" : false
+          }
+        }
+      ]
+    },
+    {
+      "name" : "dilf4s frame search: a key sharing a 300-unit prefix with a 64-entry map element",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"var\": \"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0007\"}]}",
+      "data" : "{\"ms\":[{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0000\":0,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0001\":1,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0002\":2,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0003\":3,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0004\":4,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0005\":5,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0006\":6,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0007\":7,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0008\":8,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0009\":9,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0010\":10,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0011\":11,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0012\":12,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0013\":13,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0014\":14,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0015\":15,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0016\":16,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0017\":17,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0018\":18,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0019\":19,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0020\":20,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0021\":21,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0022\":22,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0023\":23,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0024\":24,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0025\":25,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0026\":26,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0027\":27,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0028\":28,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0029\":29,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0030\":30,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0031\":31,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0032\":32,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0033\":33,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0034\":34,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0035\":35,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0036\":36,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0037\":37,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0038\":38,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0039\":39,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0040\":40,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0041\":41,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0042\":42,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0043\":43,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0044\":44,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0045\":45,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0046\":46,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0047\":47,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0048\":48,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0049\":49,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0050\":50,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0051\":51,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0052\":52,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0053\":53,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0054\":54,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0055\":55,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0056\":56,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0057\":57,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0058\":58,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0059\":59,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0060\":60,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0061\":61,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0062\":62,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0063\":63}]}",
+      "outcome" : {
+        "json" : "[7]",
+        "cbor" : "8107"
+      },
+      "gasUsed" : 401,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s frame search: a missing key searches the map element; the empty key reads it, unsearched",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"missing\": [\"k0001\", \"zz\", \"\"]}]}",
+      "data" : "{\"ms\":[{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63}]}",
+      "outcome" : {
+        "json" : "[[\"zz\"]]",
+        "cbor" : "8181627a7a"
+      },
+      "gasUsed" : 438,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s map: the body past the result bound is Limit, and no later body runs",
+      "program" : "{\"map\": [[1, 2, 3], {\"var\": \"$h\"}]}",
+      "data" : "null",
+      "built" : {
+        "h" : {
+          "leaf" : "f6",
+          "steps" : [
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            }
+          ]
+        }
+      },
+      "outcome" : {
+        "error" : "Limit"
+      },
+      "gasUsed" : 342,
+      "warnings" : [
+      ]
+    },
+    {
       "name" : "dilf4s ecrecover: recovers the signer",
       "program" : "{\"ecrecover\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
       "data" : "{\"a0\":\"0x9886bdd8026028cbe4261019f7a7c4d07bc068acd988b0627ab09a1435d891ff\",\"a1\":\"0xe006ea4985a19cbe9aa1ae26c150e233e347854e6392c74c8f2715ac0c5df4265b0f4863199f1269e03a5f0f19264254cbd0fc001101adc16571d71b1c9721431b\"}",
@@ -42358,7 +42580,7 @@
         "json" : "[2]",
         "cbor" : "8102"
       },
-      "gasUsed" : 225,
+      "gasUsed" : 233,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42390,7 +42612,7 @@
         "json" : "[2,3]",
         "cbor" : "820203"
       },
-      "gasUsed" : 336,
+      "gasUsed" : 352,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42410,7 +42632,7 @@
         "json" : "[5]",
         "cbor" : "8105"
       },
-      "gasUsed" : 431,
+      "gasUsed" : 455,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42438,7 +42660,7 @@
         "json" : "[2]",
         "cbor" : "8102"
       },
-      "gasUsed" : 241,
+      "gasUsed" : 253,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42458,7 +42680,7 @@
         "json" : "[5]",
         "cbor" : "8105"
       },
-      "gasUsed" : 447,
+      "gasUsed" : 477,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42478,7 +42700,7 @@
         "json" : "[65]",
         "cbor" : "811841"
       },
-      "gasUsed" : 10889,
+      "gasUsed" : 12969,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -43002,7 +43224,7 @@
         "error" : "Type",
         "op" : "+"
       },
-      "gasUsed" : 323,
+      "gasUsed" : 331,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
