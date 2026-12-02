@@ -3,6 +3,7 @@
 use dilf4s_core::Value;
 
 use crate::error::{JlvmError, LimitReason, Raise as _};
+use crate::io_charges::IoCharges;
 use crate::op::Op;
 use crate::values;
 
@@ -217,7 +218,7 @@ impl OpCost {
 pub struct GasSchedule {
     /// The schedule version.
     pub version: u32,
-    costs: fn(Op) -> OpCost,
+    pub(crate) costs: fn(Op) -> OpCost,
     /// Each literal node.
     pub literal: Gas,
     /// Each item of an array or map expression, each condition `if` tests, each `let` insertion.
@@ -230,6 +231,8 @@ pub struct GasSchedule {
     pub callback_run: Gas,
     /// Per unit of `(RENDER_LIMBS + floor(bits / 64))^2` of each number `cat` and `join` render.
     pub rendering: Gas,
+    /// From schedule v2, the charges for what an evaluation reads and returns (`IoCharges`).
+    pub io: Option<IoCharges>,
 }
 
 impl GasSchedule {
@@ -243,6 +246,7 @@ impl GasSchedule {
         per_path_segment: Gas::new(4),
         callback_run: Gas::new(18),
         rendering: Gas::new(2),
+        io: None,
     };
 
     /// The latest schedule.
@@ -397,8 +401,10 @@ const fn v1(op: Op) -> OpCost {
         Op::Count => c(45, 2, Elements),
         Op::Merge => c(210, 8, Weight).merging_maps(12, 2),
         Op::In => c(70, 1, Weight).plus(1, Elements),
-        Op::Intersect => c(50, 17, Weight),
-        Op::Unique => c(60, 23, Weight),
+        // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
+        // keys' bytes); both arrays for intersect. Provisional, from the dedup campaign's fit
+        Op::Intersect => c(50, 310, Elements).plus(2, Weight),
+        Op::Unique => c(60, 520, Elements).plus(2, Weight),
         Op::Slice => c(120, 7, Elements),
         Op::Reverse => c(55, 12, Elements),
         Op::Flatten => c(70, 7, Weight),
@@ -432,7 +438,7 @@ const fn v1(op: Op) -> OpCost {
         Op::Sha3_256 => c(130, 1, Weight),
         Op::Keccak256 => c(150, 1, Weight),
         Op::Blake2b256 => c(115, 1, Weight),
-        Op::Ed25519Verify => c(20000, 1, Weight),
+        Op::Ed25519Verify | Op::Ed25519VerifyStrict => c(20000, 1, Weight),
         Op::Secp256k1Verify => c(7200, 1, Weight),
         Op::Bip340Verify => c(9000, 1, Weight),
         Op::Ecrecover => c(32500, 0, None),
@@ -440,7 +446,8 @@ const fn v1(op: Op) -> OpCost {
         // the message is only hashed: it pays the hashing rate per unit of weight, as sigma_verify's does
         Op::BlsAggregateVerify => c(250_000, 33000, Elements).at(1, 1, Weight),
         Op::Poseidon => c(1800, 3900, Elements),
-        Op::PmtVerify => c(1000, 11000, Elements),
+        // the depth is a scalar compared once, which the base pays for: it has no size charge
+        Op::PmtVerify => c(1000, 11000, Elements).at(4, 0, None),
         Op::Groth16Verify => c(480_000, 1, Weight),
         Op::EcvrfVerify => c(130_000, 1, Weight),
         Op::Bn254Add => c(700, 0, None),

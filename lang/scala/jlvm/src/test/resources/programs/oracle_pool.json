@@ -1,33 +1,46 @@
 {"let": [[
   ["s", {"var": "state"}],
   ["height", {"var": "$ordinal"}],
-  ["next", {"+": [{"var": "state.epoch"}, 1]}],
-  ["valid", {"filter": [{"var": "call.datapoints"}, {"and": [
-    {"in": [{"var": "$current.oracle"}, {"var": "state.oracles"}]},
-    {"schnorr_verify": [
-      {"var": "$current.oracle"},
-      {"blake2b256": {"cat": [{"int_to_bytes": [{"+": [{"var": "state.epoch"}, 1]}, 8]}, {"int_to_bytes": [{"var": "$current.value"}, 32]}]}},
-      {"var": "$current.proof"}
-    ]}
-  ]}]}],
-  ["values", {"map": [{"var": "$valid"}, {"var": "$current.value"}]}],
-  ["n", {"count": {"var": "$values"}}],
-  ["half", {"floor": {"/": [{"-": [{"var": "$n"}, 1]}, 2]}}],
-  ["median", {"find": [{"var": "$values"}, {"let": [[["x", {"var": "$current"}]], {"and": [
-    {"<=": [{"count": [{"var": "$values"}, {"<": [{"var": "$current"}, {"var": "$x"}]}]}, {"var": "$half"}]},
-    {">": [{"count": [{"var": "$values"}, {"<=": [{"var": "$current"}, {"var": "$x"}]}]}, {"var": "$half"}]}
-  ]}]}]}]
+  ["next", {"+": [{"var": "$s.epoch"}, 1]}]
  ],
  {"if": [
   {"!=": [{"var": "call.method"}, "update"]},
   {"object": {"reject": "unknown method"}},
   {"<": [{"var": "$height"}, {"+": [{"var": "$s.lastUpdate"}, {"var": "$s.epochLength"}]}]},
   {"object": {"reject": "the epoch has not ended"}},
-  {"!=": [{"count": {"unique": {"map": [{"var": "$valid"}, {"var": "$current.oracle"}]}}}, {"var": "$n"}]},
-  {"object": {"reject": "one datapoint per oracle"}},
-  {"<": [{"var": "$n"}, {"var": "$s.minDatapoints"}]},
-  {"object": {"reject": "too few valid datapoints"}},
-  {"state": {"merge": [{"var": "$s"}, {"epoch": {"var": "$next"}, "rate": {"var": "$median"}, "lastUpdate": {"var": "$height"}}]},
-   "effects": []}
+  {"!=": [{"typeof": {"var": "$s.pool"}}, "bytes"]},
+  {"object": {"reject": "the pool id is not bytes"}},
+
+  {"let": [[
+    ["domain", {"blake2b256": {"cat": [
+      {"blake2b256": "dilf4s/example/oracle_pool/datapoint/v1"},
+      {"blake2b256": {"var": "$s.pool"}},
+      {"int_to_bytes": [{"var": "$next"}, 8]}
+    ]}}],
+    ["valid", {"filter": [{"var": "call.datapoints"}, {"and": [
+      {"in": [{"var": "$current.oracle"}, {"var": "$s.oracles"}]},
+      {"schnorr_verify": [
+        {"var": "$current.oracle"},
+        {"blake2b256": {"cat": [{"var": "$domain"}, {"int_to_bytes": [{"var": "$current.value"}, 32]}]}},
+        {"var": "$current.proof"}
+      ]}
+    ]}]}],
+    ["values", {"map": [{"var": "$valid"}, {"var": "$current.value"}]}],
+    ["n", {"count": {"var": "$values"}}],
+    ["half", {"floor": {"/": [{"-": [{"var": "$n"}, 1]}, 2]}}],
+    ["median", {"find": [{"var": "$values"}, {"let": [[["x", {"var": "$current"}]], {"and": [
+      {"<=": [{"count": [{"var": "$values"}, {"<": [{"var": "$current"}, {"var": "$x"}]}]}, {"var": "$half"}]},
+      {">": [{"count": [{"var": "$values"}, {"<=": [{"var": "$current"}, {"var": "$x"}]}]}, {"var": "$half"}]}
+    ]}]}]}]
+   ],
+   {"if": [
+    {"!=": [{"count": {"unique": {"map": [{"var": "$valid"}, {"var": "$current.oracle"}]}}}, {"var": "$n"}]},
+    {"object": {"reject": "one datapoint per oracle"}},
+    {"<": [{"var": "$n"}, {"var": "$s.minDatapoints"}]},
+    {"object": {"reject": "too few valid datapoints"}},
+    {"state": {"merge": [{"var": "$s"}, {"epoch": {"var": "$next"}, "rate": {"var": "$median"}, "lastUpdate": {"var": "$height"}}]},
+     "effects": []}
+   ]}
+  ]}
  ]}
 ]}

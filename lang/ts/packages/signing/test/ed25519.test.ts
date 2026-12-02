@@ -8,7 +8,8 @@ import { describe, expect, test } from "vitest";
 
 
 import { ed25519, ed25519Bip32 } from "../src/index.js";
-import { signExtended } from "../src/ed25519.js";
+import { signExtended, strictPoint } from "../src/ed25519.js";
+import { decodeZip215, isSmallOrder } from "../src/internal/edwards.js";
 import { L } from "../src/internal/edwards.js";
 import { bigToLE, leToBig } from "../src/internal/bytes.js";
 import { expectOk, h, readDoc, utf8, hexOf } from "./vectors.js";
@@ -142,3 +143,14 @@ function expandScalar(seed: Uint8Array): bigint {
   a[31] = ((a[31] ?? 0) & 127) | 64;
   return leToBig(a) % L;
 }
+
+describe("strict decoding", () => {
+  test("refuses a non-canonical encoding of a point not of small order (y = p + 3), and takes y = 3", () => {
+    const nonCanonical = h(`f0${"ff".repeat(30)}7f`);
+    const canonical = h(`03${"00".repeat(31)}`);
+    const point = decodeZip215(nonCanonical);
+    expect(point === undefined ? undefined : isSmallOrder(point), "y = p + 3 decodes under ZIP-215, not small-order").toBe(false);
+    expect(strictPoint(nonCanonical), "refused for its encoding alone").toBe(false);
+    expect(strictPoint(canonical), "y = 3, canonical").toBe(true);
+  });
+});

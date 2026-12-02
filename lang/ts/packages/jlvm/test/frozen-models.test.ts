@@ -45,7 +45,7 @@ async function observe(): Promise<unknown> {
   };
 }
 
-const expected = { unknownOp: "Malformed", version2: "Malformed", version1: "program", parsedUnknown: "Malformed", ops: 93, knowsEvil: undefined, evaluated: [148, true] };
+const expected = { unknownOp: "Malformed", version2: "Malformed", version1: "program", parsedUnknown: "Malformed", ops: 94, knowsEvil: undefined, evaluated: [148, true] };
 
 describe("core's generated models, changed before or after the JLVM loads, change nothing it does", () => {
   it("changed before the JLVM is imported", async () => {

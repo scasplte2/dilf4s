@@ -11,31 +11,29 @@ import (
 	keccak "golang.org/x/crypto/sha3"
 )
 
-// HashAlgorithm is a hash function of docs/specs/canonical-encoding.md section 4, by the name the specs and vectors
-// use. Only the seven constants are algorithms: any other value (a conversion from a string, or the zero value) is
-// refused wherever it is used, as HashErrorUnknownAlgorithm, the refusal of ParseHashAlgorithm for that name.
-type HashAlgorithm string
+// HashAlgorithm (generated from hash-algorithm, hash_errors_gen.go) is a hash function of
+// docs/specs/canonical-encoding.md section 4, by the name the specs and vectors use. Only the seven constants are
+// algorithms: any other value (a conversion from a string, or the zero value) is refused wherever it is used, as
+// HashErrorUnknownAlgorithm, the refusal of ParseHashAlgorithm for that name.
 
-// The hash functions.
+// The hash functions, by their short names.
 const (
-	SHA256 HashAlgorithm = "SHA-256"
-	SHA512 HashAlgorithm = "SHA-512"
+	SHA256 = HashAlgorithmSha256
+	SHA512 = HashAlgorithmSha512
 	// SHA3_256 is SHA3-256 (FIPS 202).
-	SHA3_256 HashAlgorithm = "SHA3-256"
+	SHA3_256 = HashAlgorithmSha3_256
 	// SHA3_512 is SHA3-512 (FIPS 202).
-	SHA3_512 HashAlgorithm = "SHA3-512"
+	SHA3_512 = HashAlgorithmSha3_512
 	// Keccak256 is Keccak-256 as Ethereum uses it: the pre-standard padding, not SHA3-256's.
-	Keccak256 HashAlgorithm = "Keccak-256"
+	Keccak256 = HashAlgorithmKeccak256
 	// BLAKE2b256 is BLAKE2b with a 32-byte output parameter (RFC 7693), not a truncated BLAKE2b-512.
-	BLAKE2b256 HashAlgorithm = "BLAKE2b-256"
+	BLAKE2b256 = HashAlgorithmBlake2b256
 	// BLAKE2b512 is BLAKE2b-512 (RFC 7693).
-	BLAKE2b512 HashAlgorithm = "BLAKE2b-512"
+	BLAKE2b512 = HashAlgorithmBlake2b512
 )
 
 // HashAlgorithms is every hash function, in the specs' order: a fresh slice.
-func HashAlgorithms() []HashAlgorithm {
-	return []HashAlgorithm{SHA256, SHA512, SHA3_256, SHA3_512, Keccak256, BLAKE2b256, BLAKE2b512}
-}
+func HashAlgorithms() []HashAlgorithm { return AllHashAlgorithm() }
 
 // ParseHashAlgorithm is the hash function named name, exactly as the specs write it, or HashErrorUnknownAlgorithm.
 func ParseHashAlgorithm(name string) (HashAlgorithm, error) {
@@ -45,9 +43,6 @@ func ParseHashAlgorithm(name string) (HashAlgorithm, error) {
 	}
 	return a, nil
 }
-
-// Valid reports whether a is one of the seven hash functions.
-func (a HashAlgorithm) Valid() bool { return slices.Contains(HashAlgorithms(), a) }
 
 func (a HashAlgorithm) check() error {
 	if !a.Valid() {
@@ -158,7 +153,7 @@ func DigestFromBytes(a HashAlgorithm, b []byte) ([]byte, error) {
 		return nil, err
 	}
 	if len(b) != a.outputSize() {
-		return nil, HashErrorInvalidLength{Algorithm: string(a), Expected: uint64(a.outputSize()), Actual: uint64(len(b))}
+		return nil, HashErrorInvalidLength{Algorithm: a, Expected: uint64(a.outputSize()), Actual: uint64(len(b))}
 	}
 	return slices.Clone(b), nil
 }
@@ -184,14 +179,14 @@ func DigestFromHex(a HashAlgorithm, text string) ([]byte, error) {
 				return nil, HashErrorInvalidHex{Offset: uint64(from + i)}
 			}
 		}
-		return nil, HashErrorInvalidLength{Algorithm: string(a), Expected: uint64(width), Actual: uint64(len(digits)/2 + len(digits)%2)}
+		return nil, HashErrorInvalidLength{Algorithm: a, Expected: uint64(width), Actual: uint64(len(digits)/2 + len(digits)%2)}
 	}
 	b, err := hexBytes(digits, from)
 	if err != nil {
 		return nil, err
 	}
 	if len(b) != width {
-		return nil, HashErrorInvalidLength{Algorithm: string(a), Expected: uint64(width), Actual: uint64(len(b))}
+		return nil, HashErrorInvalidLength{Algorithm: a, Expected: uint64(width), Actual: uint64(len(b))}
 	}
 	return b, nil
 }
@@ -206,7 +201,7 @@ func ExpandMessageXmd(a HashAlgorithm, message [][]byte, dst []byte, length uint
 	}
 	limit := a.expansionLimit()
 	refused := func(r ExpansionRefusal) error {
-		return HashErrorInvalidExpansion{Refusal: r, Algorithm: string(a), Limit: uint64(limit)}
+		return HashErrorInvalidExpansion{Refusal: r, Algorithm: a, Limit: uint64(limit)}
 	}
 	if len(dst) == 0 {
 		return nil, refused(ExpansionRefusalEmptyDst)

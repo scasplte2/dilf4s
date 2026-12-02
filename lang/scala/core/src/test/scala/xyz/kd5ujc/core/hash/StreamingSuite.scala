@@ -223,7 +223,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
         cases.traverse {
           case (name, v, lent) =>
             IO(new Counting(new SHA256Digest())).map { counting =>
-              val H = Hasher.bouncyCastle[Sha256]("SHA-256", () => counting)
+              val H = Hasher.bouncyCastle[Sha256](HashAlgorithm.Sha256, () => counting)
               val streamed = H.digestOf(ok(Cbor.source(v)))
               val length = Cbor.encodedLength(v)
               val pieces = ok(Cbor.source(v)).writeTo(Pieces(0L, 0L))(using piecesSink(lent))
@@ -248,7 +248,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
     // the widest integer: 4153 bytes of magnitude, past the hash's window
     val v = CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     IO(new Counting(new SHA256Digest())).map { counting =>
-      val streamed = Hasher.bouncyCastle[Sha256]("SHA-256", () => counting).digestOf(ok(Cbor.source(v)))
+      val streamed = Hasher.bouncyCastle[Sha256](HashAlgorithm.Sha256, () => counting).digestOf(ok(Cbor.source(v)))
       val pieces = ok(Cbor.source(v)).writeTo(Pieces(0L, 0L))(using piecesSink(Nil))
       expect
         .same(4153L, pieces.longestMade)
@@ -278,7 +278,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
         val b = ByteVector(0x01, 0x02) ++ chunked
         val source = ByteSource.byte(0x7f) ++ ByteSource.bytes(b) ++ ByteSource.byte(0x7e)
         IO(new Counting(new SHA256Digest())).map { counting =>
-          val streamed = Hasher.bouncyCastle[Sha256]("SHA-256", () => counting).digestOf(source)
+          val streamed = Hasher.bouncyCastle[Sha256](HashAlgorithm.Sha256, () => counting).digestOf(source)
           val total = b.size + 2
           val windows = (total + Hasher.Window - 1) / Hasher.Window
           expect(streamed.bytes == oneShot(() => new SHA256Digest(), ByteVector(0x7f) ++ b ++ ByteVector(0x7e)), s"$name: the digest")
@@ -309,7 +309,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
   test("one generated chunk longer than Int.MaxValue hashes in windows, without materialising it") {
     val n = (1L << 31) + 3
     IO(new Counting(new SHA256Digest())).map { counting =>
-      val streamed = Hasher.bouncyCastle[Sha256]("SHA-256", () => counting).digestOf(ByteSource.bytes(ByteVector.fill(n)(7)))
+      val streamed = Hasher.bouncyCastle[Sha256](HashAlgorithm.Sha256, () => counting).digestOf(ByteSource.bytes(ByteVector.fill(n)(7)))
       expect(streamed.bytes == oracleFill(n, 7), "the digest of 2^31 + 3 sevens")
         .and(expect(counting.total.get == n, "every byte once"))
         .and(expect(counting.longest.get <= Hasher.Window.toLong, "windows at most"))
@@ -406,7 +406,7 @@ object StreamingSuite extends SimpleIOSuite with Checkers {
     val long = txt("a" * 1000) // weight 1001, encoding 1003 bytes
     val ceiling = Left(Cbor.TooLarge(Cbor.MaxEncodedBytes))
     IO(new Counting(new SHA256Digest())).map { counting =>
-      val H = Hasher.bouncyCastle[Sha256]("SHA-256", () => counting)
+      val H = Hasher.bouncyCastle[Sha256](HashAlgorithm.Sha256, () => counting)
       val t = TaggedHash[Sha256](tag)(using H)
       def absorbed[A](f: => A): (A, Long) = {
         val before = counting.total.get

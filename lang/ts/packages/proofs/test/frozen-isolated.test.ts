@@ -29,3 +29,16 @@ describe("the trie's operations table, changed before trie.ts loads", () => {
     await expect(import("../src/trie.js")).rejects.toThrow(TypeError);
   });
 });
+
+describe("the versioned reader's internal table, touched before versioned.ts loads", () => {
+  it("is frozen from its creation, and a provider a caller gave first does not stop the package loading", async () => {
+    vi.resetModules();
+    const internal = await import("../src/versioned-internal.js");
+    expect(Object.isFrozen(internal.VERSIONED), "frozen before versioned.ts loads").toBe(true);
+    expect(Reflect.set(internal.VERSIONED, "readerShares", () => true), "its entry cannot be replaced").toBe(false);
+    internal.provideReaderShares(() => true);
+    const { versioned } = await import("../src/index.js");
+    const profile = versioned.VersionedTrie.of("SHA-256", versioned.VersionKey.long);
+    expect(profile.ok, "the package loads and builds a profile").toBe(true);
+  });
+});

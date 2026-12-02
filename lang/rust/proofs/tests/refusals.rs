@@ -282,8 +282,10 @@ const EXEMPT_VT: [VersionedTrieErrorKind; 5] = [
     VersionedTrieErrorKind::Store,
 ];
 const EXEMPT_TRIE: [TrieErrorKind; 2] = [TrieErrorKind::MissingNode, TrieErrorKind::InvalidNode];
-const EXEMPT_POSEIDON: [PoseidonMerkleErrorKind; 2] =
-    [PoseidonMerkleErrorKind::Depth, PoseidonMerkleErrorKind::OccupiedPosition];
+/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v1.json`'s `pmt_verify`
+/// rows pin it.
+const EXEMPT_POSEIDON: [PoseidonMerkleErrorKind; 3] =
+    [PoseidonMerkleErrorKind::Depth, PoseidonMerkleErrorKind::OccupiedPosition, PoseidonMerkleErrorKind::DepthMismatch];
 
 /// The gate of conformance.md section 6, total over each family's generated kinds (`ALL`): every kind has a row in
 /// `refusals_v1.json`, the malformed sections of `merkle_v1.json` and `trie_v1.json`, or `versioned_trie_v1.json`'s

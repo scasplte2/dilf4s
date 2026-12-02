@@ -9252,6 +9252,131 @@
       "data" : "{\"a0\":{\"k\":1},\"a1\":{\"k\":1},\"a2\":{\"k\":1}}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: no arguments",
+      "program" : "{\"ed25519_verify_strict\":[]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × null",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × boolean",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":false}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × integer",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":7}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × rational",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":2.5}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × string",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × bytes",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":\"0x01\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × array",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[1,2]}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × object",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":{\"k\":1}}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × null",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × boolean",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":false,\"a1\":false}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × integer",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":7,\"a1\":7}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × rational",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":2.5,\"a1\":2.5}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × string",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"ab\",\"a1\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × bytes",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x01\",\"a1\":\"0x01\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × array",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":[1,2],\"a1\":[1,2]}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × object",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":{\"k\":1},\"a1\":{\"k\":1}}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × null",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × boolean",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":false,\"a1\":false,\"a2\":false}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × integer",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":7,\"a1\":7,\"a2\":7}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × rational",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":2.5,\"a1\":2.5,\"a2\":2.5}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × string",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"ab\",\"a1\":\"ab\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × bytes",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x01\",\"a1\":\"0x01\",\"a2\":\"0x01\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × array",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":[1,2],\"a1\":[1,2],\"a2\":[1,2]}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × object",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"k\":1},\"a1\":{\"k\":1},\"a2\":{\"k\":1}}"
+    },
+    {
       "name" : "dilf4s secp256k1_verify: no arguments",
       "program" : "{\"secp256k1_verify\":[]}",
       "data" : "{}"
@@ -11922,6 +12047,26 @@
       "data" : "{\"a0\":1,\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: verifies",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: another message",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"a1\":\"0x7472616e7366657220393920746f20657665\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: short signature",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: a number for the key",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
+    },
+    {
       "name" : "dilf4s secp256k1_verify: verifies",
       "program" : "{\"secp256k1_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0x024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766\",\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0xc318b82b06e5974f2641ce82a7774c10d1c27b60bb1697c670488c7c4169640947d474aad18aef03eb3860fc3f86d638c232a7f9b7e0a24ebf11e14ef0041900\"}"
@@ -11995,6 +12140,76 @@
       "name" : "dilf4s merkle_consistency_verify: 2 to 5, malformed proof",
       "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":{\"root\":\"0x59c04ec13f9fba50a5bff434a4c0f69ea391381e23ab52d15065b5f83fd58275\",\"size\":2},\"a1\":{\"root\":\"0x1c702077ae5a63db9b6911b4ca96cdc039fa85babeb67b46208cbe6dded5dda0\",\"size\":5},\"a2\":\"0x00\"}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: leaf 0 of a depth-2 tree",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: another leaf at depth 2",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000009\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a path longer than the depth",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":1}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: an inner node as a leaf on a shorter path",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: the root as a leaf on the empty path",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a2\":0,\"a3\":[],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: poseidon(L, Rr) at depth 16 by the path [Rr]",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":16}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: poseidon(L, Rr) at depth 16 as its own leaf",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a1\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a2\":0,\"a3\":[],\"a4\":16}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth 0",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":0}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth -1",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":-1}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth 257",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":257}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a 2^100 depth",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":1267650600228229401496703205376}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth 0, before a sibling that is not a field element",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"x\"],\"a4\":0}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a shorter path, before a sibling that is not a field element",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"x\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a depth that is not an integer",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":\"2\"}"
     },
     {
       "name" : "dilf4s proof weight: merkle_verify, 508399 padded digests, within the cap, is decoded: false",
@@ -12828,8 +13043,18 @@
       "data" : "{\"a0\":\"0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: a key with y = p",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
       "name" : "dilf4s ed25519_verify: non-canonical: a key with y = p + 1 and the sign bit",
       "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: a key with y = p + 1 and the sign bit",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
@@ -12838,13 +13063,28 @@
       "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000000\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: an R with y = p + 1",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000000\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
       "name" : "dilf4s ed25519_verify: non-canonical: an R with y = p + 1 and the sign bit, a key with x = 0 and the sign bit",
       "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000080\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: an R with y = p + 1 and the sign bit, a key with x = 0 and the sign bit",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000080\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
       "name" : "dilf4s ed25519_verify: non-canonical: a key and an R with y = p + 1 and the sign bit",
       "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: a key and an R with y = p + 1 and the sign bit",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
@@ -13979,6 +14219,151 @@
             },
             {
               "template" : "a26464726f7001646b6565706124",
+              "times" : 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name" : "dilf4s min and max: a rational winner compared again with three 4001-bit integers",
+      "program" : "{\"min\": [{\"/\": [1, {\"var\": \"d\"}]}, {\"var\": \"w\"}, {\"var\": \"w\"}, {\"var\": \"w\"}]}",
+      "data" : "{\"d\":7888609052210118054117285652827862296732064351090230047702789306640625,\"w\":13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377}"
+    },
+    {
+      "name" : "dilf4s min and max: the winner changes from a rational to a 4001-bit integer",
+      "program" : "{\"max\": [{\"/\": [1, {\"var\": \"d\"}]}, {\"var\": \"w\"}, {\"var\": \"w\"}, {\"var\": \"w\"}]}",
+      "data" : "{\"d\":7888609052210118054117285652827862296732064351090230047702789306640625,\"w\":13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377}"
+    },
+    {
+      "name" : "dilf4s min and max: a spread keeps the first of equal operands",
+      "program" : "{\"min\": {\"var\": \"xs\"}}",
+      "data" : "{\"xs\":[3,2.5,2.5,7]}"
+    },
+    {
+      "name" : "dilf4s min and max: a non-numeric operand is Type before any comparison",
+      "program" : "{\"max\": [1, {\"var\": \"w\"}, \"a\", 2]}",
+      "data" : "{\"d\":7888609052210118054117285652827862296732064351090230047702789306640625,\"w\":13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377}"
+    },
+    {
+      "name" : "dilf4s min and max: a spread of nothing is Arity",
+      "program" : "{\"min\": {\"var\": \"xs\"}}",
+      "data" : "{\"xs\":[]}"
+    },
+    {
+      "name" : "dilf4s frame search: a plain path searches a 64-entry map element",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"var\": \"k0007\"}]}",
+      "data" : "{\"ms\":[{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63},{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63}]}"
+    },
+    {
+      "name" : "dilf4s frame search: a plain path searches two enclosing map elements, then the data",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"map\": [{\"var\": \"ms\"}, {\"var\": \"k0007\"}]}]}",
+      "data" : "{\"ms\":[{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63},{\"k0000\":0,\"k0001\":1,\"k0002\":2}]}"
+    },
+    {
+      "name" : "dilf4s frame search: a key sharing a 300-unit prefix with a 64-entry map element",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"var\": \"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0007\"}]}",
+      "data" : "{\"ms\":[{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0000\":0,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0001\":1,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0002\":2,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0003\":3,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0004\":4,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0005\":5,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0006\":6,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0007\":7,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0008\":8,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0009\":9,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0010\":10,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0011\":11,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0012\":12,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0013\":13,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0014\":14,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0015\":15,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0016\":16,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0017\":17,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0018\":18,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0019\":19,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0020\":20,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0021\":21,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0022\":22,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0023\":23,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0024\":24,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0025\":25,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0026\":26,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0027\":27,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0028\":28,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0029\":29,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0030\":30,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0031\":31,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0032\":32,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0033\":33,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0034\":34,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0035\":35,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0036\":36,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0037\":37,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0038\":38,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0039\":39,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0040\":40,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0041\":41,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0042\":42,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0043\":43,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0044\":44,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0045\":45,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0046\":46,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0047\":47,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0048\":48,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0049\":49,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0050\":50,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0051\":51,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0052\":52,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0053\":53,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0054\":54,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0055\":55,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0056\":56,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0057\":57,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0058\":58,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0059\":59,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0060\":60,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0061\":61,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0062\":62,\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk0063\":63}]}"
+    },
+    {
+      "name" : "dilf4s frame search: a missing key searches the map element; the empty key reads it, unsearched",
+      "program" : "{\"map\": [{\"var\": \"ms\"}, {\"missing\": [\"k0001\", \"zz\", \"\"]}]}",
+      "data" : "{\"ms\":[{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63}]}"
+    },
+    {
+      "name" : "dilf4s map: the body past the result bound is Limit, and no later body runs",
+      "program" : "{\"map\": [[1, 2, 3], {\"var\": \"$h\"}]}",
+      "data" : "null",
+      "built" : {
+        "h" : {
+          "leaf" : "f6",
+          "steps" : [
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
               "times" : 1
             }
           ]

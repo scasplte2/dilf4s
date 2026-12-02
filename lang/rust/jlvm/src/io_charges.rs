@@ -1,0 +1,177 @@
+//! Schedule v2's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
+//! "Inputs and results"). Provisional: priced from the red-team's measurements pending the calibration campaign.
+
+use dilf4s_core::Value;
+
+use crate::error::JlvmError;
+use crate::gas::{GCD_LIMBS, Gas};
+
+/// The rates. Each is taken before the work it pays for, from a size known before that work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IoCharges {
+    /// Per byte of an input as given (a program's text or canonical form, the data's encoding).
+    pub input_byte: Gas,
+    /// Per unit of `(GCD_LIMBS + floor(n/8) + floor(d/8))^2` of each non-integer rational decoded, for its parts'
+    /// payload lengths `n` and `d` in bytes.
+    pub input_rational_limbs2: Gas,
+    /// Per unit of each number literal's exponent magnitude, before it is converted.
+    pub literal_exponent: Gas,
+    /// Per byte of the result's canonical encoding.
+    pub result_byte: Gas,
+}
+
+impl IoCharges {
+    /// Schedule v2's (`IoCharges.V2`): the red-team's worst measured ns per unit over the schedule's ns per gas, at the
+    /// higher backend, rounded up.
+    pub const V2: Self = Self {
+        input_byte: Gas::new(331),
+        input_rational_limbs2: Gas::new(13),
+        literal_exponent: Gas::new(19),
+        result_byte: Gas::new(11),
+    };
+
+    /// An input of `bytes` bytes.
+    #[must_use]
+    pub const fn input(&self, bytes: u64) -> Gas {
+        self.input_byte.times(bytes)
+    }
+
+    /// A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes.
+    #[must_use]
+    pub const fn rational(&self, numerator: u64, denominator: u64) -> Gas {
+        let limbs = Gas::new(GCD_LIMBS).plus(Gas::new(numerator / 8)).plus(Gas::new(denominator / 8)).value();
+        self.input_rational_limbs2.times(limbs).times(limbs)
+    }
+
+    /// Number literals whose exponents' magnitudes total `magnitude`.
+    #[must_use]
+    pub const fn exponents(&self, magnitude: u64) -> Gas {
+        self.literal_exponent.times(magnitude)
+    }
+
+    /// A result whose canonical encoding is `bytes` bytes.
+    #[must_use]
+    pub const fn result(&self, bytes: u64) -> Gas {
+        self.result_byte.times(bytes)
+    }
+
+    /// The result charge on `value` with `left` gas left (`IoCharges.resulted`): `Ok` of it when `value`'s encoding is
+    /// at most the bytes `left` pays for, and otherwise `Err` of the smallest charge over `left`, one byte more than it
+    /// pays for. The encoding is measured only that far, so a shared structure that expands past it is not walked.
+    ///
+    /// # Errors
+    ///
+    /// The smallest charge over `left`, when the encoding is longer than `left` pays for.
+    pub fn resulted(&self, value: &Value, left: Gas) -> Result<Gas, Gas> {
+        let Some(payable) = left.value().checked_div(self.result_byte.value()) else { return Ok(Gas::ZERO) };
+        let max = usize::try_from(payable.min(MAX_ENCODED_BYTES)).unwrap_or(usize::MAX);
+        dilf4s_core::cbor::encoded_len_within(value, max)
+            .map(|bytes| self.result(u64::try_from(bytes).unwrap_or(u64::MAX)))
+            .map_err(|_| self.result_byte.times(payable.saturating_add(1)))
+    }
+}
+
+/// The reference's encoding ceiling, `2^31 - 9` bytes (`Cbor.MaxEncodedBytes`): a result's weight bound keeps its
+/// encoding far below it.
+const MAX_ENCODED_BYTES: u64 = (1 << 31) - 9;
+
+/// An evaluation's gas used and result once a schedule with [`IoCharges`] has charged the value it returns, last
+/// (jlvm.md section 7). Over the limit, the whole limit is used.
+pub(crate) fn charged(
+    io: Option<IoCharges>,
+    limit: Gas,
+    used: Gas,
+    result: Result<Value, JlvmError>,
+) -> (Gas, Result<Value, JlvmError>) {
+    match (io, result) {
+        (Some(io), Ok(value)) => match io.resulted(&value, Gas::new(limit.value().saturating_sub(used.value()))) {
+            Ok(charge) => (used.plus(charge), Ok(value)),
+            Err(over) => {
+                (limit, Err(JlvmError::OutOfGas { required: used.plus(over).value(), available: limit.value() }))
+            }
+        },
+        (_, result) => (used, result),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use alloc::collections::BTreeMap;
+    use alloc::vec;
+
+    use dilf4s_core::Value;
+
+    use super::IoCharges;
+    use crate::{Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, parse};
+
+    const WITH_IO: GasSchedule = GasSchedule { io: Some(IoCharges::V2), ..GasSchedule::V1 };
+
+    /// 60 texts, then `[acc, acc]` `doublings` times: shared, so cheap to build, and its encoding doubles each time.
+    fn doubled(doublings: u32) -> Value {
+        let first = Value::array(vec![Value::text("abcdefgh"); 60]).unwrap_or_else(|e| panic!("{e:?}"));
+        (0..doublings).fold(first, |acc, _| Value::array(vec![acc.clone(), acc]).unwrap_or_else(|e| panic!("{e:?}")))
+    }
+
+    fn run(program: &str, data: &Value, schedule: GasSchedule) -> Outcome {
+        run_within(program, data, schedule, GasLimit::DEFAULT.0.value())
+    }
+
+    fn run_within(program: &str, data: &Value, schedule: GasSchedule, limit: u64) -> Outcome {
+        let jlvm = Jlvm::new(Native::new().unwrap_or_else(|e| panic!("{e:?}")));
+        let program = parse(program).unwrap_or_else(|e| panic!("{e:?}"));
+        jlvm.evaluate(&program, data, &BTreeMap::new(), &Config { limit: GasLimit(Gas::new(limit)), schedule })
+    }
+
+    #[test]
+    fn a_result_within_the_gas_left_pays_per_byte_of_its_encoding() {
+        let data = doubled(2);
+        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V1), run(r#"{"var":""}"#, &data, WITH_IO));
+        let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).len()).unwrap_or(u64::MAX);
+        assert_eq!(v1.result, Ok(data.clone()));
+        assert_eq!(v2.result, Ok(data));
+        assert_eq!(v2.gas_used.value(), v1.gas_used.value() + 11 * bytes);
+    }
+
+    #[test]
+    fn a_shared_result_the_gas_left_cannot_pay_for_is_out_of_gas_one_byte_past_it() {
+        let data = doubled(12);
+        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V1), run(r#"{"var":""}"#, &data, WITH_IO));
+        let limit = GasLimit::DEFAULT.0.value();
+        let payable = (limit - v1.gas_used.value()) / 11;
+        assert_eq!(v1.result, Ok(data.clone()));
+        assert!(dilf4s_core::cbor::encoded_len_within(&data, usize::try_from(payable).unwrap_or(usize::MAX)).is_err());
+        assert_eq!(
+            v2.result,
+            Err(JlvmError::OutOfGas { required: v1.gas_used.value() + 11 * (payable + 1), available: limit })
+        );
+        assert_eq!(v2.gas_used.value(), limit);
+    }
+
+    #[test]
+    fn a_result_the_gas_left_pays_for_exactly_passes_and_one_gas_less_is_out_of_gas() {
+        let data = doubled(2);
+        let used = run(r#"{"var":""}"#, &data, GasSchedule::V1).gas_used.value();
+        let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).len()).unwrap_or(u64::MAX);
+        assert!(data.weight() < bytes, "the weight fits under the budget, so the length is measured");
+        let exact = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 11 * bytes);
+        let short = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 11 * bytes - 1);
+        assert_eq!(exact.result, Ok(data));
+        assert_eq!(exact.gas_used.value(), used + 11 * bytes);
+        assert_eq!(
+            short.result,
+            Err(JlvmError::OutOfGas { required: used + 11 * bytes, available: used + 11 * bytes - 1 })
+        );
+        assert_eq!(short.gas_used.value(), used + 11 * bytes - 1);
+    }
+
+    #[test]
+    fn a_failure_pays_no_result_charge() {
+        let (v1, v2) =
+            (run(r#"{"/":[1,0]}"#, &Value::Null, GasSchedule::V1), run(r#"{"/":[1,0]}"#, &Value::Null, WITH_IO));
+        assert!(v1.result.is_err());
+        assert_eq!(v1.result, v2.result);
+        assert_eq!(v1.gas_used, v2.gas_used);
+    }
+}

@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s.error;
 
+import xyz.kd5ujc.dilf4s.Hashing;
+
 /** A hash refusal ({@code shared/schemas/hash-errors.cddl}), or a null argument ({@link TypeMismatch}). */
 public sealed interface HashError
   permits
@@ -14,7 +16,7 @@ public sealed interface HashError
   String kind();
 
   /** {@code InvalidLength}. */
-  record InvalidLength(String algorithm, long expected, long actual) implements HashError {
+  record InvalidLength(Hashing.Algorithm algorithm, long expected, long actual) implements HashError {
     @Override
     public String kind() {
       return "InvalidLength";
@@ -38,7 +40,7 @@ public sealed interface HashError
   }
 
   /** {@code InvalidExpansion}. */
-  record InvalidExpansion(ExpansionRefusal refusal, String algorithm, long limit) implements HashError {
+  record InvalidExpansion(ExpansionRefusal refusal, Hashing.Algorithm algorithm, long limit) implements HashError {
     @Override
     public String kind() {
       return "InvalidExpansion";

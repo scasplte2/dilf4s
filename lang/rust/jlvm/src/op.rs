@@ -42,6 +42,7 @@ impl OpClass for Op {
         matches!(
             self,
             Self::Ed25519Verify
+                | Self::Ed25519VerifyStrict
                 | Self::Secp256k1Verify
                 | Self::Bip340Verify
                 | Self::Ecrecover

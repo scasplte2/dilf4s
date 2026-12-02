@@ -16,9 +16,9 @@ refusal. An argument of the wrong type is `Err(TypeMismatch(...))`.
 ## Signing with ristretto255: new randomness every time
 
 `SigningKey.sign` takes 32 bytes of `randomness` for the randomised schemes. For `"ristretto255-Schnorr"` the nonce is
-derived from that randomness and the signing key only, not from the message (`docs/specs/signing.md` §1.5). Reusing
-the same 32 bytes with one key for two different messages reveals the signing key to anyone who sees both signatures.
-Pass `secrets.token_bytes(32)` on every call, and never reuse a value.
+hedged: derived from that randomness, the signing key and the message (`docs/specs/signing.md` §1.5). Repeating the
+same 32 bytes with one key for two different messages no longer forces a repeated nonce and does not reveal the key, but
+fresh randomness can still mitigate some fault and side-channel attacks. Pass `secrets.token_bytes(32)` on every call.
 
 ## Building
 

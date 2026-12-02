@@ -1,5 +1,6 @@
-//! Ed25519 (`signing.md` section 1.1): RFC 8032 signing, **ZIP-215** verification (the consensus rule), and
-//! libsodium's `crypto_sign_ed25519_verify_detached` rule for compatibility (Cardano KES leaves).
+//! Ed25519 (`signing.md` section 1.1): RFC 8032 signing, **ZIP-215** verification (the consensus rule), RFC 8032
+//! strict verification, and libsodium's `crypto_sign_ed25519_verify_detached` rule for compatibility (Cardano KES
+//! leaves).
 //!
 //! Both verifiers are written on curve25519-dalek, whose `CompressedEdwardsY::decompress` accepts non-canonical `y`
 //! and the sign bit on `x = 0` (ZIP-215's decoding). Neither of ed25519-dalek's verifiers is either rule.
@@ -120,6 +121,25 @@ pub fn verify(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool
     check.mul_by_cofactor().is_identity()
 }
 
+/// A canonical encoding (`y < p`, no sign bit on `x = 0`) of a point not of small order: it decodes and re-encodes to
+/// itself.
+fn strict_point(bytes: &[u8; 32]) -> Option<EdwardsPoint> {
+    decode_zip215(bytes).filter(|p| p.compress().to_bytes() == *bytes && !p.is_small_order())
+}
+
+/// Strict (RFC 8032 section 5.1.7): `S < L`; `A` and `R` canonical encodings, neither of small order; and
+/// `[8]([S]B - R - [k]A) = 0`. It accepts a subset of what ZIP-215 accepts.
+pub fn verify_strict(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool {
+    let (r_bytes, s_bytes) = halves(&signature.0);
+    let (Some(a), Some(r), Some(s)) = (strict_point(&key.bytes), strict_point(&r_bytes), canonical_scalar(&s_bytes))
+    else {
+        return false;
+    };
+    let k = challenge(&r_bytes, &key.bytes, message);
+    let check = EdwardsPoint::vartime_double_scalar_mul_basepoint(&-k, &a, &s) - r;
+    check.mul_by_cofactor().is_identity()
+}
+
 /// libsodium's rule: `S < L`; `A` with canonical `y` and not of small order; and `[S]B - [k]A`, computed
 /// cofactorless, encodes exactly to `R` and is not of small order.
 pub fn verify_libsodium(key: &VerifyingKey, message: &[u8], signature: &Signature) -> bool {
@@ -140,6 +160,13 @@ pub fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool
     let key = VerifyingKey::from_bytes(key)?;
     let signature = Signature::from_bytes(signature)?;
     Ok(verify(&key, message, &signature))
+}
+
+/// Strict verification over raw encodings, decoded as [`verify_bytes`] decodes them.
+pub fn verify_strict_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
+    let key = VerifyingKey::from_bytes(key)?;
+    let signature = Signature::from_bytes(signature)?;
+    Ok(verify_strict(&key, message, &signature))
 }
 
 /// libsodium verification over raw encodings.
@@ -262,7 +289,7 @@ mod tests {
     use curve25519_dalek::scalar::Scalar;
     use curve25519_dalek::traits::Identity;
 
-    use super::{decode_zip215, reduce_y};
+    use super::{decode_zip215, reduce_y, strict_point};
     use crate::util::canonical_y;
 
     /// `p + d` (`d < 19`), little-endian, with the sign bit `sign`.
@@ -307,6 +334,19 @@ mod tests {
             assert!(canonical_y(&encoding));
             assert_eq!(reduce_y(&encoding), encoding);
         }
+    }
+
+    /// Strict decoding refuses a non-canonical encoding of a point not of small order (`y = p + 3`), for its encoding
+    /// alone, and takes the canonical one (`y = 3`).
+    #[test]
+    fn strict_decoding_refuses_a_non_canonical_large_order_point() {
+        let encoding = non_canonical(3, 0);
+        let point = decode_zip215(&encoding).unwrap();
+        assert!(!point.is_small_order());
+        assert_eq!(strict_point(&encoding), None);
+        let mut canonical = [0u8; 32];
+        canonical[0] = 3;
+        assert_eq!(strict_point(&canonical), Some(point));
     }
 
     /// `x = 0` with the sign bit set: upstream takes it as `x = 0` (zero negated), for `y = 1` (the identity) and

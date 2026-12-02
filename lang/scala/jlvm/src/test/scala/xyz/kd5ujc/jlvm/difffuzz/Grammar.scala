@@ -443,6 +443,7 @@ object Grammar {
     case Op.Unhex | Op.HexToInt | Op.Sha256 | Op.Sha3_256 | Op.Keccak256 | Op.Blake2b256        => fixed(v(K.Hashable))
     case Op.IntToBytes                                                                          => fixed(v(K.Int), v(K.Int, K.Width))
     case Op.Ed25519Verify | Op.Secp256k1Verify | Op.Bip340Verify | Op.Ecrecover | Op.BlsVerify  => Sig.Crypto
+    case Op.Ed25519VerifyStrict                                                                 => Sig.Crypto
     case Op.BlsAggregateVerify | Op.Poseidon | Op.PmtVerify | Op.Groth16Verify | Op.EcvrfVerify => Sig.Crypto
     case Op.Bn254Add | Op.Bn254Mul | Op.Bn254Pairing | Op.SchnorrVerify | Op.SigmaVerify        => Sig.Crypto
     case Op.MerkleVerify | Op.MerkleConsistencyVerify | Op.TrieVerify | Op.TriePrefixVerify | Op.TrieRangeVerify => Sig.Crypto
@@ -462,6 +463,7 @@ object Grammar {
     case Op.Unhex | Op.Sha256 | Op.Sha3_256 | Op.Keccak256 | Op.Blake2b256 | Op.IntToBytes               => K.Bytes
     case Op.If | Op.And | Op.Or | Op.Default | Op.Let | Op.Reduce | Op.Find | Op.Get                     => K.AnyV
     case Op.Ed25519Verify | Op.Secp256k1Verify | Op.Bip340Verify | Op.BlsVerify | Op.BlsAggregateVerify  => K.Bool
+    case Op.Ed25519VerifyStrict                                                                          => K.Bool
     case Op.PmtVerify | Op.Groth16Verify | Op.Bn254Pairing | Op.SchnorrVerify | Op.SigmaVerify           => K.Bool
     case Op.MerkleVerify | Op.MerkleConsistencyVerify | Op.TrieVerify | Op.TriePrefixVerify              => K.Bool
     case Op.TrieRangeVerify                                                                              => K.Bool

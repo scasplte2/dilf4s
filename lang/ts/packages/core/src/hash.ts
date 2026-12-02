@@ -21,7 +21,7 @@ const dataOf = (x: unknown): Uint8Array | undefined => {
 import { checkedLimit } from "./budget.js";
 import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES, type EncodeError } from "./cbor.js";
 import type { TypeMismatch } from "./error.js";
-import type { ExpansionRefusal, HashError, HashErrorKind } from "./generated/hash_errors.js";
+import type { ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind } from "./generated/hash_errors.js";
 import { firstNonDigit, fromHex } from "./hex.js";
 import { isArrayGuarded, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
@@ -46,8 +46,8 @@ export type HashErrorOf<K extends HashErrorKind> = Extract<HashError, { readonly
  */
 export type AlgorithmError = HashErrorOf<"UnknownAlgorithm"> | TypeMismatch;
 
-/** The hash functions the specs use, by the names the specs and vectors give them. */
-export type HashAlgorithm = "SHA-256" | "SHA-512" | "SHA3-256" | "SHA3-512" | "Keccak-256" | "BLAKE2b-256" | "BLAKE2b-512";
+/** The hash functions the specs use, by the names the specs and vectors give them (generated: `hash-algorithm`). */
+export type { HashAlgorithm };
 
 /** Every {@link HashAlgorithm}, frozen: a caller cannot add a name to it. */
 export const HASH_ALGORITHMS: readonly HashAlgorithm[] = Object.freeze(["SHA-256", "SHA-512", "SHA3-256", "SHA3-512", "Keccak-256", "BLAKE2b-256", "BLAKE2b-512"]);

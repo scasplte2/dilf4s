@@ -314,6 +314,8 @@ pub enum Role {
     Index,
     /// A sibling list.
     Siblings,
+    /// A Poseidon Merkle tree's depth.
+    Depth,
     /// A Groth16 verifying key.
     Vkey,
     /// Groth16 public values.
@@ -377,6 +379,7 @@ impl fmt::Display for Role {
             Self::Rfc6962Leaf => f.write_str("an rfc6962 leaf"),
             Self::Index => f.write_str("index"),
             Self::Siblings => f.write_str("siblings"),
+            Self::Depth => f.write_str("depth"),
             Self::Vkey => f.write_str("vkey"),
             Self::PublicValues => f.write_str("publicValues"),
             Self::Proof => f.write_str("proof"),
@@ -979,13 +982,6 @@ pub enum CryptoReason {
         /// Its width.
         actual: usize,
     },
-    /// Too many Poseidon Merkle siblings.
-    SiblingCount {
-        /// The most.
-        max: usize,
-        /// The count.
-        actual: usize,
-    },
     /// Too many pairing pairs.
     PairCount {
         /// The most.
@@ -1019,7 +1015,6 @@ impl fmt::Display for CryptoReason {
                 f.write_str("the signature recovers no key (r or s out of range, high s, or r not an x-coordinate)")
             }
             Self::ByteWidth { role, expected, actual } => write!(f, "{role}: expected {expected} bytes, got {actual}"),
-            Self::SiblingCount { max, actual } => write!(f, "at most {max} siblings, got {actual}"),
             Self::PairCount { max, actual } => write!(f, "at most {max} pairs, got {actual}"),
             Self::PairWidth { index, actual } => write!(f, "pair[{index}]: expected [g1, g2], got {actual} elements"),
             Self::MissingHeadRoot(h) => write!(f, "{h}.root"),
@@ -1037,7 +1032,6 @@ impl CryptoReason {
             Self::Unavailable
             | Self::NoRecoveredKey
             | Self::ByteWidth { .. }
-            | Self::SiblingCount { .. }
             | Self::PairCount { .. }
             | Self::PairWidth { .. }
             | Self::MissingHeadRoot(_)

@@ -62,7 +62,7 @@ object GasCalibration extends IOApp {
   )
 
   /** `pmt_verify` with `depth` siblings: the root does not match, but every level is hashed regardless. */
-  private def pmt(depth: Int): Vector[CanonicalValue] = Vector(fe(1000), fe(1001), CInt(5), a(fes(depth)))
+  private def pmt(depth: Int): Vector[CanonicalValue] = Vector(fe(1000), fe(1001), CInt(5), a(fes(depth)), CInt(depth.toLong))
 
   /** Microseconds per call, from batches of at least 200ms, after a warm-up batch. */
   private def micros(f: () => Long): IO[Double] = {

@@ -120,6 +120,18 @@ shielded-transfer circuit.
 - **Proof.** `(position, siblings)`, with siblings **root-first**. Verification folds from the leaf upward: at level
   `i`, bit `i` of the position chooses whether the path node is the right child.
 - **Absence.** An absence proof is an inclusion proof of 0.
+- **Verification depth.** A verifier takes the tree's depth `d` as an argument of its own, from configuration or an
+  authenticated source, never from the proof. A proof's number of siblings is the prover's choice, and a leaf and an
+  inner node share one value domain: a path one level short folds an inner node to the root, and the empty path folds
+  the root to itself. So verification checks, in order:
+  1. `d` is in `1..PoseidonMaxDepth` (256), or the refusal is `Depth`;
+  2. the proof has exactly `d` siblings, or the refusal is `DepthMismatch`, naming `d` (`expected`) and the number of
+     siblings (`actual`);
+  3. the fold from the leaf equals the root: `true` or `false`.
+
+  Inclusion and absence verification both take `d`. Folding a proof to a root (`computeRoot`) does not authenticate its
+  depth and takes none. The hash profile is unchanged: a leaf is placed in the tree as given, so existing roots, proofs
+  and the SP1 shielded-transfer circuit's depth-8 paths keep their meaning.
 - **Building.** A tree is built from `(position, leaf)` entries in order, each as an insertion: a later entry for a
   position replaces an earlier one, and a later 0 empties it. Every position is checked against `2^d` first. Positions
   are the caller's choice and some runtimes hash large integers by their low bits only, so implementations order

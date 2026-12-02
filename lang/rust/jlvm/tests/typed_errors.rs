@@ -178,7 +178,7 @@ fn sources() -> Vec<PathBuf> {
 #[test]
 fn no_string_valued_error_remains() {
     let files = sources();
-    assert_eq!(files.len(), 16, "the fifteen evaluator sources and the proved call: {files:?}");
+    assert_eq!(files.len(), 17, "the sixteen evaluator sources and the proved call: {files:?}");
     let codes: Vec<(&PathBuf, String)> = files
         .iter()
         .map(|file| {

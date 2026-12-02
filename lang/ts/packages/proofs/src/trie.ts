@@ -10,7 +10,7 @@
  * item): an argument of the wrong type is core's `TypeMismatch` (check.ts). A caller's key or bound is read through
  * one plain view of its own memory, used for the check and the walk alike, so its own `length` is never believed.
  */
-import { BYTES_TAG, describeFailure, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { BYTES_TAG, codec, describeFailure, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, readGuarded, toHexOf } from "@kd5ujc/dilf4s-core/internal";
 
 import * as B from "./bits.js";
@@ -416,7 +416,10 @@ export class TrieProof {
    * A proof from its typed records, rebuilt with an explicit stack: trailing records, missing children, a mask
    * inconsistent with the branch invariant, bad segments and digests of the wrong size are `Encoding` errors. The
    * records are the caller's: an array read by index, each record's fields read once (a field of the wrong type is a
-   * `TypeMismatch`), its bytes read through plain views and copied as the proof keeps them.
+   * `TypeMismatch`), its bytes read through plain views and copied as the proof keeps them (segment bytes past
+   * `MAX_PROOF_WEIGHT`, which no proof within it holds, kept as their length). Records whose value would weigh over
+   * `MAX_PROOF_WEIGHT` are `Encoding`, the refusal {@link TrieProof.decode} gives their value, counted
+   * ({@link withinProofWeight}) once their types are read, before a record is checked or a node built.
    */
   static fromRecords(hashing: TrieHashing, records: models.trie.TrieProof): Result<TrieProof, Refusal> {
     const h = hashingArg(hashing);
@@ -459,8 +462,37 @@ function decodeProof(h: TrieHashing, value: Value): Result<TrieProof, TrieError>
   return w.ok ? fromRecords(h, w.value) : encoding(describeFailure(w.error));
 }
 
-/** {@link TrieProof.fromRecords} of checked records: plain arrays, copied where the proof keeps them. */
+/**
+ * Whether the value `records` encode (`trie-proof`, as a value's weight counts it) weighs at most `MAX_PROOF_WEIGHT`;
+ * the count stops past it, and builds nothing. A map weighs 1 and each entry its one-letter key's 2 and its value's;
+ * bytes weigh 1 and their length (an oversized field's measured length); a children code and a segment count weigh 1
+ * (the schema bounds a count below `2^63`; a record with a larger one has no value, and its segment is refused when it
+ * is checked). So a segment weighs `7 + |b|`, a stub `4 + |h|`, a leaf `6 + segment + |v|` and a branch
+ * `6 + segment`, `3 + |v|` more with a value; the array weighs 1 more.
+ */
+function withinProofWeight(records: readonly MeasuredRecord[]): boolean {
+  const limit = Number(MAX_PROOF_WEIGHT);
+  let spent = 1;
+  for (const r of records) {
+    spent += recordWeight(r);
+    if (spent > limit) return false;
+  }
+  return true;
+}
+
+const recordWeight = (r: MeasuredRecord): number => {
+  if ("h" in r) return 4 + r.h.length;
+  if (!("c" in r)) return 13 + r.s.b.length + r.v.length;
+  return 13 + r.s.b.length + (r.v === undefined ? 0 : 3 + r.v.length);
+};
+
+/**
+ * {@link TrieProof.fromRecords} of checked records: plain arrays, copied where the proof keeps them. Every entry point
+ * (the static constructor, decoding, the versioned proofs' parts) comes through here, so records over
+ * `MAX_PROOF_WEIGHT` are refused on each before a record is checked.
+ */
 function fromRecords(hashing: TrieHashing, records: readonly MeasuredRecord[]): Result<TrieProof, TrieError> {
+  if (!withinProofWeight(records)) return encoding(describeFailure(codec.overWeight(MAX_PROOF_WEIGHT)));
   if (records.length === 0) return ok(createProof(undefined));
   const stack: Open[] = [];
   for (const [i, r] of records.entries()) {
@@ -510,7 +542,7 @@ const recordArg =
   // kept: copied once, as the segment it becomes keeps it, within the byte width its count allows (bytes past it are
   // refused by their length as segmentBits words it, uncopied; one longer than a mode allows is refused when the proof
   // is checked, and one too heavy to encode when it is encoded)
-  const b = ownCopy(readGuarded(s, "b"), typeof n === "bigint" ? segmentWidth(n) : 0);
+  const b = ownCopy(readGuarded(s, "b"), typeof n === "bigint" ? Math.min(segmentWidth(n), Number(MAX_PROOF_WEIGHT)) : 0);
   if (typeof n !== "bigint" || b === undefined) return bad;
   const v: unknown = readGuarded(r, "v");
   const vb = v === undefined ? undefined : ownCopy(v, size);
