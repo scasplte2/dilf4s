@@ -8,9 +8,9 @@ import { BoolValue, MapValue, NullValue, Preview, type Value } from "@kd5ujc/dil
 import { compareCodePoints, MapShape } from "@kd5ujc/dilf4s-core/internal";
 
 import { parseVar, programExpr, sortedFields, view, type Expr, type Program, type VarRef } from "./ast.js";
-import { malformed } from "./error.js";
+import { atLeast, between, exactly, malformed, type MalformedReason, type ValueKind } from "./error.js";
 import { isCrypto, isStrict, isVariadic, type CryptoOp, type JlvmOp, type StrictOp, type VariadicOp } from "./op.js";
-import { bad, good, kindName, segmentCount, type Out } from "./values.js";
+import { bad, good, segmentCount, type Out } from "./values.js";
 
 /** `and`, `or`, `default`. */
 export type Logical = "and" | "or" | "default";
@@ -119,10 +119,10 @@ export function compile(program: Program): Out<Node> {
     if (below === undefined) return done;
     below.out.push(done.value);
   }
-  return bad(malformed("an empty program"));
+  return bad(malformed({ kind: "EmptyProgram" }));
 }
 
-const failed = (m: string): Out<Node> => bad(malformed(m));
+const failed = (reason: MalformedReason): Out<Node> => bad(malformed(reason));
 
 function plan(e: Expr, lets: Lets): Planned {
   const v = view(e);
@@ -135,9 +135,7 @@ function plan(e: Expr, lets: Lets): Planned {
       const ref = r.value;
       const head = ref.path[0];
       if (!ref.bound && head !== undefined && inScope(lets, head)) {
-        return failed(
-          `${Preview.of(v.path).toString()} starts with ${Preview.of(head).toString()}, which let binds: read the binding with a leading '$', the data as {"var": [[name, ...]]}, or a callback element's field as "$current." and the name`,
-        );
+        return failed({ kind: "BindingShadow", path: Preview.of(v.path), name: Preview.of(head) });
       }
       const counted = (p: readonly string[]): number => p.reduce((n, s) => n + segmentCount(s), 0);
       const [count, first] = ref.bound ? [segmentCount(ref.name) + counted(ref.path), 0] : [counted(ref.path), head === undefined ? 0 : segmentCount(head)];
@@ -149,13 +147,13 @@ function plan(e: Expr, lets: Lets): Planned {
     }
     case "spread": {
       const op = v.op;
-      if (!isVariadic(op)) return failed(`${op} does not spread its argument`);
+      if (!isVariadic(op)) return failed({ kind: "SpreadUnsupported", op });
       return {
         kids: [[v.arg, lets]],
         combine: ([n = NULL]) => {
-          const notArray = (k: string): Out<Node> => failed(`a spread ${op} takes an array, and its argument is always of kind ${k}`);
-          if (n.t === "const" && n.value.kind !== "array") return notArray(kindName(n.value));
-          if (n.t === "objectOf") return notArray("object");
+          const notArray = (actual: ValueKind): Out<Node> => failed({ kind: "SpreadKind", op, actual });
+          if (n.t === "const" && n.value.kind !== "array") return notArray(n.value.kind);
+          if (n.t === "objectOf") return notArray("map");
           return good({ t: "spread", op, arg: n });
         },
       };
@@ -167,7 +165,7 @@ function plan(e: Expr, lets: Lets): Planned {
       // the keys' canonical order, found once here: building the map at run time compares, measures and encodes no key.
       // A program's keys are distinct, well-formed text, so the shape is never refused
       const shape = MapShape.of(fields.map(([k]) => k));
-      if (!shape.ok) return failed("an object literal's keys are distinct text");
+      if (!shape.ok) return failed({ kind: "ObjectKeys", cause: shape.error });
       const s = shape.value;
       return { kids: all(fields.map(([, x]) => x), lets), combine: (ns) => good({ t: "objectOf", shape: s, fields: ns }) };
     }
@@ -178,7 +176,7 @@ function plan(e: Expr, lets: Lets): Planned {
 
 function apply(op: JlvmOp, args: readonly Expr[], lets: Lets): Planned {
   const each = (kind: Iteration): Planned =>
-    args.length === 2 ? { kids: all(args, lets), combine: ([over = NULL, body = NULL]) => good({ t: "each", kind, over, body }) } : failed(`${op} takes [array, callback]`);
+    args.length === 2 ? { kids: all(args, lets), combine: ([over = NULL, body = NULL]) => good({ t: "each", kind, over, body }) } : failed({ kind: "FormArguments", op, expected: exactly(2), actual: args.length });
   if (isCrypto(op)) return { kids: all(args, lets), combine: (ns) => good({ t: "crypto", op, args: ns }) };
   // count is a callback when written with two arguments, decided by syntax
   if (op === "count") return args.length === 2 ? each("count") : { kids: all(args, lets), combine: (ns) => good({ t: "strict", op, args: ns }) };
@@ -192,7 +190,7 @@ function apply(op: JlvmOp, args: readonly Expr[], lets: Lets): Planned {
           const pairs = (k: number): (readonly [Node, Node])[] => Array.from({ length: k }, (_, i) => [ns[2 * i] ?? NULL, ns[2 * i + 1] ?? NULL] as const);
           if (n >= 2 && n % 2 === 0) return good({ t: "cond", branches: pairs(n / 2), otherwise: NULL });
           if (n >= 3) return good({ t: "cond", branches: pairs((n - 1) / 2), otherwise: ns[n - 1] ?? NULL });
-          return failed("if takes [condition, then, (condition, then)..., (else)]");
+          return failed({ kind: "FormArguments", op, expected: atLeast(2), actual: n });
         },
       };
     case "and":
@@ -213,12 +211,12 @@ function apply(op: JlvmOp, args: readonly Expr[], lets: Lets): Planned {
       if (args.length === 2 || args.length === 3) {
         return { kids: all(args, lets), combine: ([over = NULL, body = NULL, min]) => good({ t: "quorum", over, body, min }) };
       }
-      return failed("some takes [array, callback] or [array, callback, minimum]");
+      return failed({ kind: "FormArguments", op, expected: between(2, 3), actual: args.length });
     case "reduce":
       if (args.length === 2 || args.length === 3) {
         return { kids: all(args, lets), combine: ([over = NULL, body = NULL, init]) => good({ t: "fold", over, body, init }) };
       }
-      return failed("reduce takes [array, callback] or [array, callback, initial]");
+      return failed({ kind: "FormArguments", op, expected: between(2, 3), actual: args.length });
     case "missing":
     case "missing_some": {
       const lookup = op;
@@ -231,13 +229,13 @@ function apply(op: JlvmOp, args: readonly Expr[], lets: Lets): Planned {
 function bindingPairs(first: Expr | undefined): Out<readonly (readonly [string, Expr])[]> {
   const f = first === undefined ? undefined : view(first);
   if (f?.t === "map") return good(sortedFields(f.fields));
-  if (f?.t !== "arr") return bad(malformed("let takes [bindings, body]"));
+  if (f?.t !== "arr") return bad(malformed({ kind: "BindingsShape" }));
   const read: (readonly [string, Expr])[] = [];
   for (const pair of f.items) {
     const p = view(pair);
     const [n, x] = p.t === "arr" ? p.items : [];
     const nv = n === undefined ? undefined : view(n);
-    if (p.t !== "arr" || p.items.length !== 2 || x === undefined || nv?.t !== "lit" || nv.value?.kind !== "text") return bad(malformed("a let binding is [name, expression]"));
+    if (p.t !== "arr" || p.items.length !== 2 || x === undefined || nv?.t !== "lit" || nv.value?.kind !== "text") return bad(malformed({ kind: "BindingShape" }));
     read.push([nv.value.value, x]);
   }
   return good(read);
@@ -247,13 +245,13 @@ function bindingPairs(first: Expr | undefined): Out<readonly (readonly [string, 
 function letForm(args: readonly Expr[], lets: Lets): Planned {
   const [first, body] = args;
   const pairs = bindingPairs(first);
-  if (args.length !== 2 || body === undefined) return failed("let takes [bindings, body]");
+  if (args.length !== 2 || body === undefined) return failed({ kind: "BindingsShape" });
   if (!pairs.ok) return pairs;
   const bs = pairs.value;
   const unbindable = bs.find(([n]) => !bindable(n));
-  if (unbindable !== undefined) return failed(`let cannot bind ${Preview.of(unbindable[0]).toString()}: names are non-empty, without '.' or a leading '$'`);
+  if (unbindable !== undefined) return failed({ kind: "BindingName", name: Preview.of(unbindable[0]) });
   const sorted = bs.map((_, i) => i).sort((a, b) => compareCodePoints(bs[a]?.[0] ?? "", bs[b]?.[0] ?? ""));
-  if (sorted.some((p, i) => i > 0 && bs[p]?.[0] === bs[sorted[i - 1] ?? 0]?.[0])) return failed("let binds a name twice");
+  if (sorted.some((p, i) => i > 0 && bs[p]?.[0] === bs[sorted[i - 1] ?? 0]?.[0])) return failed({ kind: "DuplicateBinding" });
   // each binding sees the ones before it, and the body sees all of them
   const scopes: Lets[] = [lets];
   for (const [n] of bs) scopes.push(adding(scopes.at(-1) ?? lets, n));

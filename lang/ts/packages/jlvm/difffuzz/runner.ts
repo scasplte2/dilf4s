@@ -18,7 +18,7 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 
 import { ArrayValue, cbor, decodeUtf8, fromHex, json, MapValue, models, toHex, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, parse, parseValue, siteOf, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
+import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, siteOf, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
 
 type Outcomes = models.jlvmVectors.JlvmOutcome;
 type Cause = models.jlvmVectors.JlvmCause;
@@ -198,7 +198,7 @@ function cause(e: JlvmError): Cause | undefined {
 
 function errorOutcome(e: JlvmError): Outcomes {
   const site = siteOf(e);
-  const op = site === undefined || site === "<not a JLVM error>" ? undefined : site;
+  const op = site === undefined || site === NOT_A_JLVM_ERROR ? undefined : site;
   return { error: e.kind, op, cause: cause(e) };
 }
 
