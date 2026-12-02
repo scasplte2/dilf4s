@@ -270,9 +270,8 @@ fn ecrecover_address(digest: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) ->
     })
 }
 
-/// The Ethereum address of a secp256k1 key (33 bytes compressed, `02`/`03`, or 65 uncompressed, `04`). The compact
-/// form of the Rust `sec1` crate (`05`, then x: 33 bytes) is read too, as the key with even y; the Scala and Java
-/// implementations refuse it (docs/guides/parity.md GAP-24).
+/// The Ethereum address of a secp256k1 key (33 bytes compressed, `02`/`03`, or 65 uncompressed, `04`). Every other
+/// form is refused as `InvalidKey`, the Rust `sec1` crate's compact form (`05`, then x) among them, as in Scala and Java.
 #[pyfunction]
 fn eth_address_of_key(key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = key.py();
