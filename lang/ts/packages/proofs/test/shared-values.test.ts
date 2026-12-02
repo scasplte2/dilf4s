@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { cbor, MAX_WEIGHT, models, Value } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle, trie, versioned } from "../src/index.js";
-import { bytes, expectErr, expectOk, int, loadVectors, valueOf } from "./vectors.js";
+import { bytes, expectErr, expectOk, int, loadVectors, valueOf, snapshotBudget } from "./vectors.js";
 
 const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
 const versionKey = expectOk(versioned.VersionKey.unsignedLong(Number(vectors.width)), "version key");
@@ -65,7 +65,7 @@ describe("versioned values built with shared parts", { timeout: 60_000 }, () => 
       const delta = { head: { version: 1n, stateRoot: empty, historyRoot: empty }, upserts: [[k, dag] as const], removes: [] };
       expect(expectErr(expectOk(versioned.Replica.empty(vt), "empty").applyDelta(delta), "delta").kind).toBe("TooLarge");
       const head = { version: 1n, stateRoot: empty, historyRoot: empty };
-      const reader = expectOk(expectOk(versioned.SnapshotReader.start(vt, head), "start").feed({ kind: "head", head }), "head");
+      const reader = expectOk(expectOk(versioned.SnapshotReader.start(vt, head, snapshotBudget), "start").feed({ kind: "head", head }), "head");
       expect(expectErr(reader.feed({ kind: "state", entries: [[k, dag]] }), "chunk").kind).toBe("TooLarge");
     });
     expect(ms).toBeLessThan(HANG);

@@ -62,8 +62,12 @@ object VersionKeySuite extends SimpleIOSuite {
       val (a, b) = (k1.drop(1), k2.drop(1))
       val root = T.empty
       val head = VersionedTrie.Head[ByteVector, H](b, root, root)
-      val read = Snapshot.read(head, List(SnapshotChunk.Top(head), SnapshotChunk.History(Vector(b -> root, a -> root))))
-      expect.same(Left(VersionedTrieError.Malformed(MalformedReason.Snapshot(SnapshotRefusal.VersionsOutOfOrder(b, a)))), read)
+      val read =
+        Snapshot.read(head, SnapshotBudget.Largest, LazyList(SnapshotChunk.Top(head), SnapshotChunk.History(Vector(b -> root, a -> root))))
+      expect.same(
+        Some(VersionedTrieError.Malformed(MalformedReason.Snapshot(SnapshotRefusal.VersionsOutOfOrder(b, a)))),
+        read.left.toOption
+      )
     }
   }
 

@@ -16,14 +16,15 @@ use dilf4s_core::codec::Model as _;
 use dilf4s_core::generated::versioned_trie as w;
 use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher};
 use dilf4s_proofs::versioned::{
-    BytesKey, Delta, Head, Replica, SnapshotChunk, StateKey, StateKeyError, StateNamespace, U64Key, VersionKey,
-    VersionedTrie, VersionedTrieError, VersionedTrieProof, check_value,
+    BytesKey, Delta, Head, Replica, SnapshotBudget, SnapshotChunk, SnapshotError, SnapshotReader, SnapshotResource,
+    StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionedTrie, VersionedTrieError, VersionedTrieProof,
+    check_value,
 };
 use pyo3::prelude::*;
 
 use crate::boundary::{
-    Fail, Module, Reads, bytes, bytes_len, call, instance, items, mismatch, name, py_bool, py_bytes, py_none, py_str,
-    py_tuple, py_u64, tuple_of, u64_arg, value,
+    Fail, Module, Reads, bytes, bytes_len, call, instance, items, items_lazily, mismatch, name, py_bool, py_bytes,
+    py_none, py_str, py_tuple, py_u64, tuple_of, u64_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -63,6 +64,13 @@ enum VtFail {
 impl From<VersionedTrieError> for VtFail {
     fn from(e: VersionedTrieError) -> Self {
         Self::Vt(e)
+    }
+}
+
+/// Over the reader's budget is the family's `TooLarge` with the budget's limit.
+impl From<SnapshotError> for VtFail {
+    fn from(e: SnapshotError) -> Self {
+        Self::Vt(e.into_wire())
     }
 }
 
@@ -208,7 +216,42 @@ trait Vt: Send + Sync {
     ) -> R<bool>;
     fn verify_as_of(&self, root: &[u8], proof: &Value, t: &Ver) -> R<Option<(Ver, Vec<u8>)>>;
     fn empty_replica(&self) -> Box<dyn Copy_>;
-    fn restore(&self, trusted: &HeadN, chunks: &[&[u8]]) -> R<Box<dyn Copy_>>;
+    fn restore(&self, trusted: &HeadN, budget: SnapshotBudget) -> R<Box<dyn Restoring + '_>>;
+}
+
+/// A snapshot read chunk by chunk: each chunk's bytes are decoded and checked before the next is read, and the
+/// entries are kept only by the reader, which ends in a replica whose roots it has rebuilt.
+trait Restoring: Send {
+    /// Refuses a chunk of `len` bytes over the wire limit, before it is read.
+    fn admit(&self, len: usize) -> R<()>;
+    fn feed(&mut self, chunk: &[u8]) -> R<()>;
+    fn finish(self: Box<Self>) -> R<Box<dyn Copy_>>;
+}
+
+struct Reading<'a, K: Versions, H: Hasher>
+where
+    K::Version: Send + Sync,
+{
+    vt: &'a VersionedTrie<K, H>,
+    reader: SnapshotReader<'a, K, H>,
+}
+
+impl<K: Versions, H: Hasher + Send + Sync + 'static> Restoring for Reading<'_, K, H>
+where
+    K::Version: Send + Sync,
+    H::Output: Send + Sync,
+{
+    fn admit(&self, len: usize) -> R<()> {
+        Ok(self.vt.check_chunk_len(len)?)
+    }
+
+    fn feed(&mut self, chunk: &[u8]) -> R<()> {
+        Ok(self.reader.feed(self.vt.decode_chunk(chunk)?)?)
+    }
+
+    fn finish(self: Box<Self>) -> R<Box<dyn Copy_>> {
+        Ok(Box::new(Kept(self.reader.finish()?)))
+    }
 }
 
 struct Typed<K: Versions, H: Hasher>(VersionedTrie<K, H>)
@@ -471,16 +514,9 @@ where
         Box::new(Kept(Replica::empty(self.0.clone())))
     }
 
-    fn restore(&self, trusted: &HeadN, chunks: &[&[u8]]) -> R<Box<dyn Copy_>> {
+    fn restore(&self, trusted: &HeadN, budget: SnapshotBudget) -> R<Box<dyn Restoring + '_>> {
         let head = head_t::<K, H>(trusted)?;
-        // each chunk decoded and fed in turn: a refusal comes at the first chunk that fails, decoding or in order,
-        // having decoded none after it (many references to one large chunk cost it once, not once each)
-        let mut reader = self.0.snapshot_reader(head.clone());
-        for c in chunks {
-            reader.feed(self.0.decode_chunk(c)?)?;
-        }
-        let snapshot = reader.finish()?;
-        Ok(Box::new(Kept(Replica::from_snapshot(self.0.clone(), head, &snapshot)?)))
+        Ok(Box::new(Reading { vt: &self.0, reader: self.0.snapshot_reader(head, budget) }))
     }
 }
 
@@ -947,6 +983,18 @@ impl PyVerifiedState {
     }
 }
 
+/// A reader budget from two ints, each from 0 to 2**53 - 1 (versioned-trie.md section 7).
+fn budget_arg<'py>(max_items: &Bound<'py, PyAny>, max_bytes: &Bound<'py, PyAny>) -> Result<SnapshotBudget, Fail<'py>> {
+    let py = max_items.py();
+    let out_of_range = |r: SnapshotResource| match r {
+        SnapshotResource::Items => mismatch(py, "expected max_items: an int from 0 to 2**53 - 1"),
+        SnapshotResource::Bytes => mismatch(py, "expected max_bytes: an int from 0 to 2**53 - 1"),
+    };
+    let items = u64_arg(max_items, "max_items").map_err(|_| out_of_range(SnapshotResource::Items))?;
+    let bytes = u64_arg(max_bytes, "max_bytes").map_err(|_| out_of_range(SnapshotResource::Bytes))?;
+    SnapshotBudget::new(items, bytes).map_err(|e| out_of_range(e.resource))
+}
+
 #[pymethods]
 impl PyReplica {
     /// An empty replica, before the first commit.
@@ -956,20 +1004,38 @@ impl PyReplica {
         call(py, || Ok(Bound::new(py, Self(vt_of(vt)?.vt.empty_replica()))?.into_any()))
     }
 
-    /// A replica restored from snapshot chunks (their CBOR, in order), every check of the snapshot reader against
-    /// `trusted`, and both roots rebuilt.
+    /// A replica restored from snapshot chunks (their CBOR, in order: a list, a tuple, or an iterator such as a
+    /// generator streaming them), every check of the snapshot reader against `trusted` within a budget of `max_items`
+    /// items and `max_bytes` bytes, and both roots rebuilt. Each chunk is read, decoded and checked before the next is
+    /// taken; none is kept but by the reader, and none is taken after a refusal. An exception an iterator raises is
+    /// raised from this call unchanged, never a refusal, except `StopIteration` (or a subclass): the iterator protocol
+    /// reads it as the end of the chunks, and a snapshot not complete by then is refused.
     #[staticmethod]
-    fn restore(vt: &Bound<'_, PyAny>, trusted: &Bound<'_, PyAny>, chunks: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    fn restore(
+        vt: &Bound<'_, PyAny>,
+        trusted: &Bound<'_, PyAny>,
+        chunks: &Bound<'_, PyAny>,
+        max_items: &Bound<'_, PyAny>,
+        max_bytes: &Bound<'_, PyAny>,
+    ) -> PyResult<Py<PyAny>> {
         let py = vt.py();
         call(py, || {
             let t = vt_of(vt)?;
+            let budget = budget_arg(max_items, max_bytes)?;
             let head = t.head_arg(trusted)?;
-            let objs = items(chunks, "the chunks")?;
-            // read once each: a shared buffer once in all
-            let mut reads = Reads::default();
-            let read = objs.iter().map(|c| reads.read(c)).collect::<Result<Vec<_>, _>>()?;
-            let cs: Vec<&[u8]> = read.iter().map(|h| reads.get(h)).collect();
-            let r = py.detach(|| t.vt.restore(&head, &cs)).map_err(fail(py))?;
+            let objs = items_lazily(chunks, "the chunks")?;
+            let mut reader = t.vt.restore(&head, budget).map_err(fail(py))?;
+            for c in objs {
+                let c = c?;
+                // measured before it is copied, and a fresh read each: a chunk's copy, if it needs one, is dropped
+                // once it is fed; no item after a refused one is reached
+                reader.admit(bytes_len(&c)?).map_err(fail(py))?;
+                let mut reads = Reads::default();
+                let chunk = reads.read(&c)?;
+                let b = reads.get(&chunk);
+                py.detach(|| reader.feed(b)).map_err(fail(py))?;
+            }
+            let r = py.detach(|| reader.finish()).map_err(fail(py))?;
             Ok(Bound::new(py, Self(r))?.into_any())
         })
     }

@@ -10,10 +10,10 @@
  * checked before it is used.
  */
 import { cbor, decodeUtf8, describeFailure, err, isValue, models, ok, Preview, utf8Length, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { isRevokedProxy, mint, ownBytes, ownCopy, readGuarded, REVOKED, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
+import { isArrayGuarded, isArrayLength, isRevokedProxy, mint, ownBytes, ownCopy, readGuarded, REVOKED, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
-import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredBytes, isObject, isSized, measured, NOT_A_BIGINT, NOT_A_NUMBER, NOT_A_STRING, NOT_BYTES, Oversized, readArray, readPair, valueArg, type Measured } from "./check.js";
+import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredBytes, isObject, isSized, measured, NOT_A_BIGINT, NOT_A_NUMBER, NOT_A_STRING, NOT_BYTES, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
@@ -35,18 +35,27 @@ type Token = typeof TOKEN;
 export type StateKeyError = models.codecErrors.StateKeyError;
 
 /**
- * Typed failures of the versioned trie: generated from `shared/schemas/proofs-errors.cddl` (`models.proofsErrors`),
- * with the reference's and the Rust SDK's kinds and fields. Versions appear as their version keys' full lowercase hex,
- * never as bytes. The store-only kinds (`Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store`) do not
- * arise here: this SDK has no store.
+ * Typed failures of the versioned trie. The generated family comes from `shared/schemas/proofs-errors.cddl`
+ * (`models.proofsErrors`). Native snapshot budget refusals extend its `TooLarge` case. Versions appear as their version
+ * keys' full lowercase hex. The store-only kinds (`Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store`)
+ * do not arise in this SDK.
  */
-export type VersionedTrieError = models.proofsErrors.VersionedTrieError;
+export type VersionedTrieError = models.proofsErrors.VersionedTrieError | SnapshotBudgetExceeded;
 
 /** Which recomputed root a `RootMismatch` names. */
 type Component = models.proofsErrors.VtRootComponent;
 
 /** A versioned-trie refusal, or an argument of the wrong type: what the exported functions here may refuse with. */
 export type VersionedRefusal = VersionedTrieError | TypeMismatch;
+
+/** The budget is checked before the profile, head or snapshot is read. */
+export interface InvalidSnapshotBudget {
+  readonly kind: "InvalidSnapshotBudget";
+  readonly field: "budget" | SnapshotResource;
+}
+
+/** Refusals when starting a snapshot reader or restoring a whole snapshot. */
+export type SnapshotReadRefusal = VersionedRefusal | InvalidSnapshotBudget;
 
 type R<T> = Result<T, VersionedTrieError>;
 /** The result of a function a caller reaches: its refusals, or a `TypeMismatch`. */
@@ -432,6 +441,23 @@ export interface Snapshot<V> {
   readonly history: readonly (readonly [V, Uint8Array])[];
 }
 
+/** Combined limits for state and history. Both must be non-negative safe integers. */
+export interface SnapshotBudget {
+  readonly items: number;
+  readonly bytes: number;
+}
+
+export type SnapshotResource = keyof SnapshotBudget;
+
+/** What a budget refusal names (not normative), as the Rust and Scala refusals name it. */
+const BUDGET_WHAT: Readonly<Record<SnapshotResource, string>> = Object.freeze({ items: "a snapshot's items", bytes: "a snapshot's bytes" });
+
+/** A native `TooLarge` refusal carrying the exact total the refused chunk would have reached. */
+export interface SnapshotBudgetExceeded extends Extract<models.proofsErrors.VersionedTrieError, { readonly kind: "TooLarge" }> {
+  readonly resource: SnapshotResource;
+  readonly reached: bigint;
+}
+
 /** The largest value, in canonical CBOR bytes, so that every entry fits one snapshot chunk. */
 export const MAX_VALUE_BYTES = models.limits.VERSIONED_MAX_VALUE_BYTES;
 /** The deepest value: every record carrying one (a map, an array and a map around it) stays within depth 256. */
@@ -500,17 +526,11 @@ type MeasuredChunk<V> =
   | { readonly kind: "state"; readonly entries: readonly (readonly [StateKey, Value])[] }
   | { readonly kind: "history"; readonly versions: readonly (readonly [V, Measured])[] };
 
-/** A caller's snapshot as read: its head and its versions' roots measured. */
-interface MeasuredSnapshot<V> {
-  readonly head: MeasuredHead<V>;
-  readonly entries: readonly (readonly [StateKey, Value])[];
-  readonly history: readonly (readonly [V, Measured])[];
-}
-
 /** The profile's own checks of measured heads, for the reader and the replica. */
 let sameHeadOf!: <V>(p: VersionedTrie<V>, a: MeasuredHead<V>, b: MeasuredHead<V>) => C<boolean>;
 let rootOfHead!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>) => C<Uint8Array>;
 let sizedHeadOf!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>) => R<Head<V>>;
+let decodeReaderChunk!: <V>(p: VersionedTrie<V>, bytes: Uint8Array, bound: CheckChunkSize) => C<SnapshotChunk<V>>;
 
 /**
  * A version of `key`'s as it is read in or handed out. One of a `VersionKey.bytes` key is the caller's bytes until it
@@ -577,44 +597,29 @@ function proofArg<V>(x: unknown, p: VersionedTrie<V>): Result<MeasuredProof<V>, 
   );
 }
 
-/** A caller's entries: an array of `[StateKey, Value]` arrays, read by index, each item once. */
-const entriesArg = <E = never>(x: unknown, what: string, bound?: (length: number) => E | undefined): Result<(readonly [StateKey, Value])[], E | TypeMismatch> =>
-  readArray<readonly [StateKey, Value], E | TypeMismatch>(
-    x,
-    what,
-    (e, i) => {
-    const pair = readPair(e);
-    if (pair === undefined) return err(expectedAt("a [StateKey, Value] array", i));
-    const k: unknown = readGuarded(pair, 0);
-    const v: unknown = readGuarded(pair, 1);
-    return isKey(k) && isValue(v) ? ok([k, v] as const) : err(expectedAt("a [StateKey, Value] array", i));
-    },
-    bound,
-  );
+function entryArg(e: unknown, i: number): Result<readonly [StateKey, Value], TypeMismatch> {
+  const pair = readPair(e);
+  if (pair === undefined) return err(expectedAt("a [StateKey, Value] array", i));
+  const k: unknown = readGuarded(pair, 0);
+  const v: unknown = readGuarded(pair, 1);
+  return isKey(k) && isValue(v) ? ok([k, v] as const) : err(expectedAt("a [StateKey, Value] array", i));
+}
 
-/** A caller's versions: an array of `[V, Uint8Array]` arrays, read by index, each root copied. */
-const versionsArg = <V, E = never>(x: unknown, what: string, p: VersionedTrie<V>, bound?: (length: number) => E | undefined): Result<(readonly [V, Measured])[], E | TypeMismatch> =>
-  readArray<readonly [V, Measured], E | TypeMismatch>(
-    x,
-    what,
-    (e, i) => {
-    const pair = readPair(e);
-    // the version first, then the root, copied as read: nothing read after it can change it
-    const version: unknown = pair === undefined ? undefined : ownVersion(p.versionKey, readGuarded(pair, 0));
-    // owned within the profile's size, else Oversized (never copied), which the reader's size check refuses
-    const root = pair === undefined ? undefined : digestField(readGuarded(pair, 1), p.hashing.size);
-    // a version is any value, checked when encoded: REVOKED is refused here, never kept as one
-    return pair === undefined || root === undefined || version === REVOKED ? err(expectedAt("a [version, Uint8Array] array", i)) : ok([version as V, root] as const);
-    },
-    bound,
-  );
+function versionArg<V>(e: unknown, i: number, p: VersionedTrie<V>): Result<readonly [V, Measured], TypeMismatch> {
+  const pair = readPair(e);
+  if (pair === undefined) return err(expectedAt("a [version, Uint8Array] array", i));
+  // Copy the version and root as read, within their bounds, before another getter can change them.
+  const version: unknown = ownVersion(p.versionKey, readGuarded(pair, 0));
+  const root = digestField(readGuarded(pair, 1), p.hashing.size);
+  return root === undefined || version === REVOKED ? err(expectedAt("a [version, Uint8Array] array", i)) : ok([version as V, root] as const);
+}
 
 /** {@link VersionedTrie.checkValue} of a key and a value already checked to be of their types. */
-function checkValue(key: StateKey, value: Value): R<undefined> {
+function checkedValueLength(key: StateKey, value: Value): R<number> {
   const what = `the value of ${key.preview().short()}`;
   if (value.depth > MAX_VALUE_DEPTH) return err({ kind: "TooDeep", what, depth: value.depth, limit: MAX_VALUE_DEPTH });
   const length = cbor.encodedLengthWithin(value, MAX_VALUE_BYTES);
-  if (length.ok) return ok(undefined);
+  if (length.ok) return length;
   return length.error.kind === "TooLarge" ? err({ kind: "TooLarge", what, limit: MAX_VALUE_BYTES }) : malformed(`${what}: ${length.error.reason}`);
 }
 
@@ -677,7 +682,7 @@ export class VerifiedState {
     if (!l.ok) return l;
     const claimed = v.value === null || v.value.kind === "null" ? null : v.value;
     if (l.value === null || claimed === null) return ok(l.value === null && claimed === null);
-    if (!checkValue(k.value, claimed).ok) return ok(false);
+    if (!checkedValueLength(k.value, claimed).ok) return ok(false);
     const h = TRIE.valueHash(this.#hashing, claimed);
     return h.ok ? ok(bytesEqual(l.value, h.value)) : viaTrie(h);
   }
@@ -753,6 +758,7 @@ export class VersionedTrie<V> {
     sameHeadOf = (p, a, b) => p.#sameHead(a, b);
     rootOfHead = (p, h) => p.#root(h);
     sizedHeadOf = (p, h) => p.#sizedHead(h);
+    decodeReaderChunk = (p, bytes, bound) => p.#decodeChunkArg(bytes, bound);
   }
 
   /**
@@ -804,7 +810,9 @@ export class VersionedTrie<V> {
     const k = keyArg(key);
     if (!k.ok) return k;
     const v = valueArg(value);
-    return v.ok ? checkValue(k.value, v.value) : v;
+    if (!v.ok) return v;
+    const checked = checkedValueLength(k.value, v.value);
+    return checked.ok ? ok(undefined) : checked;
   }
 
   /** The root a head commits to: the top trie of `0x00 -> vkey`, `0x01 -> stateRoot`, `0x02 -> historyRoot`. */
@@ -974,14 +982,17 @@ export class VersionedTrie<V> {
    */
   decodeChunk(bytes: Uint8Array): C<SnapshotChunk<V>> {
     if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
+    return this.#decodeChunkArg(bytes);
+  }
+
+  #decodeChunkArg(bytes: Uint8Array, bound?: CheckChunkSize): C<SnapshotChunk<V>> {
     // within the chunk bound: a longer chunk is refused by its length, uncopied
     const b = ownBytes(bytes, MAX_CHUNK_BYTES);
     if (b === undefined) return err(NOT_BYTES);
-    return typeof b === "number" ? err({ kind: "TooLarge", what: "a snapshot chunk", limit: MAX_CHUNK_BYTES }) : this.#decodeChunk(b);
+    return typeof b === "number" ? err({ kind: "TooLarge", what: "a snapshot chunk", limit: MAX_CHUNK_BYTES }) : this.#decodeChunk(b, bound);
   }
 
-  #decodeChunk(bytes: Uint8Array): C<SnapshotChunk<V>> {
-    if (bytes.length > MAX_CHUNK_BYTES) return err({ kind: "TooLarge", what: "a snapshot chunk", limit: MAX_CHUNK_BYTES });
+  #decodeChunk(bytes: Uint8Array, bound?: CheckChunkSize): C<SnapshotChunk<V>> {
     const value = cbor.decode(bytes);
     if (!value.ok) return malformed(value.error.kind);
     const w = models.versionedTrie.VersionedTrieSnapshotChunk.decode(value.value);
@@ -992,6 +1003,8 @@ export class VersionedTrie<V> {
       return head.ok ? ok({ kind: "head", head: head.value }) : head;
     }
     if ("state" in c) {
+      const outside = bound?.("state", c.state.length);
+      if (outside !== undefined) return err(outside);
       const entries: (readonly [StateKey, Value])[] = [];
       for (const u of c.state) {
         const k = parseKey(u.k);
@@ -1000,6 +1013,8 @@ export class VersionedTrie<V> {
       }
       return ok({ kind: "state", entries });
     }
+    const outside = bound?.("history", c.history.length);
+    if (outside !== undefined) return err(outside);
     const versions: (readonly [V, Uint8Array])[] = [];
     for (const x of c.history) {
       const v = this.versionKey.decode(x.v);
@@ -1265,18 +1280,20 @@ Object.freeze(VersionedTrie.prototype);
 // ------------------------------------------------------------------ snapshots (section 7)
 
 type Stage = "head" | "state" | "history" | "done";
+type DataChunkKind = "state" | "history";
+type CheckChunkSize = (kind: DataChunkKind, length: number) => VersionedTrieError | undefined;
 
-/**
- * A chunk's size bound, checked on its length (read once) before any item is read, as {@link SnapshotReader.feed}
- * refuses a chunk outside it: a caller's array is never walked past `MAX_CHUNK_ENTRIES`.
- */
-const chunkBound =
-  (kind: "state" | "history") =>
-  (length: number): VersionedTrieError | undefined =>
-    length >= 1 && length <= MAX_CHUNK_ENTRIES ? undefined : { kind: "Malformed", reason: `snapshot: a ${kind} chunk holds 1..${MAX_CHUNK_ENTRIES.toString()} items, not ${length.toString()}` };
+function budgetArg(budget: unknown): Result<SnapshotBudget, InvalidSnapshotBudget> {
+  if (!isObject(budget)) return err({ kind: "InvalidSnapshotBudget", field: "budget" });
+  const items = readGuarded(budget, "items");
+  if (typeof items !== "number" || !Number.isSafeInteger(items) || items < 0) return err({ kind: "InvalidSnapshotBudget", field: "items" });
+  const bytes = readGuarded(budget, "bytes");
+  if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return err({ kind: "InvalidSnapshotBudget", field: "bytes" });
+  return ok({ items, bytes });
+}
 
 /** A caller's chunk, its fields read once into a frozen copy: its kind, then its head, entries or versions. */
-function chunkArg<V>(x: unknown, p: VersionedTrie<V>): C<MeasuredChunk<V>> {
+function chunkArg<V>(x: unknown, p: VersionedTrie<V>, bound: CheckChunkSize): C<MeasuredChunk<V>> {
   if (!isObject(x)) return err(expected("a SnapshotChunk"));
   const kind: unknown = readGuarded(x, "kind");
   switch (kind) {
@@ -1285,11 +1302,11 @@ function chunkArg<V>(x: unknown, p: VersionedTrie<V>): C<MeasuredChunk<V>> {
       return head.ok ? ok(Object.freeze({ kind, head: head.value })) : head;
     }
     case "state": {
-      const entries = entriesArg(readGuarded(x, "entries"), "the chunk's entries", chunkBound("state"));
+      const entries = readArray<readonly [StateKey, Value], VersionedRefusal>(readGuarded(x, "entries"), "the chunk's entries", entryArg, (n) => bound(kind, n));
       return entries.ok ? ok(Object.freeze({ kind, entries: entries.value })) : entries;
     }
     case "history": {
-      const versions = versionsArg<V, VersionedTrieError>(readGuarded(x, "versions"), "the chunk's versions", p, chunkBound("history"));
+      const versions = readArray<readonly [V, Measured], VersionedRefusal>(readGuarded(x, "versions"), "the chunk's versions", (e, i) => versionArg(e, i, p), (n) => bound(kind, n));
       return versions.ok ? ok(Object.freeze({ kind, versions: versions.value })) : versions;
     }
     default:
@@ -1298,71 +1315,50 @@ function chunkArg<V>(x: unknown, p: VersionedTrie<V>): C<MeasuredChunk<V>> {
 }
 
 const NOT_A_READER = expected("a SnapshotReader");
+let feedSnapshot!: <V>(r: SnapshotReader<V>, snapshot: unknown) => C<Replica<V>>;
 
-/**
- * A persistent list built by appending, for a reader's chunks: an append is one new node that shares every node before
- * it, so feeding n chunks is O(n) work and every reader keeps the list it had.
- */
-interface Snoc<T> {
-  readonly init: Snoc<T> | undefined;
-  readonly last: T;
-  readonly size: number;
+type KeyedVersion<V> = readonly [version: V, stateRoot: Uint8Array, key: Uint8Array];
+type BufferedData<V> =
+  | { readonly kind: "state"; readonly entries: readonly (readonly [StateKey, Value])[] }
+  | { readonly kind: "history"; readonly versions: readonly KeyedVersion<V>[] };
+
+interface BufferedChunk<V> {
+  readonly data: BufferedData<V>;
+  readonly previous: BufferedChunk<V> | undefined;
 }
 
-const snoc = <T>(init: Snoc<T> | undefined, last: T): Snoc<T> => Object.freeze({ init, last, size: (init?.size ?? 0) + 1 });
-
-/** The items of a list of chunks, in the order they were appended. */
-function flatSnoc<T>(xs: Snoc<readonly T[]> | undefined): T[] {
-  const chunks: (readonly T[])[] = new Array<readonly T[]>(xs?.size ?? 0);
-  for (let n = xs; n !== undefined; n = n.init) chunks[n.size - 1] = n.last;
-  return chunks.flat();
+interface ReaderProgress<V> {
+  readonly stage: Stage;
+  readonly totals: SnapshotBudget;
+  readonly lastKey?: Uint8Array;
+  readonly lastVersion?: Uint8Array;
+  readonly headKey?: Uint8Array;
+  readonly chunks?: BufferedChunk<V>;
 }
-
-let startReader!: <V>(profile: VersionedTrie<V>, trusted: Head<V>) => SnapshotReader<V>;
-let feedChunk!: <V>(r: SnapshotReader<V>, chunk: MeasuredChunk<V>) => C<SnapshotReader<V>>;
-let finishReader!: <V>(r: SnapshotReader<V>) => R<Snapshot<V>>;
-/** The keys of a reader's history versions, in order, each encoded once as it was fed: no version is encoded again. */
-let readerKeys!: <V>(r: SnapshotReader<V>) => readonly Uint8Array[];
 
 /**
  * Checks a snapshot chunk by chunk against a head the caller already trusts, refusing it at the first chunk that
  * breaks a rule: one head chunk first, the trusted head; then state chunks with strictly increasing keys and no null,
  * oversized or overdeep value; then history chunks with strictly increasing versions, none after the trusted version,
- * which ends the snapshot with the trusted state root; each chunk holding 1 to 1024 items. The roots are checked by
- * {@link Replica.fromSnapshot} once the reader has finished.
+ * which ends the snapshot with the trusted state root. Each data chunk holds 1 to 1024 items, within the combined
+ * state and history budget. A feed returns a new reader on success and leaves this reader unchanged. Only
+ * {@link finish} exposes the entries, through a replica whose roots have been verified.
  */
 export class SnapshotReader<V> {
-  // runtime-private: the trusted head's roots, the keys and the chunks the reader has accepted are its own (shared with
-  // the readers it was fed from), reachable through no property; `trusted` and `finish` hand out copies
   readonly #trusted: Head<V>;
-  readonly #stage: Stage;
-  readonly #lastKey: Uint8Array | undefined;
-  readonly #lastVersion: Uint8Array | undefined;
-  readonly #stateChunks: Snoc<readonly (readonly [StateKey, Value])[]> | undefined;
-  readonly #historyChunks: Snoc<readonly (readonly [V, Uint8Array])[]> | undefined;
-  readonly #historyKeys: Snoc<readonly Uint8Array[]> | undefined;
-  readonly #headKey: Uint8Array | undefined;
+  readonly #budget: SnapshotBudget;
+  readonly #progress: ReaderProgress<V>;
 
   private constructor(
     token: Token,
     readonly profile: VersionedTrie<V>,
     trusted: Head<V>,
-    stage: Stage,
-    lastKey: Uint8Array | undefined,
-    lastVersion: Uint8Array | undefined,
-    stateChunks: Snoc<readonly (readonly [StateKey, Value])[]> | undefined,
-    historyChunks: Snoc<readonly (readonly [V, Uint8Array])[]> | undefined,
-    historyKeys: Snoc<readonly Uint8Array[]> | undefined,
-    headKey: Uint8Array | undefined,
+    budget: SnapshotBudget,
+    progress: ReaderProgress<V>,
   ) {
     this.#trusted = trusted;
-    this.#stage = stage;
-    this.#lastKey = lastKey;
-    this.#lastVersion = lastVersion;
-    this.#stateChunks = stateChunks;
-    this.#historyChunks = historyChunks;
-    this.#historyKeys = historyKeys;
-    this.#headKey = headKey;
+    this.#budget = budget;
+    this.#progress = progress;
     if (token === TOKEN) READER.stamp(this);
     Object.freeze(this);
   }
@@ -1373,155 +1369,202 @@ export class SnapshotReader<V> {
   }
 
   static {
-    startReader = <V>(profile: VersionedTrie<V>, trusted: Head<V>) => new SnapshotReader(TOKEN, profile, trusted, "head", undefined, undefined, undefined, undefined, undefined, undefined);
-    feedChunk = (r, chunk) => r.#feed(chunk);
-    finishReader = (r) => r.#finish();
-    readerKeys = (r) => flatSnoc(r.#historyKeys);
-    const shares = <T>(n: Snoc<T> | undefined, p: Snoc<T> | undefined): boolean => n === p || (n !== undefined && n.init === p);
+    feedSnapshot = (r, snapshot) => r.#feedSnapshot(snapshot);
+    // one list of accepted chunks: a feed keeps it, or appends one node whose previous is the list it had
     provideReaderShares(
       (next, previous) =>
         READER.has(next) &&
         READER.has(previous) &&
-        shares(next.#stateChunks, previous.#stateChunks) &&
-        shares(next.#historyChunks, previous.#historyChunks) &&
-        shares(next.#historyKeys, previous.#historyKeys),
+        (next.#progress.chunks === previous.#progress.chunks || (next.#progress.chunks !== undefined && next.#progress.chunks.previous === previous.#progress.chunks)),
     );
   }
 
   /**
    * A reader against `trusted` under `profile`. A profile that is not a `VersionedTrie`, or a head that is not a `Head`
-   * (its fields read once, its roots copied), is a `TypeMismatch`.
+   * (its fields read once, its roots copied), is a `TypeMismatch`. The budget is read and checked first.
    */
-  static start<V>(profile: VersionedTrie<V>, trusted: Head<V>): C<SnapshotReader<V>> {
+  static start<V>(profile: VersionedTrie<V>, trusted: Head<V>, budget: SnapshotBudget): Result<SnapshotReader<V>, SnapshotReadRefusal> {
+    const b = budgetArg(budget);
+    if (!b.ok) return b;
     const p = profileArg<V>(profile);
     if (!p.ok) return p;
     const h = headArg<V>(trusted, "the trusted head", p.value);
     if (!h.ok) return h;
     // the reader keeps the trusted head: only one with roots of the profile's size (Malformed otherwise)
     const sized = sizedHeadOf(p.value, h.value);
-    return sized.ok ? ok(startReader(p.value, sized.value)) : sized;
+    return sized.ok ? ok(new SnapshotReader(TOKEN, p.value, sized.value, b.value, { stage: "head", totals: { items: 0, bytes: 0 } })) : sized;
   }
 
-  #next(changes: {
-    readonly stage?: Stage;
-    readonly lastKey?: Uint8Array;
-    readonly lastVersion?: Uint8Array;
-    readonly state?: readonly (readonly [StateKey, Value])[];
-    readonly history?: readonly (readonly [V, Uint8Array])[];
-    readonly keys?: readonly Uint8Array[];
-    readonly headKey?: Uint8Array;
-  }): SnapshotReader<V> {
-    return new SnapshotReader(
-      TOKEN,
-      this.profile,
-      this.#trusted,
-      changes.stage ?? this.#stage,
-      changes.lastKey ?? this.#lastKey,
-      changes.lastVersion ?? this.#lastVersion,
-      changes.state === undefined ? this.#stateChunks : snoc(this.#stateChunks, changes.state),
-      changes.history === undefined ? this.#historyChunks : snoc(this.#historyChunks, changes.history),
-      changes.keys === undefined ? this.#historyKeys : snoc(this.#historyKeys, changes.keys),
-      changes.headKey ?? this.#headKey,
-    );
+  #next(changes: Partial<ReaderProgress<V>>): SnapshotReader<V> {
+    return new SnapshotReader(TOKEN, this.profile, this.#trusted, this.#budget, { ...this.#progress, ...changes });
   }
 
-  /** Decodes and feeds one chunk of canonical CBOR; what is not a `Uint8Array` is a `TypeMismatch`. */
+  #overBudget(resource: SnapshotResource, amount: number): SnapshotBudgetExceeded | undefined {
+    const limit = this.#budget[resource];
+    const total = this.#progress.totals[resource];
+    // Accepted totals and individual chunk amounts are safe integers. Compute a refusal's sum without rounding.
+    if (amount <= limit - total) return undefined;
+    return { kind: "TooLarge", what: BUDGET_WHAT[resource], resource, limit, reached: BigInt(total) + BigInt(amount) };
+  }
+
+  #checkChunkSize(kind: DataChunkKind, length: number): VersionedTrieError | undefined {
+    if (length < 1 || length > MAX_CHUNK_ENTRIES) {
+      return { kind: "Malformed", reason: `snapshot: a ${kind} chunk holds 1..${MAX_CHUNK_ENTRIES.toString()} items, not ${length.toString()}` };
+    }
+    return undefined;
+  }
+
+  #keep(data: BufferedData<V>, items: number, bytes: number, changes: Partial<ReaderProgress<V>>): C<SnapshotReader<V>> {
+    const outside = this.#overBudget("bytes", bytes);
+    if (outside !== undefined) return err(outside);
+    const totals = { items: this.#progress.totals.items + items, bytes: this.#progress.totals.bytes + bytes };
+    return ok(this.#next({ ...changes, totals, chunks: { data, previous: this.#progress.chunks } }));
+  }
+
+  /** Decodes and feeds one chunk of canonical CBOR within the reader's remaining budget. */
   feedBytes(bytes: Uint8Array): C<SnapshotReader<V>> {
     if (!READER.has(this)) return err(NOT_A_READER);
-    const c = this.profile.decodeChunk(bytes);
+    const c = decodeReaderChunk(this.profile, bytes, (kind, length) => this.#checkChunkSize(kind, length));
     return c.ok ? this.#feed(c.value) : c;
   }
 
   /** Feeds one chunk; one that is not a `SnapshotChunk` (its fields read once into a copy) is a `TypeMismatch`. */
   feed(chunk: SnapshotChunk<V>): C<SnapshotReader<V>> {
     if (!READER.has(this)) return err(NOT_A_READER);
-    const c = chunkArg<V>(chunk, this.profile);
+    // a caller's array is not walked past a refusal its length alone shows: the chunk's count, then the item total
+    const c = chunkArg<V>(chunk, this.profile, (kind, length) => this.#checkChunkSize(kind, length) ?? this.#overBudget("items", length));
     return c.ok ? this.#feed(c.value) : c;
   }
 
   #feed(chunk: MeasuredChunk<V>): C<SnapshotReader<V>> {
     const bad = (reason: string): R<never> => malformed(`snapshot: ${reason}`);
     const key = this.profile.versionKey;
-    if (this.#stage === "head") {
+    const { stage, lastKey, lastVersion, headKey } = this.#progress;
+    if (stage === "head") {
       if (chunk.kind !== "head") return bad("it starts with its head");
-      // the trusted head itself (as a restore from a snapshot feeds it) is the same head, its version never read again
-      const same = chunk.head === this.#trusted ? ok(true) : sameHeadOf(this.profile, chunk.head, this.#trusted);
+      const same = sameHeadOf(this.profile, chunk.head, this.#trusted);
       if (!same.ok) return same;
       return same.value ? ok(this.#next({ stage: "state" })) : bad("its head is not the trusted head");
     }
     if (chunk.kind === "head") return bad("it has one head");
-    if (this.#stage === "state" && chunk.kind === "state") {
+    if (stage === "state" && chunk.kind === "state") {
       const es = chunk.entries;
-      if (es.length < 1 || es.length > MAX_CHUNK_ENTRIES) return bad(`a state chunk holds 1..${MAX_CHUNK_ENTRIES.toString()} items, not ${es.length.toString()}`);
+      // placed and of 1..1024 items: the item total, before its entries' rules (versioned-trie.md §7)
+      const overItems = this.#overBudget("items", es.length);
+      if (overItems !== undefined) return err(overItems);
+      let bytes = 0;
       for (const [k, v] of es) {
         if (v.kind === "null") return bad(`${k.preview().short()} is null`);
-        const c = checkValue(k, v);
+        const c = checkedValueLength(k, v);
         if (!c.ok) return c;
+        bytes += k.value.length + c.value; // StateKey's grammar is ASCII.
       }
-      let previous = this.#lastKey;
+      let previous = lastKey;
       for (const [k] of es) {
         const b = k.bytes();
         if (previous !== undefined && compareBytes(previous, b) >= 0) return bad(`key ${Preview.of(toHexOf(b)).short()} does not follow ${Preview.of(toHexOf(previous)).short()}`);
         previous = b;
       }
-      return ok(this.#next({ ...(previous === undefined ? {} : { lastKey: previous }), state: es }));
+      return this.#keep(chunk, es.length, bytes, previous === undefined ? {} : { lastKey: previous });
     }
-    if (this.#stage === "done") return bad("nothing follows the head version");
+    if (stage === "done") return bad("nothing follows the head version");
     if (chunk.kind === "state") return bad("state entries precede the history");
     const vs = chunk.versions;
-    if (vs.length < 1 || vs.length > MAX_CHUNK_ENTRIES) return bad(`a history chunk holds 1..${MAX_CHUNK_ENTRIES.toString()} items, not ${vs.length.toString()}`);
-    const keys: Uint8Array[] = [];
-    for (const [u] of vs) {
+    // every state root of the hashing's size (as the wire form decodes it), then the item total, then the versions'
+    // keys: Rust and Scala decode the roots first and encode the versions after the item total
+    const size = this.profile.hashing.size;
+    for (const [, s] of vs) {
+      if (!isSized(s, size)) return bad(`a state root is ${size.toString()} bytes, got ${s.length.toString()}`);
+    }
+    const overItems = this.#overBudget("items", vs.length);
+    if (overItems !== undefined) return err(overItems);
+    const sized: KeyedVersion<V>[] = [];
+    let bytes = 0;
+    for (const [u, s] of vs) {
       const k = key.encode(u);
       if (!k.ok) return k;
-      keys.push(k.value);
-    }
-    // every state root of the hashing's size, after the versions (as the wire form orders them), narrowed to bytes before
-    // any is compared or kept
-    const size = this.profile.hashing.size;
-    const sized: (readonly [V, Uint8Array])[] = [];
-    for (const [u, s] of vs) {
-      if (!isSized(s, size)) return bad(`a state root is ${size.toString()} bytes, got ${s.length.toString()}`);
-      sized.push([u, s]);
+      // narrowed to bytes above, before any is compared or kept
+      const root = s as Uint8Array;
+      sized.push([u, root, k.value]);
+      bytes += k.value.length + root.length;
     }
     // the trusted head's version encoded once, for the first history chunk, and carried: never read again
-    const hk = this.#headKey === undefined ? key.encode(this.#trusted.version) : ok(this.#headKey);
+    const hk = headKey === undefined ? key.encode(this.#trusted.version) : ok(headKey);
     if (!hk.ok) return hk;
-    let previous = this.#lastVersion;
-    for (const k of keys) {
+    let previous = lastVersion;
+    for (const [, , k] of sized) {
       if (previous !== undefined && compareBytes(previous, k) >= 0) return bad(`version ${versionHex(k)} does not follow ${versionHex(previous)}`);
       previous = k;
     }
-    for (const [i, k] of keys.entries()) {
-      const s = sized[i]?.[1] ?? new Uint8Array(0);
+    for (const [, s, k] of sized) {
       if (compareBytes(k, hk.value) > 0) return bad(`version ${versionHex(k)} is after the head`);
       if (bytesEqual(k, hk.value) && !bytesEqual(s, this.#trusted.stateRoot)) return bad("the head version has another state root");
     }
-    const last = keys[keys.length - 1];
-    return ok(
-      this.#next({ stage: last !== undefined && bytesEqual(last, hk.value) ? "done" : "history", ...(last === undefined ? {} : { lastVersion: last }), history: sized, keys, headKey: hk.value }),
-    );
+    return this.#keep({ kind: "history", versions: sized }, vs.length, bytes, {
+      stage: previous !== undefined && bytesEqual(previous, hk.value) ? "done" : "history",
+      ...(previous === undefined ? {} : { lastVersion: previous }),
+      headKey: hk.value,
+    });
   }
 
-  /** The snapshot, once its history has reached the head version. */
-  finish(): C<Snapshot<V>> {
+  #feedSnapshot(snapshot: unknown): C<Replica<V>> {
+    if (!isObject(snapshot)) return err(expected("a Snapshot"));
+    const head = headArg<V>(readGuarded(snapshot, "head"), "the snapshot's head", this.profile);
+    if (!head.ok) return head;
+    // An in-memory snapshot's head is a claim. Check its entries against the caller's trusted head.
+    const state = SnapshotReader.#feedArray(
+      this.#next({ stage: "state" }),
+      readGuarded(snapshot, "entries"),
+      "the snapshot's entries",
+      "state",
+      entryArg,
+      (entries) => ({ kind: "state", entries }),
+    );
+    if (!state.ok) return state;
+    const history = SnapshotReader.#feedArray(
+      state.value,
+      readGuarded(snapshot, "history"),
+      "the snapshot's history",
+      "history",
+      (e, i) => versionArg(e, i, this.profile),
+      (versions) => ({ kind: "history", versions }),
+    );
+    return history.ok ? history.value.finish() : history;
+  }
+
+  static #feedArray<V, T>(
+    initial: SnapshotReader<V>,
+    x: unknown,
+    what: string,
+    kind: DataChunkKind,
+    item: (e: unknown, i: number) => Result<T, TypeMismatch>,
+    chunk: (items: readonly T[]) => MeasuredChunk<V>,
+  ): C<SnapshotReader<V>> {
+    if (!isArrayGuarded(x)) return err(expected(what));
+    const length = readGuarded(x, "length");
+    if (!isArrayLength(length)) return err(expected(what));
+    let reader = initial;
+    for (let start = 0; start < length; start += MAX_CHUNK_ENTRIES) {
+      const end = Math.min(start + MAX_CHUNK_ENTRIES, length);
+      // a caller's array is not walked past a refusal its length alone shows: the chunk's count, then the item total
+      const outside = reader.#checkChunkSize(kind, end - start) ?? reader.#overBudget("items", end - start);
+      if (outside !== undefined) return err(outside);
+      const items = readArrayItems(x, what, item, start, end);
+      if (!items.ok) return items;
+      const fed = reader.#feed(chunk(items.value));
+      if (!fed.ok) return fed;
+      reader = fed.value;
+    }
+    return ok(reader);
+  }
+
+  /** Rebuilds both roots and returns the replica after they match the trusted head. */
+  finish(): C<Replica<V>> {
     if (!READER.has(this)) return err(NOT_A_READER);
-    const done = this.#finish();
-    if (!done.ok) return done;
-    // the caller's own copy: changing it changes nothing the reader holds, or gives a later finish
-    const { head, entries, history } = done.value;
-    return ok(
-      Object.freeze({
-        head: copyHead(head, this.profile.versionKey),
-        entries: entries.map(([k, v]) => Object.freeze([k, v] as const)),
-        history: history.map(([u, s]) => Object.freeze([ownVersion(this.profile.versionKey, u), copyBytes(s)] as const)),
-      }),
-    );
-  }
-
-  #finish(): R<Snapshot<V>> {
-    if (this.#stage !== "done") return malformed("snapshot: it ends before the head version");
-    return ok(Object.freeze({ head: this.#trusted, entries: flatSnoc(this.#stateChunks), history: flatSnoc(this.#historyChunks) }));
+    if (this.#progress.stage !== "done") return malformed("snapshot: it ends before the head version");
+    const chunks: BufferedData<V>[] = [];
+    for (let chunk = this.#progress.chunks; chunk !== undefined; chunk = chunk.previous) chunks.push(chunk.data);
+    return buildReplica(this.profile, this.#trusted, chunks.reverse());
   }
 }
 Object.freeze(SnapshotReader);
@@ -1541,12 +1584,6 @@ interface VersionSlot<V> {
 
 const copyHead = <V>(h: Head<V>, key: VersionKey<V>): Head<V> => Object.freeze({ version: ownVersion(key, h.version), stateRoot: copyBytes(h.stateRoot), historyRoot: copyBytes(h.historyRoot) });
 
-const chunked = <T>(xs: readonly T[], n: number): T[][] => {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
-  return out;
-};
-
 /** Whether sorted `keys` hold one key twice: compared, never hashed. */
 const repeats = (keys: readonly Uint8Array[]): boolean => keys.some((k, i) => i > 0 && compareBytes(keys[i - 1] ?? k, k) === 0);
 
@@ -1563,17 +1600,6 @@ function holds(keys: readonly Uint8Array[], key: Uint8Array): boolean {
   return false;
 }
 
-/** A caller's snapshot, its fields read once into a frozen copy: a head, entries and versions. */
-function snapshotArg<V>(x: unknown, p: VersionedTrie<V>): Result<MeasuredSnapshot<V>, TypeMismatch> {
-  if (!isObject(x)) return err(expected("a Snapshot"));
-  const head = headArg<V>(readGuarded(x, "head"), "the snapshot's head", p);
-  if (!head.ok) return head;
-  const entries = entriesArg(readGuarded(x, "entries"), "the snapshot's entries");
-  if (!entries.ok) return entries;
-  const history = versionsArg<V>(readGuarded(x, "history"), "the snapshot's history", p);
-  return history.ok ? ok(Object.freeze({ head: head.value, entries: entries.value, history: history.value })) : history;
-}
-
 /** A caller's delta, its fields read once into a frozen copy: an optional parent head, a head, upserts and removes. */
 function deltaArg<V>(x: unknown, p: VersionedTrie<V>): Result<MeasuredDelta<V>, TypeMismatch> {
   if (!isObject(x)) return err(expected("a Delta"));
@@ -1582,7 +1608,7 @@ function deltaArg<V>(x: unknown, p: VersionedTrie<V>): Result<MeasuredDelta<V>, 
   if (!parent.ok) return parent;
   const head = headArg<V>(readGuarded(x, "head"), "the delta's head", p);
   if (!head.ok) return head;
-  const upserts = entriesArg(readGuarded(x, "upserts"), "the delta's upserts");
+  const upserts = readArray(readGuarded(x, "upserts"), "the delta's upserts", entryArg);
   if (!upserts.ok) return upserts;
   const removes = readArray(readGuarded(x, "removes"), "the delta's removes", (k, i) => (isKey(k) ? ok(k) : err(expectedAt("a StateKey", i))));
   if (!removes.ok) return removes;
@@ -1664,34 +1690,24 @@ export class Replica<V> {
   }
 
   /**
-   * A replica of `snapshot`, which must pass every check of {@link SnapshotReader} against `trusted` and reproduce its
-   * state and history roots. The snapshot's own head is only a claim. A profile, head or snapshot that is not of its
-   * type (a snapshot's fields read once each, its arrays by index) is a `TypeMismatch`.
+   * Restores an in-memory snapshot against `trusted` within `budget`. Its arrays are read by index, at most
+   * `MAX_CHUNK_ENTRIES` entries per chunk, and the replica is returned after both roots match.
    */
-  static fromSnapshot<V>(profile: VersionedTrie<V>, trusted: Head<V>, snapshot: Snapshot<V>): C<Replica<V>> {
-    const p = profileArg<V>(profile);
-    if (!p.ok) return p;
-    const t = headArg<V>(trusted, "the trusted head", p.value);
-    if (!t.ok) return t;
-    const s = snapshotArg<V>(snapshot, p.value);
-    if (!s.ok) return s;
-    // the trusted head is kept: only one with roots of the profile's size, after every argument's type
-    const sized = sizedHeadOf(p.value, t.value);
-    return sized.ok ? fromSnapshot(p.value, sized.value, s.value) : sized;
+  static fromSnapshot<V>(profile: VersionedTrie<V>, trusted: Head<V>, snapshot: Snapshot<V>, budget: SnapshotBudget): Result<Replica<V>, SnapshotReadRefusal> {
+    const start = SnapshotReader.start(profile, trusted, budget);
+    return start.ok ? feedSnapshot(start.value, snapshot) : start;
   }
 
   /**
-   * Reads a snapshot's chunks of canonical CBOR against `trusted`, then restores a replica from it. `chunks` is read
+   * Reads a snapshot's chunks of canonical CBOR against `trusted` within `budget`, then verifies and restores it. `chunks` is read
    * once, as `for...of` reads it, each chunk fed as it is read (its iterator closed on a refusal); a chunk that is not a
    * `Uint8Array`, or what `for...of` would throw a `TypeError` for, is a `TypeMismatch`.
    */
-  static restore<V>(profile: VersionedTrie<V>, trusted: Head<V>, chunks: Iterable<Uint8Array>): C<Replica<V>> {
-    const start = SnapshotReader.start(profile, trusted);
+  static restore<V>(profile: VersionedTrie<V>, trusted: Head<V>, chunks: Iterable<Uint8Array>, budget: SnapshotBudget): Result<Replica<V>, SnapshotReadRefusal> {
+    const start = SnapshotReader.start(profile, trusted, budget);
     if (!start.ok) return start;
     const fed = foldIterable<SnapshotReader<V>, VersionedRefusal>(chunks, start.value, (reader, c) => reader.feedBytes(c as Uint8Array));
-    if (!fed.ok) return fed;
-    // the reader has checked every chunk: the replica is built from it, its versions' keys as it encoded them
-    return fromReader(fed.value);
+    return fed.ok ? fed.value.finish() : fed;
   }
 
   /**
@@ -1726,7 +1742,7 @@ export class Replica<V> {
     if (repeats(written)) return malformed("a key is written twice");
     for (const [k, v] of delta.upserts) {
       if (v.kind === "null") return malformed(`${k.preview().short()} is upserted as null`);
-      const c = checkValue(k, v);
+      const c = checkedValueLength(k, v);
       if (!c.ok) return c;
     }
     // new tries sharing every untouched subtree with this replica's, which stay as they are
@@ -1762,46 +1778,26 @@ export class Replica<V> {
 Object.freeze(Replica);
 Object.freeze(Replica.prototype);
 
-/** {@link Replica.fromSnapshot} of checked, owned arguments. */
-function fromSnapshot<V>(profile: VersionedTrie<V>, trusted: Head<V>, snapshot: MeasuredSnapshot<V>): C<Replica<V>> {
-  const chunks: MeasuredChunk<V>[] = [
-    { kind: "head", head: trusted },
-    ...chunked(snapshot.entries, MAX_CHUNK_ENTRIES).map((entries) => ({ kind: "state" as const, entries })),
-    ...chunked(snapshot.history, MAX_CHUNK_ENTRIES).map((versions) => ({ kind: "history" as const, versions })),
-  ];
-  let reader = startReader(profile, trusted);
-  for (const c of chunks) {
-    const r = feedChunk(reader, c);
-    if (!r.ok) return r;
-    reader = r.value;
-  }
-  return fromReader(reader);
-}
-
-/**
- * The replica of a reader's snapshot, once it has finished: each history version keyed by the bytes the reader
- * encoded it to as it was fed, so no version (a caller's object) is encoded, or read, again.
- */
-function fromReader<V>(reader: SnapshotReader<V>): C<Replica<V>> {
-  const { profile, trusted } = reader;
-  const checked = finishReader(reader);
-  if (!checked.ok) return checked;
-  const keys = readerKeys(reader);
-  // the reader has checked that keys and versions strictly increase, which the builder requires
+/** Rebuilds sorted state and history using the version keys captured as each chunk was fed. */
+function buildReplica<V>(profile: VersionedTrie<V>, trusted: Head<V>, chunks: readonly BufferedData<V>[]): R<Replica<V>> {
   const entries: (readonly [Uint8Array, StateSlot, Uint8Array])[] = [];
-  for (const [key, value] of checked.value.entries) {
-    const h = viaTrie(TRIE.valueHash(profile.hashing, value));
-    if (!h.ok) return h;
-    entries.push([key.bytes(), { key, value }, h.value]);
+  for (const chunk of chunks) {
+    if (chunk.kind !== "state") continue;
+    for (const [key, value] of chunk.entries) {
+      const h = viaTrie(TRIE.valueHash(profile.hashing, value));
+      if (!h.ok) return h;
+      entries.push([key.bytes(), { key, value }, h.value]);
+    }
   }
   const state = viaTrie(TrieMap.fromSorted(profile.hashing, profile.stateMode, entries));
   if (!state.ok) return state;
   if (!bytesEqual(state.value.root, trusted.stateRoot)) return mismatch("state", trusted.stateRoot, state.value.root);
   const versions: (readonly [Uint8Array, VersionSlot<V>, Uint8Array])[] = [];
-  for (const [i, [version, stateRoot]] of checked.value.history.entries()) {
-    const vkey = keys[i];
-    if (vkey === undefined) return malformed("snapshot: a history version has no key");
-    versions.push([vkey, { version, stateRoot: copyBytes(stateRoot) }, TRIE.bytesHash(profile.hashing, stateRoot)]);
+  for (const chunk of chunks) {
+    if (chunk.kind !== "history") continue;
+    for (const [version, stateRoot, key] of chunk.versions) {
+      versions.push([key, { version, stateRoot }, TRIE.bytesHash(profile.hashing, stateRoot)]);
+    }
   }
   const history = viaTrie(TrieMap.fromSorted(profile.hashing, profile.historyMode, versions));
   if (!history.ok) return history;

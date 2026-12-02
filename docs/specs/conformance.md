@@ -75,6 +75,10 @@ A refusal costs no more than the spec says, whatever the input:
   value whose weight (`jlvm.md` §2) is over the limit is refused in O(1), since its encoding is never shorter than its
   weight. Otherwise its length is measured, never by building it, and measuring stops at the limit: O(min(weight,
   limit)). An implementation may keep counters internally, but they are not part of the refusal.
+- **Snapshot budgets.** A snapshot chunk that would take a reader's item or byte total over the caller's budget
+  (`versioned-trie.md` §7) is refused with kind `TooLarge` and the budget's limit, after the chunk's item count and
+  before anything in it is kept. Its native refusal also names the resource and the total the chunk would reach,
+  which are exact; they do not cross the wire.
 - **Depth.** A value deeper than a limit is refused from its cached depth, in O(1).
 - **Implementation ceilings.** An SDK whose runtime cannot hold an encoding of any length budgets its unbudgeted forms
   at a ceiling of its own and refuses past it as `TooLarge`, never with an exception.

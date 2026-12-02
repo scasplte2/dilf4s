@@ -21,7 +21,9 @@ mod wire;
 
 pub use keys::{BytesKey, StateKey, StateKeyError, StateKeyErrorKind, StateNamespace, U64Key, VersionKey, input};
 pub use replica::Replica;
-pub use snapshot::{Snapshot, SnapshotChunk, SnapshotReader};
+pub use snapshot::{
+    Snapshot, SnapshotBudget, SnapshotBudgetOutOfRange, SnapshotChunk, SnapshotError, SnapshotReader, SnapshotResource,
+};
 pub use verifier::VerifiedState;
 pub use wire::{At, Delta, VersionedTrieProof};
 
