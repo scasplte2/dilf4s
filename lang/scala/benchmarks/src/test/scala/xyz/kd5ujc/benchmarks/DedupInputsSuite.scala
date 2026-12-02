@@ -15,6 +15,13 @@ object DedupInputsSuite extends FunSuite {
       .and(expect.same(Left(Error.InputKind(Preview.of("other"))), DedupInputs.read("dedup:other:5:ascending")))
       .and(expect.same(Left(Error.InputOrder(Preview.of("other"))), DedupInputs.read("dedup:int:5:other")))
       .and(expect.same(Left(Error.NonBijective(104729)), DedupInputs.read("dedup:int:104729:permuted")))
+      // any `dedup:` text is a recipe, refused by its field count (as gas_ratios.rs refuses it), never read as JSON
+      .and(expect.same(Left(Error.RecipeFields(1)), DedupInputs.read("dedup:x")))
+      .and(expect.same(Left(Error.RecipeFields(4)), DedupInputs.read("dedup:int:5:ascending:")))
+      .and(expect.same(Left(Error.InputOrder(Preview.of(""))), DedupInputs.read("dedup:int:5:")))
+      // the count's refusals come before the kind's and the order's
+      .and(expect.same(Left(Error.NonBijective(104729)), DedupInputs.read("dedup:other:104729:other")))
+      .and(expect(DedupInputs.isRecipe("dedup:") && !DedupInputs.isRecipe("{\"dedup:\":1}")))
   }
 
   test("each typed order produces the exact integer inputs") {

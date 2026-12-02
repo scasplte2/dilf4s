@@ -14,6 +14,7 @@ usage: plan.py <campaign.json> | plan.py --selftest
 import enum
 import itertools
 import json
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -91,21 +92,39 @@ def runner(group, g):
         raise InvalidField(group, 'runner') from error
 
 
-GROUPS = ('measure', 'suites', 'capacity')
+class Group(enum.Enum):
+    """A plan's kind of group, by its key in campaign.json, in the order the matrix lists their jobs."""
+    MEASURE = 'measure'
+    SUITES = 'suites'
+    CAPACITY = 'capacity'
 
 
-def measuring(i, g, shapes):
-    """A measuring group's jobs: each of its shapes (`shapes(i, g)`, read after its scalar fields) on each backend,
-    `jobs` times."""
-    rounds, processes, per = positive(i, g, 'rounds', 1001), positive(i, g, 'processes', 20), positive(i, g, 'jobs', 64)
-    heap, image = positive(i, g, 'heap', 64), runner(i, g)
-    return [dict(mode=Mode.MEASURE.value, backend=be.value, shape=s.token(), rounds=rounds, processes=processes, heap=heap,
-                 job=job, runner=image.value)
-            for s, be, job in itertools.product(shapes(i, g), values(i, g, 'backends', Backend), range(1, per + 1))]
+@dataclass(frozen=True)
+class Parsed:
+    """A group, read into closed types: its shapes and, per shape, the jobs it starts (backends x jobs, or heaps)."""
+    group: Group
+    shapes: list
+    backends: list
+    per: int
+    rounds: int
+    processes: int
+    heaps: list
+    image: Runner
+
+    def count(self):
+        return len(self.shapes) * len(self.backends) * self.per * len(self.heaps)
+
+    def jobs(self):
+        mode = Mode.CAPACITY if self.group == Group.CAPACITY else Mode.MEASURE
+        return [dict(mode=mode.value, backend=be.value, shape=s.token(), rounds=self.rounds, processes=self.processes,
+                     heap=heap, job=job, runner=self.image.value)
+                for s, heap, be, job in itertools.product(self.shapes, self.heaps, self.backends, range(1, self.per + 1))]
 
 
-def suites(i, g):
-    return [Named(s) for s in values(i, g, 'suites', Suite)]
+def dedup_count(i, g):
+    """How many deduplication shapes a group names, from its lists' lengths alone, before any is built."""
+    return math.prod(len(values(i, g, k, kind)) for k, kind in (('kinds', Kind), ('orders', Order), ('ops', Operation))) * \
+        len(counts(i, g))
 
 
 def dedups(i, g):
@@ -119,26 +138,35 @@ def dedups(i, g):
     return out
 
 
+def parsed(i, group, g):
+    """A group read into closed types, its scalar fields first; its shapes are built only once the whole plan's job
+    count is known to be within MAX_JOBS (`matrix`)."""
+    if group == Group.CAPACITY:
+        image, heaps = runner(i, g), g.get('heaps')
+        if not isinstance(heaps, list) or not heaps or any(
+                not isinstance(h, int) or isinstance(h, bool) or not 0 < h <= 64 for h in heaps):
+            raise InvalidField(i, 'heaps')
+        return Parsed(group, [None] * dedup_count(i, g), [Backend.JVM], 1, 0, 0, heaps, image)
+    rounds, processes, per = positive(i, g, 'rounds', 1001), positive(i, g, 'processes', 20), positive(i, g, 'jobs', 64)
+    heap, image = positive(i, g, 'heap', 64), runner(i, g)
+    named = [None] * dedup_count(i, g) if group == Group.MEASURE else [Named(s) for s in values(i, g, 'suites', Suite)]
+    return Parsed(group, named, values(i, g, 'backends', Backend), per, rounds, processes, [heap], image)
+
+
 def matrix(plan):
-    if not isinstance(plan, dict) or not all(isinstance(plan.get(k, []), list) for k in GROUPS) or \
-            not all(isinstance(g, dict) for k in GROUPS for g in plan.get(k, [])):
+    if not isinstance(plan, dict) or not all(isinstance(plan.get(k.value, []), list) for k in Group) or \
+            not all(isinstance(g, dict) for k in Group for g in plan.get(k.value, [])):
         raise InvalidField(-1, 'plan')
+    groups = [(group, g) for group in Group for g in plan.get(group.value, [])]
+    read = [parsed(i, group, g) for i, (group, g) in enumerate(groups)]
+    total = sum(p.count() for p in read)
+    if not 0 < total <= MAX_JOBS:
+        raise TooManyJobs(total)
     jobs = []
-    groups = [(k, g) for k in GROUPS for g in plan.get(k, [])]
-    for i, (k, g) in enumerate(groups):
-        if k == 'measure':
-            jobs += measuring(i, g, dedups)
-        elif k == 'suites':
-            jobs += measuring(i, g, suites)
-        else:
-            heaps, image = g.get('heaps'), runner(i, g)
-            if not isinstance(heaps, list) or not heaps or any(
-                    not isinstance(h, int) or isinstance(h, bool) or not 0 < h <= 64 for h in heaps):
-                raise InvalidField(i, 'heaps')
-            jobs += [dict(mode=Mode.CAPACITY.value, backend=Backend.JVM.value, shape=s.token(), rounds=0, processes=0,
-                          heap=heap, job=1, runner=image.value) for s, heap in itertools.product(dedups(i, g), heaps)]
-    if not 0 < len(jobs) <= MAX_JOBS:
-        raise TooManyJobs(len(jobs))
+    for i, ((group, g), p) in enumerate(zip(groups, read)):
+        built = p if group == Group.SUITES else Parsed(group, dedups(i, g), p.backends, p.per, p.rounds, p.processes,
+                                                       p.heaps, p.image)
+        jobs += built.jobs()
     for k, j in enumerate(jobs, start=1):
         j['id'] = (f"{k:03d}-{j['mode']}-{j['backend']}-{shape.parse(j['shape']).render()}-h{j['heap']}-j{j['job']}"
                    + ('' if j['runner'] == Runner.LATEST.value else f"-{j['runner']}"))
@@ -205,6 +233,10 @@ def selftest():
          InvalidField(1, 'heaps')),
         (dict(suites=None), InvalidField(-1, 'plan')),
         (dict(measure=[dict(group, counts=[104729], rounds=0)]), InvalidField(0, 'rounds')),
+        # the job count comes from the lists' lengths, before any shape or job is built
+        (dict(measure=[dict(group, counts=list(range(1, 5001)))]), TooManyJobs(40000)),
+        (dict(capacity=[dict(kinds=['int', 'short'], counts=list(range(1, 201)), orders=['permuted'], ops=['unique'],
+                             heaps=[4])]), TooManyJobs(400)),
     ]
     for plan, expected in refusals:
         try:

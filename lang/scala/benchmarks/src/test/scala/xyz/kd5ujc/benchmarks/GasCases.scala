@@ -259,8 +259,9 @@ object GasCases {
   /**
    * A plain path inside callbacks searches each enclosing frame whose element is a map, as `get` searches
    * (docs/specs/jlvm.md §7, Variable): 256 iterations over integers, each entering `depth` callbacks over a one-element
-   * array holding a map of `n` keys sharing a `prefix`-character prefix, whose body reads a key the map lacks that
-   * shares the prefix. The baseline runs the same callbacks with a literal body.
+   * array holding a map of `n` keys sharing a `prefix`-character prefix, whose body reads, 16 times, a key the map lacks
+   * that shares the prefix. The baseline runs the same callbacks with 16 literals: the reads are most of the work, so the
+   * baselines' noise is small beside it.
    */
   private val frames: List[GasCase] =
     List((8, 1, 1), (8, 4096, 1), (1024, 1, 1), (1024, 1, 4), (65536, 1, 1), (65536, 1, 4), (1 << 20, 1, 1), (1024, 4096, 2)).map {
@@ -269,18 +270,20 @@ object GasCases {
           (1 to depth).foldLeft(body)((b, _) => Json.obj("map" -> Json.arr(Json.arr(Json.obj("var" -> "m".asJson)), b)))
         def program(body: Json) = Json.obj("map" -> Json.arr(Json.obj("var" -> "is".asJson), nested(body))).noSpaces
         pair(
-          s"var: an absent key in $depth map frames of $n keys, $prefix-character prefix, 256 times",
+          s"var: 16 reads of an absent key in $depth map frames of $n keys, $prefix-character prefix, 256 times",
           "var",
-          program(Json.obj("var" -> ("k" * prefix + "zzzzzz").asJson)),
-          program(1.asJson),
+          program(Json.fromValues(Vector.fill(16)(Json.obj("var" -> ("k" * prefix + "zzzzzz").asJson)))),
+          program(Json.fromValues(Vector.fill(16)(1.asJson))),
           m("is" -> ints(256), "m" -> prefixedMap(n, prefix))
         )
     }
 
   /**
    * `map` adds each body's value's weight to its result's before keeping it (docs/specs/jlvm.md §4.3): 1000 bodies that
-   * return one shared 16,001-weight array, taking the result to just under the bound, against bodies that return an
-   * integer. A value's weight is its own, cached, so each body's check is constant work whatever it returns.
+   * return one shared 16,001-weight array, taking the result to just under the bound, and bodies that return an
+   * integer. Against its argument reads alone, so each case times the whole callback (the body, the weight's check and
+   * the result) and the two show whether a body's cost depends on the weight it returns. A value's weight is its own,
+   * cached, so it should not.
    */
   private val mapBounds: List[GasCase] =
     List("a 16,001-weight array" -> ints(16000), "an integer" -> int(7)).map {
@@ -289,8 +292,9 @@ object GasCases {
           s"map: 1000 bodies returning $what",
           "map",
           """{"map": [{"var": "xs"}, {"var": "v"}]}""",
-          """{"map": [{"var": "xs"}, 1]}""",
-          m("xs" -> ints(1000), "v" -> v)
+          """[{"var": "xs"}, 1]""",
+          m("xs" -> ints(1000), "v" -> v),
+          schedule.literal.value + schedule.element.value * 2
         )
     }
 

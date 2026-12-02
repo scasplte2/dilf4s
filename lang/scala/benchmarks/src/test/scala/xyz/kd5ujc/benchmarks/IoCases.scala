@@ -141,14 +141,29 @@ object IoCases {
   }
 
   /**
-   * `decode rationals`: `n` copies of the rational `p/q` decoded, against the same parts as integer pairs, so the
-   * difference is the lowest-terms check the rational charge pays for (its two tag bytes aside).
+   * The longest byte string whose encoding (head and payload) is at most `length` bytes, for `length` from 1: exactly
+   * `length` unless no head fits it, and then at most 4 bytes shorter.
+   */
+  private[benchmarks] def sameLength(length: Long): CanonicalValue = {
+    val payload = (length - 1L).max(0L)
+    CBytes(ByteVector.fill((payload to (payload - 8L).max(0L) by -1L).find(p => head(p) + p <= length).getOrElse(0L))(0x5a))
+  }
+
+  /** The length of a CBOR head for an argument of `n`. */
+  private def head(n: Long): Long = if (n < 24) 1L else if (n < 256) 2L else if (n < 65536) 3L else if (n < (1L << 32)) 5L else 9L
+
+  /**
+   * `decode rationals`: `n` copies of the rational `p/q` decoded, against a byte string of the same encoded length,
+   * which decodes to a view of its bytes. The difference is reading the rationals' parts and building them, and the
+   * lowest-terms check the rational charge pays for: an upper bound on that work, since `inputByte` also pays for the
+   * parts' bytes. (A control of the same parts as integer pairs builds arrays and integers the rationals do not, and
+   * comes out costlier than small rationals.)
    */
   private def rationals(name: String, n: Int, p: BigInt, q: BigInt): GasCase = {
     val r = get(Ratio.of(p, q))
     val (num, den) = (r.numerator, r.denominator)
     val bytes = encoded(a(Vector.fill(n)(rat(num, den))))
-    val base = encoded(a(Vector.fill(n)(a(Vector(int(num), int(den))))))
+    val base = encoded(sameLength(bytes.size))
     GasCase(
       s"decode rationals: $name",
       "inputRationalLimbs2",
@@ -222,8 +237,9 @@ object IoCases {
       GasCase(s"encode result: $name", "resultByte", program, "null", render(data), io.result(bytes - 1L).value, Work.EncodeResult)
     }
     val sixty = a(Vector.fill(60)(rat((BigInt(1) << 62) - 1, BigInt(1) << 62)))
+    // 10 doublings encode to 1.3 MB; 15 and 17, the red team's, to 41 MB and 166 MB, within the weight bound
+    List(10, 15, 17).map(d => result(s"60 rationals doubled $d times", doubled(d), get(CanonicalValue.map(Vector("a0" -> sixty))))) ++
     List(
-      result("60 rationals doubled 10 times", doubled(10), get(CanonicalValue.map(Vector("a0" -> sixty)))),
       result("an integer doubled 18 times", doubled(18), get(CanonicalValue.map(Vector("a0" -> CInt(0)))))
     ) ++ ordinary.map {
       case (name, v) => result(name, """{"var":"a0"}""", get(CanonicalValue.map(Vector("a0" -> v))))

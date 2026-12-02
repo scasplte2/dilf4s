@@ -290,19 +290,37 @@ def table(name, header, rows):
 ENGINES = {plan.Backend.JVM: ratios.Engine.JVM, plan.Backend.RUST: ratios.Engine.RUST}
 
 
+@dataclass(frozen=True)
+class Checked:
+    """A case as its job's check vouched for it: its identity and adjustment from `cases.tsv`, its charge from the check."""
+    case: shapes.Case
+    adjust: int
+    charge: int
+
+
+def case_line(line):
+    """A `cases.tsv` line's identity and adjustment, or None. A job.sh before the seventh field wrote six, all evaluations."""
+    f = line.split('\t')
+    if len(f) == 6:
+        f = f + [shapes.Work.EVALUATE.value]
+    if len(f) != 7 or not re.fullmatch(r'-?[0-9]{1,19}', f[2]) or f[6] not in {w.value for w in shapes.Work}:
+        return None
+    return shapes.Case(f[0], f[1], shapes.Work(f[6])), int(f[2])
+
+
 def check_rows(j):
-    """The check's exact rows, (name, group, charge) per case in order, the group from `cases.tsv`, from
-    `<backend>-check.log`, or None unless the check exited 0 with exactly one `ok` row per case of `cases.tsv`, in its
-    order."""
+    """The check's exact rows, one `Checked` per case of `cases.tsv` in order, or None unless the check exited 0 with
+    exactly one `ok` row per case, in its order, and every case line is well formed."""
     log, cases = os.path.join(j.path, f'{j.backend.value}-check.log'), os.path.join(j.path, 'cases.tsv')
     if j.statuses.get(CHECK, (1, 0))[0] != 0 or not os.path.exists(log) or not os.path.exists(cases):
         return None
-    named = [(line.split('\t') + [''])[:2] for line in open(cases).read().splitlines()]
+    named = [case_line(line) for line in open(cases).read().splitlines()]
     rows = [line.split('\t') for line in open(log).read().splitlines()]
-    if len(rows) != len(named) or any(len(f) != 3 or f[0] != n or f[2] != 'ok' or not re.fullmatch(r'-?[0-9]{1,19}', f[1])
-                                      for f, (n, _) in zip(rows, named)):
+    if None in named or len(rows) != len(named) or any(
+            len(f) != 3 or f[0] != c.name or f[2] != 'ok' or not re.fullmatch(r'-?[0-9]{1,19}', f[1])
+            for f, (c, _) in zip(rows, named)):
         return None
-    return [(f[0], g, int(f[1])) for f, (_, g) in zip(rows, named)]
+    return [Checked(c, adjust, int(f[1])) for f, (c, adjust) in zip(rows, named)]
 
 
 def reference_label(heap):
@@ -330,9 +348,15 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
         return NotConfirmed(path, Unconfirmed.EXIT)
     if number not in j.snapshots:
         return NotConfirmed(path, Unconfirmed.STEAL)
+    # the units, then exactly the shape's cases in its order, each with its name, group and work, as the job's check ran
+    # them: from the shape (its plan), never from the job's own files
+    if [c.case for c in checked] != [shapes.ANCHOR, shapes.REFERENCE] + j.shape.expected():
+        return NotConfirmed(path, Unconfirmed.CASES)
+    # work other than an evaluation is charged its adjustment exactly
+    if any(c.charge != c.adjust for c in checked if c.case.work != shapes.Work.EVALUATE):
+        return NotConfirmed(path, Unconfirmed.CHARGE)
     try:
         raw = ratios.load(path)
-        ratios.process(path)
     except ratios.AnalysisError as error:
         return error
     if raw.protocol not in protocols:
@@ -341,18 +365,20 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
         return NotConfirmed(path, Unconfirmed.BACKEND)
     if raw.rounds_declared != j.rounds:
         return NotConfirmed(path, Unconfirmed.ROUNDS)
-    # exactly the shape's cases, in its order, each named and grouped as the job's check names it (a deduplication case
-    # by its operation)
     cases = labelled(j.shape)
-    if list(raw.meta) != [i for i, _, _ in cases] or [n for n, _, _ in checked[2:]] != [n for _, n, _ in cases] or \
-            any(raw.meta[i]['name'] != n or raw.meta[i]['group'] != g for (i, n, _), (_, g, _) in zip(cases, checked[2:])) or \
-            (isinstance(j.shape, shapes.Dedup) and raw.meta['2']['group'] != j.shape.op.value):
+    if list(raw.meta) != [i for i, _, _ in cases] or any(
+            (raw.meta[i]['name'], raw.meta[i]['group']) != (c.case.name, c.case.group) for (i, _, _), c in zip(cases, checked[2:])):
         return NotConfirmed(path, Unconfirmed.CASES)
     # the anchor, the reference and each case, charged in the raw file exactly as its job's check charged it
-    if [c for _, _, c in checked] != [raw.anchor, raw.reference] + [raw.meta[i]['charged'] for i, _, _ in cases]:
+    if [c.charge for c in checked] != [raw.anchor, raw.reference] + [raw.meta[i]['charged'] for i, _, _ in cases]:
         return NotConfirmed(path, Unconfirmed.CHARGE)
     if j.backend == plan.Backend.JVM and raw.configuration != reference_label(j.heap):
         return HeapMismatch(path, j.heap, (raw.configuration or '')[:64])
+    # the statistics last, once every identity is confirmed
+    try:
+        ratios.process(path)
+    except ratios.AnalysisError as error:
+        return error
     return None
 
 
@@ -561,16 +587,17 @@ def selftest():
                  + f'C\t2\t{case}\tunique\t6000\t1\t512\n' + ratios.clean_rows(2) + ''.join(rnd_rows))
 
     def write(d, spec=spec, statuses=(('jvm-check', 0), ('check-exact', 0), ('jvm-1', 0)), check=(6000, 1000, 6000),
-              anchor=6000, extra=(), cases=((case, 'unique'),)):
+              anchor=6000, extra=(), cases=((case, 'unique'),), work='evaluate', adjust=0):
         os.makedirs(d)
-        named = (('anchor', 'anchor'), ('reference', 'reference')) + tuple(cases)
+        named = ((shapes.ANCHOR.name, 'anchor', 'evaluate', 0), (shapes.REFERENCE.name, 'reference', 'evaluate', 0)) + \
+            tuple((n, g, work, adjust) for n, g in cases)
         files = {
             'job.json': json.dumps(spec), 'environment.txt': 'job x cpu=0\n', 'cpu-model': 'model\n', 'libc': 'glibc 2.39\n',
             'status.tsv': 'label\tstatus\tseconds\n' + ''.join(f'{k}\t{v}\t1.0\n' for k, v in statuses),
             'stat.tsv': 'label\tcpu\tuser\tnice\tsystem\tidle\tiowait\tirq\tsoftirq\tsteal\n'
                         'before-1\tcpu0\t1\t0\t1\t10\t0\t0\t0\t0\nafter-1\tcpu0\t2\t0\t2\t20\t0\t0\t0\t1\n',
-            'cases.tsv': ''.join(f'{n}\t{g}\t0\tp\tb\tnull\tevaluate\n' for n, g in named),
-            'jvm-check.log': ''.join(f'{n}\t{c}\tok\n' for (n, _), c in zip(named, check)),
+            'cases.tsv': ''.join(f'{n}\t{g}\t{a}\tp\tb\tnull\t{w}\n' for n, g, w, a in named),
+            'jvm-check.log': ''.join(f'{n}\t{c}\tok\n' for (n, _, _, _), c in zip(named, check)),
             'jvm-1.tsv': good_text.replace('# anchor 6000', f'# anchor {anchor}'),
         }
         files.update(extra)
@@ -603,6 +630,13 @@ def selftest():
              Unconfirmed.CASES),
             (dict(cases=((case, 'intersect'),)), Unconfirmed.CASES),
             (dict(cases=(('dedup/int-6-permuted-unique', 'unique'),)), Unconfirmed.CASES),
+            # a case whose work is not the shape's, though its files agree with each other
+            (dict(work='decode-data', adjust=6000), Unconfirmed.CASES),
+            # a unit that is not the anchor or not the reference
+            (dict(extra={'cases.tsv': f'anchor\tanchor\t0\tp\tb\tnull\tevaluate\n{shapes.REFERENCE.name}\treference\t0\tp\tb\tnull'
+                                      f'\tevaluate\n{case}\tunique\t0\tp\tb\tnull\tevaluate\n',
+                         'jvm-check.log': f'anchor\t6000\tok\n{shapes.REFERENCE.name}\t1000\tok\n{case}\t6000\tok\n'}),
+             Unconfirmed.CASES),
             (dict(extra={'stat.tsv': 'label\tcpu\tuser\tnice\tsystem\tidle\tiowait\tirq\tsoftirq\tsteal\n'}),
              Unconfirmed.STEAL),
         ]
@@ -673,38 +707,61 @@ def selftest():
         assert job(write(os.path.join(root, 'old'), spec=legacy_spec), {spec['id']: spec}).shape == good.shape
         # a suite job: each case its own row, in its suite's order, and every case of every process vouched for
         suite = dict(spec, shape='suite:map-bound', id='002-measure-jvm-suite-map-bound-h4-j1')
-        names = shapes.SUITES[shapes.Suite.MAP_BOUND]
-        def suite_text(order=(0, 1, 2), charges=(6000, 6000, 6000), slow=(1, 1, 1)):
-            return (ratios.header(20, cases=3).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
-                    + ''.join(f'C\t{2 + i}\t{names[i]}\tmap\t{charges[i]}\t1\t512\n' + ratios.clean_rows(2 + i)
-                              + ''.join(ratios.g_row(2 + i, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                                     [((60000.0 * slow[i] + 300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                                     [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]) for k in range(20))
+        names = [c.name for c in shapes.SUITES[shapes.Suite.MAP_BOUND]]
+
+        def suite_text(names=names, group='map', order=None, charges=None, broken=()):
+            """A process file of `names`' cases, each case's rounds at the anchor's cost (its baselines disagreeing in
+            every round for the cases at `broken`)."""
+            order = range(len(names)) if order is None else order
+            charges = charges or [6000] * len(names)
+            def rounds(i):
+                b1 = 30300.0 if i in broken else 300.0
+                return ''.join(ratios.g_row(2 + i, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                            [((60300.0, 0.0, 0), (b1, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                            [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]) for k in range(20))
+            return (ratios.header(20, cases=len(order)).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
+                    + ''.join(f'C\t{2 + i}\t{names[i]}\t{group}\t{charges[i]}\t1\t512\n' + ratios.clean_rows(2 + i) + rounds(i)
                               for i in order))
-        def suite_job(name, text=None, check=(6000, 1000, 6000, 6000, 6000)):
-            return job(write(os.path.join(root, name), spec=suite, check=check, cases=tuple((n, 'map') for n in names),
-                             extra={'jvm-1.tsv': text or suite_text()}), {suite['id']: suite})
+
+        def suite_job(name, text=None, check=None, spec=suite, names=names, group='map', work='evaluate', adjust=0):
+            return job(write(os.path.join(root, name), spec=spec, check=check or (6000, 1000) + (6000,) * len(names),
+                             cases=tuple((n, group) for n in names), extra={'jvm-1.tsv': text or suite_text(names, group)},
+                             work=work, adjust=adjust), {spec['id']: spec})
         s = suite_job('suite')
         assert s.shape == shapes.Named(shapes.Suite.MAP_BOUND) and refusal(s, os.path.join(s.path, 'jvm-1.tsv')) is None
         rows = measure_rows([s], {}, {os.path.join(s.path, 'jvm-1.tsv'): ratios.PROTOCOL})
         assert [(r[0], r[8]) for r in rows] == [(n, '6000') for n in names], rows
         for k, (text, check, reason) in enumerate([(suite_text(order=(1, 0, 2)), None, Unconfirmed.CASES),
-                                                   (suite_text(order=(0, 1)).replace('3 cases', '2 cases'), None, Unconfirmed.CASES),
-                                                   (None, (6000, 1000, 6000, 6001, 6000), Unconfirmed.CHARGE)]):
-            j = suite_job(f'suite{k}', text, check or (6000, 1000, 6000, 6000, 6000))
+                                                   (suite_text(order=(0, 1)), None, Unconfirmed.CASES),
+                                                   (None, (6000, 1000, 6000, 6001, 6000), Unconfirmed.CHARGE),
+                                                   (suite_text(charges=(6000, 6001, 6000)), None, Unconfirmed.CHARGE)]):
+            j = suite_job(f'suite{k}', text, check)
             got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
             assert got == NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason), (k, got)
+        # input work: each case's group and work are the suite's, and its charge is its adjustment exactly
+        exponents = [c.name for c in shapes.SUITES[shapes.Suite.IO_EXPONENT]]
+        works = [c.work.value for c in shapes.SUITES[shapes.Suite.IO_EXPONENT]]
+        io_spec = dict(spec, shape='suite:io-exponent', id='003-measure-jvm-suite-io-exponent-h4-j1')
+        io_text = suite_text(exponents, 'literalExponent')
+
+        def io_job(name, adjust=6000, group='literalExponent', last_work=works[-1], text=io_text):
+            j = suite_job(name, text, spec=io_spec, names=exponents, group=group, work='parse-program', adjust=adjust)
+            lines = open(os.path.join(j.path, 'cases.tsv')).read().splitlines()
+            with open(os.path.join(j.path, 'cases.tsv'), 'w') as f:
+                f.write('\n'.join(lines[:-1] + [lines[-1].rsplit('\t', 1)[0] + '\t' + last_work]) + '\n')
+            return j
+        assert works == ['parse-program'] * 5 + ['parse-data']
+        for name, kwargs, reason in [('io', {}, None), ('io-adjust', dict(adjust=6001), Unconfirmed.CHARGE),
+                                     ('io-group', dict(group='inputByte', text=io_text.replace('literalExponent', 'inputByte')),
+                                      Unconfirmed.CASES),
+                                     ('io-work', dict(last_work='parse-program'), Unconfirmed.CASES)]:
+            j = io_job(name, **kwargs)
+            got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
+            assert got == (None if reason is None else NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason)), (name, got)
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             assert confirm(s.path) == 0
             # one case without an accepted round leaves the job unconfirmed, naming that case
-            broken = suite_text().split('\n')
-            unaccepted = '\n'.join(line if not line.startswith('G\t3\t') else
-                                   ratios.g_row(3, int(line.split('\t')[2]), 180000,
-                                                [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                                [((60300.0, 0.0, 0), (30300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                                [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]).rstrip('\n')
-                                   for line in broken)
-            assert confirm(suite_job('suite-unpriced', unaccepted).path) == 1
+            assert confirm(suite_job('suite-unpriced', suite_text(broken=(1,))).path) == 1
         assert printed.getvalue().endswith(f'jvm-1.tsv\t{names[1]}\t<Unpriced.NO_ACCEPTED_ROUND: \'no-accepted-round\'>\n'), \
             printed.getvalue()
         # a measuring job whose check exhausts the heap is a capacity result, and its process is never priced

@@ -1,10 +1,12 @@
 package xyz.kd5ujc.benchmarks
 
 import cats.effect.IO
+import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, Preview}
-import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, JlvmErrorKind, Parser}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Preview}
+import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason}
+import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, Op, Parser, Program}
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -88,11 +90,6 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     Jlvm.load[IO].map { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
       def tasks(c: GasCase) = prepare(c).map(p => (p.program, p.baseline))
-      val failed: JlvmError =
-        Parser
-          .parse("{\"+\":[1,\"x\"]}")
-          .map(jlvm.evaluate(_, CanonicalValue.EmptyMap, Map.empty, GasRatios.unlimited).result)
-          .fold(identity, _.left.toOption.get)
       expect
         .same(Right((Task.ProgramText("[1,2]"), Task.ProgramText("1"))), tasks(io(Work.ParseProgram, "[1,2]", "1")))
         .and(expect.same(Right((Task.ProgramForm(form), Task.ProgramForm(one))), tasks(io(Work.DecodeProgram, form.toHex, one.toHex))))
@@ -109,8 +106,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
             tasks(io(Work.EncodeResult, "[{\"var\":\"a0\"},{\"var\":\"a0\"}]", "null", "{\"a0\":3}"))
           )
         )
-        .and(expect.same(Right(17L), prepare(io(Work.DecodeData, "80", "01")).map(_.charged(jlvm))))
-        .and(expect.same(Right(17L), prepare(io(Work.EncodeResult, "[1]", "null", "{}")).map(_.charged(jlvm))))
+        .and(expect.same(Right(Right(17L)), prepare(io(Work.DecodeData, "80", "01")).map(_.charged(jlvm))))
+        .and(expect.same(Right(Right(17L)), prepare(io(Work.EncodeResult, "[1]", "null", "{}")).map(_.charged(jlvm))))
         .and(expect.same(Right(Right(3L)), prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.perform(jlvm, p.program))))
         .and(
           expect.same(
@@ -124,26 +121,61 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           expect.same(Left(GasRatios.Error.UnusedData("io", Work.DecodeData, Preview.of("1"))), tasks(io(Work.DecodeData, "8g", "80", "1")))
         )
         .and(expect.same(Left(GasRatios.Error.Hex("io", Preview.of("zz"))), tasks(io(Work.DecodeProgram, one.toHex, "zz"))))
+        // a recipe is refused from its prefix, before either program is read
         .and(
           expect.same(
             Left(GasRatios.Error.RecipeWork("io", Work.EncodeResult)),
-            tasks(io(Work.EncodeResult, "{\"var\":\"a0\"}", "null", "dedup:int:5:ascending"))
+            tasks(io(Work.EncodeResult, "{\"var\"", "null", "dedup:int:5:ascending"))
           )
         )
         .and(
           expect.same(
-            Left(GasRatios.Error.Unevaluated("io", failed)),
-            tasks(io(Work.EncodeResult, "{\"+\":[1,\"x\"]}", "null", "{}"))
+            Left(GasRatios.Error.Unevaluated("io", JlvmError.Arithmetic(Op.Div, ArithmeticReason.DivisionByZero))),
+            tasks(io(Work.EncodeResult, "{\"/\":[1,0]}", "null", "{}"))
           )
         )
-        .and(expect.same(JlvmErrorKind.Type, failed.kind))
+        // hex is an even number of ASCII hex digits, nothing else
+        .and(
+          expect
+            .same(Right((Task.DataEncoding(ByteVector(0xab)), Task.DataEncoding(ByteVector(0x80)))), tasks(io(Work.DecodeData, "AB", "80")))
+        )
+        .and(expect.same(Left(GasRatios.Error.Hex("io", Preview.of("0x80"))), tasks(io(Work.DecodeData, "0x80", "80"))))
+        .and(expect.same(Left(GasRatios.Error.Hex("io", Preview.of("80 "))), tasks(io(Work.DecodeData, "80 ", "80"))))
+        .and(expect.same(Left(GasRatios.Error.Hex("io", Preview.of("801"))), tasks(io(Work.DecodeData, "801", "80"))))
+        // work that does not complete is refused with its exact typed cause, by the preflight `measure` and `check` run
         .and(
           expect.same(
-            Right(Cbor.decode(ByteVector(0xff)).map(_.weight)),
-            prepare(io(Work.DecodeData, "ff", "80")).map(p => GasRatios.perform(jlvm, p.program))
+            Right(Left(GasRatios.Error.Refused("io", CanonicalError.TrailingBytes(1L)))),
+            prepare(io(Work.DecodeData, "80", "0000")).map(GasRatios.preflight(jlvm, _))
           )
         )
-        .and(expect(Cbor.decode(ByteVector(0xff)).isLeft))
+        .and(
+          expect.same(
+            Right(Left(GasRatios.Error.Refused("io", JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize))))),
+            prepare(io(Work.ParseProgram, List.fill(200000)("1").mkString("[", ",", "]"), "1")).map(GasRatios.preflight(jlvm, _))
+          )
+        )
+        .and(expect.same(Right(Right(())), prepare(io(Work.DecodeData, "820102", "80")).map(GasRatios.preflight(jlvm, _))))
+    }
+  }
+
+  test("check prints each case's outcome and refuses work that does not complete, with its typed cause") {
+    def io(program: String) = GasCase("io", "inputByte", program, "80", "null", 17L, Work.DecodeData)
+    Jlvm.load[IO].flatMap { jlvm =>
+      val prepare = GasRatios.prepare(jlvm)
+      (
+        prepare(io("820102")).leftMap(GasRatios.Failure(_)).liftTo[IO].flatMap(GasRatios.checked(jlvm, _)),
+        prepare(io("0000")).leftMap(GasRatios.Failure(_)).liftTo[IO].flatMap(GasRatios.checked(jlvm, _)).attempt,
+        prepare(GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L))
+          .leftMap(GasRatios.Failure(_))
+          .liftTo[IO]
+          .flatMap(GasRatios.checked(jlvm, _))
+      ).mapN { (ok, refused, failed) =>
+        expect
+          .same("ok", ok)
+          .and(expect.same(Left(GasRatios.Failure(GasRatios.Error.Refused("io", CanonicalError.TrailingBytes(1L)))), refused))
+          .and(expect.same("error Arithmetic", failed))
+      }
     }
   }
 

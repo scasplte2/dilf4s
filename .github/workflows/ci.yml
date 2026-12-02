@@ -213,6 +213,9 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # the gas calibration harness's own tests (an example's tests run only when it is named), linted as tests too
+      - run: cargo clippy -p dilf4s-jlvm --example gas_ratios --profile test -- -D warnings
+      - run: cargo test -p dilf4s-jlvm --example gas_ratios
       # verification alone, as an SP1 guest builds it
       - run: cargo clippy -p dilf4s-signing --no-default-features --all-targets -- -D warnings
       - run: cargo test -p dilf4s-signing --no-default-features

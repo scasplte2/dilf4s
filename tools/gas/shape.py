@@ -47,6 +47,29 @@ class Suite(enum.Enum):
     ED25519 = 'ed25519'
 
 
+class Work(enum.Enum):
+    """What a case times, its cases-file seventh field (`GasCases.Work`)."""
+    EVALUATE = 'evaluate'
+    PARSE_PROGRAM = 'parse-program'
+    DECODE_PROGRAM = 'decode-program'
+    DECODE_DATA = 'decode-data'
+    PARSE_DATA = 'parse-data'
+    ENCODE_RESULT = 'encode-result'
+
+
+@dataclass(frozen=True)
+class Case:
+    """A case's identity in a cases file: its exact name, its group (an operation, or the rate it is charged at) and its
+    work."""
+    name: str
+    group: str
+    work: Work
+
+
+# the export's first two cases, the units every case is timed against (GasCases.AnchorName, GasCases.ReferenceName)
+ANCHOR = Case('anchor: secp256k1_verify, 18-byte message', 'anchor', Work.EVALUATE)
+REFERENCE = Case('reference: sha256, 1024 bytes', 'reference', Work.EVALUATE)
+
 # the ordinary values `IoCases` decodes, parses and encodes
 ORDINARY = ('a map of 46,656 3-character keys', 'a map of 1024 keys sharing a 1024-character prefix', '262,144 empty arrays',
             '262,144 empty maps', '262,144 empty texts', '262,144 nulls', '262,144 small integers', '65,536 64-bit integers',
@@ -58,28 +81,37 @@ FRAME_SHAPES = ((8, 1, 1), (8, 4096, 1), (1024, 1, 1), (1024, 1, 4), (65536, 1, 
 # the ground challenge GasCases finds for its fixed Ed25519 key, of 2^14 messages
 GROUND = 'a ground challenge (99 Euclidean steps)'
 
+
+def named(group, work, names):
+    return tuple(Case(n, group, work) for n in names)
+
+
 SUITES = {
-    Suite.IO_DECODE: tuple(f'decode data: {v}' for v in ORDINARY) + tuple(f'decode program: {p}' for p in PROGRAMS),
-    Suite.IO_PARSE: tuple(f'parse data: {v}' for v in ORDINARY) + tuple(f'parse program: {p}' for p in PROGRAMS),
-    Suite.IO_RATIONAL: tuple(f'decode rationals: {r}' for r in (
+    Suite.IO_DECODE: named('inputByte', Work.DECODE_DATA, (f'decode data: {v}' for v in ORDINARY))
+    + named('inputByte', Work.DECODE_PROGRAM, (f'decode program: {p}' for p in PROGRAMS)),
+    Suite.IO_PARSE: named('inputByte', Work.PARSE_DATA, (f'parse data: {v}' for v in ORDINARY))
+    + named('inputByte', Work.PARSE_PROGRAM, (f'parse program: {p}' for p in PROGRAMS)),
+    Suite.IO_RATIONAL: named('inputRationalLimbs2', Work.DECODE_DATA, (f'decode rationals: {r}' for r in (
         'one Fibonacci rational of 33,219-bit parts', 'one hashed rational of 33,219-bit parts',
         '64 Fibonacci rationals of 4096-bit parts', '4096 Fibonacci rationals of 256-bit parts',
-        '4096 rationals of 64-bit parts', '65,536 rationals 1/3')),
-    Suite.IO_EXPONENT: ('parse program: 64 literals 7e-9999', 'parse program: 64 literals 7e-999',
-                        'parse program: 64 literals 7e-99', 'parse program: 64 literals 7e-9',
-                        'parse program: 64 literals 8e9999', 'parse data: 64 literals 7e-9999'),
-    Suite.IO_RESULT: ('encode result: 60 rationals doubled 10 times', 'encode result: an integer doubled 18 times')
-    + tuple(f'encode result: {v}' for v in ORDINARY),
-    Suite.EXTREMA: ('max: a 4096-bit rational accumulator over 999 ones', 'min: a 4096-bit rational accumulator over 999 ones',
-                    'max: a 4096-bit integer accumulator over 999 ones',
-                    'max: a 4096-bit rational accumulator over 999 smaller 4096-bit rationals',
-                    'max: a spread of 10,000 ones', 'min: a spread of 10,000 ones',
-                    'max: a spread of 1000 1000-bit rationals', 'min: a spread of 1000 1000-bit rationals'),
-    Suite.FRAMES: tuple(f'var: an absent key in {d} map frames of {n} keys, {p}-character prefix, 256 times'
-                        for n, p, d in FRAME_SHAPES),
-    Suite.MAP_BOUND: ('map: 1000 bodies returning a 16,001-weight array', 'map: 1000 bodies returning an integer',
-                      'map: 4000 elements, a literal body'),
-    Suite.ED25519: tuple(f'{op}: {what}' for op in ('ed25519_verify_strict', 'ed25519_verify')
+        '4096 rationals of 64-bit parts', '65,536 rationals 1/3'))),
+    Suite.IO_EXPONENT: named('literalExponent', Work.PARSE_PROGRAM, (f'parse program: 64 literals {x}' for x in (
+        '7e-9999', '7e-999', '7e-99', '7e-9', '8e9999')))
+    + named('literalExponent', Work.PARSE_DATA, ('parse data: 64 literals 7e-9999',)),
+    Suite.IO_RESULT: named('resultByte', Work.ENCODE_RESULT, tuple(f'encode result: 60 rationals doubled {d} times' for d in (10, 15, 17))
+                           + ('encode result: an integer doubled 18 times',) + tuple(f'encode result: {v}' for v in ORDINARY)),
+    Suite.EXTREMA: tuple(Case(f'{op}: {what}', op, Work.EVALUATE) for op, what in (
+        ('max', 'a 4096-bit rational accumulator over 999 ones'), ('min', 'a 4096-bit rational accumulator over 999 ones'),
+        ('max', 'a 4096-bit integer accumulator over 999 ones'),
+        ('max', 'a 4096-bit rational accumulator over 999 smaller 4096-bit rationals'),
+        ('max', 'a spread of 10,000 ones'), ('min', 'a spread of 10,000 ones'),
+        ('max', 'a spread of 1000 1000-bit rationals'), ('min', 'a spread of 1000 1000-bit rationals'))),
+    Suite.FRAMES: named('var', Work.EVALUATE, (
+        f'var: 16 reads of an absent key in {d} map frames of {n} keys, {p}-character prefix, 256 times'
+        for n, p, d in FRAME_SHAPES)),
+    Suite.MAP_BOUND: named('map', Work.EVALUATE, ('map: 1000 bodies returning a 16,001-weight array',
+                                                  'map: 1000 bodies returning an integer', 'map: 4000 elements, a literal body')),
+    Suite.ED25519: tuple(Case(f'{op}: {what}', op, Work.EVALUATE) for op in ('ed25519_verify_strict', 'ed25519_verify')
                          for what in ('18-byte message', '64000-byte message', GROUND)),
 }
 
@@ -107,7 +139,13 @@ class NonBijective(ShapeError):
 
 @dataclass
 class MissingCase(ShapeError):
-    """A suite's case the export does not hold."""
+    """A suite's case, or a unit, the export does not hold."""
+    name: str
+
+
+@dataclass
+class MismatchedCase(ShapeError):
+    """A case the export holds under its name with another group or work, or a unit out of its place."""
     name: str
 
 
@@ -133,7 +171,11 @@ class Dedup:
 
     def cases(self):
         """The names of the cases this shape times, in order: `shape.py` writes the one recipe case."""
-        return [f'dedup/{self.render()}']
+        return [c.name for c in self.expected()]
+
+    def expected(self):
+        """The cases this shape times, in order, each with its group and work."""
+        return [Case(f'dedup/{self.render()}', self.op.value, Work.EVALUATE)]
 
 
 @dataclass(frozen=True)
@@ -148,6 +190,9 @@ class Named:
         return f'suite:{self.suite.value}'
 
     def cases(self):
+        return [c.name for c in self.expected()]
+
+    def expected(self):
         return list(SUITES[self.suite])
 
 
@@ -183,6 +228,16 @@ def row(shape):
                       'evaluate'])
 
 
+def identity(line):
+    """A case line's identity: its name, group and work (the first, second and seventh of its seven fields), or None
+    for a line that is not seven fields or names no work."""
+    f = line.split('\t')
+    try:
+        return Case(f[0], f[1], Work(f[6])) if len(f) == 7 else None
+    except ValueError:
+        return None
+
+
 def index(lines):
     """The export's lines by case name, each name once."""
     out = {}
@@ -195,17 +250,23 @@ def index(lines):
 
 
 def lines(all_cases, shape):
-    """The cases file's lines: the anchor, the reference, then the shape's cases."""
+    """The cases file's lines: the anchor, the reference, then the shape's cases, each the export's exactly as the
+    shape names it (its name, group and work)."""
+    for unit, line in zip((ANCHOR, REFERENCE), all_cases[:2] + [''] * 2):
+        if identity(line) != unit:
+            raise MismatchedCase(unit.name)
     units, by_name = all_cases[:2], index(all_cases[2:])
     if isinstance(shape, Dedup):
         return units + [row(shape)]
-    names = shape.cases()
-    for name in names:
-        if names.count(name) > 1:
-            raise RepeatedCase(name[:64])
-        if name not in by_name:
-            raise MissingCase(name[:64])
-    return units + [by_name[name] for name in names]
+    expected = shape.expected()
+    for case in expected:
+        if [c.name for c in expected].count(case.name) > 1:
+            raise RepeatedCase(case.name[:64])
+        if case.name not in by_name:
+            raise MissingCase(case.name[:64])
+        if identity(by_name[case.name]) != case:
+            raise MismatchedCase(case.name[:64])
+    return units + [by_name[c.name] for c in expected]
 
 
 def verify(all_cases):
@@ -241,19 +302,31 @@ def selftest():
         'dedup/int-5-repeated-unique\tunique\t0\t{"unique":[{"var":"a0"}]}\t{"var":"a2"}\tdedup:int:5:repeated\tevaluate')
     assert row(parse('dedup:short:7:ascending:intersect')).split('\t')[3:5] == [
         '{"intersect":[{"var":"a0"},{"var":"a1"}]}', '{"var":"a0"}']
-    export = ['anchor\tx', 'reference\tx'] + [f'{n}\tg\t0\tp\tb\tnull\tevaluate' for s in Suite for n in SUITES[s]]
+    def line(c):
+        return f'{c.name}\t{c.group}\t0\tp\tb\tnull\t{c.work.value}'
+    export = [line(ANCHOR), line(REFERENCE)] + [line(c) for s in Suite for c in SUITES[s]]
     verify(export)
-    assert lines(export, Named(Suite.MAP_BOUND)) == export[:2] + [f'{n}\tg\t0\tp\tb\tnull\tevaluate' for n in SUITES[Suite.MAP_BOUND]]
-    assert len(lines(export, parse('dedup:int:5:permuted:unique'))) == 3
-    for broken, expected in ((export[:-1], MissingCase(SUITES[Suite.ED25519][-1])), (export + export[-1:], RepeatedCase(SUITES[Suite.ED25519][-1]))):
+    assert lines(export, Named(Suite.MAP_BOUND)) == export[:2] + [line(c) for c in SUITES[Suite.MAP_BOUND]]
+    assert lines(export, parse('dedup:int:5:permuted:unique')) == export[:2] + [row(parse('dedup:int:5:permuted:unique'))]
+    last = SUITES[Suite.ED25519][-1]
+    refused = [(export[:-1], MissingCase(last.name)), (export + export[-1:], RepeatedCase(last.name)),
+               (export[:-1] + [line(Case(last.name, 'ed25519_verify_strict', last.work))], MismatchedCase(last.name)),
+               (export[:-1] + [line(Case(last.name, last.group, Work.DECODE_DATA))], MismatchedCase(last.name)),
+               (export[:-1] + [line(last).rsplit('\t', 1)[0]], MismatchedCase(last.name)),
+               (export[1:], MismatchedCase(ANCHOR.name)), ([export[1], export[0]] + export[2:], MismatchedCase(ANCHOR.name)),
+               (export[:1], MismatchedCase(REFERENCE.name))]
+    for broken, expected in refused:
         try:
             verify(broken)
         except ShapeError as error:
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 6, 6, 14, 8, 8, 3, 6], [len(SUITES[s]) for s in Suite]
-    assert all(len(set(SUITES[s])) == len(SUITES[s]) for s in Suite)
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 6, 6, 16, 8, 8, 3, 6], [len(SUITES[s]) for s in Suite]
+    assert all(len({c.name for c in SUITES[s]}) == len(SUITES[s]) for s in Suite)
+    assert [c.work for c in SUITES[Suite.IO_EXPONENT]] == [Work.PARSE_PROGRAM] * 5 + [Work.PARSE_DATA]
+    assert Dedup(Kind.INT, 5, Order.PERMUTED, Operation.INTERSECT).expected() == [
+        Case('dedup/int-5-permuted-intersect', 'intersect', Work.EVALUATE)]
     print('selftest ok')
 
 

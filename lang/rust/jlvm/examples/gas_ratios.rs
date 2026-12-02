@@ -105,7 +105,7 @@ enum Task {
 }
 
 /// Why a task's work did not complete: `check` then refuses the case with it.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 #[allow(dead_code, reason = "the payloads are read through Debug, when the harness panics with them")]
 enum Refusal {
     Jlvm(JlvmError),
@@ -139,7 +139,7 @@ enum Expectation {
 }
 
 /// Why a case's input is refused.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 #[allow(dead_code, reason = "the payloads are read through Debug, when the harness panics with them")]
 enum InputError {
     Surface(JlvmError),
@@ -153,7 +153,7 @@ enum InputError {
 }
 
 /// Why a case line is refused.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 #[allow(dead_code, reason = "the payloads are read through Debug, when the harness panics with them")]
 enum CaseError {
     FieldCount(usize),
@@ -181,6 +181,7 @@ enum UsageError {
     MissingUnits,
     UnexpectedDedup(Box<Mismatch>),
     Refused(String, Refusal),
+    ChargeRange(String),
     Native(CryptoFailure),
 }
 
@@ -202,7 +203,7 @@ enum Mode {
 struct Case {
     name: String,
     group: String,
-    adjust: u64,
+    adjust: i64,
     program: Task,
     baseline: Task,
     data: Value,
@@ -242,11 +243,12 @@ fn case(b: &Bench, line: &str) -> Result<Case, CaseError> {
             (Task::Evaluation(p), Task::Evaluation(q), input()?, dedup)
         }
         Work::EncodeResult => {
-            let p = compile(program).map_err(CaseError::Program)?;
-            let q = compile(baseline).map_err(CaseError::Baseline)?;
+            // a recipe is refused from its prefix, before either program is read
             if recipe.is_some() {
                 return Err(CaseError::RecipeWork(work));
             }
+            let p = compile(program).map_err(CaseError::Program)?;
+            let q = compile(baseline).map_err(CaseError::Baseline)?;
             let data = input()?;
             let value = |c: &Compiled| {
                 b.jlvm.evaluate_compiled(c, &data, &b.env, &b.config).result.map_err(CaseError::Unevaluated)
@@ -390,22 +392,43 @@ fn settle() -> f64 {
 }
 
 impl Bench {
-    /// What `task` does once (`GasRatios.perform`): an evaluation's gas used, or a number the work computed (a weight, a
-    /// length), so the batches sum something from each and none is dropped.
+    /// What `task` does once (`GasRatios.perform`): an evaluation's gas used, or a number read from what the work built
+    /// (the decoded value's weight, the encoding's length and last byte), with every artifact passed through
+    /// `black_box`, so each is built in full and the batches sum something from each.
     fn perform(&self, c: &Case, task: &Task) -> Result<u64, Refusal> {
+        let compiled = |p: Compiled| {
+            core::hint::black_box(&p);
+            1
+        };
         match task {
             Task::Evaluation(p) => {
                 Ok(self.jlvm.evaluate_compiled(p, &c.data, &self.env, &self.config).gas_used.value())
             }
-            Task::ProgramText(text) => parse(text).and_then(Compiled::new).map(|_| 1).map_err(Refusal::Jlvm),
-            Task::ProgramForm(bytes) => decode(bytes).and_then(Compiled::new).map(|_| 1).map_err(Refusal::Jlvm),
-            Task::DataEncoding(bytes) => cbor::decode(bytes).map(|v| v.weight()).map_err(Refusal::Canonical),
-            Task::DataText(text) => parse_value(text).map(|v| v.weight()).map_err(Refusal::Jlvm),
+            Task::ProgramText(text) => parse(text).and_then(Compiled::new).map(compiled).map_err(Refusal::Jlvm),
+            Task::ProgramForm(bytes) => decode(bytes).and_then(Compiled::new).map(compiled).map_err(Refusal::Jlvm),
+            Task::DataEncoding(bytes) => {
+                cbor::decode(bytes).map(|v| core::hint::black_box(v).weight()).map_err(Refusal::Canonical)
+            }
+            Task::DataText(text) => parse_value(text).map(|v| core::hint::black_box(v).weight()).map_err(Refusal::Jlvm),
             Task::Result(v) => cbor::encoded_len_within(v, MAX_ENCODED_BYTES)
-                .and_then(|n| cbor::encode_within(v, MAX_ENCODED_BYTES).map(|e| n + e.len()))
+                .and_then(|n| {
+                    cbor::encode_within(v, MAX_ENCODED_BYTES).map(|e| {
+                        let e = core::hint::black_box(e);
+                        n + e.len() + usize::from(e.last().copied().unwrap_or(0))
+                    })
+                })
                 .map(|n| n as u64)
                 .map_err(Refusal::TooLarge),
         }
+    }
+
+    /// Both of a case's tasks completed once, before any is timed (`GasRatios.preflight`): a refused task would time its
+    /// refusal.
+    fn preflight(&self, c: &Case) -> Result<(), UsageError> {
+        self.perform(c, &c.program)
+            .and_then(|_| self.perform(c, &c.baseline))
+            .map(|_| ())
+            .map_err(|e| UsageError::Refused(c.name.clone(), e))
     }
 
     fn gas(&self, c: &Case, task: &Task) -> u64 {
@@ -413,11 +436,15 @@ impl Bench {
     }
 
     /// An evaluation's charge is its gas used net of its baseline's, plus the adjustment; any other work's is the
-    /// adjustment.
-    fn charged(&self, c: &Case) -> u64 {
+    /// adjustment. Outside 64 signed bits it is [`UsageError::ChargeRange`] (`GasRatios.Prepared.charged`).
+    fn charged(&self, c: &Case) -> Result<i64, UsageError> {
         match (&c.program, &c.baseline) {
-            (Task::Evaluation(_), Task::Evaluation(_)) => self.gas(c, &c.program) - self.gas(c, &c.baseline) + c.adjust,
-            _ => c.adjust,
+            (Task::Evaluation(_), Task::Evaluation(_)) => {
+                let total =
+                    i128::from(self.gas(c, &c.program)) - i128::from(self.gas(c, &c.baseline)) + i128::from(c.adjust);
+                i64::try_from(total).map_err(|_| UsageError::ChargeRange(c.name.clone()))
+            }
+            _ => Ok(c.adjust),
         }
     }
 
@@ -491,9 +518,7 @@ impl Bench {
 /// both complete. Work that is refused fails the check with its typed cause.
 fn checked(b: &Bench, c: &Case) -> Result<String, UsageError> {
     let (Task::Evaluation(program), Task::Evaluation(baseline)) = (&c.program, &c.baseline) else {
-        b.perform(c, &c.program)
-            .and_then(|_| b.perform(c, &c.baseline))
-            .map_err(|e| UsageError::Refused(c.name.clone(), e))?;
+        b.preflight(c)?;
         return Ok(String::from("ok"));
     };
     let o = b.jlvm.evaluate_compiled(program, &c.data, &b.env, &b.config);
@@ -519,7 +544,7 @@ fn checked(b: &Bench, c: &Case) -> Result<String, UsageError> {
 fn check(b: &Bench, cases: &[Case]) -> Result<(), UsageError> {
     for c in cases {
         let result = checked(b, c)?;
-        println!("{}\t{}\t{result}", c.name, b.charged(c));
+        println!("{}\t{}\t{result}", c.name, b.charged(c)?);
     }
     Ok(())
 }
@@ -536,7 +561,12 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
     println!(
         "# protocol {PROTOCOL}; target {TARGET:.0} ns; {CLEAN_BATCHES} clean baselines per unit after {PROBE_WARMUP} probes before each case's rounds; program, baseline, baseline per occurrence; settle {SETTLE_BYTES}-byte allocation after every batch"
     );
-    println!("# anchor {}; reference {}", b.charged(anchor), b.charged(reference));
+    let (anchor_gas, reference_gas) = (b.charged(anchor)?, b.charged(reference)?);
+    // every chosen case's work completes before anything is timed: a refused task would time its refusal
+    for (_, c) in &chosen {
+        b.preflight(c)?;
+    }
+    println!("# anchor {anchor_gas}; reference {reference_gas}");
     for c in [anchor, reference].into_iter().chain(chosen.iter().map(|(_, c)| *c)) {
         b.size(c, &c.program, 5e7, 1);
         b.size(c, &c.baseline, 5e7, 1);
@@ -548,7 +578,7 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
     let mut state: u64 = 0x2545_f491_4f6c_dd1d;
     for (i, c) in chosen {
         // the charge evaluates the case outside any batch: before sizing, whose batches settle what it leaves
-        let charged = b.charged(c);
+        let charged = b.charged(c)?;
         let x = b.timed(c);
         println!("C\t{i}\t{}\t{}\t{charged}\t{}\t{}", c.name, c.group, x.n, x.n_base);
         // after the case's sizing, so every unit's baseline runs warm, and before any round it judges
@@ -602,5 +632,138 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Err(e) = run(&args) {
         panic!("usage: gas_ratios <cases file> [rounds | check] [substrings]: {e:?}");
+    }
+}
+
+/// The same cases and exact outcomes as `GasRatiosReferenceSuite`'s, run here by `cargo test --example gas_ratios`.
+#[cfg(test)]
+mod tests {
+    use dilf4s_jlvm::JlvmErrorKind;
+    use dilf4s_jlvm::Site;
+
+    use super::*;
+
+    fn bench() -> Bench {
+        let Ok(native) = Native::new() else { panic!("native crypto") };
+        Bench {
+            jlvm: Jlvm::new(native),
+            env: BTreeMap::new(),
+            config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V1 },
+        }
+    }
+
+    fn io(work: &str, program: &str, baseline: &str, data: &str) -> String {
+        format!("io\tinputByte\t17\t{program}\t{baseline}\t{data}\t{work}")
+    }
+
+    fn prepared(b: &Bench, line: &str) -> Case {
+        match case(b, line) {
+            Ok(c) => c,
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+
+    fn refused(b: &Bench, line: &str) -> CaseError {
+        match case(b, line) {
+            Ok(_) => panic!("expected a refusal of {line}"),
+            Err(e) => e,
+        }
+    }
+
+    #[test]
+    fn a_case_line_reports_its_exact_invalid_field() {
+        let b = bench();
+        assert_eq!(refused(&b, "name\tgroup"), CaseError::FieldCount(2));
+        assert_eq!(refused(&b, "name\tgroup\t0\tprogram\tbaseline\tdata"), CaseError::FieldCount(6));
+        assert!(matches!(refused(&b, "n\tg\tx\t1\t1\tnull\tevaluate"), CaseError::Adjust(_)));
+        assert_eq!(refused(&b, "n\tg\t0\t1\t1\tnull\tencode"), CaseError::Work(Preview::of("encode")));
+        let c = prepared(&b, "n\tg\t-2\t1\t1\tnull\tevaluate");
+        assert_eq!((c.adjust, c.dedup), (-2, None));
+        for (text, expected) in [
+            ("evaluate", Work::Evaluate),
+            ("parse-program", Work::ParseProgram),
+            ("decode-program", Work::DecodeProgram),
+            ("decode-data", Work::DecodeData),
+            ("parse-data", Work::ParseData),
+            ("encode-result", Work::EncodeResult),
+        ] {
+            assert_eq!(work(text), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn each_work_prepares_its_exact_tasks_and_is_charged_its_adjustment() {
+        let b = bench();
+        let c = prepared(&b, &io("parse-program", "[1,2]", "1", "null"));
+        assert!(
+            matches!((&c.program, &c.baseline), (Task::ProgramText(p), Task::ProgramText(q)) if p == "[1,2]" && q == "1")
+        );
+        let Ok(bytes) = parse("[1,2]").and_then(|p| p.encode()) else { panic!("form") };
+        let form = dilf4s_core::hex::encode(&bytes);
+        let c = prepared(&b, &io("decode-program", &form, "80", "null"));
+        assert!(matches!(&c.program, Task::ProgramForm(p) if *p == bytes));
+        let c = prepared(&b, &io("decode-data", "AB", "80", "null"));
+        assert!(
+            matches!((&c.program, &c.baseline), (Task::DataEncoding(p), Task::DataEncoding(q)) if p == &[0xab] && q == &[0x80])
+        );
+        let c = prepared(&b, &io("parse-data", "[1]", "[]", "null"));
+        assert!(matches!((&c.program, &c.baseline), (Task::DataText(p), Task::DataText(q)) if p == "[1]" && q == "[]"));
+        let c = prepared(&b, &io("encode-result", r#"[{"var":"a0"},{"var":"a0"}]"#, "null", r#"{"a0":3}"#));
+        let Ok(three) = Value::array(vec![Value::int(3), Value::int(3)]) else { panic!("array") };
+        assert!(matches!((&c.program, &c.baseline), (Task::Result(v), Task::Result(Value::Null)) if *v == three));
+        assert!(matches!(b.charged(&c), Ok(17)));
+        let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
+        assert_eq!(b.perform(&c, &c.program), Ok(3));
+        assert!(matches!(b.charged(&c), Ok(17)));
+    }
+
+    #[test]
+    fn input_work_refuses_in_order_with_its_exact_cause() {
+        let b = bench();
+        assert_eq!(
+            refused(&b, &io("parse-data", "[1]", "[]", "{}")),
+            CaseError::UnusedData(Work::ParseData, Preview::of("{}"))
+        );
+        // the data's refusal comes first, before an input field is read
+        assert_eq!(
+            refused(&b, &io("decode-data", "8g", "80", "1")),
+            CaseError::UnusedData(Work::DecodeData, Preview::of("1"))
+        );
+        for text in ["8g", "0x80", "80 ", "801"] {
+            assert!(matches!(refused(&b, &io("decode-data", text, "80", "null")), CaseError::Hex(_)), "{text}");
+        }
+        assert_eq!(
+            refused(&b, &io("encode-result", r#"{"var""#, "null", "dedup:int:5:ascending")),
+            CaseError::RecipeWork(Work::EncodeResult)
+        );
+        assert!(matches!(
+            refused(&b, &io("encode-result", r#"{"/":[1,0]}"#, "null", "{}")),
+            CaseError::Unevaluated(JlvmError::Arithmetic { op: Site::JlvmOp(Op::Div), .. })
+        ));
+        assert_eq!(
+            refused(&b, "dedup/sha256\tsha256\t0\t1\t1\tdedup:int:5:ascending\tevaluate"),
+            CaseError::DedupGroup(Preview::of("sha256"))
+        );
+        assert_eq!(refused(&b, "u\tunique\t0\t1\t1\tdedup:x\tevaluate"), CaseError::Data(InputError::RecipeFields(1)));
+    }
+
+    #[test]
+    fn check_and_the_preflight_refuse_work_that_does_not_complete() {
+        let b = bench();
+        let c = prepared(&b, &io("decode-data", "80", "0000", "null"));
+        assert!(matches!(
+            b.preflight(&c),
+            Err(UsageError::Refused(name, Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 }))) if name == "io"
+        ));
+        assert!(matches!(checked(&b, &c), Err(UsageError::Refused(_, Refusal::Canonical(_)))));
+        let big = format!("[{}]", vec!["1"; 200_000].join(","));
+        let c = prepared(&b, &io("parse-program", &big, "1", "null"));
+        assert!(
+            matches!(b.preflight(&c), Err(UsageError::Refused(_, Refusal::Jlvm(e))) if e.kind() == JlvmErrorKind::Limit)
+        );
+        let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
+        assert!(matches!(checked(&b, &c), Ok(shown) if shown == "ok"));
+        let c = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
+        assert!(matches!(checked(&b, &c), Ok(shown) if shown == "error Arithmetic"));
     }
 }
