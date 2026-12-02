@@ -107,6 +107,7 @@ fn signing_vectors() -> SigningVectors {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VectorScheme {
     Ed25519,
+    Ed25519Strict,
     Ed25519Libsodium,
     P256Ecdsa,
     Secp256k1Ecdsa,
@@ -121,6 +122,7 @@ impl VectorScheme {
     fn from_name(name: &str) -> Self {
         match name {
             "Ed25519" => Self::Ed25519,
+            "Ed25519-strict" => Self::Ed25519Strict,
             "Ed25519-libsodium" => Self::Ed25519Libsodium,
             "P-256-ECDSA" => Self::P256Ecdsa,
             "secp256k1-ECDSA" => Self::Secp256k1Ecdsa,
@@ -132,10 +134,10 @@ impl VectorScheme {
         }
     }
 
-    /// Whether the scheme verifies Ed25519 signatures, under either rule.
+    /// Whether the scheme verifies Ed25519 signatures, under any of the three rules.
     fn is_ed25519(self) -> bool {
         match self {
-            Self::Ed25519 | Self::Ed25519Libsodium => true,
+            Self::Ed25519 | Self::Ed25519Strict | Self::Ed25519Libsodium => true,
             Self::P256Ecdsa
             | Self::Secp256k1Ecdsa
             | Self::Bip340
@@ -157,11 +159,11 @@ async fn ed25519() {
         .filter(|s| VectorScheme::from_name(&s.scheme).is_ed25519())
         .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
         .collect();
-    assert_eq!(rows, 410, "ed25519: verification rows under the two rules");
+    assert_eq!(rows, 627, "ed25519: verification rows under the three rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
-    let keep = scheme(&["Ed25519", "Ed25519-libsodium"]);
+    let keep = scheme(&["Ed25519", "Ed25519-strict", "Ed25519-libsodium"]);
     let cases = vectors::signatures(keep).unwrap();
-    assert_eq!(cases.len(), 419, "ed25519: every verification row and committed signature is a case");
+    assert_eq!(cases.len(), 636, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
@@ -307,6 +309,7 @@ const fn gives(op: JlvmOp) -> Gives {
         | JlvmOp::EndsWith
         | JlvmOp::Has
         | JlvmOp::Ed25519Verify
+        | JlvmOp::Ed25519VerifyStrict
         | JlvmOp::Secp256k1Verify
         | JlvmOp::Bip340Verify
         | JlvmOp::BlsVerify
@@ -417,7 +420,7 @@ const fn patched(op: JlvmOp) -> Patched {
         JlvmOp::Ecrecover => {
             Patched::Calls(&[SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE, SyscallCode::KECCAK_PERMUTE])
         }
-        JlvmOp::Ed25519Verify | JlvmOp::EcvrfVerify => Patched::Calls(&[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]),
+        JlvmOp::Ed25519Verify | JlvmOp::Ed25519VerifyStrict | JlvmOp::EcvrfVerify => Patched::Calls(&[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]),
         JlvmOp::BlsVerify | JlvmOp::BlsAggregateVerify => {
             Patched::Calls(&[SyscallCode::BLS12381_FP_MUL, SyscallCode::BLS12381_FP2_MUL])
         }
@@ -644,7 +647,8 @@ fn the_selector_reads_operations_not_names() {
             }
         }
     }
-    assert!(pairs >= 10, "only {pairs} operations' names are inside another's");
+    // 43 pairs, among them `if` in `ed25519_verify_strict` and `ed25519_verify` in `ed25519_verify_strict`
+    assert_eq!(pairs, 43, "operations' names inside another's");
     for (alias, op) in
         [("getKey", JlvmOp::Get), ("setKey", JlvmOp::Set), ("deleteKey", JlvmOp::Unset), ("size", JlvmOp::Length)]
     {

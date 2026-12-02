@@ -30,7 +30,9 @@ fn refusal(part: VerificationPart, e: &CryptoError) -> VerificationResult {
 /// Decodes just the verifying key of a scheme, to tell a malformed key from a malformed signature.
 fn key_decodes(id: SchemeId, key: &[u8]) -> Result<(), CryptoError> {
     match id {
-        SchemeId::Ed25519 | SchemeId::Ed25519Libsodium => ed25519::VerifyingKey::from_bytes(key).map(|_| ()),
+        SchemeId::Ed25519 | SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium => {
+            ed25519::VerifyingKey::from_bytes(key).map(|_| ())
+        }
         SchemeId::P256Ecdsa => ecdsa::p256::VerifyingKey::from_bytes(key).map(|_| ()),
         SchemeId::Secp256k1Ecdsa => ecdsa::secp256k1::VerifyingKey::from_bytes(key).map(|_| ()),
         SchemeId::Bip340 => schnorr::bip340::VerifyingKey::from_bytes(key).map(|_| ()),
@@ -64,7 +66,7 @@ fn verification_verdicts() {
         })
         .collect();
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
-    assert_eq!(v.verification.len(), 459, "verification cases");
+    assert_eq!(v.verification.len(), 676, "verification cases");
 }
 
 #[test]

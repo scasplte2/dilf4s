@@ -215,6 +215,7 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   keccak256: c(150, 1, "Weight"),
   blake2b256: c(115, 1, "Weight"),
   ed25519_verify: c(20000, 1, "Weight"),
+  ed25519_verify_strict: c(20000, 1, "Weight"),
   secp256k1_verify: c(7200, 1, "Weight"),
   bip340_verify: c(9000, 1, "Weight"),
   ecrecover: c(32500, 0, "None"),

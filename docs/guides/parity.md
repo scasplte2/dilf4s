@@ -93,12 +93,12 @@ reading the proved-call guest's canonical CBOR input).
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (3398): outcome (value CBOR, or kind, `op` and `cause`), gas and warnings (kind and path preview, in order) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:340`; exact warning contents at `:284`. All three drivers agree on every case (`:535`). Kind coverage: `lang/scala/jlvm/t/JlvmErrorCoverageSuite.scala:88` | gated, `rs/jlvm/tests/vectors.rs:180`, comparing kind, `op`, `cause`, gas and the ordered warnings with their previews (`:153`, warnings at `:160`). Kind coverage: `:229`. Guest: rows chosen by operation from the closed list (`rs/zk/cases/src/vectors.rs:652`): for each operation and each outcome a row shows of it, the first two rows (real inputs first, then host-built values, then sweeps), and for an operation reaching an SP1 patch up to eight real-input rows per outcome (`rs/zk/host/tests/guest_matches_native.rs:426`), a row picked by both counted once (`rs/zk/cases/src/vectors.rs:667`); every 50th row; every row with warnings; and the first row of each kind, of `var` and of each cause. Each run compares value or error, gas and warnings (`rs/zk/host/tests/guest_matches_native.rs:434`); every operation must return a value there, and a negative verdict and a refusal where it gives one (`:464`; GAP-17 closed, see section 8) | gated, `ts/jlvm/test/conformance.test.ts:69`, comparing the same. Kind coverage: `:119` |
-| `aliases` (4) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:357` | gated, `rs/jlvm/tests/vectors.rs:122`; also every program that parses (3,321 case rows and both spellings of each alias) round-trips with its id, and the 67 that do not are exactly `jlvm_parse_refusals_v1.tsv`'s (`:282`, `rs/jlvm/tests/common/programs.rs:4`). Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:105`; `ts/core/test/jlvm-errors.test.ts:51` |
+| `cases` (3432): outcome (value CBOR, or kind, `op` and `cause`), gas and warnings (kind and path preview, in order) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:340`; exact warning contents at `:284`. All three drivers agree on every case (`:535`). Kind coverage: `lang/scala/jlvm/t/JlvmErrorCoverageSuite.scala:88` | gated, `rs/jlvm/tests/vectors.rs:180`, comparing kind, `op`, `cause`, gas and the ordered warnings with their previews (`:153`, warnings at `:160`). Kind coverage: `:229`. Guest: rows chosen by operation from the closed list (`rs/zk/cases/src/vectors.rs:652`): for each operation and each outcome a row shows of it, the first two rows (real inputs first, then host-built values, then sweeps), and for an operation reaching an SP1 patch up to eight real-input rows per outcome (`rs/zk/host/tests/guest_matches_native.rs:426`), a row picked by both counted once (`rs/zk/cases/src/vectors.rs:667`); every 50th row; every row with warnings; and the first row of each kind, of `var` and of each cause. Each run compares value or error, gas and warnings (`rs/zk/host/tests/guest_matches_native.rs:434`); every operation must return a value there, and a negative verdict and a refusal where it gives one (`:464`; GAP-17 closed, see section 8) | gated, `ts/jlvm/test/conformance.test.ts:69`, comparing the same. Kind coverage: `:119` |
+| `aliases` (4) | gated, `lang/scala/jlvm/t/JlvmVectors.scala:357` | gated, `rs/jlvm/tests/vectors.rs:122`; also every program that parses (3,355 case rows and both spellings of each alias) round-trips with its id, and the 67 that do not are exactly `jlvm_parse_refusals_v1.tsv`'s (`:282`, `rs/jlvm/tests/common/programs.rs:4`). Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:105`; `ts/core/test/jlvm-errors.test.ts:51` |
 | `jlvm_parse_refusals_v1.tsv` (67): the cases whose program the parser refuses, and the kind | gated, regenerated and compared at `lang/scala/jlvm/t/JlvmVectors.scala:350` | gated, `rs/jlvm/tests/common/programs.rs:4` | gated, `ts/jlvm/test/render.test.ts:14` |
 | `decodings` (6): refusal order of a canonical form | gated, `lang/scala/jlvm/t/JlvmVectors.scala:616` | gated, `rs/jlvm/tests/vectors.rs:262`. Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:95` |
 
-Every one of the 93 operations has at least 28 case rows (counted 2026-11-30). The SP1 guest's coverage test
+Every one of the 94 operations has at least 28 case rows (counted 2026-11-30). The SP1 guest's coverage test
 (`rs/zk/host/tests/guest_matches_native.rs:464`) fails when any operation of the closed list has no row returning a
 value (GAP-11 closed; see section 8). Warnings are pinned by content: each case records every warning's kind and path
 preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-12 closed; see section 8).
@@ -165,7 +165,7 @@ coverage: `lang/scala/crypto/t/CryptoRefusalCoverageSuite.scala:195`.
 | `bip32Secp256k1`, with `publicDerivation` | gated | gated, `rs/signing/tests/signing_vectors.rs:153` | gated, `ts/signing/test/derivation.test.ts:288` |
 | `ed25519Bip32` (Icarus) | gated | gated, `rs/signing/tests/signing_vectors.rs:153`; `rs/signing/tests/verification_vectors.rs:71` | gated, `ts/signing/test/derivation.test.ts:332` |
 | `blsPop` (3) | gated | gated, `rs/signing/tests/signing_vectors.rs:123`; `rs/signing/tests/verification_vectors.rs:100`. Guest: verification | gated, `ts/signing/test/signing-conformance.test.ts:301` |
-| `verification` (459): verdicts, or the part refused and its kind | gated | gated, `rs/signing/tests/verification_vectors.rs:44`. Coverage: `:115`. Guest: verdicts, and a refusal's kind but not the part refused (it verifies the pair in one call; `rs/zk/cases/src/vectors.rs:153`) | gated, `ts/signing/test/signing-conformance.test.ts:144`. Coverage: `:221` |
+| `verification` (676): verdicts, or the part refused and its kind | gated | gated, `rs/signing/tests/verification_vectors.rs:44`. Coverage: `:115`. Guest: verdicts, and a refusal's kind but not the part refused (it verifies the pair in one call; `rs/zk/cases/src/vectors.rs:153`) | gated, `ts/signing/test/signing-conformance.test.ts:144`. Coverage: `:221` |
 | `keyDecoding` (103) | gated | gated, `rs/signing/tests/signing_vectors.rs:236` (signing keys), `rs/signing/tests/verification_vectors.rs:136` (verifying keys) | gated, `ts/signing/test/signing-conformance.test.ts:257` |
 | `paths` (54): `InvalidPath` by refusal | gated | gated, `rs/signing/tests/verification_vectors.rs:157`. Coverage: `:176` | gated, `ts/signing/test/signing-conformance.test.ts:274` |
 | `keyRefusals` (23) | gated | gated, `rs/signing/tests/signing_vectors.rs:288`. Coverage: `:302` | gated, `ts/signing/test/signing-conformance.test.ts:211` |
@@ -265,9 +265,9 @@ Java's `KesError` (`Malformed`, `InconsistentKey`), `CryptoError` (`InvalidEncod
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §1.1 Ed25519: RFC 8032 sign, ZIP-215 verify | `lang/scala/crypto/m/signing/Ed25519.scala:41` (sign), `:49` (verify) | `rs/signing/src/ed25519.rs:192` (sign), `:113` (verify) | `ts/signing/src/ed25519.ts:93`, ZIP-215 rule at `:43` |
-| §1.1 libsodium rule (Cardano KES leaves) | `lang/scala/crypto/m/signing/Ed25519.scala:101` | `rs/signing/src/ed25519.rs:125` | `ts/signing/src/ed25519.ts:52` |
-| §1.1 RFC 8032 strict verifier (optional) | `lang/scala/crypto/m/signing/Ed25519.scala:53` (`strictVerifier`) | not offered | not offered |
+| §1.1 Ed25519: RFC 8032 sign, ZIP-215 verify | `lang/scala/crypto/m/signing/Ed25519.scala:41` (sign), `:49` (verify) | `rs/signing/src/ed25519.rs:219` (sign), `:114` (verify) | `ts/signing/src/ed25519.ts:114`, ZIP-215 rule at `:43` |
+| §1.1 libsodium rule (Cardano KES leaves) | `lang/scala/crypto/m/signing/Ed25519.scala:103` | `rs/signing/src/ed25519.rs:145` | `ts/signing/src/ed25519.ts:66` |
+| §1.1 strict verification (RFC 8032 §5.1.7: canonical `A` and `R`, neither of small order, cofactored) | `lang/scala/crypto/m/signing/Ed25519.scala:57` (`strictVerifier`), `:123` | `rs/signing/src/ed25519.rs:132` (`verify_strict`) | `ts/signing/src/ed25519.ts:57` (`verifyStrictRule`) |
 | §1.2 Ed25519-BIP32 signing | `lang/scala/crypto/m/keys/Ed25519Bip32.scala:55` | `rs/signing/src/ed25519_bip32.rs:74` (`sign` feature) | `ts/signing/src/ed25519.ts:148` |
 | §1.3 ECDSA P-256, secp256k1: RFC 6979, low-S, compressed SEC1 keys | `lang/scala/crypto/m/signing/P256.scala:24`; `lang/scala/crypto/m/signing/Secp256k1.scala:75` (codec), `:107` (signer) | `rs/signing/src/ecdsa.rs:199` (`p256`), `:204` (`secp256k1`) | `ts/signing/src/ecdsa.ts:83`, `:84` |
 | §1.4 BIP-340 (32-byte message type) | `lang/scala/crypto/m/signing/Secp256k1.scala:168` (`bip340SignWithAux`), `:175` (verify) | `rs/signing/src/schnorr.rs:148` (sign), `:206` (`bip340::verify_bytes`) | `ts/signing/src/schnorr.ts:165`; `Message32` at `:38` |
@@ -405,7 +405,7 @@ schema's side only" (line 336), and its alias check as the form and the identity
 
 #### The operations (`jlvm-op`, `shared/schemas/jlvm.cddl:40`)
 
-93 operations, each with one handler in each language. Each language checks the handler set against the generated
+94 operations, each with one handler in each language. Each language checks the handler set against the generated
 list: `lang/scala/jlvm/t/OpDispatchSuite.scala:33`, `ts/jlvm/test/dispatch.test.ts:16` and `:32`, and in Rust the exhaustive
 `match` over the generated `Op`.
 
@@ -419,12 +419,12 @@ list: `lang/scala/jlvm/t/OpDispatchSuite.scala:33`, `ts/jlvm/test/dispatch.test.
 | §5.3 | arrays | 8 | `merge`, `in`, `intersect`, `unique`, `slice`, `reverse`, `flatten`, `exists` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
 | §5.4 | objects | 8 | `keys`, `values`, `entries`, `get`, `has`, `set`, `unset`, `typeof` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
 | §5.5 | bytes and hashing | 9 | `hex`, `unhex`, `hex_to_int`, `bytes_to_int`, `int_to_bytes`, `sha256`, `sha3_256`, `keccak256`, `blake2b256` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
-| §6 | signatures | 6 | `ed25519_verify`, `secp256k1_verify`, `bip340_verify`, `ecrecover`, `bls_verify`, `bls_aggregate_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:228` | `ts/jlvm/src/crypto.ts:621` |
+| §6 | signatures | 7 | `ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`, `ecrecover`, `bls_verify`, `bls_aggregate_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:228` | `ts/jlvm/src/crypto.ts:621` |
 | §6 | BN254, Poseidon, Groth16, ECVRF | 7 | `poseidon`, `pmt_verify`, `groth16_verify`, `ecvrf_verify`, `bn254_add`, `bn254_mul`, `bn254_pairing` | `lang/scala/jlvm/m/ZkOps.scala:32` | `rs/jlvm/src/crypto.rs:228` | `ts/jlvm/src/crypto.ts:621` |
 | §6 | sigma | 2 | `sigma_verify`, `schnorr_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:228` | `ts/jlvm/src/crypto.ts:621` |
 | §6 | authenticated structures | 5 | `merkle_verify`, `merkle_consistency_verify`, `trie_verify`, `trie_prefix_verify`, `trie_range_verify` | `lang/scala/jlvm/m/ProofOps.scala:33` | `rs/jlvm/src/crypto.rs:228` | `ts/jlvm/src/crypto.ts:621` |
 
-All 93 pass every vector case in all three languages. The Rust backend in the SP1 guest runs the sample described in
+All 94 pass every vector case in all three languages. The Rust backend in the SP1 guest runs the sample described in
 section 2.
 
 ## 4. Limits (`shared/schemas/limits.cddl`)

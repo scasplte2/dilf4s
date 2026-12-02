@@ -577,7 +577,7 @@ func EncodeJlvmSite(x JlvmSite, at core.Encoding) (core.Value, error) {
 
 // DecodeJlvmSite is the alternative of JlvmSite that v is: a record by its keys, a text by itself.
 func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"})
+	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"})
 	if err != nil {
 		return nil, err
 	}
@@ -733,42 +733,44 @@ func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
 	case 74:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEd25519Verify}, nil
 	case 75:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSecp256k1Verify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEd25519VerifyStrict}, nil
 	case 76:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBip340Verify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSecp256k1Verify}, nil
 	case 77:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcrecover}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBip340Verify}, nil
 	case 78:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcrecover}, nil
 	case 79:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsAggregateVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsVerify}, nil
 	case 80:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPoseidon}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsAggregateVerify}, nil
 	case 81:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPmtVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPoseidon}, nil
 	case 82:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGroth16Verify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPmtVerify}, nil
 	case 83:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcvrfVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGroth16Verify}, nil
 	case 84:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Add}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcvrfVerify}, nil
 	case 85:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Mul}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Add}, nil
 	case 86:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Pairing}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Mul}, nil
 	case 87:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSchnorrVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Pairing}, nil
 	case 88:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSigmaVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSchnorrVerify}, nil
 	case 89:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSigmaVerify}, nil
 	case 90:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleConsistencyVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleVerify}, nil
 	case 91:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleConsistencyVerify}, nil
 	case 92:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTriePrefixVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieVerify}, nil
 	case 93:
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTriePrefixVerify}, nil
+	case 94:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieRangeVerify}, nil
 	}
 	return nil, core.UnknownAlternative(i)

@@ -199,6 +199,13 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
     '{"ed25519_verify": [{"var": "key"}, {"var": "message"}, {"var": "signature"}]}',
     `{"key": "0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "message": "0x5a63617368", "signature": "0x01${"00".repeat(63)}"}`,
   ),
+  ed25519_verify_strict: sig(
+    "[key32, message, signature64]: Ed25519 under strict rules: canonical key and R, neither of small order, then ZIP-215's check. Malformed input is a Crypto error; a signature that does not verify is false.",
+    [3, 3],
+    [p("key", "bytes"), p("message", "bytes"), p("signature", "bytes")],
+    '{"ed25519_verify_strict": [{"var": "key"}, {"var": "message"}, {"var": "signature"}]}',
+    `{"key": "0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "message": "0x5a63617368", "signature": "0x01${"00".repeat(63)}"}`,
+  ),
   secp256k1_verify: sig(
     "[key33, message, signature64]: ECDSA over SHA-256 of the message; compact r||s, low-S.",
     [3, 3],

@@ -172,6 +172,7 @@ object OpCoverageCases extends IOApp {
     val m32 = ByteVector.fill(32)(7)
     val bip340 = secp.bip340SignWithAux(schnorr.signing, Message32.from(m32).fixture, ByteVector.fill(32)(0)).fixture
     scheme(Op.Ed25519Verify, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
+    scheme(Op.Ed25519VerifyStrict, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
     scheme(Op.Secp256k1Verify, ec.verifying.bytes, secp.ecdsaSigner.sign(ec.signing, message).bytes, message, other) ++
     scheme(Op.Bip340Verify, schnorr.verifying.bytes, bip340.bytes, m32, ByteVector.fill(32)(8)) :+
     probe("a message not 32 bytes", Op.Bip340Verify, CBytes(schnorr.verifying.bytes), CBytes(message), CBytes(bip340.bytes))
@@ -180,7 +181,8 @@ object OpCoverageCases extends IOApp {
   /**
    * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v1.json`'s small-order
    * rows: a key and an `R` with one, and `x = 0` with the sign bit set. Each verifies; the challenge hashes the
-   * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first.
+   * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first. Each is
+   * also run under `ed25519_verify_strict`, which refuses non-canonical and small-order points: false.
    */
   val nonCanonicalEd25519: List[Case] = {
     val zcash = "5a63617368"
@@ -192,7 +194,10 @@ object OpCoverageCases extends IOApp {
       ("an R with y = p + 1", "01" + "00" * 31, "ee" + "ff" * 30 + "7f" + "00" * 32),
       ("an R with y = p + 1 and the sign bit, a key with x = 0 and the sign bit", "01" + "00" * 30 + "80", pPlus1Signed + "00" * 32),
       ("a key and an R with y = p + 1 and the sign bit", pPlus1Signed, pPlus1Signed + "00" * 32)
-    ).map { case (name, pk, sig) => probe(s"non-canonical: $name", Op.Ed25519Verify, bytes(pk), bytes(zcash), bytes(sig)) }
+    ).flatMap {
+      case (name, pk, sig) =>
+        List(Op.Ed25519Verify, Op.Ed25519VerifyStrict).map(op => probe(s"non-canonical: $name", op, bytes(pk), bytes(zcash), bytes(sig)))
+    }
   }
 
   /**

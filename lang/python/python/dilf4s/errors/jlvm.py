@@ -85,6 +85,7 @@ JlvmSite: TypeAlias = Literal[
     "keccak256",
     "blake2b256",
     "ed25519_verify",
+    "ed25519_verify_strict",
     "secp256k1_verify",
     "bip340_verify",
     "ecrecover",

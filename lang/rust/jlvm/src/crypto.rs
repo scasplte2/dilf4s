@@ -92,6 +92,14 @@ pub trait CryptoBackend {
     /// Ed25519 under ZIP-215: decode the 32-byte key, then the 64-byte signature, then verify.
     fn ed25519_verify(&self, key: &[u8], message: &[u8], signature: &[u8])
     -> core::result::Result<bool, CryptoFailure>;
+    /// Ed25519 under strict rules (canonical `A` and `R`, neither of small order): decode the key under ZIP-215, then
+    /// the signature, then verify.
+    fn ed25519_verify_strict(
+        &self,
+        key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> core::result::Result<bool, CryptoFailure>;
     /// ECDSA over secp256k1 (SHA-256 of the message, compact low-S): decode the key, then the signature, then verify.
     fn secp256k1_verify(
         &self,
@@ -233,6 +241,9 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
     match op {
         Op::Ed25519Verify => {
             triple(op, args).and_then(|(k, m, s)| backend.ed25519_verify(k, m, s).map(Value::Bool).map_err(fail))
+        }
+        Op::Ed25519VerifyStrict => {
+            triple(op, args).and_then(|(k, m, s)| backend.ed25519_verify_strict(k, m, s).map(Value::Bool).map_err(fail))
         }
         Op::Secp256k1Verify => {
             triple(op, args).and_then(|(k, m, s)| backend.secp256k1_verify(k, m, s).map(Value::Bool).map_err(fail))

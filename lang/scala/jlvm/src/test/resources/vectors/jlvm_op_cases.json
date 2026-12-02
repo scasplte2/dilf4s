@@ -9252,6 +9252,131 @@
       "data" : "{\"a0\":{\"k\":1},\"a1\":{\"k\":1},\"a2\":{\"k\":1}}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: no arguments",
+      "program" : "{\"ed25519_verify_strict\":[]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × null",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × boolean",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":false}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × integer",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":7}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × rational",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":2.5}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × string",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × bytes",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":\"0x01\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × array",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[1,2]}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 1 × object",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":{\"k\":1}}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × null",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × boolean",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":false,\"a1\":false}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × integer",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":7,\"a1\":7}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × rational",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":2.5,\"a1\":2.5}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × string",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"ab\",\"a1\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × bytes",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x01\",\"a1\":\"0x01\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × array",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":[1,2],\"a1\":[1,2]}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 2 × object",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":{\"k\":1},\"a1\":{\"k\":1}}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × null",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × boolean",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":false,\"a1\":false,\"a2\":false}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × integer",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":7,\"a1\":7,\"a2\":7}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × rational",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":2.5,\"a1\":2.5,\"a2\":2.5}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × string",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"ab\",\"a1\":\"ab\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × bytes",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x01\",\"a1\":\"0x01\",\"a2\":\"0x01\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × array",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":[1,2],\"a1\":[1,2],\"a2\":[1,2]}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: 3 × object",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"k\":1},\"a1\":{\"k\":1},\"a2\":{\"k\":1}}"
+    },
+    {
       "name" : "dilf4s secp256k1_verify: no arguments",
       "program" : "{\"secp256k1_verify\":[]}",
       "data" : "{}"
@@ -11922,6 +12047,26 @@
       "data" : "{\"a0\":1,\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: verifies",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: another message",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"a1\":\"0x7472616e7366657220393920746f20657665\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: short signature",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: a number for the key",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}"
+    },
+    {
       "name" : "dilf4s secp256k1_verify: verifies",
       "program" : "{\"secp256k1_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0x024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766\",\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0xc318b82b06e5974f2641ce82a7774c10d1c27b60bb1697c670488c7c4169640947d474aad18aef03eb3860fc3f86d638c232a7f9b7e0a24ebf11e14ef0041900\"}"
@@ -12898,8 +13043,18 @@
       "data" : "{\"a0\":\"0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: a key with y = p",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
       "name" : "dilf4s ed25519_verify: non-canonical: a key with y = p + 1 and the sign bit",
       "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: a key with y = p + 1 and the sign bit",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0x01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
@@ -12908,13 +13063,28 @@
       "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000000\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: an R with y = p + 1",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000000\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
       "name" : "dilf4s ed25519_verify: non-canonical: an R with y = p + 1 and the sign bit, a key with x = 0 and the sign bit",
       "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000080\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: an R with y = p + 1 and the sign bit, a key with x = 0 and the sign bit",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0100000000000000000000000000000000000000000000000000000000000080\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
       "name" : "dilf4s ed25519_verify: non-canonical: a key and an R with y = p + 1 and the sign bit",
       "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: non-canonical: a key and an R with y = p + 1 and the sign bit",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"a1\":\"0x5a63617368\",\"a2\":\"0xeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000\"}"
     },
     {

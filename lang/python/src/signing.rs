@@ -98,7 +98,7 @@ fn signing_decode_verifying_key(scheme_name: &Bound<'_, PyAny>, key: &Bound<'_, 
         let k = bytes(key)?;
         let e = crypto(py);
         let out: Vec<u8> = match id {
-            SchemeId::Ed25519 | SchemeId::Ed25519Libsodium => {
+            SchemeId::Ed25519 | SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium => {
                 ed25519::VerifyingKey::from_bytes(&k).map_err(e)?.as_bytes().to_vec()
             }
             SchemeId::P256Ecdsa => ecdsa::p256::VerifyingKey::from_bytes(&k).map_err(e)?.as_bytes().to_vec(),
