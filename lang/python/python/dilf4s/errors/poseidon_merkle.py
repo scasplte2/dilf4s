@@ -6,7 +6,7 @@ Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 
-PoseidonMerkleErrorKind: TypeAlias = Literal["Position", "Depth", "OccupiedPosition", "Encoding"]
+PoseidonMerkleErrorKind: TypeAlias = Literal["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"]
 
 
 @final
@@ -63,4 +63,19 @@ class Encoding:
     kind: Literal["Encoding"] = field(default="Encoding", init=False)
 
 
-PoseidonMerkleError: TypeAlias = Position | Depth | OccupiedPosition | Encoding
+@final
+@dataclass(frozen=True, slots=True)
+class DepthMismatch:
+    """A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
+
+    Attributes:
+        expected: The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+        actual: The proof's number of siblings: normative.
+    """
+
+    expected: int
+    actual: int
+    kind: Literal["DepthMismatch"] = field(default="DepthMismatch", init=False)
+
+
+PoseidonMerkleError: TypeAlias = Position | Depth | OccupiedPosition | Encoding | DepthMismatch

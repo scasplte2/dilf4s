@@ -17,14 +17,16 @@ use crate::value::Value;
 
 /// A hash refusal, by kind (docs/specs/conformance.md section 6): generated from `shared/schemas/hash-errors.cddl`, as
 /// the reference's and the TypeScript SDK's are. Caller text is held as a [`Preview`], never as itself.
-pub use crate::generated::hash_errors::{ExpansionRefusal, HashError, HashErrorKind};
+pub use crate::generated::hash_errors::{ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind};
 
 use crate::error::size;
 
 /// A hash function with a fixed output.
 pub trait Hasher {
+    /// The algorithm, as an error names it.
+    const ALGORITHM: HashAlgorithm;
     /// The name the specs and vectors use (`"SHA-256"`, `"BLAKE2b-256"`, ...).
-    const NAME: &'static str;
+    const NAME: &'static str = Self::ALGORITHM.wire();
     /// The output size in bytes.
     const OUTPUT_SIZE: usize;
     /// The output, as a fixed-size byte array.
@@ -55,13 +57,13 @@ pub trait Hasher {
 }
 
 macro_rules! hasher {
-    ($(#[$doc:meta])* $name:ident, $label:literal, $size:literal, $imp:ty) => {
+    ($(#[$doc:meta])* $name:ident, $size:literal, $imp:ty) => {
         $(#[$doc])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum $name {}
 
         impl Hasher for $name {
-            const NAME: &'static str = $label;
+            const ALGORITHM: HashAlgorithm = HashAlgorithm::$name;
             const OUTPUT_SIZE: usize = $size;
             type Output = [u8; $size];
             type State = $imp;
@@ -87,45 +89,41 @@ macro_rules! hasher {
 
 hasher!(
     /// SHA-256 (FIPS 180-4).
-    Sha256, "SHA-256", 32, sha2::Sha256
+    Sha256, 32, sha2::Sha256
 );
 hasher!(
     /// SHA-512 (FIPS 180-4).
-    Sha512, "SHA-512", 64, sha2::Sha512
+    Sha512, 64, sha2::Sha512
 );
 hasher!(
     /// SHA3-256 (FIPS 202).
-    Sha3_256, "SHA3-256", 32, sha3::Sha3_256
+    Sha3_256, 32, sha3::Sha3_256
 );
 hasher!(
     /// SHA3-512 (FIPS 202).
-    Sha3_512, "SHA3-512", 64, sha3::Sha3_512
+    Sha3_512, 64, sha3::Sha3_512
 );
 hasher!(
     /// Keccak-256 as Ethereum uses it: the pre-standard padding, not SHA3-256's.
-    Keccak256, "Keccak-256", 32, sha3::Keccak256
+    Keccak256, 32, sha3::Keccak256
 );
 hasher!(
     /// `BLAKE2b` with a 32-byte output parameter (RFC 7693), not a truncated BLAKE2b-512.
-    Blake2b256, "BLAKE2b-256", 32, blake2::Blake2b<blake2::digest::consts::U32>
+    Blake2b256, 32, blake2::Blake2b<blake2::digest::consts::U32>
 );
 hasher!(
     /// `BLAKE2b-512` (RFC 7693).
-    Blake2b512, "BLAKE2b-512", 64, blake2::Blake2b512
+    Blake2b512, 64, blake2::Blake2b512
 );
 
 /// The bytes of a digest of `width` bytes from its hex (canonical-encoding.md section 4): an optional `0x`, then exactly
 /// `2 * width` ASCII hex digits, either case. Digits past that width are refused as `InvalidLength` before the text is
 /// decoded, reading at most one digit past it (conformance.md section 8): a byte that is not a hex digit within that
 /// reach is `InvalidHex` at its offset, the same offset in every language's string units.
-fn digest_bytes(algorithm: &str, width: usize, text: &str) -> Result<Vec<u8>, HashError> {
+fn digest_bytes(algorithm: HashAlgorithm, width: usize, text: &str) -> Result<Vec<u8>, HashError> {
     let (from, digits): (usize, &str) = text.strip_prefix("0x").map_or((0, text), |d| (2, d));
     let at = |offset: usize| HashError::InvalidHex { offset: size(from.saturating_add(offset)) };
-    let length = |actual: usize| HashError::InvalidLength {
-        algorithm: algorithm.into(),
-        expected: size(width),
-        actual: size(actual),
-    };
+    let length = |actual: usize| HashError::InvalidLength { algorithm, expected: size(width), actual: size(actual) };
     let span = width.saturating_mul(2);
     if digits.len() > span {
         let reach = digits.as_bytes().get(..span.saturating_add(1)).unwrap_or(digits.as_bytes());
@@ -146,7 +144,7 @@ fn digest_bytes(algorithm: &str, width: usize, text: &str) -> Result<Vec<u8>, Ha
 /// an empty DST (`EmptyDst`), and a length outside `1..=`[`HashAlgorithm::expansion_limit`] (`OutputLength`).
 fn xmd<H: Hasher>(block: usize, message: &[&[u8]], dst: &[u8], length: usize) -> Result<Vec<u8>, HashError> {
     let limit = H::OUTPUT_SIZE.saturating_mul(255).min(65_535);
-    let refused = |refusal| HashError::InvalidExpansion { refusal, algorithm: H::NAME.into(), limit: size(limit) };
+    let refused = |refusal| HashError::InvalidExpansion { refusal, algorithm: H::ALGORITHM, limit: size(limit) };
     if dst.is_empty() {
         return Err(refused(ExpansionRefusal::EmptyDst));
     }
@@ -195,7 +193,7 @@ impl<H: Hasher> Digest<H> {
     /// A digest from its bytes, which must be exactly the output size.
     pub fn from_slice(bytes: &[u8]) -> Result<Self, HashError> {
         H::output_from_slice(bytes).map(Self::from_output).ok_or_else(|| HashError::InvalidLength {
-            algorithm: H::NAME.into(),
+            algorithm: H::ALGORITHM,
             expected: size(H::OUTPUT_SIZE),
             actual: size(bytes.len()),
         })
@@ -204,7 +202,7 @@ impl<H: Hasher> Digest<H> {
     /// A digest from its hex: an optional `0x`, then exactly twice the output size in hex digits, either case
     /// ([`HashAlgorithm::digest_from_hex`]).
     pub fn from_hex(text: &str) -> Result<Self, HashError> {
-        digest_bytes(H::NAME, H::OUTPUT_SIZE, text).and_then(|b| Self::from_slice(&b))
+        digest_bytes(H::ALGORITHM, H::OUTPUT_SIZE, text).and_then(|b| Self::from_slice(&b))
     }
 
     /// The digest bytes.
@@ -372,56 +370,16 @@ impl<H: Hasher> TaggedHash<H> {
     }
 }
 
-/// A hash function chosen at run time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum HashAlgorithm {
-    /// [`Sha256`].
-    Sha256,
-    /// [`Sha512`].
-    Sha512,
-    /// [`Sha3_256`].
-    Sha3_256,
-    /// [`Sha3_512`].
-    Sha3_512,
-    /// [`Keccak256`].
-    Keccak256,
-    /// [`Blake2b256`].
-    Blake2b256,
-    /// [`Blake2b512`].
-    Blake2b512,
-}
-
+// `HashAlgorithm`, a hash function chosen at run time, is generated (`hash-algorithm`); its operations are here.
 impl HashAlgorithm {
-    /// Every algorithm.
-    pub const ALL: [Self; 7] = [
-        Self::Sha256,
-        Self::Sha512,
-        Self::Sha3_256,
-        Self::Sha3_512,
-        Self::Keccak256,
-        Self::Blake2b256,
-        Self::Blake2b512,
-    ];
-
     /// The name the specs and vectors use.
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Sha256 => Sha256::NAME,
-            Self::Sha512 => Sha512::NAME,
-            Self::Sha3_256 => Sha3_256::NAME,
-            Self::Sha3_512 => Sha3_512::NAME,
-            Self::Keccak256 => Keccak256::NAME,
-            Self::Blake2b256 => Blake2b256::NAME,
-            Self::Blake2b512 => Blake2b512::NAME,
-        }
+        self.wire()
     }
 
     /// The algorithm with this name.
     pub fn from_name(name: &str) -> Result<Self, HashError> {
-        Self::ALL
-            .into_iter()
-            .find(|a| a.name() == name)
-            .ok_or_else(|| HashError::UnknownAlgorithm { name: Preview::of(name) })
+        Self::from_wire(name).ok_or_else(|| HashError::UnknownAlgorithm { name: Preview::of(name) })
     }
 
     /// The output size in bytes.
@@ -453,7 +411,7 @@ impl HashAlgorithm {
     /// length), `InvalidLength` for any other number of digits; digits past the width are refused reading at most one
     /// past it, before the text is decoded.
     pub fn digest_from_hex(self, text: &str) -> Result<Vec<u8>, HashError> {
-        digest_bytes(self.name(), self.output_size(), text)
+        digest_bytes(self, self.output_size(), text)
     }
 
     /// RFC 9380 section 5.3.1 `expand_message_xmd`: `length` uniform bytes from the message, the concatenation of

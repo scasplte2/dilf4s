@@ -179,8 +179,14 @@ export function decodeWithin<T>(codec: Codec<T>, value: Value, maxWeight: bigint
   if (!isValue(value)) return notAValue();
   if (!isBigint(maxWeight)) return decodeFailure("the weight budget is not a bigint");
   const budget = maxWeight < 0n ? 0n : maxWeight > MAX_WEIGHT ? MAX_WEIGHT : maxWeight;
-  return value.weight > budget ? err(failure(`the value weighs over ${budget.toString()}`)) : decodeAny(codec, value);
+  return value.weight > budget ? err(overWeight(budget)) : decodeAny(codec, value);
 }
+
+/**
+ * {@link decodeWithin}'s refusal of a value heavier than `maxWeight`: a constructor that takes a model's typed parts, and
+ * bounds them by the weight of the value they encode, refuses them with the same failure.
+ */
+export const overWeight = (maxWeight: bigint): DecodeFailure => failure(`the value weighs over ${maxWeight.toString()}`);
 
 // The entry points walk `codec` themselves, never through its own methods: one of this module's is walked as its
 // `encode` and `decode` walk it (the value and depth already checked), at no extra cost, and a codec made otherwise is

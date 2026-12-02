@@ -238,6 +238,8 @@ describe("every kind of the proof families has a row, or is exempt", () => {
     Position: "row",
     Depth: "exempt",
     OccupiedPosition: "exempt",
+    // only verifying reaches it, which no refusals_v1.json row does: jlvm_v1.json's pmt_verify rows pin it
+    DepthMismatch: "exempt",
     Encoding: "row",
   };
   const merkleRows = loadVectors("merkle_v1.json", models.merkleVectors.MerkleVectors).malformed.map((r) => r.error);

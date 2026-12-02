@@ -8,7 +8,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use dilf4s_core::codec::Codec;
+use dilf4s_core::codec::{Codec, over_weight};
 use dilf4s_core::generated::trie::{TRIE_PROOF, TrieBranch, TrieChildren, TrieLeaf, TrieRecord, TrieSegment, TrieStub};
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
@@ -54,6 +54,28 @@ fn segment(w: &TrieSegment) -> Result<Bits, TrieError> {
     })
 }
 
+/// The weight of the value `records` encode (`trie-proof`, as [`Value::weight`] counts it), if at most `limit`; the
+/// count stops past it, so it reads at most the records within the limit, and builds nothing. A map weighs 1 and each
+/// entry its one-letter key's 2 and its value's; bytes weigh 1 and their length; a children code and a segment count
+/// weigh 1 (the schema bounds a count below `2^63`, so it has no whole 64-bit limb; a record with a larger one has no
+/// value, and its segment is refused when it is checked). So a segment weighs `7 + |b|`, a stub `4 + |h|`, a leaf
+/// `6 + segment + |v|` and a branch `6 + segment`, `3 + |v|` more with a value; the array weighs 1 more.
+pub(crate) fn records_weight(records: &[TrieRecord], limit: u64) -> Option<u64> {
+    let bytes = |b: &[u8]| u64::try_from(b.len()).unwrap_or(u64::MAX);
+    let segment = |s: &TrieSegment| 7u64.saturating_add(bytes(&s.b));
+    records.iter().try_fold(1u64, |spent, record| {
+        let weight = match record {
+            TrieRecord::TrieStub(TrieStub { h }) => 4u64.saturating_add(bytes(h)),
+            TrieRecord::TrieLeaf(TrieLeaf { s, v }) => 6u64.saturating_add(segment(s)).saturating_add(bytes(v)),
+            TrieRecord::TrieBranch(TrieBranch { s, v, .. }) => 6u64
+                .saturating_add(segment(s))
+                .saturating_add(v.as_deref().map_or(0, |v| 3u64.saturating_add(bytes(v)))),
+        };
+        let spent = spent.saturating_add(weight);
+        (spent <= limit).then_some(spent)
+    })
+}
+
 fn wire_segment(bits: &Bits) -> TrieSegment {
     TrieSegment { n: bits.len(), b: bits.padded_bytes().to_vec() }
 }
@@ -88,12 +110,22 @@ impl<H: Hasher> TrieProof<H> {
     /// [`crate::MAX_PROOF_WEIGHT`] is `Encoding`, refused before it is decoded.
     pub fn from_value(value: &Value) -> Result<Self, TrieError> {
         let records = TRIE_PROOF.decode_within(value, crate::MAX_PROOF_WEIGHT).map_err(encoding)?;
-        Self::from_records(&records)
+        Self::rebuilt(&records)
     }
 
     /// Rebuilds the tree from pre-order records, with every check of docs/specs/trie.md §5: segment padding and
-    /// length, digest lengths, masks against the branch invariant, missing children and trailing records.
+    /// length, digest lengths, masks against the branch invariant, missing children and trailing records. Records whose
+    /// value would weigh over [`crate::MAX_PROOF_WEIGHT`] are `Encoding`, the refusal [`TrieProof::from_value`] gives
+    /// their value, counted ([`records_weight`]) before a record is checked or a node built.
     pub fn from_records(records: &[TrieRecord]) -> Result<Self, TrieError> {
+        if records_weight(records, crate::MAX_PROOF_WEIGHT).is_none() {
+            return Err(encoding(over_weight(crate::MAX_PROOF_WEIGHT)));
+        }
+        Self::rebuilt(records)
+    }
+
+    /// [`TrieProof::from_records`] of records already within the weight: those decoded from a bounded value.
+    fn rebuilt(records: &[TrieRecord]) -> Result<Self, TrieError> {
         let mut nodes: Vec<Node<H>> = Vec::with_capacity(records.len());
         let mut stack: Vec<Open> = Vec::new();
         let mut finished = false;

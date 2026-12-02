@@ -9,7 +9,7 @@ import { MAX_PROOF_WEIGHT } from "@kd5ujc/dilf4s-proofs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, messageOf, parse, parseValue, toWire, type JlvmError } from "../src/index.js";
+import { Bindings, evaluate, MAX_RESULT_WEIGHT, messageOf, parse, parseValue, toWire, type JlvmError } from "../src/index.js";
 import { built, expectErr, expectOk, loadVectors } from "./vectors.js";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
@@ -49,7 +49,7 @@ const REASON_TYPES = ["ArgumentCount", "ArithmeticReason", "CallName", "CryptoRe
 
 describe("the JLVM's errors are typed", () => {
   it("reads exactly the package's source files", () => {
-    expect(FILES).toEqual(["ast.ts", "bindings.ts", "crypto.ts", "error.ts", "gas.ts", "index.ts", "machine.ts", "node.ts", "op.ts", "ops.ts", "radix.ts", "ratio.ts", "render.ts", "surface.ts", "values.ts"]);
+    expect(FILES).toEqual(["ast.ts", "bindings.ts", "crypto.ts", "error.ts", "gas.ts", "index.ts", "io-charges.ts", "machine.ts", "node.ts", "op.ts", "ops.ts", "radix.ts", "ratio.ts", "render.ts", "surface.ts", "values.ts"]);
   });
 
   it("never throws", () => {
@@ -201,6 +201,20 @@ describe("each failure carries its typed reason and retained cause", () => {
       reason: { kind: "Refused", role: "argument", cause: { kind: "Trie", error: { kind: "TooLarge", limit } } },
       cause: { kind: "Trie", error: { kind: "TooLarge", limit } },
     });
+  });
+
+  it("pmt_verify's depth refusals are PoseidonMerkle's, about the depth, then about the siblings", () => {
+    const depth = vector("dilf4s pmt_verify: depth binding: a 2^100 depth");
+    const outside = { kind: "PoseidonMerkle", error: { kind: "Depth", depth: Number((1n << 63n) - 1n) } } as const;
+    expect(depth).toEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "depth", cause: outside }, message: messageOf(depth), cause: outside });
+    const longer = vector("dilf4s pmt_verify: depth binding: a path longer than the depth");
+    const mismatch = { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: 1, actual: 2 } } as const;
+    expect(longer).toEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "siblings", cause: mismatch }, message: messageOf(longer), cause: mismatch });
+  });
+
+  it("map's running result bound is the result's ValueWeight, at map", () => {
+    const e = vector("dilf4s map: the body past the result bound is Limit, and no later body runs");
+    expect(e).toEqual({ kind: "Limit", reason: { kind: "ValueWeight", where: "map", max: MAX_RESULT_WEIGHT }, message: messageOf(e) });
   });
 
   it("a gas limit out of range", () => {

@@ -447,14 +447,16 @@ object GasCases {
    * An Ed25519 signature whose challenge `k` takes the most Euclidean steps to split, of 2^14 messages: a caller grinds
    * messages for one at a SHA-512 a try, so the verifier is priced for it.
    */
-  private def groundEd25519(ed: KeyPair[Ed25519]): GasCase = {
+  private def groundEd25519(ed: KeyPair[Ed25519]): List[GasCase] = {
     def challenge(msg: ByteVector, sig: ByteVector): BigInt =
       BigInt(1, Hasher[Sha512].digest(sig.take(32) ++ ed.verifying.bytes ++ msg).bytes.reverse.toArray).mod(L)
     val (msg, sig) = (0 until (1 << 14))
       .map(i => ByteVector.fromInt(i))
       .map(m => (m, Ed25519.signer.sign(ed.signing, m).bytes))
       .maxBy { case (m, sg) => euclidSteps(challenge(m, sg)) }
-    op(s"a ground challenge (${euclidSteps(challenge(msg, sig))} Euclidean steps)", Op.Ed25519Verify, b(ed.verifying.bytes), b(msg), b(sig))
+    List(Op.Ed25519Verify, Op.Ed25519VerifyStrict).map { verify =>
+      op(s"a ground challenge (${euclidSteps(challenge(msg, sig))} Euclidean steps)", verify, b(ed.verifying.bytes), b(msg), b(sig))
+    }
   }
 
   private def signatures(secp: Secp256k1, bls: Bls12381): List[GasCase] = {
@@ -480,11 +482,17 @@ object GasCases {
     List(message, long).flatMap { msg =>
       List(
         op(s"${msg.size}-byte message", Op.Ed25519Verify, b(ed.verifying.bytes), b(msg), b(Ed25519.signer.sign(ed.signing, msg).bytes)),
+        op(
+          s"${msg.size}-byte message",
+          Op.Ed25519VerifyStrict,
+          b(ed.verifying.bytes),
+          b(msg),
+          b(Ed25519.signer.sign(ed.signing, msg).bytes)
+        ),
         op(s"${msg.size}-byte message", Op.Secp256k1Verify, b(ec.verifying.bytes), b(msg), b(secp.ecdsaSigner.sign(ec.signing, msg).bytes)),
         op(s"${msg.size}-byte message", Op.BlsVerify, b(bk.head.verifying.bytes), b(msg), b(get(bls.sign(bk.head.signing, msg)).bytes))
       )
-    } ++ List(
-      groundEd25519(ed),
+    } ++ groundEd25519(ed) ++ List(
       op("32-byte message", Op.Bip340Verify, b(sch.verifying.bytes), b(m32), b(bip.bytes)),
       op("recovers a key", Op.Ecrecover, ecrecoverArgs*),
       agg(1, message),
@@ -652,7 +660,8 @@ object GasCases {
           )
           val poseidon = List(1, 2, 4).map(n => op(s"$n inputs", Op.Poseidon, fes(n)*))
           val pmt =
-            List(8, 64, ZkOps.MaxSiblings).distinct.map(d => op(s"$d siblings", Op.PmtVerify, fe(1000), fe(1001), int(5), a(fes(d))))
+            List(8, 64, ZkOps.MaxSiblings).distinct
+              .map(d => op(s"$d siblings", Op.PmtVerify, fe(1000), fe(1001), int(5), a(fes(d)), int(d)))
           groth ++ add ++ mul ++ pairings ++ poseidon ++ pmt
         }
       }

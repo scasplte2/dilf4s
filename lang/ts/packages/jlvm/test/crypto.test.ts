@@ -8,9 +8,10 @@
  * must be the vector's; the gas differs, since rebuilding costs.
  */
 import { cbor, models } from "@kd5ujc/dilf4s-core";
+import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, MAX_GAS_LIMIT, parse, parseValue, type Outcome } from "../src/index.js";
+import { Bindings, evaluate, MAX_GAS_LIMIT, parse, parseValue, siteOf, type Outcome } from "../src/index.js";
 import { built, expectOk, hex, loadVectors, site } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
@@ -68,7 +69,7 @@ function run(c: Case, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3371);
+    expect(vectors.cases).toHaveLength(3432);
     const excluded = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
@@ -95,7 +96,48 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(excluded).toEqual({ refusal: 237, scope: 2714, longNumber: 36 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(384);
+    expect(excluded).toEqual({ refusal: 237, scope: 2761, longNumber: 36 });
+    expect(checked, "cases rerun on machine-built arguments").toBe(398);
+  });
+});
+
+describe("pmt_verify binds the program's depth", () => {
+  const fr = (n: bigint): poseidon.Fr => expectOk(poseidon.Fr.of(n), "fr");
+  const lit = (x: poseidon.Fr): string => `"0x${x.value.toString(16).padStart(64, "0")}"`;
+  const leaf = fr(5n);
+  const right = fr(9n);
+  const sibling = fr(11n);
+  const inner = expectOk(poseidon.compress(leaf, right), "inner node");
+  const root = expectOk(poseidon.compress(inner, sibling), "root");
+
+  const evalProgram = (program: string): Outcome => expectOk(evaluate(expectOk(parse(program), "program"), expectOk(parseValue("{}"), "data"), { gasLimit: MAX_GAS_LIMIT }), "evaluates");
+  const pmt = (args: string): Outcome => evalProgram(`{"pmt_verify":[${args}]}`);
+  const value = (o: Outcome): unknown => (o.result.ok ? o.result.value : o.result.error);
+  const refusal = (o: Outcome): unknown => (o.result.ok ? o.result.value : { kind: o.result.error.kind, op: siteOf(o.result.error), cause: "cause" in o.result.error ? o.result.error.cause : undefined });
+  const merkleCause = (error: unknown): unknown => ({ kind: "Crypto", op: "pmt_verify", cause: { kind: "PoseidonMerkle", error } });
+
+  it("a path of the given depth verifies, and folds to another root as false", () => {
+    expect(value(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 2`))).toEqual(value(evalProgram("true")));
+    expect(value(pmt(`${lit(inner)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 2`))).toEqual(value(evalProgram("false")));
+  });
+
+  it("a shorter or longer path is DepthMismatch, the inner node as a leaf and the root on an empty path included", () => {
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 1`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 1, actual: 2 }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}], 3`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 3, actual: 2 }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(inner)}, 0, [${lit(sibling)}], 2`)), "an inner node as a leaf").toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 1 }));
+    expect(refusal(pmt(`${lit(root)}, ${lit(root)}, 0, [], 2`)), "the root as a leaf").toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 0 }));
+    // the count is checked before any sibling is decoded: a non-canonical sibling on a path of the wrong length
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, ["0x${"ff".repeat(32)}"], 2`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 1 }));
+  });
+
+  it("a depth outside 1..256 is Depth, saturated to 64 bits, before the siblings are counted", () => {
+    for (const [d, held] of [["0", 0], ["-1", -1], ["257", 257], ["18446744073709551616", 2 ** 63], ["-18446744073709551616", -(2 ** 63)]] as const) {
+      expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}], ${d}`)), d).toEqual(merkleCause({ kind: "Depth", depth: held }));
+    }
+  });
+
+  it("a depth that is not an integer is Type, and four arguments are Arity", () => {
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [], "2"`))).toEqual({ kind: "Type", op: "pmt_verify", cause: undefined });
+    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}]`))).toEqual({ kind: "Arity", op: "pmt_verify", cause: undefined });
   });
 });

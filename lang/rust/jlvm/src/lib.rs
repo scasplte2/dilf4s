@@ -30,6 +30,7 @@ mod canonical;
 mod crypto;
 mod error;
 mod gas;
+mod io_charges;
 mod machine;
 mod native;
 mod node;
@@ -52,6 +53,7 @@ pub use crypto::{
 pub use dilf4s_core::Value;
 pub use error::{AtSite, CryptoCause, CryptoCauseKind, ErrorSite, JlvmError, JlvmErrorKind, Site};
 pub use gas::{GCD_LIMBS, Gas, GasLimit, GasSchedule, Merging, OpCost, RENDER_LIMBS, Rate, Search, SizeUnit};
+pub use io_charges::IoCharges;
 pub use machine::{MAX_WARNINGS, Warning};
 pub use native::Native;
 pub use op::{Op, OpClass};
@@ -135,7 +137,8 @@ impl<B: CryptoBackend> Jlvm<B> {
 
     fn run(&self, root: &node::Node, data: &Value, env: &BTreeMap<String, Value>, config: &Config) -> Outcome {
         let ran = machine::Machine::run(config.schedule, &self.backend, root, data, env, config.limit.0);
-        Outcome { gas_used: ran.used, result: ran.result, warnings: ran.warnings }
+        let (gas_used, result) = io_charges::charged(config.schedule.io, config.limit.0, ran.used, ran.result);
+        Outcome { gas_used, result, warnings: ran.warnings }
     }
 
     /// Compiles and evaluates, borrowing the program; a program that does not compile uses no gas. The limit is

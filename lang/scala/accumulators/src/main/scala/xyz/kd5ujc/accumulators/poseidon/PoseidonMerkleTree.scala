@@ -152,6 +152,18 @@ object PoseidonMerkleTree {
         if (proof.position.testBit(level)) Poseidon.compress(sib, cur) else Poseidon.compress(cur, sib)
     }
 
-  def verifyInclusion(leaf: Fr, proof:                 PoseidonMerkleProof, root: Fr): Boolean = computeRoot(leaf, proof) == root
-  def verifyAbsence(proof:  PoseidonMerkleProof, root: Fr): Boolean = verifyInclusion(Fr.Zero, proof, root)
+  /**
+   * Whether `proof` places `leaf` under `root` in a tree of `depth`, the verifier's own depth (zk.md §4): a path's length
+   * is the prover's choice, and a shorter one authenticates an inner node as a leaf. A depth outside `1..MaxDepth` is
+   * `Depth`, checked first; a path of any other length is `DepthMismatch`; a path of that length is `true` or `false`.
+   */
+  def verifyInclusion(leaf: Fr, proof: PoseidonMerkleProof, root: Fr, depth: Int): Either[PoseidonMerkleError, Boolean] =
+    for {
+      _ <- Either.cond(depth >= 1 && depth <= MaxDepth, (), PoseidonMerkleError.Depth(depth.toLong))
+      _ <- Either.cond(proof.depth == depth, (), PoseidonMerkleError.DepthMismatch(depth.toLong, proof.depth.toLong))
+    } yield computeRoot(leaf, proof) == root
+
+  /** [[verifyInclusion]] of the empty leaf, 0. */
+  def verifyAbsence(proof: PoseidonMerkleProof, root: Fr, depth: Int): Either[PoseidonMerkleError, Boolean] =
+    verifyInclusion(Fr.Zero, proof, root, depth)
 }

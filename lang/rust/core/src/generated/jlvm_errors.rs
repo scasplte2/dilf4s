@@ -54,7 +54,8 @@ pub enum JlvmCryptoCause {
         /// The refusal.
         error: super::proofs_errors::PoseidonError,
     },
-    /// A Poseidon Merkle path whose index does not fit its depth (pmt_verify).
+    /// A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+    /// (pmt_verify).
     PoseidonMerkle {
         /// The refusal.
         error: super::proofs_errors::PoseidonMerkleError,
@@ -286,7 +287,8 @@ pub enum JlvmError {
         /// What was wrong.
         message: String,
         /// The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
-        /// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields).
+        /// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
+        /// except pmt_verify's depth and path length, which are the Poseidon tree's refusals.
         cause: Option<JlvmCryptoCause>,
     },
     /// A resource bound: value depth or size, program depth or size.
@@ -428,7 +430,7 @@ impl c::Model for JlvmSite {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"])? {
+        match c::select_alternative(value, &[], &["var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"])? {
             c::Alternative::Text(0) => Ok(Self::Var),
             c::Alternative::Text(1) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::If)),
             c::Alternative::Text(2) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::And)),
@@ -504,25 +506,26 @@ impl c::Model for JlvmSite {
             c::Alternative::Text(72) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Keccak256)),
             c::Alternative::Text(73) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Blake2b256)),
             c::Alternative::Text(74) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ed25519Verify)),
-            c::Alternative::Text(75) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Secp256k1Verify)),
-            c::Alternative::Text(76) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bip340Verify)),
-            c::Alternative::Text(77) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ecrecover)),
-            c::Alternative::Text(78) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsVerify)),
-            c::Alternative::Text(79) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsAggregateVerify)),
-            c::Alternative::Text(80) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Poseidon)),
-            c::Alternative::Text(81) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::PmtVerify)),
-            c::Alternative::Text(82) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Groth16Verify)),
-            c::Alternative::Text(83) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::EcvrfVerify)),
-            c::Alternative::Text(84) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Add)),
-            c::Alternative::Text(85) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Mul)),
-            c::Alternative::Text(86) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Pairing)),
-            c::Alternative::Text(87) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SchnorrVerify)),
-            c::Alternative::Text(88) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SigmaVerify)),
-            c::Alternative::Text(89) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleVerify)),
-            c::Alternative::Text(90) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleConsistencyVerify)),
-            c::Alternative::Text(91) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieVerify)),
-            c::Alternative::Text(92) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TriePrefixVerify)),
-            c::Alternative::Text(93) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieRangeVerify)),
+            c::Alternative::Text(75) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ed25519VerifyStrict)),
+            c::Alternative::Text(76) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Secp256k1Verify)),
+            c::Alternative::Text(77) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bip340Verify)),
+            c::Alternative::Text(78) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ecrecover)),
+            c::Alternative::Text(79) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsVerify)),
+            c::Alternative::Text(80) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsAggregateVerify)),
+            c::Alternative::Text(81) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Poseidon)),
+            c::Alternative::Text(82) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::PmtVerify)),
+            c::Alternative::Text(83) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Groth16Verify)),
+            c::Alternative::Text(84) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::EcvrfVerify)),
+            c::Alternative::Text(85) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Add)),
+            c::Alternative::Text(86) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Mul)),
+            c::Alternative::Text(87) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Pairing)),
+            c::Alternative::Text(88) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SchnorrVerify)),
+            c::Alternative::Text(89) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SigmaVerify)),
+            c::Alternative::Text(90) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleVerify)),
+            c::Alternative::Text(91) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleConsistencyVerify)),
+            c::Alternative::Text(92) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieVerify)),
+            c::Alternative::Text(93) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TriePrefixVerify)),
+            c::Alternative::Text(94) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieRangeVerify)),
             other => Err(c::unknown_alternative(other)),
         }
     }
@@ -530,7 +533,7 @@ impl c::Model for JlvmSite {
 
 impl JlvmSite {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 94] = [Self::Var, Self::JlvmOp(super::jlvm::JlvmOp::If), Self::JlvmOp(super::jlvm::JlvmOp::And), Self::JlvmOp(super::jlvm::JlvmOp::Or), Self::JlvmOp(super::jlvm::JlvmOp::Not), Self::JlvmOp(super::jlvm::JlvmOp::Truthy), Self::JlvmOp(super::jlvm::JlvmOp::Default), Self::JlvmOp(super::jlvm::JlvmOp::Let), Self::JlvmOp(super::jlvm::JlvmOp::Eq), Self::JlvmOp(super::jlvm::JlvmOp::Ne), Self::JlvmOp(super::jlvm::JlvmOp::StrictEq), Self::JlvmOp(super::jlvm::JlvmOp::StrictNe), Self::JlvmOp(super::jlvm::JlvmOp::Lt), Self::JlvmOp(super::jlvm::JlvmOp::Le), Self::JlvmOp(super::jlvm::JlvmOp::Gt), Self::JlvmOp(super::jlvm::JlvmOp::Ge), Self::JlvmOp(super::jlvm::JlvmOp::Add), Self::JlvmOp(super::jlvm::JlvmOp::Sub), Self::JlvmOp(super::jlvm::JlvmOp::Mul), Self::JlvmOp(super::jlvm::JlvmOp::Div), Self::JlvmOp(super::jlvm::JlvmOp::Mod), Self::JlvmOp(super::jlvm::JlvmOp::Min), Self::JlvmOp(super::jlvm::JlvmOp::Max), Self::JlvmOp(super::jlvm::JlvmOp::Abs), Self::JlvmOp(super::jlvm::JlvmOp::Round), Self::JlvmOp(super::jlvm::JlvmOp::RoundHalfUp), Self::JlvmOp(super::jlvm::JlvmOp::Floor), Self::JlvmOp(super::jlvm::JlvmOp::Ceil), Self::JlvmOp(super::jlvm::JlvmOp::Pow), Self::JlvmOp(super::jlvm::JlvmOp::Map), Self::JlvmOp(super::jlvm::JlvmOp::Filter), Self::JlvmOp(super::jlvm::JlvmOp::Reduce), Self::JlvmOp(super::jlvm::JlvmOp::All), Self::JlvmOp(super::jlvm::JlvmOp::Some), Self::JlvmOp(super::jlvm::JlvmOp::None), Self::JlvmOp(super::jlvm::JlvmOp::Find), Self::JlvmOp(super::jlvm::JlvmOp::Count), Self::JlvmOp(super::jlvm::JlvmOp::Merge), Self::JlvmOp(super::jlvm::JlvmOp::In), Self::JlvmOp(super::jlvm::JlvmOp::Intersect), Self::JlvmOp(super::jlvm::JlvmOp::Unique), Self::JlvmOp(super::jlvm::JlvmOp::Slice), Self::JlvmOp(super::jlvm::JlvmOp::Reverse), Self::JlvmOp(super::jlvm::JlvmOp::Flatten), Self::JlvmOp(super::jlvm::JlvmOp::Length), Self::JlvmOp(super::jlvm::JlvmOp::Cat), Self::JlvmOp(super::jlvm::JlvmOp::Substr), Self::JlvmOp(super::jlvm::JlvmOp::Lower), Self::JlvmOp(super::jlvm::JlvmOp::Upper), Self::JlvmOp(super::jlvm::JlvmOp::Join), Self::JlvmOp(super::jlvm::JlvmOp::Split), Self::JlvmOp(super::jlvm::JlvmOp::Trim), Self::JlvmOp(super::jlvm::JlvmOp::StartsWith), Self::JlvmOp(super::jlvm::JlvmOp::EndsWith), Self::JlvmOp(super::jlvm::JlvmOp::Keys), Self::JlvmOp(super::jlvm::JlvmOp::Values), Self::JlvmOp(super::jlvm::JlvmOp::Entries), Self::JlvmOp(super::jlvm::JlvmOp::Get), Self::JlvmOp(super::jlvm::JlvmOp::Has), Self::JlvmOp(super::jlvm::JlvmOp::Set), Self::JlvmOp(super::jlvm::JlvmOp::Unset), Self::JlvmOp(super::jlvm::JlvmOp::Exists), Self::JlvmOp(super::jlvm::JlvmOp::Missing), Self::JlvmOp(super::jlvm::JlvmOp::MissingSome), Self::JlvmOp(super::jlvm::JlvmOp::TypeOf), Self::JlvmOp(super::jlvm::JlvmOp::Hex), Self::JlvmOp(super::jlvm::JlvmOp::Unhex), Self::JlvmOp(super::jlvm::JlvmOp::HexToInt), Self::JlvmOp(super::jlvm::JlvmOp::BytesToInt), Self::JlvmOp(super::jlvm::JlvmOp::IntToBytes), Self::JlvmOp(super::jlvm::JlvmOp::Sha256), Self::JlvmOp(super::jlvm::JlvmOp::Sha3_256), Self::JlvmOp(super::jlvm::JlvmOp::Keccak256), Self::JlvmOp(super::jlvm::JlvmOp::Blake2b256), Self::JlvmOp(super::jlvm::JlvmOp::Ed25519Verify), Self::JlvmOp(super::jlvm::JlvmOp::Secp256k1Verify), Self::JlvmOp(super::jlvm::JlvmOp::Bip340Verify), Self::JlvmOp(super::jlvm::JlvmOp::Ecrecover), Self::JlvmOp(super::jlvm::JlvmOp::BlsVerify), Self::JlvmOp(super::jlvm::JlvmOp::BlsAggregateVerify), Self::JlvmOp(super::jlvm::JlvmOp::Poseidon), Self::JlvmOp(super::jlvm::JlvmOp::PmtVerify), Self::JlvmOp(super::jlvm::JlvmOp::Groth16Verify), Self::JlvmOp(super::jlvm::JlvmOp::EcvrfVerify), Self::JlvmOp(super::jlvm::JlvmOp::Bn254Add), Self::JlvmOp(super::jlvm::JlvmOp::Bn254Mul), Self::JlvmOp(super::jlvm::JlvmOp::Bn254Pairing), Self::JlvmOp(super::jlvm::JlvmOp::SchnorrVerify), Self::JlvmOp(super::jlvm::JlvmOp::SigmaVerify), Self::JlvmOp(super::jlvm::JlvmOp::MerkleVerify), Self::JlvmOp(super::jlvm::JlvmOp::MerkleConsistencyVerify), Self::JlvmOp(super::jlvm::JlvmOp::TrieVerify), Self::JlvmOp(super::jlvm::JlvmOp::TriePrefixVerify), Self::JlvmOp(super::jlvm::JlvmOp::TrieRangeVerify)];
+    pub const ALL: [Self; 95] = [Self::Var, Self::JlvmOp(super::jlvm::JlvmOp::If), Self::JlvmOp(super::jlvm::JlvmOp::And), Self::JlvmOp(super::jlvm::JlvmOp::Or), Self::JlvmOp(super::jlvm::JlvmOp::Not), Self::JlvmOp(super::jlvm::JlvmOp::Truthy), Self::JlvmOp(super::jlvm::JlvmOp::Default), Self::JlvmOp(super::jlvm::JlvmOp::Let), Self::JlvmOp(super::jlvm::JlvmOp::Eq), Self::JlvmOp(super::jlvm::JlvmOp::Ne), Self::JlvmOp(super::jlvm::JlvmOp::StrictEq), Self::JlvmOp(super::jlvm::JlvmOp::StrictNe), Self::JlvmOp(super::jlvm::JlvmOp::Lt), Self::JlvmOp(super::jlvm::JlvmOp::Le), Self::JlvmOp(super::jlvm::JlvmOp::Gt), Self::JlvmOp(super::jlvm::JlvmOp::Ge), Self::JlvmOp(super::jlvm::JlvmOp::Add), Self::JlvmOp(super::jlvm::JlvmOp::Sub), Self::JlvmOp(super::jlvm::JlvmOp::Mul), Self::JlvmOp(super::jlvm::JlvmOp::Div), Self::JlvmOp(super::jlvm::JlvmOp::Mod), Self::JlvmOp(super::jlvm::JlvmOp::Min), Self::JlvmOp(super::jlvm::JlvmOp::Max), Self::JlvmOp(super::jlvm::JlvmOp::Abs), Self::JlvmOp(super::jlvm::JlvmOp::Round), Self::JlvmOp(super::jlvm::JlvmOp::RoundHalfUp), Self::JlvmOp(super::jlvm::JlvmOp::Floor), Self::JlvmOp(super::jlvm::JlvmOp::Ceil), Self::JlvmOp(super::jlvm::JlvmOp::Pow), Self::JlvmOp(super::jlvm::JlvmOp::Map), Self::JlvmOp(super::jlvm::JlvmOp::Filter), Self::JlvmOp(super::jlvm::JlvmOp::Reduce), Self::JlvmOp(super::jlvm::JlvmOp::All), Self::JlvmOp(super::jlvm::JlvmOp::Some), Self::JlvmOp(super::jlvm::JlvmOp::None), Self::JlvmOp(super::jlvm::JlvmOp::Find), Self::JlvmOp(super::jlvm::JlvmOp::Count), Self::JlvmOp(super::jlvm::JlvmOp::Merge), Self::JlvmOp(super::jlvm::JlvmOp::In), Self::JlvmOp(super::jlvm::JlvmOp::Intersect), Self::JlvmOp(super::jlvm::JlvmOp::Unique), Self::JlvmOp(super::jlvm::JlvmOp::Slice), Self::JlvmOp(super::jlvm::JlvmOp::Reverse), Self::JlvmOp(super::jlvm::JlvmOp::Flatten), Self::JlvmOp(super::jlvm::JlvmOp::Length), Self::JlvmOp(super::jlvm::JlvmOp::Cat), Self::JlvmOp(super::jlvm::JlvmOp::Substr), Self::JlvmOp(super::jlvm::JlvmOp::Lower), Self::JlvmOp(super::jlvm::JlvmOp::Upper), Self::JlvmOp(super::jlvm::JlvmOp::Join), Self::JlvmOp(super::jlvm::JlvmOp::Split), Self::JlvmOp(super::jlvm::JlvmOp::Trim), Self::JlvmOp(super::jlvm::JlvmOp::StartsWith), Self::JlvmOp(super::jlvm::JlvmOp::EndsWith), Self::JlvmOp(super::jlvm::JlvmOp::Keys), Self::JlvmOp(super::jlvm::JlvmOp::Values), Self::JlvmOp(super::jlvm::JlvmOp::Entries), Self::JlvmOp(super::jlvm::JlvmOp::Get), Self::JlvmOp(super::jlvm::JlvmOp::Has), Self::JlvmOp(super::jlvm::JlvmOp::Set), Self::JlvmOp(super::jlvm::JlvmOp::Unset), Self::JlvmOp(super::jlvm::JlvmOp::Exists), Self::JlvmOp(super::jlvm::JlvmOp::Missing), Self::JlvmOp(super::jlvm::JlvmOp::MissingSome), Self::JlvmOp(super::jlvm::JlvmOp::TypeOf), Self::JlvmOp(super::jlvm::JlvmOp::Hex), Self::JlvmOp(super::jlvm::JlvmOp::Unhex), Self::JlvmOp(super::jlvm::JlvmOp::HexToInt), Self::JlvmOp(super::jlvm::JlvmOp::BytesToInt), Self::JlvmOp(super::jlvm::JlvmOp::IntToBytes), Self::JlvmOp(super::jlvm::JlvmOp::Sha256), Self::JlvmOp(super::jlvm::JlvmOp::Sha3_256), Self::JlvmOp(super::jlvm::JlvmOp::Keccak256), Self::JlvmOp(super::jlvm::JlvmOp::Blake2b256), Self::JlvmOp(super::jlvm::JlvmOp::Ed25519Verify), Self::JlvmOp(super::jlvm::JlvmOp::Ed25519VerifyStrict), Self::JlvmOp(super::jlvm::JlvmOp::Secp256k1Verify), Self::JlvmOp(super::jlvm::JlvmOp::Bip340Verify), Self::JlvmOp(super::jlvm::JlvmOp::Ecrecover), Self::JlvmOp(super::jlvm::JlvmOp::BlsVerify), Self::JlvmOp(super::jlvm::JlvmOp::BlsAggregateVerify), Self::JlvmOp(super::jlvm::JlvmOp::Poseidon), Self::JlvmOp(super::jlvm::JlvmOp::PmtVerify), Self::JlvmOp(super::jlvm::JlvmOp::Groth16Verify), Self::JlvmOp(super::jlvm::JlvmOp::EcvrfVerify), Self::JlvmOp(super::jlvm::JlvmOp::Bn254Add), Self::JlvmOp(super::jlvm::JlvmOp::Bn254Mul), Self::JlvmOp(super::jlvm::JlvmOp::Bn254Pairing), Self::JlvmOp(super::jlvm::JlvmOp::SchnorrVerify), Self::JlvmOp(super::jlvm::JlvmOp::SigmaVerify), Self::JlvmOp(super::jlvm::JlvmOp::MerkleVerify), Self::JlvmOp(super::jlvm::JlvmOp::MerkleConsistencyVerify), Self::JlvmOp(super::jlvm::JlvmOp::TrieVerify), Self::JlvmOp(super::jlvm::JlvmOp::TriePrefixVerify), Self::JlvmOp(super::jlvm::JlvmOp::TrieRangeVerify)];
 }
 
 impl core::fmt::Display for JlvmSite {

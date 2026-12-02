@@ -94,6 +94,7 @@ enum PoseidonMerkleErrorKind(val wire: String) {
   case Depth extends PoseidonMerkleErrorKind("Depth")
   case OccupiedPosition extends PoseidonMerkleErrorKind("OccupiedPosition")
   case Encoding extends PoseidonMerkleErrorKind("Encoding")
+  case DepthMismatch extends PoseidonMerkleErrorKind("DepthMismatch")
 }
 
 object PoseidonMerkleErrorKind {
@@ -105,7 +106,7 @@ object PoseidonMerkleErrorKind {
 
   lazy val codec: Codec[PoseidonMerkleErrorKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[PoseidonMerkleErrorKind](v, List(), List(("Position", PoseidonMerkleErrorKind.Position), ("Depth", PoseidonMerkleErrorKind.Depth), ("OccupiedPosition", PoseidonMerkleErrorKind.OccupiedPosition), ("Encoding", PoseidonMerkleErrorKind.Encoding)))
+    (v: CanonicalValue) => Codec.selectAlternative[PoseidonMerkleErrorKind](v, List(), List(("Position", PoseidonMerkleErrorKind.Position), ("Depth", PoseidonMerkleErrorKind.Depth), ("OccupiedPosition", PoseidonMerkleErrorKind.OccupiedPosition), ("Encoding", PoseidonMerkleErrorKind.Encoding), ("DepthMismatch", PoseidonMerkleErrorKind.DepthMismatch)))
   )
 }
 

@@ -121,6 +121,9 @@ export function bounded<T extends Value>(place: Construct, v: T): Out<T> {
   return v.weight <= MAX_RESULT_WEIGHT ? good(v) : bad(limit({ kind: "ValueWeight", where: place, max: MAX_RESULT_WEIGHT }));
 }
 
+/** The refusal of `op`'s result over {@link MAX_RESULT_WEIGHT} before it is built: {@link bounded}'s, for `map`'s running bound. */
+export const overWeight = (op: JlvmOp): JlvmError => limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT });
+
 /** A text result: its weight, then the text. Text built from well-formed text is well-formed. */
 export function text(place: Construct, s: string): Out<TextValue> {
   const t = TextValue.of(s);

@@ -66,6 +66,7 @@ export type Role =
   | HeadRole
   | "index"
   | "siblings"
+  | "depth"
   | "vkey"
   | "publicValues"
   | "proof"
@@ -93,7 +94,6 @@ export type CryptoReason =
   | { readonly kind: "Unavailable"; readonly facility: "MerkleHashing" | "TrieHashing"; readonly cause: TypeMismatch }
   | { readonly kind: "NoRecoveredKey" }
   | { readonly kind: "ByteWidth"; readonly role: Role; readonly expected: number; readonly actual: number }
-  | { readonly kind: "SiblingCount"; readonly max: number; readonly actual: number }
   | { readonly kind: "PairCount"; readonly max: number; readonly actual: number }
   | { readonly kind: "PairWidth"; readonly index: number; readonly actual: number }
   | { readonly kind: "TreeSize"; readonly role: HeadRole }
@@ -475,8 +475,6 @@ export function cryptoMessage(r: CryptoReason): string {
       return "the signature recovers no key (r or s out of range, high s, or r not an x-coordinate)";
     case "ByteWidth":
       return `${roleMessage(r.role)}: expected ${r.expected.toString()} bytes, got ${r.actual.toString()}`;
-    case "SiblingCount":
-      return `at most ${r.max.toString()} siblings, got ${r.actual.toString()}`;
     case "PairCount":
       return `at most ${r.max.toString()} pairs, got ${r.actual.toString()}`;
     case "PairWidth":

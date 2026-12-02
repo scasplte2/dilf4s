@@ -100,8 +100,25 @@ final class Jlvm private (crypto: CryptoOps) {
       case Config.Driver.Recursive    => Machine.recursive[Run](semantics, first).value.run(start).value
       case Config.Driver.Direct       => Machine.direct(semantics, first, start)
     }
-    Outcome(meter.used, result, meter.warnings)
+    val (charged, returned) = resultCharged(config.schedule, meter, result)
+    Outcome(charged.used, returned, charged.warnings)
   }
+
+  /** A schedule with [[IoCharges]] charges a value returned per byte of its encoding, last (jlvm.md §7). */
+  private def resultCharged(
+    schedule: GasSchedule,
+    meter:    Meter,
+    result:   Either[JlvmError, CanonicalValue]
+  ): (Meter, Either[JlvmError, CanonicalValue]) =
+    (schedule.io, result) match {
+      case (Some(io), Right(value)) =>
+        io.resulted(value, meter.limit - meter.used)
+          .fold(
+            over => (meter.copy(used = meter.limit), Left(JlvmError.OutOfGas((meter.used + over).value, meter.limit.value))),
+            charge => (meter.copy(used = meter.used + charge), result)
+          )
+      case _ => (meter, result)
+    }
 
   /**
    * Compiles and evaluates; a program that does not compile uses no gas. The limit is checked first: a limit over

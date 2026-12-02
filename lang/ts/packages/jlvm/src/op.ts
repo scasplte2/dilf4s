@@ -32,6 +32,7 @@ export type FormOp = (typeof FORM_OPS)[number];
 /** The cryptographic and proof operations (jlvm.md section 6). Frozen. */
 export const CRYPTO_OPS = Object.freeze([
   "ed25519_verify",
+  "ed25519_verify_strict",
   "secp256k1_verify",
   "bip340_verify",
   "ecrecover",

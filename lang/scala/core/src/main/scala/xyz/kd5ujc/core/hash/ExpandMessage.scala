@@ -18,7 +18,7 @@ object ExpandMessage {
    * (`emptyDst`) and for a length outside `1..`[[limit]] (`outputLength`), before anything is hashed.
    */
   def xmd[H](msg: ByteVector, dst: ByteVector, lenInBytes: Int)(implicit H: Hasher[H]): Either[HashError, ByteVector] = {
-    def refused(r: ExpansionRefusal): HashError = HashError.InvalidExpansion(r, H.name, limit[H])
+    def refused(r: ExpansionRefusal): HashError = HashError.InvalidExpansion(r, H.algorithm, limit[H])
     for {
       _ <- Either.cond(dst.nonEmpty, (), refused(ExpansionRefusal.EmptyDst))
       _ <- Either.cond(lenInBytes > 0 && lenInBytes <= limit[H], (), refused(ExpansionRefusal.OutputLength))
