@@ -135,14 +135,14 @@ function failure(text: string, gasLimit?: number): JlvmError {
 describe("each failure carries its typed reason and retained cause", () => {
   it("a parse failure: the path, previewed, in its reason", () => {
     const e = expectErr(parse('{"var": "a..b"}'), "an empty segment");
-    expect(e).toEqual({ kind: "Malformed", reason: { kind: "EmptyPathSegment", path: Preview.of("a..b") }, message: 'empty segment in var path "a..b" (UTF-8 length 4)' });
+    expect(e).toStrictEqual({ kind: "Malformed", reason: { kind: "EmptyPathSegment", path: Preview.of("a..b") }, message: 'empty segment in var path "a..b" (UTF-8 length 4)' });
   });
 
   it("an unknown operation, and a removed one, by name", () => {
     expect(expectErr(parse('{"nope": 1}'), "unknown")).toMatchObject({ kind: "Malformed", reason: { kind: "UnknownOperation", name: Preview.of("nope") } });
     expect(expectErr(parse('{"noop": 1}'), "removed")).toMatchObject({ kind: "Malformed", reason: { kind: "RemovedOperation", op: "noop" } });
     expect(expectErr(parse('["noop", 1]'), "an array call")).toMatchObject({ kind: "Malformed", reason: { kind: "ArrayCall", call: { kind: "Removed", op: "noop" } } });
-    expect(expectErr(parse('["+", 1, 2]'), "an operation's call")).toEqual({
+    expect(expectErr(parse('["+", 1, 2]'), "an operation's call")).toStrictEqual({
       kind: "Malformed",
       reason: { kind: "ArrayCall", call: { kind: "Operation", op: "+", name: Preview.of("+") } },
       message: 'an array may not start with "+", which reads as a call: write the call as {"+": [...]}; quote data as {"literal": [...]}, or start it with {"literal": "+"}',
@@ -159,16 +159,16 @@ describe("each failure carries its typed reason and retained cause", () => {
   });
 
   it("an operation's argument count", () => {
-    expect(failure('{"substr": ["a"]}')).toEqual({ kind: "Arity", op: "substr", expected: { kind: "Between", min: 2, max: 3 }, actual: 1, message: "takes 2 to 3 arguments, got 1" });
+    expect(failure('{"substr": ["a"]}')).toStrictEqual({ kind: "Arity", op: "substr", expected: { kind: "Between", min: 2, max: 3 }, actual: 1, message: "takes 2 to 3 arguments, got 1" });
   });
 
   it("arithmetic and domain refusals", () => {
-    expect(failure('{"/": [1, 0]}')).toEqual({ kind: "Arithmetic", op: "/", reason: { kind: "DivisionByZero" }, message: "division by zero" });
+    expect(failure('{"/": [1, 0]}')).toStrictEqual({ kind: "Arithmetic", op: "/", reason: { kind: "DivisionByZero" }, message: "division by zero" });
     expect(failure('{"int_to_bytes": [256, 1]}')).toMatchObject({ kind: "Domain", op: "int_to_bytes", reason: { kind: "IntegerDoesNotFit", width: 1 } });
   });
 
   it("a computed path that does not parse keeps the parse failure as its cause", () => {
-    expect(failure('{"var": {"cat": ["a.", ".b"]}}')).toEqual({
+    expect(failure('{"var": {"cat": ["a.", ".b"]}}')).toStrictEqual({
       kind: "Domain",
       op: "var",
       reason: { kind: "ComputedPath", cause: { kind: "Malformed", reason: { kind: "EmptyPathSegment", path: Preview.of("a..b") }, message: 'empty segment in var path "a..b" (UTF-8 length 4)' } },
@@ -181,10 +181,10 @@ describe("each failure carries its typed reason and retained cause", () => {
     const third = RationalValue.of(1n, 3n) ?? expect.unreachable("1/3 is a rational");
     const nonTerminating = expectErr(json.decimal(third), "1/3 has no decimal");
     const decimal = failure('{"cat": [{"/": [1, 3]}]}');
-    expect(decimal).toEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: nonTerminating }, message: messageOf(decimal) });
+    expect(decimal).toStrictEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: nonTerminating }, message: messageOf(decimal) });
     const negative = expectErr(cbor.magnitudeBytes(-1n), "-1 has no magnitude");
     const magnitude = failure('{"int_to_bytes": [-1]}');
-    expect(magnitude).toEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: negative }, message: messageOf(magnitude) });
+    expect(magnitude).toStrictEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: negative }, message: messageOf(magnitude) });
   });
 
   it("claims over the proof weight are the structure's TooLarge, about the argument", () => {
@@ -206,15 +206,15 @@ describe("each failure carries its typed reason and retained cause", () => {
   it("pmt_verify's depth refusals are PoseidonMerkle's, about the depth, then about the siblings", () => {
     const depth = vector("dilf4s pmt_verify: depth binding: a 2^100 depth");
     const outside = { kind: "PoseidonMerkle", error: { kind: "Depth", depth: Number((1n << 63n) - 1n) } } as const;
-    expect(depth).toEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "depth", cause: outside }, message: messageOf(depth), cause: outside });
+    expect(depth).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "depth", cause: outside }, message: messageOf(depth), cause: outside });
     const longer = vector("dilf4s pmt_verify: depth binding: a path longer than the depth");
     const mismatch = { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: 1, actual: 2 } } as const;
-    expect(longer).toEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "siblings", cause: mismatch }, message: messageOf(longer), cause: mismatch });
+    expect(longer).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "siblings", cause: mismatch }, message: messageOf(longer), cause: mismatch });
   });
 
   it("map's running result bound is the result's ValueWeight, at map", () => {
     const e = vector("dilf4s map: the body past the result bound is Limit, and no later body runs");
-    expect(e).toEqual({ kind: "Limit", reason: { kind: "ValueWeight", where: "map", max: MAX_RESULT_WEIGHT }, message: messageOf(e) });
+    expect(e).toStrictEqual({ kind: "Limit", reason: { kind: "ValueWeight", where: "map", max: MAX_RESULT_WEIGHT }, message: messageOf(e) });
   });
 
   it("a gas limit out of range", () => {
@@ -223,14 +223,14 @@ describe("each failure carries its typed reason and retained cause", () => {
 
   it("a Crypto check of the operation's own has no normative cause", () => {
     const e = failure('{"bn254_pairing": [[["0x00"]]]}');
-    expect(e).toEqual({ kind: "Crypto", op: "bn254_pairing", reason: { kind: "PairWidth", index: 0, actual: 1 }, message: "pair[0]: expected [g1, g2], got 1 elements" });
+    expect(e).toStrictEqual({ kind: "Crypto", op: "bn254_pairing", reason: { kind: "PairWidth", index: 0, actual: 1 }, message: "pair[0]: expected [g1, g2], got 1 elements" });
     expect("cause" in e).toBe(false);
   });
 
   it("a family's refusal is the normative cause, and the reason says which argument it was about", () => {
     const e = failure('{"merkle_verify": [{"object": {"root": "0x00", "size": 1}}, 1, "0x"]}');
     expect(e).toMatchObject({ kind: "Crypto", op: "merkle_verify", reason: { kind: "Refused", role: { kind: "HeadRoot", head: "head" }, cause: { kind: "Hash", error: { kind: "InvalidLength" } } } });
-    expect(toWire(e)).toEqual({ kind: "Crypto", op: "merkle_verify", message: messageOf(e), cause: e.kind === "Crypto" ? e.cause : undefined });
+    expect(toWire(e)).toStrictEqual({ kind: "Crypto", op: "merkle_verify", message: messageOf(e), cause: e.kind === "Crypto" ? e.cause : undefined });
     expect(e.kind === "Crypto" ? e.cause : undefined).toBe(e.kind === "Crypto" && e.reason.kind === "Refused" ? e.reason.cause : "not a refusal");
   });
 });
