@@ -2,6 +2,14 @@
 //! payloads and its typed cause, and a message exists only as a reason's `Display`. The source guard parses `src/` and
 //! the proved call (`zk/cases/src/call.rs`), resolves every type by its full path, and refuses string-valued errors; the
 //! cases below assert exact reasons, payloads and retained causes.
+//!
+//! The guard is a regression tripwire for these sources, not a proof. Its accepted limits, where it does not look:
+//! - macro bodies;
+//! - items declared inside function bodies;
+//! - deliberately deep alias chains, past `FUEL` steps of resolution;
+//! - in a qualified associated type (`<T as Trait<Args>>::Name`), array lengths in the trait's arguments
+//!   (`TryFrom<[u8; 32]>` and `TryFrom<[u8; 64]>` are one shape, so the first such impl answers both), and a prelude
+//!   trait name against its full path (`TryFrom` against `core::convert::TryFrom`: the two never match).
 
 #![allow(clippy::panic, reason = "tests fail by panicking")]
 
@@ -129,7 +137,7 @@ enum StringError {
     Channel(Text),
     /// `Err(..)` of text built where it is raised
     RaisedText(Built),
-    /// `map_err` to text built from the error
+    /// `map_err` to text built from the error, by a closure or a function passed by path
     MappedText(Built),
     /// an error type's `message` or `reason` field of text
     Field(TextField, Text),
@@ -597,14 +605,36 @@ impl<'a> Crates<'a> {
     }
 
     /// The scanned structs, enums and unions a `Result<T, E>`'s error names.
-    fn error_roots(&self, env: &Env, ty: &TypePath, fuel: u8) -> Vec<FullPath> {
+    fn error_roots(&self, env: &Env, ty: &'a TypePath, fuel: u8) -> Vec<FullPath> {
         let mut roots = Vec::new();
-        let is_result =
-            matches!(self.named(env, ty, fuel), Some(Named::Path(path)) if Known::of(&path) == Some(Known::Result));
-        if let Some(error) = type_args(&ty.path).get(1).filter(|_| is_result) {
-            self.nominals(env, error, fuel, &mut roots);
+        if let Some((env, error)) = self.error_of(env, ty, fuel) {
+            self.nominals(&env, error, fuel, &mut roots);
         }
         roots
+    }
+
+    /// The error type of a `Result`, or of an alias of a `Result` whose error is one of the alias's type parameters (the
+    /// use's argument, else the parameter's default), with the environment it is read in.
+    fn error_of(&self, env: &Env, ty: &'a TypePath, fuel: u8) -> Option<(Env, &'a Type)> {
+        let fuel = fuel.checked_sub(1)?;
+        let Named::Path(path) = self.named(env, ty, fuel)? else { return None };
+        if Known::of(&path) == Some(Known::Result) {
+            return type_args(&ty.path).get(1).map(|error| (env.clone(), *error));
+        }
+        let (module, generics, Type::Path(aliased)) = self.alias(&path)? else { return None };
+        let alias_env = Env::of(module, generics, None);
+        let (_, Type::Path(error)) = self.error_of(&alias_env, aliased, fuel)? else { return None };
+        let name = error.path.get_ident().filter(|_| error.qself.is_none())?;
+        let mut params = generics.params.iter().filter(|param| !matches!(param, GenericParam::Lifetime(_)));
+        let index = params.clone().position(|param| matches!(param, GenericParam::Type(t) if t.ident == *name))?;
+        match generic_args(&ty.path).get(index) {
+            Some(GenericArgument::Type(arg)) => Some((env.clone(), arg)),
+            Some(_) => None,
+            None => match params.nth(index)? {
+                GenericParam::Type(t) => t.default.as_ref().map(|default| (alias_env, default)),
+                GenericParam::Const(_) | GenericParam::Lifetime(_) => None,
+            },
+        }
     }
 
     /// The scanned structs, enums and unions `ty` names, read in `env`: itself, its type arguments (a `Box`, `Option`
@@ -845,6 +875,7 @@ impl<'a> Visit<'a> for Guard<'_, 'a> {
     fn visit_expr_method_call(&mut self, node: &'a ExprMethodCall) {
         let mapped = match node.args.first() {
             Some(Expr::Closure(c)) if node.method == "map_err" && node.args.len() == 1 => self.built(&c.body),
+            Some(Expr::Path(f)) if node.method == "map_err" && node.args.len() == 1 => self.called(f),
             _ => None,
         };
         self.found.extend(mapped.map(|built| (None, StringError::MappedText(built))));
@@ -1032,6 +1063,14 @@ fn the_guard_refuses_text_built_or_carried_as_an_error() {
             StringError::RaisedText(Built::ToString),
         ),
         ("fn f() -> R { g().map_err(|e| String::from(e.to_string())) }", StringError::MappedText(Built::StringFn)),
+        ("fn f() -> R { g().map_err(ToString::to_string) }", StringError::MappedText(Built::ToString)),
+        ("fn f() -> R { g().map_err(alloc::string::ToString::to_string) }", StringError::MappedText(Built::ToString)),
+        ("fn f() -> R { g().map_err(<_ as ToString>::to_string) }", StringError::MappedText(Built::ToString)),
+        ("fn f() -> R { g().map_err(String::from) }", StringError::MappedText(Built::StringFn)),
+        (
+            "type Diagnostic = String;\nfn f() -> R { g().map_err(Diagnostic::from) }",
+            StringError::MappedText(Built::StringFn),
+        ),
         ("fn bad(why: impl Into<String>) -> E {}", StringError::IntoText(Text::String)),
         // an error type, by an `Error` impl or as a `Result`'s error, carries no message or fixed text
         (
@@ -1082,6 +1121,11 @@ fn the_guard_accepts_text_as_data() {
         "struct Key<'a>(&'a str);",
         "enum E {\n    Unbound { name: String },\n}\nfn f() -> Result<(), E> {}",
         "fn f() -> impl Into<u64> {}",
+        // a typed constructor or conversion passed to `map_err` keeps the error typed
+        "fn f() -> R { g().map_err(Rejected::Tag) }",
+        "fn f() -> R { g().map_err(JlvmError::from) }",
+        "fn f() -> R { g().map_err(Into::into) }",
+        "type Typed = Failure;\nfn f() -> R { g().map_err(Typed::from) }",
         // the presentation boundary renders an error into its view's message, never into an error
         "impl JlvmError {\n    pub fn view(&self) -> JlvmErrorView {\n        let message = alloc::string::ToString::to_string(self);\n        \
          JlvmErrorView::Malformed { message }\n    }\n}",
@@ -1163,6 +1207,26 @@ fn the_text_check_reaches_every_type_an_error_carries() {
             "struct A {\n    message: String,\n}\nstruct B(&'static str);\n\
              enum E {\n    One(Box<A>),\n    Two { all: Vec<Option<B>> },\n}\nimpl core::error::Error for E {}",
             vec![StringError::Field(TextField::Message, Text::String), StringError::StaticPayload(Text::Str)],
+        ),
+        // an error named through a `Result` alias's error parameter, its argument or its default
+        (
+            "struct ParseFailure {\n    message: String,\n}\ntype Result<T, E = JlvmError> = core::result::Result<T, E>;\n\
+             fn f() -> Result<(), ParseFailure> {}",
+            vec![StringError::Field(TextField::Message, Text::String)],
+        ),
+        (
+            "struct JlvmError {\n    message: String,\n}\ntype Result<T, E = JlvmError> = core::result::Result<T, E>;\n\
+             fn f() -> Result<()> {}",
+            vec![StringError::Field(TextField::Message, Text::String)],
+        ),
+        (
+            "struct Failure {\n    reason: String,\n}\ntype A<T, E> = core::result::Result<T, E>;\ntype B<'a, E> = A<&'a u8, E>;\n\
+             fn f() -> B<'static, Failure> {}",
+            vec![StringError::Field(TextField::Reason, Text::String)],
+        ),
+        (
+            "struct Data {\n    message: String,\n}\ntype Result<T, E = Typed> = core::result::Result<T, E>;\nfn f() -> Result<Data> {}",
+            vec![],
         ),
         // data an error carries, and text only an Ok value reaches, stay data
         (
