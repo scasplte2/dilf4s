@@ -4,10 +4,12 @@
 //! C API (never an attribute, method or protocol a caller's subclass could override, so no caller code runs): an
 //! argument of the wrong type is a `TypeMismatch` refusal, never a Python exception. Mutable buffers (`bytearray`,
 //! `memoryview`) are copied once, and `bytes` are borrowed, being immutable. What a call gives back is an `Ok` or
-//! an `Err` of `dilf4s._result`, its refusal one of the package's frozen error dataclasses.
+//! an `Err` of `dilf4s._result`, its refusal one of the package's frozen error dataclasses. The one exception is a
+//! stream: `Replica.restore` also takes an iterator of chunks, whose `__next__` is the caller's code and runs
+//! ([`items_lazily`]).
 //!
-//! A Python exception leaves a call only for what is no refusal: the package's own modules failing to import, or the
-//! interpreter failing (memory exhausted, an interrupt).
+//! A Python exception leaves a call only for what is no refusal: the package's own modules failing to import, the
+//! interpreter failing (memory exhausted, an interrupt), or a caller's iterator raising, which is raised unchanged.
 
 use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;

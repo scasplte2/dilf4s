@@ -990,7 +990,8 @@ impl PyReplica {
     /// A replica restored from snapshot chunks (their CBOR, in order: a list, a tuple, or an iterator such as a
     /// generator streaming them), every check of the snapshot reader against `trusted` within a budget of `max_items`
     /// items and `max_bytes` bytes, and both roots rebuilt. Each chunk is read, decoded and checked before the next is
-    /// taken; none is kept but by the reader, and none is taken after a refusal.
+    /// taken; none is kept but by the reader, and none is taken after a refusal. An exception an iterator raises is
+    /// raised from this call unchanged, never a refusal.
     #[staticmethod]
     fn restore(
         vt: &Bound<'_, PyAny>,
