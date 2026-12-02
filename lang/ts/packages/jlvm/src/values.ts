@@ -118,8 +118,11 @@ export function num(op: JlvmOp, x: Num): Out<Num> {
 
 /** `v`, if its weight is within {@link MAX_RESULT_WEIGHT}: O(1), from its cached weight. `place` names the construct. */
 export function bounded<T extends Value>(place: string, v: T): Out<T> {
-  return v.weight <= MAX_RESULT_WEIGHT ? good(v) : bad(limit(`${place}: the result exceeds weight ${MAX_RESULT_WEIGHT.toString()}`));
+  return v.weight <= MAX_RESULT_WEIGHT ? good(v) : bad(overWeight(place));
 }
+
+/** The refusal of a result over {@link MAX_RESULT_WEIGHT}, built at `place` ({@link bounded}). */
+export const overWeight = (place: string): JlvmError => limit(`${place}: the result exceeds weight ${MAX_RESULT_WEIGHT.toString()}`);
 
 /** A text result: its weight, then the text. Text built from well-formed text is well-formed. */
 export function text(place: string, s: string): Out<TextValue> {

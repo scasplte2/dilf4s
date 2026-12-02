@@ -297,8 +297,10 @@ object GasSchedule {
       Count     -> c(45, 2, Elements),
       Merge     -> c(210, 8, Weight).mergingMaps(12, 2),
       In        -> c(70, 1, Weight).plus(1, Elements),
-      Intersect -> c(50, 17, Weight),
-      Unique    -> c(60, 23, Weight),
+      // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
+      // keys' bytes); both arrays for intersect. Provisional, from the dedup campaign's fit at the 4 GiB reference heap
+      Intersect -> c(50, 310, Elements).plus(2, Weight),
+      Unique    -> c(60, 520, Elements).plus(2, Weight),
       Slice     -> c(120, 7, Elements),
       Reverse   -> c(55, 12, Elements),
       Flatten   -> c(70, 7, Weight),

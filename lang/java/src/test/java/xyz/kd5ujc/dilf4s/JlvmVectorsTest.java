@@ -165,7 +165,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3371, rows.size(), "the cases");
+    assertEquals(3381, rows.size(), "the cases");
     assertEquals(
       OMITTED.keySet(),
       rows.stream()

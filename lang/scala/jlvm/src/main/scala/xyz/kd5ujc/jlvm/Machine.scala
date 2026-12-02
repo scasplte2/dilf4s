@@ -52,13 +52,15 @@ enum Frame {
 final case class Scope private (
   data:       CanonicalValue,
   bindings:   SortedMap[String, CanonicalValue],
-  frames:     List[Frame],
-  frameCount: Long
+  frames:      List[Frame],
+  frameCount:  Long,
+  frameLevels: Long
 ) {
   def bind(entries: (String, CanonicalValue)*): Scope = copy(bindings = bindings ++ entries)
 
-  // the count travels with the frames, so pricing a frame search never walks the list
-  def enter(frame: Frame): Scope = copy(frames = frame :: frames, frameCount = frameCount + 1)
+  // the count and the search levels travel with the frames, so pricing a frame search never walks the list
+  def enter(frame: Frame): Scope =
+    copy(frames = frame :: frames, frameCount = frameCount + 1, frameLevels = Scope.add(frameLevels, Scope.levels(frame)))
 
   /**
    * A plain data path. `""` is the innermost element, or the data outside callbacks. Otherwise the path is read from
@@ -77,7 +79,19 @@ final case class Scope private (
 }
 
 object Scope {
-  def apply(data: CanonicalValue, bindings: SortedMap[String, CanonicalValue]): Scope = new Scope(data, bindings, Nil, 0L)
+  def apply(data: CanonicalValue, bindings: SortedMap[String, CanonicalValue]): Scope = new Scope(data, bindings, Nil, 0L, 0L)
+
+  /** A sum of non-negative counts, saturating instead of wrapping. */
+  def add(a: Long, b: Long): Long = if (a > Long.MaxValue - b) Long.MaxValue else a + b
+
+  /**
+   * The levels a plain path's lookup in `frame` searches: a map element's [[GasSchedule.levels]], as `get` pays; any
+   * other frame compares its key with at most two names, constant work paid by the frame count.
+   */
+  def levels(frame: Frame): Long = frame match {
+    case Frame.Element(CMap(m)) => GasSchedule.levels(m.size.toLong)
+    case _                      => 0L
+  }
 }
 
 /**
@@ -278,9 +292,18 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
 
   /**
    * A plain path inside callbacks may consult every enclosing frame, and each compares its first key with the frame's
-   * element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count.
+   * element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count. A frame whose
+   * element is a map is searched for that key as `get` searches: `get`'s [[Search]] rates per level of each such map
+   * ([[Scope.levels]]), with the first segment's count bounding the key's blocks. A path with no first key (a binding,
+   * or the empty path) searches no frame.
    */
-  private def frameCost(scope: Scope, firstSegment: Long): Gas = schedule.perPathSegment * scope.frameCount * firstSegment
+  private def frameCost(scope: Scope, firstSegment: Long): Gas =
+    schedule.perPathSegment * scope.frameCount * firstSegment +
+      schedule
+        .cost(Op.Get)
+        .search
+        .filter(_ => firstSegment > 0)
+        .fold(Gas.Zero)(s => (s.perLevel + s.perBlock * firstSegment) * scope.frameLevels)
 
   /**
    * Charges for the access and each segment (a binding name counts as one, and each counts once more per
@@ -347,6 +370,17 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
           () =>
             PureOps.joining(vs).fold(Fail(_), j => Charge(schedule.cost(op).perUnit * j.separatorBytes, () => result(PureOps.joined(j))))
         )
+      case Op.Min | Op.Max =>
+        PureOps
+          .operands(op, vs)
+          .fold(
+            Fail(_),
+            rs =>
+              rs.zip(vs) match {
+                case first +: rest => extremum(op, rest, 0, first)
+                case _             => Fail(JlvmError.Arity(op, ArgumentCount.AtLeast(1), 0))
+              }
+          )
       case Op.Cat => Charge(schedule.rendered(PureOps.rendered(op, vs)), () => strict(op, vs))
       case _      => strict(op, vs)
     }
@@ -364,6 +398,22 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
     else {
       def next(): Step = PureOps.combine(op, acc, rest(i)).fold(Fail(_), accumulate(op, rest, i + 1, _))
       if (i == 0) next() else Values.num(op, acc).fold(Fail(_), a => Charge(sized(op, Vector(a)), () => next()))
+    }
+
+  /**
+   * `min` or `max`, left to right, keeping the first of equal operands. Each comparison after the first pays `<`'s size
+   * charge on the accumulator before it runs: the operands were paid for by the size charge, but the accumulator is
+   * compared again at every step.
+   */
+  private def extremum(op: Op, rest: Vector[(Ratio, CanonicalValue)], i: Int, acc: (Ratio, CanonicalValue)): Step =
+    if (i >= rest.size) Done(acc._2)
+    else {
+      def next(): Step = {
+        val x = rest(i)
+        val keep = if (op == Op.Min) acc._1 <= x._1 else acc._1 >= x._1
+        extremum(op, rest, i + 1, if (keep) acc else x)
+      }
+      if (i == 0) next() else Charge(schedule.sized(Op.Lt, Vector(acc._2)), () => next())
     }
 
   // ---- lazy forms
@@ -442,8 +492,12 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
               element(scope, vs, i),
               r => {
                 val t = Values.truthy(r)
+                // map's result weighs 1 plus its elements' weights: `n` keeps their sum, refused at the first excess
+                lazy val held = Scope.add(n, r.weight)
                 kind match {
-                  case Iteration.Map                                   => go(i + 1, acc :+ r, n)
+                  case Iteration.Map if Scope.add(1L, held) > Values.MaxWeight =>
+                    Fail(JlvmError.Limit(LimitReason.ValueWeight(Construct.Operation(Op.Map), Values.MaxWeight)))
+                  case Iteration.Map                                   => go(i + 1, acc :+ r, held)
                   case Iteration.Filter                                => go(i + 1, if (t) acc :+ vs(i) else acc, n)
                   case Iteration.All if !t                             => Done(False)
                   case Iteration.None if t                             => Done(False)

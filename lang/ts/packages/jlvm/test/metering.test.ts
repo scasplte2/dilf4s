@@ -134,10 +134,12 @@ describe("metering", { timeout: 120_000 }, () => {
     // every frame's element holds a 96-character key the query shares all but its last character with
     const data = obj([["xs", arr([obj([[`${"k".repeat(95)}b`, t("v")]])])]]);
     const nested = (frames: number, key: string): string => Array.from({ length: frames }).reduce<string>((inner) => `{"map": [{"var": "xs"}, ${inner}]}`, `{"var": "${key}"}`);
-    // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame
+    // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame;
+    // and each frame's one-entry map is searched as `get` searches, over its 2 levels: `get`'s per-block rate for each
+    const searched = 3 * (S.costs.get.search?.perBlock ?? 0) * 2;
     for (const frames of [1, 2, 3]) {
       const delta = evaluated(nested(frames, `${"k".repeat(95)}a`), data).gasUsed - evaluated(nested(frames, "a"), data).gasUsed;
-      expect(delta, `${frames.toString()} frames`).toBe(3 * S.perPathSegment * (1 + frames));
+      expect(delta, `${frames.toString()} frames`).toBe(3 * S.perPathSegment * (1 + frames) + searched * frames);
     }
   });
 

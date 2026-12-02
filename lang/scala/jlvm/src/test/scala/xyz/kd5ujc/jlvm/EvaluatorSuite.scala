@@ -503,7 +503,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
     def grows(op: Op, program: String, small: String, large: String, uses: Int = 1): Expectations = {
       val gs = eval(program, s"""{"x": $small}""").gasUsed.value
       val gl = eval(program, s"""{"x": $large}""").gasUsed.value
-      val expected = S.cost(op).perUnit.value * uses * (value(large).weight - value(small).weight)
+      val expected = S.sized(op, Vector.fill(uses)(value(large))).value - S.sized(op, Vector.fill(uses)(value(small))).value
       expect(gl > gs, s"${op.wire}: $gl > $gs").and(expect.same(expected, gl - gs))
     }
     val a100 = "\"" + "a" * 100 + "\""

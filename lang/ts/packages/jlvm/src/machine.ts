@@ -14,11 +14,11 @@ import type { MapShape } from "@kd5ujc/dilf4s-core/internal";
 import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
 import { arity, domain, malformed, typeError, type JlvmError } from "./error.js";
-import { base, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
+import { amount, base, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
 import { position, type Bindings as LetBindings, type Iteration, type Logical, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
-import { array, at, bad, bool, count, FALSE, integer, kindName, mapResult, NULL, num, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
+import { array, at, bad, bool, compareNumbers, count, FALSE, integer, kindName, mapResult, MAX_RESULT_WEIGHT, NULL, num, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
 
 /** A lint finding recorded during evaluation. It never changes a result or its gas. */
 export interface Warning {
@@ -78,12 +78,21 @@ interface Scope {
   readonly bindings: Bindings;
   readonly frames: Frames | undefined;
   readonly frameCount: number;
+  /** The levels a plain path's lookup searches across the frames (`Machine.scala` `Scope.levels`). */
+  readonly frameLevels: number;
 }
+
+/**
+ * The levels a plain path's lookup in `frame` searches (`Machine.scala` `Scope.levels`): a map element's
+ * {@link levels}, as `get` pays; any other frame compares its key with at most two names.
+ */
+const frameLevels = (f: Frame): number => (f.t === "element" && f.value.kind === "map" ? levels(f.value.size) : 0);
 
 const enter = (scope: Scope, bindings: Bindings, frame: Frame): Scope => ({
   bindings,
   frames: { frame, parent: scope.frames },
   frameCount: scope.frameCount + 1,
+  frameLevels: plus(scope.frameLevels, frameLevels(frame)),
 });
 
 /**
@@ -192,6 +201,8 @@ type Then =
   | { readonly t: "foldRun"; readonly vs: Elements; readonly body: Node; readonly scope: Scope; readonly i: number; readonly acc: Value }
   /** `Machine.scala:325-326`: one step of `+` or `*`, after its accumulator's charge. */
   | { readonly t: "accumulate"; readonly op: "+" | "*"; readonly rest: readonly Num[]; readonly i: number; readonly acc: Num }
+  /** `Machine.scala` `extremum`: one comparison of `min` or `max`, after its accumulator's charge. */
+  | { readonly t: "extremum"; readonly op: "min" | "max"; readonly rest: readonly Num[]; readonly i: number; readonly acc: Num }
   /** `Machine.scala:308`: renders `join`'s pieces, after the rendering charge. */
   | { readonly t: "joinPieces"; readonly vs: Elements }
   /** `Machine.scala:308`: builds a `join`, after its separators' charge. */
@@ -309,7 +320,7 @@ class Machine {
   /** The direct driver (`Machine.direct`): the step, an explicit stack of continuations, and the meter. */
   run(root: Node, env: HostEnv | undefined): Ran {
     const ks: Kont[] = [];
-    let step = this.start(root, { bindings: { t: "host", env }, frames: undefined, frameCount: 0 });
+    let step = this.start(root, { bindings: { t: "host", env }, frames: undefined, frameCount: 0, frameLevels: 0 });
     for (let steps = 1; ; steps++) {
       switch (step.t) {
         case "done": {
@@ -459,6 +470,8 @@ class Machine {
       }
       case "accumulate":
         return this.combine(then.op, then.rest, then.i, then.acc);
+      case "extremum":
+        return this.compare(then.op, then.rest, then.i, then.acc);
       case "joinPieces": {
         const j = ops.joining(then.vs);
         return j.ok ? charge(times(perUnit(this.schedule, "join"), ops.separatorBytes(j.value)), { t: "joinBuild", j: j.value }) : fail(j.error);
@@ -559,10 +572,15 @@ class Machine {
 
   /**
    * A plain path inside callbacks may consult every enclosing frame, and each compares its first key with the
-   * frame's element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count.
+   * frame's element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count. A
+   * frame whose element is a map is searched for that key as `get` searches: `get`'s search rates per level of each
+   * such map, with the first segment's count bounding the key's blocks (`Machine.scala` `frameCost`). A path with no
+   * first key (a binding, or the empty path) searches no frame.
    */
   private frameCost(scope: Scope, firstSegment: number): number {
-    return times(times(this.schedule.perPathSegment, scope.frameCount), firstSegment);
+    const s = this.schedule.costs.get.search;
+    const searched = s === undefined || firstSegment === 0 ? 0 : times(plus(s.perLevel, times(s.perBlock, firstSegment)), scope.frameLevels);
+    return plus(times(times(this.schedule.perPathSegment, scope.frameCount), firstSegment), searched);
   }
 
   /** Charges for the access, each segment and each frame searched, then reads (`Machine.scala:249-257`). */
@@ -633,6 +651,13 @@ class Machine {
       const [first, ...rest] = rs.value;
       return first === undefined ? result(ops.identity(op)) : this.accumulate(op, rest, 0, first);
     }
+    if (op === "min" || op === "max") {
+      const rs = ops.operands(op, vs);
+      if (!rs.ok) return fail(rs.error);
+      const [first, ...rest] = rs.value;
+      // no operand: refused as the operation refuses it
+      return first === undefined ? result(ops.STRICT[op](vs)) : this.extremum(op, rest, 0, first);
+    }
     if (op === "join") return charge(renderCharge(this.schedule, ops.rendered(op, vs)), { t: "joinPieces", vs });
     if (op === "cat") return charge(renderCharge(this.schedule, ops.rendered(op, vs)), { t: "cat", vs });
     return result(ops.STRICT[op](vs));
@@ -653,6 +678,23 @@ class Machine {
     return r.ok ? this.accumulate(op, rest, i + 1, r.value) : fail(r.error);
   }
 
+  /**
+   * `min` or `max`, left to right, keeping the first of equal operands (`Machine.scala` `extremum`): each comparison
+   * after the first pays `<`'s size charge on the accumulator before it runs.
+   */
+  private extremum(op: "min" | "max", rest: readonly Num[], i: number, acc: Num): Step {
+    if (i >= rest.length) return done(acc);
+    if (i === 0) return this.compare(op, rest, i, acc);
+    return charge(sized(this.schedule, "<", [acc]), { t: "extremum", op, rest, i, acc });
+  }
+
+  private compare(op: "min" | "max", rest: readonly Num[], i: number, acc: Num): Step {
+    const x = rest[i];
+    if (x === undefined) return done(acc);
+    const c = compareNumbers(acc, x);
+    return this.extremum(op, rest, i + 1, (op === "min" ? c <= 0 : c >= 0) ? acc : x);
+  }
+
   // ---- lazy forms
 
   /** Each condition tested is charged one element (`Machine.scala:332-337`). */
@@ -669,7 +711,7 @@ class Machine {
 
   /** Binding `i`, seeing the ones before it; then the body, seeing all (`Machine.scala:361-365`). */
   private bind(node: LetBindings, body: Node, slot: number, i: number, outer: Scope): Step {
-    const scope: Scope = { bindings: { t: "let", parent: outer.bindings, node, slot, count: i }, frames: outer.frames, frameCount: outer.frameCount };
+    const scope: Scope = { bindings: { t: "let", parent: outer.bindings, node, slot, count: i }, frames: outer.frames, frameCount: outer.frameCount, frameLevels: outer.frameLevels };
     const b = node.bindings[i];
     return b === undefined ? evaluate(body, scope, { t: "bindDone" }) : evaluate(b[1], scope, { t: "bindValue", node, body, slot, i, outer });
   }
@@ -696,9 +738,13 @@ class Machine {
     const t = truthy(v);
     const next = { ...it, i: it.i + 1 };
     switch (it.kind) {
-      case "map":
+      case "map": {
+        // the result weighs 1 plus its elements' weights: `n` keeps their sum, refused at the first excess
+        const held = plus(it.n, amount(v.weight));
+        if (plus(held, 1) > amount(MAX_RESULT_WEIGHT)) return fail(overWeight("map"));
         it.acc.push(v);
-        return this.iterate(next);
+        return this.iterate({ ...next, n: held });
+      }
       case "filter":
         if (t) it.picked.push(it.i);
         return this.iterate(next);
