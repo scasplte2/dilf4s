@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { models, Preview, type Value } from "@kd5ujc/dilf4s-core";
+import { cbor, json, models, Preview, RationalValue, type Value } from "@kd5ujc/dilf4s-core";
 import { MAX_PROOF_WEIGHT } from "@kd5ujc/dilf4s-proofs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -177,8 +177,14 @@ describe("each failure carries its typed reason and retained cause", () => {
   });
 
   it("a refusal keeps core's own: a decimal that does not terminate, a negative magnitude", () => {
-    expect(failure('{"cat": [{"/": [1, 3]}]}')).toMatchObject({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: { kind: "NotJsonRepresentable" } } });
-    expect(failure('{"int_to_bytes": [-1]}')).toMatchObject({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: { kind: "TypeMismatch" } } });
+    // each expected cause is core's refusal of the same value, so the whole payload is compared, not only its tag
+    const third = RationalValue.of(1n, 3n) ?? expect.unreachable("1/3 is a rational");
+    const nonTerminating = expectErr(json.decimal(third), "1/3 has no decimal");
+    const decimal = failure('{"cat": [{"/": [1, 3]}]}');
+    expect(decimal).toEqual({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: nonTerminating }, message: messageOf(decimal) });
+    const negative = expectErr(cbor.magnitudeBytes(-1n), "-1 has no magnitude");
+    const magnitude = failure('{"int_to_bytes": [-1]}');
+    expect(magnitude).toEqual({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: negative }, message: messageOf(magnitude) });
   });
 
   it("claims over the proof weight are the structure's TooLarge, about the argument", () => {
