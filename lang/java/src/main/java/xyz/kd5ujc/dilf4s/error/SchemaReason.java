@@ -119,7 +119,12 @@ public sealed interface SchemaReason
    * @param segments the first segments, at most 16
    * @param depth the whole path's number of segments
    */
-  record JsonDecoderPath(java.util.List<JsonPathSegment> segments, int depth) {}
+  record JsonDecoderPath(java.util.List<JsonPathSegment> segments, int depth) {
+    /** The segments as given, copied unmodifiable (null kept as null: a record's constructor never throws). */
+    public JsonDecoderPath {
+      segments = segments == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(segments));
+    }
+  }
 
   /** One step of a {@link JsonDecoderPath}: an object member, its name previewed, or an array index. */
   sealed interface JsonPathSegment permits JsonPathSegment.Key, JsonPathSegment.Index {

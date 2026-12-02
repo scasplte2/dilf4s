@@ -71,8 +71,10 @@ public final class Bip39 {
    * @return the list, or the refusal
    */
   public static Result<WordList, KeyError> wordList(Language language, List<String> words) {
-    return Args.of(LANGUAGE, language).and(WORDS, words).each(WORDS, words)
-      .then(KeyError.TypeMismatch::new, () -> Signatures.wordList(language, List.copyOf(words)).map(w -> new WordList(w, language)));
+    return Args.of(LANGUAGE, language).and(WORDS, words)
+      .then(KeyError.TypeMismatch::new, () -> Signatures.wordListCountFits(language, words.size()))
+      .flatMap(fits -> Args.present().each(WORDS, words)
+        .then(KeyError.TypeMismatch::new, () -> Signatures.wordList(language, List.copyOf(words)).map(w -> new WordList(w, language))));
   }
 
   /** A mnemonic phrase. {@code toString} never shows its words; equality compares them. */

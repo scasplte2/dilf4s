@@ -245,8 +245,9 @@ public final class VersionedTrie {
       .and(PROOF, proof)
       .and(UNTIL, until)
       .and(CLAIMED, claimed)
-      .entries(CLAIMED, claimed)
-      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, claimed.stream().map(e -> Map.entry(e.getKey(), e.getValue().clone())).toList()));
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.versionsFit(width, algorithm, root))
+      .flatMap(fits -> Args.present().entries(CLAIMED, claimed)
+        .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, claimed.stream().map(e -> Map.entry(e.getKey(), e.getValue().clone())).toList())));
   }
 
   /**

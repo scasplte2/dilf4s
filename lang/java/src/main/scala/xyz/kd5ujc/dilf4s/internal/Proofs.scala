@@ -73,6 +73,75 @@ object Proofs {
   private def digest[H](d: Array[Byte], subject: MerkleError.DigestSubject)(using h: Hasher[H]): Either[MerkleError, Digest[H]] =
     digestOf[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
 
+  // ---- fixed-cost checks a Java call runs before it reads an element of a caller's collection (cheapest first): each
+  // is the reference's own check, on sizes and fixed-width inputs alone
+
+  /** `MerkleTree.inclusionProof`'s range check, on the leaf count alone: before a leaf hash is read or hashed. */
+  def inclusionIndexFits(size: Int, index: Long): Result[java.lang.Boolean, JMerkleError] =
+    merkle(Either.cond(index >= 0 && index < size, java.lang.Boolean.TRUE, MerkleError.IndexOutOfRange(index, size.toLong)))
+
+  /** `MerkleTree.consistencyProof`'s range check, on the leaf count alone: before a leaf hash is read or hashed. */
+  def consistencySizeFits(size: Int, oldSize: Long): Result[java.lang.Boolean, JMerkleError] =
+    merkle(Either.cond(oldSize >= 0 && oldSize <= size, java.lang.Boolean.TRUE, MerkleError.InvalidSizes(oldSize, size.toLong)))
+
+  /** An inclusion verifier's root and leaf hash, each a digest of `a`'s width: before the proof's path is read. */
+  def inclusionDigestsFit(a: Algorithm, root: Array[Byte], leafHash: Array[Byte]): Result[java.lang.Boolean, JMerkleError] =
+    inclusionDigestsFitOf(Hashes.hasher(a), root, leafHash)
+
+  private def inclusionDigestsFitOf[H](h: Hasher[H], root: Array[Byte], leafHash: Array[Byte]) = {
+    given Hasher[H] = h
+    merkle(
+      digest[H](root, MerkleError.DigestSubject.Root)
+        .flatMap(_ => digest[H](leafHash, MerkleError.DigestSubject.LeafHash))
+        .as(java.lang.Boolean.TRUE)
+    )
+  }
+
+  /** A consistency verifier's two roots, each a digest of `a`'s width: before the proof's path is read. */
+  def consistencyDigestsFit(a: Algorithm, oldRoot: Array[Byte], newRoot: Array[Byte]): Result[java.lang.Boolean, JMerkleError] =
+    consistencyDigestsFitOf(Hashes.hasher(a), oldRoot, newRoot)
+
+  private def consistencyDigestsFitOf[H](h: Hasher[H], oldRoot: Array[Byte], newRoot: Array[Byte]) = {
+    given Hasher[H] = h
+    merkle(
+      digest[H](oldRoot, MerkleError.DigestSubject.OldRoot)
+        .flatMap(_ => digest[H](newRoot, MerkleError.DigestSubject.NewRoot))
+        .as(java.lang.Boolean.TRUE)
+    )
+  }
+
+  /** `PoseidonMerkleTree`'s depth checks, on the verifier's depth and the proof's sibling count alone. */
+  def poseidonDepthFits(depth: Int, siblings: Int): Result[java.lang.Boolean, JPoseidonMerkleError] =
+    poseidonTree(depthFits(depth, siblings).as(java.lang.Boolean.TRUE))
+
+  /** `Poseidon.hash`'s arity check, on the input count alone: 1 to `Poseidon.MaxInputs` inputs. */
+  def poseidonArityFits(count: Int): Result[java.lang.Boolean, JPoseidonError] =
+    poseidon(
+      Either.cond(
+        count >= 1 && count <= Poseidon.MaxInputs,
+        java.lang.Boolean.TRUE,
+        xyz.kd5ujc.core.hash.PoseidonError.InputCount(count.toLong, Poseidon.MaxInputs.toLong)
+      )
+    )
+
+  /** A versioned-trie verifier's version-key width and root, as `withVersions` checks them: before a claim is read. */
+  def versionsFit(width: Int, a: Algorithm, root: Array[Byte]): Result[java.lang.Boolean, JVersionedTrieError] =
+    versionsFitOf(Hashes.hasher(a), width, root)
+
+  private def versionsFitOf[H](h: Hasher[H], width: Int, root: Array[Byte]) = {
+    given Hasher[H] = h
+    versioned(
+      VersionKey
+        .unsignedLong(width)
+        .flatMap(_ =>
+          Digest
+            .fromBytes[H](bv(root))
+            .leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+        )
+        .as(java.lang.Boolean.TRUE)
+    )
+  }
+
   // ---- Merkle trees (docs/specs/merkle.md)
 
   /** A dilf4s leaf's hash: the tagged hash of the value's commitment ([[ValueCommitment]]). */
@@ -170,13 +239,12 @@ object Proofs {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
     merkle(
-      (
-        digest[H](root, MerkleError.DigestSubject.Root),
-        digest[H](leafHash, MerkleError.DigestSubject.LeafHash),
-        inclusion[H](proof)
-      ).tupled.flatMap {
-        case (r, l, p) => verdict(MerkleVerifier.inclusion(r, l, p))
-      }
+      for {
+        r <- digest[H](root, MerkleError.DigestSubject.Root)
+        l <- digest[H](leafHash, MerkleError.DigestSubject.LeafHash)
+        p <- inclusion[H](proof)
+        v <- verdict(MerkleVerifier.inclusion(r, l, p))
+      } yield v
     )
   }
 
@@ -199,13 +267,12 @@ object Proofs {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
     merkle(
-      (
-        digest[H](oldRoot, MerkleError.DigestSubject.OldRoot),
-        digest[H](newRoot, MerkleError.DigestSubject.NewRoot),
-        consistency[H](proof)
-      ).tupled.flatMap {
-        case (o, n, p) => verdict(MerkleVerifier.consistency(o, n, p))
-      }
+      for {
+        o <- digest[H](oldRoot, MerkleError.DigestSubject.OldRoot)
+        n <- digest[H](newRoot, MerkleError.DigestSubject.NewRoot)
+        p <- consistency[H](proof)
+        v <- verdict(MerkleVerifier.consistency(o, n, p))
+      } yield v
     )
   }
 
@@ -707,9 +774,12 @@ object Proofs {
    * sibling, the position or the root is read.
    */
   private def expectedDepth(depth: Int, p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof): Either[PoseidonMerkleError, Int] =
+    depthFits(depth, p.siblings().size)
+
+  private def depthFits(depth: Int, siblings: Int): Either[PoseidonMerkleError, Int] =
     Either
       .cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.Depth(depth.toLong))
-      .flatMap(d => Either.cond(p.siblings().size == d, d, PoseidonMerkleError.DepthMismatch(d.toLong, p.siblings().size.toLong)))
+      .flatMap(d => Either.cond(siblings == d, d, PoseidonMerkleError.DepthMismatch(d.toLong, siblings.toLong)))
 
   /**
    * `PoseidonMerkleTree.verifyInclusion`: the depth's range first, then the leaf, the proof and the root, each as the

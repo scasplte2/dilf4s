@@ -73,8 +73,10 @@ public final class Poseidon {
    * @return the hash, or the refusal
    */
   public static Result<BigInteger, PoseidonError> hash(List<BigInteger> inputs) {
-    return Args.of(INPUTS, inputs).each(INPUTS, inputs)
-      .then(PoseidonError.TypeMismatch::new, () -> Proofs.poseidonHash(List.copyOf(inputs)));
+    return Args.of(INPUTS, inputs)
+      .then(PoseidonError.TypeMismatch::new, () -> Proofs.poseidonArityFits(inputs.size()))
+      .flatMap(fits -> Args.present().each(INPUTS, inputs)
+        .then(PoseidonError.TypeMismatch::new, () -> Proofs.poseidonHash(List.copyOf(inputs))));
   }
 
   /**
@@ -126,8 +128,10 @@ public final class Poseidon {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, PoseidonMerkleError> verifyInclusion(BigInteger leaf, MerkleProof proof, BigInteger root, int depth) {
-    return Args.of(LEAF, leaf).and(PROOF, proof).and(ROOT, root).parts(PROOF, () -> holdsNull(proof))
-      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonVerifyInclusion(leaf, proof, root, depth));
+    return Args.of(LEAF, leaf).and(PROOF, proof).and(ROOT, root).parts(PROOF, () -> proof.position() == null || proof.siblings() == null)
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonDepthFits(depth, proof.siblings().size()))
+      .flatMap(fits -> Args.present().each(PROOF, proof.siblings())
+        .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonVerifyInclusion(leaf, proof, root, depth)));
   }
 
   /**
@@ -140,8 +144,10 @@ public final class Poseidon {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, PoseidonMerkleError> verifyAbsence(MerkleProof proof, BigInteger root, int depth) {
-    return Args.of(PROOF, proof).and(ROOT, root).parts(PROOF, () -> holdsNull(proof))
-      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonVerifyAbsence(proof, root, depth));
+    return Args.of(PROOF, proof).and(ROOT, root).parts(PROOF, () -> proof.position() == null || proof.siblings() == null)
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonDepthFits(depth, proof.siblings().size()))
+      .flatMap(fits -> Args.present().each(PROOF, proof.siblings())
+        .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonVerifyAbsence(proof, root, depth)));
   }
 
   /**

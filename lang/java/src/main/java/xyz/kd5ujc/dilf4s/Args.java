@@ -13,13 +13,20 @@ import xyz.kd5ujc.dilf4s.error.Argument;
 /**
  * A call's arguments checked for null: each in O(1), in the order given, then the parts of each (a collection's
  * elements, a record's components), each check run only while every one before it has passed. The first that fails
- * is the absent argument, by its role. Internal to this package.
+ * is the absent argument, by its role. A call with a fixed-cost check of its own (a count, a range, a width) runs it
+ * between the two, so no element is read before it: {@code Args.of(...).then(refusal, check).flatMap(ok ->
+ * Args.present().each(...).then(refusal, call))}. Internal to this package.
  *
  * @param absent the first argument found null, if one was
  */
 record Args(Optional<Argument> absent) {
 
   private static final Args PRESENT = new Args(Optional.empty());
+
+  /** No argument yet: for the parts a call checks after a fixed-cost check of its own. */
+  static Args present() {
+    return PRESENT;
+  }
 
   /** The first argument: {@code role} if {@code value} is null. */
   static Args of(Argument role, Object value) {
