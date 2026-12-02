@@ -740,7 +740,7 @@ object RefusalVectors {
         List(
           "oldRoot" -> hex(tree.root.bytes.take(31)),
           "root"    -> hex(tree.root.bytes),
-          input(literal(obj("oldSize" -> int(3), "newSize" -> int(1), "path" -> arr())))
+          input(literal(obj("old" -> int(3), "new" -> int(1), "path" -> arr())))
         ),
         digestWidth(MerkleError.DigestSubject.OldRoot, 31L)
       ),

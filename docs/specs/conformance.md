@@ -163,7 +163,9 @@ a fixed order, the same in every implementation, in three stages:
    proof's records in order, its structure before its root (`InvalidProof` before `RootMismatch`); a Merkle path's
    length before its root; a Poseidon proof's siblings before its position; the versioned trie's records in the order
    `versioned-trie.md` §5 gives. A proof's root comparison (`RootMismatch`) comes after its own structure: a
-   well-formed proof of another root.
+   well-formed proof of another root. The versioned trie binds its head to the trusted root (`RootMismatch`,
+   component `root`) before it reads the state and history tries' structure, in the order `versioned-trie.md` §5
+   gives.
 
 Within canonical CBOR, a bignum's faults come in the order `canonical-encoding.md` §2
 gives (the wrapped item's head, that it is a byte string, present in full, in canonical form, then its width), and a rational's faults in the order it

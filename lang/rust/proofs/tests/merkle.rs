@@ -331,9 +331,18 @@ fn consistency_heads_are_checked_before_the_proof() {
     let root = merkle::root(&tagged, &[]);
     let wide = TreeHead { root: root.clone(), size: 1 << 63 };
     let empty = TreeHead { root, size: 0 };
-    // a proof of sizes 0 to 0 that decodes, and one that does not: the head answers first either way
+    // a proof of sizes 0 to 0 that decodes, one with sizes 3 to 1 (InvalidSizes, were it decoded first), and one that
+    // does not decode: the head answers first each time
     let p = ConsistencyProof::<H>::new(0, 0, vec![]).unwrap().to_value().unwrap();
-    for proof in [&p, &Value::int(1)] {
+    let backwards = Value::map([
+        (String::from("old"), Value::int(3)),
+        (String::from("new"), Value::int(1)),
+        (String::from("path"), Value::array(vec![]).unwrap()),
+    ])
+    .unwrap();
+    let decoded = merkle_consistency_verify(&tagged, &empty, &empty, &backwards).unwrap_err();
+    assert_eq!(decoded.kind(), MerkleErrorKind::InvalidSizes, "the backwards proof, with heads in range: {decoded:?}");
+    for proof in [&p, &backwards, &Value::int(1)] {
         let old = merkle_consistency_verify(&tagged, &wide, &empty, proof).unwrap_err();
         assert_eq!(old.kind(), MerkleErrorKind::Encoding, "the old head: {old:?}");
         let new = merkle_consistency_verify(&tagged, &empty, &wide, proof).unwrap_err();

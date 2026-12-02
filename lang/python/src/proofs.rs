@@ -569,7 +569,12 @@ fn consistency(
 /// A trusted head's root and size: the root a digest of the profile's (`Encoding` otherwise, checked first, as the
 /// caller of the JLVM's `merkle_verify` parses its head), the size below 2**63.
 fn head<H: Hasher>(root: &[u8], size: u64, argument: MerkleArgument) -> Result<TreeHead<H>, MerkleError> {
-    Ok(TreeHead { root: merkle_argument::<H>(root, argument)?, size })
+    let root = merkle_argument::<H>(root, argument)?;
+    // the head's size right after its root, before the next argument (cheap checks first, conformance.md)
+    if i64::try_from(size).is_err() {
+        return Err(merkle_encoding(alloc::format!("{argument}: a tree size is below 2**63")));
+    }
+    Ok(TreeHead { root, size })
 }
 
 /// The JLVM's `merkle_verify`: the leaf (a `Value` for the tagged profile, bytes for RFC 6962) is at the proof's index

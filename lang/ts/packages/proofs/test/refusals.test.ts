@@ -115,7 +115,7 @@ function run(c: Case, rootOverride?: Uint8Array): Outcome {
     }
     case "merkle-inclusion": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
-      const r = unparsed(root(), { merkle: "Encoding" });
+      const r = unparsed(root(), { merkle: "Encoding" }) ?? unparsed(bytes(c.leafHash ?? ""), { merkle: "Encoding" });
       if (r !== undefined) return r;
       const p = merkle.InclusionProof.decode(hashing, input());
       return of(merkleOutcome)(p.ok ? merkle.checkInclusion(hashing, root(), bytes(c.leafHash ?? ""), p.value) : p);
