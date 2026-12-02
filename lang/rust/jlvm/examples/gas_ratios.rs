@@ -805,12 +805,27 @@ mod tests {
     }
 
     /// A fixture line's outcome, typed (`GasRatiosReferenceSuite.Expected`).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
     enum Expected {
         Checked(Shown, i64),
-        RefusedCanonical(i64),
-        RefusedJlvm(i64),
+        RefusedCanonical(String, CanonicalError, i64),
+        RefusedJlvm(String, JlvmErrorKind, i64),
         Invalid(Reason),
+    }
+
+    /// A decoding refusal the fixture names, as `<variant>:<payload>`, built as this harness's typed value: the variants
+    /// the fixture uses (`GasRatiosReferenceSuite.canonical` builds the same).
+    fn canonical(text: &str) -> Option<CanonicalError> {
+        match text.split_once(':') {
+            Some(("TrailingBytes", offset)) => {
+                offset.parse().ok().map(|offset| CanonicalError::TrailingBytes { offset })
+            }
+            _ => None,
+        }
+    }
+
+    fn kind(text: &str) -> Option<JlvmErrorKind> {
+        <JlvmErrorKind as dilf4s_core::codec::Model>::from_value(&Value::text(text)).ok()
     }
 
     fn reason(text: &str) -> Option<Reason> {
@@ -829,17 +844,18 @@ mod tests {
         }
     }
 
-    fn expected(outcome: &str, charge: &str) -> Option<Expected> {
+    fn expected(outcome: &str, charge: &str, name: &str) -> Option<Expected> {
         let charge = charge.parse::<i64>().ok();
         match (outcome.split_once(':'), charge) {
             (None, Some(c)) if outcome == "ok" => Some(Expected::Checked(Shown::Ok, c)),
-            (Some(("error", kind)), Some(c)) => {
-                <JlvmErrorKind as dilf4s_core::codec::Model>::from_value(&Value::text(kind))
-                    .ok()
-                    .map(|k| Expected::Checked(Shown::Failed(k), c))
-            }
-            (Some(("refused", "canonical")), Some(c)) => Some(Expected::RefusedCanonical(c)),
-            (Some(("refused", "jlvm")), Some(c)) => Some(Expected::RefusedJlvm(c)),
+            (Some(("error", k)), Some(c)) => kind(k).map(|k| Expected::Checked(Shown::Failed(k), c)),
+            (Some(("refused", rest)), Some(c)) => match rest.split_once(':') {
+                Some(("canonical", cause)) => {
+                    canonical(cause).map(|e| Expected::RefusedCanonical(name.to_owned(), e, c))
+                }
+                Some(("jlvm", k)) => kind(k).map(|k| Expected::RefusedJlvm(name.to_owned(), k, c)),
+                _ => None,
+            },
             (Some(("invalid", r)), None) => reason(r).map(Expected::Invalid),
             _ => None,
         }
@@ -869,8 +885,12 @@ mod tests {
                 let charge = b.charged(&c).ok()?;
                 match checked(b, &c) {
                     Ok(shown) => Some(Expected::Checked(shown, charge)),
-                    Err(UsageError::Refused(_, Refusal::Jlvm(_))) => Some(Expected::RefusedJlvm(charge)),
-                    Err(UsageError::Refused(_, Refusal::Canonical(_))) => Some(Expected::RefusedCanonical(charge)),
+                    Err(UsageError::Refused(name, Refusal::Jlvm(e))) => {
+                        Some(Expected::RefusedJlvm(name, e.kind(), charge))
+                    }
+                    Err(UsageError::Refused(name, Refusal::Canonical(e))) => {
+                        Some(Expected::RefusedCanonical(name, e, charge))
+                    }
                     Err(_) => None,
                 }
             }
@@ -890,7 +910,7 @@ mod tests {
             .collect();
         assert_eq!(rows.len(), 23);
         for (out, charge, line) in rows {
-            let want = expected(out, charge);
+            let want = expected(out, charge, line.split('\t').next().unwrap_or_default());
             assert!(want.is_some(), "unreadable outcome {out} {charge}");
             assert_eq!(outcome(&b, &line), want, "{line}");
         }

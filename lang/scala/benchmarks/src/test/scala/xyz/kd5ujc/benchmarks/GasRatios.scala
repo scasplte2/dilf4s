@@ -414,8 +414,9 @@ object GasRatios extends IOApp {
   private val collectors: IO[Collectors] = IO(Collectors(ManagementFactory.getGarbageCollectorMXBeans.asScala.toList))
 
   /**
-   * The evaluator and the collectors every batch reads, and the batches' sums folded together (`sinks`), printed when
-   * the process ends: every run's result reaches output, so no work is dead.
+   * The evaluator and the collectors every batch reads, and the batches' sums added together (`sinks`, a sum, so runs
+   * repeated an even number of times cannot cancel as they would in an xor), printed when the process ends: every
+   * run's result, read from what it built, reaches output, so no run's work is dead.
    */
   final case class Bench(jlvm: Jlvm, collectors: Collectors, sinks: Ref[IO, Long])
 
@@ -439,7 +440,7 @@ object GasRatios extends IOApp {
       after  <- b.collectors.count
       end    <- IO.monotonic
       sink   <- run.leftMap(e => Failure(Error.Refused(c.c.name, e))).liftTo[IO]
-      _      <- b.sinks.update(_ ^ sink)
+      _      <- b.sinks.update(_ + sink)
     } yield Batch((end - start).toNanos.toDouble / n, after - before, sink)
 
   private def probe: IO[Double] = timed(xorshift(ProbeSteps, 0x9e3779b97f4a7c15L)).map(_._1.toDouble)
@@ -599,7 +600,8 @@ object GasRatios extends IOApp {
           _ <- IO.println(
             f"# protocol $Protocol; target $Target%.0f ns; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
           )
-          charges <- (anchor.charged(jlvm), reference.charged(jlvm)).tupled.leftMap(Failure(_)).liftTo[IO]
+          // the anchor's charge first, and the reference's only once the anchor's holds (as gas_ratios.rs's `?`)
+          charges <- anchor.charged(jlvm).flatMap(a => reference.charged(jlvm).map((a, _))).leftMap(Failure(_)).liftTo[IO]
           // every unit's and chosen case's work completes before anything is timed: a refused task would time its refusal
           _ <- (anchor :: reference :: chosen.map(_._1)).traverse_(c => preflight(jlvm, c).leftMap(Failure(_)).liftTo[IO])
           _ <- IO.println(s"# anchor ${charges._1}; reference ${charges._2}")
