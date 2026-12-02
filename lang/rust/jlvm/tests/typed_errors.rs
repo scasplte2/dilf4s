@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use dilf4s_core::Preview;
 use dilf4s_core::generated::codec_errors::NotJson;
+use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
     ArgumentCount, ArithmeticReason, Config, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit, GasSchedule, Jlvm,
     JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value,
@@ -62,23 +63,43 @@ fn after_word(code: &str, at: usize) -> bool {
     code.get(..at).and_then(|before| before.chars().next_back()).is_some_and(word)
 }
 
-/// The code without comments, its whitespace dropped except one space between two word characters: a signature split
-/// across lines has one spelling, and `&'a str` keeps its lifetime apart from its type.
+/// The code without comments (line, and block comments however nested), its whitespace dropped except one space
+/// between two word characters: a signature split across lines has one spelling, and `&'a str` keeps its lifetime
+/// apart from its type. A comment separates as whitespace does.
 fn normalize(text: &str) -> String {
     let mut code = String::new();
-    for line in text.lines() {
-        let mut gap = true;
-        for c in line.split("//").next().unwrap_or_default().chars() {
-            if c.is_whitespace() {
-                gap = true;
+    let mut chars = text.chars().peekable();
+    let mut gap = true;
+    let mut line = false;
+    let mut block = 0_usize;
+    while let Some(c) = chars.next() {
+        let next = chars.peek().copied();
+        if line {
+            line = c != '\n';
+            continue;
+        }
+        match (block, c, next) {
+            (0, '/', Some('/')) => line = true,
+            (_, '/', Some('*')) => {
+                chars.next();
+                block = block.saturating_add(1);
+            }
+            (1.., '*', Some('/')) => {
+                chars.next();
+                block = block.saturating_sub(1);
+            }
+            (1.., _, _) => {}
+            (0, _, _) if c.is_whitespace() => {}
+            (0, _, _) => {
+                if gap && word(c) && code.chars().next_back().is_some_and(word) {
+                    code.push(' ');
+                }
+                gap = false;
+                code.push(c);
                 continue;
             }
-            if gap && word(c) && code.chars().next_back().is_some_and(word) {
-                code.push(' ');
-            }
-            gap = false;
-            code.push(c);
         }
+        gap = true;
     }
     code
 }
@@ -133,21 +154,45 @@ fn declarations(code: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-/// The names declared for text across the codes, followed through aliases of aliases.
-fn text_aliases<'c>(codes: impl IntoIterator<Item = &'c str>) -> BTreeSet<String> {
-    let declared: Vec<(&str, &str)> = codes.into_iter().flat_map(declarations).collect();
-    let mut aliases = BTreeSet::new();
+/// The names a code declares itself: its type aliases and its `struct`, `enum`, `union` and `trait` items.
+fn declared(code: &str) -> BTreeSet<&str> {
+    let nominal = ["struct ", "enum ", "union ", "trait "].into_iter().flat_map(|keyword| {
+        code.match_indices(keyword)
+            .filter(|(at, _)| !after_word(code, *at))
+            .filter_map(|(at, keyword)| code.get(at.saturating_add(keyword.len())..)?.split(|c: char| !word(c)).next())
+    });
+    nominal.chain(declarations(code).map(|(name, _)| name)).collect()
+}
+
+/// `base` and every declared name whose type is text under it, followed through aliases of aliases.
+fn resolve(declared: &[(&str, &str)], base: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut aliases = base.clone();
     loop {
         let found: BTreeSet<String> = declared
             .iter()
             .filter(|(_, written)| text(written, &aliases).is_some())
             .map(|(name, _)| (*name).to_owned())
+            .chain(base.iter().cloned())
             .collect();
         if found == aliases {
             return aliases;
         }
         aliases = found;
     }
+}
+
+/// The names declared for text anywhere in the crate's codes: what a code may import.
+fn text_aliases<'c>(codes: impl IntoIterator<Item = &'c str>) -> BTreeSet<String> {
+    let declared: Vec<(&str, &str)> = codes.into_iter().flat_map(declarations).collect();
+    resolve(&declared, &BTreeSet::new())
+}
+
+/// The text aliases in scope in one code: the crate's, less every name the code declares itself (its own `Error`
+/// shadows another module's), plus the code's own aliases of text.
+fn scope(code: &str, crate_aliases: &BTreeSet<String>) -> BTreeSet<String> {
+    let own = declared(code);
+    let inherited = crate_aliases.iter().filter(|name| !own.contains(name.as_str())).cloned().collect();
+    resolve(&declarations(code).collect::<Vec<_>>(), &inherited)
 }
 
 /// The text error position of every `Result<T, E>` in normalized code.
@@ -161,6 +206,13 @@ fn channels<'c>(code: &'c str, aliases: &'c BTreeSet<String>) -> impl Iterator<I
 fn string_errors(code: &str, aliases: &BTreeSet<String>) -> Vec<StringError> {
     let spellings = FORBIDDEN.iter().copied().filter(|spelling| code.contains(spelling)).map(StringError::Spelling);
     channels(code, aliases).chain(spellings).collect()
+}
+
+/// The guard over a crate's sources: each source's findings, in order.
+fn guard<'s>(sources: impl IntoIterator<Item = &'s str>) -> Vec<Vec<StringError>> {
+    let codes: Vec<String> = sources.into_iter().map(normalize).collect();
+    let crate_aliases = text_aliases(codes.iter().map(String::as_str));
+    codes.iter().map(|code| string_errors(code, &scope(code, &crate_aliases))).collect()
 }
 
 fn sources() -> Vec<PathBuf> {
@@ -179,24 +231,18 @@ fn sources() -> Vec<PathBuf> {
 fn no_string_valued_error_remains() {
     let files = sources();
     assert_eq!(files.len(), 17, "the sixteen evaluator sources and the proved call: {files:?}");
-    let codes: Vec<(&PathBuf, String)> = files
+    let texts: Vec<String> = files
         .iter()
-        .map(|file| {
-            (file, normalize(&std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))))
-        })
+        .map(|file| std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
         .collect();
-    let aliases = text_aliases(codes.iter().map(|(_, code)| code.as_str()));
-    let found: Vec<(&PathBuf, StringError)> = codes
-        .iter()
-        .flat_map(|(file, code)| string_errors(code, &aliases).into_iter().map(move |e| (*file, e)))
-        .collect();
+    let found: Vec<(&PathBuf, Vec<StringError>)> =
+        files.iter().zip(guard(texts.iter().map(String::as_str))).filter(|(_, errors)| !errors.is_empty()).collect();
     assert!(found.is_empty(), "string-valued errors: {found:#?}");
 }
 
 /// The guard applied to one source on its own.
 fn scan(source: &str) -> Vec<StringError> {
-    let code = normalize(source);
-    string_errors(&code, &text_aliases([code.as_str()]))
+    guard([source]).into_iter().flatten().collect()
 }
 
 fn channel(written: &str, text: Text) -> StringError {
@@ -223,6 +269,8 @@ fn the_guard_refuses_text_in_a_results_error_position() {
         ),
         [channel("Self::Error", Text::Alias)]
     );
+    assert_eq!(scan("fn f() -> Result<(), /* diagnostic */ String> {}"), [channel("String", Text::Owned)]);
+    assert_eq!(scan("fn f() -> Result<(), &/* a /* b */ c */str> {}"), [channel("&str", Text::Borrowed)]);
     assert_eq!(scan("fn f() -> Result<u8, E> { Err(format!(\"{x}\")) }"), [StringError::Spelling("Err(format!")]);
     assert_eq!(scan("enum E {\n    Bad(&'static str),\n}"), [StringError::Spelling("(&'static str)")]);
     assert_eq!(scan("fn bad(why: impl Into<String>) -> E {}"), [StringError::Spelling("impl Into<String>")]);
@@ -239,9 +287,25 @@ fn the_guard_accepts_text_as_data() {
         "fn f() -> BTreeMap<u32, String> {}",
         "fn f() -> std::io::Result<String> {}",
         "type Name = String;\nfn f() -> Result<Name, JlvmError> {}",
+        "/* fn f() -> Result<u8, String> {} */\nfn f() -> u8 {}",
+        "/* outer /* inner */ Result<u8, String> */\nfn f() -> u8 {}",
     ] {
         assert_eq!(scan(source), Vec::<StringError>::new(), "{source}");
     }
+}
+
+#[test]
+fn an_alias_is_in_scope_where_it_is_declared_or_imported_and_a_local_type_shadows_it() {
+    assert_eq!(
+        guard([
+            "type Error = String;\nfn f() -> Result<(), Error> {}",
+            "enum Error {\n    A,\n}\nfn g() -> Result<(), Error> {}",
+            "struct Error;\nfn g() -> Result<(), self::Error> {}",
+            "type Error = crate::Typed;\nfn g() -> Result<(), Error> {}",
+            "use crate::a::Error;\nfn h() -> Result<(), Error> {}",
+        ]),
+        [vec![channel("Error", Text::Alias)], vec![], vec![], vec![], vec![channel("Error", Text::Alias)],]
+    );
 }
 
 fn run(source: &str) -> JlvmError {
@@ -334,6 +398,34 @@ fn a_gas_limit_past_the_largest_keeps_the_limit_asked_for() {
         let o = jlvm.evaluate(&program, &Value::Null, &BTreeMap::new(), &config);
         assert_eq!(o.result, Err(JlvmError::Limit(LimitReason::GasRange { requested, max })), "{requested}");
     }
+}
+
+#[test]
+fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
+    let zero = format!("0x{}", "00".repeat(32));
+    let pmt = |rest: &str| run(&format!(r#"{{"pmt_verify": ["{zero}", "{zero}", 0, ["{zero}"]{rest}]}}"#));
+    let op = Site::JlvmOp(Op::PmtVerify);
+    let refused = |error, role| JlvmError::Crypto {
+        op,
+        reason: CryptoReason::Refused { cause: CryptoCause::PoseidonMerkle { error }, role },
+    };
+    assert_eq!(pmt(""), JlvmError::Arity { op, expected: ArgumentCount::Exactly(5), actual: 4 });
+    assert_eq!(pmt(", 1, 1"), JlvmError::Arity { op, expected: ArgumentCount::Exactly(5), actual: 6 });
+    assert_eq!(
+        pmt(r#", "1""#),
+        JlvmError::Type {
+            op,
+            reason: TypeReason::Expected { expected: &[ValueKind::Int], actual: ValueKind::Text, role: Role::Depth },
+        }
+    );
+    assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { depth: 0 }, Role::Depth));
+    assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { depth: 257 }, Role::Depth));
+    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { depth: -1 }, Role::Depth));
+    assert_eq!(
+        pmt(", 2"),
+        refused(PoseidonMerkleError::DepthMismatch { expected: 2, actual: 1 }, Role::Siblings),
+        "the program's depth is expected, the path's length is actual"
+    );
 }
 
 #[test]

@@ -13,8 +13,8 @@ use std::sync::OnceLock;
 use dilf4s_core::BigInt;
 use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
-    Compiled, Config, CryptoCause, CryptoReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Outcome,
-    Role, Site, Value, Warning, parse, parse_value,
+    Compiled, Config, Construct, CryptoCause, CryptoReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, LimitReason,
+    MAX_WEIGHT, Native, Op, Outcome, Role, Site, Value, Warning, parse, parse_value,
 };
 
 const S: GasSchedule = GasSchedule::V1;
@@ -555,7 +555,10 @@ fn a_map_to_a_large_value_shares_it_and_stops_at_the_weight_bound() {
     let data = obj(vec![("xs", arr(vec![int(1); 10_000])), ("big", t(&"b".repeat(1 << 20)))]);
     let start = std::time::Instant::now();
     let o = eval(r#"{"map": [{"var": "xs"}, {"var": "big"}]}"#, &data);
-    assert!(is_limit(&o), "{:?}", o.result);
+    assert_eq!(
+        o.result,
+        Err(JlvmError::Limit(LimitReason::ValueWeight { at: Construct::Operation(Op::Map), max: MAX_WEIGHT }))
+    );
     assert!(gas(&o) < 2_000_000, "{} gas", gas(&o));
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
     // the same text kept by a filter is shared too
