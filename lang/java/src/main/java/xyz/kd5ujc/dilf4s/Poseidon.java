@@ -107,10 +107,10 @@ public final class Poseidon {
 
   /**
    * Whether {@code proof} places {@code leaf} under {@code root} in a tree of {@code depth}, the verifier's own depth:
-   * a path's length is the prover's choice, and a shorter one would authenticate an inner node as a leaf. A depth
-   * outside {@code 1..MAX_DEPTH} is {@code Depth}, checked first; a proof of any other number of siblings is
-   * {@code DepthMismatch}. The leaf, the siblings and the root are field elements: any outside the field is
-   * {@code Encoding}, never a mismatch.
+   * a path's length is the prover's choice, and a shorter one would authenticate an inner node as a leaf. After the
+   * null checks ({@code TypeMismatch}), a depth outside {@code 1..MAX_DEPTH} is {@code Depth}, then a proof of any other
+   * number of siblings {@code DepthMismatch}, before any element is read. The leaf, the siblings and the root are field
+   * elements: any outside the field is {@code Encoding}, never a mismatch.
    *
    * @param leaf the leaf
    * @param proof the proof

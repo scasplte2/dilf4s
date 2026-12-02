@@ -62,7 +62,8 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
         .and(last.toList.foldMap {
           case (p, l) =>
             val pr = t.proof(p).toOption.get
-            expect.same(Right(true), PoseidonMerkleTree.verifyInclusion(l, pr, t.root, depth))
+            expect
+              .same(Right(true), PoseidonMerkleTree.verifyInclusion(l, pr, t.root, depth))
               .and(expect.same(Right(false), PoseidonMerkleTree.verifyInclusion(Fr.reduce(l.value + 1), pr, t.root, depth)))
               .and(
                 expect(
@@ -82,7 +83,8 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
     val t = tree0.insert(5, fr(42)).toOption.get
     val absent = t.absenceProof(6).toOption.get
     val cleared = t.insert(5, Fr.Zero).toOption.get
-    expect.same(Right(true), PoseidonMerkleTree.verifyAbsence(absent, t.root, depth))
+    expect
+      .same(Right(true), PoseidonMerkleTree.verifyAbsence(absent, t.root, depth))
       .and(expect.same(Left(PoseidonMerkleError.OccupiedPosition(3)), t.absenceProof(5)))
       .and(expect.same(Right(false), PoseidonMerkleTree.verifyAbsence(tree0.absenceProof(5).toOption.get, t.root, depth)))
       .and(expect.same(tree0.root, cleared.root))
@@ -115,7 +117,10 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
       .and(List(0, -1, PoseidonMerkleTree.MaxDepth + 1, Int.MinValue).foldMap { d =>
         expect.same(Left(PoseidonMerkleError.Depth(d.toLong)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, d))
       })
-      .and(expect.same(Left("1 siblings, where the depth is 2"), PoseidonMerkleTree.verifyInclusion(inner, short, t.root, 2).left.map(_.message)))
+      .and(
+        expect
+          .same(Left("1 siblings, where the depth is 2"), PoseidonMerkleTree.verifyInclusion(inner, short, t.root, 2).left.map(_.message))
+      )
   }
 
   pureTest("a build applies entries in order: a later entry replaces an earlier one, and a later 0 empties it") {

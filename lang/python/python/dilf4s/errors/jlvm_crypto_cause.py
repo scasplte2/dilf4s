@@ -143,7 +143,8 @@ class Poseidon:
 @final
 @dataclass(frozen=True, slots=True)
 class PoseidonMerkle:
-    """A Poseidon Merkle path whose index does not fit its depth (pmt_verify).
+    """A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+    (pmt_verify).
 
     Attributes:
         error: The refusal.

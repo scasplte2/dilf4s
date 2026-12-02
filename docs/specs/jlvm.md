@@ -255,7 +255,8 @@ head's root of the wrong length), or a proof structure's refusal (`proofs-errors
   (`DepthMismatch`, by the depth and the count), and an index outside `[0, 2^depth)` (`Position`, by the index's bit
   length and the depth).
 
-It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields). A well-formed proof that proves something else is `false`, never a cause. The cause is
+It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
+`pmt_verify`'s depth and path length, which are the Poseidon tree's refusals. A well-formed proof that proves something else is `false`, never a cause. The cause is
 **normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
 as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
 present exactly when the error has one.

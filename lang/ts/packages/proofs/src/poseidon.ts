@@ -280,15 +280,16 @@ export function computeRoot(leaf: Fr, proof: PoseidonMerkleProof): Result<Fr, Ty
 }
 
 /**
- * A tree depth: an integer outside `1..MAX_DEPTH` is `Depth` (its field a signed 64-bit integer, as the schema's), a
- * number that is not a safe integer (`NaN`, `Infinity`, `1.5`, `1e30`) a `TypeMismatch`, and one that is not a number is
- * a `TypeMismatch`.
+ * A tree depth: an integer outside `1..MAX_DEPTH` is `Depth` (its field a signed 64-bit integer, as the schema's, so an
+ * integer of magnitude above 2^63 cannot be one), and a number that is not such an integer (`NaN`, `Infinity`, `1.5`,
+ * `1e30`) or not a number at all a `TypeMismatch`.
  */
-const NOT_AN_INTEGER_DEPTH = expected("a depth that is a safe integer");
+const NOT_AN_INTEGER_DEPTH = expected("a depth that is an integer within 64 bits");
+const I64_BOUND = 2 ** 63;
 
 function depthArg(depth: number): Result<number, PoseidonMerkleError | TypeMismatch> {
   if (typeof (depth as unknown) !== "number") return err(NOT_A_NUMBER);
-  if (!Number.isSafeInteger(depth)) return err(NOT_AN_INTEGER_DEPTH);
+  if (!Number.isInteger(depth) || depth < -I64_BOUND || depth >= I64_BOUND) return err(NOT_AN_INTEGER_DEPTH);
   return depth < 1 || depth > MAX_DEPTH ? err({ kind: "Depth", depth }) : ok(depth);
 }
 

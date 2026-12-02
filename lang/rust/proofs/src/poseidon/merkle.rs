@@ -107,7 +107,7 @@ pub fn verify_inclusion(
     root: Fr,
     depth: usize,
 ) -> Result<bool, PoseidonMerkleError> {
-    check_depth(proof, depth)?;
+    check_depth(proof.depth(), depth)?;
     Ok(compute_root(leaf, proof) == root)
 }
 
@@ -117,12 +117,12 @@ pub fn verify_absence(proof: &PoseidonMerkleProof, root: Fr, depth: usize) -> Re
     verify_inclusion(Fr::ZERO, proof, root, depth)
 }
 
-/// The verifier's depth in `1..=MAX_DEPTH`, then the proof's number of siblings equal to it.
-fn check_depth(proof: &PoseidonMerkleProof, depth: usize) -> Result<(), PoseidonMerkleError> {
+/// The verifier's depth in `1..=MAX_DEPTH`, then a path of `actual` siblings equal to it: the checks
+/// [`verify_inclusion`] makes before hashing, for a caller that holds the siblings before building the proof.
+pub fn check_depth(actual: usize, depth: usize) -> Result<(), PoseidonMerkleError> {
     if depth == 0 || depth > MAX_DEPTH {
         return Err(PoseidonMerkleError::Depth { depth: i64::try_from(depth).unwrap_or(i64::MAX) });
     }
-    let actual = proof.depth();
     if actual == depth {
         Ok(())
     } else {

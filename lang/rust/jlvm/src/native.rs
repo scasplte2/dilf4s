@@ -186,6 +186,8 @@ impl CryptoBackend for Native {
     }
 
     fn pmt_verify(&self, root: &[u8], leaf: &[u8], index: &BigInt, siblings: &[&[u8]], depth: usize) -> R<bool> {
+        // the verifier's depth and the path's length first, as the library checks them, before any element is read
+        pmt::check_depth(siblings.len(), depth).map_err(fail)?;
         let fr = |b: &[u8]| poseidon::fr_from_be_bytes(b).map_err(fail);
         let (root, leaf) = (fr(root)?, fr(leaf)?);
         let sibs = siblings.iter().map(|b| fr(b)).collect::<R<Vec<_>>>()?;

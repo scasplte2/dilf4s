@@ -698,9 +698,14 @@ object Proofs {
   ): Result[java.math.BigInteger, JPoseidonMerkleError] =
     poseidonTree((element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p)).mapN(PoseidonMerkleTree.computeRoot).map(out))
 
-  /** The verifier's depth, in `1..MaxDepth`, checked before the leaf, the proof and the root are read. */
-  private def expectedDepth(depth: Int): Either[PoseidonMerkleError, Int] =
-    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.Depth(depth.toLong))
+  /**
+   * The verifier's depth, in `1..MaxDepth`, then a path of exactly that many siblings: both checked before the leaf, a
+   * sibling, the position or the root is read.
+   */
+  private def expectedDepth(depth: Int, p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof): Either[PoseidonMerkleError, Int] =
+    Either
+      .cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.Depth(depth.toLong))
+      .flatMap(d => Either.cond(p.siblings().size == d, d, PoseidonMerkleError.DepthMismatch(d.toLong, p.siblings().size.toLong)))
 
   /**
    * `PoseidonMerkleTree.verifyInclusion`: the depth's range first, then the leaf, the proof and the root, each as the
@@ -713,7 +718,7 @@ object Proofs {
     depth: Int
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      expectedDepth(depth)
+      expectedDepth(depth, p)
         .flatMap(d =>
           (element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
             .flatMapN(PoseidonMerkleTree.verifyInclusion(_, _, _, d))
@@ -728,8 +733,10 @@ object Proofs {
     depth: Int
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      expectedDepth(depth)
-        .flatMap(d => (proof(p), element(PoseidonMerkleError.ElementSubject.Root, root)).flatMapN(PoseidonMerkleTree.verifyAbsence(_, _, d)))
+      expectedDepth(depth, p)
+        .flatMap(d =>
+          (proof(p), element(PoseidonMerkleError.ElementSubject.Root, root)).flatMapN(PoseidonMerkleTree.verifyAbsence(_, _, d))
+        )
         .map(java.lang.Boolean.valueOf)
     )
 

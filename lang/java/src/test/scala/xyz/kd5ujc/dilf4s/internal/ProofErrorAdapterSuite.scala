@@ -65,7 +65,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       PoseidonMerkleError.OccupiedPosition(3L) -> new JPoseidonMerkle.OccupiedPosition(3L),
       PoseidonMerkleError.Encoding(
         PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(254L))
-      ) -> new JPoseidonMerkle.Encoding("the root is outside [0, r) (254 bits)"),
+      )                                          -> new JPoseidonMerkle.Encoding("the root is outside [0, r) (254 bits)"),
       PoseidonMerkleError.DepthMismatch(16L, 1L) -> new JPoseidonMerkle.DepthMismatch(16L, 1L)
     )
     expect
@@ -169,7 +169,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       )
       .and(
         expect.same(
-          // the verifier's depth is checked before the leaf is read
+          // the verifier's depth is checked before the leaf is read, and the path's length before a sibling
           Some(new JPoseidonMerkle.Depth(0L)),
           err(
             Proofs.poseidonVerifyInclusion(
@@ -177,6 +177,19 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
               new Poseidon.MerkleProof(BigInteger.ZERO, List(BigInteger.ZERO).asJava),
               BigInteger.ZERO,
               0
+            )
+          )
+        )
+      )
+      .and(
+        expect.same(
+          Some(new JPoseidonMerkle.DepthMismatch(2L, 1L)),
+          err(
+            Proofs.poseidonVerifyInclusion(
+              BigInteger.ZERO,
+              new Poseidon.MerkleProof(BigInteger.valueOf(5), List(BigInteger.valueOf(-1)).asJava),
+              BigInteger.ZERO,
+              2
             )
           )
         )

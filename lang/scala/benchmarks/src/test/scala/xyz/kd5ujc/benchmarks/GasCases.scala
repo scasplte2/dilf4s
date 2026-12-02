@@ -652,7 +652,8 @@ object GasCases {
           )
           val poseidon = List(1, 2, 4).map(n => op(s"$n inputs", Op.Poseidon, fes(n)*))
           val pmt =
-            List(8, 64, ZkOps.MaxSiblings).distinct.map(d => op(s"$d siblings", Op.PmtVerify, fe(1000), fe(1001), int(5), a(fes(d)), int(d)))
+            List(8, 64, ZkOps.MaxSiblings).distinct
+              .map(d => op(s"$d siblings", Op.PmtVerify, fe(1000), fe(1001), int(5), a(fes(d)), int(d)))
           groth ++ add ++ mul ++ pairings ++ poseidon ++ pmt
         }
       }

@@ -717,3 +717,22 @@ fn production_dedup_keys_preserve_unsigned_bytes_unicode_and_first_occurrences()
     );
     assert_eq!(eval_limit(r#"{"intersect":[["ÿ"],["Ā"]]}"#, &Value::Null, 1 << 24).result, Ok(Value::Bool(false)));
 }
+
+/// The backend, called directly, checks the verifier's depth and the path's length before it reads the index or a
+/// sibling: an index of 1 on the empty path at depth 1 is `DepthMismatch`, never a `Position` of depth 0.
+#[test]
+fn the_backend_checks_the_depth_before_the_index() {
+    use dilf4s_jlvm::{CryptoBackend, CryptoCause};
+    let native = Native::new().unwrap();
+    let zero = [0u8; 32];
+    let cause = |r: Result<bool, dilf4s_jlvm::CryptoFailure>| r.err().and_then(|f| f.cause);
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[], 1)),
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::DepthMismatch { expected: 1, actual: 0 } })
+    );
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[&[0xff; 32]], 0)),
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: 0 } })
+    );
+    assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1).map_err(|f| f.cause), Ok(false));
+}

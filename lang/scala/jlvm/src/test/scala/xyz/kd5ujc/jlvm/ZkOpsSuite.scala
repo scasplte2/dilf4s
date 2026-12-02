@@ -1,8 +1,8 @@
 package xyz.kd5ujc.jlvm
 
 import cats.Show
-import cats.syntax.all._
 import cats.effect.{IO, Resource}
+import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
@@ -129,8 +129,8 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       cs.zipWithIndex.map { case (c, i) => check(i, c) }
         .foldLeft(expect.same(54, cs.size))(_ and _)
         .and(expect.same(errorRows.keySet, cs.zipWithIndex.collect { case (c, i) if c.error.isDefined => i }.toSet))
-        .and(expect.same(48, cs.count(_.status == Provenance.Ported)))
-        .and(expect.same(6, cs.count(_.status == Provenance.Adapted)))
+        .and(expect.same(40, cs.count(_.status == Provenance.Ported)))
+        .and(expect.same(14, cs.count(_.status == Provenance.Adapted)))
         .and(expect.same(zkOps, cs.map(_.op).toSet))
     }
   }
@@ -264,7 +264,12 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
           run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(BigInt(1) << 100))
         )
       )
-      .and(expect.same(pmtRefusal(Role.Depth, Depth(Long.MinValue)), run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(-(BigInt(1) << 100)))))
+      .and(
+        expect.same(
+          pmtRefusal(Role.Depth, Depth(Long.MinValue)),
+          run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(-(BigInt(1) << 100)))
+        )
+      )
       .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(2L, 1L)), run(Op.PmtVerify, rootV, one, zero, a(notASibling), CInt(2))))
       .and(
         expect.same(

@@ -463,7 +463,13 @@ pub(crate) fn usize_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<usiz
 pub(crate) fn i64_saturating_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<i64, Fail<'py>> {
     let py = obj.py();
     let n = int(obj).ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int")))?;
-    Ok(n.extract::<i64>().unwrap_or_else(|_| if n.lt(0).unwrap_or(false) { i64::MIN } else { i64::MAX }))
+    if let Ok(small) = n.extract::<i64>() {
+        return Ok(small);
+    }
+    // the sign by int's own comparison, never a subclass's, and its failure kept as the cause
+    let int_type = INT.get_or_try_init(py, || Ok::<_, PyErr>(py.get_type::<PyInt>().into_any().unbind()))?.bind(py);
+    let negative: bool = int_type.getattr("__lt__")?.call1((n, 0))?.extract()?;
+    Ok(if negative { i64::MIN } else { i64::MAX })
 }
 
 /// An integer of any width that is not wider than `max_bits` in Python's `bit_length` (a bound on its allocation:

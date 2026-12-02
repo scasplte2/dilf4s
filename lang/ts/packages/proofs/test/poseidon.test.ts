@@ -82,7 +82,7 @@ describe("Poseidon Merkle verification binds the verifier's depth", () => {
   });
 
   it("a depth outside 1..MAX_DEPTH is Depth, checked before the proof", () => {
-    for (const d of [0, -1, poseidon.MAX_DEPTH + 1]) {
+    for (const d of [0, -1, poseidon.MAX_DEPTH + 1, 2 ** 53]) {
       expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
       expect(expectErr(poseidon.verifyAbsence(proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
     }
@@ -117,8 +117,9 @@ describe("Poseidon", () => {
     expect(expectErr(poseidon.zeroHashes(0), "depth 0").kind).toBe("Depth");
     expect(expectErr(poseidon.zeroHashes(257), "depth 257").kind).toBe("Depth");
     expect(expectErr(poseidon.zeroHashes(-3), "depth -3")).toEqual({ kind: "Depth", depth: -3 });
-    // the schema's Depth holds a signed 64-bit integer: a number that is not a safe integer is a TypeMismatch
-    for (const d of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, 1e30]) {
+    // the schema's Depth holds a signed 64-bit integer: an integer within it is Depth, any other number a TypeMismatch
+    expect(expectErr(poseidon.zeroHashes(2 ** 53), "2^53")).toEqual({ kind: "Depth", depth: 2 ** 53 });
+    for (const d of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, 1e30, 2 ** 63]) {
       expect(expectErr(poseidon.zeroHashes(d), d.toString()).kind).toBe("TypeMismatch");
       expect(expectErr(poseidon.treeRoot(d, []), d.toString()).kind).toBe("TypeMismatch");
     }

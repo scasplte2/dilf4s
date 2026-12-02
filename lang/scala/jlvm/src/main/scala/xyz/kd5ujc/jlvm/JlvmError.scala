@@ -55,7 +55,8 @@ enum JlvmError {
 object JlvmError {
   enum Role {
     case Argument, Key, Keys, Mode, Entries, Prefix, From, Until, Root, Leaf, Rfc6962Leaf
-    case Head, OldHead, NewHead, Index, Siblings, Depth, Vkey, PublicValues, Proof, PublicKey, Alpha, A, B, Point, Scalar, Sum, Product, Pairing
+    case Head, OldHead, NewHead, Index, Siblings, Depth, Vkey, PublicValues, Proof, PublicKey, Alpha, A, B, Point, Scalar, Sum, Product,
+      Pairing
     case Input(index: Int)
     case Sibling(index: Int)
     case Pair(index: Int)
