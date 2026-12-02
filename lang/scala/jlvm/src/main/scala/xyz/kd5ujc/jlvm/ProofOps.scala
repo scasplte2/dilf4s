@@ -154,12 +154,15 @@ object ProofOps {
   private def consistency(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
       case o +: n +: proof +: rest =>
+        // the heads and the profile, then the proof: it is not decoded once an argument is refused
         (
           head(op, Role.OldHead)(o),
           head(op, Role.NewHead)(n),
-          profile(op, rest),
-          MerkleCodec.decodeConsistency[H](proof).leftMap(merkleFailure(op))
+          profile(op, rest)
         ).tupled.flatMap {
+          case (oh, nh, pr) =>
+            MerkleCodec.decodeConsistency[H](proof).bimap(merkleFailure(op), (oh, nh, pr, _))
+        }.flatMap {
           case ((oldRoot, oldSize), (newRoot, newSize), (m, _, _), p) =>
             if (p.oldSize != oldSize || p.newSize != newSize) False.asRight
             else outcome(op)(MerkleVerifier.consistency(oldRoot, newRoot, p)(using m))

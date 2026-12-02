@@ -53,7 +53,6 @@ object RefusalVectors {
   enum ReadError {
     case Json(cause: io.circe.Error)
     case InvalidHex(field: String, input: Preview)
-    case Hash(cause: HashError)
     case Canonical(cause: CanonicalError)
     case Built(cause: BuiltValues.ReadError)
     case MissingBuiltValue
@@ -150,8 +149,9 @@ object RefusalVectors {
   private def bytes(c: ACursor, name: String): Either[ReadError, ByteVector] =
     field[String](c, name).flatMap(s => ByteVector.fromHex(s).toRight(ReadError.InvalidHex(name, Preview.of(s))))
 
-  private def digest(c: ACursor, name: String): Either[ReadError, Digest[H]] =
-    bytes(c, name).flatMap(Digest.fromBytes[H](_).leftMap(ReadError.Hash(_)))
+  /** A caller's versioned-trie root, as an SDK parses it: one of the wrong width is `Malformed`, naming the root. */
+  private def versionedRoot(b: ByteVector): Either[VersionedTrieError, Digest[H]] =
+    Digest.fromBytes[H](b).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)))
 
   /** A caller's Merkle digest, as an SDK parses it: one of the wrong width is `Encoding`, naming it. */
   private def merkleDigest(subject: MerkleError.DigestSubject)(b: ByteVector): Either[MerkleError, Digest[H]] =
@@ -229,9 +229,10 @@ object RefusalVectors {
       // the caller's digests are checked before the proof is decoded: one of the wrong width is the family's
       // `Encoding`, naming it (conformance.md, "Decoding order")
       case ProofCheck.MerkleInclusion =>
-        (bytes(c, "root"), digest(c, "leafHash"), input).mapN { (rb, l, v) =>
+        (bytes(c, "root"), bytes(c, "leafHash"), input).mapN { (rb, lb, v) =>
           merkleOf(for {
             r <- merkleDigest(MerkleError.DigestSubject.Root)(rb)
+            l <- merkleDigest(MerkleError.DigestSubject.LeafHash)(lb)
             p <- MerkleCodec.decodeInclusion[H](v)
             _ <- MerkleVerifier.inclusion(r, l, p)(using M)
           } yield ())
@@ -312,9 +313,7 @@ object RefusalVectors {
         // the caller's root before the proof is decoded: one of the wrong width is `Malformed`, naming the root
         val stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
         (bytes(c, "root"), input, stateKey).mapN { (rb, v, k) =>
-          Digest
-            .fromBytes[H](rb)
-            .leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+          versionedRoot(rb)
             .flatMap(r => VersionedTrieWire.decodeProof[Long, H](v).flatMap(VersionedTrieVerifier.verifyState(r, _)))
             .flatMap(_.lookup(k))
             .map(h => VersionedSuccess.Found(h.map(_.bytes)))
@@ -332,18 +331,22 @@ object RefusalVectors {
   private def versionedOutcome(check: RefusalCheck, c: ACursor): Either[ReadError, Outcome] = {
     def input = built(c.downField("input"))
     def stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
-    def proof = input.map(VersionedTrieWire.decodeProof[Long, H](_))
     check match {
       case RefusalCheck.VtValue => (stateKey, input).mapN((k, v) => outcome(VersionedTrie.checkValue(k, v))(versioned))
       case RefusalCheck.VtChunk =>
         val chunk = c.get[Long]("zeros").toOption.fold(bytes(c, "chunk"))(n => ByteVector.fill(n)(0).asRight)
         chunk.map(b => outcome(VersionedTrieWire.decodeChunk[Long, H](b))(versioned))
-      case RefusalCheck.VtDelta => input.map(v => outcome(VersionedTrieWire.decodeDelta[Long, H](v))(versioned))
-      case RefusalCheck.VtProof => versionedResult(VersionedCheck.Proof, c).map(_.fold(versioned, _ => Accepted))
-      case RefusalCheck.VtState => versionedResult(VersionedCheck.State, c).map(_.fold(versioned, _ => Accepted))
+      case RefusalCheck.VtDelta      => input.map(v => outcome(VersionedTrieWire.decodeDelta[Long, H](v))(versioned))
+      case RefusalCheck.VtProof      => versionedResult(VersionedCheck.Proof, c).map(_.fold(versioned, _ => Accepted))
+      case RefusalCheck.VtState      => versionedResult(VersionedCheck.State, c).map(_.fold(versioned, _ => Accepted))
       case RefusalCheck.VtHistorical =>
-        (digest(c, "root"), proof, field[Long](c, "at"), stateKey).mapN { (r, p, u, k) =>
-          outcome(p.flatMap(VersionedTrieVerifier.verifyHistoricalKey(r, _, u)).flatMap(_.lookup(k)))(versioned)
+        // the caller's root before the proof is decoded, as vt-state
+        (bytes(c, "root"), input, field[Long](c, "at"), stateKey).mapN { (rb, v, u, k) =>
+          outcome(
+            versionedRoot(rb)
+              .flatMap(r => VersionedTrieWire.decodeProof[Long, H](v).flatMap(VersionedTrieVerifier.verifyHistoricalKey(r, _, u)))
+              .flatMap(_.lookup(k))
+          )(versioned)
         }
       case RefusalCheck.VtReplica =>
         c.downField("inputs").as[List[Json]].leftMap(ReadError.Json(_)).flatMap(_.traverse(j => built(j.hcursor))).map { ds =>

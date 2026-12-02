@@ -134,9 +134,10 @@ so they need no weight check. The JLVM's proof operations surface the refusal as
 Merkle leaf, a trie value, the values of a claimed listing) are hashed by their commitment, which costs O(their
 weight). Together they must weigh at most `MaxProofWeight`: heavier is `TooLarge` with that `limit` (`Crypto` in the
 JLVM), refused from their cached weights before any is hashed and before the proof is decoded. A listing's values are
-summed, so many entries sharing one heavy value are refused as a whole. In the boolean forms the arguments that say what is
-asked are checked first (a Merkle tree head, a trie mode, a key's validity, an entry's shape), then the claims, then a
-trie's root and the proof, each step only once the last has passed, so a refused claim costs no decoding. A Merkle
+summed, so many entries sharing one heavy value are refused as a whole. In the boolean forms the arguments are checked
+in the order "Decoding order" below gives (a Merkle tree head, a trie mode and root, a key's validity, an entry's
+shape), then the claims, then the proof, each step only once the last has passed, so a refused claim costs no
+decoding. A Merkle
 leaf given as raw bytes (RFC 6962) weighs one more than its length. The versioned trie's `holds` already answers
 `false` in O(1) for a claim no commit accepts (over 1 MiB), which is stricter.
 
@@ -144,7 +145,8 @@ leaf given as raw bytes (RFC 6962) weighs one more than its length. The versione
 a fixed order, the same in every implementation, in three stages:
 
 1. **The caller's arguments**, each by its own shape, in argument order, before any untrusted input is decoded or
-   hashed. These are the O(1) checks: a digest's width (a trusted root, an old or new root, a tree head's root, a leaf
+   hashed. An SDK's checks of its host language's types at its boundary (an argument that is not of the API's type,
+   `TypeMismatch` in TypeScript) come before this stage and are not a family's refusal. These are the O(1) checks: a digest's width (a trusted root, an old or new root, a tree head's root, a leaf
    or value hash), a key's length against its mode, a size, index, depth, count or range, a mode or profile. A digest
    argument of the wrong width is the family's malformed kind (`Encoding`; the versioned trie's `Malformed`) for that
    argument, naming it (the root, the old root, the new root, the head's root, the leaf hash) with the digest's width
@@ -160,8 +162,8 @@ a fixed order, the same in every implementation, in three stages:
 3. **Its meaning**, field by field, in this order: a Merkle proof's path digests before its index and sizes; a trie
    proof's records in order, its structure before its root (`InvalidProof` before `RootMismatch`); a Merkle path's
    length before its root; a Poseidon proof's siblings before its position; the versioned trie's records in the order
-   `versioned-trie.md` §5 gives. A root comparison (`RootMismatch`) is always the last check of a proof: a well-formed
-   proof of another root.
+   `versioned-trie.md` §5 gives. A proof's root comparison (`RootMismatch`) comes after its own structure: a
+   well-formed proof of another root.
 
 Within canonical CBOR, a bignum's faults come in the order `canonical-encoding.md` §2
 gives (the wrapped item's head, that it is a byte string, present in full, in canonical form, then its width), and a rational's faults in the order it
@@ -390,9 +392,9 @@ outcome, and `"accepted"` means every step succeeded.
 | `vt-delta` | `input` | decode a delta |
 | `vt-proof` | `input` | decode a proof |
 | `vt-state` | `root`, `input`, `stateKey` | the root's length (`Malformed`), decode the proof, verify the current state against `root`, look up the key |
-| `vt-historical` | `root`, `input`, `at`, `stateKey` | decode the proof, verify the state at version `at`, look up the key |
+| `vt-historical` | `root`, `input`, `at`, `stateKey` | the root's length (`Malformed`), decode the proof, verify the state at version `at`, look up the key |
 | `vt-replica` | `inputs` | from an empty replica, decode and apply each delta in order |
-| `merkle-inclusion` | `root`, `leafHash`, `input` | the root's length, decode the proof, check it (SHA-256, tagged profile) |
+| `merkle-inclusion` | `root`, `leafHash`, `input` | the root's length, the leaf hash's length, decode the proof, check it (SHA-256, tagged profile) |
 | `merkle-consistency` | `oldRoot`, `root`, `input` | the old root's length, the root's length, decode the proof, check it |
 | `trie-lookup` | `mode`, `root`, `key`, `input` | the root's length, decode the proof, check it against `root` under `mode`, the key's path, look the key up |
 | `poseidon-proof` | `input` | decode the proof |

@@ -95,6 +95,8 @@ function run(c: Case, rootOverride?: Uint8Array): Outcome {
       return v(s.ok ? s.value.lookup(stateKey()) : s);
     }
     case "vt-historical": {
+      const r = unparsed(root(), { versionedTrie: "Malformed" });
+      if (r !== undefined) return r;
       const p = vt.decodeProof(input());
       if (!p.ok) return v(p);
       const s = vt.verifyHistoricalKey(root(), p.value, c.at ?? 0n);
