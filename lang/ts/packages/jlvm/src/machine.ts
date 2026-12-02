@@ -577,9 +577,9 @@ class Machine {
    * such map, with the first segment's count bounding the key's blocks (`Machine.scala` `frameCost`). A path with no
    * first key (a binding, or the empty path) searches no frame.
    */
-  private frameCost(scope: Scope, firstSegment: number): number {
+  private frameCost(scope: Scope, firstSegment: number, searches: boolean = firstSegment > 0): number {
     const s = this.schedule.costs.get.search;
-    const searched = s === undefined || firstSegment === 0 ? 0 : times(plus(s.perLevel, times(s.perBlock, firstSegment)), scope.frameLevels);
+    const searched = s === undefined || !searches ? 0 : times(plus(s.perLevel, times(s.perBlock, firstSegment)), scope.frameLevels);
     return plus(times(times(this.schedule.perPathSegment, scope.frameCount), firstSegment), searched);
   }
 
@@ -630,7 +630,8 @@ class Machine {
         const left = this.left();
         let g = sized(this.schedule, then.op, vs);
         for (const k of lookupPaths(then.op, vs)) {
-          g = plus(plus(g, pathText(this.schedule, k)), this.frameCost(scope, pathSegments(k)));
+          // a key of "" is the empty path, which searches no frame
+          g = plus(plus(g, pathText(this.schedule, k)), this.frameCost(scope, pathSegments(k), !(k.kind === "text" && k.value === "")));
           if (g > left) break;
         }
         return charge(g, { t: "lookupRun", op: then.op, vs, scope });

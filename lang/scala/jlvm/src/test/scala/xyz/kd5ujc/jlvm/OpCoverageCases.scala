@@ -815,16 +815,32 @@ object OpCoverageCases extends IOApp {
   val unboundedWork: List[Case] = {
     val tiny = m("d" -> int(BigInt(5).pow(100)), "w" -> int((BigInt(1) << 4000) + 1))
     val folds = List(
-      ("a rational winner compared again with three 4001-bit integers", """{"min": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""", tiny),
-      ("the winner changes from a rational to a 4001-bit integer", """{"max": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""", tiny),
-      ("a spread keeps the first of equal operands", """{"min": {"var": "xs"}}""", m("xs" -> a(int(3), surface("2.5"), surface("2.5"), int(7)))),
+      (
+        "a rational winner compared again with three 4001-bit integers",
+        """{"min": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""",
+        tiny
+      ),
+      (
+        "the winner changes from a rational to a 4001-bit integer",
+        """{"max": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""",
+        tiny
+      ),
+      (
+        "a spread keeps the first of equal operands",
+        """{"min": {"var": "xs"}}""",
+        m("xs" -> a(int(3), surface("2.5"), surface("2.5"), int(7)))
+      ),
       ("a non-numeric operand is Type before any comparison", """{"max": [1, {"var": "w"}, "a", 2]}""", tiny),
       ("a spread of nothing is Arity", """{"min": {"var": "xs"}}""", m("xs" -> a()))
     ).map { case (name, program, data) => Case(s"dilf4s min and max: $name", program, data) }
     def keyed(n: Int, prefix: Int): CanonicalValue = m((0 until n).map(i => ("k" * prefix + f"$i%04d") -> int(i))*)
     val long = "k" * 300
     val frames = List(
-      ("a plain path searches a 64-entry map element", """{"map": [{"var": "ms"}, {"var": "k0007"}]}""", m("ms" -> a(keyed(64, 1), keyed(64, 1)))),
+      (
+        "a plain path searches a 64-entry map element",
+        """{"map": [{"var": "ms"}, {"var": "k0007"}]}""",
+        m("ms" -> a(keyed(64, 1), keyed(64, 1)))
+      ),
       (
         "a plain path searches two enclosing map elements, then the data",
         """{"map": [{"var": "ms"}, {"map": [{"var": "ms"}, {"var": "k0007"}]}]}""",
@@ -835,7 +851,11 @@ object OpCoverageCases extends IOApp {
         s"""{"map": [{"var": "ms"}, {"var": "${long}0007"}]}""",
         m("ms" -> a(keyed(64, 300)))
       ),
-      ("a missing key searches the map element", """{"map": [{"var": "ms"}, {"missing": ["k0001", "zz"]}]}""", m("ms" -> a(keyed(64, 1))))
+      (
+        "a missing key searches the map element; the empty key reads it, unsearched",
+        """{"map": [{"var": "ms"}, {"missing": ["k0001", "zz", ""]}]}""",
+        m("ms" -> a(keyed(64, 1)))
+      )
     ).map { case (name, program, data) => Case(s"dilf4s frame search: $name", program, data) }
     val half = BuiltValues.ofWeight(1L << 23)
     val bound = List(

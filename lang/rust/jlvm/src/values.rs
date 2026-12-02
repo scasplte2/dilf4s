@@ -147,12 +147,16 @@ pub(crate) fn count_usize(n: usize) -> Value {
 /// `v`, if its weight is within [`MAX_WEIGHT`]. `place` names the construct: an operation, `array` or `object`.
 pub(crate) fn bounded(place: &str, v: Value) -> Result<Value, JlvmError> {
     // O(1): the weight is cached at construction, from the children's cached weights
-    if v.weight() <= MAX_WEIGHT { Ok(v) } else { Err(over_weight(place)) }
+    if v.weight() <= MAX_WEIGHT {
+        Ok(v)
+    } else {
+        Err(JlvmError::limit(alloc::format!("{place}: the result exceeds weight {MAX_WEIGHT}")))
+    }
 }
 
-/// The refusal of a result over [`MAX_WEIGHT`], built at `place` ([`bounded`]).
-pub(crate) fn over_weight(place: &str) -> JlvmError {
-    JlvmError::limit(alloc::format!("{place}: the result exceeds weight {MAX_WEIGHT}"))
+/// The refusal of `op`'s result over [`MAX_WEIGHT`] before it is built: [`bounded`]'s refusal, for `map`'s running bound.
+pub(crate) fn over_weight(op: Op) -> JlvmError {
+    JlvmError::limit(alloc::format!("{}: the result exceeds weight {MAX_WEIGHT}", op.wire()))
 }
 
 /// A text result. Rust text is always well-formed, so only the weight is checked.

@@ -708,7 +708,7 @@ impl<'a> Machine<'a> {
                         // the result weighs 1 plus its elements' weights: `n` keeps their sum, refused at the first excess
                         let held = n.saturating_add(v.weight());
                         if held.saturating_add(1) > values::MAX_WEIGHT {
-                            return Step::Fail(values::over_weight(kind.op().wire()));
+                            return Step::Fail(values::over_weight(kind.op()));
                         }
                         acc.push(v);
                         self.iterate(kind, vs, body, scope, next, acc, picked, held)
@@ -752,10 +752,15 @@ impl<'a> Machine<'a> {
     /// such map, with the first segment's count bounding the key's blocks (`Machine.scala` `frameCost`). A path with no
     /// first key (a binding, or the empty path) searches no frame.
     fn frame_cost(&self, scope: &Scope<'a>, first_segment: u64) -> Gas {
-        let searched = self.schedule.cost(Op::Get).search.filter(|_| first_segment > 0).map_or(Gas::ZERO, |s| {
+        self.frame_cost_searching(scope, first_segment, first_segment > 0)
+    }
+
+    /// [`Machine::frame_cost`], searching the map frames only when `searches`: a `missing` key of `""` is the empty path.
+    fn frame_cost_searching(&self, scope: &Scope<'a>, first_segment: u64, searches: bool) -> Gas {
+        let map_search = self.schedule.cost(Op::Get).search.filter(|_| searches).map_or(Gas::ZERO, |s| {
             Gas::new(s.per_level).plus(Gas::new(s.per_block).times(first_segment)).times(scope.frame_levels)
         });
-        self.schedule.per_path_segment.times(scope.frame_count).times(first_segment).plus(searched)
+        self.schedule.per_path_segment.times(scope.frame_count).times(first_segment).plus(map_search)
     }
 
     /// A static read: its segments were counted at compilation, the first one apart for the frames a non-empty plain
@@ -835,7 +840,13 @@ impl<'a> Machine<'a> {
                 let g = keys
                     .iter()
                     .try_fold(self.sized(op, &vs), |g, k| {
-                        let next = g.plus(self.schedule.path_text(k)).plus(self.frame_cost(&scope, path_segments(k)));
+                        // a key of "" is the empty path, which searches no frame
+                        let searches = *k != Value::text("");
+                        let next = g.plus(self.schedule.path_text(k)).plus(self.frame_cost_searching(
+                            &scope,
+                            path_segments(k),
+                            searches,
+                        ));
                         if next > left { Err(next) } else { Ok(next) }
                     })
                     .unwrap_or_else(|over| over);

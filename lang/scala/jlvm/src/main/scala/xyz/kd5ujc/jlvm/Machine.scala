@@ -50,8 +50,8 @@ enum Frame {
  * so they are kept sorted, never hashed: names made to collide cannot slow a bind or a read.
  */
 final case class Scope private (
-  data:       CanonicalValue,
-  bindings:   SortedMap[String, CanonicalValue],
+  data:        CanonicalValue,
+  bindings:    SortedMap[String, CanonicalValue],
   frames:      List[Frame],
   frameCount:  Long,
   frameLevels: Long
@@ -262,7 +262,9 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
                 left =>
                   // a key's whole text bounds its first segment, which every frame compares: priced without parsing it
                   GasSchedule
-                    .within(sized(op, vs), keys.size, left)((g, i) => g + schedule.pathText(keys(i)) + frameCost(scope, segments(keys(i))))
+                    .within(sized(op, vs), keys.size, left)((g, i) =>
+                      g + schedule.pathText(keys(i)) + frameCost(scope, segments(keys(i)), searches(keys(i)))
+                    )
                     .merge,
                 () => result(Lookups(op, vs, p => scope.resolve(p).value))
               )
@@ -297,13 +299,22 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
    * ([[Scope.levels]]), with the first segment's count bounding the key's blocks. A path with no first key (a binding,
    * or the empty path) searches no frame.
    */
-  private def frameCost(scope: Scope, firstSegment: Long): Gas =
+  private def frameCost(scope: Scope, firstSegment: Long): Gas = frameCost(scope, firstSegment, firstSegment > 0)
+
+  /** A `missing` key searches the frames unless it is `""`, the empty path, which reads the element itself. */
+  private def searches(key: CanonicalValue): Boolean = key match {
+    case CText("") => false
+    case _         => true
+  }
+
+  /** [[frameCost]], searching the map frames only when `searches`: a `missing` key of `""` is the empty path. */
+  private def frameCost(scope: Scope, firstSegment: Long, searches: Boolean): Gas =
     schedule.perPathSegment * scope.frameCount * firstSegment +
-      schedule
-        .cost(Op.Get)
-        .search
-        .filter(_ => firstSegment > 0)
-        .fold(Gas.Zero)(s => (s.perLevel + s.perBlock * firstSegment) * scope.frameLevels)
+    schedule
+      .cost(Op.Get)
+      .search
+      .filter(_ => searches)
+      .fold(Gas.Zero)(s => (s.perLevel + s.perBlock * firstSegment) * scope.frameLevels)
 
   /**
    * Charges for the access and each segment (a binding name counts as one, and each counts once more per
