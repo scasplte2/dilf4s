@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cbor, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { versioned } from "../src/index.js";
+import { VERSIONED } from "../src/versioned-internal.js";
 import { bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf } from "./vectors.js";
 
 const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
@@ -298,6 +299,38 @@ describe("snapshots and replicas", () => {
     const other = { ...finalHead, stateRoot: vt.hashing.empty };
     const foreign = expectOk(versioned.SnapshotReader.start(vt, other), "SnapshotReader.start").feedBytes(head);
     expect(reason(foreign.ok ? undefined : foreign.error)).toMatch(/not the trusted head/);
+  });
+
+  it("each feed appends one node to the lists its reader held and shares them, so n chunks cost O(n)", () => {
+    const n = 3000;
+    const keyAt = (i: number): versioned.StateKey => key(`k${i.toString().padStart(5, "0")}`);
+    const started = expectOk(versioned.SnapshotReader.start(vt, finalHead), "start");
+    const readers = [started, expectOk(started.feed({ kind: "head", head: finalHead }), "head")];
+    for (let i = 0; i < n; i++) {
+      const last = readers[readers.length - 1] ?? started;
+      readers.push(expectOk(last.feed({ kind: "state", entries: [[keyAt(i), int(BigInt(i))]] }), `state chunk ${i.toString()}`));
+    }
+    const fed = readers[readers.length - 1] ?? started;
+    const done = expectOk(fed.feed({ kind: "history", versions: [[finalHead.version, finalHead.stateRoot]] }), "history");
+    readers.push(done);
+    const copied = readers.slice(1).flatMap((r, i) => (VERSIONED.readerShares(r, readers[i] ?? started) ? [] : [i]));
+    expect(copied, "feeds whose reader does not share the lists of the reader it was fed from").toEqual([]);
+    const [, headRead, oneChunk] = readers;
+    if (headRead === undefined || oneChunk === undefined) throw new Error("readers after the head and one chunk");
+    expect(VERSIONED.readerShares(fed, headRead), "a reader many chunks on is not one append away").toBe(false);
+    const snapshot = expectOk(done.finish(), "finish");
+    expect(snapshot.entries.length).toBe(n);
+    expect(snapshot.entries.map(([k, v]) => [hexOf(k.bytes()), v]), "the entries in the order they were fed").toEqual(
+      Array.from({ length: n }, (_, i) => [hexOf(keyAt(i).bytes()), int(BigInt(i))]),
+    );
+    expect(snapshot.history).toEqual([[finalHead.version, finalHead.stateRoot]]);
+    // an earlier reader fed again keeps its own lists: the readers fed from it are unchanged
+    const branch = expectOk(expectOk(oneChunk.feed({ kind: "state", entries: [[keyAt(n), int(-1n)]] }), "branch").feed({ kind: "history", versions: [[finalHead.version, finalHead.stateRoot]] }), "branch history");
+    expect(expectOk(branch.finish(), "branch finish").entries.map(([k, v]) => [hexOf(k.bytes()), v])).toEqual([
+      [hexOf(keyAt(0).bytes()), int(0n)],
+      [hexOf(keyAt(n).bytes()), int(-1n)],
+    ]);
+    expect(expectOk(done.finish(), "finish again").entries.length, "the reader fed n chunks is unchanged by the branch").toBe(n);
   });
 
   it("restoring checks the roots against the trusted head", () => {

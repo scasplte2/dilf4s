@@ -10,6 +10,7 @@
  */
 import { models, type Value } from "@kd5ujc/dilf4s-core";
 
+import type { IoCharges } from "./io-charges.js";
 import type { JlvmOp } from "./op.js";
 import { elements, renderedBits, SEARCH_BLOCK } from "./values.js";
 
@@ -176,8 +177,10 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   count: c(45, 2, "Elements"),
   merge: mergingMaps(c(210, 8, "Weight"), 12, 2),
   in: and(c(70, 1, "Weight"), 1, "Elements"),
-  intersect: c(50, 17, "Weight"),
-  unique: c(60, 23, "Weight"),
+  // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the keys'
+  // bytes); both arrays for intersect. Provisional, from the dedup campaign's fit
+  intersect: and(c(50, 310, "Elements"), 2, "Weight"),
+  unique: and(c(60, 520, "Elements"), 2, "Weight"),
   slice: c(120, 7, "Elements"),
   reverse: c(55, 12, "Elements"),
   flatten: c(70, 7, "Weight"),
@@ -212,6 +215,7 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   keccak256: c(150, 1, "Weight"),
   blake2b256: c(115, 1, "Weight"),
   ed25519_verify: c(20000, 1, "Weight"),
+  ed25519_verify_strict: c(20000, 1, "Weight"),
   secp256k1_verify: c(7200, 1, "Weight"),
   bip340_verify: c(9000, 1, "Weight"),
   ecrecover: c(32500, 0, "None"),
@@ -219,7 +223,8 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   // the message is only hashed: it pays the hashing rate per unit of weight, as sigma_verify's does
   bls_aggregate_verify: at(c(250_000, 33000, "Elements"), 1, 1, "Weight"),
   poseidon: c(1800, 3900, "Elements"),
-  pmt_verify: c(1000, 11000, "Elements"),
+  // the depth is a scalar compared once, with no size charge: the base pays for it
+  pmt_verify: at(c(1000, 11000, "Elements"), 4, 0, "None"),
   groth16_verify: c(480_000, 1, "Weight"),
   ecvrf_verify: c(130_000, 1, "Weight"),
   bn254_add: c(700, 0, "None"),
@@ -253,6 +258,8 @@ export interface GasSchedule {
   readonly callbackRun: number;
   /** Per unit of `(RENDER_LIMBS + floor(bits / 64))^2` of each number `cat` and `join` render. */
   readonly rendering: number;
+  /** From schedule v2, the charges for what an evaluation reads and returns (`IoCharges`). */
+  readonly io?: IoCharges;
 }
 
 /**

@@ -18,7 +18,7 @@ object TrieErrorSuite extends FunSuite {
   private val variable4 = ProofFixture.get(KeyMode.variable(4))
   private def value(i: Int): Digest[Sha256] = T.value(ByteVector.fromInt(i))
   private val trie = ProofFixture.get(Trie.fromEntries[Sha256](fixed2, List(hex"0001" -> value(1), hex"8000" -> value(2))))
-  private val short = HashError.InvalidLength(H.name, 32L, 31L)
+  private val short = HashError.InvalidLength(H.algorithm, 32L, 31L)
   private def records(rs: W.TrieRecord*): CanonicalValue = ProofFixture.get(W.TrieProof.codec.encode(rs.toVector))
   private val stub = W.TrieStub(value(1).bytes)
 
@@ -160,7 +160,7 @@ object TrieErrorSuite extends FunSuite {
       .same("fixed(2) mode needs 2-byte keys, got 1", TrieError.InvalidKey(TrieError.KeyReason.FixedLength(2, 1L)).message)
       .and(
         expect
-          .same("root: InvalidLength(SHA-256,32,31)", TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Root, short)).message)
+          .same("root: InvalidLength(Sha256,32,31)", TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Root, short)).message)
       )
       .and(expect.same("the range", TrieError.NotCovered(Query.Range).message))
       .and(expect.same("no node under ab", TrieError.MissingNode(ByteVector(0xab)).message))

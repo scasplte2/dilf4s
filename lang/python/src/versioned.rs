@@ -337,7 +337,7 @@ where
     H::Output: Send + Sync,
 {
     fn algorithm(&self) -> HashAlgorithm {
-        HashAlgorithm::from_name(H::NAME).unwrap_or(HashAlgorithm::Sha256)
+        H::ALGORITHM
     }
 
     fn empty_state_root(&self) -> Vec<u8> {

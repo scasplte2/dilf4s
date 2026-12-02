@@ -45,6 +45,7 @@ them. Every other field is informative. The normative fields are:
 | versioned trie | `UnknownVersion` | `version`: the version's key, its full lowercase hex |
 | Merkle tree, trie | `TooLarge` | `limit`: `MaxProofWeight` (2^24), for claims (§5) or a trie proof a producer would emit |
 | Poseidon tree | `Position` | `depth`: the number of siblings (or the tree's depth); the position, held as its bit length (§8), is informative |
+| Poseidon tree | `DepthMismatch` | `expected`: the verifier's depth; `actual`: the proof's number of siblings |
 | canonical value | `RationalTooWide` | `limit`: `MaxRationalBits` (33219), for a rational part wider than it, from any producer (`canonical-encoding.md` §1); the part's width is not reported |
 | canonical value | `IntegerTooWide` | `limit`: `MaxIntegerBits` (33219), for an integer wider than it, from any producer (`canonical-encoding.md` §1); the integer's width is not reported |
 | canonical encoding | `DuplicateKey` | `key`: the repeated key's preview, its `head` and `length` (§8) |
@@ -58,6 +59,12 @@ them. Every other field is informative. The normative fields are:
 A field is normative only when every implementation can produce it exactly at no more cost than the refusal itself:
 a spec constant, a cached property of the input, or an enumerated name. A measured size never is (§4), but for a
 preview's length (§8), measured over text the refusal has already read whole.
+
+A position in JSON text is informative because the SDKs measure text in different units. `JsonSyntax`'s and
+`InvalidNumber`'s `offset` count UTF-16 code units in Scala (and the Java binding) and TypeScript, and UTF-8 bytes in
+Rust (and the Python binding) and Go. They agree while every character before the position is ASCII. Past a
+character outside the BMP (two UTF-16 units, four UTF-8 bytes) they differ: for a string holding U+10FFFF followed by
+`1.0`, the trailing content is at 4 in the first group and 6 in the second. No vector pins such an offset.
 
 ## 4. Bounded work before a refusal
 
@@ -214,7 +221,8 @@ Each kind of these families has a row, except the kinds below, which no input re
 |---|---|---|
 | versioned trie | `Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store` | the store's own refusals: committing and serving, not verifying |
 | trie | `MissingNode`, `InvalidNode` | a store read that finds no node, or an invalid one |
-| Poseidon tree | `Depth`, `OccupiedPosition` | building a tree, not decoding or verifying a proof |
+| Poseidon tree | `OccupiedPosition` | building a tree, not decoding or verifying a proof |
+| Poseidon tree | `Depth`, `DepthMismatch` | building a tree, or verifying at the verifier's depth (`zk.md` §4), not decoding a proof: `jlvm_v1.json`'s `pmt_verify` rows pin both (`{"poseidonMerkle": "Depth"}`, `{"poseidonMerkle": "DepthMismatch"}`) |
 | signatures | `BackendFailure` | a JVM provider's own failure; no SDK has one |
 | VRF | `HashToCurveFailed` | no input is known that reaches it (TAI: all 256 counters fail, probability about 2^-256) |
 
@@ -266,10 +274,10 @@ API's one error type (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core:
 
 | Kind | Fields | Raised by |
 |---|---|---|
-| `InvalidLength` | `algorithm`, `expected` (the output size), `actual` | a digest from bytes or hex of another length |
+| `InvalidLength` | `algorithm` (a `hash-algorithm`, the closed choice of the seven names), `expected` (the output size), `actual` | a digest from bytes or hex of another length |
 | `InvalidHex` | `offset` (normative, §3) | hex decoding, and a digest from hex |
 | `InvalidDomainTag` | `tag`, a preview | a domain tag outside the grammar |
-| `InvalidExpansion` | `refusal` (normative, §3), `algorithm`, `limit` (the most bytes it expands to) | `expand_message_xmd` |
+| `InvalidExpansion` | `refusal` (normative, §3), `algorithm` (a `hash-algorithm`), `limit` (the most bytes it expands to) | `expand_message_xmd` |
 | `UnknownAlgorithm` | `name`, a preview | a hash function by name |
 
 In TypeScript, an argument of the wrong type (from JavaScript, or a cast) is none of these kinds: it is core's

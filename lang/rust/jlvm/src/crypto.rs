@@ -15,6 +15,7 @@ use dilf4s_core::{BigInt, Value};
 use dilf4s_proofs::MAX_PROOF_WEIGHT;
 use dilf4s_proofs::merkle::MerkleError;
 use dilf4s_proofs::poseidon::PoseidonError;
+use dilf4s_proofs::poseidon::merkle::PoseidonMerkleError;
 use dilf4s_proofs::trie::TrieError;
 use num_bigint::Sign;
 use num_traits::{Signed, ToPrimitive};
@@ -91,6 +92,14 @@ pub trait CryptoBackend {
     /// Ed25519 under ZIP-215: decode the 32-byte key, then the 64-byte signature, then verify.
     fn ed25519_verify(&self, key: &[u8], message: &[u8], signature: &[u8])
     -> core::result::Result<bool, CryptoFailure>;
+    /// Ed25519 under strict rules (canonical `A` and `R`, neither of small order): decode the key under ZIP-215, then
+    /// the signature, then verify.
+    fn ed25519_verify_strict(
+        &self,
+        key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> core::result::Result<bool, CryptoFailure>;
     /// ECDSA over secp256k1 (SHA-256 of the message, compact low-S): decode the key, then the signature, then verify.
     fn secp256k1_verify(
         &self,
@@ -124,14 +133,15 @@ pub trait CryptoBackend {
     ) -> core::result::Result<bool, CryptoFailure>;
     /// Poseidon over BN254 of 1 to 4 canonical 32-byte field elements: the 32-byte digest.
     fn poseidon(&self, inputs: &[&[u8]]) -> core::result::Result<Vec<u8>, CryptoFailure>;
-    /// A Poseidon Merkle inclusion proof (canonical field elements, at most 256 siblings, root-first): an index out of
-    /// range for the depth is a failure.
+    /// A Poseidon Merkle inclusion proof (canonical field elements, root-first) in a tree of the program's `depth`
+    /// (`1..=256`, which the JLVM has checked the siblings number): an index out of range for the depth is a failure.
     fn pmt_verify(
         &self,
         root: &[u8],
         leaf: &[u8],
         index: &BigInt,
         siblings: &[&[u8]],
+        depth: usize,
     ) -> core::result::Result<bool, CryptoFailure>;
     /// An SP1 Groth16 proof against a 32-byte program verifying key.
     fn groth16_verify(
@@ -213,8 +223,8 @@ pub trait CryptoBackend {
 const BN254_R: &str = "21888242871839275222246405745257275088548364400416034343698204186575808495617";
 /// The most pairs `bn254_pairing` accepts.
 const MAX_PAIRS: usize = dilf4s_core::generated::limits::as_usize::JLVM_MAX_PAIRS;
-/// The most siblings `pmt_verify` accepts: the deepest Poseidon Merkle tree.
-const MAX_SIBLINGS: usize = dilf4s_core::generated::limits::as_usize::POSEIDON_MAX_DEPTH;
+/// The deepest Poseidon Merkle tree `pmt_verify` accepts, and so the most siblings.
+const MAX_PMT_DEPTH: usize = dilf4s_core::generated::limits::as_usize::POSEIDON_MAX_DEPTH;
 /// The most inputs `poseidon` accepts.
 const MAX_POSEIDON_INPUTS: usize = dilf4s_core::generated::limits::as_usize::POSEIDON_MAX_INPUTS;
 const FIELD_BYTES: usize = 32;
@@ -231,6 +241,9 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
     match op {
         Op::Ed25519Verify => {
             triple(op, args).and_then(|(k, m, s)| backend.ed25519_verify(k, m, s).map(Value::Bool).map_err(fail))
+        }
+        Op::Ed25519VerifyStrict => {
+            triple(op, args).and_then(|(k, m, s)| backend.ed25519_verify_strict(k, m, s).map(Value::Bool).map_err(fail))
         }
         Op::Secp256k1Verify => {
             triple(op, args).and_then(|(k, m, s)| backend.secp256k1_verify(k, m, s).map(Value::Bool).map_err(fail))
@@ -397,10 +410,15 @@ fn poseidon(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value
     values::bounded(op.wire(), Value::bytes(digest))
 }
 
-/// `pmt_verify [root, leaf, index, [siblings, root-first]]`.
+/// `pmt_verify [root, leaf, index, [siblings, root-first], depth]`. The depth is the program's, never the proof's: it
+/// is in `1..=256` (`Depth`), and the path has exactly that many siblings (`DepthMismatch`), both checked before any
+/// sibling is decoded (zk.md section 4).
 fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
-    let [root_v, leaf_v, index_v, siblings_v] = args else {
-        return Err(arity(op, alloc::format!("takes [root, leaf, index, siblings], got {} arguments", args.len())));
+    let [root_v, leaf_v, index_v, siblings_v, depth_v] = args else {
+        return Err(arity(
+            op,
+            alloc::format!("takes [root, leaf, index, siblings, depth], got {} arguments", args.len()),
+        ));
     };
     let root = fr(op, "root", root_v)?;
     let leaf = fr(op, "leaf", leaf_v)?;
@@ -410,11 +428,31 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let Value::Array(raw) = siblings_v else {
         return Err(JlvmError::type_error(op, alloc::format!("siblings: expected an array, got {}", kind(siblings_v))));
     };
-    if raw.items().len() > MAX_SIBLINGS {
-        return Err(JlvmError::crypto(
-            op,
-            None,
-            alloc::format!("at most {MAX_SIBLINGS} siblings, got {}", raw.items().len()),
+    let Value::Int(depth_i) = depth_v else {
+        return Err(JlvmError::type_error(op, alloc::format!("depth: expected an integer, got {}", kind(depth_v))));
+    };
+    let pmt_refusal = |error: PoseidonMerkleError, message: String| {
+        JlvmError::crypto(op, Some(CryptoCause::PoseidonMerkle { error }), message)
+    };
+    // decided on the borrowed integer, never rendered beyond 64 bits: a depth outside i64 is reported saturated
+    let depth = match depth_i.to_usize() {
+        Some(d) if (1..=MAX_PMT_DEPTH).contains(&d) => d,
+        _ => {
+            let saturated = depth_i.to_i64().unwrap_or(if depth_i.is_negative() { i64::MIN } else { i64::MAX });
+            return Err(pmt_refusal(
+                PoseidonMerkleError::Depth { depth: saturated },
+                alloc::format!("depth: {saturated} is outside 1..{MAX_PMT_DEPTH}"),
+            ));
+        }
+    };
+    let count = raw.items().len();
+    if count != depth {
+        return Err(pmt_refusal(
+            PoseidonMerkleError::DepthMismatch {
+                expected: u64::try_from(depth).unwrap_or(u64::MAX),
+                actual: u64::try_from(count).unwrap_or(u64::MAX),
+            },
+            alloc::format!("siblings: {count} siblings for a tree of depth {depth}"),
         ));
     }
     let siblings = raw
@@ -424,7 +462,7 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
         .map(|(i, v)| fr(op, &alloc::format!("sibling[{i}]"), v))
         .collect::<Result<Vec<_>>>()?;
     backend
-        .pmt_verify(root, leaf, index, &siblings)
+        .pmt_verify(root, leaf, index, &siblings, depth)
         .map(Value::Bool)
         .map_err(|e| JlvmError::crypto(op, e.cause, e.message))
 }

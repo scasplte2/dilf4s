@@ -163,6 +163,16 @@ def test_domain_tags_algorithms_digest_hex_and_expansions() -> None:
     assert {c["name"] for c in V["algorithms"] if c["outcome"] == "accepted"} == set(HASH_ALGORITHMS)
 
 
+def test_hash_refusals_name_their_algorithm_as_a_typed_member() -> None:
+    assert digest_from_hex("SHA3-512", "ab") == Err(
+        hash_errors.InvalidLength(algorithm="SHA3-512", expected=64, actual=1)
+    )
+    assert expand_message_xmd("BLAKE2b-512", [b""], b"", 32) == Err(
+        hash_errors.InvalidExpansion(refusal="emptyDst", algorithm="BLAKE2b-512", limit=16320)
+    )
+    assert get_args(hash_errors.HashAlgorithm) == tuple(HASH_ALGORITHMS)
+
+
 def test_every_hash_error_kind_has_a_row() -> None:
     pinned = {c["outcome"] for section in ("domainTags", "algorithms", "digestHex", "expansions") for c in V[section]}
     assert set(get_args(hash_errors.HashErrorKind)) <= pinned

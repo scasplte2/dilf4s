@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s.internal
 
+import xyz.kd5ujc.crypto.signing.{CryptoError => SC}
+import xyz.kd5ujc.dilf4s.error.{CryptoError => JC}
 import xyz.kd5ujc.jlvm.wire
 
 /**
@@ -136,12 +138,12 @@ object Errors {
   def hashError(e: xyz.kd5ujc.models.hash_errors.HashError): xyz.kd5ujc.dilf4s.error.HashError =
     e match {
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidLength(algorithm, expected, actual) =>
-        new xyz.kd5ujc.dilf4s.error.HashError.InvalidLength(algorithm, expected, actual)
+        new xyz.kd5ujc.dilf4s.error.HashError.InvalidLength(Hashes.algorithm(algorithm), expected, actual)
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidHex(offset) => new xyz.kd5ujc.dilf4s.error.HashError.InvalidHex(offset)
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidDomainTag(tag) =>
         new xyz.kd5ujc.dilf4s.error.HashError.InvalidDomainTag(preview(tag))
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidExpansion(refusal, algorithm, limit) =>
-        new xyz.kd5ujc.dilf4s.error.HashError.InvalidExpansion(expansionRefusal(refusal), algorithm, limit)
+        new xyz.kd5ujc.dilf4s.error.HashError.InvalidExpansion(expansionRefusal(refusal), Hashes.algorithm(algorithm), limit)
       case xyz.kd5ujc.models.hash_errors.HashError.UnknownAlgorithm(name) =>
         new xyz.kd5ujc.dilf4s.error.HashError.UnknownAlgorithm(preview(name))
     }
@@ -149,11 +151,113 @@ object Errors {
   def cryptoError(e: xyz.kd5ujc.crypto.signing.CryptoError): xyz.kd5ujc.dilf4s.error.CryptoError =
     e match {
       case xyz.kd5ujc.crypto.signing.CryptoError.InvalidEncoding(subject, reason) =>
-        new xyz.kd5ujc.dilf4s.error.CryptoError.InvalidEncoding(subject.label, reason.message)
+        new xyz.kd5ujc.dilf4s.error.CryptoError.InvalidEncoding(cryptoSubject(subject), encodingReason(reason))
       case xyz.kd5ujc.crypto.signing.CryptoError.InvalidKey(reason) =>
-        new xyz.kd5ujc.dilf4s.error.CryptoError.InvalidKey(reason.message)
+        new xyz.kd5ujc.dilf4s.error.CryptoError.InvalidKey(keyReason(reason))
       case xyz.kd5ujc.crypto.signing.CryptoError.BackendFailure(operation, cause) =>
-        new xyz.kd5ujc.dilf4s.error.CryptoError.BackendFailure(operation.label, Option(cause.getMessage).getOrElse(cause.getClass.getName))
+        new xyz.kd5ujc.dilf4s.error.CryptoError.BackendFailure(cryptoOperation(operation), cause)
+    }
+
+  def scheme(s: xyz.kd5ujc.crypto.signing.CryptoError.Scheme): xyz.kd5ujc.dilf4s.error.CryptoError.Scheme =
+    s match {
+      case SC.Scheme.Ed25519        => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.ED25519
+      case SC.Scheme.Ed25519Bip32   => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.ED25519_BIP32
+      case SC.Scheme.Secp256k1Ecdsa => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.SECP256K1_ECDSA
+      case SC.Scheme.Bip340         => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.BIP340
+      case SC.Scheme.TaggedSchnorr  => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.TAGGED_SCHNORR
+      case SC.Scheme.P256           => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.P256
+      case SC.Scheme.Ristretto255   => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.RISTRETTO255
+      case SC.Scheme.Bls            => xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.BLS
+    }
+
+  def cryptoSubject(s: xyz.kd5ujc.crypto.signing.CryptoError.Subject): xyz.kd5ujc.dilf4s.error.CryptoError.Subject =
+    s match {
+      case SC.Subject.SigningKey(sc)            => new JC.Subject.SigningKey(scheme(sc))
+      case SC.Subject.VerifyingKey(sc)          => new JC.Subject.VerifyingKey(scheme(sc))
+      case SC.Subject.Signature(sc)             => new JC.Subject.Signature(scheme(sc))
+      case SC.Subject.Bip340Message             => JC.Subject.Input.BIP340_MESSAGE
+      case SC.Subject.Bip340AuxiliaryRandomness => JC.Subject.Input.BIP340_AUXILIARY_RANDOMNESS
+      case SC.Subject.NonceRandomness           => JC.Subject.Input.NONCE_RANDOMNESS
+      case SC.Subject.RistrettoSeed             => JC.Subject.Input.RISTRETTO_SEED
+      case SC.Subject.BlsAggregate              => JC.Subject.Input.BLS_AGGREGATE
+      case SC.Subject.HashToCurveDst            => JC.Subject.Input.HASH_TO_CURVE_DST
+      case SC.Subject.EcrecoverDigest           => JC.Subject.Input.ECRECOVER_DIGEST
+      case SC.Subject.EcrecoverSignature        => JC.Subject.Input.ECRECOVER_SIGNATURE
+    }
+
+  private def backendFailure(f: xyz.kd5ujc.crypto.signing.CryptoError.BackendFailure): JC.BackendFailure =
+    new JC.BackendFailure(cryptoOperation(f.operation), f.cause)
+
+  def decodeFailure(f: xyz.kd5ujc.crypto.signing.CryptoError.DecodeFailure): xyz.kd5ujc.dilf4s.error.CryptoError.DecodeFailure =
+    f match {
+      case SC.DecodeFailure.Foreign(cause) => new JC.DecodeFailure.Foreign(cause)
+      case SC.DecodeFailure.Backend(cause) => new JC.DecodeFailure.Backend(backendFailure(cause))
+      case SC.DecodeFailure.Identity       => new JC.DecodeFailure.Identity()
+      case SC.DecodeFailure.ZeroScalar     => new JC.DecodeFailure.ZeroScalar()
+    }
+
+  def recoveryError(e: xyz.kd5ujc.crypto.signing.Ecrecover.Error): xyz.kd5ujc.dilf4s.error.CryptoError.RecoveryError =
+    e match {
+      case xyz.kd5ujc.crypto.signing.Ecrecover.Error.DigestLength(actual)      => new JC.RecoveryError.DigestLength(actual)
+      case xyz.kd5ujc.crypto.signing.Ecrecover.Error.SignatureLength(actual)   => new JC.RecoveryError.SignatureLength(actual)
+      case xyz.kd5ujc.crypto.signing.Ecrecover.Error.InvalidRecoveryId(actual) => new JC.RecoveryError.InvalidRecoveryId(actual)
+      case xyz.kd5ujc.crypto.signing.Ecrecover.Error.InvalidPublicKey(fault) =>
+        new JC.RecoveryError.InvalidPublicKey(fault match {
+          case xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault.Length(actual)         => new JC.KeyFault.Length(actual)
+          case xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault.Prefix(actual, length) => new JC.KeyFault.Prefix(actual, length)
+          case xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault.NotOnCurve(cause)      => new JC.KeyFault.NotOnCurve(cause)
+        })
+    }
+
+  def keyReason(r: xyz.kd5ujc.crypto.signing.CryptoError.KeyReason): xyz.kd5ujc.dilf4s.error.CryptoError.KeyReason =
+    r match {
+      case SC.KeyReason.ScalarRange(sc)           => new JC.KeyReason.ScalarRange(scheme(sc))
+      case SC.KeyReason.InvalidPoint(sc)          => new JC.KeyReason.InvalidPoint(scheme(sc))
+      case SC.KeyReason.CompressedPoint(sc)       => new JC.KeyReason.CompressedPoint(scheme(sc))
+      case SC.KeyReason.Decode(sc, cause)         => new JC.KeyReason.Decode(scheme(sc), decodeFailure(cause))
+      case SC.KeyReason.ScalarDecode(sc, cause)   => new JC.KeyReason.ScalarDecode(scheme(sc), decodeFailure(cause))
+      case SC.KeyReason.Ed25519Bip32Scalar        => new JC.KeyReason.Ed25519Bip32Scalar()
+      case SC.KeyReason.BlsSubgroup               => new JC.KeyReason.BlsSubgroup()
+      case SC.KeyReason.Eip2333SeedLength(actual) => new JC.KeyReason.Eip2333SeedLength(actual)
+      case SC.KeyReason.Eip2333Index(actual)      => new JC.KeyReason.Eip2333Index(actual)
+      case SC.KeyReason.Recovery(cause)           => new JC.KeyReason.Recovery(recoveryError(cause))
+    }
+
+  def encodingReason(r: xyz.kd5ujc.crypto.signing.CryptoError.EncodingReason): xyz.kd5ujc.dilf4s.error.CryptoError.EncodingReason =
+    r match {
+      case SC.EncodingReason.Length(expected, actual) => new JC.EncodingReason.Length(expected, actual)
+      case SC.EncodingReason.NonCanonicalEcdsa        => new JC.EncodingReason.NonCanonicalEcdsa()
+      case SC.EncodingReason.RistrettoLength(actual)  => new JC.EncodingReason.RistrettoLength(actual)
+      case SC.EncodingReason.RistrettoElement(cause)  => new JC.EncodingReason.RistrettoElement(decodeFailure(cause))
+      case SC.EncodingReason.RistrettoScalar(cause)   => new JC.EncodingReason.RistrettoScalar(decodeFailure(cause))
+      case SC.EncodingReason.BlsDecode(cause)         => new JC.EncodingReason.BlsDecode(backendFailure(cause))
+      case SC.EncodingReason.OutsideG2                => new JC.EncodingReason.OutsideG2()
+      case SC.EncodingReason.EmptyAggregate           => new JC.EncodingReason.EmptyAggregate()
+      case SC.EncodingReason.InvalidDst               => new JC.EncodingReason.InvalidDst()
+      case SC.EncodingReason.Recovery(cause)          => new JC.EncodingReason.Recovery(recoveryError(cause))
+    }
+
+  def cryptoOperation(o: xyz.kd5ujc.crypto.signing.CryptoError.Operation): xyz.kd5ujc.dilf4s.error.CryptoError.Operation =
+    o match {
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.SecKeyVerify => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.SEC_KEY_VERIFY
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.PubkeyParse  => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.PUBKEY_PARSE
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.Verify       => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.VERIFY
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.PrivKeyTweakAdd =>
+        xyz.kd5ujc.dilf4s.error.CryptoError.Operation.PRIV_KEY_TWEAK_ADD
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.PubKeyTweakAdd => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.PUB_KEY_TWEAK_ADD
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.SignSchnorr    => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.SIGN_SCHNORR
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.VerifySchnorr  => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.VERIFY_SCHNORR
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsSecret      => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_SECRET
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsG1Decode    => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_G1_DECODE
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsG2Decode    => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_G2_DECODE
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsPublicKey   => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_PUBLIC_KEY
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsSign        => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_SIGN
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsVerify      => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_VERIFY
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsAggregate   => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_AGGREGATE
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsPairing     => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_PAIRING
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsHashToCurve => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_HASH_TO_CURVE
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsMaster      => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_MASTER
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsChild       => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_CHILD
     }
 
   def keyError(e: xyz.kd5ujc.crypto.keys.KeyError): xyz.kd5ujc.dilf4s.error.KeyError =
@@ -186,12 +290,58 @@ object Errors {
 
   def kesError(e: xyz.kd5ujc.crypto.kes.KesError): xyz.kd5ujc.dilf4s.error.KesError =
     e match {
-      case xyz.kd5ujc.crypto.kes.KesError.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.KesError.Malformed(reason.what, reason.message)
+      case xyz.kd5ujc.crypto.kes.KesError.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.KesError.Malformed(kesMalformed(reason))
       case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, _, total) =>
         new xyz.kd5ujc.dilf4s.error.KesError.PeriodOutOfRange(period, total)
       case xyz.kd5ujc.crypto.kes.KesError.Exhausted(period) => new xyz.kd5ujc.dilf4s.error.KesError.Exhausted(period)
       case xyz.kd5ujc.crypto.kes.KesError.InconsistentKey(reason) =>
-        new xyz.kd5ujc.dilf4s.error.KesError.InconsistentKey(reason.message)
+        new xyz.kd5ujc.dilf4s.error.KesError.InconsistentKey(kesInconsistency(reason))
+    }
+
+  def kesSubject(s: xyz.kd5ujc.crypto.kes.KesError.Subject): xyz.kd5ujc.dilf4s.error.KesError.Subject =
+    s match {
+      case xyz.kd5ujc.crypto.kes.KesError.Subject.Seed         => xyz.kd5ujc.dilf4s.error.KesError.Subject.SEED
+      case xyz.kd5ujc.crypto.kes.KesError.Subject.SigningKey   => xyz.kd5ujc.dilf4s.error.KesError.Subject.SIGNING_KEY
+      case xyz.kd5ujc.crypto.kes.KesError.Subject.VerifyingKey => xyz.kd5ujc.dilf4s.error.KesError.Subject.VERIFYING_KEY
+      case xyz.kd5ujc.crypto.kes.KesError.Subject.Signature    => xyz.kd5ujc.dilf4s.error.KesError.Subject.SIGNATURE
+    }
+
+  def kesMalformed(r: xyz.kd5ujc.crypto.kes.KesError.MalformedReason): xyz.kd5ujc.dilf4s.error.KesError.MalformedReason =
+    r match {
+      case xyz.kd5ujc.crypto.kes.KesError.MalformedReason.Width(subject, expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.MalformedReason.Width(kesSubject(subject), expected, actual)
+      case xyz.kd5ujc.crypto.kes.KesError.MalformedReason.Depth(actual, max) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.MalformedReason.Depth(actual, max)
+      case xyz.kd5ujc.crypto.kes.KesError.MalformedReason.Height(actual, max) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.MalformedReason.Height(actual, max)
+      case xyz.kd5ujc.crypto.kes.KesError.MalformedReason.Heights(superHeight, subHeight, max) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.MalformedReason.Heights(superHeight, subHeight, max)
+      case xyz.kd5ujc.crypto.kes.KesError.MalformedReason.HashOutput(outputSize, minimum) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.MalformedReason.HashOutput(outputSize, minimum)
+    }
+
+  def kesTree(t: xyz.kd5ujc.crypto.kes.KesError.TreeRole): xyz.kd5ujc.dilf4s.error.KesError.TreeRole =
+    t match {
+      case xyz.kd5ujc.crypto.kes.KesError.TreeRole.Sum   => xyz.kd5ujc.dilf4s.error.KesError.TreeRole.SUM
+      case xyz.kd5ujc.crypto.kes.KesError.TreeRole.Super => xyz.kd5ujc.dilf4s.error.KesError.TreeRole.SUPER
+      case xyz.kd5ujc.crypto.kes.KesError.TreeRole.Sub   => xyz.kd5ujc.dilf4s.error.KesError.TreeRole.SUB
+    }
+
+  def kesInconsistency(r: xyz.kd5ujc.crypto.kes.KesError.Inconsistency): xyz.kd5ujc.dilf4s.error.KesError.Inconsistency =
+    r match {
+      case xyz.kd5ujc.crypto.kes.KesError.Inconsistency.RightSeed(height) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.RightSeed(height)
+      case xyz.kd5ujc.crypto.kes.KesError.Inconsistency.RightSeedState(period, height) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.RightSeedState(period, height)
+      case xyz.kd5ujc.crypto.kes.KesError.Inconsistency.ActiveSubtree(height) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.ActiveSubtree(height)
+      case xyz.kd5ujc.crypto.kes.KesError.Inconsistency.LeafKey => new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.LeafKey()
+      case xyz.kd5ujc.crypto.kes.KesError.Inconsistency.LeafNotErased(tree) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.LeafNotErased(kesTree(tree))
+      case xyz.kd5ujc.crypto.kes.KesError.Inconsistency.ErasedLeaf(tree) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.ErasedLeaf(kesTree(tree))
+      case xyz.kd5ujc.crypto.kes.KesError.Inconsistency.UncertifiedSubtree =>
+        new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.UncertifiedSubtree()
     }
 
   def sigmaError(e: xyz.kd5ujc.crypto.sigma.SigmaError): xyz.kd5ujc.dilf4s.error.SigmaError =
@@ -251,6 +401,8 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.OccupiedPosition(positionBits)
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(reason) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Encoding(reason.message)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.DepthMismatch(expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.DepthMismatch(expected, actual)
     }
 
   def trieError(e: xyz.kd5ujc.accumulators.trie.TrieError): xyz.kd5ujc.dilf4s.error.TrieError =
@@ -294,10 +446,32 @@ object Errors {
       case xyz.kd5ujc.storage.StoreError.Pruned(requested, floor) =>
         new xyz.kd5ujc.dilf4s.error.StoreError.Pruned(requested, floor)
       case xyz.kd5ujc.storage.StoreError.Backend(operation, cause) =>
-        new xyz.kd5ujc.dilf4s.error.StoreError.Backend(operation.label, Option(cause.getMessage).getOrElse(cause.getClass.getName))
-      case xyz.kd5ujc.storage.StoreError.Corrupt(reason) => new xyz.kd5ujc.dilf4s.error.StoreError.Corrupt(reason.message)
-      case xyz.kd5ujc.storage.StoreError.InvalidConfig(reason) =>
-        new xyz.kd5ujc.dilf4s.error.StoreError.Backend(s"configure ${reason.setting}", reason.message)
+        new xyz.kd5ujc.dilf4s.error.StoreError.Backend(backendOperation(operation), cause)
+      case xyz.kd5ujc.storage.StoreError.Corrupt(reason)       => new xyz.kd5ujc.dilf4s.error.StoreError.Corrupt(reason.message)
+      case xyz.kd5ujc.storage.StoreError.InvalidConfig(reason) => new xyz.kd5ujc.dilf4s.error.StoreError.InvalidConfig(configReason(reason))
+    }
+
+  def backendOperation(o: xyz.kd5ujc.storage.BackendOperation): xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation =
+    o match {
+      case xyz.kd5ujc.storage.BackendOperation.LoadLibrary => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.LOAD_LIBRARY
+      case xyz.kd5ujc.storage.BackendOperation.Compact     => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.COMPACT
+      case xyz.kd5ujc.storage.BackendOperation.Get         => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.GET
+      case xyz.kd5ujc.storage.BackendOperation.MultiGet    => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.MULTI_GET
+      case xyz.kd5ujc.storage.BackendOperation.BatchPut    => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.BATCH_PUT
+      case xyz.kd5ujc.storage.BackendOperation.BatchDelete => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.BATCH_DELETE
+      case xyz.kd5ujc.storage.BackendOperation.Write       => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.WRITE
+      case xyz.kd5ujc.storage.BackendOperation.Seek        => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.SEEK
+      case xyz.kd5ujc.storage.BackendOperation.Iterate     => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.ITERATE
+      case xyz.kd5ujc.storage.BackendOperation.Status      => xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Call.STATUS
+      case xyz.kd5ujc.storage.BackendOperation.Open(path)  => new xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation.Open(path)
+    }
+
+  def configReason(r: xyz.kd5ujc.storage.ConfigReason): xyz.kd5ujc.dilf4s.error.StoreError.ConfigReason =
+    r match {
+      case xyz.kd5ujc.storage.ConfigReason.ScanChunkSize(actual, minimum) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.ConfigReason.ScanChunkSize(actual, minimum)
+      case xyz.kd5ujc.storage.ConfigReason.BlockCacheBytes(actual, minimum) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.ConfigReason.BlockCacheBytes(actual, minimum)
     }
 
   def versionedTrieError(e: xyz.kd5ujc.accumulators.versioned.VersionedTrieError): xyz.kd5ujc.dilf4s.error.VersionedTrieError =

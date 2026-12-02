@@ -544,11 +544,11 @@ describe("Poseidon refuses an argument of the wrong type as TypeMismatch", () =>
   it("a root that is not an Fr never verifies, and a proof that is not one is refused", () => {
     const p = expectOk(poseidon.PoseidonMerkleProof.of(0n, [fr(7n)]), "proof");
     const root = expectOk(poseidon.computeRoot(fr(3n), p), "root");
-    expect(expectOk(poseidon.verifyInclusion(fr(3n), p, root), "verdict")).toBe(true);
+    expect(expectOk(poseidon.verifyInclusion(fr(3n), p, root, 1), "verdict")).toBe(true);
     const fakeRoot = { value: root.value, equals: () => true };
-    expect(poseidon.verifyInclusion(fr(3n), p, bad(fakeRoot))).toEqual(mismatch("expected an Fr"));
-    expect(poseidon.verifyAbsence(p, bad(null))).toEqual(mismatch("expected an Fr"));
-    expect(poseidon.verifyInclusion(fr(3n), bad({ position: 0n, siblings: [fr(7n)] }), root)).toEqual(mismatch("expected a PoseidonMerkleProof"));
+    expect(poseidon.verifyInclusion(fr(3n), p, bad(fakeRoot), 1)).toEqual(mismatch("expected an Fr"));
+    expect(poseidon.verifyAbsence(p, bad(null), 1)).toEqual(mismatch("expected an Fr"));
+    expect(poseidon.verifyInclusion(fr(3n), bad({ position: 0n, siblings: [fr(7n)] }), root, 1)).toEqual(mismatch("expected a PoseidonMerkleProof"));
     expect(poseidon.computeRoot(bad(3n), p)).toEqual(mismatch("expected an Fr"));
     expect(poseidon.PoseidonMerkleProof.of(bad(0), [fr(7n)])).toEqual(mismatch("expected a bigint"));
     expect(poseidon.PoseidonMerkleProof.of(0n, bad([7n]))).toEqual(mismatch("expected an Fr at index 0"));
@@ -559,6 +559,7 @@ describe("Poseidon refuses an argument of the wrong type as TypeMismatch", () =>
     for (const d of ["8", 8n, null]) {
       expect(poseidon.zeroHashes(bad(d)), label(d)).toEqual(mismatch("expected a number"));
       expect(poseidon.treeRoot(bad(d), []), label(d)).toEqual(mismatch("expected a number"));
+      expect(poseidon.verifyInclusion(fr(3n), expectOk(poseidon.PoseidonMerkleProof.of(0n, [fr(7n)]), "proof"), fr(3n), bad(d)), label(d)).toEqual(mismatch("expected a number"));
     }
     expect(poseidon.treeRoot(8, bad([[1, fr(1n)]]))).toEqual(mismatch("expected a [bigint, Fr] array at index 0"));
     expect(poseidon.treeRoot(8, bad([[1n, 1n]]))).toEqual(mismatch("expected a [bigint, Fr] array at index 0"));

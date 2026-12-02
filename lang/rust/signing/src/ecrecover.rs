@@ -73,9 +73,14 @@ fn address(key: &AffinePoint) -> [u8; ADDRESS_BYTES] {
     out
 }
 
-/// The address of a SEC1-encoded secp256k1 public key (33 or 65 bytes).
+/// The address of a SEC1-encoded secp256k1 public key: 33 bytes tagged `02`/`03` or 65 tagged `04`. Any other first
+/// byte is refused before parsing, so the `sec1` crate's compact form (`05 || x`), which is not a SEC 1 encoding, is
+/// refused as the reference refuses it.
 pub fn address_of_key(key: &[u8]) -> Result<[u8; ADDRESS_BYTES], CryptoError> {
-    let point = k256::PublicKey::from_sec1_bytes(key)
-        .map_err(|_| CryptoError::InvalidKey { reason: "not a secp256k1 public key".into() })?;
+    let refused = || CryptoError::InvalidKey { reason: "not a secp256k1 public key".into() };
+    let point = matches!(key.first(), Some(0x02..=0x04))
+        .then(|| k256::PublicKey::from_sec1_bytes(key).ok())
+        .flatten()
+        .ok_or_else(refused)?;
     Ok(address(point.as_affine()))
 }

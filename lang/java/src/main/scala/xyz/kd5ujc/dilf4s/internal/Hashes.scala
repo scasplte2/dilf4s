@@ -3,7 +3,7 @@ package xyz.kd5ujc.dilf4s.internal
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ValueCommitment
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.core.hash._
 import xyz.kd5ujc.dilf4s.Hashing.Algorithm
 import xyz.kd5ujc.dilf4s.Result
@@ -26,6 +26,18 @@ object Hashes {
       case Algorithm.BLAKE2B_512 => Hasher.blake2b512
     }
 
+  /** The Java algorithm of the reference's `a`. */
+  def algorithm(a: HashAlgorithm): Algorithm =
+    a match {
+      case HashAlgorithm.Sha256     => Algorithm.SHA_256
+      case HashAlgorithm.Sha512     => Algorithm.SHA_512
+      case HashAlgorithm.Sha3_256   => Algorithm.SHA3_256
+      case HashAlgorithm.Sha3_512   => Algorithm.SHA3_512
+      case HashAlgorithm.Keccak256  => Algorithm.KECCAK_256
+      case HashAlgorithm.Blake2b256 => Algorithm.BLAKE2B_256
+      case HashAlgorithm.Blake2b512 => Algorithm.BLAKE2B_512
+    }
+
   private def hashError(e: HashError): JHashError = Errors.hashError(e)
 
   def name(a:       Algorithm): String = hasher(a).name
@@ -34,13 +46,7 @@ object Hashes {
 
   /** The algorithm with the reference's name `name`; any other name is the reference's `UnknownAlgorithm`. */
   def named(name: String): Result[Algorithm, JHashError] =
-    Values.result(
-      Hasher
-        .named(name)
-        .flatMap(h => Algorithm.values.toList.find(a => hasher(a).name == h.name).toRight(HashError.UnknownAlgorithm(Preview.of(name))))
-        .left
-        .map(hashError)
-    )
+    Values.result(Hasher.named(name).map(h => algorithm(h.algorithm)).left.map(hashError))
 
   def digest(a: Algorithm, data: Array[Byte]): Array[Byte] = hasher(a).digest(ByteVector(data)).bytes.toArray
 

@@ -199,6 +199,13 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
     '{"ed25519_verify": [{"var": "key"}, {"var": "message"}, {"var": "signature"}]}',
     `{"key": "0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "message": "0x5a63617368", "signature": "0x01${"00".repeat(63)}"}`,
   ),
+  ed25519_verify_strict: sig(
+    "[key32, message, signature64]: Ed25519 under strict rules: canonical key and R, neither of small order, then ZIP-215's check. Malformed input is a Crypto error; a signature that does not verify is false.",
+    [3, 3],
+    [p("key", "bytes"), p("message", "bytes"), p("signature", "bytes")],
+    '{"ed25519_verify_strict": [{"var": "key"}, {"var": "message"}, {"var": "signature"}]}',
+    `{"key": "0xedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "message": "0x5a63617368", "signature": "0x01${"00".repeat(63)}"}`,
+  ),
   secp256k1_verify: sig(
     "[key33, message, signature64]: ECDSA over SHA-256 of the message; compact r||s, low-S.",
     [3, 3],
@@ -238,10 +245,10 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
     `{"poseidon": ["0x${"00".repeat(31)}01"]}`,
   ),
   pmt_verify: sig(
-    "[root, leaf, index, [sibling, ...]]: a Poseidon Merkle tree inclusion, at most 256 siblings, root first.",
-    [4, 4],
-    [p("root", "bytes"), p("leaf", "bytes"), p("index", "integer"), p("siblings", "array")],
-    `{"pmt_verify": ["${B32}", "${B32}", 0, []]}`,
+    "[root, leaf, index, [sibling, ...], depth]: a Poseidon Merkle tree inclusion in a tree of the given depth (1 to 256, the program's, never the proof's), exactly depth siblings, root first.",
+    [5, 5],
+    [p("root", "bytes"), p("leaf", "bytes"), p("index", "integer"), p("siblings", "array"), p("depth", "integer")],
+    `{"pmt_verify": ["${B32}", "${B32}", 0, ["${B32}"], 1]}`,
   ),
   groth16_verify: sig(
     "[vkey32, publicValues, proof]: an SP1 Groth16 proof of a program (by its verifying-key hash) with these public values (docs/specs/zk.md).",

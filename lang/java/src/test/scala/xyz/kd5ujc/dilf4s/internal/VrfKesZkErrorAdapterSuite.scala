@@ -31,15 +31,77 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
 
   test("all KES cases retain Java record kinds, periods, and render what was refused and where keys disagree") {
     val cases: Vector[(KesError, JKes)] = Vector(
-      KesError.Malformed(KesError.MalformedReason.Depth(8, 7)) -> new JKes.Malformed("KES depth", "expected 0..7, got 8"),
+      KesError.Malformed(KesError.MalformedReason.Depth(8, 7)) -> new JKes.Malformed(new JKes.MalformedReason.Depth(8, 7)),
       KesError.PeriodOutOfRange(64, 0, 64)                     -> new JKes.PeriodOutOfRange(64, 64),
       KesError.Exhausted(63)                                   -> new JKes.Exhausted(63),
-      KesError.InconsistentKey(KesError.Inconsistency.LeafKey) -> new JKes.InconsistentKey("leaf seed and verifying key disagree")
+      KesError.InconsistentKey(KesError.Inconsistency.LeafKey) -> new JKes.InconsistentKey(new JKes.Inconsistency.LeafKey())
     )
     expect
       .same(KesErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.kesError(c._1))))
       .and(expect.same(cases.map(_._1.kind.wire), cases.map(_._2.kind)))
+  }
+
+  test("every KES malformed reason and inconsistency is typed in Java, and rendered only by what() and message()") {
+    import KesError.{Inconsistency, MalformedReason, Subject, TreeRole}
+    val malformed: Vector[(MalformedReason, JKes.MalformedReason, String, String)] = Vector(
+      (
+        MalformedReason.Width(Subject.Seed, 32, 31),
+        new JKes.MalformedReason.Width(JKes.Subject.SEED, 32, 31),
+        "KES seed",
+        "expected 32 bytes, got 31"
+      ),
+      (
+        MalformedReason.Width(Subject.SigningKey, 1, 2),
+        new JKes.MalformedReason.Width(JKes.Subject.SIGNING_KEY, 1, 2),
+        "KES signing key",
+        "expected 1 bytes, got 2"
+      ),
+      (
+        MalformedReason.Width(Subject.VerifyingKey, 32, 0),
+        new JKes.MalformedReason.Width(JKes.Subject.VERIFYING_KEY, 32, 0),
+        "KES verifying key",
+        "expected 32 bytes, got 0"
+      ),
+      (
+        MalformedReason.Width(Subject.Signature, 64, 63),
+        new JKes.MalformedReason.Width(JKes.Subject.SIGNATURE, 64, 63),
+        "KES signature",
+        "expected 64 bytes, got 63"
+      ),
+      (MalformedReason.Depth(8, 7), new JKes.MalformedReason.Depth(8, 7), "KES depth", "expected 0..7, got 8"),
+      (MalformedReason.Height(31, 30), new JKes.MalformedReason.Height(31, 30), "KES height", "expected 0..30, got 31"),
+      (
+        MalformedReason.Heights(-1, 0, 30),
+        new JKes.MalformedReason.Heights(-1, 0, 30),
+        "KES heights",
+        "expected non-negative heights summing to at most 30, got (-1, 0)"
+      ),
+      (
+        MalformedReason.HashOutput(20, 32),
+        new JKes.MalformedReason.HashOutput(20, 32),
+        "KES hash",
+        "the hash has a 20-byte output; at least 32 required"
+      )
+    )
+    val inconsistent: Vector[(Inconsistency, JKes.Inconsistency)] = Vector(
+      Inconsistency.RightSeed(3)                -> new JKes.Inconsistency.RightSeed(3),
+      Inconsistency.RightSeedState(5, 2)        -> new JKes.Inconsistency.RightSeedState(5, 2),
+      Inconsistency.ActiveSubtree(1)            -> new JKes.Inconsistency.ActiveSubtree(1),
+      Inconsistency.LeafKey                     -> new JKes.Inconsistency.LeafKey(),
+      Inconsistency.LeafNotErased(TreeRole.Sum) -> new JKes.Inconsistency.LeafNotErased(JKes.TreeRole.SUM),
+      Inconsistency.ErasedLeaf(TreeRole.Super)  -> new JKes.Inconsistency.ErasedLeaf(JKes.TreeRole.SUPER),
+      Inconsistency.ErasedLeaf(TreeRole.Sub)    -> new JKes.Inconsistency.ErasedLeaf(JKes.TreeRole.SUB),
+      Inconsistency.UncertifiedSubtree          -> new JKes.Inconsistency.UncertifiedSubtree()
+    )
+    val malformedJava = malformed.map(m => Errors.kesError(KesError.Malformed(m._1)))
+    val inconsistentJava = inconsistent.map(i => Errors.kesError(KesError.InconsistentKey(i._1)))
+    expect
+      .same(malformed.map(m => new JKes.Malformed(m._2)), malformedJava)
+      .and(expect.same(malformed.map(m => (m._3, m._4)), malformed.map(m => (m._2.what, m._2.message))))
+      .and(expect.same(malformed.map(m => (m._1.what, m._1.message)), malformed.map(m => (m._2.what, m._2.message))))
+      .and(expect.same(inconsistent.map(i => new JKes.InconsistentKey(i._2)), inconsistentJava))
+      .and(expect.same(inconsistent.map(_._1.message), inconsistent.map(_._2.message)))
   }
 
   test("all BN254 and Groth16 cases retain Java record kinds and render their structured reasons") {

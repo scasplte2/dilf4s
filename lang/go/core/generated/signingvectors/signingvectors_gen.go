@@ -1366,8 +1366,8 @@ func DecodeSlip10Vector(v core.Value) (Slip10Vector, error) {
 //
 // A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
 // recorded as the part refused and its CryptoError kind; a decoded pair verifies ("valid") or not ("invalid").
-// "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215 and "Ed25519-libsodium" under libsodium's
-// rule.
+// "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
+// verification and "Ed25519-libsodium" under libsodium's rule.
 type VerificationCase struct {
 	// Scheme is the `scheme` entry.
 	Scheme string

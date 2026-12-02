@@ -371,6 +371,27 @@ func (e PoseidonMerkleErrorEncoding) Error() string {
 	return fmt.Sprintf("Encoding (reason: %v)", e.Reason)
 }
 
+// A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
+type PoseidonMerkleErrorDepthMismatch struct {
+	// The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+	Expected uint64
+
+	// The proof's number of siblings: normative.
+	Actual uint64
+}
+
+// Kind is PoseidonMerkleErrorKindDepthMismatch.
+func (PoseidonMerkleErrorDepthMismatch) Kind() PoseidonMerkleErrorKind {
+	return PoseidonMerkleErrorKindDepthMismatch
+}
+
+func (PoseidonMerkleErrorDepthMismatch) isPoseidonMerkleError() {}
+
+// Error is the kind and its fields.
+func (e PoseidonMerkleErrorDepthMismatch) Error() string {
+	return fmt.Sprintf("DepthMismatch (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
 // PoseidonMerkleErrorKind is `poseidon-merkle-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of PoseidonMerkleError, in the family's order.
@@ -388,10 +409,13 @@ const PoseidonMerkleErrorKindOccupiedPosition PoseidonMerkleErrorKind = "Occupie
 // PoseidonMerkleErrorKindEncoding is the text "Encoding".
 const PoseidonMerkleErrorKindEncoding PoseidonMerkleErrorKind = "Encoding"
 
+// PoseidonMerkleErrorKindDepthMismatch is the text "DepthMismatch".
+const PoseidonMerkleErrorKindDepthMismatch PoseidonMerkleErrorKind = "DepthMismatch"
+
 // Valid reports whether x is a member of PoseidonMerkleErrorKind.
 func (x PoseidonMerkleErrorKind) Valid() bool {
 	switch x {
-	case PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding:
+	case PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding, PoseidonMerkleErrorKindDepthMismatch:
 		return true
 	}
 	return false
@@ -399,7 +423,7 @@ func (x PoseidonMerkleErrorKind) Valid() bool {
 
 // AllPoseidonMerkleErrorKind is every member of PoseidonMerkleErrorKind, in schema order: a fresh slice.
 func AllPoseidonMerkleErrorKind() []PoseidonMerkleErrorKind {
-	return []PoseidonMerkleErrorKind{PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding}
+	return []PoseidonMerkleErrorKind{PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding, PoseidonMerkleErrorKindDepthMismatch}
 }
 
 // EncodePoseidonMerkleErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.

@@ -499,7 +499,11 @@ object ProofOpsSuite extends IOSuite {
           expect.same(
             Left(
               JlvmError
-                .Crypto(Op.TrieVerify, CryptoReason.Refused(CryptoCause.Hash(HashError.InvalidLength("SHA-256", 32L, 3L)), Role.Root))
+                .Crypto(
+                  Op.TrieVerify,
+                  CryptoReason
+                    .Refused(CryptoCause.Hash(HashError.InvalidLength(xyz.kd5ujc.core.hash.HashAlgorithm.Sha256, 32L, 3L)), Role.Root)
+                )
             ),
             run(CBytes(ByteVector(1, 2, 3)), value, proofOf(fx))
           )
@@ -524,7 +528,12 @@ object ProofOpsSuite extends IOSuite {
       val badKey = CBytes(hex("000102"))
       val badEntries = a(a(badKey, CBytes(ByteVector(1))))
       def rootWidth(op: Op) =
-        Left(JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Hash(HashError.InvalidLength("SHA-256", 32L, 3L)), Role.Root)))
+        Left(
+          JlvmError.Crypto(
+            op,
+            CryptoReason.Refused(CryptoCause.Hash(HashError.InvalidLength(xyz.kd5ujc.core.hash.HashAlgorithm.Sha256, 32L, 3L)), Role.Root)
+          )
+        )
       // a key the mode refuses, a prefix or bound that is not bytes, and a proof that does not decode: the root first
       expect
         .same(rootWidth(Op.TrieVerify), call(f.jlvm, Op.TrieVerify, md, short, badKey, CNull, junk))

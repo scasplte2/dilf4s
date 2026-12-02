@@ -98,7 +98,7 @@ fn signing_decode_verifying_key(scheme_name: &Bound<'_, PyAny>, key: &Bound<'_, 
         let k = bytes(key)?;
         let e = crypto(py);
         let out: Vec<u8> = match id {
-            SchemeId::Ed25519 | SchemeId::Ed25519Libsodium => {
+            SchemeId::Ed25519 | SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium => {
                 ed25519::VerifyingKey::from_bytes(&k).map_err(e)?.as_bytes().to_vec()
             }
             SchemeId::P256Ecdsa => ecdsa::p256::VerifyingKey::from_bytes(&k).map_err(e)?.as_bytes().to_vec(),
@@ -270,9 +270,8 @@ fn ecrecover_address(digest: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) ->
     })
 }
 
-/// The Ethereum address of a secp256k1 key (33 bytes compressed, `02`/`03`, or 65 uncompressed, `04`). The compact
-/// form of the Rust `sec1` crate (`05`, then x: 33 bytes) is read too, as the key with even y; the Scala and Java
-/// implementations refuse it (docs/guides/parity.md GAP-24).
+/// The Ethereum address of a secp256k1 key (33 bytes compressed, `02`/`03`, or 65 uncompressed, `04`). Every other
+/// form is refused as `InvalidKey`, the Rust `sec1` crate's compact form (`05`, then x) among them, as in Scala and Java.
 #[pyfunction]
 fn eth_address_of_key(key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = key.py();
@@ -429,10 +428,11 @@ impl PySigningKey {
     /// A signature on `message`. BIP-340, tagged Schnorr and ristretto255 take 32 bytes of `randomness` (the
     /// auxiliary randomness or nonce seed); the others are deterministic and take none. A BIP-340 message is 32 bytes.
     ///
-    /// For ristretto255 the `randomness` must be fresh for every signature (for example `secrets.token_bytes(32)` on
-    /// each call). Its nonce is derived from the randomness and the signing key only, not from the message
-    /// (docs/specs/signing.md section 1.5), so the same randomness used by one key for two different messages reveals
-    /// that key to anyone who sees both signatures. Never reuse a value.
+    /// For ristretto255 the `randomness` should be fresh for every signature (for example `secrets.token_bytes(32)`
+    /// on each call). Its nonce is hedged: derived from the randomness, the signing key and the message
+    /// (docs/specs/signing.md section 1.5), so the same randomness used by one key for two different messages no
+    /// longer forces a repeated nonce and does not reveal that key. Fresh randomness can still mitigate some fault and
+    /// side-channel attacks.
     #[pyo3(signature = (message, randomness = None))]
     fn sign(&self, message: &Bound<'_, PyAny>, randomness: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = message.py();

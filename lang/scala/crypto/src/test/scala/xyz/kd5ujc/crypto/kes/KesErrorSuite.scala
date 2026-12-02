@@ -1,7 +1,7 @@
 package xyz.kd5ujc.crypto.kes
 
 import xyz.kd5ujc.core.canonical.ByteSource
-import xyz.kd5ujc.core.hash.{Blake2b256, Digest, Hasher}
+import xyz.kd5ujc.core.hash.{Blake2b256, Digest, HashAlgorithm, Hasher}
 import xyz.kd5ujc.crypto.kes.KesError.{Inconsistency, MalformedReason, Subject, TreeRole}
 import xyz.kd5ujc.models.crypto_errors.KesErrorKind
 
@@ -14,7 +14,7 @@ object KesErrorSuite extends SimpleIOSuite {
   /** A 20-byte hash, shorter than the constructions accept; it is refused before it digests anything. */
   sealed trait Short20
   private given Hasher[Short20] = new Hasher[Short20] {
-    val name: String = "short-20"
+    val algorithm: HashAlgorithm = HashAlgorithm.Sha256
     val outputSize: Long = 20L
     val blockSize: Long = 64L
     def digestOf(source: ByteSource): Digest[Short20] = Digest.fromBytes[Short20](ByteVector.low(20))(using this).toOption.get

@@ -277,7 +277,7 @@ def outcome_of(e: object) -> Json:
             return {"trie": kind_of(e)}
         case pmt_errors.Position(depth=depth):
             return {"poseidonMerkle": "Position", "depth": depth}
-        case pmt_errors.Depth() | pmt_errors.OccupiedPosition() | pmt_errors.Encoding():
+        case pmt_errors.Depth() | pmt_errors.OccupiedPosition() | pmt_errors.Encoding() | pmt_errors.DepthMismatch():
             return {"poseidonMerkle": kind_of(e)}
     return {"unexpected": repr(e)}
 
@@ -433,5 +433,7 @@ def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
     assert set(get_args(merkle_errors.MerkleErrorKind)) <= merkles, "every Merkle kind has a row"
     for k in get_args(trie_errors.TrieErrorKind):
         assert (k in tries) != (k in {"MissingNode", "InvalidNode"}), f"trie {k}: a row exactly when not exempt"
+    # DepthMismatch is a verifier's, which poseidon-proof (a decoding) never reaches: jlvm_v1.json's pmt_verify rows pin it
+    exempt_poseidon = {"Depth", "OccupiedPosition", "DepthMismatch"}
     for k in get_args(pmt_errors.PoseidonMerkleErrorKind):
-        assert (k in poseidons) != (k in {"Depth", "OccupiedPosition"}), f"Poseidon {k}: a row exactly when not exempt"
+        assert (k in poseidons) != (k in exempt_poseidon), f"Poseidon {k}: a row exactly when not exempt"

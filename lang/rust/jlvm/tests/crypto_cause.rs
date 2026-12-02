@@ -62,7 +62,11 @@ fn refused(source: &str) -> JlvmError {
 fn a_trie_operation_refuses_a_root_of_the_wrong_width_first() {
     let short_root = format!("{{\"unhex\": \"0x{}\"}}", "00".repeat(31));
     let expected = CryptoCause::Hash {
-        error: dilf4s_core::hash::HashError::InvalidLength { algorithm: "SHA-256".into(), expected: 32, actual: 31 },
+        error: dilf4s_core::hash::HashError::InvalidLength {
+            algorithm: dilf4s_core::hash::HashAlgorithm::Sha256,
+            expected: 32,
+            actual: 31,
+        },
     };
     let programs = [
         // a two-byte key in a fixed(1) trie, and a proof that is not one
