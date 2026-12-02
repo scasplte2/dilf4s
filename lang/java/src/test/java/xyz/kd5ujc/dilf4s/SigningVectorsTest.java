@@ -134,9 +134,12 @@ public class SigningVectorsTest {
   private static Optional<Labels.Part> part(Labels.Scheme scheme, CryptoError e) {
     return switch (e) {
       case CryptoError.InvalidEncoding x -> switch (x.subject()) {
-        case CryptoError.Subject.VerifyingKey k when k.scheme() == scheme.scheme() -> Optional.of(Labels.Part.VERIFYING_KEY);
-        case CryptoError.Subject.Signature g when g.scheme() == scheme.scheme() -> Optional.of(Labels.Part.SIGNATURE);
-        default -> Optional.<Labels.Part>empty();
+        case CryptoError.Subject.VerifyingKey k ->
+          k.scheme() == scheme.scheme() ? Optional.of(Labels.Part.VERIFYING_KEY) : Optional.<Labels.Part>empty();
+        case CryptoError.Subject.Signature g ->
+          g.scheme() == scheme.scheme() ? Optional.of(Labels.Part.SIGNATURE) : Optional.<Labels.Part>empty();
+        case CryptoError.Subject.SigningKey k -> Optional.<Labels.Part>empty();
+        case CryptoError.Subject.Input i -> Optional.<Labels.Part>empty();
       };
       case CryptoError.InvalidKey x -> Optional.of(Labels.Part.VERIFYING_KEY);
       case CryptoError.BackendFailure x -> Optional.empty();
