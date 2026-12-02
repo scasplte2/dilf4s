@@ -12,7 +12,11 @@ export { hashCommitment, valueCommitment, valueCommitmentWithin, BYTES_TAG, CBOR
 export type {
   CanonicalError,
   CanonicalErrorKind,
+  CodecMisuse,
   DecodeFailure,
+  DecodeReason,
+  DecodeReasonKind,
+  PreviewRefusal,
   JsonSyntaxReason,
   NonCanonicalReason,
   NotJson,

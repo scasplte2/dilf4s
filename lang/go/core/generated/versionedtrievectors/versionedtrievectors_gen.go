@@ -963,10 +963,9 @@ func DecodeVtStateKeyOutcome(v core.Value) (VtStateKeyOutcome, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		return VtStateKeyOutcomeAccepted{}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VtStateKeyRefusal is `vt-state-key-refusal` (shared/schemas/versioned-trie-vectors.cddl).
@@ -1165,14 +1164,13 @@ func DecodeVtVersionError(v core.Value) (VtVersionError, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeVtUnknownVersion(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VtVersionErrorCase is `vt-version-error-case` (shared/schemas/versioned-trie-vectors.cddl).
@@ -1388,10 +1386,9 @@ func DecodeVtVersionKeyOutcome(v core.Value) (VtVersionKeyOutcome, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		return VtVersionKeyOutcomeAccepted{}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VtVersionKeyRefusal is `vt-version-key-refusal` (shared/schemas/versioned-trie-vectors.cddl).

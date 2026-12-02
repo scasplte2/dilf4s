@@ -87,6 +87,31 @@ def test_the_generated_modules_are_current() -> None:
     assert written == {p.name for p in gen.outputs()}, "no module the generator does not write"
 
 
+def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded_one() -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    assert gen.element("[0*16 path-segment]") == "path-segment", "an array's element"
+    assert gen.element("[1*8 value-kind]") == "value-kind", "a least size"
+    assert gen.element("value-kind") == "value-kind", "no array"
+    schemas = gen.Schemas()
+    assert schemas.python_type("codec-errors", "[0*16 path-segment]", "decode_refusal") == (
+        "tuple[path_segment.PathSegment, ...]",
+        {"path_segment"},
+    ), "a family's array, from another module"
+    assert schemas.python_type("codec-errors", "[1*8 value-kind]", "decode_reason") == (
+        "tuple[ValueKind, ...]",
+        set(),
+    ), "a kind's array, in its home module"
+    for unbounded in ("[* value-kind]", "[1* value-kind]"):
+        with pytest.raises(gen.UnboundedErrorArray) as refused:
+            gen.element(unbounded)
+        assert refused.value == gen.UnboundedErrorArray(unbounded), unbounded
+
+
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:
     """Every crate both lockfiles hold resolves to the same version and source in each."""
 

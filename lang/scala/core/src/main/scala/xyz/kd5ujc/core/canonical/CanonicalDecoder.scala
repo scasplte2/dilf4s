@@ -116,6 +116,25 @@ object CanonicalDecoder {
     case other => expected(ValueKind.Map, other)
   }
 
+  /**
+   * An error family's decoder: a map whose `"kind"` is one of `kinds`, read by that kind's decoder. The kind is checked
+   * first, cheapest first (a map, the key present, a text, one of the kinds), as the allowed keys depend on it; the
+   * kinds are compared, never hashed.
+   */
+  def family[A](kinds: (String, CanonicalDecoder[A])*): CanonicalDecoder[A] = {
+    case v @ CMap(entries) =>
+      entries.get("kind") match {
+        case None => fail(DecodeReason.MissingKey(Preview.of("kind")))
+        case Some(CText(k)) =>
+          kinds.collectFirst { case (`k`, d) => d }
+            .toRight(DecodeFailure(List(Preview.of("kind")), DecodeReason.UnknownTextAlternative(Preview.of(k))))
+            .flatMap(_.decode(v))
+        case Some(other) =>
+          DecodeFailure(List(Preview.of("kind")), DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))).asLeft
+      }
+    case other => expected(ValueKind.Map, other)
+  }
+
   // the canonical order of encoded keys; each comparison measures both keys, so finding the least is linear in them
   private val CanonicalKeyOrder: Ordering[String] = Ordering.by[String, Long](Utf16.utf8Length).orElse(CodePointOrder)
 

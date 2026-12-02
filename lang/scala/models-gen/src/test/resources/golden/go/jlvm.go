@@ -174,14 +174,13 @@ func DecodeJlvmExpr(v core.Value) (JlvmExpr, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 7:
+	default:
 		rec, err := DecodeJlvmMap(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // JlvmFields is `jlvm-fields` (shared/schemas/jlvm.cddl).

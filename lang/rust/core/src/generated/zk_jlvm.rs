@@ -23,9 +23,8 @@ impl c::Model for ZkJlvmOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["result"], &["result"]), (&["error"], &["cause", "error", "op"])], &[])? {
-            c::Alternative::Record(0) => <ZkJlvmResult as c::Model>::from_value(value).map(Self::ZkJlvmResult),
-            c::Alternative::Record(1) => <super::jlvm_vectors::JlvmError as c::Model>::from_value(value).map(Self::JlvmError),
-            other => Err(c::unknown_alternative(other)),
+            0 => <ZkJlvmResult as c::Model>::from_value(value).map(Self::ZkJlvmResult),
+            _ => <super::jlvm_vectors::JlvmError as c::Model>::from_value(value).map(Self::JlvmError),
         }
     }
 }

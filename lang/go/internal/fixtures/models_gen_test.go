@@ -10,6 +10,7 @@ import (
 // models is every generated model's rule, decoder and encoder, in module and rule order: a fresh slice.
 func models() []modelCodec {
 	return []modelCodec{
+		model("fixture-a:inner-error", fixturea.DecodeInnerError, fixturea.EncodeInnerError),
 		model("fixture-a:inner-error-kind", fixturea.DecodeInnerErrorKind, fixturea.EncodeInnerErrorKind),
 		model("fixture-a:item", fixturea.DecodeItem, fixturea.EncodeItem),
 		model("fixture-a:items", fixturea.DecodeItems, fixturea.EncodeItems),
@@ -23,6 +24,7 @@ func models() []modelCodec {
 		model("fixture-b:local", fixtureb.DecodeLocal, fixtureb.EncodeLocal),
 		model("fixture-b:node", fixtureb.DecodeNode, fixtureb.EncodeNode),
 		model("fixture-b:op", fixtureb.DecodeOp, fixtureb.EncodeOp),
+		model("fixture-b:outer-error", fixtureb.DecodeOuterError, fixtureb.EncodeOuterError),
 		model("fixture-b:outer-error-kind", fixtureb.DecodeOuterErrorKind, fixtureb.EncodeOuterErrorKind),
 		model("fixture-b:ping", fixtureb.DecodePing, fixtureb.EncodePing),
 		model("fixture-b:pong", fixtureb.DecodePong, fixtureb.EncodePong),

@@ -79,6 +79,104 @@ func (e CryptoErrorBackendFailure) Error() string {
 	return fmt.Sprintf("BackendFailure (operation: %v, reason: %v)", e.Operation, e.Reason)
 }
 
+// EncodeCryptoError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of CryptoError held by value, is a TypeMismatch.
+func EncodeCryptoError(x CryptoError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case CryptoErrorInvalidEncoding:
+		f0, err := core.EncodeLiteralText("InvalidEncoding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("reason", f2))
+	case CryptoErrorInvalidKey:
+		f0, err := core.EncodeLiteralText("InvalidKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case CryptoErrorBackendFailure:
+		f0, err := core.EncodeLiteralText("BackendFailure", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Operation, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("operation", f1), core.Req("reason", f2))
+	}
+	return core.Value{}, core.NoAlternative("CryptoError")
+}
+
+// DecodeCryptoError is the CryptoError that v is, by its "kind" first.
+func DecodeCryptoError(v core.Value) (CryptoError, error) {
+	i, err := core.KindOf(v, []string{"InvalidEncoding", "InvalidKey", "BackendFailure"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "what", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoErrorInvalidEncoding{What: f0, Reason: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoErrorInvalidKey{Reason: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "operation", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "operation", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoErrorBackendFailure{Operation: f0, Reason: f1}, nil
+	}
+}
+
 // CryptoErrorKind is `crypto-error-kind` (shared/schemas/crypto-errors.cddl).
 type CryptoErrorKind string
 
@@ -193,6 +291,99 @@ func (Groth16ErrorRejected) isGroth16Error() {}
 // Error is the kind and its fields.
 func (e Groth16ErrorRejected) Error() string {
 	return fmt.Sprintf("Rejected (reason: %v)", e.Reason)
+}
+
+// EncodeGroth16Error is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of Groth16Error held by value, is a TypeMismatch.
+func EncodeGroth16Error(x Groth16Error, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case Groth16ErrorMalformed:
+		f0, err := core.EncodeLiteralText("Malformed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case Groth16ErrorInvalidProof:
+		f0, err := core.EncodeLiteralText("InvalidProof", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case Groth16ErrorPairingCheckFailed:
+		f0, err := core.EncodeLiteralText("PairingCheckFailed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case Groth16ErrorRejected:
+		f0, err := core.EncodeLiteralText("Rejected", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	}
+	return core.Value{}, core.NoAlternative("Groth16Error")
+}
+
+// DecodeGroth16Error is the Groth16Error that v is, by its "kind" first.
+func DecodeGroth16Error(v core.Value) (Groth16Error, error) {
+	i, err := core.KindOf(v, []string{"Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return Groth16ErrorMalformed{Reason: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return Groth16ErrorInvalidProof{Reason: f0}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return Groth16ErrorPairingCheckFailed{}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return Groth16ErrorRejected{Reason: f0}, nil
+	}
 }
 
 // Groth16ErrorKind is `groth16-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -321,6 +512,124 @@ func (KesErrorInconsistentKey) isKesError() {}
 // Error is the kind and its fields.
 func (e KesErrorInconsistentKey) Error() string {
 	return fmt.Sprintf("InconsistentKey (reason: %v)", e.Reason)
+}
+
+// EncodeKesError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of KesError held by value, is a TypeMismatch.
+func EncodeKesError(x KesError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case KesErrorMalformed:
+		f0, err := core.EncodeLiteralText("Malformed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("reason", f2))
+	case KesErrorPeriodOutOfRange:
+		f0, err := core.EncodeLiteralText("PeriodOutOfRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Period, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Total, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("period", f1), core.Req("total", f2))
+	case KesErrorExhausted:
+		f0, err := core.EncodeLiteralText("Exhausted", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Period, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("period", f1))
+	case KesErrorInconsistentKey:
+		f0, err := core.EncodeLiteralText("InconsistentKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	}
+	return core.Value{}, core.NoAlternative("KesError")
+}
+
+// DecodeKesError is the KesError that v is, by its "kind" first.
+func DecodeKesError(v core.Value) (KesError, error) {
+	i, err := core.KindOf(v, []string{"Malformed", "PeriodOutOfRange", "Exhausted", "InconsistentKey"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "what", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return KesErrorMalformed{What: f0, Reason: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "period", "total")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "period", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "total", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return KesErrorPeriodOutOfRange{Period: f0, Total: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "period")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "period", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return KesErrorExhausted{Period: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return KesErrorInconsistentKey{Reason: f0}, nil
+	}
 }
 
 // KesErrorKind is `kes-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -488,6 +797,164 @@ func (KeyErrorInvalidPath) isKeyError() {}
 // Error is the kind and its fields.
 func (e KeyErrorInvalidPath) Error() string {
 	return fmt.Sprintf("InvalidPath (refusal: %v, reason: %v)", e.Refusal, e.Reason)
+}
+
+// EncodeKeyError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of KeyError held by value, is a TypeMismatch.
+func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case KeyErrorInvalidEntropy:
+		f0, err := core.EncodeLiteralText("InvalidEntropy", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case KeyErrorInvalidMnemonic:
+		f0, err := core.EncodeLiteralText("InvalidMnemonic", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case KeyErrorInvalidWordList:
+		f0, err := core.EncodeLiteralText("InvalidWordList", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeOptional(e.Separator, inner, core.EncodePreview)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1), core.Opt("separator", f2))
+	case KeyErrorInvalidPassphrase:
+		f0, err := core.EncodeLiteralText("InvalidPassphrase", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case KeyErrorInvalidDerivation:
+		f0, err := core.EncodeLiteralText("InvalidDerivation", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case KeyErrorInvalidPath:
+		f0, err := core.EncodeLiteralText("InvalidPath", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodePathRefusal(e.Refusal, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("refusal", f1), core.Req("reason", f2))
+	}
+	return core.Value{}, core.NoAlternative("KeyError")
+}
+
+// DecodeKeyError is the KeyError that v is, by its "kind" first.
+func DecodeKeyError(v core.Value) (KeyError, error) {
+	i, err := core.KindOf(v, []string{"InvalidEntropy", "InvalidMnemonic", "InvalidWordList", "InvalidPassphrase", "InvalidDerivation", "InvalidPath"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return KeyErrorInvalidEntropy{Reason: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return KeyErrorInvalidMnemonic{Reason: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "reason", "separator")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.OptionalField(f, "separator", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return KeyErrorInvalidWordList{Reason: f0, Separator: f1}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return KeyErrorInvalidPassphrase{Reason: f0}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return KeyErrorInvalidDerivation{Reason: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "refusal", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "refusal", DecodePathRefusal)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return KeyErrorInvalidPath{Refusal: f0, Reason: f1}, nil
+	}
 }
 
 // KeyErrorKind is `key-error-kind` (shared/schemas/crypto-errors.cddl).
@@ -669,6 +1136,115 @@ func (SigmaErrorResponseOutOfRange) Error() string {
 	return "ResponseOutOfRange"
 }
 
+// EncodeSigmaError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of SigmaError held by value, is a TypeMismatch.
+func EncodeSigmaError(x SigmaError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case SigmaErrorInvalidProposition:
+		f0, err := core.EncodeLiteralText("InvalidProposition", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case SigmaErrorInvalidPoint:
+		f0, err := core.EncodeLiteralText("InvalidPoint", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("reason", f2))
+	case SigmaErrorProofLength:
+		f0, err := core.EncodeLiteralText("ProofLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("actual", f2))
+	case SigmaErrorResponseOutOfRange:
+		f0, err := core.EncodeLiteralText("ResponseOutOfRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("SigmaError")
+}
+
+// DecodeSigmaError is the SigmaError that v is, by its "kind" first.
+func DecodeSigmaError(v core.Value) (SigmaError, error) {
+	i, err := core.KindOf(v, []string{"InvalidProposition", "InvalidPoint", "ProofLength", "ResponseOutOfRange"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return SigmaErrorInvalidProposition{Reason: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "what", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return SigmaErrorInvalidPoint{What: f0, Reason: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SigmaErrorProofLength{Expected: f0, Actual: f1}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return SigmaErrorResponseOutOfRange{}, nil
+	}
+}
+
 // SigmaErrorKind is `sigma-error-kind` (shared/schemas/crypto-errors.cddl).
 type SigmaErrorKind string
 
@@ -848,6 +1424,142 @@ func (e VrfErrorHashToCurveFailed) Error() string {
 	return fmt.Sprintf("HashToCurveFailed (reason: %v)", e.Reason)
 }
 
+// EncodeVrfError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of VrfError held by value, is a TypeMismatch.
+func EncodeVrfError(x VrfError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case VrfErrorMalformed:
+		f0, err := core.EncodeLiteralText("Malformed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("reason", f2))
+	case VrfErrorInvalidPublicKey:
+		f0, err := core.EncodeLiteralText("InvalidPublicKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VrfErrorSmallOrderPublicKey:
+		f0, err := core.EncodeLiteralText("SmallOrderPublicKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VrfErrorInvalidGamma:
+		f0, err := core.EncodeLiteralText("InvalidGamma", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VrfErrorNonCanonicalScalar:
+		f0, err := core.EncodeLiteralText("NonCanonicalScalar", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VrfErrorChallengeMismatch:
+		f0, err := core.EncodeLiteralText("ChallengeMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VrfErrorKeyMismatch:
+		f0, err := core.EncodeLiteralText("KeyMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VrfErrorHashToCurveFailed:
+		f0, err := core.EncodeLiteralText("HashToCurveFailed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	}
+	return core.Value{}, core.NoAlternative("VrfError")
+}
+
+// DecodeVrfError is the VrfError that v is, by its "kind" first.
+func DecodeVrfError(v core.Value) (VrfError, error) {
+	i, err := core.KindOf(v, []string{"Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "what", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return VrfErrorMalformed{What: f0, Reason: f1}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VrfErrorInvalidPublicKey{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VrfErrorSmallOrderPublicKey{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VrfErrorInvalidGamma{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VrfErrorNonCanonicalScalar{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VrfErrorChallengeMismatch{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VrfErrorKeyMismatch{}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return VrfErrorHashToCurveFailed{Reason: f0}, nil
+	}
+}
+
 // VrfErrorKind is `vrf-error-kind` (shared/schemas/crypto-errors.cddl).
 type VrfErrorKind string
 
@@ -944,6 +1656,68 @@ func (ZkErrorInvalidPoint) isZkError() {}
 // Error is the kind and its fields.
 func (e ZkErrorInvalidPoint) Error() string {
 	return fmt.Sprintf("InvalidPoint (reason: %v)", e.Reason)
+}
+
+// EncodeZkError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of ZkError held by value, is a TypeMismatch.
+func EncodeZkError(x ZkError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case ZkErrorMalformed:
+		f0, err := core.EncodeLiteralText("Malformed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case ZkErrorInvalidPoint:
+		f0, err := core.EncodeLiteralText("InvalidPoint", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	}
+	return core.Value{}, core.NoAlternative("ZkError")
+}
+
+// DecodeZkError is the ZkError that v is, by its "kind" first.
+func DecodeZkError(v core.Value) (ZkError, error) {
+	i, err := core.KindOf(v, []string{"Malformed", "InvalidPoint"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return ZkErrorMalformed{Reason: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return ZkErrorInvalidPoint{Reason: f0}, nil
+	}
 }
 
 // ZkErrorKind is `zk-error-kind` (shared/schemas/crypto-errors.cddl).

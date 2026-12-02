@@ -85,9 +85,8 @@ impl c::Model for ZkBoolResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["value"], &["value"]), (&["error"], &["error"])], &[])? {
-            c::Alternative::Record(0) => <ZkBool as c::Model>::from_value(value).map(Self::ZkBool),
-            c::Alternative::Record(1) => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
-            other => Err(c::unknown_alternative(other)),
+            0 => <ZkBool as c::Model>::from_value(value).map(Self::ZkBool),
+            _ => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
         }
     }
 }
@@ -139,12 +138,11 @@ impl c::Model for ZkGroth16Result {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["verified", "Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"])? {
-            c::Alternative::Text(0) => Ok(Self::Verified),
-            c::Alternative::Text(1) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Malformed)),
-            c::Alternative::Text(2) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::InvalidProof)),
-            c::Alternative::Text(3) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::PairingCheckFailed)),
-            c::Alternative::Text(4) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Rejected)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Verified),
+            1 => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Malformed)),
+            2 => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::InvalidProof)),
+            3 => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::PairingCheckFailed)),
+            _ => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Rejected)),
         }
     }
 }
@@ -296,9 +294,8 @@ impl c::Model for ZkPointResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["point"], &["point"]), (&["error"], &["error"])], &[])? {
-            c::Alternative::Record(0) => <ZkPoint as c::Model>::from_value(value).map(Self::ZkPoint),
-            c::Alternative::Record(1) => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
-            other => Err(c::unknown_alternative(other)),
+            0 => <ZkPoint as c::Model>::from_value(value).map(Self::ZkPoint),
+            _ => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
         }
     }
 }

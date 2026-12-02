@@ -206,6 +206,160 @@ func (e HashErrorUnknownAlgorithm) Error() string {
 	return fmt.Sprintf("UnknownAlgorithm (name: %v)", e.Name)
 }
 
+// EncodeHashError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of HashError held by value, is a TypeMismatch.
+func EncodeHashError(x HashError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case HashErrorInvalidLength:
+		f0, err := EncodeLiteralText("InvalidLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeHashAlgorithm(e.Algorithm, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("algorithm", f1), Req("expected", f2), Req("actual", f3))
+	case HashErrorInvalidHex:
+		f0, err := EncodeLiteralText("InvalidHex", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1))
+	case HashErrorInvalidDomainTag:
+		f0, err := EncodeLiteralText("InvalidDomainTag", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Tag, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("tag", f1))
+	case HashErrorInvalidExpansion:
+		f0, err := EncodeLiteralText("InvalidExpansion", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeExpansionRefusal(e.Refusal, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeHashAlgorithm(e.Algorithm, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("refusal", f1), Req("algorithm", f2), Req("limit", f3))
+	case HashErrorUnknownAlgorithm:
+		f0, err := EncodeLiteralText("UnknownAlgorithm", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Name, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("name", f1))
+	}
+	return Value{}, NoAlternative("HashError")
+}
+
+// DecodeHashError is the HashError that v is, by its "kind" first.
+func DecodeHashError(v Value) (HashError, error) {
+	i, err := KindOf(v, []string{"InvalidLength", "InvalidHex", "InvalidDomainTag", "InvalidExpansion", "UnknownAlgorithm"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "algorithm", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "algorithm", DecodeHashAlgorithm)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "expected", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidLength{Algorithm: f0, Expected: f1, Actual: f2}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "offset")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidHex{Offset: f0}, nil
+	case 2:
+		f, err := RecordFields(v, "kind", "tag")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "tag", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidDomainTag{Tag: f0}, nil
+	case 3:
+		f, err := RecordFields(v, "kind", "refusal", "algorithm", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "refusal", DecodeExpansionRefusal)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "algorithm", DecodeHashAlgorithm)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidExpansion{Refusal: f0, Algorithm: f1, Limit: f2}, nil
+	default:
+		f, err := RecordFields(v, "kind", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "name", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorUnknownAlgorithm{Name: f0}, nil
+	}
+}
+
 // HashErrorKind is `hash-error-kind` (shared/schemas/hash-errors.cddl).
 type HashErrorKind string
 

@@ -129,6 +129,22 @@ object Codec {
     )
 
   /**
+   * A preview by its normative fields, `{"head": text, "length": uint}` (conformance.md section 8): decoded only as
+   * [[Preview.of]] could have built it ([[Preview.decoded]]), its length at most [[Preview.MaxDecodedLength]].
+   */
+  val preview: Codec[Preview] =
+    Codec(
+      p => record(List(field("head", text, p.head), field("length", longIn(0L, Preview.MaxDecodedLength), p.length))),
+      CanonicalDecoder.record(Set("head", "length")) { f =>
+        for {
+          head   <- f.required("head")(using CanonicalDecoder.text)
+          length <- f.required("length")(using CanonicalDecoder.longIn(0L, Preview.MaxDecodedLength))
+          p      <- Preview.decoded(head, length).leftMap(r => DecodeFailure(Nil, DecodeReason.InvalidPreview(r)))
+        } yield p
+      }
+    )
+
+  /**
    * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`). Its keys are the caller's, so it is
    * ordered, never hashed: decoded, in the order of the map it is read from; to encode, in any order (the encoding sorts them).
    */

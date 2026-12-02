@@ -1,5 +1,6 @@
 /** Caller text as a diagnostic may show it (docs/specs/conformance.md section 8). */
 
+import type { PreviewRefusal } from "./generated/codec_errors.js";
 import { utf8LengthOf } from "./utf8.js";
 
 /** The most code points a {@link Preview} keeps. */
@@ -23,6 +24,35 @@ const KEY: unique symbol = Symbol("preview");
 
 /** `#minted in x && x.#minted`: whether `x` is a {@link Preview} this module built, set once by its static block. */
 let previewBrand!: (x: object) => boolean;
+
+/** A minted {@link Preview} of a head and length already checked ({@link decodedPreview}), set once by its static block. */
+let mintChecked!: (head: string, length: number, keptBytes: number) => Preview;
+
+/** The longest text a decoded preview may describe: 2^53 - 1 UTF-8 bytes, which every SDK holds exactly. */
+export const MAX_DECODED_PREVIEW_LENGTH = Number.MAX_SAFE_INTEGER;
+
+/**
+ * The preview a codec decodes from its normative fields, exactly when {@link Preview.of} could have produced it from some
+ * text (docs/specs/conformance.md section 8), or why not, in this order: a head of more than
+ * {@link MAX_PREVIEW_CODE_POINTS} code points (counted only one past); a length below the head's UTF-8 length; a head of
+ * fewer code points whose length says the text was longer. A decoded head is well-formed text. Internal to this
+ * package: the codec's `preview` is its one caller.
+ */
+export function decodedPreview(head: string, length: number): Preview | PreviewRefusal {
+  let points = 0;
+  let bytes = 0;
+  for (let i = 0; i < head.length && points <= MAX_PREVIEW_CODE_POINTS; ) {
+    const c = head.codePointAt(i) ?? 0xfffd;
+    points++;
+    bytes += width(c);
+    i += c > 0xffff ? 2 : 1;
+  }
+  if (points > MAX_PREVIEW_CODE_POINTS) return "headTooLong";
+  if (length < bytes) return "lengthBelowHead";
+  if (points < MAX_PREVIEW_CODE_POINTS && length > bytes) return "headNotFull";
+  // a fresh string of the head's code points, as `of` builds one, never the decoded text itself
+  return mintChecked(String.fromCodePoint(...Array.from(head, (ch) => ch.codePointAt(0) ?? 0xfffd)), length, bytes);
+}
 
 /**
  * Whether `x` is a {@link Preview} built by {@link Preview.of}, in O(1): no Proxy trap runs, and one built by calling the
@@ -76,6 +106,7 @@ export class Preview {
 
   static {
     previewBrand = (x) => #minted in x && x.#minted;
+    mintChecked = (head, length, keptBytes) => new Preview(KEY, head, length, keptBytes);
   }
 
   /** Whether the text was longer than {@link head}. */

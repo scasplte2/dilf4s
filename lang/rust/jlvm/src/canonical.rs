@@ -20,7 +20,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use dilf4s_core::codec::{self as c, Alternative, Model as _};
+use dilf4s_core::codec::{self as c, Model as _, ValueKind};
 use dilf4s_core::value::{Entries, Map};
 use dilf4s_core::{DecodeFailure, Value, cbor};
 
@@ -51,11 +51,11 @@ fn not_a_program(failure: &DecodeFailure) -> JlvmError {
 }
 
 fn missing(key: &str) -> JlvmError {
-    not_a_program(&DecodeFailure::new(alloc::format!("missing required key {key:?}")))
+    not_a_program(&c::missing(key))
 }
 
-fn expected(what: &str, value: &Value) -> JlvmError {
-    not_a_program(&DecodeFailure::new(alloc::format!("expected {what}, got {}", value.kind())))
+fn expected(what: ValueKind, value: &Value) -> JlvmError {
+    not_a_program(&c::expected(what, value))
 }
 
 /// The expression of a `jlvm-program`: a map of exactly `jlvm`, which is 1, and `expr` (as `JlvmProgram::from_value`).
@@ -64,7 +64,7 @@ fn root(form: &Value) -> Result<&Value, JlvmError> {
     fields.required("jlvm", &c::LiteralInt(1)).map_err(|e| not_a_program(&e.at("jlvm")))?;
     match form {
         Value::Map(m) => m.get("expr").ok_or_else(|| missing("expr")),
-        other => Err(expected("map", other)),
+        other => Err(expected(ValueKind::Map, other)),
     }
 }
 
@@ -103,31 +103,31 @@ fn op(v: &Value) -> Result<Op, JlvmError> {
 fn items(v: &Value) -> Result<&[Value], JlvmError> {
     match v {
         Value::Array(a) => Ok(a.items()),
-        other => Err(expected("array", other)),
+        other => Err(expected(ValueKind::Array, other)),
     }
 }
 
 /// The node `v` is, with its own fields checked; its sub-expressions are read by the caller.
 fn node(v: &Value) -> Result<Node<'_>, JlvmError> {
     let alternative = c::select_alternative(v, &ALTERNATIVES, &[]).map_err(|e| not_a_program(&e))?;
-    let Value::Map(m) = v else { return Err(expected("map", v)) };
+    let Value::Map(m) = v else { return Err(expected(ValueKind::Map, v)) };
     let field = |key: &str| m.get(key).ok_or_else(|| missing(key));
+    // the selector gives only indices of ALTERNATIVES, so the last takes every index past the others
     match alternative {
-        Alternative::Record(0) => Ok(Node::Null),
-        Alternative::Record(1) => field("lit").map(Node::Lit),
-        Alternative::Record(2) => match field("var")? {
+        0 => Ok(Node::Null),
+        1 => field("lit").map(Node::Lit),
+        2 => match field("var")? {
             Value::Text(t) => Ok(Node::Var(t.as_str(), m.get("default"))),
-            other => Err(expected("text", other)),
+            other => Err(expected(ValueKind::Text, other)),
         },
-        Alternative::Record(3) => field("path").map(|p| Node::VarAt(p, m.get("default"))),
-        Alternative::Record(4) => Ok(Node::Apply(op(field("op")?)?, items(field("args")?)?)),
-        Alternative::Record(5) => Ok(Node::Spread(op(field("spread")?)?, field("arg")?)),
-        Alternative::Record(6) => items(field("arr")?).map(Node::Arr),
-        Alternative::Record(7) => match field("map")? {
+        3 => field("path").map(|p| Node::VarAt(p, m.get("default"))),
+        4 => Ok(Node::Apply(op(field("op")?)?, items(field("args")?)?)),
+        5 => Ok(Node::Spread(op(field("spread")?)?, field("arg")?)),
+        6 => items(field("arr")?).map(Node::Arr),
+        _ => match field("map")? {
             Value::Map(fields) => Ok(Node::Map(fields)),
-            other => Err(expected("map", other)),
+            other => Err(expected(ValueKind::Map, other)),
         },
-        other => Err(not_a_program(&c::unknown_alternative(other))),
     }
 }
 

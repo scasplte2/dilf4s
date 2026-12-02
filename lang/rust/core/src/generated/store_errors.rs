@@ -88,6 +88,94 @@ impl core::fmt::Display for StoreError {
 
 impl core::error::Error for StoreError {}
 
+impl c::Model for StoreError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Encoding { context: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
+                c::field("context", &c::Text, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+            Self::NotFound { key_bytes: a0, prefix: a1 } => c::record([
+                c::field("kind", &c::LiteralText("NotFound"), &(), inner)?,
+                c::field("keyBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("prefix", &c::Previewed, a1, inner)?,
+            ]),
+            Self::VersionConflict { expected: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VersionConflict"), &(), inner)?,
+                c::field("expected", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("actual", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::UnknownVersion { requested: a0, latest: a1 } => c::record([
+                c::field("kind", &c::LiteralText("UnknownVersion"), &(), inner)?,
+                c::field("requested", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("latest", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::Pruned { requested: a0, floor: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Pruned"), &(), inner)?,
+                c::field("requested", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("floor", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::Backend { operation: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Backend"), &(), inner)?,
+                c::field("operation", &c::Text, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+            Self::Corrupt { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Corrupt"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Encoding", "NotFound", "VersionConflict", "UnknownVersion", "Pruned", "Backend", "Corrupt"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "context", "reason"])?;
+                let f0 = fields.required("context", &c::Text)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::Encoding { context: f0, reason: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "keyBytes", "prefix"])?;
+                let f0 = fields.required("keyBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("prefix", &c::Previewed)?;
+                Ok(Self::NotFound { key_bytes: f0, prefix: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
+                let f0 = fields.required("expected", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::VersionConflict { expected: f0, actual: f1 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "requested", "latest"])?;
+                let f0 = fields.required("requested", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("latest", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::UnknownVersion { requested: f0, latest: f1 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "requested", "floor"])?;
+                let f0 = fields.required("requested", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("floor", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Pruned { requested: f0, floor: f1 })
+            },
+            5 => {
+                let fields = c::Fields::of(value, &["kind", "operation", "reason"])?;
+                let f0 = fields.required("operation", &c::Text)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::Backend { operation: f0, reason: f1 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Corrupt { reason: f0 })
+            },
+        }
+    }
+}
+
 /// `store-error-kind` (`shared/schemas/store-errors.cddl`).
 ///
 /// Every kind of StoreError, in the family's order.
@@ -124,14 +212,13 @@ impl c::Model for StoreErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Encoding", "NotFound", "VersionConflict", "UnknownVersion", "Pruned", "Backend", "Corrupt"])? {
-            c::Alternative::Text(0) => Ok(Self::Encoding),
-            c::Alternative::Text(1) => Ok(Self::NotFound),
-            c::Alternative::Text(2) => Ok(Self::VersionConflict),
-            c::Alternative::Text(3) => Ok(Self::UnknownVersion),
-            c::Alternative::Text(4) => Ok(Self::Pruned),
-            c::Alternative::Text(5) => Ok(Self::Backend),
-            c::Alternative::Text(6) => Ok(Self::Corrupt),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Encoding),
+            1 => Ok(Self::NotFound),
+            2 => Ok(Self::VersionConflict),
+            3 => Ok(Self::UnknownVersion),
+            4 => Ok(Self::Pruned),
+            5 => Ok(Self::Backend),
+            _ => Ok(Self::Corrupt),
         }
     }
 }

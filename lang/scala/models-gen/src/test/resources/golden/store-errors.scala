@@ -3,6 +3,182 @@ package xyz.kd5ujc.models.store_errors
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}
 
+/**
+ * `store-error` (`shared/schemas/store-errors.cddl`): an error family, by kind ([[StoreErrorKind]]).
+ *
+ * Typed storage failures, raised through `cats.mtl.Raise[F, StoreError]`.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.storage.StoreError, StoreError]` (conformance.md section 6).
+ */
+sealed trait StoreError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: StoreErrorKind
+}
+
+object StoreError {
+  /**
+   * A key or value failed to encode or decode.
+   *
+   * @param context What was being encoded or decoded.
+   * @param reason Why.
+   */
+  final case class Encoding(context: String, reason: String) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Encoding
+  }
+
+  /**
+   * No value at a key.
+   *
+   * @param keyBytes The key's length in bytes.
+   * @param prefix The hex of at most the key's first 16 bytes.
+   */
+  final case class NotFound(keyBytes: Long, prefix: xyz.kd5ujc.core.canonical.Preview) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.NotFound
+  }
+
+  /**
+   * Optimistic concurrency: the caller committed against a version that is no longer the latest.
+   *
+   * @param expected The version the caller committed against.
+   * @param actual The latest version.
+   */
+  final case class VersionConflict(expected: Long, actual: Long) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.VersionConflict
+  }
+
+  /**
+   * A version above the latest.
+   *
+   * @param requested The version asked for.
+   * @param latest The latest version.
+   */
+  final case class UnknownVersion(requested: Long, latest: Long) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.UnknownVersion
+  }
+
+  /**
+   * The requested version is older than the pruning floor, so its history is gone.
+   *
+   * @param requested The version asked for.
+   * @param floor The floor.
+   */
+  final case class Pruned(requested: Long, floor: Long) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Pruned
+  }
+
+  /**
+   * The backend reported a failure (I/O, corruption, lock contention).
+   *
+   * @param operation The operation that failed.
+   * @param reason Why.
+   */
+  final case class Backend(operation: String, reason: String) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Backend
+  }
+
+  /**
+   * Stored bytes violate the layout this library wrote.
+   *
+   * @param reason Why.
+   */
+  final case class Corrupt(reason: String) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Corrupt
+  }
+
+  lazy val codec: Codec[StoreError] = Codec(
+    {
+      case a: StoreError.Encoding =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Encoding"),
+          Codec.field("context", Codec.text, a.context),
+          Codec.field("reason", Codec.text, a.reason)
+        ))
+      case a: StoreError.NotFound =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotFound"),
+          Codec.field("keyBytes", Codec.longIn(0L, 9223372036854775807L), a.keyBytes),
+          Codec.field("prefix", Codec.preview, a.prefix)
+        ))
+      case a: StoreError.VersionConflict =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionConflict"),
+          Codec.field("expected", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.expected),
+          Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual)
+        ))
+      case a: StoreError.UnknownVersion =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnknownVersion"),
+          Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested),
+          Codec.field("latest", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.latest)
+        ))
+      case a: StoreError.Pruned =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Pruned"),
+          Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested),
+          Codec.field("floor", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.floor)
+        ))
+      case a: StoreError.Backend =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Backend"),
+          Codec.field("operation", Codec.text, a.operation),
+          Codec.field("reason", Codec.text, a.reason)
+        ))
+      case a: StoreError.Corrupt =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Corrupt"),
+          Codec.field("reason", Codec.text, a.reason)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreError](
+      "Encoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "context", "reason")) { fields$ =>
+          for {
+            context <- fields$.required("context")(using Codec.text.decoder)
+            reason <- fields$.required("reason")(using Codec.text.decoder)
+          } yield StoreError.Encoding(context, reason)
+        },
+      "NotFound" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "keyBytes", "prefix")) { fields$ =>
+          for {
+            keyBytes <- fields$.required("keyBytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            prefix <- fields$.required("prefix")(using Codec.preview.decoder)
+          } yield StoreError.NotFound(keyBytes, prefix)
+        },
+      "VersionConflict" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreError.VersionConflict(expected, actual)
+        },
+      "UnknownVersion" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "requested", "latest")) { fields$ =>
+          for {
+            requested <- fields$.required("requested")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            latest <- fields$.required("latest")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreError.UnknownVersion(requested, latest)
+        },
+      "Pruned" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "requested", "floor")) { fields$ =>
+          for {
+            requested <- fields$.required("requested")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            floor <- fields$.required("floor")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreError.Pruned(requested, floor)
+        },
+      "Backend" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "operation", "reason")) { fields$ =>
+          for {
+            operation <- fields$.required("operation")(using Codec.text.decoder)
+            reason <- fields$.required("reason")(using Codec.text.decoder)
+          } yield StoreError.Backend(operation, reason)
+        },
+      "Corrupt" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.text.decoder)
+          } yield StoreError.Corrupt(reason)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[StoreError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[StoreError] = codec.decoder
+}
+
 /** Every kind of StoreError, in the family's order. */
 enum StoreErrorKind(val wire: String) {
   case Encoding extends StoreErrorKind("Encoding")

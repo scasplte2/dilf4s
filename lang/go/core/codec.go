@@ -134,17 +134,61 @@ func (e Encoding) Nested() (Encoding, error) {
 // noEncoder and noDecoder refuse a codec built without its function (a nil func), which is never called.
 func noEncoder() error { return typeMismatch("a codec without an encoder") }
 
-func noDecoder() error { return Failure("a codec without a decoder") }
+func noDecoder() error { return Failure(DecodeReasonCodecMisuse{Misuse: CodecMisuseNoDecoder}) }
 
-func expected(what string, v Value) error {
-	return Failure("expected " + what + ", got " + v.Kind().String())
+// expected is the refusal of v, which is of none of the kinds the schema allows there.
+func expected(v Value, kinds ...ValueKind) DecodeFailure {
+	return Failure(DecodeReasonExpectedType{Expected: kinds, Actual: v.Kind().valueKind()})
 }
 
-func showMax(hi int) string {
-	if hi < 0 {
-		return ""
+// valueKind is the kind as decode reasons name it.
+func (k Kind) valueKind() ValueKind {
+	switch k {
+	case KindNull:
+		return ValueKindNull
+	case KindBool:
+		return ValueKindBool
+	case KindInt:
+		return ValueKindInt
+	case KindRational:
+		return ValueKindRational
+	case KindText:
+		return ValueKindText
+	case KindBytes:
+		return ValueKindBytes
+	case KindArray:
+		return ValueKindArray
+	case KindMap:
+		return ValueKindMap
 	}
-	return strconv.Itoa(hi)
+	// unreachable: a Value's kind is one of the above
+	return ValueKindNull
+}
+
+// size is a length or count as a decode reason holds it.
+func size(n int) uint64 { return uint64(max(n, 0)) }
+
+// upper is a size bound's upper end, absent when hi is negative (unbounded).
+func upper(hi int) Optional[uint64] {
+	if hi < 0 {
+		return None[uint64]()
+	}
+	return Some(uint64(hi))
+}
+
+// integerBound is a range's end as a refusal holds it: exactly within 128 bits (every CDDL integer type), a wider one by
+// its sign and bit length.
+func integerBound(n *big.Int) IntegerBound {
+	if bits := bitLength(n); bits > 128 {
+		return IntegerBoundWide{Negative: n.Sign() < 0, Bits: bits}
+	}
+	i, _ := newInt(new(big.Int).Set(n))
+	return IntegerBoundExact{Value: i}
+}
+
+// outsideRangeOf is the refusal of an integer of bits bits outside lo..hi.
+func outsideRangeOf(bits uint64, lo, hi *big.Int) DecodeFailure {
+	return Failure(DecodeReasonIntegerRange{Bits: bits, Lower: Some(integerBound(lo)), Upper: Some(integerBound(hi))})
 }
 
 // ------------------------------------------------------------------------------------------------ leaves
@@ -163,7 +207,7 @@ func DecodeBool(v Value) (bool, error) {
 	if b, ok := v.AsBool(); ok {
 		return b, nil
 	}
-	return false, expected("bool", v)
+	return false, expected(v, ValueKindBool)
 }
 
 // EncodeText is the text s: CanonicalErrorInvalidUtf8 when s is not well-formed UTF-8.
@@ -174,7 +218,7 @@ func DecodeText(v Value) (string, error) {
 	if s, ok := v.AsText(); ok {
 		return s, nil
 	}
-	return "", expected("text", v)
+	return "", expected(v, ValueKindText)
 }
 
 // EncodeBytes is the byte string holding a copy of b.
@@ -191,7 +235,7 @@ func DecodeBytes(v Value) ([]byte, error) {
 	if b, ok := v.AsBytes(); ok {
 		return b, nil
 	}
-	return nil, expected("bytes", v)
+	return nil, expected(v, ValueKindBytes)
 }
 
 // encodeSizedBytes is a copy of b, if it is lo to hi bytes long (hi negative: unbounded).
@@ -205,11 +249,11 @@ func encodeSizedBytes(b []byte, lo, hi int) (Value, error) {
 // decodeSizedBytes is a copy of the byte string v, if it is lo to hi bytes long (hi negative: unbounded).
 func decodeSizedBytes(v Value, lo, hi int) ([]byte, error) {
 	if v.Kind() != KindBytes {
-		return nil, expected("bytes", v)
+		return nil, expected(v, ValueKindBytes)
 	}
 	n := len(v.n.bytes)
 	if n < lo || (hi >= 0 && n > hi) {
-		return nil, Failure("byte string of " + strconv.Itoa(n) + " bytes, expected " + strconv.Itoa(lo) + ".." + showMax(hi))
+		return nil, Failure(DecodeReasonByteLength{Actual: size(n), Lower: size(lo), Upper: upper(hi)})
 	}
 	return slices.Clone(v.n.bytes), nil
 }
@@ -218,10 +262,10 @@ func decodeSizedBytes(v Value, lo, hi int) ([]byte, error) {
 // byte string of one size as an array, which is copied by value and so never aliased.
 func DecodeFixedBytes(v Value, out []byte) error {
 	if v.Kind() != KindBytes {
-		return expected("bytes", v)
+		return expected(v, ValueKindBytes)
 	}
 	if len(v.n.bytes) != len(out) {
-		return Failure("byte string of " + strconv.Itoa(len(v.n.bytes)) + " bytes, expected " + strconv.Itoa(len(out)))
+		return Failure(DecodeReasonByteLength{Actual: size(len(v.n.bytes)), Lower: size(len(out)), Upper: Some(size(len(out)))})
 	}
 	copy(out, v.n.bytes)
 	return nil
@@ -243,10 +287,10 @@ func encodeSizedText(s string, lo, hi int) (Value, error) {
 func decodeSizedText(v Value, lo, hi int) (string, error) {
 	s, ok := v.AsText()
 	if !ok {
-		return "", expected("text", v)
+		return "", expected(v, ValueKindText)
 	}
 	if len(s) < lo || (hi >= 0 && len(s) > hi) {
-		return "", Failure("text of " + strconv.Itoa(len(s)) + " UTF-8 bytes, expected " + strconv.Itoa(lo) + ".." + showMax(hi))
+		return "", Failure(DecodeReasonTextLength{Actual: size(len(s)), Lower: size(lo), Upper: upper(hi)})
 	}
 	return s, nil
 }
@@ -281,6 +325,21 @@ func (p TextPattern) Source() string {
 		return "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
 	}
 	return "<no pattern>"
+}
+
+// profile is the pattern as decode reasons name it, and whether it is one.
+func (p TextPattern) profile() (ProfilePattern, bool) {
+	switch p {
+	case PatternHex:
+		return ProfilePatternHex, true
+	case PatternHex0x:
+		return ProfilePatternHex0x, true
+	case PatternDecimal:
+		return ProfilePatternDecimal, true
+	case PatternStateKey:
+		return ProfilePatternStateKey, true
+	}
+	return "", false
 }
 
 // Matches reports whether the whole of text matches the pattern; nothing matches a value that is no pattern.
@@ -344,14 +403,18 @@ func encodeMatching(s string, p TextPattern) (Value, error) {
 	return Text(s)
 }
 
-// decodeMatching is the text v, if it matches p.
+// decodeMatching is the text v, if it matches p; a codec built without a pattern refuses every value.
 func decodeMatching(v Value, p TextPattern) (string, error) {
+	pattern, valid := p.profile()
+	if !valid {
+		return "", Failure(DecodeReasonCodecMisuse{Misuse: CodecMisuseSchemaPattern})
+	}
 	s, ok := v.AsText()
 	if !ok {
-		return "", expected("text", v)
+		return "", expected(v, ValueKindText)
 	}
 	if !p.Matches(s) {
-		return "", Failure(PreviewOf(s).String() + " does not match " + p.Source())
+		return "", Failure(DecodeReasonPatternMismatch{Pattern: pattern, Actual: PreviewOf(s)})
 	}
 	return s, nil
 }
@@ -364,10 +427,10 @@ func EncodeLiteralText(lit string, at Encoding) (Value, error) { return at.built
 func DecodeLiteralText(v Value, lit string) error {
 	s, ok := v.AsText()
 	if !ok {
-		return expected("text", v)
+		return expected(v, ValueKindText)
 	}
 	if s != lit {
-		return Failure("expected " + strconv.Quote(lit) + ", got " + PreviewOf(s).String())
+		return Failure(DecodeReasonTextLiteral{Expected: PreviewOf(lit), Actual: PreviewOf(s)})
 	}
 	return nil
 }
@@ -379,10 +442,10 @@ func EncodeLiteralInt(lit int64, at Encoding) (Value, error) { return at.built(I
 func DecodeLiteralInt(v Value, lit int64) error {
 	i, ok := v.AsInt()
 	if !ok {
-		return expected("int", v)
+		return expected(v, ValueKindInt)
 	}
 	if n, fits := i.Int64(); !fits || n != lit {
-		return Failure("expected " + strconv.FormatInt(lit, 10) + ", got an integer of " + strconv.FormatUint(i.bits, 10) + " bits")
+		return Failure(DecodeReasonIntegerLiteral{Expected: lit, ActualBits: i.bits})
 	}
 	return nil
 }
@@ -415,12 +478,12 @@ func encodeUint64In(x, lo, hi uint64) (Value, error) {
 func decodeUint64In(v Value, lo, hi uint64) (uint64, error) {
 	i, ok := v.AsInt()
 	if !ok {
-		return 0, expected("int", v)
+		return 0, expected(v, ValueKindInt)
 	}
 	if n, fits := i.Uint64(); fits && n >= lo && n <= hi {
 		return n, nil
 	}
-	return 0, Failure(outsideRange(i.bits, strconv.FormatUint(lo, 10), strconv.FormatUint(hi, 10)))
+	return 0, outsideRangeOf(i.bits, new(big.Int).SetUint64(lo), new(big.Int).SetUint64(hi))
 }
 
 // encodeUint32In is x, if it is in lo..hi.
@@ -446,12 +509,12 @@ func encodeInt64In(x, lo, hi int64) (Value, error) {
 func decodeInt64In(v Value, lo, hi int64) (int64, error) {
 	i, ok := v.AsInt()
 	if !ok {
-		return 0, expected("int", v)
+		return 0, expected(v, ValueKindInt)
 	}
 	if n, fits := i.Int64(); fits && n >= lo && n <= hi {
 		return n, nil
 	}
-	return 0, Failure(outsideRange(i.bits, strconv.FormatInt(lo, 10), strconv.FormatInt(hi, 10)))
+	return 0, outsideRangeOf(i.bits, big.NewInt(lo), big.NewInt(hi))
 }
 
 // encodeInt32In is x, if it is in lo..hi.
@@ -478,11 +541,11 @@ func encodeIntIn(x Int, lo, hi BigBound) (Value, error) {
 func decodeIntIn(v Value, lo, hi BigBound) (Int, error) {
 	i, ok := v.AsInt()
 	if !ok {
-		return Int{}, expected("int", v)
+		return Int{}, expected(v, ValueKindInt)
 	}
 	l, h := lo.value(), hi.value()
 	if i.big().Cmp(l) < 0 || i.big().Cmp(h) > 0 {
-		return Int{}, Failure(outsideRange(i.bits, l.String(), h.String()))
+		return Int{}, outsideRangeOf(i.bits, l, h)
 	}
 	return i, nil
 }
@@ -542,10 +605,10 @@ func DecodeTextChoice[T ~string](v Value, valid func(T) bool) (T, error) {
 	}
 	s, ok := v.AsText()
 	if !ok {
-		return "", Failure("expected one of the text alternatives, got " + v.Kind().String())
+		return "", expected(v, ValueKindText)
 	}
 	if !valid(T(s)) {
-		return "", Failure(PreviewOf(s).String() + " is not an alternative")
+		return "", Failure(DecodeReasonUnknownTextAlternative{Actual: PreviewOf(s)})
 	}
 	return T(s), nil
 }
@@ -567,14 +630,14 @@ func DecodeEnum[T comparable](v Value, all []T, wire func(T) Int, name string) (
 	}
 	i, ok := v.AsInt()
 	if !ok {
-		return none, expected("int", v)
+		return none, expected(v, ValueKindInt)
 	}
 	for _, c := range all {
 		if wire(c).Equal(i) {
 			return c, nil
 		}
 	}
-	return none, Failure("an integer of " + strconv.FormatUint(i.bits, 10) + " bits is not a " + name)
+	return none, Failure(DecodeReasonUnknownEnumInteger{EnumName: PreviewOf(name), ActualBits: i.bits})
 }
 
 // Keys are a record alternative's required and allowed wire keys, which tell it apart when decoding.
@@ -607,19 +670,36 @@ func SelectAlternative(v Value, records []Keys, texts []string) (int, error) {
 				return i, nil
 			}
 		}
-		return 0, Failure("no alternative fits a map of " + strconv.Itoa(len(v.n.keys)) + " keys")
+		return 0, Failure(DecodeReasonNoMapAlternative{Keys: size(len(v.n.keys))})
 	case KindText:
 		if i := slices.Index(texts, v.n.text); i >= 0 {
 			return len(records) + i, nil
 		}
-		return 0, Failure(PreviewOf(v.n.text).String() + " is not an alternative")
+		return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: PreviewOf(v.n.text)})
 	}
-	return 0, Failure("expected a map or one of the text alternatives")
+	return 0, expected(v, ValueKindMap, ValueKindText)
 }
 
-// UnknownAlternative is the refusal of an alternative index a generated decoder does not know: unreachable while the
-// generated code is current.
-func UnknownAlternative(i int) error { return Failure("unknown alternative " + strconv.Itoa(i)) }
+// KindOf is the index in kinds of the "kind" of v, an error family's value, checked cheapest first: v a map, its
+// "kind" present, a text, one of kinds (compared, never hashed). The kind comes before the map's other keys, which
+// the kind's own fields allow.
+func KindOf(v Value, kinds []string) (int, error) {
+	if v.Kind() != KindMap {
+		return 0, expected(v, ValueKindMap)
+	}
+	k, ok := v.Get("kind")
+	if !ok {
+		return 0, Failure(DecodeReasonMissingKey{Key: PreviewOf("kind")})
+	}
+	s, ok := k.AsText()
+	if !ok {
+		return 0, expected(k, ValueKindText).At("kind")
+	}
+	if i := slices.Index(kinds, s); i >= 0 {
+		return i, nil
+	}
+	return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: PreviewOf(s)}).At("kind")
+}
 
 // NoAlternative is the refusal to encode a choice named name holding no alternative (nil, or a type that is not one).
 func NoAlternative(name string) error { return typeMismatch("no alternative of " + name + " fits") }
@@ -666,11 +746,11 @@ func encodeVec[T any](xs []T, lo, hi int, at Encoding, enc func(T, Encoding) (Va
 // unbounded).
 func decodeVec[T any](v Value, lo, hi int, dec func(Value) (T, error)) ([]T, error) {
 	if v.Kind() != KindArray {
-		return nil, expected("array", v)
+		return nil, expected(v, ValueKindArray)
 	}
 	n := len(v.n.items)
 	if n < lo || (hi >= 0 && n > hi) {
-		return nil, Failure("array of " + strconv.Itoa(n) + " elements, expected " + strconv.Itoa(lo) + ".." + showMax(hi))
+		return nil, Failure(DecodeReasonArrayLength{Actual: size(n), Lower: size(lo), Upper: upper(hi)})
 	}
 	// grown from nothing as the elements decode, never ahead of them: an element type may be far larger than the value
 	// it decodes from (a fixed byte array from a null), so no slot is made for an element that has not decoded
@@ -726,7 +806,7 @@ func encodeTextMap[T any](m TextMap[T], at Encoding, enc func(T, Encoding) (Valu
 // compares its keys and never hashes them, as they are the value's (a caller's or a peer's).
 func decodeTextMap[T any](v Value, dec func(Value) (T, error)) (TextMap[T], error) {
 	if v.Kind() != KindMap {
-		return TextMap[T]{}, expected("map", v)
+		return TextMap[T]{}, expected(v, ValueKindMap)
 	}
 	// the values grown as they decode, never ahead of them, as decodeVec's elements are
 	vals := []T{}
@@ -832,7 +912,7 @@ type Fields struct {
 // and previews the first in canonical order, in one pass; it never lists them.
 func RecordFields(v Value, allowed ...string) (Fields, error) {
 	if v.Kind() != KindMap {
-		return Fields{}, expected("map", v)
+		return Fields{}, expected(v, ValueKindMap)
 	}
 	count, first := 0, ""
 	for _, k := range v.n.keys {
@@ -844,11 +924,7 @@ func RecordFields(v Value, allowed ...string) (Fields, error) {
 		}
 	}
 	if count > 0 {
-		noun := "keys"
-		if count == 1 {
-			noun = "key"
-		}
-		return Fields{}, Failure(strconv.Itoa(count) + " unknown " + noun + ", the first " + PreviewOf(first).String())
+		return Fields{}, Failure(DecodeReasonUnknownKeys{Count: size(count), First: PreviewOf(first)})
 	}
 	return Fields{m: v}, nil
 }
@@ -862,7 +938,7 @@ func Required[T any](f Fields, key string, dec func(Value) (T, error)) (T, error
 	v, ok := f.m.Get(key)
 	if !ok {
 		var zero T
-		return zero, Failure("missing required key " + strconv.Quote(key))
+		return zero, Failure(DecodeReasonMissingKey{Key: PreviewOf(key)})
 	}
 	x, err := dec(v)
 	if err != nil {
@@ -898,7 +974,7 @@ func DecodeWithin[T any](v Value, maxWeight uint64, dec func(Value) (T, error)) 
 		return zero, noDecoder()
 	}
 	if v.Weight() > maxWeight {
-		return zero, Failure("the value weighs over " + strconv.FormatUint(maxWeight, 10))
+		return zero, Failure(DecodeReasonOverWeight{Limit: maxWeight})
 	}
 	return dec(v)
 }

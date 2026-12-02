@@ -309,14 +309,13 @@ func DecodeVersionedTrieSnapshotChunk(v core.Value) (VersionedTrieSnapshotChunk,
 			return nil, err
 		}
 		return rec, nil
-	case 2:
+	default:
 		rec, err := DecodeVersionedTrieSnapshotHistory(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VersionedTrieSnapshotHead is `versioned-trie-snapshot-head` (shared/schemas/versioned-trie.cddl).

@@ -4,7 +4,8 @@
 ; led by a distinct "kind" literal, and `x-error-kind` lists the same kinds in the same order. Each SDK gets the family
 ; as its error type (Scala `xyz.kd5ujc.core.canonical.CanonicalError` and `xyz.kd5ujc.accumulators.versioned.StateKeyError`,
 ; Rust `dilf4s_core::CanonicalError` and `dilf4s_proofs::versioned::StateKeyError`, TypeScript `CanonicalError` and
-; `StateKeyError`) and the kinds as a closed type, which the vector schemas name. No codec is generated for a family.
+; `StateKeyError`) and the kinds as a closed type, which the vector schemas name. Each family has the generated canonical
+; codec every model has (conformance.md section 6): a map of its "kind" and that kind's fields.
 
 ; Sizes, offsets and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`).
 ; Caller input is described by its size or position, or held as a preview, never as itself (conformance.md section 8).
@@ -193,3 +194,299 @@ state-key-error = {
 
 ; Every kind of StateKeyError, in the family's order.
 state-key-error-kind = "Empty" / "TooLong" / "NotUtf8" / "TooManySegments" / "InvalidSegment" / "SegmentTooLong" / "NamespaceFull"
+
+; The shared shapes of typed refusals (conformance.md sections 2 and 6): the kinds of a canonical value, a range's end,
+; a path step, the profile's patterns, and why a value is not a typed model's shape. A reason quotes caller text only
+; through a preview and names caller numbers only by bit length (conformance.md section 8).
+
+; A canonical value's kind (canonical-encoding.md section 1).
+value-kind = "null" / "bool" / "int" / "rational" / "text" / "bytes" / "array" / "map"
+
+; An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
+; type, and a wider end by its sign and bit length.
+integer-bound = {
+  ; An end of at most 128 bits.
+  "kind": "Exact",
+  ; The end.
+  "value": -340282366920938463463374607431768211456..340282366920938463463374607431768211455 //
+  ; An end wider than 128 bits.
+  "kind": "Wide",
+  ; Whether it is negative.
+  "negative": bool,
+  ; Its bit length.
+  "bits": uint .le 9223372036854775807
+}
+
+integer-bound-kind = "Exact" / "Wide"
+
+; One step of a path from the root: a map key, previewed (it may be the caller's), or an array index.
+path-segment = {
+  ; A map key or JSON object member.
+  "kind": "Key",
+  ; The key, previewed.
+  "key": hash.preview //
+  ; An array element.
+  "kind": "Index",
+  ; Its index, from 0.
+  "index": uint .le 9223372036854775807
+}
+
+path-segment-kind = "Key" / "Index"
+
+; A `.regexp` pattern of the profile (shared/schemas/README.md): lowercase hex of whole bytes, the same after `0x`, a
+; decimal without leading zeros, and the versioned trie's state-key grammar.
+profile-pattern = pattern-hex / pattern-hex0x / pattern-decimal / pattern-state-key
+
+pattern-hex = "([0-9a-f]{2})*"
+
+pattern-hex0x = "0x([0-9a-f]{2})*"
+
+pattern-decimal = "0|[1-9][0-9]*"
+
+pattern-state-key = "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+
+; Why a decoded `{"head", "length"}` pair is no preview (conformance.md section 8), checked in this order: a head of
+; more than 32 code points; a length below the head's UTF-8 length; a head of fewer than 32 code points whose length
+; says the text was longer (a preview keeps the first 32 code points of a longer text).
+preview-refusal = "headTooLong" / "lengthBelowHead" / "headNotFull"
+
+; A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
+; out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
+; bounds, pattern, literal, name, enumeration or family cases, record fields or names that are not of their types; a hand-made
+; codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
+; integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
+; reading a container; a codec without a decoder.
+codec-misuse =
+  "schemaFunctions" / "schemaIntegerBounds" / "schemaSizeBounds" / "schemaPattern" / "schemaLiteral" / "schemaName" /
+  "schemaCases" / "schemaFields" / "schemaNames" / "revokedFunction" / "notAValue" / "weightBudget" / "notAResult" /
+  "notACodec" / "circularCodec" / "noDecoder"
+
+; Why a canonical value is not a typed model's shape: each SDK's DecodeFailure reason (its path says where). Sizes are
+; counted on the value read, never on caller text past what the check reads.
+decode-reason = {
+  ; A value of another kind than the schema's.
+  "kind": "ExpectedType",
+  ; The kinds that would fit there.
+  "expected": [1*8 value-kind],
+  ; The value's kind.
+  "actual": value-kind //
+  ; An integer outside the schema's range.
+  "kind": "IntegerRange",
+  ; Its bit length, never its digits.
+  "bits": uint .le 9223372036854775807,
+  ; The range's lower end, if it has one.
+  ? "lower": integer-bound,
+  ; The range's upper end, if it has one.
+  ? "upper": integer-bound //
+  ; A byte string outside the schema's size.
+  "kind": "ByteLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807,
+  ; The least length.
+  "lower": uint .le 9223372036854775807,
+  ; The greatest length, if bounded.
+  ? "upper": uint .le 9223372036854775807 //
+  ; A text outside the schema's size.
+  "kind": "TextLength",
+  ; Its length in UTF-8 bytes.
+  "actual": uint .le 9223372036854775807,
+  ; The least length.
+  "lower": uint .le 9223372036854775807,
+  ; The greatest length, if bounded.
+  ? "upper": uint .le 9223372036854775807 //
+  ; An array outside the schema's size.
+  "kind": "ArrayLength",
+  ; Its number of elements.
+  "actual": uint .le 9223372036854775807,
+  ; The least number.
+  "lower": uint .le 9223372036854775807,
+  ; The greatest number, if bounded.
+  ? "upper": uint .le 9223372036854775807 //
+  ; A map without a key the schema requires.
+  "kind": "MissingKey",
+  ; The key.
+  "key": hash.preview //
+  ; A map with keys the schema does not allow.
+  "kind": "UnknownKeys",
+  ; How many.
+  "count": uint .le 9223372036854775807,
+  ; The first in canonical order (shorter UTF-8 first, then by code point).
+  "first": hash.preview //
+  ; An integer other than the schema's literal.
+  "kind": "IntegerLiteral",
+  ; The literal.
+  "expected": -9223372036854775808..9223372036854775807,
+  ; The integer's bit length.
+  "actualBits": uint .le 9223372036854775807 //
+  ; A text other than the schema's literal.
+  "kind": "TextLiteral",
+  ; The literal.
+  "expected": hash.preview,
+  ; The text.
+  "actual": hash.preview //
+  ; A text that does not match the schema's pattern.
+  "kind": "PatternMismatch",
+  ; The pattern.
+  "pattern": profile-pattern,
+  ; The text.
+  "actual": hash.preview //
+  ; A text that is none of a choice's text alternatives.
+  "kind": "UnknownTextAlternative",
+  ; The text.
+  "actual": hash.preview //
+  ; A map that none of a choice's record alternatives fits.
+  "kind": "NoMapAlternative",
+  ; Its number of keys.
+  "keys": uint .le 9223372036854775807 //
+  ; An integer that is none of an enumeration's cases.
+  "kind": "UnknownEnumInteger",
+  ; The enumeration's type name.
+  "enumName": hash.preview,
+  ; The integer's bit length.
+  "actualBits": uint .le 9223372036854775807 //
+  ; A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce.
+  "kind": "InvalidPreview",
+  ; Which check it fails.
+  "refusal": preview-refusal //
+  ; A value heavier than the weight a decoder allows, refused from its cached weight before it is read.
+  "kind": "OverWeight",
+  ; The most weight allowed, as the decoder applies the caller's budget: exact in every SDK (a TypeScript `bigint`).
+  "limit": uint //
+  ; A canonical refusal met while decoding.
+  "kind": "Canonical",
+  ; The refusal.
+  "cause": canonical-error //
+  ; The codec itself misused (TypeScript and Go only; never in a vector).
+  "kind": "CodecMisuse",
+  ; How.
+  "misuse": codec-misuse
+}
+
+decode-reason-kind =
+  "ExpectedType" / "IntegerRange" / "ByteLength" / "TextLength" / "ArrayLength" / "MissingKey" / "UnknownKeys" /
+  "IntegerLiteral" / "TextLiteral" / "PatternMismatch" / "UnknownTextAlternative" / "NoMapAlternative" /
+  "UnknownEnumInteger" / "InvalidPreview" / "OverWeight" / "Canonical" / "CodecMisuse"
+
+; Bytes or text refused as a typed model: not canonical, or a canonical value not of the model's shape (each SDK's
+; ModelError).
+decode-refusal = {
+  ; Not a canonical encoding, or not JSON text the data model holds.
+  "kind": "Canonical",
+  ; Why.
+  "cause": canonical-error //
+  ; A canonical value not of the model's shape.
+  "kind": "Decode",
+  ; Why.
+  "reason": decode-reason,
+  ; Where: the first 16 steps from the root.
+  "path": [0*16 path-segment],
+  ; The whole path's number of steps.
+  "depth": uint .le 9223372036854775807
+}
+
+decode-refusal-kind = "Canonical" / "Decode"
+
+; A JSON value's kind, as a JSON decoder's refusal names the value it was given; each member is named by its rule, so
+; the kind "string" is the member Text in every SDK.
+json-kind = json-kind-null / json-kind-boolean / json-kind-number / json-kind-text / json-kind-array / json-kind-object
+
+json-kind-null = "null"
+
+json-kind-boolean = "boolean"
+
+json-kind-number = "number"
+
+json-kind-text = "string"
+
+json-kind-array = "array"
+
+json-kind-object = "object"
+
+; Why a JSON decoder (the reference's circe, through CanonicalCirce) refused a value, projected to bounded typed details
+; (conformance.md section 8).
+json-decoder-reason = {
+  ; The decoder expected another type.
+  "kind": "WrongType",
+  ; The decoder's own name for the type it expected, previewed.
+  "expected": hash.preview,
+  ; The kind of the value it was given.
+  "actual": json-kind //
+  ; A required object member was absent: the path names it.
+  "kind": "MissingField" //
+  ; The decoder's own reason.
+  "kind": "Custom",
+  ; The reason, previewed.
+  "reason": hash.preview
+}
+
+json-decoder-reason-kind = "WrongType" / "MissingField" / "Custom"
+
+; Where a JSON decoder refused, from the root.
+json-decoder-path = {
+  ; The decoder's history names no path from the root.
+  "kind": "Unnamed" //
+  ; A path from the root.
+  "kind": "Path",
+  ; Its first 16 steps.
+  "segments": [0*16 path-segment],
+  ; Its whole number of steps.
+  "depth": uint .le 9223372036854775807
+}
+
+json-decoder-path-kind = "Unnamed" / "Path"
+
+; Why a typed encoder refused a value outside its schema (TypeMismatch's reason), spelled as decode-reason where it
+; means the same. The SDKs' argument checks are added with their host types.
+schema-reason = {
+  ; A decimal scale bound that is not an integer from 0 to the maximum.
+  "kind": "ScaleBound",
+  ; The bound given.
+  "actual": -2147483648..2147483647,
+  ; The largest accepted.
+  "maximum": -2147483648..2147483647 //
+  ; A JSON decoder refused the value.
+  "kind": "JsonDecoderRefusal",
+  ; Why.
+  "reason": json-decoder-reason,
+  ; Where.
+  "path": json-decoder-path //
+  ; An integer outside the schema's range.
+  "kind": "IntegerRange",
+  ; Its bit length, never its digits.
+  "bits": uint .le 9223372036854775807,
+  ; The range's lower end, if it has one.
+  ? "lower": integer-bound,
+  ; The range's upper end, if it has one.
+  ? "upper": integer-bound //
+  ; A byte string outside the schema's size.
+  "kind": "ByteLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807,
+  ; The least length.
+  "lower": uint .le 9223372036854775807,
+  ; The greatest length, if bounded.
+  ? "upper": uint .le 9223372036854775807 //
+  ; A text outside the schema's size.
+  "kind": "TextLength",
+  ; Its length in UTF-8 bytes.
+  "actual": uint .le 9223372036854775807,
+  ; The least length.
+  "lower": uint .le 9223372036854775807,
+  ; The greatest length, if bounded.
+  ? "upper": uint .le 9223372036854775807 //
+  ; An array outside the schema's size.
+  "kind": "ArrayLength",
+  ; Its number of elements.
+  "actual": uint .le 9223372036854775807,
+  ; The least number.
+  "lower": uint .le 9223372036854775807,
+  ; The greatest number, if bounded.
+  ? "upper": uint .le 9223372036854775807 //
+  ; A text that does not match the schema's pattern.
+  "kind": "PatternMismatch",
+  ; The pattern.
+  "pattern": profile-pattern
+}
+
+schema-reason-kind =
+  "ScaleBound" / "JsonDecoderRefusal" / "IntegerRange" / "ByteLength" / "TextLength" / "ArrayLength" / "PatternMismatch"

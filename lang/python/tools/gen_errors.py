@@ -4,7 +4,8 @@ Each family (`x-error = { "kind": "A", ... // "kind": "B", ... }`) becomes a mod
 kind, holding that kind's fields (camelCase names in snake_case, as the Rust emitter names them) and its `kind`
 literal; a `Kind` literal of every kind in the family's order (checked against `x-error-kind`); and the family itself,
 the union of its kinds. A choice of text literals becomes a `Literal` alias in the module of the first family that
-names it. `preview` is the SDK's own `dilf4s.Preview`, as the schema says.
+names it. `preview` is the SDK's own `dilf4s.Preview`, as the schema says. A bounded array `[m*n T]` is a
+`tuple[T, ...]`; an array without a finite maximum is refused, as the Scala generator's profile refuses it.
 
     python tools/gen_errors.py           # writes python/dilf4s/errors
     python tools/gen_errors.py --check   # fails if a written file differs (tests/test_generated.py runs it)
@@ -30,6 +31,33 @@ RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
 FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
 INT_RANGE = re.compile(r"^-?[0-9]+\.\.-?[0-9]+$")
+ARRAY = re.compile(r"^\[\s*([0-9]*)\s*\*\s*([0-9]*)\s+(\S+)\s*\]$")
+
+
+# not frozen: raising an exception sets its traceback
+@dataclass
+class UnboundedErrorArray(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """An array field of an error with no finite maximum (`[* x]`, `[1* x]`): an error holds only what its kind bounds.
+
+    Attributes:
+        expr: The field's type, as the schema writes it.
+    """
+
+    expr: str
+
+
+def element(expr: str) -> str:
+    """The element type of a bounded array field (`[0*16 path-segment]`), or the type itself when it is no array.
+
+    Raises:
+        UnboundedErrorArray: The array has no finite maximum.
+    """
+    matched = ARRAY.match(expr.strip())
+    if not matched:
+        return expr
+    if not matched.group(2):
+        raise UnboundedErrorArray(expr)
+    return element(matched.group(3))
 
 
 @dataclass(frozen=True)
@@ -206,7 +234,7 @@ class Schemas:
         for (file, name), found in self.families.items():
             for variant in found:
                 for f in variant.fields:
-                    target = self.resolve(file, f.type)
+                    target = self.resolve(file, element(f.type))
                     if target and target not in self.families and self.literals(*target) and target[1] != "preview":
                         self.aliases.setdefault(target, module_of(name))
 
@@ -233,7 +261,11 @@ class Schemas:
         return tuple(out)
 
     def python_type(self, file: str, expr: str, home: str) -> tuple[str, set[str]]:
-        """A field type's Python annotation, and the modules it needs."""
+        """A field type's Python annotation, and the modules it needs: a bounded array is a tuple of its elements."""
+        inner = element(expr)
+        if inner != expr:
+            annotation, modules = self.python_type(file, inner, home)
+            return f"tuple[{annotation}, ...]", modules
         head = expr.split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
             return "str", set()

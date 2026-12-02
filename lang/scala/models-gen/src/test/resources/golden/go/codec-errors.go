@@ -282,6 +282,339 @@ func (e CanonicalErrorInvalidUtf8) Error() string {
 	return fmt.Sprintf("InvalidUtf8 (offset: %v)", e.Offset)
 }
 
+// EncodeCanonicalError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of CanonicalError held by value, is a TypeMismatch.
+func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case CanonicalErrorUnpairedSurrogate:
+		f0, err := EncodeLiteralText("UnpairedSurrogate", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	case CanonicalErrorDuplicateKey:
+		f0, err := EncodeLiteralText("DuplicateKey", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Key, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("key", f1))
+	case CanonicalErrorRationalTooWide:
+		f0, err := EncodeLiteralText("RationalTooWide", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case CanonicalErrorIntegerTooWide:
+		f0, err := EncodeLiteralText("IntegerTooWide", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case CanonicalErrorJsonSyntax:
+		f0, err := EncodeLiteralText("JsonSyntax", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeJsonSyntaxReason(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1), Req("reason", f2))
+	case CanonicalErrorInvalidNumber:
+		f0, err := EncodeLiteralText("InvalidNumber", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeOptional(e.Length, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeOptional(e.Offset, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Bound, inner, EncodeNumberBound)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Opt("length", f1), Opt("offset", f2), Opt("bound", f3))
+	case CanonicalErrorNotJsonRepresentable:
+		f0, err := EncodeLiteralText("NotJsonRepresentable", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeNotJson(e.What, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("what", f1))
+	case CanonicalErrorTypeMismatch:
+		f0, err := EncodeLiteralText("TypeMismatch", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeText(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("reason", f1))
+	case CanonicalErrorUnexpectedEnd:
+		f0, err := EncodeLiteralText("UnexpectedEnd", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1))
+	case CanonicalErrorTrailingBytes:
+		f0, err := EncodeLiteralText("TrailingBytes", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1))
+	case CanonicalErrorDepthExceeded:
+		f0, err := EncodeLiteralText("DepthExceeded", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case CanonicalErrorNonCanonical:
+		f0, err := EncodeLiteralText("NonCanonical", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeNonCanonicalReason(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1), Req("reason", f2))
+	case CanonicalErrorUnsupported:
+		f0, err := EncodeLiteralText("Unsupported", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeUnsupportedItem(e.Item, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1), Req("item", f2))
+	case CanonicalErrorInvalidUtf8:
+		f0, err := EncodeLiteralText("InvalidUtf8", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1))
+	}
+	return Value{}, NoAlternative("CanonicalError")
+}
+
+// DecodeCanonicalError is the CanonicalError that v is, by its "kind" first.
+func DecodeCanonicalError(v Value) (CanonicalError, error) {
+	i, err := KindOf(v, []string{"UnpairedSurrogate", "DuplicateKey", "RationalTooWide", "IntegerTooWide", "JsonSyntax", "InvalidNumber", "NotJsonRepresentable", "TypeMismatch", "UnexpectedEnd", "TrailingBytes", "DepthExceeded", "NonCanonical", "Unsupported", "InvalidUtf8"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CanonicalErrorUnpairedSurrogate{}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "key")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "key", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorDuplicateKey{Key: f0}, nil
+	case 2:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorRationalTooWide{Limit: f0}, nil
+	case 3:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorIntegerTooWide{Limit: f0}, nil
+	case 4:
+		f, err := RecordFields(v, "kind", "offset", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "reason", DecodeJsonSyntaxReason)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorJsonSyntax{Offset: f0, Reason: f1}, nil
+	case 5:
+		f, err := RecordFields(v, "kind", "length", "offset", "bound")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := OptionalField(f, "length", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := OptionalField(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "bound", DecodeNumberBound)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorInvalidNumber{Length: f0, Offset: f1, Bound: f2}, nil
+	case 6:
+		f, err := RecordFields(v, "kind", "what")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "what", DecodeNotJson)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorNotJsonRepresentable{What: f0}, nil
+	case 7:
+		f, err := RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "reason", DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorTypeMismatch{Reason: f0}, nil
+	case 8:
+		f, err := RecordFields(v, "kind", "offset")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorUnexpectedEnd{Offset: f0}, nil
+	case 9:
+		f, err := RecordFields(v, "kind", "offset")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorTrailingBytes{Offset: f0}, nil
+	case 10:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorDepthExceeded{Limit: f0}, nil
+	case 11:
+		f, err := RecordFields(v, "kind", "offset", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "reason", DecodeNonCanonicalReason)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorNonCanonical{Offset: f0, Reason: f1}, nil
+	case 12:
+		f, err := RecordFields(v, "kind", "offset", "item")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "item", DecodeUnsupportedItem)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorUnsupported{Offset: f0, Item: f1}, nil
+	default:
+		f, err := RecordFields(v, "kind", "offset")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CanonicalErrorInvalidUtf8{Offset: f0}, nil
+	}
+}
+
 // CanonicalErrorKind is `canonical-error-kind` (shared/schemas/codec-errors.cddl).
 //
 // Every kind of CanonicalError, in the family's order.
@@ -351,6 +684,1686 @@ func EncodeCanonicalErrorKind(x CanonicalErrorKind, at Encoding) (Value, error) 
 // DecodeCanonicalErrorKind is the member of CanonicalErrorKind that v is.
 func DecodeCanonicalErrorKind(v Value) (CanonicalErrorKind, error) {
 	return DecodeTextChoice(v, CanonicalErrorKind.Valid)
+}
+
+// CodecMisuse is `codec-misuse` (shared/schemas/codec-errors.cddl).
+//
+// A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
+// out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
+// bounds, pattern, literal, name, enumeration or family cases, record fields or names that are not of their types; a hand-made
+// codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
+// integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
+// reading a container; a codec without a decoder.
+type CodecMisuse string
+
+// CodecMisuseSchemaFunctions is the text "schemaFunctions".
+const CodecMisuseSchemaFunctions CodecMisuse = "schemaFunctions"
+
+// CodecMisuseSchemaIntegerBounds is the text "schemaIntegerBounds".
+const CodecMisuseSchemaIntegerBounds CodecMisuse = "schemaIntegerBounds"
+
+// CodecMisuseSchemaSizeBounds is the text "schemaSizeBounds".
+const CodecMisuseSchemaSizeBounds CodecMisuse = "schemaSizeBounds"
+
+// CodecMisuseSchemaPattern is the text "schemaPattern".
+const CodecMisuseSchemaPattern CodecMisuse = "schemaPattern"
+
+// CodecMisuseSchemaLiteral is the text "schemaLiteral".
+const CodecMisuseSchemaLiteral CodecMisuse = "schemaLiteral"
+
+// CodecMisuseSchemaName is the text "schemaName".
+const CodecMisuseSchemaName CodecMisuse = "schemaName"
+
+// CodecMisuseSchemaCases is the text "schemaCases".
+const CodecMisuseSchemaCases CodecMisuse = "schemaCases"
+
+// CodecMisuseSchemaFields is the text "schemaFields".
+const CodecMisuseSchemaFields CodecMisuse = "schemaFields"
+
+// CodecMisuseSchemaNames is the text "schemaNames".
+const CodecMisuseSchemaNames CodecMisuse = "schemaNames"
+
+// CodecMisuseRevokedFunction is the text "revokedFunction".
+const CodecMisuseRevokedFunction CodecMisuse = "revokedFunction"
+
+// CodecMisuseNotAValue is the text "notAValue".
+const CodecMisuseNotAValue CodecMisuse = "notAValue"
+
+// CodecMisuseWeightBudget is the text "weightBudget".
+const CodecMisuseWeightBudget CodecMisuse = "weightBudget"
+
+// CodecMisuseNotAResult is the text "notAResult".
+const CodecMisuseNotAResult CodecMisuse = "notAResult"
+
+// CodecMisuseNotACodec is the text "notACodec".
+const CodecMisuseNotACodec CodecMisuse = "notACodec"
+
+// CodecMisuseCircularCodec is the text "circularCodec".
+const CodecMisuseCircularCodec CodecMisuse = "circularCodec"
+
+// CodecMisuseNoDecoder is the text "noDecoder".
+const CodecMisuseNoDecoder CodecMisuse = "noDecoder"
+
+// Valid reports whether x is a member of CodecMisuse.
+func (x CodecMisuse) Valid() bool {
+	switch x {
+	case CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder:
+		return true
+	}
+	return false
+}
+
+// AllCodecMisuse is every member of CodecMisuse, in schema order: a fresh slice.
+func AllCodecMisuse() []CodecMisuse {
+	return []CodecMisuse{CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder}
+}
+
+// EncodeCodecMisuse is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeCodecMisuse(x CodecMisuse, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "CodecMisuse", at)
+}
+
+// DecodeCodecMisuse is the member of CodecMisuse that v is.
+func DecodeCodecMisuse(v Value) (CodecMisuse, error) {
+	return DecodeTextChoice(v, CodecMisuse.Valid)
+}
+
+// DecodeReason is `decode-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (DecodeReasonKind).
+//
+// Why a canonical value is not a typed model's shape: each SDK's DecodeFailure reason (its path says where). Sizes are
+// counted on the value read, never on caller text past what the check reads.
+type DecodeReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() DecodeReasonKind
+	isDecodeReason()
+}
+
+// A value of another kind than the schema's.
+type DecodeReasonExpectedType struct {
+	// The kinds that would fit there.
+	Expected []ValueKind
+
+	// The value's kind.
+	Actual ValueKind
+}
+
+// Kind is DecodeReasonKindExpectedType.
+func (DecodeReasonExpectedType) Kind() DecodeReasonKind {
+	return DecodeReasonKindExpectedType
+}
+
+func (DecodeReasonExpectedType) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonExpectedType) Error() string {
+	return fmt.Sprintf("ExpectedType (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// An integer outside the schema's range.
+type DecodeReasonIntegerRange struct {
+	// Its bit length, never its digits.
+	Bits uint64
+
+	// The range's lower end, if it has one.
+	Lower Optional[IntegerBound]
+
+	// The range's upper end, if it has one.
+	Upper Optional[IntegerBound]
+}
+
+// Kind is DecodeReasonKindIntegerRange.
+func (DecodeReasonIntegerRange) Kind() DecodeReasonKind {
+	return DecodeReasonKindIntegerRange
+}
+
+func (DecodeReasonIntegerRange) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonIntegerRange) Error() string {
+	return fmt.Sprintf("IntegerRange (bits: %v, lower: %v, upper: %v)", e.Bits, e.Lower, e.Upper)
+}
+
+// A byte string outside the schema's size.
+type DecodeReasonByteLength struct {
+	// Its length in bytes.
+	Actual uint64
+
+	// The least length.
+	Lower uint64
+
+	// The greatest length, if bounded.
+	Upper Optional[uint64]
+}
+
+// Kind is DecodeReasonKindByteLength.
+func (DecodeReasonByteLength) Kind() DecodeReasonKind {
+	return DecodeReasonKindByteLength
+}
+
+func (DecodeReasonByteLength) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonByteLength) Error() string {
+	return fmt.Sprintf("ByteLength (actual: %v, lower: %v, upper: %v)", e.Actual, e.Lower, e.Upper)
+}
+
+// A text outside the schema's size.
+type DecodeReasonTextLength struct {
+	// Its length in UTF-8 bytes.
+	Actual uint64
+
+	// The least length.
+	Lower uint64
+
+	// The greatest length, if bounded.
+	Upper Optional[uint64]
+}
+
+// Kind is DecodeReasonKindTextLength.
+func (DecodeReasonTextLength) Kind() DecodeReasonKind {
+	return DecodeReasonKindTextLength
+}
+
+func (DecodeReasonTextLength) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonTextLength) Error() string {
+	return fmt.Sprintf("TextLength (actual: %v, lower: %v, upper: %v)", e.Actual, e.Lower, e.Upper)
+}
+
+// An array outside the schema's size.
+type DecodeReasonArrayLength struct {
+	// Its number of elements.
+	Actual uint64
+
+	// The least number.
+	Lower uint64
+
+	// The greatest number, if bounded.
+	Upper Optional[uint64]
+}
+
+// Kind is DecodeReasonKindArrayLength.
+func (DecodeReasonArrayLength) Kind() DecodeReasonKind {
+	return DecodeReasonKindArrayLength
+}
+
+func (DecodeReasonArrayLength) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonArrayLength) Error() string {
+	return fmt.Sprintf("ArrayLength (actual: %v, lower: %v, upper: %v)", e.Actual, e.Lower, e.Upper)
+}
+
+// A map without a key the schema requires.
+type DecodeReasonMissingKey struct {
+	// The key.
+	Key Preview
+}
+
+// Kind is DecodeReasonKindMissingKey.
+func (DecodeReasonMissingKey) Kind() DecodeReasonKind {
+	return DecodeReasonKindMissingKey
+}
+
+func (DecodeReasonMissingKey) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonMissingKey) Error() string {
+	return fmt.Sprintf("MissingKey (key: %v)", e.Key)
+}
+
+// A map with keys the schema does not allow.
+type DecodeReasonUnknownKeys struct {
+	// How many.
+	Count uint64
+
+	// The first in canonical order (shorter UTF-8 first, then by code point).
+	First Preview
+}
+
+// Kind is DecodeReasonKindUnknownKeys.
+func (DecodeReasonUnknownKeys) Kind() DecodeReasonKind {
+	return DecodeReasonKindUnknownKeys
+}
+
+func (DecodeReasonUnknownKeys) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonUnknownKeys) Error() string {
+	return fmt.Sprintf("UnknownKeys (count: %v, first: %v)", e.Count, e.First)
+}
+
+// An integer other than the schema's literal.
+type DecodeReasonIntegerLiteral struct {
+	// The literal.
+	Expected int64
+
+	// The integer's bit length.
+	ActualBits uint64
+}
+
+// Kind is DecodeReasonKindIntegerLiteral.
+func (DecodeReasonIntegerLiteral) Kind() DecodeReasonKind {
+	return DecodeReasonKindIntegerLiteral
+}
+
+func (DecodeReasonIntegerLiteral) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonIntegerLiteral) Error() string {
+	return fmt.Sprintf("IntegerLiteral (expected: %v, actualBits: %v)", e.Expected, e.ActualBits)
+}
+
+// A text other than the schema's literal.
+type DecodeReasonTextLiteral struct {
+	// The literal.
+	Expected Preview
+
+	// The text.
+	Actual Preview
+}
+
+// Kind is DecodeReasonKindTextLiteral.
+func (DecodeReasonTextLiteral) Kind() DecodeReasonKind {
+	return DecodeReasonKindTextLiteral
+}
+
+func (DecodeReasonTextLiteral) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonTextLiteral) Error() string {
+	return fmt.Sprintf("TextLiteral (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// A text that does not match the schema's pattern.
+type DecodeReasonPatternMismatch struct {
+	// The pattern.
+	Pattern ProfilePattern
+
+	// The text.
+	Actual Preview
+}
+
+// Kind is DecodeReasonKindPatternMismatch.
+func (DecodeReasonPatternMismatch) Kind() DecodeReasonKind {
+	return DecodeReasonKindPatternMismatch
+}
+
+func (DecodeReasonPatternMismatch) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonPatternMismatch) Error() string {
+	return fmt.Sprintf("PatternMismatch (pattern: %v, actual: %v)", e.Pattern, e.Actual)
+}
+
+// A text that is none of a choice's text alternatives.
+type DecodeReasonUnknownTextAlternative struct {
+	// The text.
+	Actual Preview
+}
+
+// Kind is DecodeReasonKindUnknownTextAlternative.
+func (DecodeReasonUnknownTextAlternative) Kind() DecodeReasonKind {
+	return DecodeReasonKindUnknownTextAlternative
+}
+
+func (DecodeReasonUnknownTextAlternative) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonUnknownTextAlternative) Error() string {
+	return fmt.Sprintf("UnknownTextAlternative (actual: %v)", e.Actual)
+}
+
+// A map that none of a choice's record alternatives fits.
+type DecodeReasonNoMapAlternative struct {
+	// Its number of keys.
+	Keys uint64
+}
+
+// Kind is DecodeReasonKindNoMapAlternative.
+func (DecodeReasonNoMapAlternative) Kind() DecodeReasonKind {
+	return DecodeReasonKindNoMapAlternative
+}
+
+func (DecodeReasonNoMapAlternative) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonNoMapAlternative) Error() string {
+	return fmt.Sprintf("NoMapAlternative (keys: %v)", e.Keys)
+}
+
+// An integer that is none of an enumeration's cases.
+type DecodeReasonUnknownEnumInteger struct {
+	// The enumeration's type name.
+	EnumName Preview
+
+	// The integer's bit length.
+	ActualBits uint64
+}
+
+// Kind is DecodeReasonKindUnknownEnumInteger.
+func (DecodeReasonUnknownEnumInteger) Kind() DecodeReasonKind {
+	return DecodeReasonKindUnknownEnumInteger
+}
+
+func (DecodeReasonUnknownEnumInteger) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonUnknownEnumInteger) Error() string {
+	return fmt.Sprintf("UnknownEnumInteger (enumName: %v, actualBits: %v)", e.EnumName, e.ActualBits)
+}
+
+// A canonical value that is not a value of its schema's type: a decoded preview that `Preview.of` could not produce.
+type DecodeReasonInvalidPreview struct {
+	// Which check it fails.
+	Refusal PreviewRefusal
+}
+
+// Kind is DecodeReasonKindInvalidPreview.
+func (DecodeReasonInvalidPreview) Kind() DecodeReasonKind {
+	return DecodeReasonKindInvalidPreview
+}
+
+func (DecodeReasonInvalidPreview) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonInvalidPreview) Error() string {
+	return fmt.Sprintf("InvalidPreview (refusal: %v)", e.Refusal)
+}
+
+// A value heavier than the weight a decoder allows, refused from its cached weight before it is read.
+type DecodeReasonOverWeight struct {
+	// The most weight allowed, as the decoder applies the caller's budget: exact in every SDK (a TypeScript `bigint`).
+	Limit uint64
+}
+
+// Kind is DecodeReasonKindOverWeight.
+func (DecodeReasonOverWeight) Kind() DecodeReasonKind {
+	return DecodeReasonKindOverWeight
+}
+
+func (DecodeReasonOverWeight) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonOverWeight) Error() string {
+	return fmt.Sprintf("OverWeight (limit: %v)", e.Limit)
+}
+
+// A canonical refusal met while decoding.
+type DecodeReasonCanonical struct {
+	// The refusal.
+	Cause CanonicalError
+}
+
+// Kind is DecodeReasonKindCanonical.
+func (DecodeReasonCanonical) Kind() DecodeReasonKind {
+	return DecodeReasonKindCanonical
+}
+
+func (DecodeReasonCanonical) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonCanonical) Error() string {
+	return fmt.Sprintf("Canonical (cause: %v)", e.Cause)
+}
+
+// The codec itself misused (TypeScript and Go only; never in a vector).
+type DecodeReasonCodecMisuse struct {
+	// How.
+	Misuse CodecMisuse
+}
+
+// Kind is DecodeReasonKindCodecMisuse.
+func (DecodeReasonCodecMisuse) Kind() DecodeReasonKind {
+	return DecodeReasonKindCodecMisuse
+}
+
+func (DecodeReasonCodecMisuse) isDecodeReason() {}
+
+// Error is the kind and its fields.
+func (e DecodeReasonCodecMisuse) Error() string {
+	return fmt.Sprintf("CodecMisuse (misuse: %v)", e.Misuse)
+}
+
+// EncodeDecodeReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of DecodeReason held by value, is a TypeMismatch.
+func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case DecodeReasonExpectedType:
+		f0, err := EncodeLiteralText("ExpectedType", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := VecOf[ValueKind]{Lo: 1, Hi: 8, Enc: EncodeValueKind, Dec: DecodeValueKind}.Encode(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeValueKind(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actual", f2))
+	case DecodeReasonIntegerRange:
+		f0, err := EncodeLiteralText("IntegerRange", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("bits", f1), Opt("lower", f2), Opt("upper", f3))
+	case DecodeReasonByteLength:
+		f0, err := EncodeLiteralText("ByteLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1), Req("lower", f2), Opt("upper", f3))
+	case DecodeReasonTextLength:
+		f0, err := EncodeLiteralText("TextLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1), Req("lower", f2), Opt("upper", f3))
+	case DecodeReasonArrayLength:
+		f0, err := EncodeLiteralText("ArrayLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1), Req("lower", f2), Opt("upper", f3))
+	case DecodeReasonMissingKey:
+		f0, err := EncodeLiteralText("MissingKey", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Key, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("key", f1))
+	case DecodeReasonUnknownKeys:
+		f0, err := EncodeLiteralText("UnknownKeys", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Count, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodePreview(e.First, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("count", f1), Req("first", f2))
+	case DecodeReasonIntegerLiteral:
+		f0, err := EncodeLiteralText("IntegerLiteral", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actualBits", f2))
+	case DecodeReasonTextLiteral:
+		f0, err := EncodeLiteralText("TextLiteral", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodePreview(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actual", f2))
+	case DecodeReasonPatternMismatch:
+		f0, err := EncodeLiteralText("PatternMismatch", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeProfilePattern(e.Pattern, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodePreview(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("pattern", f1), Req("actual", f2))
+	case DecodeReasonUnknownTextAlternative:
+		f0, err := EncodeLiteralText("UnknownTextAlternative", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1))
+	case DecodeReasonNoMapAlternative:
+		f0, err := EncodeLiteralText("NoMapAlternative", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Keys, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("keys", f1))
+	case DecodeReasonUnknownEnumInteger:
+		f0, err := EncodeLiteralText("UnknownEnumInteger", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.EnumName, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("enumName", f1), Req("actualBits", f2))
+	case DecodeReasonInvalidPreview:
+		f0, err := EncodeLiteralText("InvalidPreview", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreviewRefusal(e.Refusal, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("refusal", f1))
+	case DecodeReasonOverWeight:
+		f0, err := EncodeLiteralText("OverWeight", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeUint(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case DecodeReasonCanonical:
+		f0, err := EncodeLiteralText("Canonical", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("cause", f1))
+	case DecodeReasonCodecMisuse:
+		f0, err := EncodeLiteralText("CodecMisuse", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeCodecMisuse(e.Misuse, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("misuse", f1))
+	}
+	return Value{}, NoAlternative("DecodeReason")
+}
+
+// DecodeDecodeReason is the DecodeReason that v is, by its "kind" first.
+func DecodeDecodeReason(v Value) (DecodeReason, error) {
+	i, err := KindOf(v, []string{"ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "CodecMisuse"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", VecOf[ValueKind]{Lo: 1, Hi: 8, Enc: EncodeValueKind, Dec: DecodeValueKind}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actual", DecodeValueKind)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonExpectedType{Expected: f0, Actual: f1}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "bits", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := OptionalField(f, "lower", DecodeIntegerBound)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", DecodeIntegerBound)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonIntegerRange{Bits: f0, Lower: f1, Upper: f2}, nil
+	case 2:
+		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonByteLength{Actual: f0, Lower: f1, Upper: f2}, nil
+	case 3:
+		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonTextLength{Actual: f0, Lower: f1, Upper: f2}, nil
+	case 4:
+		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonArrayLength{Actual: f0, Lower: f1, Upper: f2}, nil
+	case 5:
+		f, err := RecordFields(v, "kind", "key")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "key", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonMissingKey{Key: f0}, nil
+	case 6:
+		f, err := RecordFields(v, "kind", "count", "first")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "count", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "first", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonUnknownKeys{Count: f0, First: f1}, nil
+	case 7:
+		f, err := RecordFields(v, "kind", "expected", "actualBits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonIntegerLiteral{Expected: f0, ActualBits: f1}, nil
+	case 8:
+		f, err := RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actual", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonTextLiteral{Expected: f0, Actual: f1}, nil
+	case 9:
+		f, err := RecordFields(v, "kind", "pattern", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "pattern", DecodeProfilePattern)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actual", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonPatternMismatch{Pattern: f0, Actual: f1}, nil
+	case 10:
+		f, err := RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonUnknownTextAlternative{Actual: f0}, nil
+	case 11:
+		f, err := RecordFields(v, "kind", "keys")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "keys", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonNoMapAlternative{Keys: f0}, nil
+	case 12:
+		f, err := RecordFields(v, "kind", "enumName", "actualBits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "enumName", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonUnknownEnumInteger{EnumName: f0, ActualBits: f1}, nil
+	case 13:
+		f, err := RecordFields(v, "kind", "refusal")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "refusal", DecodePreviewRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonInvalidPreview{Refusal: f0}, nil
+	case 14:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", DecodeUint)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonOverWeight{Limit: f0}, nil
+	case 15:
+		f, err := RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "cause", DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonCanonical{Cause: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "misuse")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "misuse", DecodeCodecMisuse)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeReasonCodecMisuse{Misuse: f0}, nil
+	}
+}
+
+// DecodeReasonKind is `decode-reason-kind` (shared/schemas/codec-errors.cddl).
+type DecodeReasonKind string
+
+// DecodeReasonKindExpectedType is the text "ExpectedType".
+const DecodeReasonKindExpectedType DecodeReasonKind = "ExpectedType"
+
+// DecodeReasonKindIntegerRange is the text "IntegerRange".
+const DecodeReasonKindIntegerRange DecodeReasonKind = "IntegerRange"
+
+// DecodeReasonKindByteLength is the text "ByteLength".
+const DecodeReasonKindByteLength DecodeReasonKind = "ByteLength"
+
+// DecodeReasonKindTextLength is the text "TextLength".
+const DecodeReasonKindTextLength DecodeReasonKind = "TextLength"
+
+// DecodeReasonKindArrayLength is the text "ArrayLength".
+const DecodeReasonKindArrayLength DecodeReasonKind = "ArrayLength"
+
+// DecodeReasonKindMissingKey is the text "MissingKey".
+const DecodeReasonKindMissingKey DecodeReasonKind = "MissingKey"
+
+// DecodeReasonKindUnknownKeys is the text "UnknownKeys".
+const DecodeReasonKindUnknownKeys DecodeReasonKind = "UnknownKeys"
+
+// DecodeReasonKindIntegerLiteral is the text "IntegerLiteral".
+const DecodeReasonKindIntegerLiteral DecodeReasonKind = "IntegerLiteral"
+
+// DecodeReasonKindTextLiteral is the text "TextLiteral".
+const DecodeReasonKindTextLiteral DecodeReasonKind = "TextLiteral"
+
+// DecodeReasonKindPatternMismatch is the text "PatternMismatch".
+const DecodeReasonKindPatternMismatch DecodeReasonKind = "PatternMismatch"
+
+// DecodeReasonKindUnknownTextAlternative is the text "UnknownTextAlternative".
+const DecodeReasonKindUnknownTextAlternative DecodeReasonKind = "UnknownTextAlternative"
+
+// DecodeReasonKindNoMapAlternative is the text "NoMapAlternative".
+const DecodeReasonKindNoMapAlternative DecodeReasonKind = "NoMapAlternative"
+
+// DecodeReasonKindUnknownEnumInteger is the text "UnknownEnumInteger".
+const DecodeReasonKindUnknownEnumInteger DecodeReasonKind = "UnknownEnumInteger"
+
+// DecodeReasonKindInvalidPreview is the text "InvalidPreview".
+const DecodeReasonKindInvalidPreview DecodeReasonKind = "InvalidPreview"
+
+// DecodeReasonKindOverWeight is the text "OverWeight".
+const DecodeReasonKindOverWeight DecodeReasonKind = "OverWeight"
+
+// DecodeReasonKindCanonical is the text "Canonical".
+const DecodeReasonKindCanonical DecodeReasonKind = "Canonical"
+
+// DecodeReasonKindCodecMisuse is the text "CodecMisuse".
+const DecodeReasonKindCodecMisuse DecodeReasonKind = "CodecMisuse"
+
+// Valid reports whether x is a member of DecodeReasonKind.
+func (x DecodeReasonKind) Valid() bool {
+	switch x {
+	case DecodeReasonKindExpectedType, DecodeReasonKindIntegerRange, DecodeReasonKindByteLength, DecodeReasonKindTextLength, DecodeReasonKindArrayLength, DecodeReasonKindMissingKey, DecodeReasonKindUnknownKeys, DecodeReasonKindIntegerLiteral, DecodeReasonKindTextLiteral, DecodeReasonKindPatternMismatch, DecodeReasonKindUnknownTextAlternative, DecodeReasonKindNoMapAlternative, DecodeReasonKindUnknownEnumInteger, DecodeReasonKindInvalidPreview, DecodeReasonKindOverWeight, DecodeReasonKindCanonical, DecodeReasonKindCodecMisuse:
+		return true
+	}
+	return false
+}
+
+// AllDecodeReasonKind is every member of DecodeReasonKind, in schema order: a fresh slice.
+func AllDecodeReasonKind() []DecodeReasonKind {
+	return []DecodeReasonKind{DecodeReasonKindExpectedType, DecodeReasonKindIntegerRange, DecodeReasonKindByteLength, DecodeReasonKindTextLength, DecodeReasonKindArrayLength, DecodeReasonKindMissingKey, DecodeReasonKindUnknownKeys, DecodeReasonKindIntegerLiteral, DecodeReasonKindTextLiteral, DecodeReasonKindPatternMismatch, DecodeReasonKindUnknownTextAlternative, DecodeReasonKindNoMapAlternative, DecodeReasonKindUnknownEnumInteger, DecodeReasonKindInvalidPreview, DecodeReasonKindOverWeight, DecodeReasonKindCanonical, DecodeReasonKindCodecMisuse}
+}
+
+// EncodeDecodeReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeDecodeReasonKind(x DecodeReasonKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "DecodeReasonKind", at)
+}
+
+// DecodeDecodeReasonKind is the member of DecodeReasonKind that v is.
+func DecodeDecodeReasonKind(v Value) (DecodeReasonKind, error) {
+	return DecodeTextChoice(v, DecodeReasonKind.Valid)
+}
+
+// DecodeRefusal is `decode-refusal` (shared/schemas/codec-errors.cddl): an error family, by kind (DecodeRefusalKind).
+//
+// Bytes or text refused as a typed model: not canonical, or a canonical value not of the model's shape (each SDK's
+// ModelError).
+type DecodeRefusal interface {
+	error
+	// Kind is the error's kind.
+	Kind() DecodeRefusalKind
+	isDecodeRefusal()
+}
+
+// Not a canonical encoding, or not JSON text the data model holds.
+type DecodeRefusalCanonical struct {
+	// Why.
+	Cause CanonicalError
+}
+
+// Kind is DecodeRefusalKindCanonical.
+func (DecodeRefusalCanonical) Kind() DecodeRefusalKind {
+	return DecodeRefusalKindCanonical
+}
+
+func (DecodeRefusalCanonical) isDecodeRefusal() {}
+
+// Error is the kind and its fields.
+func (e DecodeRefusalCanonical) Error() string {
+	return fmt.Sprintf("Canonical (cause: %v)", e.Cause)
+}
+
+// A canonical value not of the model's shape.
+type DecodeRefusalDecode struct {
+	// Why.
+	Reason DecodeReason
+
+	// Where: the first 16 steps from the root.
+	Path []PathSegment
+
+	// The whole path's number of steps.
+	Depth uint64
+}
+
+// Kind is DecodeRefusalKindDecode.
+func (DecodeRefusalDecode) Kind() DecodeRefusalKind {
+	return DecodeRefusalKindDecode
+}
+
+func (DecodeRefusalDecode) isDecodeRefusal() {}
+
+// Error is the kind and its fields.
+func (e DecodeRefusalDecode) Error() string {
+	return fmt.Sprintf("Decode (reason: %v, path: %v, depth: %v)", e.Reason, e.Path, e.Depth)
+}
+
+// EncodeDecodeRefusal is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of DecodeRefusal held by value, is a TypeMismatch.
+func EncodeDecodeRefusal(x DecodeRefusal, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case DecodeRefusalCanonical:
+		f0, err := EncodeLiteralText("Canonical", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("cause", f1))
+	case DecodeRefusalDecode:
+		f0, err := EncodeLiteralText("Decode", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeDecodeReason(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Path, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("reason", f1), Req("path", f2), Req("depth", f3))
+	}
+	return Value{}, NoAlternative("DecodeRefusal")
+}
+
+// DecodeDecodeRefusal is the DecodeRefusal that v is, by its "kind" first.
+func DecodeDecodeRefusal(v Value) (DecodeRefusal, error) {
+	i, err := KindOf(v, []string{"Canonical", "Decode"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "cause", DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeRefusalCanonical{Cause: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "reason", "path", "depth")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "reason", DecodeDecodeReason)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "path", VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DecodeRefusalDecode{Reason: f0, Path: f1, Depth: f2}, nil
+	}
+}
+
+// DecodeRefusalKind is `decode-refusal-kind` (shared/schemas/codec-errors.cddl).
+type DecodeRefusalKind string
+
+// DecodeRefusalKindCanonical is the text "Canonical".
+const DecodeRefusalKindCanonical DecodeRefusalKind = "Canonical"
+
+// DecodeRefusalKindDecode is the text "Decode".
+const DecodeRefusalKindDecode DecodeRefusalKind = "Decode"
+
+// Valid reports whether x is a member of DecodeRefusalKind.
+func (x DecodeRefusalKind) Valid() bool {
+	switch x {
+	case DecodeRefusalKindCanonical, DecodeRefusalKindDecode:
+		return true
+	}
+	return false
+}
+
+// AllDecodeRefusalKind is every member of DecodeRefusalKind, in schema order: a fresh slice.
+func AllDecodeRefusalKind() []DecodeRefusalKind {
+	return []DecodeRefusalKind{DecodeRefusalKindCanonical, DecodeRefusalKindDecode}
+}
+
+// EncodeDecodeRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeDecodeRefusalKind(x DecodeRefusalKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "DecodeRefusalKind", at)
+}
+
+// DecodeDecodeRefusalKind is the member of DecodeRefusalKind that v is.
+func DecodeDecodeRefusalKind(v Value) (DecodeRefusalKind, error) {
+	return DecodeTextChoice(v, DecodeRefusalKind.Valid)
+}
+
+// IntegerBound is `integer-bound` (shared/schemas/codec-errors.cddl): an error family, by kind (IntegerBoundKind).
+//
+// An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
+// type, and a wider end by its sign and bit length.
+type IntegerBound interface {
+	error
+	// Kind is the error's kind.
+	Kind() IntegerBoundKind
+	isIntegerBound()
+}
+
+// An end of at most 128 bits.
+type IntegerBoundExact struct {
+	// The end.
+	Value Int
+}
+
+// Kind is IntegerBoundKindExact.
+func (IntegerBoundExact) Kind() IntegerBoundKind {
+	return IntegerBoundKindExact
+}
+
+func (IntegerBoundExact) isIntegerBound() {}
+
+// Error is the kind and its fields.
+func (e IntegerBoundExact) Error() string {
+	return fmt.Sprintf("Exact (value: %v)", e.Value)
+}
+
+// An end wider than 128 bits.
+type IntegerBoundWide struct {
+	// Whether it is negative.
+	Negative bool
+
+	// Its bit length.
+	Bits uint64
+}
+
+// Kind is IntegerBoundKindWide.
+func (IntegerBoundWide) Kind() IntegerBoundKind {
+	return IntegerBoundKindWide
+}
+
+func (IntegerBoundWide) isIntegerBound() {}
+
+// Error is the kind and its fields.
+func (e IntegerBoundWide) Error() string {
+	return fmt.Sprintf("Wide (negative: %v, bits: %v)", e.Negative, e.Bits)
+}
+
+// EncodeIntegerBound is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of IntegerBound held by value, is a TypeMismatch.
+func EncodeIntegerBound(x IntegerBound, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case IntegerBoundExact:
+		f0, err := EncodeLiteralText("Exact", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := IntIn{Lo: BigBound{Negative: true, Magnitude: "\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}, Hi: BigBound{Negative: false, Magnitude: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"}}.Encode(e.Value, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("value", f1))
+	case IntegerBoundWide:
+		f0, err := EncodeLiteralText("Wide", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeBool(e.Negative, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("negative", f1), Req("bits", f2))
+	}
+	return Value{}, NoAlternative("IntegerBound")
+}
+
+// DecodeIntegerBound is the IntegerBound that v is, by its "kind" first.
+func DecodeIntegerBound(v Value) (IntegerBound, error) {
+	i, err := KindOf(v, []string{"Exact", "Wide"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "value")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "value", IntIn{Lo: BigBound{Negative: true, Magnitude: "\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}, Hi: BigBound{Negative: false, Magnitude: "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"}}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return IntegerBoundExact{Value: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "negative", "bits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "negative", DecodeBool)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return IntegerBoundWide{Negative: f0, Bits: f1}, nil
+	}
+}
+
+// IntegerBoundKind is `integer-bound-kind` (shared/schemas/codec-errors.cddl).
+type IntegerBoundKind string
+
+// IntegerBoundKindExact is the text "Exact".
+const IntegerBoundKindExact IntegerBoundKind = "Exact"
+
+// IntegerBoundKindWide is the text "Wide".
+const IntegerBoundKindWide IntegerBoundKind = "Wide"
+
+// Valid reports whether x is a member of IntegerBoundKind.
+func (x IntegerBoundKind) Valid() bool {
+	switch x {
+	case IntegerBoundKindExact, IntegerBoundKindWide:
+		return true
+	}
+	return false
+}
+
+// AllIntegerBoundKind is every member of IntegerBoundKind, in schema order: a fresh slice.
+func AllIntegerBoundKind() []IntegerBoundKind {
+	return []IntegerBoundKind{IntegerBoundKindExact, IntegerBoundKindWide}
+}
+
+// EncodeIntegerBoundKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeIntegerBoundKind(x IntegerBoundKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "IntegerBoundKind", at)
+}
+
+// DecodeIntegerBoundKind is the member of IntegerBoundKind that v is.
+func DecodeIntegerBoundKind(v Value) (IntegerBoundKind, error) {
+	return DecodeTextChoice(v, IntegerBoundKind.Valid)
+}
+
+// JsonDecoderPath is `json-decoder-path` (shared/schemas/codec-errors.cddl): an error family, by kind (JsonDecoderPathKind).
+//
+// Where a JSON decoder refused, from the root.
+type JsonDecoderPath interface {
+	error
+	// Kind is the error's kind.
+	Kind() JsonDecoderPathKind
+	isJsonDecoderPath()
+}
+
+// The decoder's history names no path from the root.
+type JsonDecoderPathUnnamed struct{}
+
+// Kind is JsonDecoderPathKindUnnamed.
+func (JsonDecoderPathUnnamed) Kind() JsonDecoderPathKind {
+	return JsonDecoderPathKindUnnamed
+}
+
+func (JsonDecoderPathUnnamed) isJsonDecoderPath() {}
+
+// Error is the kind and its fields.
+func (JsonDecoderPathUnnamed) Error() string {
+	return "Unnamed"
+}
+
+// A path from the root.
+type JsonDecoderPathPath struct {
+	// Its first 16 steps.
+	Segments []PathSegment
+
+	// Its whole number of steps.
+	Depth uint64
+}
+
+// Kind is JsonDecoderPathKindPath.
+func (JsonDecoderPathPath) Kind() JsonDecoderPathKind {
+	return JsonDecoderPathKindPath
+}
+
+func (JsonDecoderPathPath) isJsonDecoderPath() {}
+
+// Error is the kind and its fields.
+func (e JsonDecoderPathPath) Error() string {
+	return fmt.Sprintf("Path (segments: %v, depth: %v)", e.Segments, e.Depth)
+}
+
+// EncodeJsonDecoderPath is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JsonDecoderPath held by value, is a TypeMismatch.
+func EncodeJsonDecoderPath(x JsonDecoderPath, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case JsonDecoderPathUnnamed:
+		f0, err := EncodeLiteralText("Unnamed", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	case JsonDecoderPathPath:
+		f0, err := EncodeLiteralText("Path", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Encode(e.Segments, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("segments", f1), Req("depth", f2))
+	}
+	return Value{}, NoAlternative("JsonDecoderPath")
+}
+
+// DecodeJsonDecoderPath is the JsonDecoderPath that v is, by its "kind" first.
+func DecodeJsonDecoderPath(v Value) (JsonDecoderPath, error) {
+	i, err := KindOf(v, []string{"Unnamed", "Path"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JsonDecoderPathUnnamed{}, nil
+	default:
+		f, err := RecordFields(v, "kind", "segments", "depth")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "segments", VecOf[PathSegment]{Lo: 0, Hi: 16, Enc: EncodePathSegment, Dec: DecodePathSegment}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "depth", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JsonDecoderPathPath{Segments: f0, Depth: f1}, nil
+	}
+}
+
+// JsonDecoderPathKind is `json-decoder-path-kind` (shared/schemas/codec-errors.cddl).
+type JsonDecoderPathKind string
+
+// JsonDecoderPathKindUnnamed is the text "Unnamed".
+const JsonDecoderPathKindUnnamed JsonDecoderPathKind = "Unnamed"
+
+// JsonDecoderPathKindPath is the text "Path".
+const JsonDecoderPathKindPath JsonDecoderPathKind = "Path"
+
+// Valid reports whether x is a member of JsonDecoderPathKind.
+func (x JsonDecoderPathKind) Valid() bool {
+	switch x {
+	case JsonDecoderPathKindUnnamed, JsonDecoderPathKindPath:
+		return true
+	}
+	return false
+}
+
+// AllJsonDecoderPathKind is every member of JsonDecoderPathKind, in schema order: a fresh slice.
+func AllJsonDecoderPathKind() []JsonDecoderPathKind {
+	return []JsonDecoderPathKind{JsonDecoderPathKindUnnamed, JsonDecoderPathKindPath}
+}
+
+// EncodeJsonDecoderPathKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJsonDecoderPathKind(x JsonDecoderPathKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "JsonDecoderPathKind", at)
+}
+
+// DecodeJsonDecoderPathKind is the member of JsonDecoderPathKind that v is.
+func DecodeJsonDecoderPathKind(v Value) (JsonDecoderPathKind, error) {
+	return DecodeTextChoice(v, JsonDecoderPathKind.Valid)
+}
+
+// JsonDecoderReason is `json-decoder-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (JsonDecoderReasonKind).
+//
+// Why a JSON decoder (the reference's circe, through CanonicalCirce) refused a value, projected to bounded typed details
+// (conformance.md section 8).
+type JsonDecoderReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() JsonDecoderReasonKind
+	isJsonDecoderReason()
+}
+
+// The decoder expected another type.
+type JsonDecoderReasonWrongType struct {
+	// The decoder's own name for the type it expected, previewed.
+	Expected Preview
+
+	// The kind of the value it was given.
+	Actual JsonKind
+}
+
+// Kind is JsonDecoderReasonKindWrongType.
+func (JsonDecoderReasonWrongType) Kind() JsonDecoderReasonKind {
+	return JsonDecoderReasonKindWrongType
+}
+
+func (JsonDecoderReasonWrongType) isJsonDecoderReason() {}
+
+// Error is the kind and its fields.
+func (e JsonDecoderReasonWrongType) Error() string {
+	return fmt.Sprintf("WrongType (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// A required object member was absent: the path names it.
+type JsonDecoderReasonMissingField struct{}
+
+// Kind is JsonDecoderReasonKindMissingField.
+func (JsonDecoderReasonMissingField) Kind() JsonDecoderReasonKind {
+	return JsonDecoderReasonKindMissingField
+}
+
+func (JsonDecoderReasonMissingField) isJsonDecoderReason() {}
+
+// Error is the kind and its fields.
+func (JsonDecoderReasonMissingField) Error() string {
+	return "MissingField"
+}
+
+// The decoder's own reason.
+type JsonDecoderReasonCustom struct {
+	// The reason, previewed.
+	Reason Preview
+}
+
+// Kind is JsonDecoderReasonKindCustom.
+func (JsonDecoderReasonCustom) Kind() JsonDecoderReasonKind {
+	return JsonDecoderReasonKindCustom
+}
+
+func (JsonDecoderReasonCustom) isJsonDecoderReason() {}
+
+// Error is the kind and its fields.
+func (e JsonDecoderReasonCustom) Error() string {
+	return fmt.Sprintf("Custom (reason: %v)", e.Reason)
+}
+
+// EncodeJsonDecoderReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JsonDecoderReason held by value, is a TypeMismatch.
+func EncodeJsonDecoderReason(x JsonDecoderReason, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case JsonDecoderReasonWrongType:
+		f0, err := EncodeLiteralText("WrongType", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeJsonKind(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actual", f2))
+	case JsonDecoderReasonMissingField:
+		f0, err := EncodeLiteralText("MissingField", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	case JsonDecoderReasonCustom:
+		f0, err := EncodeLiteralText("Custom", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("reason", f1))
+	}
+	return Value{}, NoAlternative("JsonDecoderReason")
+}
+
+// DecodeJsonDecoderReason is the JsonDecoderReason that v is, by its "kind" first.
+func DecodeJsonDecoderReason(v Value) (JsonDecoderReason, error) {
+	i, err := KindOf(v, []string{"WrongType", "MissingField", "Custom"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actual", DecodeJsonKind)
+		if err != nil {
+			return nil, err
+		}
+		return JsonDecoderReasonWrongType{Expected: f0, Actual: f1}, nil
+	case 1:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JsonDecoderReasonMissingField{}, nil
+	default:
+		f, err := RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "reason", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return JsonDecoderReasonCustom{Reason: f0}, nil
+	}
+}
+
+// JsonDecoderReasonKind is `json-decoder-reason-kind` (shared/schemas/codec-errors.cddl).
+type JsonDecoderReasonKind string
+
+// JsonDecoderReasonKindWrongType is the text "WrongType".
+const JsonDecoderReasonKindWrongType JsonDecoderReasonKind = "WrongType"
+
+// JsonDecoderReasonKindMissingField is the text "MissingField".
+const JsonDecoderReasonKindMissingField JsonDecoderReasonKind = "MissingField"
+
+// JsonDecoderReasonKindCustom is the text "Custom".
+const JsonDecoderReasonKindCustom JsonDecoderReasonKind = "Custom"
+
+// Valid reports whether x is a member of JsonDecoderReasonKind.
+func (x JsonDecoderReasonKind) Valid() bool {
+	switch x {
+	case JsonDecoderReasonKindWrongType, JsonDecoderReasonKindMissingField, JsonDecoderReasonKindCustom:
+		return true
+	}
+	return false
+}
+
+// AllJsonDecoderReasonKind is every member of JsonDecoderReasonKind, in schema order: a fresh slice.
+func AllJsonDecoderReasonKind() []JsonDecoderReasonKind {
+	return []JsonDecoderReasonKind{JsonDecoderReasonKindWrongType, JsonDecoderReasonKindMissingField, JsonDecoderReasonKindCustom}
+}
+
+// EncodeJsonDecoderReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJsonDecoderReasonKind(x JsonDecoderReasonKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "JsonDecoderReasonKind", at)
+}
+
+// DecodeJsonDecoderReasonKind is the member of JsonDecoderReasonKind that v is.
+func DecodeJsonDecoderReasonKind(v Value) (JsonDecoderReasonKind, error) {
+	return DecodeTextChoice(v, JsonDecoderReasonKind.Valid)
+}
+
+// JsonKind is `json-kind` (shared/schemas/codec-errors.cddl).
+//
+// A JSON value's kind, as a JSON decoder's refusal names the value it was given; each member is named by its rule, so
+// the kind "string" is the member Text in every SDK.
+type JsonKind string
+
+// JsonKindNull is the text "null".
+const JsonKindNull JsonKind = "null"
+
+// JsonKindBoolean is the text "boolean".
+const JsonKindBoolean JsonKind = "boolean"
+
+// JsonKindNumber is the text "number".
+const JsonKindNumber JsonKind = "number"
+
+// JsonKindText is the text "string".
+const JsonKindText JsonKind = "string"
+
+// JsonKindArray is the text "array".
+const JsonKindArray JsonKind = "array"
+
+// JsonKindObject is the text "object".
+const JsonKindObject JsonKind = "object"
+
+// Valid reports whether x is a member of JsonKind.
+func (x JsonKind) Valid() bool {
+	switch x {
+	case JsonKindNull, JsonKindBoolean, JsonKindNumber, JsonKindText, JsonKindArray, JsonKindObject:
+		return true
+	}
+	return false
+}
+
+// AllJsonKind is every member of JsonKind, in schema order: a fresh slice.
+func AllJsonKind() []JsonKind {
+	return []JsonKind{JsonKindNull, JsonKindBoolean, JsonKindNumber, JsonKindText, JsonKindArray, JsonKindObject}
+}
+
+// EncodeJsonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeJsonKind(x JsonKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "JsonKind", at)
+}
+
+// DecodeJsonKind is the member of JsonKind that v is.
+func DecodeJsonKind(v Value) (JsonKind, error) {
+	return DecodeTextChoice(v, JsonKind.Valid)
 }
 
 // JsonSyntaxReason is `json-syntax-reason` (shared/schemas/codec-errors.cddl).
@@ -586,6 +2599,112 @@ func (e NumberBoundExponents) Error() string {
 	return fmt.Sprintf("Exponents (exponents: %v, limit: %v)", e.Exponents, e.Limit)
 }
 
+// EncodeNumberBound is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of NumberBound held by value, is a TypeMismatch.
+func EncodeNumberBound(x NumberBound, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case NumberBoundDigits:
+		f0, err := EncodeLiteralText("Digits", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Digits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("digits", f1), Req("limit", f2))
+	case NumberBoundScale:
+		f0, err := EncodeLiteralText("Scale", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Int32In{Lo: -2147483648, Hi: 2147483647}.Encode(e.Scale, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("scale", f1), Req("limit", f2))
+	case NumberBoundExponents:
+		f0, err := EncodeLiteralText("Exponents", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Exponents, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("exponents", f1), Req("limit", f2))
+	}
+	return Value{}, NoAlternative("NumberBound")
+}
+
+// DecodeNumberBound is the NumberBound that v is, by its "kind" first.
+func DecodeNumberBound(v Value) (NumberBound, error) {
+	i, err := KindOf(v, []string{"Digits", "Scale", "Exponents"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "digits", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "digits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return NumberBoundDigits{Digits: f0, Limit: f1}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "scale", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "scale", Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return NumberBoundScale{Scale: f0, Limit: f1}, nil
+	default:
+		f, err := RecordFields(v, "kind", "exponents", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "exponents", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return NumberBoundExponents{Exponents: f0, Limit: f1}, nil
+	}
+}
+
 // NumberBoundKind is `number-bound-kind` (shared/schemas/codec-errors.cddl).
 type NumberBoundKind string
 
@@ -620,6 +2739,686 @@ func EncodeNumberBoundKind(x NumberBoundKind, at Encoding) (Value, error) {
 // DecodeNumberBoundKind is the member of NumberBoundKind that v is.
 func DecodeNumberBoundKind(v Value) (NumberBoundKind, error) {
 	return DecodeTextChoice(v, NumberBoundKind.Valid)
+}
+
+// PathSegment is `path-segment` (shared/schemas/codec-errors.cddl): an error family, by kind (PathSegmentKind).
+//
+// One step of a path from the root: a map key, previewed (it may be the caller's), or an array index.
+type PathSegment interface {
+	error
+	// Kind is the error's kind.
+	Kind() PathSegmentKind
+	isPathSegment()
+}
+
+// A map key or JSON object member.
+type PathSegmentKey struct {
+	// The key, previewed.
+	Key Preview
+}
+
+// Kind is PathSegmentKindKey.
+func (PathSegmentKey) Kind() PathSegmentKind {
+	return PathSegmentKindKey
+}
+
+func (PathSegmentKey) isPathSegment() {}
+
+// Error is the kind and its fields.
+func (e PathSegmentKey) Error() string {
+	return fmt.Sprintf("Key (key: %v)", e.Key)
+}
+
+// An array element.
+type PathSegmentIndex struct {
+	// Its index, from 0.
+	Index uint64
+}
+
+// Kind is PathSegmentKindIndex.
+func (PathSegmentIndex) Kind() PathSegmentKind {
+	return PathSegmentKindIndex
+}
+
+func (PathSegmentIndex) isPathSegment() {}
+
+// Error is the kind and its fields.
+func (e PathSegmentIndex) Error() string {
+	return fmt.Sprintf("Index (index: %v)", e.Index)
+}
+
+// EncodePathSegment is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of PathSegment held by value, is a TypeMismatch.
+func EncodePathSegment(x PathSegment, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case PathSegmentKey:
+		f0, err := EncodeLiteralText("Key", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Key, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("key", f1))
+	case PathSegmentIndex:
+		f0, err := EncodeLiteralText("Index", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("index", f1))
+	}
+	return Value{}, NoAlternative("PathSegment")
+}
+
+// DecodePathSegment is the PathSegment that v is, by its "kind" first.
+func DecodePathSegment(v Value) (PathSegment, error) {
+	i, err := KindOf(v, []string{"Key", "Index"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "key")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "key", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return PathSegmentKey{Key: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "index", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PathSegmentIndex{Index: f0}, nil
+	}
+}
+
+// PathSegmentKind is `path-segment-kind` (shared/schemas/codec-errors.cddl).
+type PathSegmentKind string
+
+// PathSegmentKindKey is the text "Key".
+const PathSegmentKindKey PathSegmentKind = "Key"
+
+// PathSegmentKindIndex is the text "Index".
+const PathSegmentKindIndex PathSegmentKind = "Index"
+
+// Valid reports whether x is a member of PathSegmentKind.
+func (x PathSegmentKind) Valid() bool {
+	switch x {
+	case PathSegmentKindKey, PathSegmentKindIndex:
+		return true
+	}
+	return false
+}
+
+// AllPathSegmentKind is every member of PathSegmentKind, in schema order: a fresh slice.
+func AllPathSegmentKind() []PathSegmentKind {
+	return []PathSegmentKind{PathSegmentKindKey, PathSegmentKindIndex}
+}
+
+// EncodePathSegmentKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodePathSegmentKind(x PathSegmentKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "PathSegmentKind", at)
+}
+
+// DecodePathSegmentKind is the member of PathSegmentKind that v is.
+func DecodePathSegmentKind(v Value) (PathSegmentKind, error) {
+	return DecodeTextChoice(v, PathSegmentKind.Valid)
+}
+
+// PreviewRefusal is `preview-refusal` (shared/schemas/codec-errors.cddl).
+//
+// Why a decoded `{"head", "length"}` pair is no preview (conformance.md section 8), checked in this order: a head of
+// more than 32 code points; a length below the head's UTF-8 length; a head of fewer than 32 code points whose length
+// says the text was longer (a preview keeps the first 32 code points of a longer text).
+type PreviewRefusal string
+
+// PreviewRefusalHeadTooLong is the text "headTooLong".
+const PreviewRefusalHeadTooLong PreviewRefusal = "headTooLong"
+
+// PreviewRefusalLengthBelowHead is the text "lengthBelowHead".
+const PreviewRefusalLengthBelowHead PreviewRefusal = "lengthBelowHead"
+
+// PreviewRefusalHeadNotFull is the text "headNotFull".
+const PreviewRefusalHeadNotFull PreviewRefusal = "headNotFull"
+
+// Valid reports whether x is a member of PreviewRefusal.
+func (x PreviewRefusal) Valid() bool {
+	switch x {
+	case PreviewRefusalHeadTooLong, PreviewRefusalLengthBelowHead, PreviewRefusalHeadNotFull:
+		return true
+	}
+	return false
+}
+
+// AllPreviewRefusal is every member of PreviewRefusal, in schema order: a fresh slice.
+func AllPreviewRefusal() []PreviewRefusal {
+	return []PreviewRefusal{PreviewRefusalHeadTooLong, PreviewRefusalLengthBelowHead, PreviewRefusalHeadNotFull}
+}
+
+// EncodePreviewRefusal is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodePreviewRefusal(x PreviewRefusal, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "PreviewRefusal", at)
+}
+
+// DecodePreviewRefusal is the member of PreviewRefusal that v is.
+func DecodePreviewRefusal(v Value) (PreviewRefusal, error) {
+	return DecodeTextChoice(v, PreviewRefusal.Valid)
+}
+
+// ProfilePattern is `profile-pattern` (shared/schemas/codec-errors.cddl).
+//
+// A `.regexp` pattern of the profile (shared/schemas/README.md): lowercase hex of whole bytes, the same after `0x`, a
+// decimal without leading zeros, and the versioned trie's state-key grammar.
+type ProfilePattern string
+
+// ProfilePatternHex is the text "([0-9a-f]{2})*".
+const ProfilePatternHex ProfilePattern = "([0-9a-f]{2})*"
+
+// ProfilePatternHex0x is the text "0x([0-9a-f]{2})*".
+const ProfilePatternHex0x ProfilePattern = "0x([0-9a-f]{2})*"
+
+// ProfilePatternDecimal is the text "0|[1-9][0-9]*".
+const ProfilePatternDecimal ProfilePattern = "0|[1-9][0-9]*"
+
+// ProfilePatternStateKey is the text "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*".
+const ProfilePatternStateKey ProfilePattern = "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+
+// Valid reports whether x is a member of ProfilePattern.
+func (x ProfilePattern) Valid() bool {
+	switch x {
+	case ProfilePatternHex, ProfilePatternHex0x, ProfilePatternDecimal, ProfilePatternStateKey:
+		return true
+	}
+	return false
+}
+
+// AllProfilePattern is every member of ProfilePattern, in schema order: a fresh slice.
+func AllProfilePattern() []ProfilePattern {
+	return []ProfilePattern{ProfilePatternHex, ProfilePatternHex0x, ProfilePatternDecimal, ProfilePatternStateKey}
+}
+
+// EncodeProfilePattern is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeProfilePattern(x ProfilePattern, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "ProfilePattern", at)
+}
+
+// DecodeProfilePattern is the member of ProfilePattern that v is.
+func DecodeProfilePattern(v Value) (ProfilePattern, error) {
+	return DecodeTextChoice(v, ProfilePattern.Valid)
+}
+
+// SchemaReason is `schema-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (SchemaReasonKind).
+//
+// Why a typed encoder refused a value outside its schema (TypeMismatch's reason), spelled as decode-reason where it
+// means the same. The SDKs' argument checks are added with their host types.
+type SchemaReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() SchemaReasonKind
+	isSchemaReason()
+}
+
+// A decimal scale bound that is not an integer from 0 to the maximum.
+type SchemaReasonScaleBound struct {
+	// The bound given.
+	Actual int32
+
+	// The largest accepted.
+	Maximum int32
+}
+
+// Kind is SchemaReasonKindScaleBound.
+func (SchemaReasonScaleBound) Kind() SchemaReasonKind {
+	return SchemaReasonKindScaleBound
+}
+
+func (SchemaReasonScaleBound) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonScaleBound) Error() string {
+	return fmt.Sprintf("ScaleBound (actual: %v, maximum: %v)", e.Actual, e.Maximum)
+}
+
+// A JSON decoder refused the value.
+type SchemaReasonJsonDecoderRefusal struct {
+	// Why.
+	Reason JsonDecoderReason
+
+	// Where.
+	Path JsonDecoderPath
+}
+
+// Kind is SchemaReasonKindJsonDecoderRefusal.
+func (SchemaReasonJsonDecoderRefusal) Kind() SchemaReasonKind {
+	return SchemaReasonKindJsonDecoderRefusal
+}
+
+func (SchemaReasonJsonDecoderRefusal) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonJsonDecoderRefusal) Error() string {
+	return fmt.Sprintf("JsonDecoderRefusal (reason: %v, path: %v)", e.Reason, e.Path)
+}
+
+// An integer outside the schema's range.
+type SchemaReasonIntegerRange struct {
+	// Its bit length, never its digits.
+	Bits uint64
+
+	// The range's lower end, if it has one.
+	Lower Optional[IntegerBound]
+
+	// The range's upper end, if it has one.
+	Upper Optional[IntegerBound]
+}
+
+// Kind is SchemaReasonKindIntegerRange.
+func (SchemaReasonIntegerRange) Kind() SchemaReasonKind {
+	return SchemaReasonKindIntegerRange
+}
+
+func (SchemaReasonIntegerRange) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonIntegerRange) Error() string {
+	return fmt.Sprintf("IntegerRange (bits: %v, lower: %v, upper: %v)", e.Bits, e.Lower, e.Upper)
+}
+
+// A byte string outside the schema's size.
+type SchemaReasonByteLength struct {
+	// Its length in bytes.
+	Actual uint64
+
+	// The least length.
+	Lower uint64
+
+	// The greatest length, if bounded.
+	Upper Optional[uint64]
+}
+
+// Kind is SchemaReasonKindByteLength.
+func (SchemaReasonByteLength) Kind() SchemaReasonKind {
+	return SchemaReasonKindByteLength
+}
+
+func (SchemaReasonByteLength) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonByteLength) Error() string {
+	return fmt.Sprintf("ByteLength (actual: %v, lower: %v, upper: %v)", e.Actual, e.Lower, e.Upper)
+}
+
+// A text outside the schema's size.
+type SchemaReasonTextLength struct {
+	// Its length in UTF-8 bytes.
+	Actual uint64
+
+	// The least length.
+	Lower uint64
+
+	// The greatest length, if bounded.
+	Upper Optional[uint64]
+}
+
+// Kind is SchemaReasonKindTextLength.
+func (SchemaReasonTextLength) Kind() SchemaReasonKind {
+	return SchemaReasonKindTextLength
+}
+
+func (SchemaReasonTextLength) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonTextLength) Error() string {
+	return fmt.Sprintf("TextLength (actual: %v, lower: %v, upper: %v)", e.Actual, e.Lower, e.Upper)
+}
+
+// An array outside the schema's size.
+type SchemaReasonArrayLength struct {
+	// Its number of elements.
+	Actual uint64
+
+	// The least number.
+	Lower uint64
+
+	// The greatest number, if bounded.
+	Upper Optional[uint64]
+}
+
+// Kind is SchemaReasonKindArrayLength.
+func (SchemaReasonArrayLength) Kind() SchemaReasonKind {
+	return SchemaReasonKindArrayLength
+}
+
+func (SchemaReasonArrayLength) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonArrayLength) Error() string {
+	return fmt.Sprintf("ArrayLength (actual: %v, lower: %v, upper: %v)", e.Actual, e.Lower, e.Upper)
+}
+
+// A text that does not match the schema's pattern.
+type SchemaReasonPatternMismatch struct {
+	// The pattern.
+	Pattern ProfilePattern
+}
+
+// Kind is SchemaReasonKindPatternMismatch.
+func (SchemaReasonPatternMismatch) Kind() SchemaReasonKind {
+	return SchemaReasonKindPatternMismatch
+}
+
+func (SchemaReasonPatternMismatch) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonPatternMismatch) Error() string {
+	return fmt.Sprintf("PatternMismatch (pattern: %v)", e.Pattern)
+}
+
+// EncodeSchemaReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of SchemaReason held by value, is a TypeMismatch.
+func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case SchemaReasonScaleBound:
+		f0, err := EncodeLiteralText("ScaleBound", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Int32In{Lo: -2147483648, Hi: 2147483647}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Int32In{Lo: -2147483648, Hi: 2147483647}.Encode(e.Maximum, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1), Req("maximum", f2))
+	case SchemaReasonJsonDecoderRefusal:
+		f0, err := EncodeLiteralText("JsonDecoderRefusal", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeJsonDecoderReason(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeJsonDecoderPath(e.Path, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("reason", f1), Req("path", f2))
+	case SchemaReasonIntegerRange:
+		f0, err := EncodeLiteralText("IntegerRange", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeOptional(e.Lower, inner, EncodeIntegerBound)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, EncodeIntegerBound)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("bits", f1), Opt("lower", f2), Opt("upper", f3))
+	case SchemaReasonByteLength:
+		f0, err := EncodeLiteralText("ByteLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1), Req("lower", f2), Opt("upper", f3))
+	case SchemaReasonTextLength:
+		f0, err := EncodeLiteralText("TextLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1), Req("lower", f2), Opt("upper", f3))
+	case SchemaReasonArrayLength:
+		f0, err := EncodeLiteralText("ArrayLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Lower, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Upper, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1), Req("lower", f2), Opt("upper", f3))
+	case SchemaReasonPatternMismatch:
+		f0, err := EncodeLiteralText("PatternMismatch", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeProfilePattern(e.Pattern, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("pattern", f1))
+	}
+	return Value{}, NoAlternative("SchemaReason")
+}
+
+// DecodeSchemaReason is the SchemaReason that v is, by its "kind" first.
+func DecodeSchemaReason(v Value) (SchemaReason, error) {
+	i, err := KindOf(v, []string{"ScaleBound", "JsonDecoderRefusal", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "PatternMismatch"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "actual", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "maximum", Int32In{Lo: -2147483648, Hi: 2147483647}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonScaleBound{Actual: f0, Maximum: f1}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "reason", "path")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "reason", DecodeJsonDecoderReason)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "path", DecodeJsonDecoderPath)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonJsonDecoderRefusal{Reason: f0, Path: f1}, nil
+	case 2:
+		f, err := RecordFields(v, "kind", "bits", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := OptionalField(f, "lower", DecodeIntegerBound)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", DecodeIntegerBound)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonIntegerRange{Bits: f0, Lower: f1, Upper: f2}, nil
+	case 3:
+		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonByteLength{Actual: f0, Lower: f1, Upper: f2}, nil
+	case 4:
+		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonTextLength{Actual: f0, Lower: f1, Upper: f2}, nil
+	case 5:
+		f, err := RecordFields(v, "kind", "actual", "lower", "upper")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "lower", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "upper", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonArrayLength{Actual: f0, Lower: f1, Upper: f2}, nil
+	default:
+		f, err := RecordFields(v, "kind", "pattern")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "pattern", DecodeProfilePattern)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonPatternMismatch{Pattern: f0}, nil
+	}
+}
+
+// SchemaReasonKind is `schema-reason-kind` (shared/schemas/codec-errors.cddl).
+type SchemaReasonKind string
+
+// SchemaReasonKindScaleBound is the text "ScaleBound".
+const SchemaReasonKindScaleBound SchemaReasonKind = "ScaleBound"
+
+// SchemaReasonKindJsonDecoderRefusal is the text "JsonDecoderRefusal".
+const SchemaReasonKindJsonDecoderRefusal SchemaReasonKind = "JsonDecoderRefusal"
+
+// SchemaReasonKindIntegerRange is the text "IntegerRange".
+const SchemaReasonKindIntegerRange SchemaReasonKind = "IntegerRange"
+
+// SchemaReasonKindByteLength is the text "ByteLength".
+const SchemaReasonKindByteLength SchemaReasonKind = "ByteLength"
+
+// SchemaReasonKindTextLength is the text "TextLength".
+const SchemaReasonKindTextLength SchemaReasonKind = "TextLength"
+
+// SchemaReasonKindArrayLength is the text "ArrayLength".
+const SchemaReasonKindArrayLength SchemaReasonKind = "ArrayLength"
+
+// SchemaReasonKindPatternMismatch is the text "PatternMismatch".
+const SchemaReasonKindPatternMismatch SchemaReasonKind = "PatternMismatch"
+
+// Valid reports whether x is a member of SchemaReasonKind.
+func (x SchemaReasonKind) Valid() bool {
+	switch x {
+	case SchemaReasonKindScaleBound, SchemaReasonKindJsonDecoderRefusal, SchemaReasonKindIntegerRange, SchemaReasonKindByteLength, SchemaReasonKindTextLength, SchemaReasonKindArrayLength, SchemaReasonKindPatternMismatch:
+		return true
+	}
+	return false
+}
+
+// AllSchemaReasonKind is every member of SchemaReasonKind, in schema order: a fresh slice.
+func AllSchemaReasonKind() []SchemaReasonKind {
+	return []SchemaReasonKind{SchemaReasonKindScaleBound, SchemaReasonKindJsonDecoderRefusal, SchemaReasonKindIntegerRange, SchemaReasonKindByteLength, SchemaReasonKindTextLength, SchemaReasonKindArrayLength, SchemaReasonKindPatternMismatch}
+}
+
+// EncodeSchemaReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeSchemaReasonKind(x SchemaReasonKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "SchemaReasonKind", at)
+}
+
+// DecodeSchemaReasonKind is the member of SchemaReasonKind that v is.
+func DecodeSchemaReasonKind(v Value) (SchemaReasonKind, error) {
+	return DecodeTextChoice(v, SchemaReasonKind.Valid)
 }
 
 // StateKeyError is `state-key-error` (shared/schemas/codec-errors.cddl): an error family, by kind (StateKeyErrorKind).
@@ -763,6 +3562,182 @@ func (StateKeyErrorNamespaceFull) isStateKeyError() {}
 // Error is the kind and its fields.
 func (e StateKeyErrorNamespaceFull) Error() string {
 	return fmt.Sprintf("NamespaceFull (namespace: %v)", e.Namespace)
+}
+
+// EncodeStateKeyError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of StateKeyError held by value, is a TypeMismatch.
+func EncodeStateKeyError(x StateKeyError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case StateKeyErrorEmpty:
+		f0, err := EncodeLiteralText("Empty", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	case StateKeyErrorTooLong:
+		f0, err := EncodeLiteralText("TooLong", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case StateKeyErrorNotUtf8:
+		f0, err := EncodeLiteralText("NotUtf8", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	case StateKeyErrorTooManySegments:
+		f0, err := EncodeLiteralText("TooManySegments", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Key, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("key", f1), Req("limit", f2))
+	case StateKeyErrorInvalidSegment:
+		f0, err := EncodeLiteralText("InvalidSegment", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Key, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Segment, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("key", f1), Req("segment", f2))
+	case StateKeyErrorSegmentTooLong:
+		f0, err := EncodeLiteralText("SegmentTooLong", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Key, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Segment, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("key", f1), Req("segment", f2), Req("limit", f3))
+	case StateKeyErrorNamespaceFull:
+		f0, err := EncodeLiteralText("NamespaceFull", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Namespace, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("namespace", f1))
+	}
+	return Value{}, NoAlternative("StateKeyError")
+}
+
+// DecodeStateKeyError is the StateKeyError that v is, by its "kind" first.
+func DecodeStateKeyError(v Value) (StateKeyError, error) {
+	i, err := KindOf(v, []string{"Empty", "TooLong", "NotUtf8", "TooManySegments", "InvalidSegment", "SegmentTooLong", "NamespaceFull"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return StateKeyErrorEmpty{}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StateKeyErrorTooLong{Limit: f0}, nil
+	case 2:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return StateKeyErrorNotUtf8{}, nil
+	case 3:
+		f, err := RecordFields(v, "kind", "key", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "key", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StateKeyErrorTooManySegments{Key: f0, Limit: f1}, nil
+	case 4:
+		f, err := RecordFields(v, "kind", "key", "segment")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "key", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StateKeyErrorInvalidSegment{Key: f0, Segment: f1}, nil
+	case 5:
+		f, err := RecordFields(v, "kind", "key", "segment", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "key", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "segment", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StateKeyErrorSegmentTooLong{Key: f0, Segment: f1, Limit: f2}, nil
+	default:
+		f, err := RecordFields(v, "kind", "namespace")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "namespace", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return StateKeyErrorNamespaceFull{Namespace: f0}, nil
+	}
 }
 
 // StateKeyErrorKind is `state-key-error-kind` (shared/schemas/codec-errors.cddl).
@@ -927,6 +3902,130 @@ func (UnsupportedItemNonTextKey) Error() string {
 	return "NonTextKey"
 }
 
+// EncodeUnsupportedItem is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of UnsupportedItem held by value, is a TypeMismatch.
+func EncodeUnsupportedItem(x UnsupportedItem, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case UnsupportedItemFloatOrSimple:
+		f0, err := EncodeLiteralText("FloatOrSimple", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint32In{Lo: 0, Hi: 255}.Encode(e.Info, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("info", f1))
+	case UnsupportedItemSimpleValue:
+		f0, err := EncodeLiteralText("SimpleValue", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint32In{Lo: 0, Hi: 255}.Encode(e.Value, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("value", f1))
+	case UnsupportedItemIndefiniteLength:
+		f0, err := EncodeLiteralText("IndefiniteLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	case UnsupportedItemReservedInfo:
+		f0, err := EncodeLiteralText("ReservedInfo", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint32In{Lo: 0, Hi: 255}.Encode(e.Info, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("info", f1))
+	case UnsupportedItemTag:
+		f0, err := EncodeLiteralText("Tag", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeUint(e.Tag, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("tag", f1))
+	case UnsupportedItemNonTextKey:
+		f0, err := EncodeLiteralText("NonTextKey", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	}
+	return Value{}, NoAlternative("UnsupportedItem")
+}
+
+// DecodeUnsupportedItem is the UnsupportedItem that v is, by its "kind" first.
+func DecodeUnsupportedItem(v Value) (UnsupportedItem, error) {
+	i, err := KindOf(v, []string{"FloatOrSimple", "SimpleValue", "IndefiniteLength", "ReservedInfo", "Tag", "NonTextKey"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "info")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "info", Uint32In{Lo: 0, Hi: 255}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return UnsupportedItemFloatOrSimple{Info: f0}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "value")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "value", Uint32In{Lo: 0, Hi: 255}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return UnsupportedItemSimpleValue{Value: f0}, nil
+	case 2:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return UnsupportedItemIndefiniteLength{}, nil
+	case 3:
+		f, err := RecordFields(v, "kind", "info")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "info", Uint32In{Lo: 0, Hi: 255}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return UnsupportedItemReservedInfo{Info: f0}, nil
+	case 4:
+		f, err := RecordFields(v, "kind", "tag")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "tag", DecodeUint)
+		if err != nil {
+			return nil, err
+		}
+		return UnsupportedItemTag{Tag: f0}, nil
+	default:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return UnsupportedItemNonTextKey{}, nil
+	}
+}
+
 // UnsupportedItemKind is `unsupported-item-kind` (shared/schemas/codec-errors.cddl).
 type UnsupportedItemKind string
 
@@ -970,4 +4069,57 @@ func EncodeUnsupportedItemKind(x UnsupportedItemKind, at Encoding) (Value, error
 // DecodeUnsupportedItemKind is the member of UnsupportedItemKind that v is.
 func DecodeUnsupportedItemKind(v Value) (UnsupportedItemKind, error) {
 	return DecodeTextChoice(v, UnsupportedItemKind.Valid)
+}
+
+// ValueKind is `value-kind` (shared/schemas/codec-errors.cddl).
+//
+// A canonical value's kind (canonical-encoding.md section 1).
+type ValueKind string
+
+// ValueKindNull is the text "null".
+const ValueKindNull ValueKind = "null"
+
+// ValueKindBool is the text "bool".
+const ValueKindBool ValueKind = "bool"
+
+// ValueKindInt is the text "int".
+const ValueKindInt ValueKind = "int"
+
+// ValueKindRational is the text "rational".
+const ValueKindRational ValueKind = "rational"
+
+// ValueKindText is the text "text".
+const ValueKindText ValueKind = "text"
+
+// ValueKindBytes is the text "bytes".
+const ValueKindBytes ValueKind = "bytes"
+
+// ValueKindArray is the text "array".
+const ValueKindArray ValueKind = "array"
+
+// ValueKindMap is the text "map".
+const ValueKindMap ValueKind = "map"
+
+// Valid reports whether x is a member of ValueKind.
+func (x ValueKind) Valid() bool {
+	switch x {
+	case ValueKindNull, ValueKindBool, ValueKindInt, ValueKindRational, ValueKindText, ValueKindBytes, ValueKindArray, ValueKindMap:
+		return true
+	}
+	return false
+}
+
+// AllValueKind is every member of ValueKind, in schema order: a fresh slice.
+func AllValueKind() []ValueKind {
+	return []ValueKind{ValueKindNull, ValueKindBool, ValueKindInt, ValueKindRational, ValueKindText, ValueKindBytes, ValueKindArray, ValueKindMap}
+}
+
+// EncodeValueKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeValueKind(x ValueKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "ValueKind", at)
+}
+
+// DecodeValueKind is the member of ValueKind that v is.
+func DecodeValueKind(v Value) (ValueKind, error) {
+	return DecodeTextChoice(v, ValueKind.Valid)
 }

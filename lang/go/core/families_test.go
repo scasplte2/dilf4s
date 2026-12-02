@@ -1,0 +1,295 @@
+package core_test
+
+import (
+	"errors"
+	"math/big"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/scasplte2/dilf4s/lang/go/core"
+)
+
+// renderOf is the canonical JSON of x, encoded by enc.
+func renderOf[T any](t *testing.T, x T, enc func(T, core.Encoding) (core.Value, error)) string {
+	t.Helper()
+	v, err := enc(x, core.Encoding{})
+	if err != nil {
+		t.Fatalf("%v does not encode: %v", x, err)
+	}
+	text, err := core.RenderJSONWithin(v, core.MaxEncodedBytes)
+	if err != nil {
+		t.Fatalf("%v does not render: %v", x, err)
+	}
+	return text
+}
+
+// roundTrip checks x encodes to the canonical JSON want, and that it and its CBOR decode back to x, field for field.
+func roundTrip[T any](t *testing.T, x T, want string, enc func(T, core.Encoding) (core.Value, error), dec func(core.Value) (T, error)) {
+	t.Helper()
+	if got := renderOf(t, x, enc); got != want {
+		t.Errorf("%T renders as %s, want %s", x, got, want)
+	}
+	fromJSON, err := core.FromJSON(want, dec)
+	if err != nil || !reflect.DeepEqual(fromJSON, x) {
+		t.Errorf("%s decodes from JSON as %#v, %v; want %#v", want, fromJSON, err, x)
+	}
+	b, err := core.ToCBOR(x, enc)
+	if err != nil {
+		t.Fatalf("%v: %v", x, err)
+	}
+	fromCBOR, err := core.FromCBOR(b, dec)
+	if err != nil || !reflect.DeepEqual(fromCBOR, x) {
+		t.Errorf("%x decodes from CBOR as %#v, %v; want %#v", b, fromCBOR, err, x)
+	}
+}
+
+// refusal is err as a DecodeFailure, its path's heads and its reason.
+func refusal(t *testing.T, err error) ([]string, core.DecodeReason) {
+	t.Helper()
+	var f core.DecodeFailure
+	if !errors.As(err, &f) {
+		t.Fatalf("not a DecodeFailure: %T %v", err, err)
+	}
+	heads := []string{}
+	for _, p := range f.Path() {
+		heads = append(heads, p.Head())
+	}
+	return heads, f.Reason()
+}
+
+// expectRefusal checks err is the DecodeFailure at path with exactly reason.
+func expectRefusal(t *testing.T, what string, err error, path []string, reason core.DecodeReason) {
+	t.Helper()
+	gotPath, gotReason := refusal(t, err)
+	if !reflect.DeepEqual(gotPath, path) || !reflect.DeepEqual(gotReason, reason) {
+		t.Errorf("%s: refused at %q with %#v, want at %q with %#v", what, gotPath, gotReason, path, reason)
+	}
+}
+
+func mustJSON(t *testing.T, text string) core.Value {
+	t.Helper()
+	v, err := core.ParseJSON(text)
+	if err != nil {
+		t.Fatalf("%s: %v", text, err)
+	}
+	return v
+}
+
+// A family is a map of its "kind" and that kind's fields, in CBOR and JSON alike: a preview by its normative fields,
+// a nested family as its own map, an absent optional field left out.
+func TestAFamilyRoundTripsAsItsKindAndFields(t *testing.T) {
+	roundTrip[core.CanonicalError](t, core.CanonicalErrorDuplicateKey{Key: core.PreviewOf("abc")},
+		`{"key":{"head":"abc","length":3},"kind":"DuplicateKey"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+	long := strings.Repeat("é", 40)
+	roundTrip[core.CanonicalError](t, core.CanonicalErrorDuplicateKey{Key: core.PreviewOf(long)},
+		`{"key":{"head":"`+strings.Repeat("é", 32)+`","length":80},"kind":"DuplicateKey"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+	roundTrip[core.CanonicalError](t,
+		core.CanonicalErrorInvalidNumber{Length: core.Some(uint64(6)), Offset: core.Some(uint64(2)), Bound: core.Some[core.NumberBound](core.NumberBoundDigits{Digits: 5, Limit: 4})},
+		`{"bound":{"digits":5,"kind":"Digits","limit":4},"kind":"InvalidNumber","length":6,"offset":2}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+	roundTrip[core.CanonicalError](t, core.CanonicalErrorInvalidNumber{},
+		`{"kind":"InvalidNumber"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+	roundTrip[core.CanonicalError](t, core.CanonicalErrorUnpairedSurrogate{},
+		`{"kind":"UnpairedSurrogate"}`, core.EncodeCanonicalError, core.DecodeCanonicalError)
+	roundTrip[core.IntegerBound](t, core.IntegerBoundExact{Value: core.IntOf(-5)},
+		`{"kind":"Exact","value":-5}`, core.EncodeIntegerBound, core.DecodeIntegerBound)
+	roundTrip[core.IntegerBound](t, core.IntegerBoundWide{Negative: true, Bits: 200},
+		`{"bits":200,"kind":"Wide","negative":true}`, core.EncodeIntegerBound, core.DecodeIntegerBound)
+	roundTrip[core.DecodeReason](t, core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindMap, core.ValueKindText}, Actual: core.ValueKindInt},
+		`{"actual":"int","expected":["map","text"],"kind":"ExpectedType"}`, core.EncodeDecodeReason, core.DecodeDecodeReason)
+	roundTrip[core.DecodeRefusal](t,
+		core.DecodeRefusalDecode{
+			Reason: core.DecodeReasonMissingKey{Key: core.PreviewOf("x")},
+			Path:   []core.PathSegment{core.PathSegmentKey{Key: core.PreviewOf("a")}, core.PathSegmentIndex{Index: 3}},
+			Depth:  2,
+		},
+		`{"depth":2,"kind":"Decode","path":[{"key":{"head":"a","length":1},"kind":"Key"},{"index":3,"kind":"Index"}],"reason":{"key":{"head":"x","length":1},"kind":"MissingKey"}}`,
+		core.EncodeDecodeRefusal, core.DecodeDecodeRefusal)
+	roundTrip[core.DecodeRefusal](t, core.DecodeRefusalCanonical{Cause: core.CanonicalErrorTrailingBytes{Offset: 9}},
+		`{"cause":{"kind":"TrailingBytes","offset":9},"kind":"Canonical"}`, core.EncodeDecodeRefusal, core.DecodeDecodeRefusal)
+	roundTrip[core.HashError](t, core.HashErrorInvalidHex{Offset: 4},
+		`{"kind":"InvalidHex","offset":4}`, core.EncodeHashError, core.DecodeHashError)
+}
+
+// A bounded array is refused past its maximum on both sides: an ExpectedType lists at most 8 kinds.
+func TestAFamilyArrayIsBounded(t *testing.T) {
+	nine := make([]core.ValueKind, 9)
+	for i := range nine {
+		nine[i] = core.ValueKindNull
+	}
+	if _, err := core.EncodeDecodeReason(core.DecodeReasonExpectedType{Expected: nine, Actual: core.ValueKindInt}, core.Encoding{}); !errors.As(err, new(core.CanonicalErrorTypeMismatch)) {
+		t.Errorf("nine kinds encode: %v", err)
+	}
+	_, err := core.DecodeDecodeReason(mustJSON(t, `{"kind":"ExpectedType","actual":"int","expected":[]}`))
+	expectRefusal(t, "no kinds", err, []string{"expected"}, core.DecodeReasonArrayLength{Actual: 0, Lower: 1, Upper: core.Some(uint64(8))})
+	seventeen := make([]core.PathSegment, 17)
+	for i := range seventeen {
+		seventeen[i] = core.PathSegmentIndex{Index: uint64(i)}
+	}
+	deep := core.DecodeRefusalDecode{Reason: core.DecodeReasonOverWeight{Limit: 1}, Path: seventeen, Depth: 17}
+	if _, err := core.EncodeDecodeRefusal(deep, core.Encoding{}); !errors.As(err, new(core.CanonicalErrorTypeMismatch)) {
+		t.Errorf("a path of 17 segments encodes: %v", err)
+	}
+	segments := strings.Repeat(`{"kind":"Index","index":0},`, 17)
+	_, err = core.DecodeDecodeRefusal(mustJSON(t, `{"kind":"Decode","depth":17,"reason":{"kind":"OverWeight","limit":1},"path":[`+segments[:len(segments)-1]+`]}`))
+	expectRefusal(t, "a path of 17 segments", err, []string{"path"}, core.DecodeReasonArrayLength{Actual: 17, Lower: 0, Upper: core.Some(uint64(16))})
+}
+
+// A family's kind is checked before anything else of its map, cheapest first: a map, "kind" present, a text, one of
+// the kinds; the map's other keys only then, against that kind's fields.
+func TestKindOfChecksTheKindFirst(t *testing.T) {
+	kinds := []string{"Exact", "Wide"}
+	cases := []struct {
+		what   string
+		json   string
+		path   []string
+		reason core.DecodeReason
+	}{
+		{"not a map", `[1]`, []string{}, core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindMap}, Actual: core.ValueKindArray}},
+		{"no kind", `{"value":1}`, []string{}, core.DecodeReasonMissingKey{Key: core.PreviewOf("kind")}},
+		{"a kind that is no text", `{"kind":7}`, []string{"kind"}, core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindText}, Actual: core.ValueKindInt}},
+		{"an unknown kind", `{"kind":"Narrow"}`, []string{"kind"}, core.DecodeReasonUnknownTextAlternative{Actual: core.PreviewOf("Narrow")}},
+		{"an unknown kind beside an unknown key", `{"kind":"Narrow","zz":1}`, []string{"kind"}, core.DecodeReasonUnknownTextAlternative{Actual: core.PreviewOf("Narrow")}},
+	}
+	for _, c := range cases {
+		_, err := core.KindOf(mustJSON(t, c.json), kinds)
+		expectRefusal(t, c.what, err, c.path, c.reason)
+		_, err = core.DecodeIntegerBound(mustJSON(t, c.json))
+		expectRefusal(t, c.what+" (decoding)", err, c.path, c.reason)
+	}
+	if i, err := core.KindOf(mustJSON(t, `{"kind":"Wide","zz":1}`), kinds); i != 1 || err != nil {
+		t.Errorf("a known kind is found before the keys are read: %d, %v", i, err)
+	}
+	_, err := core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","zz":1,"negative":false,"bits":1}`))
+	expectRefusal(t, "an unknown key, once the kind is known", err, []string{}, core.DecodeReasonUnknownKeys{Count: 1, First: core.PreviewOf("zz")})
+	_, err = core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","bits":1}`))
+	expectRefusal(t, "a kind's missing field", err, []string{}, core.DecodeReasonMissingKey{Key: core.PreviewOf("negative")})
+	_, err = core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","negative":false,"bits":-1}`))
+	expectRefusal(t, "a kind's field out of range", err, []string{"bits"}, core.DecodeReasonIntegerRange{
+		Bits:  0,
+		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
+		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
+	})
+}
+
+// A decoded preview is exactly one PreviewOf could have built: refused, in order, for a head past 32 code points, a
+// length below the head's, and a head of fewer code points whose length says the text was longer.
+func TestADecodedPreviewIsOneThatPreviewOfBuilds(t *testing.T) {
+	head32 := strings.Repeat("é", 32)
+	head33 := strings.Repeat("é", 33)
+	preview := func(head string, length uint64) string {
+		return `{"head":"` + head + `","length":` + new(big.Int).SetUint64(length).String() + `}`
+	}
+	invalid := func(r core.PreviewRefusal) core.DecodeReason { return core.DecodeReasonInvalidPreview{Refusal: r} }
+	refused := []struct {
+		what   string
+		json   string
+		path   []string
+		reason core.DecodeReason
+	}{
+		{"a head of 33 code points, its length below it too", preview(head33, 1), []string{}, invalid(core.PreviewRefusalHeadTooLong)},
+		{"a head of 33 code points", preview(head33, 66), []string{}, invalid(core.PreviewRefusalHeadTooLong)},
+		{"a length below the head, the head short too", preview("abc", 2), []string{}, invalid(core.PreviewRefusalLengthBelowHead)},
+		{"a length below a full head", preview(head32, 63), []string{}, invalid(core.PreviewRefusalLengthBelowHead)},
+		{"a short head of a longer text", preview("abc", 4), []string{}, invalid(core.PreviewRefusalHeadNotFull)},
+		{"a length past 2^53 - 1", preview(head32, 1<<53), []string{"length"}, core.DecodeReasonIntegerRange{
+			Bits:  54,
+			Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
+			Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<53 - 1)}),
+		}},
+		{"a head that is no text", `{"head":1,"length":1}`, []string{"head"}, core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindText}, Actual: core.ValueKindInt}},
+		{"another key", `{"head":"a","length":1,"tail":"b"}`, []string{}, core.DecodeReasonUnknownKeys{Count: 1, First: core.PreviewOf("tail")}},
+	}
+	for _, c := range refused {
+		_, err := core.DecodePreview(mustJSON(t, c.json))
+		expectRefusal(t, c.what, err, c.path, c.reason)
+	}
+	accepted := []struct {
+		json      string
+		preview   core.Preview
+		truncated bool
+	}{
+		{preview("", 0), core.PreviewOf(""), false},
+		{preview("abc", 3), core.PreviewOf("abc"), false},
+		{preview(head32, 64), core.PreviewOf(head32), false},
+		{preview(head32, 1<<53-1), core.Preview{}, true},
+		{preview("�x", 4), core.PreviewOf("\xed\xa0\x80x"), false},
+	}
+	for _, c := range accepted {
+		p, err := core.DecodePreview(mustJSON(t, c.json))
+		if err != nil {
+			t.Errorf("%s refused: %v", c.json, err)
+			continue
+		}
+		if p.Truncated() != c.truncated {
+			t.Errorf("%s: truncated %v", c.json, p.Truncated())
+		}
+		if !c.truncated && p != c.preview {
+			t.Errorf("%s decodes as %#v, want %#v", c.json, p, c.preview)
+		}
+		if again := renderOf(t, p, core.EncodePreview); again != c.json {
+			t.Errorf("%s encodes back as %s", c.json, again)
+		}
+	}
+	if p, _ := core.DecodePreview(mustJSON(t, preview(head32, 1<<53-1))); p.Head() != head32 || p.Length() != 1<<53-1 {
+		t.Errorf("the longest length: %q %d", p.Head(), p.Length())
+	}
+}
+
+// A nil family, or a kind held through a pointer, is no kind of the family: a TypeMismatch, never a panic.
+func TestAFamilyEncodesOnlyItsKindsByValue(t *testing.T) {
+	for _, x := range []core.CanonicalError{nil, &core.CanonicalErrorTrailingBytes{Offset: 1}} {
+		_, err := core.EncodeCanonicalError(x, core.Encoding{})
+		var mismatch core.CanonicalErrorTypeMismatch
+		if !errors.As(err, &mismatch) || mismatch.Reason != "no alternative of CanonicalError fits" {
+			t.Errorf("%#v encodes: %v", x, err)
+		}
+	}
+}
+
+// An enumeration's unknown integer names the enumeration and the integer's bit length.
+func TestAnEnumerationsUnknownIntegerIsTyped(t *testing.T) {
+	_, err := core.DecodeEnum(core.Int64(-9), []int{1, 2}, func(c int) core.Int { return core.IntOf(int64(c)) }, "Small")
+	expectRefusal(t, "an unknown case", err, []string{}, core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("Small"), ActualBits: 4})
+}
+
+// Every reason renders the message the runtime has always written: presentation only, rendered from the type.
+func TestAReasonRendersItsMessage(t *testing.T) {
+	exact := func(n int64) core.Optional[core.IntegerBound] {
+		return core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(n)})
+	}
+	cases := []struct {
+		reason core.DecodeReason
+		want   string
+	}{
+		{core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindMap, core.ValueKindText}, Actual: core.ValueKindInt}, "<root>: expected map or text, got int"},
+		{core.DecodeReasonIntegerRange{Bits: 9, Lower: exact(0), Upper: exact(255)}, "<root>: integer of 9 bits outside 0..255"},
+		{core.DecodeReasonIntegerRange{Bits: 300, Upper: core.Some[core.IntegerBound](core.IntegerBoundWide{Negative: true, Bits: 200})}, "<root>: integer of 300 bits outside ..-<200-bit integer>"},
+		{core.DecodeReasonByteLength{Actual: 3, Lower: 4, Upper: core.Some(uint64(4))}, "<root>: byte string of 3 bytes, expected 4"},
+		{core.DecodeReasonTextLength{Actual: 3, Lower: 4}, "<root>: text of 3 UTF-8 bytes, expected 4.."},
+		{core.DecodeReasonArrayLength{Actual: 3, Lower: 0, Upper: core.Some(uint64(2))}, "<root>: array of 3 elements, expected 0..2"},
+		{core.DecodeReasonMissingKey{Key: core.PreviewOf("x")}, `<root>: missing required key "x"`},
+		{core.DecodeReasonUnknownKeys{Count: 2, First: core.PreviewOf("a")}, `<root>: 2 unknown keys, the first "a" (UTF-8 length 1)`},
+		{core.DecodeReasonIntegerLiteral{Expected: 1, ActualBits: 3}, "<root>: expected 1, got an integer of 3 bits"},
+		{core.DecodeReasonTextLiteral{Expected: core.PreviewOf("v"), Actual: core.PreviewOf("w")}, `<root>: expected "v", got "w" (UTF-8 length 1)`},
+		{core.DecodeReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("z")}, `<root>: "z" (UTF-8 length 1) does not match ([0-9a-f]{2})*`},
+		{core.DecodeReasonUnknownTextAlternative{Actual: core.PreviewOf("z")}, `<root>: "z" (UTF-8 length 1) is not an alternative`},
+		{core.DecodeReasonNoMapAlternative{Keys: 2}, "<root>: no alternative fits a map of 2 keys"},
+		{core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("Small"), ActualBits: 4}, "<root>: an integer of 4 bits is not a Small"},
+		{core.DecodeReasonInvalidPreview{Refusal: core.PreviewRefusalHeadNotFull}, "<root>: not a preview: headNotFull"},
+		{core.DecodeReasonOverWeight{Limit: 8}, "<root>: the value weighs over 8"},
+		{core.DecodeReasonCanonical{Cause: core.CanonicalErrorTrailingBytes{Offset: 9}}, "<root>: TrailingBytes (offset: 9)"},
+		{core.DecodeReasonCodecMisuse{Misuse: core.CodecMisuseNoDecoder}, "<root>: a codec without a decoder"},
+	}
+	if len(cases) != len(core.AllDecodeReasonKind())+1 {
+		t.Fatalf("%d cases for %d kinds", len(cases), len(core.AllDecodeReasonKind()))
+	}
+	for _, c := range cases {
+		if got := core.Failure(c.reason).Error(); got != c.want {
+			t.Errorf("%#v renders %q, want %q", c.reason, got, c.want)
+		}
+	}
+	if got := core.Failure(core.DecodeReasonOverWeight{Limit: 1}).At("[0]").At("a").Error(); got != "a.[0]: the value weighs over 1" {
+		t.Errorf("a path: %q", got)
+	}
+}

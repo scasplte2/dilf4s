@@ -90,13 +90,12 @@ impl c::Model for SigmaKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["valid", "other-message", "flipped-response", "flipped-challenge", "trailing-byte", "truncated"])? {
-            c::Alternative::Text(0) => Ok(Self::Valid),
-            c::Alternative::Text(1) => Ok(Self::OtherMessage),
-            c::Alternative::Text(2) => Ok(Self::FlippedResponse),
-            c::Alternative::Text(3) => Ok(Self::FlippedChallenge),
-            c::Alternative::Text(4) => Ok(Self::TrailingByte),
-            c::Alternative::Text(5) => Ok(Self::Truncated),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Valid),
+            1 => Ok(Self::OtherMessage),
+            2 => Ok(Self::FlippedResponse),
+            3 => Ok(Self::FlippedChallenge),
+            4 => Ok(Self::TrailingByte),
+            _ => Ok(Self::Truncated),
         }
     }
 }
@@ -200,12 +199,11 @@ impl c::Model for SigmaType {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["dlog", "dhtuple", "and", "or", "threshold"])? {
-            c::Alternative::Text(0) => Ok(Self::Dlog),
-            c::Alternative::Text(1) => Ok(Self::Dhtuple),
-            c::Alternative::Text(2) => Ok(Self::And),
-            c::Alternative::Text(3) => Ok(Self::Or),
-            c::Alternative::Text(4) => Ok(Self::Threshold),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Dlog),
+            1 => Ok(Self::Dhtuple),
+            2 => Ok(Self::And),
+            3 => Ok(Self::Or),
+            _ => Ok(Self::Threshold),
         }
     }
 }

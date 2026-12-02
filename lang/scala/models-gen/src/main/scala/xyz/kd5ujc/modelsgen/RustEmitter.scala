@@ -11,7 +11,8 @@ import cats.syntax.all._
  *     and written and checked by the codec
  *   - an enumeration is a fieldless enum; a union is an enum with one variant per alternative (a choice of texts it
  *     names is one variant holding that choice's enum)
- *   - an error family is an enum with a variant per kind, `kind()`, `Display` and `core::error::Error`; no codec
+ *   - an error family is an enum with a variant per kind, `kind()`, `Display`, `core::error::Error` and a codec: a map
+ *     of its `"kind"` and that kind's fields, decoded by its kind first (`c::kind_of`)
  *   - an alias is a type alias plus a codec constant (`TREE_INDEX`)
  *   - integer ranges use the smallest of `u32`, `u64`, `i32`, `i64` that holds them, otherwise `BigInt`; a byte
  *     string of one fixed size is an array `[u8; N]`
@@ -96,8 +97,8 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
     case FieldType.Matching(p)                    => Rs("String", "c::Matching", s"c::Matching(c::TextPattern::${patternName(p)})").asRight
     case FieldType.LitInt(v)                      => Rs("()", "c::LiteralInt", s"c::LiteralInt($v)", Storage.Literal).asRight
     case FieldType.LitText(v)                     => Rs("()", "c::LiteralText", s"c::LiteralText(${string(v)})", Storage.Literal).asRight
-    // an error's field only (Profile refuses it in a wire type): the codec runtime re-exports the core's Preview
-    case FieldType.Preview => Rs("c::Preview", "", "").asRight
+    // an error's field: the core's Preview, decoded only as `Preview::of` could have built it
+    case FieldType.Preview => Rs("c::Preview", "c::Previewed", "c::Previewed").asRight
     case FieldType.Ref(q) =>
       models.get(q).toRight(GenError.UnresolvedName(rule.module, q.name)).flatMap {
         case ModelRule.Alias(_) if resolving(q) => outside(rule, ProfileRefusal.AliasCycle(q)).asLeft
@@ -249,7 +250,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
          |        let n = c::Codec::decode(&c::INT, value)?;
          |        match n {
          |${names.map { case (cn, _, v) => s"            ${number(v)} => Ok(Self::$cn)," }.mkString("\n")}
-         |            _ => Err(c::DecodeFailure::new(alloc::format!("{n} is not a $n"))),
+         |            _ => Err(c::unknown_enum_integer(${string(n)}, n)),
          |        }
          |    }
          |}
@@ -291,10 +292,11 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
         choiceVariants.map { case (v, _, _) => s"            Self::$v(a) => c::Model::to_value_at(a, depth)," }
       def keys(s: Set[String]) = s"&[${s.toList.sorted.map(string).mkString(", ")}]"
       val records = alts.map(a => s"(${keys(a.required)}, ${keys(a.allowed)})").mkString(", ")
-      val dec = recordVariants.zipWithIndex.map {
-        case ((v, t), i) => s"            c::Alternative::Record($i) => <$t as c::Model>::from_value(value).map(Self::$v),"
-      } ++ textVariants.zipWithIndex.map { case ((v, _), i) => s"            c::Alternative::Text($i) => Ok(Self::$v)," } ++
-        choiceTexts.zipWithIndex.map { case ((v, c, _), i) => s"            c::Alternative::Text(${texts.size + i}) => Ok(Self::$v($c))," }
+      // the selector gives only indices of the alternatives it is given, records first: the last one is the default
+      val dec = arms(
+        recordVariants.map { case (v, t) => s"<$t as c::Model>::from_value(value).map(Self::$v)" } ++
+        textVariants.map { case (v, _) => s"Ok(Self::$v)" } ++ choiceTexts.map { case (v, c, _) => s"Ok(Self::$v($c))" }
+      )
       val values = textVariants.map { case (v, _) => s"Self::$v" } ++ choiceTexts.map { case (v, c, _) => s"Self::$v($c)" }
       // a choice lists its text alternatives, so a test can ask for something of each (a vector row per kind): all of
       // them (`ALL`) when they are all it has, or `TEXTS` beside its records
@@ -342,8 +344,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
          |
          |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
          |        match c::select_alternative(value, &[$records], &[${(texts ++ choiceTexts.map(_._3)).map(string).mkString(", ")}])? {
-         |${dec.mkString("\n")}
-         |            other => Err(c::unknown_alternative(other)),
+         |$dec
          |        }
          |    }
          |}
@@ -351,7 +352,7 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
     }
   }
 
-  /** Whether a field type renders with `Display` (text and integers) rather than `Debug` (a kind, an option). */
+  /** Whether a field type renders with `Display` (text, integers, a preview) rather than `Debug` (a kind, an array). */
   @scala.annotation.tailrec
   private def displayed(t: FieldType): Boolean = t match {
     case FieldType.Ref(q) =>
@@ -359,8 +360,13 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
         case Some(ModelRule.Alias(target)) => displayed(target)
         case _                             => false
       }
-    case _ => true
+    case FieldType.Vec(_, _, _) => false
+    case _                      => true
   }
+
+  /** `match` arms for alternatives `0..n`, each its expression: the last is `_`, every index past the others. */
+  private def arms(bodies: Vector[String]): String =
+    bodies.zipWithIndex.map { case (b, i) => s"            ${if (i == bodies.size - 1) "_" else i.toString} => $b," }.mkString("\n")
 
   /** An enum with a variant per kind (struct variants for kinds with fields), its `kind()`, `Display` and `Error`. */
   private def errorFamily(rule: QName, kinds: QName, cases: Vector[ErrorCase]): Either[GenError, String] = {
@@ -415,6 +421,32 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
                |}
                |""".stripMargin
         }
+        // the codec: a map of the kind's "kind" and fields, each variant's fields bound as a0.. (a field may be named like
+        // a local), decoded by its kind first
+        val encodeArms = withFields.map {
+          case (c, fs) =>
+            val bind = if (fs.isEmpty) "" else s" { ${fs.zipWithIndex.map { case (f, i) => s"${f.name}: a$i" }.mkString(", ")} }"
+            val entries = s"c::field(\"kind\", &c::LiteralText(${string(c.kind)}), &(), inner)?" +: fs.zipWithIndex.map {
+              case (f, i) =>
+                if (f.optional) s"c::optional_field(${string(f.key)}, &${f.rs.codec}, a$i.as_ref(), inner)?"
+                else s"c::field(${string(f.key)}, &${f.rs.codec}, a$i, inner)?"
+            }
+            s"            Self::${c.kind}$bind => c::record([\n${entries.map(e => s"                $e,").mkString("\n")}\n            ]),"
+        }
+        val decodeArms = arms(withFields.map {
+          case (c, fs) =>
+            val keys = ("kind" +: fs.map(_.key)).map(string).mkString(", ")
+            if (fs.isEmpty) s"c::Fields::of(value, &[$keys]).map(|_| Self::${c.kind})"
+            else {
+              val reads = fs.zipWithIndex.map {
+                case (f, i) =>
+                  s"                let f$i = fields.${if (f.optional) "optional" else "required"}(${string(f.key)}, &${f.rs.codec})?;"
+              }
+              val build = fs.zipWithIndex.map { case (f, i) => s"${f.name}: f$i" }.mkString(", ")
+              s"{\n                let fields = c::Fields::of(value, &[$keys])?;\n${reads.mkString("\n")}\n                Ok(Self::${c.kind} { $build })\n            }"
+            }
+        })
+        val kindTexts = cases.map(c => string(c.kind)).mkString(", ")
         s"""${doc(rule, s" An error family: its kinds are [`$k`].")}
            |#[derive(Clone, Debug, PartialEq, Eq)]
            |pub enum $n {
@@ -439,6 +471,21 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
            |}
            |
            |impl core::error::Error for $n {}
+           |
+           |impl c::Model for $n {
+           |    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+           |        let inner = c::nested(depth)?;
+           |        match self {
+           |${encodeArms.mkString("\n")}
+           |        }
+           |    }
+           |
+           |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+           |        match c::kind_of(value, &[$kindTexts])? {
+           |$decodeArms
+           |        }
+           |    }
+           |}
            |${froms.mkString}""".stripMargin
       }
   }
@@ -487,10 +534,9 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
          |    }
          |
          |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-         |        match c::select_alternative(value, &[], &[${members.map(m => string(m.text)).mkString(", ")}])? {
-         |            c::Alternative::Text(i) => Self::ALL.get(i).copied().ok_or_else(|| c::unknown_alternative(c::Alternative::Text(i))),
-         |            record @ c::Alternative::Record(_) => Err(c::unknown_alternative(record)),
-         |        }
+         |        Ok(match c::select_alternative(value, &[], &[${members.map(m => string(m.text)).mkString(", ")}])? {
+         |${arms(members.map(m => s"Self::${m.name}"))}
+         |        })
          |    }
          |}
          |""".stripMargin
@@ -599,8 +645,9 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
   def index(modules: Vector[String]): String =
     s"""//! The wire models of `shared/schemas`, one module per schema file. GENERATED by models-gen. Do not edit.
        |
-       |// the schemas' comments are prose, which names kinds and types without code spans
-       |#![allow(clippy::doc_markdown)]
+       |// the schemas' comments are prose, which names kinds and types without code spans; a large family's codec is one
+       |// long function, and a family or choice of two decodes by a two-armed match on the selector's index
+       |#![allow(clippy::doc_markdown, clippy::too_many_lines, clippy::single_match_else)]
        |
        |${modules.sorted.map(m => s"pub mod ${CanonicalEmitter.packageSegment(m)};").mkString("\n")}
        |""".stripMargin

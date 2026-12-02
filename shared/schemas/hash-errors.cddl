@@ -2,7 +2,7 @@
 ; crypto-errors.cddl defines the crypto families: `hash-error` is a choice of maps, each led by a distinct "kind"
 ; literal, and `hash-error-kind` lists the same kinds in the same order. Each SDK gets the family as its error type
 ; (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core::hash::HashError`, TypeScript `HashError`) and the kinds
-; as a closed type, which canonical-vectors.cddl names. No codec is generated for a family.
+; as a closed type, which canonical-vectors.cddl names. The family has the generated codec every model has.
 
 ; Sizes, offsets and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`).
 ; Caller text is held as a preview, never as itself.

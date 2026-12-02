@@ -1,6 +1,10 @@
 package xyz.kd5ujc.core.canonical
 
+import cats.syntax.all._
+
 import scala.annotation.tailrec
+
+import xyz.kd5ujc.models.codec_errors.PreviewRefusal
 
 /**
  * Caller text as a diagnostic may show it (docs/specs/conformance.md §8): its first [[Preview.MaxCodePoints]] code
@@ -27,6 +31,29 @@ object Preview {
 
   /** The preview of `s`: O(MaxCodePoints) to copy, and one scan, without allocation, to measure. */
   def of(s: String): Preview = new Preview(head(s, 0, 0, Vector.empty), utf8Length(s)) {}
+
+  /** The longest text a decoded preview may describe: 2^53 - 1 UTF-8 bytes, which every SDK holds exactly. */
+  val MaxDecodedLength: Long = (1L << 53) - 1
+
+  /**
+   * The preview a codec decodes from its normative fields, exactly when [[of]] could have produced it from some text
+   * (conformance.md section 8), refused otherwise, in this order: a head of more than [[MaxCodePoints]] code points
+   * (counted only that far); a length below the head's UTF-8 length; a head of fewer code points whose length says the
+   * text was longer. A decoded head is well-formed text, so it holds no surrogate of its own.
+   */
+  def decoded(head: String, length: Long): Either[PreviewRefusal, Preview] = {
+    val points = codePoints(head, 0, 0)
+    val bytes = utf8Length(head)
+    if (points > MaxCodePoints) PreviewRefusal.HeadTooLong.asLeft
+    else if (length < bytes) PreviewRefusal.LengthBelowHead.asLeft
+    else if (points < MaxCodePoints && length > bytes) PreviewRefusal.HeadNotFull.asLeft
+    else (new Preview(head, length) {}).asRight
+  }
+
+  /** The code points of `s` from `i`, counted only to one past [[MaxCodePoints]]. */
+  @tailrec
+  private def codePoints(s: String, i: Int, n: Int): Int =
+    if (i >= s.length || n > MaxCodePoints) n else codePoints(s, i + Character.charCount(s.codePointAt(i)), n + 1)
 
   @tailrec
   private def head(s: String, i: Int, n: Int, acc: Vector[Int]): String =

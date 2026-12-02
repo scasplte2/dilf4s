@@ -51,6 +51,14 @@ export type HashError =
   | { readonly kind: "InvalidExpansion"; readonly refusal: ExpansionRefusal; readonly algorithm: HashAlgorithm; readonly limit: number }
   | { readonly kind: "UnknownAlgorithm"; readonly name: Preview };
 
+export const HashError: c.Codec<HashError> = c.family<HashError>("HashError", {
+  InvalidLength: c.record<Extract<HashError, { readonly kind: "InvalidLength" }>>({ kind: c.required("kind", c.literalText("InvalidLength")), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidHex: c.record<Extract<HashError, { readonly kind: "InvalidHex" }>>({ kind: c.required("kind", c.literalText("InvalidHex")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidDomainTag: c.record<Extract<HashError, { readonly kind: "InvalidDomainTag" }>>({ kind: c.required("kind", c.literalText("InvalidDomainTag")), tag: c.required("tag", c.preview) }),
+  InvalidExpansion: c.record<Extract<HashError, { readonly kind: "InvalidExpansion" }>>({ kind: c.required("kind", c.literalText("InvalidExpansion")), refusal: c.required("refusal", c.defer(() => ExpansionRefusal)), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  UnknownAlgorithm: c.record<Extract<HashError, { readonly kind: "UnknownAlgorithm" }>>({ kind: c.required("kind", c.literalText("UnknownAlgorithm")), name: c.required("name", c.preview) }),
+});
+
 /** `hash-error-kind` (`shared/schemas/hash-errors.cddl`). */
 export type HashErrorKind = "InvalidLength" | "InvalidHex" | "InvalidDomainTag" | "InvalidExpansion" | "UnknownAlgorithm";
 

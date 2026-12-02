@@ -46,9 +46,8 @@ impl c::Model for BuiltStep {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["template", "times"], &["template", "times"]), (&["copies"], &["copies"])], &[])? {
-            c::Alternative::Record(0) => <BuiltWrap as c::Model>::from_value(value).map(Self::BuiltWrap),
-            c::Alternative::Record(1) => <BuiltCopies as c::Model>::from_value(value).map(Self::BuiltCopies),
-            other => Err(c::unknown_alternative(other)),
+            0 => <BuiltWrap as c::Model>::from_value(value).map(Self::BuiltWrap),
+            _ => <BuiltCopies as c::Model>::from_value(value).map(Self::BuiltCopies),
         }
     }
 }
@@ -262,17 +261,16 @@ impl c::Model for JlvmCause {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["signing"], &["signing"]), (&["sigma"], &["sigma"]), (&["zk"], &["zk"]), (&["groth16"], &["groth16"]), (&["vrf"], &["vrf"]), (&["hash"], &["hash"]), (&["merkle"], &["merkle"]), (&["trie"], &["trie"]), (&["poseidon"], &["poseidon"]), (&["poseidonMerkle"], &["poseidonMerkle"])], &[])? {
-            c::Alternative::Record(0) => <JlvmSigningCause as c::Model>::from_value(value).map(Self::JlvmSigningCause),
-            c::Alternative::Record(1) => <JlvmSigmaCause as c::Model>::from_value(value).map(Self::JlvmSigmaCause),
-            c::Alternative::Record(2) => <JlvmZkCause as c::Model>::from_value(value).map(Self::JlvmZkCause),
-            c::Alternative::Record(3) => <JlvmGroth16Cause as c::Model>::from_value(value).map(Self::JlvmGroth16Cause),
-            c::Alternative::Record(4) => <JlvmVrfCause as c::Model>::from_value(value).map(Self::JlvmVrfCause),
-            c::Alternative::Record(5) => <JlvmHashCause as c::Model>::from_value(value).map(Self::JlvmHashCause),
-            c::Alternative::Record(6) => <JlvmMerkleCause as c::Model>::from_value(value).map(Self::JlvmMerkleCause),
-            c::Alternative::Record(7) => <JlvmTrieCause as c::Model>::from_value(value).map(Self::JlvmTrieCause),
-            c::Alternative::Record(8) => <JlvmPoseidonCause as c::Model>::from_value(value).map(Self::JlvmPoseidonCause),
-            c::Alternative::Record(9) => <JlvmPoseidonMerkleCause as c::Model>::from_value(value).map(Self::JlvmPoseidonMerkleCause),
-            other => Err(c::unknown_alternative(other)),
+            0 => <JlvmSigningCause as c::Model>::from_value(value).map(Self::JlvmSigningCause),
+            1 => <JlvmSigmaCause as c::Model>::from_value(value).map(Self::JlvmSigmaCause),
+            2 => <JlvmZkCause as c::Model>::from_value(value).map(Self::JlvmZkCause),
+            3 => <JlvmGroth16Cause as c::Model>::from_value(value).map(Self::JlvmGroth16Cause),
+            4 => <JlvmVrfCause as c::Model>::from_value(value).map(Self::JlvmVrfCause),
+            5 => <JlvmHashCause as c::Model>::from_value(value).map(Self::JlvmHashCause),
+            6 => <JlvmMerkleCause as c::Model>::from_value(value).map(Self::JlvmMerkleCause),
+            7 => <JlvmTrieCause as c::Model>::from_value(value).map(Self::JlvmTrieCause),
+            8 => <JlvmPoseidonCause as c::Model>::from_value(value).map(Self::JlvmPoseidonCause),
+            _ => <JlvmPoseidonMerkleCause as c::Model>::from_value(value).map(Self::JlvmPoseidonMerkleCause),
         }
     }
 }
@@ -441,9 +439,8 @@ impl c::Model for JlvmOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["cbor"], &["cbor", "json"]), (&["error"], &["cause", "error", "op"])], &[])? {
-            c::Alternative::Record(0) => <JlvmValue as c::Model>::from_value(value).map(Self::JlvmValue),
-            c::Alternative::Record(1) => <JlvmError as c::Model>::from_value(value).map(Self::JlvmError),
-            other => Err(c::unknown_alternative(other)),
+            0 => <JlvmValue as c::Model>::from_value(value).map(Self::JlvmValue),
+            _ => <JlvmError as c::Model>::from_value(value).map(Self::JlvmError),
         }
     }
 }

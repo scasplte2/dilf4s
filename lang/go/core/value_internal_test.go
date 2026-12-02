@@ -350,7 +350,7 @@ func refusedAtTheFirst[T any](t *testing.T, n int, bound uint64) {
 	t.Helper()
 	refuse := func(v Value) (T, error) {
 		var zero T
-		return zero, expected("no null", v)
+		return zero, expected(v, ValueKindBool, ValueKindInt, ValueKindRational, ValueKindText, ValueKindBytes, ValueKindArray, ValueKindMap)
 	}
 	nulls := must(t)(arrayOf(make([]Value, n)))
 	keys := make([]string, n)
@@ -386,7 +386,7 @@ func TestADecodedContainerGrowsAsItsElementsDecode(t *testing.T) {
 		var out wide
 		b, ok := v.AsBytes()
 		if !ok || len(b) != len(out) {
-			return out, expected("64 KiB of bytes", v)
+			return out, expected(v, ValueKindBytes)
 		}
 		copy(out[:], b)
 		return out, nil

@@ -53,6 +53,50 @@ impl core::fmt::Display for CryptoError {
 
 impl core::error::Error for CryptoError {}
 
+impl c::Model for CryptoError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::InvalidEncoding { what: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidEncoding"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+            Self::InvalidKey { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidKey"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::BackendFailure { operation: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("BackendFailure"), &(), inner)?,
+                c::field("operation", &c::Text, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["InvalidEncoding", "InvalidKey", "BackendFailure"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "what", "reason"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidEncoding { what: f0, reason: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidKey { reason: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "operation", "reason"])?;
+                let f0 = fields.required("operation", &c::Text)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::BackendFailure { operation: f0, reason: f1 })
+            },
+        }
+    }
+}
+
 /// `crypto-error-kind` (`shared/schemas/crypto-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CryptoErrorKind {
@@ -75,10 +119,9 @@ impl c::Model for CryptoErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["InvalidEncoding", "InvalidKey", "BackendFailure"])? {
-            c::Alternative::Text(0) => Ok(Self::InvalidEncoding),
-            c::Alternative::Text(1) => Ok(Self::InvalidKey),
-            c::Alternative::Text(2) => Ok(Self::BackendFailure),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::InvalidEncoding),
+            1 => Ok(Self::InvalidKey),
+            _ => Ok(Self::BackendFailure),
         }
     }
 }
@@ -148,6 +191,50 @@ impl core::fmt::Display for Groth16Error {
 
 impl core::error::Error for Groth16Error {}
 
+impl c::Model for Groth16Error {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Malformed { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Malformed"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidProof { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidProof"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::PairingCheckFailed => c::record([
+                c::field("kind", &c::LiteralText("PairingCheckFailed"), &(), inner)?,
+            ]),
+            Self::Rejected { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Rejected"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Malformed { reason: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidProof { reason: f0 })
+            },
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::PairingCheckFailed),
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Rejected { reason: f0 })
+            },
+        }
+    }
+}
+
 /// `groth16-error-kind` (`shared/schemas/crypto-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Groth16ErrorKind {
@@ -173,11 +260,10 @@ impl c::Model for Groth16ErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"])? {
-            c::Alternative::Text(0) => Ok(Self::Malformed),
-            c::Alternative::Text(1) => Ok(Self::InvalidProof),
-            c::Alternative::Text(2) => Ok(Self::PairingCheckFailed),
-            c::Alternative::Text(3) => Ok(Self::Rejected),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Malformed),
+            1 => Ok(Self::InvalidProof),
+            2 => Ok(Self::PairingCheckFailed),
+            _ => Ok(Self::Rejected),
         }
     }
 }
@@ -255,6 +341,59 @@ impl core::fmt::Display for KesError {
 
 impl core::error::Error for KesError {}
 
+impl c::Model for KesError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Malformed { what: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Malformed"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+            Self::PeriodOutOfRange { period: a0, total: a1 } => c::record([
+                c::field("kind", &c::LiteralText("PeriodOutOfRange"), &(), inner)?,
+                c::field("period", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("total", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::Exhausted { period: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Exhausted"), &(), inner)?,
+                c::field("period", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::InconsistentKey { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InconsistentKey"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Malformed", "PeriodOutOfRange", "Exhausted", "InconsistentKey"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "what", "reason"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::Malformed { what: f0, reason: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "period", "total"])?;
+                let f0 = fields.required("period", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("total", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::PeriodOutOfRange { period: f0, total: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "period"])?;
+                let f0 = fields.required("period", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Exhausted { period: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InconsistentKey { reason: f0 })
+            },
+        }
+    }
+}
+
 /// `kes-error-kind` (`shared/schemas/crypto-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KesErrorKind {
@@ -280,11 +419,10 @@ impl c::Model for KesErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Malformed", "PeriodOutOfRange", "Exhausted", "InconsistentKey"])? {
-            c::Alternative::Text(0) => Ok(Self::Malformed),
-            c::Alternative::Text(1) => Ok(Self::PeriodOutOfRange),
-            c::Alternative::Text(2) => Ok(Self::Exhausted),
-            c::Alternative::Text(3) => Ok(Self::InconsistentKey),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Malformed),
+            1 => Ok(Self::PeriodOutOfRange),
+            2 => Ok(Self::Exhausted),
+            _ => Ok(Self::InconsistentKey),
         }
     }
 }
@@ -379,6 +517,77 @@ impl core::fmt::Display for KeyError {
 
 impl core::error::Error for KeyError {}
 
+impl c::Model for KeyError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::InvalidEntropy { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidEntropy"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidMnemonic { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidMnemonic"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidWordList { reason: a0, separator: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidWordList"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+                c::optional_field("separator", &c::Previewed, a1.as_ref(), inner)?,
+            ]),
+            Self::InvalidPassphrase { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidPassphrase"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidDerivation { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidDerivation"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidPath { refusal: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidPath"), &(), inner)?,
+                c::field("refusal", &c::ModelOf::<PathRefusal>::NEW, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["InvalidEntropy", "InvalidMnemonic", "InvalidWordList", "InvalidPassphrase", "InvalidDerivation", "InvalidPath"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidEntropy { reason: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidMnemonic { reason: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "reason", "separator"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                let f1 = fields.optional("separator", &c::Previewed)?;
+                Ok(Self::InvalidWordList { reason: f0, separator: f1 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidPassphrase { reason: f0 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidDerivation { reason: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "refusal", "reason"])?;
+                let f0 = fields.required("refusal", &c::ModelOf::<PathRefusal>::NEW)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidPath { refusal: f0, reason: f1 })
+            },
+        }
+    }
+}
+
 /// `key-error-kind` (`shared/schemas/crypto-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KeyErrorKind {
@@ -410,13 +619,12 @@ impl c::Model for KeyErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["InvalidEntropy", "InvalidMnemonic", "InvalidWordList", "InvalidPassphrase", "InvalidDerivation", "InvalidPath"])? {
-            c::Alternative::Text(0) => Ok(Self::InvalidEntropy),
-            c::Alternative::Text(1) => Ok(Self::InvalidMnemonic),
-            c::Alternative::Text(2) => Ok(Self::InvalidWordList),
-            c::Alternative::Text(3) => Ok(Self::InvalidPassphrase),
-            c::Alternative::Text(4) => Ok(Self::InvalidDerivation),
-            c::Alternative::Text(5) => Ok(Self::InvalidPath),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::InvalidEntropy),
+            1 => Ok(Self::InvalidMnemonic),
+            2 => Ok(Self::InvalidWordList),
+            3 => Ok(Self::InvalidPassphrase),
+            4 => Ok(Self::InvalidDerivation),
+            _ => Ok(Self::InvalidPath),
         }
     }
 }
@@ -474,13 +682,12 @@ impl c::Model for PathRefusal {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["missingMaster", "malformed", "leadingZero", "tooManyDigits", "outOfRange", "tooDeep"])? {
-            c::Alternative::Text(0) => Ok(Self::MissingMaster),
-            c::Alternative::Text(1) => Ok(Self::Malformed),
-            c::Alternative::Text(2) => Ok(Self::LeadingZero),
-            c::Alternative::Text(3) => Ok(Self::TooManyDigits),
-            c::Alternative::Text(4) => Ok(Self::OutOfRange),
-            c::Alternative::Text(5) => Ok(Self::TooDeep),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::MissingMaster),
+            1 => Ok(Self::Malformed),
+            2 => Ok(Self::LeadingZero),
+            3 => Ok(Self::TooManyDigits),
+            4 => Ok(Self::OutOfRange),
+            _ => Ok(Self::TooDeep),
         }
     }
 }
@@ -556,6 +763,54 @@ impl core::fmt::Display for SigmaError {
 
 impl core::error::Error for SigmaError {}
 
+impl c::Model for SigmaError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::InvalidProposition { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidProposition"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidPoint { what: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidPoint"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+            Self::ProofLength { expected: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("ProofLength"), &(), inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::ResponseOutOfRange => c::record([
+                c::field("kind", &c::LiteralText("ResponseOutOfRange"), &(), inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["InvalidProposition", "InvalidPoint", "ProofLength", "ResponseOutOfRange"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidProposition { reason: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "what", "reason"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidPoint { what: f0, reason: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
+                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::ProofLength { expected: f0, actual: f1 })
+            },
+            _ => c::Fields::of(value, &["kind"]).map(|_| Self::ResponseOutOfRange),
+        }
+    }
+}
+
 /// `sigma-error-kind` (`shared/schemas/crypto-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SigmaErrorKind {
@@ -581,11 +836,10 @@ impl c::Model for SigmaErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["InvalidProposition", "InvalidPoint", "ProofLength", "ResponseOutOfRange"])? {
-            c::Alternative::Text(0) => Ok(Self::InvalidProposition),
-            c::Alternative::Text(1) => Ok(Self::InvalidPoint),
-            c::Alternative::Text(2) => Ok(Self::ProofLength),
-            c::Alternative::Text(3) => Ok(Self::ResponseOutOfRange),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::InvalidProposition),
+            1 => Ok(Self::InvalidPoint),
+            2 => Ok(Self::ProofLength),
+            _ => Ok(Self::ResponseOutOfRange),
         }
     }
 }
@@ -671,6 +925,63 @@ impl core::fmt::Display for VrfError {
 
 impl core::error::Error for VrfError {}
 
+impl c::Model for VrfError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Malformed { what: a0, reason: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Malformed"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+                c::field("reason", &c::Text, a1, inner)?,
+            ]),
+            Self::InvalidPublicKey => c::record([
+                c::field("kind", &c::LiteralText("InvalidPublicKey"), &(), inner)?,
+            ]),
+            Self::SmallOrderPublicKey => c::record([
+                c::field("kind", &c::LiteralText("SmallOrderPublicKey"), &(), inner)?,
+            ]),
+            Self::InvalidGamma => c::record([
+                c::field("kind", &c::LiteralText("InvalidGamma"), &(), inner)?,
+            ]),
+            Self::NonCanonicalScalar => c::record([
+                c::field("kind", &c::LiteralText("NonCanonicalScalar"), &(), inner)?,
+            ]),
+            Self::ChallengeMismatch => c::record([
+                c::field("kind", &c::LiteralText("ChallengeMismatch"), &(), inner)?,
+            ]),
+            Self::KeyMismatch => c::record([
+                c::field("kind", &c::LiteralText("KeyMismatch"), &(), inner)?,
+            ]),
+            Self::HashToCurveFailed { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("HashToCurveFailed"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "what", "reason"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                let f1 = fields.required("reason", &c::Text)?;
+                Ok(Self::Malformed { what: f0, reason: f1 })
+            },
+            1 => c::Fields::of(value, &["kind"]).map(|_| Self::InvalidPublicKey),
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::SmallOrderPublicKey),
+            3 => c::Fields::of(value, &["kind"]).map(|_| Self::InvalidGamma),
+            4 => c::Fields::of(value, &["kind"]).map(|_| Self::NonCanonicalScalar),
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::ChallengeMismatch),
+            6 => c::Fields::of(value, &["kind"]).map(|_| Self::KeyMismatch),
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::HashToCurveFailed { reason: f0 })
+            },
+        }
+    }
+}
+
 /// `vrf-error-kind` (`shared/schemas/crypto-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VrfErrorKind {
@@ -708,15 +1019,14 @@ impl c::Model for VrfErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"])? {
-            c::Alternative::Text(0) => Ok(Self::Malformed),
-            c::Alternative::Text(1) => Ok(Self::InvalidPublicKey),
-            c::Alternative::Text(2) => Ok(Self::SmallOrderPublicKey),
-            c::Alternative::Text(3) => Ok(Self::InvalidGamma),
-            c::Alternative::Text(4) => Ok(Self::NonCanonicalScalar),
-            c::Alternative::Text(5) => Ok(Self::ChallengeMismatch),
-            c::Alternative::Text(6) => Ok(Self::KeyMismatch),
-            c::Alternative::Text(7) => Ok(Self::HashToCurveFailed),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Malformed),
+            1 => Ok(Self::InvalidPublicKey),
+            2 => Ok(Self::SmallOrderPublicKey),
+            3 => Ok(Self::InvalidGamma),
+            4 => Ok(Self::NonCanonicalScalar),
+            5 => Ok(Self::ChallengeMismatch),
+            6 => Ok(Self::KeyMismatch),
+            _ => Ok(Self::HashToCurveFailed),
         }
     }
 }
@@ -780,6 +1090,37 @@ impl core::fmt::Display for ZkError {
 
 impl core::error::Error for ZkError {}
 
+impl c::Model for ZkError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Malformed { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Malformed"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidPoint { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidPoint"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Malformed", "InvalidPoint"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Malformed { reason: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidPoint { reason: f0 })
+            },
+        }
+    }
+}
+
 /// `zk-error-kind` (`shared/schemas/crypto-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ZkErrorKind {
@@ -799,9 +1140,8 @@ impl c::Model for ZkErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Malformed", "InvalidPoint"])? {
-            c::Alternative::Text(0) => Ok(Self::Malformed),
-            c::Alternative::Text(1) => Ok(Self::InvalidPoint),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Malformed),
+            _ => Ok(Self::InvalidPoint),
         }
     }
 }

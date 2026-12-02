@@ -56,14 +56,13 @@ func DecodeBranch(v core.Value) (Branch, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeLeaf(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // Choice is `choice` (lang/go/internal/fixtures/schemas/fixture-b.cddl): a choice of ChoiceItem, Local, ChoiceEmpty and ChoiceMode, each held by value (a pointer to one is no alternative).
@@ -135,10 +134,9 @@ func DecodeChoice(v core.Value) (Choice, error) {
 		return ChoiceEmpty{}, nil
 	case 3:
 		return ChoiceMode{Value: fixturea.ModeOn}, nil
-	case 4:
+	default:
 		return ChoiceMode{Value: fixturea.ModeOff}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // Everything is `everything` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
@@ -706,6 +704,76 @@ func (OuterErrorBare) isOuterError() {}
 // Error is the kind and its fields.
 func (e OuterErrorBare) Error() string {
 	return fmt.Sprintf("Bare (limit: %v, mode: %v)", e.Limit, e.Mode)
+}
+
+// EncodeOuterError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of OuterError held by value, is a TypeMismatch.
+func EncodeOuterError(x OuterError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case OuterErrorWrap:
+		f0, err := core.EncodeLiteralText("Wrap", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := fixturea.EncodeInnerError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case OuterErrorBare:
+		f0, err := core.EncodeLiteralText("Bare", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeOptional(e.Limit, inner, core.Uint32In{Lo: 0, Hi: 1024}.Encode)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := fixturea.EncodeMode(e.Mode, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Opt("limit", f1), core.Req("mode", f2))
+	}
+	return core.Value{}, core.NoAlternative("OuterError")
+}
+
+// DecodeOuterError is the OuterError that v is, by its "kind" first.
+func DecodeOuterError(v core.Value) (OuterError, error) {
+	i, err := core.KindOf(v, []string{"Wrap", "Bare"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", fixturea.DecodeInnerError)
+		if err != nil {
+			return nil, err
+		}
+		return OuterErrorWrap{Err: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "limit", "mode")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.OptionalField(f, "limit", core.Uint32In{Lo: 0, Hi: 1024}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "mode", fixturea.DecodeMode)
+		if err != nil {
+			return nil, err
+		}
+		return OuterErrorBare{Limit: f0, Mode: f1}, nil
+	}
 }
 
 // OuterErrorKind is `outer-error-kind` (lang/go/internal/fixtures/schemas/fixture-b.cddl).

@@ -3,7 +3,7 @@
 ; families: `store-error` is a choice of maps, each led by a distinct "kind" literal, and `store-error-kind` lists the
 ; same kinds in the same order. The reference raises it (Scala `xyz.kd5ujc.storage.StoreError`), and a versioned
 ; trie's `Store` kind holds it (proofs-errors.cddl), so every SDK gets the type; no SDK has a store, and no vector pins
-; it. No codec is generated for a family.
+; it. The family has the generated codec every model has.
 
 ; Versions and generations are the store's own signed 64-bit counters (Scala `Long`, Rust `i64`, TypeScript `number`).
 ; A caller's key appears as its length and a preview of its first bytes' hex, never as itself (conformance.md section

@@ -60,12 +60,11 @@ impl c::Model for KesCheck {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["parameters", "generate", "load", "evolve", "verify"])? {
-            c::Alternative::Text(0) => Ok(Self::Parameters),
-            c::Alternative::Text(1) => Ok(Self::Generate),
-            c::Alternative::Text(2) => Ok(Self::Load),
-            c::Alternative::Text(3) => Ok(Self::Evolve),
-            c::Alternative::Text(4) => Ok(Self::Verify),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Parameters),
+            1 => Ok(Self::Generate),
+            2 => Ok(Self::Load),
+            3 => Ok(Self::Evolve),
+            _ => Ok(Self::Verify),
         }
     }
 }
@@ -109,10 +108,9 @@ impl c::Model for KesConstruction {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["dilf4s-sum", "dilf4s-product", "cardano-sum"])? {
-            c::Alternative::Text(0) => Ok(Self::Dilf4sSum),
-            c::Alternative::Text(1) => Ok(Self::Dilf4sProduct),
-            c::Alternative::Text(2) => Ok(Self::CardanoSum),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Dilf4sSum),
+            1 => Ok(Self::Dilf4sProduct),
+            _ => Ok(Self::CardanoSum),
         }
     }
 }
@@ -154,13 +152,12 @@ impl c::Model for KesOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["accepted", "rejected", "Malformed", "PeriodOutOfRange", "Exhausted", "InconsistentKey"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::Rejected),
-            c::Alternative::Text(2) => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::Malformed)),
-            c::Alternative::Text(3) => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::PeriodOutOfRange)),
-            c::Alternative::Text(4) => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::Exhausted)),
-            c::Alternative::Text(5) => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::InconsistentKey)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Accepted),
+            1 => Ok(Self::Rejected),
+            2 => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::Malformed)),
+            3 => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::PeriodOutOfRange)),
+            4 => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::Exhausted)),
+            _ => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::InconsistentKey)),
         }
     }
 }
@@ -202,10 +199,9 @@ impl c::Model for KesParameters {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["hash", "height"], &["hash", "height"]), (&["hash", "subHeight", "superHeight"], &["hash", "subHeight", "superHeight"]), (&["depth"], &["depth"])], &[])? {
-            c::Alternative::Record(0) => <KesSumParameters as c::Model>::from_value(value).map(Self::KesSumParameters),
-            c::Alternative::Record(1) => <KesProductParameters as c::Model>::from_value(value).map(Self::KesProductParameters),
-            c::Alternative::Record(2) => <KesCardanoParameters as c::Model>::from_value(value).map(Self::KesCardanoParameters),
-            other => Err(c::unknown_alternative(other)),
+            0 => <KesSumParameters as c::Model>::from_value(value).map(Self::KesSumParameters),
+            1 => <KesProductParameters as c::Model>::from_value(value).map(Self::KesProductParameters),
+            _ => <KesCardanoParameters as c::Model>::from_value(value).map(Self::KesCardanoParameters),
         }
     }
 }

@@ -15,7 +15,7 @@ const MaxPreviewCodePoints = 32
 // most that much of what the caller sent, however long the text was. The zero Preview is the preview of "".
 type Preview struct {
 	head   string
-	length int
+	length uint64
 }
 
 // PreviewOf is the preview of text: O(MaxPreviewCodePoints), its length read, not measured. Its head is a fresh copy,
@@ -51,17 +51,82 @@ func previewOfWTF8(text string) Preview {
 		}
 		head.WriteRune(r)
 	}
-	return Preview{head: head.String(), length: len(text)}
+	return Preview{head: head.String(), length: uint64(len(text))}
+}
+
+// MaxDecodedPreviewLength is the longest text a decoded Preview may describe: 2^53 - 1 UTF-8 bytes, which every SDK
+// holds exactly (docs/specs/conformance.md section 8).
+const MaxDecodedPreviewLength = 1<<53 - 1
+
+// previewDecoded is the Preview a codec decodes from its normative fields, exactly when PreviewOf could have produced
+// it from some text, else the refusal, in this order: a head of more than MaxPreviewCodePoints code points (counted
+// only that far); a length below the head's UTF-8 length; a head of fewer code points whose length says the text was
+// longer. A decoded head is well-formed UTF-8, so it holds no ill-formed sequence of its own. The head is copied.
+func previewDecoded(head string, length uint64) (Preview, error) {
+	points := 0
+	for range head {
+		if points > MaxPreviewCodePoints {
+			break
+		}
+		points++
+	}
+	bytes := uint64(len(head))
+	switch {
+	case points > MaxPreviewCodePoints:
+		return Preview{}, Failure(DecodeReasonInvalidPreview{Refusal: PreviewRefusalHeadTooLong})
+	case length < bytes:
+		return Preview{}, Failure(DecodeReasonInvalidPreview{Refusal: PreviewRefusalLengthBelowHead})
+	case points < MaxPreviewCodePoints && length > bytes:
+		return Preview{}, Failure(DecodeReasonInvalidPreview{Refusal: PreviewRefusalHeadNotFull})
+	}
+	return Preview{head: strings.Clone(head), length: length}, nil
+}
+
+// EncodePreview is p's normative fields, {"head": text, "length": uint} (docs/specs/conformance.md section 8): the
+// codec of an error's preview field. A length past MaxDecodedPreviewLength, which no decoder accepts, is a TypeMismatch.
+func EncodePreview(p Preview, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	head, err := EncodeText(p.head, inner)
+	if err != nil {
+		return Value{}, err
+	}
+	length, err := (Uint64In{Lo: 0, Hi: MaxDecodedPreviewLength}).Encode(p.length, inner)
+	if err != nil {
+		return Value{}, err
+	}
+	return inner.Record(Req("head", head), Req("length", length))
+}
+
+// DecodePreview is the Preview whose normative fields v holds, decoded only as PreviewOf could have built it: the
+// record's shape first (its keys, a text head, a length within MaxDecodedPreviewLength), then the preview's own checks
+// (DecodeReasonInvalidPreview).
+func DecodePreview(v Value) (Preview, error) {
+	f, err := RecordFields(v, "head", "length")
+	if err != nil {
+		return Preview{}, err
+	}
+	head, err := Required(f, "head", DecodeText)
+	if err != nil {
+		return Preview{}, err
+	}
+	length, err := Required(f, "length", Uint64In{Lo: 0, Hi: MaxDecodedPreviewLength}.Decode)
+	if err != nil {
+		return Preview{}, err
+	}
+	return previewDecoded(head, length)
 }
 
 // Head is the first MaxPreviewCodePoints code points.
 func (p Preview) Head() string { return p.head }
 
 // Length is the whole text's length in UTF-8 bytes.
-func (p Preview) Length() int { return p.length }
+func (p Preview) Length() uint64 { return p.length }
 
 // Truncated reports whether the text was longer than Head.
-func (p Preview) Truncated() bool { return len(p.head) < p.length }
+func (p Preview) Truncated() bool { return uint64(len(p.head)) < p.length }
 
 // String is the head quoted, "…" when truncated, and the length: "abc" (UTF-8 length 3).
 func (p Preview) String() string {
@@ -73,7 +138,7 @@ func (p Preview) String() string {
 		b.WriteString("…")
 	}
 	b.WriteString(" (UTF-8 length ")
-	b.WriteString(strconv.Itoa(p.length))
+	b.WriteString(strconv.FormatUint(p.length, 10))
 	b.WriteByte(')')
 	return b.String()
 }

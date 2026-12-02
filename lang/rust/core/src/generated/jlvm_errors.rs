@@ -99,6 +99,109 @@ impl core::fmt::Display for JlvmCryptoCause {
 
 impl core::error::Error for JlvmCryptoCause {}
 
+impl c::Model for JlvmCryptoCause {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Signing { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Signing"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW, a0, inner)?,
+            ]),
+            Self::Sigma { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Sigma"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::crypto_errors::SigmaError>::NEW, a0, inner)?,
+            ]),
+            Self::Zk { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Zk"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::crypto_errors::ZkError>::NEW, a0, inner)?,
+            ]),
+            Self::Groth16 { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Groth16"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::crypto_errors::Groth16Error>::NEW, a0, inner)?,
+            ]),
+            Self::Vrf { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Vrf"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::crypto_errors::VrfError>::NEW, a0, inner)?,
+            ]),
+            Self::Hash { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Hash"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::hash_errors::HashError>::NEW, a0, inner)?,
+            ]),
+            Self::Merkle { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Merkle"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::proofs_errors::MerkleError>::NEW, a0, inner)?,
+            ]),
+            Self::Trie { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Trie"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::proofs_errors::TrieError>::NEW, a0, inner)?,
+            ]),
+            Self::Poseidon { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Poseidon"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::proofs_errors::PoseidonError>::NEW, a0, inner)?,
+            ]),
+            Self::PoseidonMerkle { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("PoseidonMerkle"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::proofs_errors::PoseidonMerkleError>::NEW, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Signing", "Sigma", "Zk", "Groth16", "Vrf", "Hash", "Merkle", "Trie", "Poseidon", "PoseidonMerkle"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::CryptoError>::NEW)?;
+                Ok(Self::Signing { error: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::SigmaError>::NEW)?;
+                Ok(Self::Sigma { error: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::ZkError>::NEW)?;
+                Ok(Self::Zk { error: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::Groth16Error>::NEW)?;
+                Ok(Self::Groth16 { error: f0 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::VrfError>::NEW)?;
+                Ok(Self::Vrf { error: f0 })
+            },
+            5 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::hash_errors::HashError>::NEW)?;
+                Ok(Self::Hash { error: f0 })
+            },
+            6 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::proofs_errors::MerkleError>::NEW)?;
+                Ok(Self::Merkle { error: f0 })
+            },
+            7 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::proofs_errors::TrieError>::NEW)?;
+                Ok(Self::Trie { error: f0 })
+            },
+            8 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::proofs_errors::PoseidonError>::NEW)?;
+                Ok(Self::Poseidon { error: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::proofs_errors::PoseidonMerkleError>::NEW)?;
+                Ok(Self::PoseidonMerkle { error: f0 })
+            },
+        }
+    }
+}
+
 impl From<super::crypto_errors::CryptoError> for JlvmCryptoCause {
     fn from(error: super::crypto_errors::CryptoError) -> Self {
         Self::Signing { error }
@@ -202,17 +305,16 @@ impl c::Model for JlvmCryptoCauseKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Signing", "Sigma", "Zk", "Groth16", "Vrf", "Hash", "Merkle", "Trie", "Poseidon", "PoseidonMerkle"])? {
-            c::Alternative::Text(0) => Ok(Self::Signing),
-            c::Alternative::Text(1) => Ok(Self::Sigma),
-            c::Alternative::Text(2) => Ok(Self::Zk),
-            c::Alternative::Text(3) => Ok(Self::Groth16),
-            c::Alternative::Text(4) => Ok(Self::Vrf),
-            c::Alternative::Text(5) => Ok(Self::Hash),
-            c::Alternative::Text(6) => Ok(Self::Merkle),
-            c::Alternative::Text(7) => Ok(Self::Trie),
-            c::Alternative::Text(8) => Ok(Self::Poseidon),
-            c::Alternative::Text(9) => Ok(Self::PoseidonMerkle),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Signing),
+            1 => Ok(Self::Sigma),
+            2 => Ok(Self::Zk),
+            3 => Ok(Self::Groth16),
+            4 => Ok(Self::Vrf),
+            5 => Ok(Self::Hash),
+            6 => Ok(Self::Merkle),
+            7 => Ok(Self::Trie),
+            8 => Ok(Self::Poseidon),
+            _ => Ok(Self::PoseidonMerkle),
         }
     }
 }
@@ -339,6 +441,105 @@ impl core::fmt::Display for JlvmError {
 
 impl core::error::Error for JlvmError {}
 
+impl c::Model for JlvmError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Malformed { message: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Malformed"), &(), inner)?,
+                c::field("message", &c::Text, a0, inner)?,
+            ]),
+            Self::Type { op: a0, message: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Type"), &(), inner)?,
+                c::field("op", &c::ModelOf::<JlvmSite>::NEW, a0, inner)?,
+                c::field("message", &c::Text, a1, inner)?,
+            ]),
+            Self::Arity { op: a0, message: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Arity"), &(), inner)?,
+                c::field("op", &c::ModelOf::<JlvmSite>::NEW, a0, inner)?,
+                c::field("message", &c::Text, a1, inner)?,
+            ]),
+            Self::Arithmetic { op: a0, message: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Arithmetic"), &(), inner)?,
+                c::field("op", &c::ModelOf::<JlvmSite>::NEW, a0, inner)?,
+                c::field("message", &c::Text, a1, inner)?,
+            ]),
+            Self::Domain { op: a0, message: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Domain"), &(), inner)?,
+                c::field("op", &c::ModelOf::<JlvmSite>::NEW, a0, inner)?,
+                c::field("message", &c::Text, a1, inner)?,
+            ]),
+            Self::Crypto { op: a0, message: a1, cause: a2 } => c::record([
+                c::field("kind", &c::LiteralText("Crypto"), &(), inner)?,
+                c::field("op", &c::ModelOf::<JlvmSite>::NEW, a0, inner)?,
+                c::field("message", &c::Text, a1, inner)?,
+                c::optional_field("cause", &c::ModelOf::<JlvmCryptoCause>::NEW, a2.as_ref(), inner)?,
+            ]),
+            Self::Limit { message: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Limit"), &(), inner)?,
+                c::field("message", &c::Text, a0, inner)?,
+            ]),
+            Self::OutOfGas { required: a0, available: a1 } => c::record([
+                c::field("kind", &c::LiteralText("OutOfGas"), &(), inner)?,
+                c::field("required", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("available", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Malformed", "Type", "Arity", "Arithmetic", "Domain", "Crypto", "Limit", "OutOfGas"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "message"])?;
+                let f0 = fields.required("message", &c::Text)?;
+                Ok(Self::Malformed { message: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "op", "message"])?;
+                let f0 = fields.required("op", &c::ModelOf::<JlvmSite>::NEW)?;
+                let f1 = fields.required("message", &c::Text)?;
+                Ok(Self::Type { op: f0, message: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "op", "message"])?;
+                let f0 = fields.required("op", &c::ModelOf::<JlvmSite>::NEW)?;
+                let f1 = fields.required("message", &c::Text)?;
+                Ok(Self::Arity { op: f0, message: f1 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "op", "message"])?;
+                let f0 = fields.required("op", &c::ModelOf::<JlvmSite>::NEW)?;
+                let f1 = fields.required("message", &c::Text)?;
+                Ok(Self::Arithmetic { op: f0, message: f1 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "op", "message"])?;
+                let f0 = fields.required("op", &c::ModelOf::<JlvmSite>::NEW)?;
+                let f1 = fields.required("message", &c::Text)?;
+                Ok(Self::Domain { op: f0, message: f1 })
+            },
+            5 => {
+                let fields = c::Fields::of(value, &["kind", "op", "message", "cause"])?;
+                let f0 = fields.required("op", &c::ModelOf::<JlvmSite>::NEW)?;
+                let f1 = fields.required("message", &c::Text)?;
+                let f2 = fields.optional("cause", &c::ModelOf::<JlvmCryptoCause>::NEW)?;
+                Ok(Self::Crypto { op: f0, message: f1, cause: f2 })
+            },
+            6 => {
+                let fields = c::Fields::of(value, &["kind", "message"])?;
+                let f0 = fields.required("message", &c::Text)?;
+                Ok(Self::Limit { message: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "required", "available"])?;
+                let f0 = fields.required("required", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("available", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::OutOfGas { required: f0, available: f1 })
+            },
+        }
+    }
+}
+
 /// `jlvm-error-kind` (`shared/schemas/jlvm-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum JlvmErrorKind {
@@ -376,15 +577,14 @@ impl c::Model for JlvmErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Malformed", "Type", "Arity", "Arithmetic", "Domain", "Crypto", "Limit", "OutOfGas"])? {
-            c::Alternative::Text(0) => Ok(Self::Malformed),
-            c::Alternative::Text(1) => Ok(Self::Type),
-            c::Alternative::Text(2) => Ok(Self::Arity),
-            c::Alternative::Text(3) => Ok(Self::Arithmetic),
-            c::Alternative::Text(4) => Ok(Self::Domain),
-            c::Alternative::Text(5) => Ok(Self::Crypto),
-            c::Alternative::Text(6) => Ok(Self::Limit),
-            c::Alternative::Text(7) => Ok(Self::OutOfGas),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Malformed),
+            1 => Ok(Self::Type),
+            2 => Ok(Self::Arity),
+            3 => Ok(Self::Arithmetic),
+            4 => Ok(Self::Domain),
+            5 => Ok(Self::Crypto),
+            6 => Ok(Self::Limit),
+            _ => Ok(Self::OutOfGas),
         }
     }
 }
@@ -431,102 +631,101 @@ impl c::Model for JlvmSite {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"])? {
-            c::Alternative::Text(0) => Ok(Self::Var),
-            c::Alternative::Text(1) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::If)),
-            c::Alternative::Text(2) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::And)),
-            c::Alternative::Text(3) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Or)),
-            c::Alternative::Text(4) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Not)),
-            c::Alternative::Text(5) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Truthy)),
-            c::Alternative::Text(6) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Default)),
-            c::Alternative::Text(7) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Let)),
-            c::Alternative::Text(8) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Eq)),
-            c::Alternative::Text(9) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ne)),
-            c::Alternative::Text(10) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::StrictEq)),
-            c::Alternative::Text(11) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::StrictNe)),
-            c::Alternative::Text(12) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Lt)),
-            c::Alternative::Text(13) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Le)),
-            c::Alternative::Text(14) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Gt)),
-            c::Alternative::Text(15) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ge)),
-            c::Alternative::Text(16) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Add)),
-            c::Alternative::Text(17) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Sub)),
-            c::Alternative::Text(18) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Mul)),
-            c::Alternative::Text(19) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Div)),
-            c::Alternative::Text(20) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Mod)),
-            c::Alternative::Text(21) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Min)),
-            c::Alternative::Text(22) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Max)),
-            c::Alternative::Text(23) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Abs)),
-            c::Alternative::Text(24) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Round)),
-            c::Alternative::Text(25) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::RoundHalfUp)),
-            c::Alternative::Text(26) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Floor)),
-            c::Alternative::Text(27) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ceil)),
-            c::Alternative::Text(28) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Pow)),
-            c::Alternative::Text(29) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Map)),
-            c::Alternative::Text(30) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Filter)),
-            c::Alternative::Text(31) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Reduce)),
-            c::Alternative::Text(32) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::All)),
-            c::Alternative::Text(33) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Some)),
-            c::Alternative::Text(34) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::None)),
-            c::Alternative::Text(35) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Find)),
-            c::Alternative::Text(36) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Count)),
-            c::Alternative::Text(37) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Merge)),
-            c::Alternative::Text(38) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::In)),
-            c::Alternative::Text(39) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Intersect)),
-            c::Alternative::Text(40) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Unique)),
-            c::Alternative::Text(41) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Slice)),
-            c::Alternative::Text(42) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Reverse)),
-            c::Alternative::Text(43) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Flatten)),
-            c::Alternative::Text(44) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Length)),
-            c::Alternative::Text(45) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Cat)),
-            c::Alternative::Text(46) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Substr)),
-            c::Alternative::Text(47) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Lower)),
-            c::Alternative::Text(48) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Upper)),
-            c::Alternative::Text(49) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Join)),
-            c::Alternative::Text(50) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Split)),
-            c::Alternative::Text(51) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Trim)),
-            c::Alternative::Text(52) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::StartsWith)),
-            c::Alternative::Text(53) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::EndsWith)),
-            c::Alternative::Text(54) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Keys)),
-            c::Alternative::Text(55) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Values)),
-            c::Alternative::Text(56) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Entries)),
-            c::Alternative::Text(57) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Get)),
-            c::Alternative::Text(58) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Has)),
-            c::Alternative::Text(59) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Set)),
-            c::Alternative::Text(60) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Unset)),
-            c::Alternative::Text(61) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Exists)),
-            c::Alternative::Text(62) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Missing)),
-            c::Alternative::Text(63) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MissingSome)),
-            c::Alternative::Text(64) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TypeOf)),
-            c::Alternative::Text(65) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Hex)),
-            c::Alternative::Text(66) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Unhex)),
-            c::Alternative::Text(67) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::HexToInt)),
-            c::Alternative::Text(68) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BytesToInt)),
-            c::Alternative::Text(69) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::IntToBytes)),
-            c::Alternative::Text(70) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Sha256)),
-            c::Alternative::Text(71) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Sha3_256)),
-            c::Alternative::Text(72) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Keccak256)),
-            c::Alternative::Text(73) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Blake2b256)),
-            c::Alternative::Text(74) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ed25519Verify)),
-            c::Alternative::Text(75) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ed25519VerifyStrict)),
-            c::Alternative::Text(76) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Secp256k1Verify)),
-            c::Alternative::Text(77) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bip340Verify)),
-            c::Alternative::Text(78) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ecrecover)),
-            c::Alternative::Text(79) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsVerify)),
-            c::Alternative::Text(80) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsAggregateVerify)),
-            c::Alternative::Text(81) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Poseidon)),
-            c::Alternative::Text(82) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::PmtVerify)),
-            c::Alternative::Text(83) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Groth16Verify)),
-            c::Alternative::Text(84) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::EcvrfVerify)),
-            c::Alternative::Text(85) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Add)),
-            c::Alternative::Text(86) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Mul)),
-            c::Alternative::Text(87) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Pairing)),
-            c::Alternative::Text(88) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SchnorrVerify)),
-            c::Alternative::Text(89) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SigmaVerify)),
-            c::Alternative::Text(90) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleVerify)),
-            c::Alternative::Text(91) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleConsistencyVerify)),
-            c::Alternative::Text(92) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieVerify)),
-            c::Alternative::Text(93) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TriePrefixVerify)),
-            c::Alternative::Text(94) => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieRangeVerify)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Var),
+            1 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::If)),
+            2 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::And)),
+            3 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Or)),
+            4 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Not)),
+            5 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Truthy)),
+            6 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Default)),
+            7 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Let)),
+            8 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Eq)),
+            9 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ne)),
+            10 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::StrictEq)),
+            11 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::StrictNe)),
+            12 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Lt)),
+            13 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Le)),
+            14 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Gt)),
+            15 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ge)),
+            16 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Add)),
+            17 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Sub)),
+            18 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Mul)),
+            19 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Div)),
+            20 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Mod)),
+            21 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Min)),
+            22 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Max)),
+            23 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Abs)),
+            24 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Round)),
+            25 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::RoundHalfUp)),
+            26 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Floor)),
+            27 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ceil)),
+            28 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Pow)),
+            29 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Map)),
+            30 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Filter)),
+            31 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Reduce)),
+            32 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::All)),
+            33 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Some)),
+            34 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::None)),
+            35 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Find)),
+            36 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Count)),
+            37 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Merge)),
+            38 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::In)),
+            39 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Intersect)),
+            40 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Unique)),
+            41 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Slice)),
+            42 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Reverse)),
+            43 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Flatten)),
+            44 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Length)),
+            45 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Cat)),
+            46 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Substr)),
+            47 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Lower)),
+            48 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Upper)),
+            49 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Join)),
+            50 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Split)),
+            51 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Trim)),
+            52 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::StartsWith)),
+            53 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::EndsWith)),
+            54 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Keys)),
+            55 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Values)),
+            56 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Entries)),
+            57 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Get)),
+            58 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Has)),
+            59 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Set)),
+            60 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Unset)),
+            61 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Exists)),
+            62 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Missing)),
+            63 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MissingSome)),
+            64 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TypeOf)),
+            65 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Hex)),
+            66 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Unhex)),
+            67 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::HexToInt)),
+            68 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BytesToInt)),
+            69 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::IntToBytes)),
+            70 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Sha256)),
+            71 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Sha3_256)),
+            72 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Keccak256)),
+            73 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Blake2b256)),
+            74 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ed25519Verify)),
+            75 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ed25519VerifyStrict)),
+            76 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Secp256k1Verify)),
+            77 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bip340Verify)),
+            78 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Ecrecover)),
+            79 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsVerify)),
+            80 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::BlsAggregateVerify)),
+            81 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Poseidon)),
+            82 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::PmtVerify)),
+            83 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Groth16Verify)),
+            84 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::EcvrfVerify)),
+            85 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Add)),
+            86 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Mul)),
+            87 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::Bn254Pairing)),
+            88 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SchnorrVerify)),
+            89 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::SigmaVerify)),
+            90 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleVerify)),
+            91 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::MerkleConsistencyVerify)),
+            92 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieVerify)),
+            93 => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TriePrefixVerify)),
+            _ => Ok(Self::JlvmOp(super::jlvm::JlvmOp::TrieRangeVerify)),
         }
     }
 }
