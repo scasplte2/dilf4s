@@ -23,8 +23,8 @@ use dilf4s_proofs::versioned::{
 use pyo3::prelude::*;
 
 use crate::boundary::{
-    Fail, Module, Reads, bytes, bytes_len, call, instance, items, mismatch, name, py_bool, py_bytes, py_none, py_str,
-    py_tuple, py_u64, tuple_of, u64_arg, value,
+    Fail, Module, Reads, bytes, bytes_len, call, instance, items, items_lazily, mismatch, name, py_bool, py_bytes,
+    py_none, py_str, py_tuple, py_u64, tuple_of, u64_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -213,6 +213,8 @@ trait Vt: Send + Sync {
 /// A snapshot read chunk by chunk: each chunk's bytes are decoded and checked before the next is read, and the
 /// entries are kept only by the reader, which ends in a replica whose roots it has rebuilt.
 trait Restoring: Send {
+    /// Refuses a chunk of `len` bytes over the wire limit, before it is read.
+    fn admit(&self, len: usize) -> R<()>;
     fn feed(&mut self, chunk: &[u8]) -> R<()>;
     fn finish(self: Box<Self>) -> R<Box<dyn Copy_>>;
 }
@@ -230,6 +232,10 @@ where
     K::Version: Send + Sync,
     H::Output: Send + Sync,
 {
+    fn admit(&self, len: usize) -> R<()> {
+        Ok(self.vt.check_chunk_len(len)?)
+    }
+
     fn feed(&mut self, chunk: &[u8]) -> R<()> {
         Ok(self.reader.feed(self.vt.decode_chunk(chunk)?)?)
     }
@@ -997,12 +1003,14 @@ impl PyReplica {
             let t = vt_of(vt)?;
             let budget = budget_arg(max_items, max_bytes)?;
             let head = t.head_arg(trusted)?;
-            let objs = items(chunks, "the chunks")?;
+            let objs = items_lazily(chunks, "the chunks")?;
             let mut reader = t.vt.restore(&head, budget).map_err(fail(py))?;
-            for c in &objs {
-                // a fresh read each: a chunk's copy, if it needs one, is dropped once it is fed
+            for c in objs {
+                // measured before it is copied, and a fresh read each: a chunk's copy, if it needs one, is dropped
+                // once it is fed; no item after a refused one is reached
+                reader.admit(bytes_len(&c)?).map_err(fail(py))?;
                 let mut reads = Reads::default();
-                let chunk = reads.read(c)?;
+                let chunk = reads.read(&c)?;
                 let b = reads.get(&chunk);
                 py.detach(|| reader.feed(b)).map_err(fail(py))?;
             }

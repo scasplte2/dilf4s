@@ -19,7 +19,14 @@ final case class Snapshot[V, H](head: Head[V, H], entries: List[(StateKey, Canon
  * A receiver's budget for one snapshot (docs/specs/versioned-trie.md §7): at most `items` items and `bytes` bytes,
  * totals over the state and the history together, each limit from 0 to [[SnapshotBudget.MaxLimit]].
  */
-final case class SnapshotBudget private (items: Long, bytes: Long)
+final class SnapshotBudget private (val items: Long, val bytes: Long) {
+  override def equals(other: Any): Boolean = other match {
+    case b: SnapshotBudget => b.items == items && b.bytes == bytes
+    case _                 => false
+  }
+  override def hashCode: Int = (items, bytes).hashCode
+  override def toString: String = s"SnapshotBudget($items, $bytes)"
+}
 
 object SnapshotBudget {
 
@@ -32,10 +39,10 @@ object SnapshotBudget {
   def of(items: Long, bytes: Long): Either[OutOfRange, SnapshotBudget] =
     if (items < 0L || items > MaxLimit) OutOfRange(SnapshotResource.Items, items).asLeft
     else if (bytes < 0L || bytes > MaxLimit) OutOfRange(SnapshotResource.Bytes, bytes).asLeft
-    else SnapshotBudget(items, bytes).asRight
+    else new SnapshotBudget(items, bytes).asRight
 
   /** The largest budget: for a snapshot the caller already trusts to fit, such as its own. */
-  val Largest: SnapshotBudget = SnapshotBudget(MaxLimit, MaxLimit)
+  val Largest: SnapshotBudget = new SnapshotBudget(MaxLimit, MaxLimit)
 }
 
 /**
@@ -249,9 +256,15 @@ final class SnapshotReader[V, H] private (
 
   /** [[finish]], with the snapshot it has checked, for a store to stage. */
   private[versioned] def verified(implicit T: TrieHashing[H]): Either[VersionedTrieError, (Replica[V, H], Snapshot[V, H])] =
+    verifiedIn(Replica.keyOrder)
+
+  /** [[verified]] with the replica's values in `order` (the test seam of `Replica.emptyIn`). */
+  private[versioned] def verifiedIn(
+    order: Ordering[StateKey]
+  )(implicit T: TrieHashing[H]): Either[VersionedTrieError, (Replica[V, H], Snapshot[V, H])] =
     if (stage == Stage.Done) {
       val snapshot = Snapshot(trusted, entries.toList, history.toList)
-      Replica.rebuild(trusted, snapshot, Replica.keyOrder).map(_ -> snapshot)
+      Replica.rebuild(trusted, snapshot, order).map(_ -> snapshot)
     } else malformed(SnapshotRefusal.IncompleteHistory)
 }
 

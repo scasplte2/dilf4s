@@ -9,6 +9,7 @@ from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import state_key as state_key_errors
 from dilf4s.errors import trie as trie_errors
 from dilf4s.errors import versioned_trie as vt_errors
+from dilf4s.errors.canonical import TypeMismatch
 from dilf4s.proofs import (
     MAX_PROOF_WEIGHT,
     VERSIONED_MAX_VALUE_BYTES,
@@ -156,9 +157,25 @@ def test_restore_is_bounded_by_the_callers_budget() -> None:
 
 def test_a_budget_limit_is_an_int_up_to_2_53_minus_1() -> None:
     chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
-    for items, size in [(2**53, ANY), (ANY, 2**53), (-1, ANY), (ANY, "1")]:
+    over_items = TypeMismatch(reason="expected max_items: an int from 0 to 2**53 - 1")
+    over_bytes = TypeMismatch(reason="expected max_bytes: an int from 0 to 2**53 - 1")
+    for items, size, expected in [
+        (2**53, ANY, over_items),
+        (ANY, 2**53, over_bytes),
+        (-1, ANY, over_items),
+        (ANY, "1", over_bytes),
+    ]:
         refusal = err(Replica.restore(VT, FINAL, chunks, items, size), "out of range")  # type: ignore[arg-type]
-        assert kind_of(refusal) == "TypeMismatch", (items, size)
+        assert refusal == expected, (items, size)
+
+
+def test_restore_measures_a_chunk_before_copying_it_and_reads_no_item_after_a_refusal() -> None:
+    """A bytearray over the 4 MiB chunk limit is refused by its length, before it is copied; the item after it, which
+    is not bytes, is never reached."""
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    huge = bytearray(4 * 1024 * 1024 + 1)
+    refusal = err(Replica.restore(VT, FINAL, [chunks[0], huge, "not bytes"], ANY, ANY), "too large")  # type: ignore[type-var]
+    assert refusal == vt_errors.TooLarge(what="a snapshot chunk", limit=4 * 1024 * 1024)
 
 
 def test_state_keys_namespaces_and_their_bytes() -> None:

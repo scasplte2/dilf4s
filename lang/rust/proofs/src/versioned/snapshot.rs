@@ -215,14 +215,22 @@ fn increasing(
 }
 
 impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
-    /// A snapshot chunk from canonical CBOR, refused by size before it is decoded. Order is the reader's to check.
-    pub fn decode_chunk(&self, bytes: &[u8]) -> Result<SnapshotChunk<K::Version, H>, VersionedTrieError> {
-        if !u64::try_from(bytes.len()).is_ok_and(|n| n <= MAX_CHUNK_BYTES) {
-            return Err(VersionedTrieError::TooLarge {
+    /// Refuses a snapshot chunk of `len` bytes over `MAX_CHUNK_BYTES`, as [`Self::decode_chunk`] does, so a caller
+    /// can refuse it before reading or copying it.
+    pub fn check_chunk_len(&self, len: usize) -> Result<(), VersionedTrieError> {
+        if u64::try_from(len).is_ok_and(|n| n <= MAX_CHUNK_BYTES) {
+            Ok(())
+        } else {
+            Err(VersionedTrieError::TooLarge {
                 what: alloc::string::String::from("a snapshot chunk"),
                 limit: MAX_CHUNK_BYTES,
-            });
+            })
         }
+    }
+
+    /// A snapshot chunk from canonical CBOR, refused by size before it is decoded. Order is the reader's to check.
+    pub fn decode_chunk(&self, bytes: &[u8]) -> Result<SnapshotChunk<K::Version, H>, VersionedTrieError> {
+        self.check_chunk_len(bytes.len())?;
         let value = cbor::decode(bytes).map_err(malformed)?;
         Ok(match w::VersionedTrieSnapshotChunk::from_value(&value).map_err(malformed)? {
             w::VersionedTrieSnapshotChunk::VersionedTrieSnapshotHead(h) => {

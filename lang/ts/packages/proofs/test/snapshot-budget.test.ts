@@ -86,7 +86,9 @@ describe("snapshot reader budget", () => {
     expect(expectErr(noBytes.feed({ kind: "state", entries: [entries[1], entries[0]] }), "key order before byte budget")).toEqual({ kind: "Malformed", reason: "snapshot: key 61 does not follow 626262" });
     expect(expectErr(noBytes.feed({ kind: "history", versions: [[3n, head.stateRoot]] }), "version after head before byte budget")).toEqual({ kind: "Malformed", reason: "snapshot: version 0003 is after the head" });
     expect(expectErr(noBytes.feed({ kind: "history", versions: [[head.version, profile.hashing.empty]] }), "head state root before byte budget")).toEqual({ kind: "Malformed", reason: "snapshot: the head version has another state root" });
-    expect(expectErr(zero.feedBytes(wireHistory([[1n, Uint8Array.of(0)]])), "wire item budget before digest width")).toEqual(exceeded("items", 0, 1n));
+    // a root of the wrong size is refused as the wire decodes it, before the item total, as Rust and Scala refuse it
+    expect(expectErr(zero.feedBytes(wireHistory([[1n, Uint8Array.of(0)]])), "digest width before wire item budget")).toEqual({ kind: "Malformed", reason: "a digest is 32 bytes, got 1" });
+    expect(expectErr(zero.feedBytes(wireHistory([[1n, head.stateRoot]])), "wire item budget")).toEqual(exceeded("items", 0, 1n));
   });
 
   it("checks the budget before reading the head, iterator, or snapshot object", () => {

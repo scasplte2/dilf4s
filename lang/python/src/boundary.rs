@@ -510,6 +510,19 @@ pub(crate) fn items<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Vec<Boun
     obj.cast::<PyList>().map(|l| l.iter().collect()).map_err(|_| not_items(obj.py(), what))
 }
 
+/// The items of a sequence argument, one at a time, none collected: a list's items as it holds them when each is
+/// reached, or a tuple's.
+pub(crate) fn items_lazily<'py>(
+    obj: &Bound<'py, PyAny>,
+    what: &str,
+) -> Result<Box<dyn Iterator<Item = Bound<'py, PyAny>> + 'py>, Fail<'py>> {
+    if let Ok(t) = obj.cast::<PyTuple>() {
+        return Ok(Box::new(t.clone().into_iter()));
+    }
+    let list = obj.cast::<PyList>().map_err(|_| not_items(obj.py(), what))?;
+    Ok(Box::new(list.clone().into_iter()))
+}
+
 /// The items of a sequence argument holding at most `max`, or the count of one holding more, which is refused by its
 /// count with none of its items read: an argument refused for its count alone costs only that.
 pub(crate) fn items_within<'py>(

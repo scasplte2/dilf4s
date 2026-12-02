@@ -1391,7 +1391,7 @@ export class SnapshotReader<V> {
     if (length < 1 || length > MAX_CHUNK_ENTRIES) {
       return { kind: "Malformed", reason: `snapshot: a ${kind} chunk holds 1..${MAX_CHUNK_ENTRIES.toString()} items, not ${length.toString()}` };
     }
-    return this.#overBudget("items", length);
+    return undefined;
   }
 
   #keep(data: BufferedData<V>, items: number, bytes: number, changes: Partial<ReaderProgress<V>>): C<SnapshotReader<V>> {
@@ -1428,6 +1428,9 @@ export class SnapshotReader<V> {
     if (chunk.kind === "head") return bad("it has one head");
     if (stage === "state" && chunk.kind === "state") {
       const es = chunk.entries;
+      // placed and of 1..1024 items: the item total, before its entries' rules (versioned-trie.md §7)
+      const overItems = this.#overBudget("items", es.length);
+      if (overItems !== undefined) return err(overItems);
       let bytes = 0;
       for (const [k, v] of es) {
         if (v.kind === "null") return bad(`${k.preview().short()} is null`);
@@ -1462,6 +1465,9 @@ export class SnapshotReader<V> {
       sized.push([u, s, k]);
       bytes += k.length + s.length;
     }
+    // well formed as the wire decodes it (versions and roots of their sizes): the item total, before its rules
+    const overItems = this.#overBudget("items", vs.length);
+    if (overItems !== undefined) return err(overItems);
     // the trusted head's version encoded once, for the first history chunk, and carried: never read again
     const hk = headKey === undefined ? key.encode(this.#trusted.version) : ok(headKey);
     if (!hk.ok) return hk;
@@ -1520,7 +1526,8 @@ export class SnapshotReader<V> {
     let reader = initial;
     for (let start = 0; start < length; start += MAX_CHUNK_ENTRIES) {
       const end = Math.min(start + MAX_CHUNK_ENTRIES, length);
-      const outside = reader.#checkChunkSize(kind, end - start);
+      // a caller's array is not walked past a refusal its length alone shows: the chunk's count, then the item total
+      const outside = reader.#checkChunkSize(kind, end - start) ?? reader.#overBudget("items", end - start);
       if (outside !== undefined) return err(outside);
       const items = readArrayItems(x, what, item, start, end);
       if (!items.ok) return items;

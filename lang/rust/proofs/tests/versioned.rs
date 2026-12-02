@@ -30,12 +30,12 @@ use dilf4s_core::generated::versioned_trie_vectors::{
 use dilf4s_core::hash::{Digest, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::trie::{TrieErrorKind, TrieProof};
-use dilf4s_proofs::versioned::VersionedTrieErrorKind;
 use dilf4s_proofs::versioned::{
     BytesKey, Head, Replica, Snapshot, SnapshotBudget, SnapshotBudgetOutOfRange, SnapshotChunk, SnapshotError,
     SnapshotResource, StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionedTrie, VersionedTrieError,
     VersionedTrieProof,
 };
+use dilf4s_proofs::versioned::{VersionedTrieErrorKind, VtRootComponent};
 
 type H = Sha256;
 type Vt = VersionedTrie<U64Key, H>;
@@ -311,10 +311,16 @@ fn snapshot_restores_the_root() {
     // reader ends only in a replica, so no entry of it is ever handed out
     let mut forged = snapshot.clone();
     forged.entries[0].1 = Value::int(12345);
-    assert_eq!(
-        refused_kind(Replica::from_snapshot(&vt, trusted.clone(), any(), &forged)),
-        VersionedTrieErrorKind::RootMismatch
-    );
+    let forged_state = |e: SnapshotError| match e.into_wire() {
+        VersionedTrieError::RootMismatch { component, expected, computed } => {
+            assert_eq!(component, VtRootComponent::State, "the state root is rebuilt first");
+            assert_eq!(expected, dilf4s_core::hex::encode(trusted.state_root.as_bytes()), "the trusted root");
+            assert_ne!(computed, expected, "the forged entries rebuild another root");
+            computed
+        }
+        other => panic!("expected a state RootMismatch, got {other:?}"),
+    };
+    let whole_computed = forged_state(refusal(Replica::from_snapshot(&vt, trusted.clone(), any(), &forged)));
     let mut forged_chunks = chunks.clone();
     if let SnapshotChunk::State(es) = &mut forged_chunks[first_state] {
         es[0].1 = Value::int(12345);
@@ -323,7 +329,7 @@ fn snapshot_restores_the_root() {
     for c in forged_chunks {
         reader.feed(c).unwrap();
     }
-    assert_eq!(refused_kind(reader.finish()), VersionedTrieErrorKind::RootMismatch);
+    assert_eq!(forged_state(refusal(reader.finish())), whole_computed, "streamed or whole, the same forged root");
     // a chunk over 4 MiB is refused before decoding
     assert_eq!(vt.decode_chunk(&vec![0u8; (1 << 22) + 1]).unwrap_err().kind(), VersionedTrieErrorKind::TooLarge);
     assert_eq!(vt.decode_chunk(&[0xff]).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
@@ -374,7 +380,11 @@ fn snapshot_budget() {
             reached: state_items + charges[first_history].0,
         }
     );
-    assert_eq!(refused_kind(reader.finish()), VersionedTrieErrorKind::Malformed, "the refused chunk was not kept");
+    assert_eq!(
+        refusal(reader.finish()).into_wire(),
+        VersionedTrieError::Malformed { reason: "snapshot: it ends before the head version".into() },
+        "the refused chunk was not kept"
+    );
     // a zero budget refuses the first state chunk, with nothing kept
     assert_eq!(
         refusal(read(budget(0, bytes))),

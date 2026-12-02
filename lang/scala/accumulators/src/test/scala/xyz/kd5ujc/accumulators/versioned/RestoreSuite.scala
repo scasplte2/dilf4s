@@ -334,19 +334,35 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
         a      <- fresh
         heads  <- commitAll(a._2, List(1L -> (Batch.put(key("a"), int(1)) ++ Batch.put(key("b"), int(2)))))
         chunks <- a._2.snapshot(1).compile.toList
-      } yield (heads.last, chunks)
+        // the state root the forged entries rebuild: a store that committed them
+        f      <- fresh
+        forged <- commitAll(f._2, List(1L -> (Batch.put(key("a"), int(9)) ++ Batch.put(key("b"), int(2)))))
+      } yield (heads.last, chunks, forged.last.stateRoot)
     }) {
-      case (head, chunks) =>
+      case (head, chunks, forgedRoot) =>
         val forged = chunks.map {
           case SnapshotChunk.State(Vector((k, _))) if k == key("a") => SnapshotChunk.State[Long, H](Vector(k -> int(9)))
           case c                                                    => c
         }
         expect
           .same(
-            Some(VersionedTrieErrorKind.RootMismatch),
-            Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(forged)).left.toOption.map(_.kind)
+            Left(VersionedTrieError.rootMismatch(VtRootComponent.State, Some(head.stateRoot.bytes), Some(forgedRoot.bytes))),
+            Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(forged)).map(_.head)
           )
-          .and(expect(Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(chunks)).isRight, "the honest snapshot"))
+          .and(expect.same(Right(Some(head)), Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(chunks)).map(_.head)))
+          // a whole snapshot whose history ends before the trusted version is incomplete, though its roots rebuild
+          .and(
+            expect.same(
+              Left(VersionedTrieError.Malformed(MalformedReason.Snapshot(SnapshotRefusal.IncompleteHistory))),
+              Replica
+                .fromSnapshot(
+                  head.copy(version = 2L),
+                  SnapshotBudget.Largest,
+                  Snapshot(head, List(key("a") -> int(1), key("b") -> int(2)), List(1L -> head.stateRoot))
+                )
+                .map(_.head)
+            )
+          )
     }
   }
 

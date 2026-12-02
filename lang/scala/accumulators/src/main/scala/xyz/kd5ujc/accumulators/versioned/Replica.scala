@@ -72,7 +72,8 @@ object Replica {
     // every structural check of the incremental reader: order, sizes, no nulls, the budget, the history ending at the head
     Snapshot
       .feedAll(SnapshotReader.start(trusted, budget), Snapshot.lazyChunks(trusted, snapshot))
-      .flatMap(_ => rebuild(trusted, snapshot.copy(head = trusted), order))
+      .flatMap(_.verifiedIn(order))
+      .map(_._1)
 
   /**
    * The replica of a snapshot the reader has checked (keys and versions strictly increase, the history ends at the
