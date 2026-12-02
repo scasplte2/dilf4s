@@ -45,7 +45,7 @@ export function verifyZip215(key: Uint8Array, message: Uint8Array, signature: Ui
 }
 
 /** A canonical encoding (`y < p`, no sign bit on `x = 0`) of a point not of small order. */
-const strictPoint = (bytes: Uint8Array): boolean => {
+export const strictPoint = (bytes: Uint8Array): boolean => {
   const p = decodeZip215(bytes);
   return p !== undefined && equal(p.toBytes(), bytes) && !isSmallOrder(p);
 };

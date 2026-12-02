@@ -61,7 +61,8 @@ Strict verification accepts a signature only if ZIP-215 accepts it. ZIP-215 also
 small-order points when its own checks pass, and strict verification refuses them. Among them is the all-zero
 signature under a small-order key. Both rules are cofactored, so a mixed-order `A` or `R` (a canonical point with a
 torsion component) fails neither of them by itself, and verifies when the remaining checks pass. The libsodium rule
-above, as this specification defines it, is cofactorless and refuses such a signature. Use ZIP-215 where every node must reach the same verdict, as in
+above, as this specification defines it, checks the cofactorless equation, so a mixed-order signature passes it only
+when the torsion components of `R` and `[k]A` cancel. Use ZIP-215 where every node must reach the same verdict, as in
 consensus and batch verification. Use strict verification where a signature must bind its key: under ZIP-215, a
 small-order key accepts an `S = 0` signature on every message.
 
