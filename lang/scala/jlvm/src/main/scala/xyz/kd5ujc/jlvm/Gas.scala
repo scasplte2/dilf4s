@@ -118,7 +118,8 @@ final case class GasSchedule(
   varAccess:      Gas,
   perPathSegment: Gas,
   callbackRun:    Gas,
-  rendering:      Gas
+  rendering:      Gas,
+  io:             Option[IoCharges] = scala.None
 ) {
   def cost(op: Op): OpCost = ops.getOrElse(op, OpCost(Gas(1), Gas.Zero, SizeUnit.None))
 

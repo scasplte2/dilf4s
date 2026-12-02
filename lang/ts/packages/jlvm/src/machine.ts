@@ -15,6 +15,7 @@ import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
 import { arity, domain, malformed, typeError, type JlvmError } from "./error.js";
 import { base, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
+import { resultedCharge } from "./io-charges.js";
 import { position, type Bindings as LetBindings, type Iteration, type Logical, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
@@ -318,7 +319,7 @@ class Machine {
             step = this.resume(k, step.value);
             break;
           }
-          return this.ran({ ok: true, value: step.value }, steps);
+          return this.ran(this.returned(step.value), steps);
         }
         case "fail":
           return this.ran({ ok: false, error: step.error }, steps);
@@ -344,7 +345,21 @@ class Machine {
     }
   }
 
-  private ran(result: Ran["result"], steps: number): Ran {
+  /** A schedule with I/O charges charges the value returned per byte of its encoding, last (jlvm.md section 7). */
+  private returned(value: Value): Ran["result"] {
+    const io = this.schedule.io;
+    if (io === undefined) return { ok: true, value };
+    const charge = resultedCharge(io, value, this.limit - this.#used);
+    if (charge.t === "over") {
+      const required = plus(this.#used, charge.gas);
+      this.#used = this.limit;
+      return { ok: false, error: { kind: "OutOfGas", required, available: this.limit } };
+    }
+    this.#used = plus(this.#used, charge.gas);
+    return { ok: true, value };
+  }
+
+    private ran(result: Ran["result"], steps: number): Ran {
     return { used: this.#used, result, warnings: [...this.#warnings], steps };
   }
 

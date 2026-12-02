@@ -10,6 +10,7 @@
  */
 import { models, type Value } from "@kd5ujc/dilf4s-core";
 
+import type { IoCharges } from "./io-charges.js";
 import type { JlvmOp } from "./op.js";
 import { elements, renderedBits, SEARCH_BLOCK } from "./values.js";
 
@@ -253,6 +254,8 @@ export interface GasSchedule {
   readonly callbackRun: number;
   /** Per unit of `(RENDER_LIMBS + floor(bits / 64))^2` of each number `cat` and `join` render. */
   readonly rendering: number;
+  /** From schedule v2, the charges for what an evaluation reads and returns (`IoCharges`). */
+  readonly io?: IoCharges;
 }
 
 /**
