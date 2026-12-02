@@ -55,13 +55,20 @@ impl CryptoFailure {
     }
 }
 
+impl CryptoFailure {
+    /// The `Crypto` reason of this failure, a refusal of the argument `role`.
+    pub fn about(self, role: Role) -> CryptoReason {
+        match self {
+            Self::Refused(cause) => CryptoReason::Refused { cause, role },
+            Self::NoRecoveredKey => CryptoReason::NoRecoveredKey,
+            Self::Rfc6962Leaf(k) => CryptoReason::Rfc6962Leaf(k),
+        }
+    }
+}
+
 impl From<CryptoFailure> for CryptoReason {
     fn from(f: CryptoFailure) -> Self {
-        match f {
-            CryptoFailure::Refused(cause) => Self::Refused { cause, role: Role::Argument },
-            CryptoFailure::NoRecoveredKey => Self::NoRecoveredKey,
-            CryptoFailure::Rfc6962Leaf(k) => Self::Rfc6962Leaf(k),
-        }
+        f.about(Role::Argument)
     }
 }
 
@@ -74,7 +81,7 @@ impl fmt::Display for CryptoFailure {
 impl core::error::Error for CryptoFailure {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::Refused(c) => Some(c),
+            Self::Refused(c) => Some(crate::error::family_error(c)),
             Self::NoRecoveredKey | Self::Rfc6962Leaf(_) => None,
         }
     }
@@ -335,7 +342,7 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
             [a, b] => {
                 let x = sized(op, Role::A, a, G1_BYTES)?;
                 let y = sized(op, Role::B, b, G1_BYTES)?;
-                let sum = backend.bn254_add(x, y).map_err(fail)?;
+                let sum = backend.bn254_add(x, y).map_err(|e| JlvmError::crypto(op, e.about(Role::Sum)))?;
                 values::bounded(op, Value::bytes(sum))
             }
             _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
@@ -344,7 +351,7 @@ pub(crate) fn apply(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Resu
             [p, s] => {
                 let x = sized(op, Role::Point, p, G1_BYTES)?;
                 let k = sized(op, Role::Scalar, s, FIELD_BYTES)?;
-                let q = backend.bn254_mul(x, k).map_err(fail)?;
+                let q = backend.bn254_mul(x, k).map_err(|e| JlvmError::crypto(op, e.about(Role::Point)))?;
                 values::bounded(op, Value::bytes(q))
             }
             _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
@@ -436,7 +443,10 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     }
     let siblings =
         raw.items().iter().enumerate().map(|(i, v)| fr(op, Role::Sibling(i), v)).collect::<Result<Vec<_>>>()?;
-    backend.pmt_verify(root, leaf, index, &siblings).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.into()))
+    backend
+        .pmt_verify(root, leaf, index, &siblings)
+        .map(Value::Bool)
+        .map_err(|e| JlvmError::crypto(op, e.about(Role::Index)))
 }
 
 /// `bn254_pairing [[g1, g2], ..]` or `[[[g1, g2], ..]]`: a single argument whose elements are all arrays is the list.
@@ -459,7 +469,7 @@ fn pairing(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value>
             other => Err(JlvmError::expected(op, Role::Pair(i), &[ValueKind::Array], other)),
         })
         .collect::<Result<Vec<_>>>()?;
-    backend.bn254_pairing(&ps).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.into()))
+    backend.bn254_pairing(&ps).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.about(Role::Pairing)))
 }
 
 // ---- Merkle trees (merkle.md)

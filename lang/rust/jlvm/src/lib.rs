@@ -52,8 +52,8 @@ pub use crypto::{
 pub use dilf4s_core::Value;
 pub use error::{
     ArgumentCount, ArithmeticReason, AtSite, CallName, Construct, CryptoCause, CryptoCauseKind, CryptoReason,
-    DomainReason, ErrorSite, JlvmError, JlvmErrorKind, JlvmErrorView, LimitReason, MalformedReason, NUMBER,
-    OperationForm, RemovedOp, Role, Site, TreeHead, TypeReason, ValueKind,
+    DomainReason, ErrorSite, FormKey, JlvmError, JlvmErrorKind, JlvmErrorView, LimitReason, MalformedReason, NUMBER,
+    OperationForm, RemovedOp, Role, Site, TreeHead, TypeReason, ValueKind, family_error,
 };
 pub use gas::{GCD_LIMBS, Gas, GasLimit, GasSchedule, Merging, OpCost, RENDER_LIMBS, Rate, Search, SizeUnit};
 pub use machine::{MAX_WARNINGS, Warning};

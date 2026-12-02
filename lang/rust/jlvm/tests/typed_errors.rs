@@ -11,6 +11,7 @@ use alloc::collections::BTreeMap;
 use core::error::Error as _;
 use std::path::{Path, PathBuf};
 
+use dilf4s_core::Preview;
 use dilf4s_jlvm::{
     ArgumentCount, Config, CryptoCause, CryptoReason, DomainReason, Jlvm, JlvmError, JlvmErrorView, LimitReason,
     MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value, ValueKind, parse,
@@ -32,6 +33,9 @@ const FORBIDDEN: &[&str] = &[
     "message:String",
     "reason:String",
     "implInto<String>",
+    ",&'staticstr>",
+    ",&str>",
+    "(&'staticstr)",
 ];
 
 fn sources() -> Vec<PathBuf> {
@@ -53,13 +57,16 @@ fn no_string_valued_error_remains() {
     let mut found = Vec::new();
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        for (i, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or_default();
-            let squeezed: String = code.chars().filter(|c| !c.is_whitespace()).collect();
-            for pattern in FORBIDDEN {
-                if squeezed.contains(pattern) {
-                    found.push(format!("{}:{}: {pattern}", file.display(), i + 1));
-                }
+        // the code without comments and without whitespace, so a signature split across lines is one spelling
+        let squeezed: String = text
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or_default())
+            .flat_map(str::chars)
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        for pattern in FORBIDDEN {
+            if squeezed.contains(pattern) {
+                found.push(format!("{}: {pattern}", file.display()));
             }
         }
     }
@@ -117,10 +124,21 @@ fn a_crypto_refusal_keeps_its_cause_as_the_source() {
         panic!("not a refusal: {e:?}")
     };
     assert_eq!((*op, *role), (Site::JlvmOp(Op::Ed25519Verify), Role::Argument));
-    assert!(matches!(cause, CryptoCause::Signing { .. }), "{cause:?}");
+    let CryptoCause::Signing { error } = cause else { panic!("not a signing refusal: {cause:?}") };
+    assert_eq!(
+        *error,
+        dilf4s_signing::CryptoError::InvalidEncoding {
+            what: String::from("Ed25519 verifying key"),
+            reason: String::from("expected 32 bytes, got 1"),
+        }
+    );
     assert_eq!(e.cause(), Some(cause), "the normative cause is the refusal's");
     let source = e.source().unwrap_or_else(|| panic!("no source: {e:?}"));
-    assert_eq!(source.downcast_ref::<CryptoCause>(), Some(cause), "the source is the typed cause");
+    assert_eq!(
+        source.downcast_ref::<dilf4s_signing::CryptoError>(),
+        Some(error),
+        "the source is the family's own error"
+    );
 }
 
 #[test]
@@ -129,14 +147,14 @@ fn a_computed_path_keeps_its_parse_error() {
     let JlvmError::Domain { op: Site::Var, reason: DomainReason::ComputedPath(inner) } = &e else {
         panic!("not a computed path's refusal: {e:?}")
     };
-    assert!(matches!(**inner, JlvmError::Malformed(MalformedReason::EmptyPathSegment(_))), "{inner:?}");
+    assert_eq!(**inner, JlvmError::Malformed(MalformedReason::EmptyPathSegment(Preview::of("a..b"))));
     let source = e.source().unwrap_or_else(|| panic!("no source: {e:?}"));
     assert_eq!(source.downcast_ref::<JlvmError>(), Some(&**inner));
 }
 
 #[test]
 fn the_view_renders_the_reason_and_keeps_the_normative_fields() {
-    let e = JlvmError::Limit(LimitReason::GasRange { bits: 54 });
+    let e = JlvmError::Limit(LimitReason::GasRange { requested: 1 << 53, max: (1 << 53) - 1 });
     assert_eq!(e.view(), JlvmErrorView::Limit { message: String::from("a gas limit of 54 bits is over 2^53 - 1") });
     let e = run(r#"{"upper": [1]}"#);
     assert_eq!(

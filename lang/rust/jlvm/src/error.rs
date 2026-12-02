@@ -10,6 +10,7 @@ use alloc::boxed::Box;
 use core::fmt;
 
 use dilf4s_core::cbor::TooLarge;
+use dilf4s_core::generated::codec_errors::NotJson;
 use dilf4s_core::hash::HashError;
 use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value};
 
@@ -331,6 +332,10 @@ pub enum Role {
     Point,
     /// A BN254 product's scalar.
     Scalar,
+    /// A BN254 sum.
+    Sum,
+    /// A BN254 pairing.
+    Pairing,
     /// A Poseidon input, by index.
     Input(usize),
     /// A sibling, by index.
@@ -381,6 +386,8 @@ impl fmt::Display for Role {
             Self::B => f.write_str("b"),
             Self::Point => f.write_str("point"),
             Self::Scalar => f.write_str("scalar"),
+            Self::Sum => f.write_str("a + b"),
+            Self::Pairing => f.write_str("a pair"),
             Self::Path => f.write_str("a computed path"),
             Self::Segment => f.write_str("a path segment"),
             Self::Spread => f.write_str("a spread argument"),
@@ -543,6 +550,49 @@ impl fmt::Display for CallName {
     }
 }
 
+/// A key of a canonical form's node (`shared/schemas/jlvm.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FormKey {
+    /// `expr`, the program's expression.
+    Expr,
+    /// `lit`.
+    Lit,
+    /// `var`.
+    Var,
+    /// `path`.
+    Path,
+    /// `op`.
+    Op,
+    /// `args`.
+    Args,
+    /// `spread`.
+    Spread,
+    /// `arg`.
+    Arg,
+    /// `arr`.
+    Arr,
+    /// `map`.
+    Map,
+}
+
+impl FormKey {
+    /// The key as the form spells it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Expr => "expr",
+            Self::Lit => "lit",
+            Self::Var => "var",
+            Self::Path => "path",
+            Self::Op => "op",
+            Self::Args => "args",
+            Self::Spread => "spread",
+            Self::Arg => "arg",
+            Self::Arr => "arr",
+            Self::Map => "map",
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ reasons
 
 /// Why a text or form is not a program (`JlvmError.MalformedReason`).
@@ -553,7 +603,7 @@ pub enum MalformedReason {
     /// A canonical form that is not a program's.
     Decode(DecodeFailure),
     /// A canonical form's node without a key it requires.
-    FormKey(&'static str),
+    FormKey(FormKey),
     /// A canonical form's node of the wrong kind.
     FormKind {
         /// The kind it takes.
@@ -646,7 +696,7 @@ impl fmt::Display for MalformedReason {
         match self {
             Self::Canonical(e) => e.fmt(f),
             Self::Decode(e) => write!(f, "not a canonical program: {e}"),
-            Self::FormKey(key) => write!(f, "not a canonical program: missing required key {key:?}"),
+            Self::FormKey(key) => write!(f, "not a canonical program: missing required key {:?}", key.as_str()),
             Self::FormKind { expected, actual } => {
                 write!(f, "not a canonical program: expected {expected}, got {actual}")
             }
@@ -799,6 +849,8 @@ pub enum ArithmeticReason {
         numerator_bits: u64,
         /// The denominator's bit length.
         denominator_bits: u64,
+        /// The decimal renderer's refusal.
+        cause: NotJson,
     },
 }
 
@@ -807,7 +859,7 @@ impl fmt::Display for ArithmeticReason {
         match self {
             Self::DivisionByZero => f.write_str("division by zero"),
             Self::ExponentRange(n) => write!(f, "the exponent must be an integer in -{n}..{n}"),
-            Self::NonTerminatingDecimal { numerator_bits, denominator_bits } => {
+            Self::NonTerminatingDecimal { numerator_bits, denominator_bits, .. } => {
                 write!(f, "a rational of {numerator_bits}/{denominator_bits} bits has no finite decimal form")
             }
         }
@@ -945,9 +997,25 @@ impl fmt::Display for CryptoReason {
 impl CryptoReason {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::Refused { cause, .. } => Some(cause),
+            Self::Refused { cause, .. } => Some(family_error(cause)),
             _ => None,
         }
+    }
+}
+
+/// The refusing family's own typed error inside a [`CryptoCause`]: what a `Crypto` error's `source()` is.
+pub fn family_error(cause: &CryptoCause) -> &(dyn core::error::Error + 'static) {
+    match cause {
+        CryptoCause::Signing { error } => error,
+        CryptoCause::Sigma { error } => error,
+        CryptoCause::Zk { error } => error,
+        CryptoCause::Groth16 { error } => error,
+        CryptoCause::Vrf { error } => error,
+        CryptoCause::Hash { error } => error,
+        CryptoCause::Merkle { error } => error,
+        CryptoCause::Trie { error } => error,
+        CryptoCause::Poseidon { error } => error,
+        CryptoCause::PoseidonMerkle { error } => error,
     }
 }
 
@@ -998,10 +1066,19 @@ pub enum LimitReason {
     },
     /// A negative gas limit (a binding's caller can write one).
     NegativeGas,
-    /// A gas limit past 2^53 - 1, by its bit length.
+    /// A gas limit past the largest.
     GasRange {
+        /// The limit asked for.
+        requested: u64,
+        /// The largest limit.
+        max: u64,
+    },
+    /// A gas limit too wide for 64 bits (a binding's caller can write one), by its bit length.
+    GasWidth {
         /// The limit's bit length.
-        bits: u32,
+        bits: u64,
+        /// The largest limit.
+        max: u64,
     },
     /// A program whose JSON surface nests too deep.
     SurfaceDepth {
@@ -1032,7 +1109,14 @@ impl fmt::Display for LimitReason {
             Self::ValueEncoding { op, cause } => write!(f, "{}: {cause}", op.wire()),
             Self::KeyBytes { op, max } => write!(f, "{}: a byte string past {max} bytes", op.wire()),
             Self::NegativeGas => f.write_str("a gas limit is negative"),
-            Self::GasRange { bits } => write!(f, "a gas limit of {bits} bits is over 2^53 - 1"),
+            Self::GasRange { requested, .. } => {
+                write!(
+                    f,
+                    "a gas limit of {} bits is over 2^53 - 1",
+                    u64::BITS.saturating_sub(requested.leading_zeros())
+                )
+            }
+            Self::GasWidth { bits, .. } => write!(f, "a gas limit of {bits} bits is over 2^53 - 1"),
             Self::SurfaceDepth { actual, max } => {
                 write!(f, "the program's JSON surface nests {actual} deep, deeper than {max}")
             }

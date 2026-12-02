@@ -428,8 +428,8 @@ pub(crate) fn gas_limit_arg<'py>(obj: &Bound<'py, PyAny>) -> Result<Result<u64, 
         Ok(v) => Ok(v),
         Err(_) if n.lt(0).unwrap_or(false) => Err(dilf4s_jlvm::LimitReason::NegativeGas),
         Err(_) => {
-            let bits = n.call_method0("bit_length").and_then(|b| b.extract::<u32>()).unwrap_or(u32::MAX);
-            Err(dilf4s_jlvm::LimitReason::GasRange { bits })
+            let bits = n.call_method0("bit_length").and_then(|b| b.extract::<u64>()).unwrap_or(u64::MAX);
+            Err(dilf4s_jlvm::LimitReason::GasWidth { bits, max: dilf4s_jlvm::GasLimit::MAX.0.value() })
         }
     })
 }

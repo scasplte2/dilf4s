@@ -344,10 +344,11 @@ fn piece(op: Op, v: Value) -> Result<(Text, u64)> {
         Value::Rational(ref q) => {
             let r = numeric(op, &v)?;
             // the exact decimal text, when it terminates (and is within JSON's bounds, which a JLVM number always is)
-            let s = decimal(q).map_err(|_| {
+            let s = decimal(q).map_err(|cause| {
                 let reason = ArithmeticReason::NonTerminatingDecimal {
                     numerator_bits: r.numerator().bits(),
                     denominator_bits: r.denominator().bits(),
+                    cause,
                 };
                 JlvmError::arithmetic(op, reason)
             })?;

@@ -25,7 +25,7 @@ use dilf4s_core::value::{Entries, Map};
 use dilf4s_core::{DecodeFailure, Value, cbor};
 
 use crate::ast::{Expr, MAX_CANONICAL_WEIGHT, MAX_SIZE, Program, VarRef, canonical_error, size};
-use crate::error::{JlvmError, LimitReason, MalformedReason, Raise, ValueKind};
+use crate::error::{FormKey, JlvmError, LimitReason, MalformedReason, Raise, ValueKind};
 use crate::op::Op;
 
 /// The program a canonical form denotes (`Parser.fromCanonical`), its refusals in the normative order (see the
@@ -48,7 +48,7 @@ fn not_a_program(failure: &DecodeFailure) -> JlvmError {
     JlvmError::malformed(MalformedReason::Decode(failure.clone()))
 }
 
-fn missing(key: &'static str) -> JlvmError {
+fn missing(key: FormKey) -> JlvmError {
     JlvmError::malformed(MalformedReason::FormKey(key))
 }
 
@@ -61,7 +61,7 @@ fn root(form: &Value) -> Result<&Value, JlvmError> {
     let fields = c::Fields::of(form, &["jlvm", "expr"]).map_err(|e| not_a_program(&e))?;
     fields.required("jlvm", &c::LiteralInt(1)).map_err(|e| not_a_program(&e.at("jlvm")))?;
     match form {
-        Value::Map(m) => m.get("expr").ok_or_else(|| missing("expr")),
+        Value::Map(m) => m.get(FormKey::Expr.as_str()).ok_or_else(|| missing(FormKey::Expr)),
         other => Err(expected(ValueKind::Map, other)),
     }
 }
@@ -109,19 +109,19 @@ fn items(v: &Value) -> Result<&[Value], JlvmError> {
 fn node(v: &Value) -> Result<Node<'_>, JlvmError> {
     let alternative = c::select_alternative(v, &ALTERNATIVES, &[]).map_err(|e| not_a_program(&e))?;
     let Value::Map(m) = v else { return Err(expected(ValueKind::Map, v)) };
-    let field = |key: &'static str| m.get(key).ok_or_else(|| missing(key));
+    let field = |key: FormKey| m.get(key.as_str()).ok_or_else(|| missing(key));
     match alternative {
         Alternative::Record(0) => Ok(Node::Null),
-        Alternative::Record(1) => field("lit").map(Node::Lit),
-        Alternative::Record(2) => match field("var")? {
+        Alternative::Record(1) => field(FormKey::Lit).map(Node::Lit),
+        Alternative::Record(2) => match field(FormKey::Var)? {
             Value::Text(t) => Ok(Node::Var(t.as_str(), m.get("default"))),
             other => Err(expected(ValueKind::Text, other)),
         },
-        Alternative::Record(3) => field("path").map(|p| Node::VarAt(p, m.get("default"))),
-        Alternative::Record(4) => Ok(Node::Apply(op(field("op")?)?, items(field("args")?)?)),
-        Alternative::Record(5) => Ok(Node::Spread(op(field("spread")?)?, field("arg")?)),
-        Alternative::Record(6) => items(field("arr")?).map(Node::Arr),
-        Alternative::Record(7) => match field("map")? {
+        Alternative::Record(3) => field(FormKey::Path).map(|p| Node::VarAt(p, m.get("default"))),
+        Alternative::Record(4) => Ok(Node::Apply(op(field(FormKey::Op)?)?, items(field(FormKey::Args)?)?)),
+        Alternative::Record(5) => Ok(Node::Spread(op(field(FormKey::Spread)?)?, field(FormKey::Arg)?)),
+        Alternative::Record(6) => items(field(FormKey::Arr)?).map(Node::Arr),
+        Alternative::Record(7) => match field(FormKey::Map)? {
             Value::Map(fields) => Ok(Node::Map(fields)),
             other => Err(expected(ValueKind::Map, other)),
         },
