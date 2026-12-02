@@ -211,7 +211,7 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(
         expect(
           go(
-            "k = \"x\" / \"y\"\ne-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"ks\": [1*3 k], \"p\": preview // \"kind\": \"B\" }\npreview = { \"head\": text, \"length\": uint }\n"
+            "k = \"x\" / \"y\"\ne-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"ks\": [1*3 k], \"p\": preview // \"kind\": \"B\" }\npreview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
           )
             .exists(o =>
               o.contains("\tKs []K\n") && o.contains("core.VecOf[K]{Lo: 1, Hi: 3, Enc: EncodeK, Dec: DecodeK}.Encode(e.Ks, inner)") &&

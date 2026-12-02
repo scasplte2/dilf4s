@@ -46,5 +46,6 @@ algorithm-blake2b-512 = "BLAKE2b-512"
 expansion-refusal = "emptyDst" / "outputLength"
 
 ; Caller text as an error holds it: each SDK's own Preview (conformance.md section 8), whose normative fields these
-; are. It is not generated; an error's field naming it holds the SDK's Preview.
-preview = { "head": text, "length": uint }
+; are. It is not generated; an error's field naming it holds the SDK's Preview. Its length is at most 2^53 - 1 UTF-8
+; bytes, which every SDK holds exactly.
+preview = { "head": text, "length": uint .le 9007199254740991 }

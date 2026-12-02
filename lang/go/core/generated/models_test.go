@@ -20,6 +20,7 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/merkle"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/merklevectors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/refusalvectors"
+	"github.com/scasplte2/dilf4s/lang/go/core/generated/trie"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/trievectors"
 )
 
@@ -454,5 +455,42 @@ func TestANullMemberIsRefusedForItsValueAlone(t *testing.T) {
 		if _, err := core.ToCBORWithin(v, jlvm.EncodeJlvmVar, 6); !errors.As(err, new(core.TooLarge)) {
 			t.Errorf("%+v within 6 bytes: %v", v, err)
 		}
+	}
+}
+
+// A generated enumeration refuses an integer that is none of its cases by the enumeration's name and the integer's bit
+// length, however wide the integer: never its digits, and never a range check that would name the integer otherwise.
+func TestAnEnumerationRefusesAnUnknownIntegerByItsWidth(t *testing.T) {
+	wide, err := core.IntFromBig(new(big.Int).Lsh(big.NewInt(1), 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		what  string
+		value core.Value
+		bits  uint64
+	}{
+		{"2^64", core.IntValue(wide), 65},
+		{"7", core.Int64(7), 3},
+		{"4", core.Int64(4), 3},
+		{"0", core.Int64(0), 0},
+		{"-1", core.Int64(-1), 0},
+	}
+	for _, c := range cases {
+		_, err := trie.DecodeTrieChildren(c.value)
+		var failure core.DecodeFailure
+		if !errors.As(err, &failure) || len(failure.Path()) != 0 {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		want := core.DecodeReasonUnknownEnumInteger{EnumName: core.PreviewOf("TrieChildren"), ActualBits: c.bits}
+		if failure.Reason() != core.DecodeReason(want) {
+			t.Errorf("%s refused with %#v, want %#v", c.what, failure.Reason(), want)
+		}
+	}
+	if got, err := trie.DecodeTrieChildren(core.Int64(3)); err != nil || got != trie.TrieChildrenBoth {
+		t.Errorf("3 is the case both: %v, %v", got, err)
+	}
+	if _, err := trie.DecodeTrieChildren(core.Bool(true)); !errors.As(err, new(core.DecodeFailure)) {
+		t.Errorf("a boolean: %v", err)
 	}
 }

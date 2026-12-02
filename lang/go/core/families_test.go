@@ -279,7 +279,7 @@ func TestAReasonRendersItsMessage(t *testing.T) {
 		{core.DecodeReasonInvalidPreview{Refusal: core.PreviewRefusalHeadNotFull}, "<root>: not a preview: headNotFull"},
 		{core.DecodeReasonOverWeight{Limit: 8}, "<root>: the value weighs over 8"},
 		{core.DecodeReasonCanonical{Cause: core.CanonicalErrorTrailingBytes{Offset: 9}}, "<root>: TrailingBytes (offset: 9)"},
-		{core.DecodeReasonCodecMisuse{Misuse: core.CodecMisuseNoDecoder}, "<root>: a codec without a decoder"},
+		{core.DecodeReasonMisuse{Misuse: core.CodecMisuseNoDecoder}, "<root>: a codec without a decoder"},
 	}
 	if len(cases) != len(core.AllDecodeReasonKind())+1 {
 		t.Fatalf("%d cases for %d kinds", len(cases), len(core.AllDecodeReasonKind()))
@@ -291,5 +291,70 @@ func TestAReasonRendersItsMessage(t *testing.T) {
 	}
 	if got := core.Failure(core.DecodeReasonOverWeight{Limit: 1}).At("[0]").At("a").Error(); got != "a.[0]: the value weighs over 1" {
 		t.Errorf("a path: %q", got)
+	}
+}
+
+// A preview of ill-formed UTF-8 counts each ill-formed sequence 3 bytes, as its U+FFFD in the head does, so its codec
+// writes what its decoder accepts; a well-formed text's length is its byte length.
+func TestAPreviewOfIllFormedTextRoundTrips(t *testing.T) {
+	cases := []struct {
+		text      string
+		head      string
+		length    uint64
+		truncated bool
+	}{
+		{"\xff", "\ufffd", 3, false},
+		{"a\xc3\x41b", "a\ufffdb", 5, false},
+		{"\xe2\x82", "\ufffd", 3, false},
+		{"\xed\xa0\x80x", "\ufffdx", 4, false},
+		{strings.Repeat("\xff", 40), strings.Repeat("\ufffd", 32), 120, true},
+		{"héllo", "héllo", 6, false},
+		{strings.Repeat("é", 40), strings.Repeat("é", 32), 80, true},
+	}
+	for _, c := range cases {
+		p := core.PreviewOf(c.text)
+		if p.Head() != c.head || p.Length() != c.length || p.Truncated() != c.truncated {
+			t.Errorf("%q previews as %q %d %v, want %q %d %v", c.text, p.Head(), p.Length(), p.Truncated(), c.head, c.length, c.truncated)
+		}
+		v, err := core.EncodePreview(p, core.Encoding{})
+		if err != nil {
+			t.Fatalf("%q: %v", c.text, err)
+		}
+		back, err := core.DecodePreview(v)
+		if err != nil || back != p {
+			t.Errorf("%q round trips as %#v, %v", c.text, back, err)
+		}
+	}
+}
+
+// Every codec misuse renders its own message.
+func TestEveryMisuseRendersItsMessage(t *testing.T) {
+	want := map[core.CodecMisuse]string{
+		core.CodecMisuseSchemaFunctions:      "the schema's functions are not functions",
+		core.CodecMisuseSchemaIntegerBounds:  "the schema's integer bounds are not integers",
+		core.CodecMisuseSchemaSizeBounds:     "the schema's size bounds are not numbers",
+		core.CodecMisuseSchemaPattern:        "the schema's pattern is not one of the shared patterns",
+		core.CodecMisuseSchemaTextLiteral:    "the schema's literal is not a string",
+		core.CodecMisuseSchemaIntegerLiteral: "the schema's literal is not a bigint",
+		core.CodecMisuseSchemaName:           "the schema's name is not a string",
+		core.CodecMisuseSchemaCases:          "the schema's enumeration cases are not [label, integer] pairs",
+		core.CodecMisuseSchemaFields:         "the schema's fields are not an object of record fields",
+		core.CodecMisuseSchemaNames:          "the schema's names are not arrays of strings",
+		core.CodecMisuseRevokedFunction:      "the schema's function is a revoked Proxy",
+		core.CodecMisuseNotAValue:            "expected a canonical value",
+		core.CodecMisuseWeightBudget:         "the weight budget is not an integer",
+		core.CodecMisuseNotAResult:           "a hand-made codec gave what is not a Result",
+		core.CodecMisuseNotACodec:            "the schema's codec is not a codec",
+		core.CodecMisuseCircularCodec:        "the codec refers to itself without reading a container",
+		core.CodecMisuseNoDecoder:            "a codec without a decoder",
+	}
+	all := core.AllCodecMisuse()
+	if len(all) != len(want) {
+		t.Fatalf("%d misuses, %d messages", len(all), len(want))
+	}
+	for _, m := range all {
+		if got := core.Failure(core.DecodeReasonMisuse{Misuse: m}).Error(); got != "<root>: "+want[m] {
+			t.Errorf("%s renders %q, want %q", m, got, "<root>: "+want[m])
+		}
 	}
 }

@@ -386,7 +386,8 @@ impl core::fmt::Display for CanonicalErrorKind {
 ///
 /// A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
 /// out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
-/// bounds, pattern, literal, name, enumeration or family cases, record fields or names that are not of their types; a hand-made
+/// bounds, pattern, text literal, integer literal, name, enumeration or family cases, record fields or names that are not
+/// of their types; a hand-made
 /// codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
 /// integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
 /// reading a container; a codec without a decoder.
@@ -400,8 +401,10 @@ pub enum CodecMisuse {
     SchemaSizeBounds,
     /// The text `schemaPattern`.
     SchemaPattern,
-    /// The text `schemaLiteral`.
-    SchemaLiteral,
+    /// The text `schemaTextLiteral`.
+    SchemaTextLiteral,
+    /// The text `schemaIntegerLiteral`.
+    SchemaIntegerLiteral,
     /// The text `schemaName`.
     SchemaName,
     /// The text `schemaCases`.
@@ -433,7 +436,8 @@ impl c::Model for CodecMisuse {
             Self::SchemaIntegerBounds => Ok(c::Value::text("schemaIntegerBounds")),
             Self::SchemaSizeBounds => Ok(c::Value::text("schemaSizeBounds")),
             Self::SchemaPattern => Ok(c::Value::text("schemaPattern")),
-            Self::SchemaLiteral => Ok(c::Value::text("schemaLiteral")),
+            Self::SchemaTextLiteral => Ok(c::Value::text("schemaTextLiteral")),
+            Self::SchemaIntegerLiteral => Ok(c::Value::text("schemaIntegerLiteral")),
             Self::SchemaName => Ok(c::Value::text("schemaName")),
             Self::SchemaCases => Ok(c::Value::text("schemaCases")),
             Self::SchemaFields => Ok(c::Value::text("schemaFields")),
@@ -449,22 +453,23 @@ impl c::Model for CodecMisuse {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["schemaFunctions", "schemaIntegerBounds", "schemaSizeBounds", "schemaPattern", "schemaLiteral", "schemaName", "schemaCases", "schemaFields", "schemaNames", "revokedFunction", "notAValue", "weightBudget", "notAResult", "notACodec", "circularCodec", "noDecoder"])? {
+        match c::select_alternative(value, &[], &["schemaFunctions", "schemaIntegerBounds", "schemaSizeBounds", "schemaPattern", "schemaTextLiteral", "schemaIntegerLiteral", "schemaName", "schemaCases", "schemaFields", "schemaNames", "revokedFunction", "notAValue", "weightBudget", "notAResult", "notACodec", "circularCodec", "noDecoder"])? {
             0 => Ok(Self::SchemaFunctions),
             1 => Ok(Self::SchemaIntegerBounds),
             2 => Ok(Self::SchemaSizeBounds),
             3 => Ok(Self::SchemaPattern),
-            4 => Ok(Self::SchemaLiteral),
-            5 => Ok(Self::SchemaName),
-            6 => Ok(Self::SchemaCases),
-            7 => Ok(Self::SchemaFields),
-            8 => Ok(Self::SchemaNames),
-            9 => Ok(Self::RevokedFunction),
-            10 => Ok(Self::NotAValue),
-            11 => Ok(Self::WeightBudget),
-            12 => Ok(Self::NotAResult),
-            13 => Ok(Self::NotACodec),
-            14 => Ok(Self::CircularCodec),
+            4 => Ok(Self::SchemaTextLiteral),
+            5 => Ok(Self::SchemaIntegerLiteral),
+            6 => Ok(Self::SchemaName),
+            7 => Ok(Self::SchemaCases),
+            8 => Ok(Self::SchemaFields),
+            9 => Ok(Self::SchemaNames),
+            10 => Ok(Self::RevokedFunction),
+            11 => Ok(Self::NotAValue),
+            12 => Ok(Self::WeightBudget),
+            13 => Ok(Self::NotAResult),
+            14 => Ok(Self::NotACodec),
+            15 => Ok(Self::CircularCodec),
             _ => Ok(Self::NoDecoder),
         }
     }
@@ -472,7 +477,7 @@ impl c::Model for CodecMisuse {
 
 impl CodecMisuse {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 16] = [Self::SchemaFunctions, Self::SchemaIntegerBounds, Self::SchemaSizeBounds, Self::SchemaPattern, Self::SchemaLiteral, Self::SchemaName, Self::SchemaCases, Self::SchemaFields, Self::SchemaNames, Self::RevokedFunction, Self::NotAValue, Self::WeightBudget, Self::NotAResult, Self::NotACodec, Self::CircularCodec, Self::NoDecoder];
+    pub const ALL: [Self; 17] = [Self::SchemaFunctions, Self::SchemaIntegerBounds, Self::SchemaSizeBounds, Self::SchemaPattern, Self::SchemaTextLiteral, Self::SchemaIntegerLiteral, Self::SchemaName, Self::SchemaCases, Self::SchemaFields, Self::SchemaNames, Self::RevokedFunction, Self::NotAValue, Self::WeightBudget, Self::NotAResult, Self::NotACodec, Self::CircularCodec, Self::NoDecoder];
 }
 
 impl core::fmt::Display for CodecMisuse {
@@ -482,7 +487,8 @@ impl core::fmt::Display for CodecMisuse {
             Self::SchemaIntegerBounds => f.write_str("schemaIntegerBounds"),
             Self::SchemaSizeBounds => f.write_str("schemaSizeBounds"),
             Self::SchemaPattern => f.write_str("schemaPattern"),
-            Self::SchemaLiteral => f.write_str("schemaLiteral"),
+            Self::SchemaTextLiteral => f.write_str("schemaTextLiteral"),
+            Self::SchemaIntegerLiteral => f.write_str("schemaIntegerLiteral"),
             Self::SchemaName => f.write_str("schemaName"),
             Self::SchemaCases => f.write_str("schemaCases"),
             Self::SchemaFields => f.write_str("schemaFields"),
@@ -613,7 +619,7 @@ pub enum DecodeReason {
         cause: CanonicalError,
     },
     /// The codec itself misused (TypeScript and Go only; never in a vector).
-    CodecMisuse {
+    Misuse {
         /// How.
         misuse: CodecMisuse,
     },
@@ -639,7 +645,7 @@ impl DecodeReason {
             Self::InvalidPreview { .. } => DecodeReasonKind::InvalidPreview,
             Self::OverWeight { .. } => DecodeReasonKind::OverWeight,
             Self::Canonical { .. } => DecodeReasonKind::Canonical,
-            Self::CodecMisuse { .. } => DecodeReasonKind::CodecMisuse,
+            Self::Misuse { .. } => DecodeReasonKind::Misuse,
         }
     }
 }
@@ -663,7 +669,7 @@ impl core::fmt::Display for DecodeReason {
             Self::InvalidPreview { refusal: a0 } => write!(f, "InvalidPreview (refusal: {a0:?})"),
             Self::OverWeight { limit: a0 } => write!(f, "OverWeight (limit: {a0})"),
             Self::Canonical { cause: a0 } => write!(f, "Canonical (cause: {a0:?})"),
-            Self::CodecMisuse { misuse: a0 } => write!(f, "CodecMisuse (misuse: {a0:?})"),
+            Self::Misuse { misuse: a0 } => write!(f, "Misuse (misuse: {a0:?})"),
         }
     }
 }
@@ -752,15 +758,15 @@ impl c::Model for DecodeReason {
                 c::field("kind", &c::LiteralText("Canonical"), &(), inner)?,
                 c::field("cause", &c::ModelOf::<CanonicalError>::NEW, a0, inner)?,
             ]),
-            Self::CodecMisuse { misuse: a0 } => c::record([
-                c::field("kind", &c::LiteralText("CodecMisuse"), &(), inner)?,
+            Self::Misuse { misuse: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Misuse"), &(), inner)?,
                 c::field("misuse", &c::ModelOf::<CodecMisuse>::NEW, a0, inner)?,
             ]),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "CodecMisuse"])? {
+        match c::kind_of(value, &["ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "Misuse"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
                 let f0 = fields.required("expected", &c::VecOf { element: c::ModelOf::<ValueKind>::NEW, min: 1, max: Some(8) })?;
@@ -858,7 +864,7 @@ impl c::Model for DecodeReason {
             _ => {
                 let fields = c::Fields::of(value, &["kind", "misuse"])?;
                 let f0 = fields.required("misuse", &c::ModelOf::<CodecMisuse>::NEW)?;
-                Ok(Self::CodecMisuse { misuse: f0 })
+                Ok(Self::Misuse { misuse: f0 })
             },
         }
     }
@@ -905,8 +911,8 @@ pub enum DecodeReasonKind {
     OverWeight,
     /// The text `Canonical`.
     Canonical,
-    /// The text `CodecMisuse`.
-    CodecMisuse,
+    /// The text `Misuse`.
+    Misuse,
 }
 
 impl c::Model for DecodeReasonKind {
@@ -928,12 +934,12 @@ impl c::Model for DecodeReasonKind {
             Self::InvalidPreview => Ok(c::Value::text("InvalidPreview")),
             Self::OverWeight => Ok(c::Value::text("OverWeight")),
             Self::Canonical => Ok(c::Value::text("Canonical")),
-            Self::CodecMisuse => Ok(c::Value::text("CodecMisuse")),
+            Self::Misuse => Ok(c::Value::text("Misuse")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "CodecMisuse"])? {
+        match c::select_alternative(value, &[], &["ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "Misuse"])? {
             0 => Ok(Self::ExpectedType),
             1 => Ok(Self::IntegerRange),
             2 => Ok(Self::ByteLength),
@@ -950,14 +956,14 @@ impl c::Model for DecodeReasonKind {
             13 => Ok(Self::InvalidPreview),
             14 => Ok(Self::OverWeight),
             15 => Ok(Self::Canonical),
-            _ => Ok(Self::CodecMisuse),
+            _ => Ok(Self::Misuse),
         }
     }
 }
 
 impl DecodeReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 17] = [Self::ExpectedType, Self::IntegerRange, Self::ByteLength, Self::TextLength, Self::ArrayLength, Self::MissingKey, Self::UnknownKeys, Self::IntegerLiteral, Self::TextLiteral, Self::PatternMismatch, Self::UnknownTextAlternative, Self::NoMapAlternative, Self::UnknownEnumInteger, Self::InvalidPreview, Self::OverWeight, Self::Canonical, Self::CodecMisuse];
+    pub const ALL: [Self; 17] = [Self::ExpectedType, Self::IntegerRange, Self::ByteLength, Self::TextLength, Self::ArrayLength, Self::MissingKey, Self::UnknownKeys, Self::IntegerLiteral, Self::TextLiteral, Self::PatternMismatch, Self::UnknownTextAlternative, Self::NoMapAlternative, Self::UnknownEnumInteger, Self::InvalidPreview, Self::OverWeight, Self::Canonical, Self::Misuse];
 }
 
 impl core::fmt::Display for DecodeReasonKind {
@@ -979,7 +985,7 @@ impl core::fmt::Display for DecodeReasonKind {
             Self::InvalidPreview => f.write_str("InvalidPreview"),
             Self::OverWeight => f.write_str("OverWeight"),
             Self::Canonical => f.write_str("Canonical"),
-            Self::CodecMisuse => f.write_str("CodecMisuse"),
+            Self::Misuse => f.write_str("Misuse"),
         }
     }
 }

@@ -247,7 +247,7 @@ object SchemaFeaturesSuite extends FunSuite {
     "k = \"x\" / \"y\"\n" +
     "e-kind = \"A\" / \"B\"\n" +
     "e = { \"kind\": \"A\", \"ks\": [1*3 k], ? \"ns\": [0*2 uint .le 7] // \"kind\": \"B\", \"ps\": [0*2 preview] }\n" +
-    "preview = { \"head\": text, \"length\": uint }\n"
+    "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
 
   test("an error's array with a finite maximum is a collection in every language (G1); an unbounded one is refused") {
     val out = gen(bounded)
@@ -271,12 +271,22 @@ object SchemaFeaturesSuite extends FunSuite {
           refusal("t" -> "a-kind = \"A\" / \"Z\"\na = { \"kind\": \"A\", \"xs\": [0*2 a] // \"kind\": \"Z\" }\n")
         )
       )
+      .and(
+        expect.same(
+          // a vector schema may alias a family, so a cycle may run through aliases
+          Some("t-vectors:a" -> ProfileRefusal.NestedError(QName("t-vectors", "b"), QName("t-vectors", "a"))),
+          refusal(
+            "t-vectors" -> ("a-kind = \"A\" / \"Z\"\na = { \"kind\": \"A\", \"xs\": [0*2 b-alias] // \"kind\": \"Z\" }\nb-alias = b\n" +
+            "b-kind = \"B\" / \"W\"\nb = { \"kind\": \"B\", \"ys\": a-items // \"kind\": \"W\" }\na-items = [0*2 a-alias]\na-alias = a\n")
+          )
+        )
+      )
   }
 
   private val failure =
     "failure-kind = \"Bad\" / \"Gone\"\n" +
     "failure = { \"kind\": \"Bad\", \"n\": uint .le 5, ? \"p\": preview, \"h\": text .regexp \"([0-9a-f]{2})*\" // \"kind\": \"Gone\" }\n" +
-    "preview = { \"head\": text, \"length\": uint }\n"
+    "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
 
   test("only a vector schema holds a family in a wire type, through any other schema's rules too") {
     val row = failure + "row = { \"error\": failure, \"errors\": [0*2 failure], \"named\": { * text => failure } }\n"

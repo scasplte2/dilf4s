@@ -96,7 +96,10 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
     spec.loader.exec_module(gen)
     assert gen.element("[0*16 path-segment]") == "path-segment", "an array's element"
     assert gen.element("[1*8 value-kind]") == "value-kind", "a least size"
-    assert gen.element("value-kind") == "value-kind", "no array"
+    assert gen.element("[0*2 uint .le 7]") == "uint .le 7", "an element written with a control"
+    assert gen.element("[0*2 [0*3 uint]]") == "[0*3 uint]", "one layer at a time"
+    assert gen.element("value-kind") is None, "no array"
+    assert gen.innermost("[0*2 [0*3 value-kind]]") == "value-kind", "through every layer"
     schemas = gen.Schemas()
     assert schemas.python_type("codec-errors", "[0*16 path-segment]", "decode_refusal") == (
         "tuple[path_segment.PathSegment, ...]",
@@ -106,10 +109,40 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
         "tuple[ValueKind, ...]",
         set(),
     ), "a kind's array, in its home module"
-    for unbounded in ("[* value-kind]", "[1* value-kind]"):
+    assert schemas.python_type("codec-errors", "[0*2 uint .le 7]", "decode_reason") == ("tuple[int, ...]", set())
+    assert schemas.python_type("codec-errors", "[0*2 [0*3 uint]]", "decode_reason") == (
+        "tuple[tuple[int, ...], ...]",
+        set(),
+    )
+    for unbounded, refused_layer in (
+        ("[* value-kind]", "[* value-kind]"),
+        ("[1* value-kind]", "[1* value-kind]"),
+        ("[0*2 [* uint]]", "[* uint]"),
+    ):
         with pytest.raises(gen.UnboundedErrorArray) as refused:
-            gen.element(unbounded)
-        assert refused.value == gen.UnboundedErrorArray(unbounded), unbounded
+            gen.innermost(unbounded)
+        assert refused.value == gen.UnboundedErrorArray(refused_layer), unbounded
+
+
+def test_the_generator_refuses_two_declarations_of_one_name_in_a_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    (tmp_path / "x-errors.cddl").write_text(
+        'x-error = {\n  "kind": "Misuse", "misuse": misuse //\n  "kind": "Other"\n}\n\n'
+        'x-error-kind = "Misuse" / "Other"\n\nmisuse = "a" / "b"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+    with pytest.raises(gen.NameClash) as refused:
+        gen.outputs()
+    assert refused.value == gen.NameClash("x-error", "Misuse"), "a kind's class and a text alias of one name"
 
 
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:

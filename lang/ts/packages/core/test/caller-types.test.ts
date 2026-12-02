@@ -12,7 +12,7 @@ import { expectOk, int } from "./vectors.js";
 const bad = (x: unknown): never => x as never;
 const mismatch = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
 /** A codec's misuse, the decode side of a schema or argument of the wrong type. */
-const misused = (misuse: string): unknown => ({ ok: false, error: { path: [], reason: { kind: "CodecMisuse", misuse } } });
+const misused = (misuse: string): unknown => ({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse } } });
 /** A decode reason, valid wherever a failure's other parts are under test. */
 const R = { kind: "OverWeight", limit: 1n } as const;
 /** A test label for anything a caller may pass: an object is not read, so a Proxy's traps do not run for it. */

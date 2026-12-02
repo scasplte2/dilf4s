@@ -690,7 +690,8 @@ func DecodeCanonicalErrorKind(v Value) (CanonicalErrorKind, error) {
 //
 // A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
 // out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
-// bounds, pattern, literal, name, enumeration or family cases, record fields or names that are not of their types; a hand-made
+// bounds, pattern, text literal, integer literal, name, enumeration or family cases, record fields or names that are not
+// of their types; a hand-made
 // codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
 // integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
 // reading a container; a codec without a decoder.
@@ -708,8 +709,11 @@ const CodecMisuseSchemaSizeBounds CodecMisuse = "schemaSizeBounds"
 // CodecMisuseSchemaPattern is the text "schemaPattern".
 const CodecMisuseSchemaPattern CodecMisuse = "schemaPattern"
 
-// CodecMisuseSchemaLiteral is the text "schemaLiteral".
-const CodecMisuseSchemaLiteral CodecMisuse = "schemaLiteral"
+// CodecMisuseSchemaTextLiteral is the text "schemaTextLiteral".
+const CodecMisuseSchemaTextLiteral CodecMisuse = "schemaTextLiteral"
+
+// CodecMisuseSchemaIntegerLiteral is the text "schemaIntegerLiteral".
+const CodecMisuseSchemaIntegerLiteral CodecMisuse = "schemaIntegerLiteral"
 
 // CodecMisuseSchemaName is the text "schemaName".
 const CodecMisuseSchemaName CodecMisuse = "schemaName"
@@ -747,7 +751,7 @@ const CodecMisuseNoDecoder CodecMisuse = "noDecoder"
 // Valid reports whether x is a member of CodecMisuse.
 func (x CodecMisuse) Valid() bool {
 	switch x {
-	case CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder:
+	case CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaTextLiteral, CodecMisuseSchemaIntegerLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder:
 		return true
 	}
 	return false
@@ -755,7 +759,7 @@ func (x CodecMisuse) Valid() bool {
 
 // AllCodecMisuse is every member of CodecMisuse, in schema order: a fresh slice.
 func AllCodecMisuse() []CodecMisuse {
-	return []CodecMisuse{CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder}
+	return []CodecMisuse{CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaTextLiteral, CodecMisuseSchemaIntegerLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder}
 }
 
 // EncodeCodecMisuse is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -1110,21 +1114,21 @@ func (e DecodeReasonCanonical) Error() string {
 }
 
 // The codec itself misused (TypeScript and Go only; never in a vector).
-type DecodeReasonCodecMisuse struct {
+type DecodeReasonMisuse struct {
 	// How.
 	Misuse CodecMisuse
 }
 
-// Kind is DecodeReasonKindCodecMisuse.
-func (DecodeReasonCodecMisuse) Kind() DecodeReasonKind {
-	return DecodeReasonKindCodecMisuse
+// Kind is DecodeReasonKindMisuse.
+func (DecodeReasonMisuse) Kind() DecodeReasonKind {
+	return DecodeReasonKindMisuse
 }
 
-func (DecodeReasonCodecMisuse) isDecodeReason() {}
+func (DecodeReasonMisuse) isDecodeReason() {}
 
 // Error is the kind and its fields.
-func (e DecodeReasonCodecMisuse) Error() string {
-	return fmt.Sprintf("CodecMisuse (misuse: %v)", e.Misuse)
+func (e DecodeReasonMisuse) Error() string {
+	return fmt.Sprintf("Misuse (misuse: %v)", e.Misuse)
 }
 
 // EncodeDecodeReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
@@ -1351,8 +1355,8 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 			return Value{}, err
 		}
 		return inner.Record(Req("kind", f0), Req("cause", f1))
-	case DecodeReasonCodecMisuse:
-		f0, err := EncodeLiteralText("CodecMisuse", inner)
+	case DecodeReasonMisuse:
+		f0, err := EncodeLiteralText("Misuse", inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1367,7 +1371,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 
 // DecodeDecodeReason is the DecodeReason that v is, by its "kind" first.
 func DecodeDecodeReason(v Value) (DecodeReason, error) {
-	i, err := KindOf(v, []string{"ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "CodecMisuse"})
+	i, err := KindOf(v, []string{"ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "Misuse"})
 	if err != nil {
 		return nil, err
 	}
@@ -1597,7 +1601,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		return DecodeReasonCodecMisuse{Misuse: f0}, nil
+		return DecodeReasonMisuse{Misuse: f0}, nil
 	}
 }
 
@@ -1652,13 +1656,13 @@ const DecodeReasonKindOverWeight DecodeReasonKind = "OverWeight"
 // DecodeReasonKindCanonical is the text "Canonical".
 const DecodeReasonKindCanonical DecodeReasonKind = "Canonical"
 
-// DecodeReasonKindCodecMisuse is the text "CodecMisuse".
-const DecodeReasonKindCodecMisuse DecodeReasonKind = "CodecMisuse"
+// DecodeReasonKindMisuse is the text "Misuse".
+const DecodeReasonKindMisuse DecodeReasonKind = "Misuse"
 
 // Valid reports whether x is a member of DecodeReasonKind.
 func (x DecodeReasonKind) Valid() bool {
 	switch x {
-	case DecodeReasonKindExpectedType, DecodeReasonKindIntegerRange, DecodeReasonKindByteLength, DecodeReasonKindTextLength, DecodeReasonKindArrayLength, DecodeReasonKindMissingKey, DecodeReasonKindUnknownKeys, DecodeReasonKindIntegerLiteral, DecodeReasonKindTextLiteral, DecodeReasonKindPatternMismatch, DecodeReasonKindUnknownTextAlternative, DecodeReasonKindNoMapAlternative, DecodeReasonKindUnknownEnumInteger, DecodeReasonKindInvalidPreview, DecodeReasonKindOverWeight, DecodeReasonKindCanonical, DecodeReasonKindCodecMisuse:
+	case DecodeReasonKindExpectedType, DecodeReasonKindIntegerRange, DecodeReasonKindByteLength, DecodeReasonKindTextLength, DecodeReasonKindArrayLength, DecodeReasonKindMissingKey, DecodeReasonKindUnknownKeys, DecodeReasonKindIntegerLiteral, DecodeReasonKindTextLiteral, DecodeReasonKindPatternMismatch, DecodeReasonKindUnknownTextAlternative, DecodeReasonKindNoMapAlternative, DecodeReasonKindUnknownEnumInteger, DecodeReasonKindInvalidPreview, DecodeReasonKindOverWeight, DecodeReasonKindCanonical, DecodeReasonKindMisuse:
 		return true
 	}
 	return false
@@ -1666,7 +1670,7 @@ func (x DecodeReasonKind) Valid() bool {
 
 // AllDecodeReasonKind is every member of DecodeReasonKind, in schema order: a fresh slice.
 func AllDecodeReasonKind() []DecodeReasonKind {
-	return []DecodeReasonKind{DecodeReasonKindExpectedType, DecodeReasonKindIntegerRange, DecodeReasonKindByteLength, DecodeReasonKindTextLength, DecodeReasonKindArrayLength, DecodeReasonKindMissingKey, DecodeReasonKindUnknownKeys, DecodeReasonKindIntegerLiteral, DecodeReasonKindTextLiteral, DecodeReasonKindPatternMismatch, DecodeReasonKindUnknownTextAlternative, DecodeReasonKindNoMapAlternative, DecodeReasonKindUnknownEnumInteger, DecodeReasonKindInvalidPreview, DecodeReasonKindOverWeight, DecodeReasonKindCanonical, DecodeReasonKindCodecMisuse}
+	return []DecodeReasonKind{DecodeReasonKindExpectedType, DecodeReasonKindIntegerRange, DecodeReasonKindByteLength, DecodeReasonKindTextLength, DecodeReasonKindArrayLength, DecodeReasonKindMissingKey, DecodeReasonKindUnknownKeys, DecodeReasonKindIntegerLiteral, DecodeReasonKindTextLiteral, DecodeReasonKindPatternMismatch, DecodeReasonKindUnknownTextAlternative, DecodeReasonKindNoMapAlternative, DecodeReasonKindUnknownEnumInteger, DecodeReasonKindInvalidPreview, DecodeReasonKindOverWeight, DecodeReasonKindCanonical, DecodeReasonKindMisuse}
 }
 
 // EncodeDecodeReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.

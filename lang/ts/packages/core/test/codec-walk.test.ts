@@ -358,12 +358,12 @@ describe("what the walks read and refuse", () => {
     expect(codec.hasFields(bad(null), [], [], ["a"])).toBe(false);
     // decoding something that is not a canonical value
     for (const x of [null, undefined, 5, { kind: "map" }]) {
-      expect(r.decode(bad(x)), typeof x).toEqual({ ok: false, error: { path: [], reason: { kind: "CodecMisuse", misuse: "notAValue" } } });
+      expect(r.decode(bad(x)), typeof x).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "notAValue" } } });
       expect(codec.decodeWithin(r, bad(x), 10n).ok).toBe(false);
       expect(codec.fields(bad(x), ["a"]).ok).toBe(false);
       expect(codec.selectAlternative(bad(x), [], []).ok).toBe(false);
     }
-    expect(codec.decodeWithin(r, Value.null, bad(10))).toEqual({ ok: false, error: { path: [], reason: { kind: "CodecMisuse", misuse: "weightBudget" } } });
+    expect(codec.decodeWithin(r, Value.null, bad(10))).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "weightBudget" } } });
     // rendering
     expect(json.renderWithin(bad(null), 100)).toEqual(mismatch("expected a canonical value"));
     expect(json.renderWithin(Value.null, bad("100"))).toEqual(mismatch("the byte limit is not a number"));

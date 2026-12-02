@@ -139,11 +139,7 @@ fn warnings(o: &Outcome) -> Vec<JlvmWarning> {
         .iter()
         .map(|w| match w {
             Warning::AmbiguousPath(p) => JlvmWarning {
-                path: JlvmWarningPreview {
-                    head: p.head().to_owned(),
-                    length: u64::try_from(p.length()).unwrap_or(u64::MAX),
-                    truncated: p.is_truncated(),
-                },
+                path: JlvmWarningPreview { head: p.head().to_owned(), length: p.length(), truncated: p.is_truncated() },
             },
         })
         .collect()

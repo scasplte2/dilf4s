@@ -29,31 +29,71 @@ object FamilyCodecSuite extends SimpleIOSuite {
   pureTest("a family encodes as a map of its kind and fields, and every kind round trips through CBOR and JSON") {
     val wide: wire.IntegerBound = wire.IntegerBound.Wide(negative = true, 200L)
     val exact: wire.IntegerBound = wire.IntegerBound.Exact((BigInt(1) << 128) - 1)
-    val key: wire.CanonicalError = wire.CanonicalError.DuplicateKey(Preview.of("k" * 40))
-    val number: wire.CanonicalError = wire.CanonicalError.InvalidNumber(Some(3L), Some(0L), Some(wire.NumberBound.Digits(10L, 5L)))
-    val surrogate: wire.CanonicalError = wire.CanonicalError.UnpairedSurrogate
-    val expected: wire.DecodeReason =
-      wire.DecodeReason.ExpectedType(Vector(wire.ValueKind.Map, wire.ValueKind.Text), wire.ValueKind.Int)
-    val refusal: wire.DecodeRefusal =
-      wire.DecodeRefusal.Decode(expected, Vector(wire.PathSegment.Key(Preview.of("a")), wire.PathSegment.Index(3L)), 2L)
+    val key: wire.StateKeyError = wire.StateKeyError.InvalidSegment(Preview.of("k" * 40), 3L)
+    val digits: wire.NumberBound = wire.NumberBound.Digits(10L, 5L)
+    val indefinite: wire.UnsupportedItem = wire.UnsupportedItem.IndefiniteLength
+    val path: wire.JsonDecoderPath =
+      wire.JsonDecoderPath.Path(Vector(wire.PathSegment.Key(Preview.of("a")), wire.PathSegment.Index(3L)), 2L)
+    val refusal: wire.SchemaReason =
+      wire.SchemaReason.JsonDecoderRefusal(wire.JsonDecoderReason.WrongType(Preview.of("Int"), wire.JsonKind.Text), path)
     expect
       .same(Right("""{"bits":200,"kind":"Wide","negative":true}"""), wire.IntegerBound.codec.encode(wide).flatMap(CanonicalJson.render))
       .and(
         expect.same(
-          Right("""{"key":{"head":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","length":40},"kind":"DuplicateKey"}"""),
-          wire.CanonicalError.codec.encode(key).flatMap(CanonicalJson.render)
+          Right("""{"key":{"head":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","length":40},"kind":"InvalidSegment","segment":3}"""),
+          wire.StateKeyError.codec.encode(key).flatMap(CanonicalJson.render)
         )
       )
       .and(
-        expect.same(Right("""{"kind":"UnpairedSurrogate"}"""), wire.CanonicalError.codec.encode(surrogate).flatMap(CanonicalJson.render))
+        expect.same(Right("""{"kind":"IndefiniteLength"}"""), wire.UnsupportedItem.codec.encode(indefinite).flatMap(CanonicalJson.render))
+      )
+      .and(
+        expect.same(
+          Right(
+            """{"kind":"JsonDecoderRefusal","path":{"depth":2,"kind":"Path","segments":[{"key":{"head":"a","length":1},"kind":"Key"},""" +
+            """{"index":3,"kind":"Index"}]},"reason":{"actual":"string","expected":{"head":"Int","length":3},"kind":"WrongType"}}"""
+          ),
+          wire.SchemaReason.codec.encode(refusal).flatMap(CanonicalJson.render)
+        )
       )
       .and(expect.same((Right(wide), Right(wide)), roundTrips(wire.IntegerBound.codec, wide)))
       .and(expect.same((Right(exact), Right(exact)), roundTrips(wire.IntegerBound.codec, exact)))
-      .and(expect.same((Right(key), Right(key)), roundTrips(wire.CanonicalError.codec, key)))
-      .and(expect.same((Right(number), Right(number)), roundTrips(wire.CanonicalError.codec, number)))
-      .and(expect.same((Right(surrogate), Right(surrogate)), roundTrips(wire.CanonicalError.codec, surrogate)))
-      .and(expect.same((Right(expected), Right(expected)), roundTrips(wire.DecodeReason.codec, expected)))
-      .and(expect.same((Right(refusal), Right(refusal)), roundTrips(wire.DecodeRefusal.codec, refusal)))
+      .and(expect.same((Right(key), Right(key)), roundTrips(wire.StateKeyError.codec, key)))
+      .and(expect.same((Right(digits), Right(digits)), roundTrips(wire.NumberBound.codec, digits)))
+      .and(expect.same((Right(indefinite), Right(indefinite)), roundTrips(wire.UnsupportedItem.codec, indefinite)))
+      .and(expect.same((Right(refusal), Right(refusal)), roundTrips(wire.SchemaReason.codec, refusal)))
+  }
+
+  pureTest("a bounded array in a family is refused past its bounds, encoding and decoding") {
+    val seventeen = Vector.tabulate(17)(i => wire.PathSegment.Index(i.toLong))
+    val path: wire.JsonDecoderPath = wire.JsonDecoderPath.Path(seventeen, 17L)
+    val encoded = map(
+      "kind"     -> txt("Path"),
+      "segments" -> CanonicalValue.array(seventeen.map(s => wire.PathSegment.codec.encode(s).fixture)).fixture,
+      "depth"    -> int(17)
+    )
+    expect
+      .same(Left(CanonicalError.TypeMismatch(SchemaReason.ArraySize(17, 0, Some(16)))), wire.JsonDecoderPath.codec.encode(path))
+      .and(
+        expect.same(
+          Left(DecodeFailure(List(Preview.of("segments")), DecodeReason.ArrayLength(17, 0, Some(16)))),
+          wire.JsonDecoderPath.codec.decoder.decode(encoded)
+        )
+      )
+  }
+
+  pureTest("an enumeration refuses an integer of any width that is no case as UnknownEnumInteger, by its bit length") {
+    expect
+      .same(
+        Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 65))),
+        xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(int(BigInt(1) << 64))
+      )
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 3))),
+          xyz.kd5ujc.models.trie.TrieChildren.codec.decoder.decode(int(7))
+        )
+      )
   }
 
   pureTest("a family is decoded by its kind first: a map, the key, a text, one of the kinds; then the kind's keys and fields") {
@@ -143,14 +183,20 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same("not a preview: headNotFull", DecodeReason.InvalidPreview(wire.PreviewRefusal.HeadNotFull).message))
   }
 
-  pureTest("a native type projects onto its view through a WireProjection in scope") {
-    given WireProjection[CanonicalError, wire.CanonicalError] = {
-      case CanonicalError.UnpairedSurrogate => wire.CanonicalError.UnpairedSurrogate
-      case _                                => wire.CanonicalError.UnexpectedEnd(0L)
+  /** A closed native type of the test's own, projected case by case: no case falls into another's projection. */
+  private enum Bound {
+    case Small(value: BigInt)
+    case Huge(negative: Boolean, bits: Long)
+  }
+
+  pureTest("a native type projects onto its view through a WireProjection in scope, case by case") {
+    given WireProjection[Bound, wire.IntegerBound] = {
+      case Bound.Small(value)         => wire.IntegerBound.Exact(value)
+      case Bound.Huge(negative, bits) => wire.IntegerBound.Wide(negative, bits)
     }
-    expect.same(
-      wire.CanonicalError.UnpairedSurrogate,
-      WireProjection[CanonicalError, wire.CanonicalError].wire(CanonicalError.UnpairedSurrogate)
-    )
+    val project = WireProjection[Bound, wire.IntegerBound]
+    expect
+      .same(wire.IntegerBound.Exact(BigInt(7)), project.wire(Bound.Small(BigInt(7))))
+      .and(expect.same(wire.IntegerBound.Wide(negative = true, 200L), project.wire(Bound.Huge(negative = true, 200L))))
   }
 }

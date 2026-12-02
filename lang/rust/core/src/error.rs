@@ -158,6 +158,6 @@ fn message(reason: &DecodeReason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         DecodeReason::InvalidPreview { refusal } => write!(f, "not a preview: {refusal}"),
         DecodeReason::OverWeight { limit } => write!(f, "the value weighs over {limit}"),
         DecodeReason::Canonical { cause } => write!(f, "{cause}"),
-        DecodeReason::CodecMisuse { misuse } => write!(f, "the codec misused: {misuse}"),
+        DecodeReason::Misuse { misuse } => write!(f, "the codec misused: {misuse}"),
     }
 }

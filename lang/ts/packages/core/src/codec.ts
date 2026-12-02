@@ -15,7 +15,7 @@ import { decodeFailure as failure, readReason, type CanonicalError, type CodecMi
 import { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
 import { close as closeIterator, isArrayLength, isResult, NOT_A_RESULT, NOT_ITERABLE, open, readStep, type Reader } from "./iterator.js";
 import { parse as parseJson } from "./json.js";
-import { decodedPreview, isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview } from "./preview.js";
+import { decodedPreview, isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
 import { search } from "./keyset.js";
 import { err, ok, type Err, type Result } from "./result.js";
 import { encodeUtf8, utf8LengthOf } from "./utf8.js";
@@ -70,7 +70,12 @@ export interface Codec<T> {
  * built, with every array and object it holds (see {@link Codec}).
  */
 export type CodecShape =
-  | { readonly kind: "leaf"; encode(value: unknown): Result<Value, CanonicalError>; decode(value: Value): Result<unknown, DecodeFailure> }
+  | {
+      readonly kind: "leaf";
+      /** Writes `value` at nesting level `depth`: a leaf that writes a map (a preview) refuses past the limit, as a record does. */
+      encode(value: unknown, depth: number): Result<Value, CanonicalError>;
+      decode(value: Value): Result<unknown, DecodeFailure>;
+    }
   | { readonly kind: "defer"; resolve(): Codec<unknown> }
   | { readonly kind: "vector"; readonly element: Codec<unknown>; readonly min: number; readonly max: number | null }
   | { readonly kind: "textMap"; readonly value: Codec<unknown> }
@@ -165,7 +170,7 @@ export function leaf<T>(encode: (value: T) => Result<Value, CanonicalError>, dec
 }
 
 /** A leaf of functions this module made, which no caller can revoke: called directly. */
-function leafOf<T>(encode: (value: T) => Result<Value, CanonicalError>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
+function leafOf<T>(encode: (value: T, depth: number) => Result<Value, CanonicalError>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
   return codecOf({ kind: "leaf", encode, decode });
 }
 
@@ -241,7 +246,7 @@ const expected = (what: ValueKind | readonly ValueKind[], v: Value): Err<DecodeF
   decodeFailure({ kind: "ExpectedType", expected: typeof what === "string" ? [what] : what, actual: v.kind });
 
 /** A codec used against its contract: the decode side of a TypeScript caller's schema or argument of the wrong type. */
-const misuse = (how: CodecMisuse): Err<DecodeFailure> => decodeFailure({ kind: "CodecMisuse", misuse: how });
+const misuse = (how: CodecMisuse): Err<DecodeFailure> => decodeFailure({ kind: "Misuse", misuse: how });
 
 /** An end of a range as a refusal holds it: exactly within 128 bits, a wider one by its sign and bit length. */
 const boundOf = (end: bigint): IntegerBound =>
@@ -404,7 +409,7 @@ export function matching(pattern: TextPattern): Codec<string> {
 
 /** Exactly the text `literal`, as its literal type: any other value is refused, as decoding refuses it. */
 export function literalText<S extends string>(literal: S): Codec<S> {
-  if (!isString(literal)) return refusing("the schema's literal is not a string", "schemaLiteral");
+  if (!isString(literal)) return refusing("the schema's literal is not a string", "schemaTextLiteral");
   return leafOf(
     (s) => ((s as unknown) === literal ? TextValue.of(literal) : notA(JSON.stringify(literal))),
     (v) => {
@@ -416,7 +421,7 @@ export function literalText<S extends string>(literal: S): Codec<S> {
 
 /** Exactly the integer `literal`, as its literal type: any other value is refused, as decoding refuses it. */
 export function literalInt<N extends bigint>(literal: N): Codec<N> {
-  if (!isBigint(literal)) return refusing("the schema's literal is not a bigint", "schemaLiteral");
+  if (!isBigint(literal)) return refusing("the schema's literal is not a bigint", "schemaIntegerLiteral");
   return leafOf(
     (n) => ((n as unknown) === literal ? IntValue.of(literal) : notA(literal.toString())),
     (v) => {
@@ -442,12 +447,15 @@ export function safeInteger(lo: bigint, hi: bigint): Codec<number> {
   const high = hi > MAX_SAFE ? MAX_SAFE : hi;
   return leafOf(
     (n) => {
+      // a safe integer is within the ceiling, so only the schema's range is left to check
       if (typeof n !== "number" || !Number.isSafeInteger(n)) return notA("a safe integer");
       const b = BigInt(n);
-      return b >= low && b <= high ? IntValue.of(b) : typeMismatch(`integer of ${bitLengthOf(b).toString()} bits outside ${low.toString()}..${high.toString()}`);
+      return b >= lo && b <= hi ? IntValue.of(b) : typeMismatch(`integer of ${bitLengthOf(b).toString()} bits outside ${lo.toString()}..${hi.toString()}`);
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
+      // the schema's range first, with its own ends, as every SDK refuses it; then this SDK's ceiling
+      if (v.value < lo || v.value > hi) return outside(v.value, lo, hi);
       return v.value >= low && v.value <= high ? ok(Number(v.value)) : outside(v.value, low, high);
     },
   );
@@ -459,11 +467,17 @@ const previewLength = safeInteger(0n, BigInt(MAX_DECODED_PREVIEW_LENGTH));
 /**
  * A preview by its normative fields, `{"head": text, "length": uint}` (docs/specs/conformance.md section 8), read as a
  * record of those two keys is, then decoded only as {@link Preview.of} could have built it: otherwise `InvalidPreview`,
- * with the first check it fails. Encoding takes a {@link Preview} (one built by `Preview.of`, or decoded).
+ * with the first check it fails. Encoding writes a map, so past {@link MAX_DEPTH} it is `DepthExceeded` as a record's
+ * is; then it takes a {@link Preview} whose fields the decoder would accept, and refuses any other
+ * ({@link Preview.notText}'s, whose length is below its head) as a `TypeMismatch`, never writing it.
  */
 export const preview: Codec<Preview> = leafOf(
-  (p) => {
+  (p, depth) => {
+    if (depth >= MAX_DEPTH) return depthExceeded();
     if (!isPreview(p)) return notA("a Preview");
+    const refused = previewRefusal(p.head, p.length);
+    if (refused !== undefined) return typeMismatch(`not a preview: ${refused}`);
+    if (p.length > MAX_DECODED_PREVIEW_LENGTH) return typeMismatch(`a preview's length past ${MAX_DECODED_PREVIEW_LENGTH.toString()}`);
     const head = TextValue.of(p.head);
     if (!head.ok) return head;
     const length = IntValue.of(BigInt(p.length));
@@ -1097,7 +1111,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
   const s = followed.reading;
   switch (s.kind) {
     case "leaf":
-      return { done: s.encode(value) };
+      return { done: s.encode(value, depth) };
     case "vector": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       // read as ArrayValue.of reads one: the length once (a Proxy's need not be a number), then each item by index,

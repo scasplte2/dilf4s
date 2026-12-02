@@ -69,6 +69,23 @@ object CanonicalEmitterSuite extends FunSuite {
         "p"
       )
       .map(_.map(_._2).mkString)
+    val textual = Main
+      .generate(
+        Vector(
+          "store-errors" -> "store-error-kind = \"Closed\" / \"Other\"\nstore-error = { \"kind\": \"Closed\", \"why\": text // \"kind\": \"Other\" }\n"
+        ),
+        "p"
+      )
+      .map(_.map(_._2).mkString)
+    val nestedText = Main
+      .generate(
+        Vector(
+          "store-errors" -> ("reason-kind = \"Said\" / \"Quiet\"\nreason = { \"kind\": \"Said\", \"what\": text // \"kind\": \"Quiet\" }\n" +
+          "store-error-kind = \"Closed\" / \"Other\"\nstore-error = { \"kind\": \"Closed\", \"why\": reason // \"kind\": \"Other\" }\n")
+        ),
+        "p"
+      )
+      .map(_.map(_._2).mkString)
     expect
       .same(rules, NativeErrorFamily.values.toVector.map(_.rule))
       .and(
@@ -105,6 +122,20 @@ object CanonicalEmitterSuite extends FunSuite {
         )
       )
       .and(expect(view.exists(_.contains("  lazy val codec: Codec[StoreError] = Codec(")), "a native family's view has its codec (G4)"))
+      .and(
+        expect(
+          textual.exists(s => !s.contains("sealed trait StoreError") && s.contains("enum StoreErrorKind")),
+          "a native family holding free text has no view, only its kinds: it could be no vector's, and would hold text"
+        )
+      )
+      .and(
+        expect(
+          nestedText.exists(s =>
+            !s.contains("sealed trait StoreError") && !s.contains("sealed trait Reason") && s.contains("enum StoreErrorKind")
+          ),
+          "nor one holding it through a nested family (which holds it itself)"
+        )
+      )
       .and(expect.same(NativeErrorFamily.values.toVector.map(Some(_)), rules.map(NativeErrorFamily.fromRule)))
       .and(expect.same(None, NativeErrorFamily.fromRule(QName("jlvm-errors", "extra"))))
       .and(expect.same(Vector.fill(rules.size)(None), rules.map(q => NativeErrorFamily.fromRule(QName("other", q.name)))))

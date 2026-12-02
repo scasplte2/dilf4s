@@ -61,7 +61,10 @@ pub fn preview(text: &str) -> Result<(), Broken> {
     let max = dilf4s_core::preview::MAX_CODE_POINTS;
     let head_end = text.char_indices().nth(max).map_or(text.len(), |(i, _)| i);
     holds(Some(p.head()) == text.get(..head_end), Broken::Preview)?;
-    holds(p.is_truncated() == (text.chars().count() > max) && p.length() == text.len(), Broken::Preview)
+    holds(
+        p.is_truncated() == (text.chars().count() > max) && Ok(p.length()) == u64::try_from(text.len()),
+        Broken::Preview,
+    )
 }
 
 /// `canonical_key_order(a, b)` is the order of the keys' canonical encodings, bytewise (RFC 8949 section 4.2.1), which

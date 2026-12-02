@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
 
-use dilf4s_core::codec::{Codec, Model, Previewed, kind_of};
+use dilf4s_core::codec::{Codec, Model, Previewed, enum_case, kind_of, select, select_alternative};
 use dilf4s_core::error::{
     DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, PreviewRefusal, ValueKind,
 };
@@ -181,16 +181,82 @@ fn the_preview_codec_holds_its_normative_fields() {
 
 #[test]
 fn an_unknown_enumeration_integer_is_named_by_its_type_and_bit_length() {
+    let unknown = |bits: u64| {
+        failure(DecodeReason::UnknownEnumInteger { enum_name: Preview::of("TrieChildren"), actual_bits: bits }, &[])
+    };
+    assert_eq!(TrieChildren::from_value(&Value::int(3)), Ok(TrieChildren::Both), "the last case");
+    assert_eq!(TrieChildren::from_value(&Value::int(4)).unwrap_err(), unknown(3));
+    assert_eq!(TrieChildren::from_value(&Value::int(7)).unwrap_err(), unknown(3));
+    assert_eq!(TrieChildren::from_value(&Value::int(0)).unwrap_err(), unknown(0));
+    assert_eq!(TrieChildren::from_value(&Value::int(-1)).unwrap_err(), unknown(0));
+    let wide = Value::integer(BigInt::from(1u8) << 64u32).unwrap();
+    assert_eq!(
+        TrieChildren::from_value(&wide).unwrap_err(),
+        unknown(65),
+        "past 64 bits, compared, never range-checked"
+    );
+    let wider = Value::integer(-(BigInt::from(1u8) << 200u32)).unwrap();
+    assert_eq!(TrieChildren::from_value(&wider).unwrap_err(), unknown(200), "Java's bitLength of -2^200");
+    assert_eq!(
+        TrieChildren::from_value(&Value::text("both")).unwrap_err(),
+        failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Int], actual: ValueKind::Text }, &[])
+    );
     let f = TrieChildren::from_value(&Value::int(1_000_000)).unwrap_err();
-    assert_eq!(
-        f,
-        failure(DecodeReason::UnknownEnumInteger { enum_name: Preview::of("TrieChildren"), actual_bits: 20 }, &[])
-    );
+    assert_eq!(f, unknown(20));
     assert_eq!(f.to_string(), "<root>: an integer of 20 bits is not a TrieChildren");
+    assert_eq!(enum_case(&Value::int(-5), &[7, -5], "E"), Ok(1), "any wire, by its index");
+}
+
+#[test]
+fn a_choice_selects_its_alternative_by_tag_with_the_selector_refusals() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Tag {
+        A,
+        B,
+        Text,
+    }
+    let records: [(&[&str], &[&str], Tag); 2] = [(&["a"], &["a", "x"], Tag::A), (&["b"], &["b"], Tag::B)];
+    let texts = [("t", Tag::Text)];
+    assert_eq!(select(&value(r#"{"a":1,"x":2}"#), &records, &texts), Ok(Tag::A));
+    assert_eq!(select(&value(r#"{"b":1}"#), &records, &texts), Ok(Tag::B));
+    assert_eq!(select(&Value::text("t"), &records, &texts), Ok(Tag::Text));
+    for v in [value(r#"{"a":1,"b":2}"#), Value::text("u"), Value::Null] {
+        let tagged = select(&v, &records, &texts).unwrap_err();
+        let indexed = select_alternative(&v, &[(&["a"], &["a", "x"]), (&["b"], &["b"])], &["t"]).unwrap_err();
+        assert_eq!(tagged, indexed, "the same refusal as select_alternative for {v:?}");
+    }
     assert_eq!(
-        TrieChildren::from_value(&Value::int(-1)).unwrap_err().reason,
-        DecodeReason::UnknownEnumInteger { enum_name: Preview::of("TrieChildren"), actual_bits: 0 }
+        select(&value(r#"{"a":1,"b":2}"#), &records, &texts).unwrap_err(),
+        failure(DecodeReason::NoMapAlternative { keys: 2 }, &[])
     );
+    assert_eq!(
+        select(&Value::Null, &records, &texts).unwrap_err(),
+        failure(
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Map, ValueKind::Text], actual: ValueKind::Null },
+            &[]
+        )
+    );
+}
+
+#[test]
+fn a_long_head_is_refused_before_it_is_copied_and_a_preview_length_is_a_u64() {
+    let long = value(&format!(r#"{{"head":"{}","length":1}}"#, "h".repeat(1 << 20)));
+    assert_eq!(
+        Previewed.decode(&long).unwrap_err(),
+        failure(DecodeReason::InvalidPreview { refusal: PreviewRefusal::HeadTooLong }, &[])
+    );
+    assert_eq!(
+        Previewed.decode(&value(r#"{"head":1,"length":1}"#)).unwrap_err(),
+        failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Text], actual: ValueKind::Int }, &["head"])
+    );
+    assert_eq!(
+        Previewed.decode(&value(r#"{"head":"a","length":1,"x":0}"#)).unwrap_err(),
+        failure(DecodeReason::UnknownKeys { count: 1, first: Preview::of("x") }, &[])
+    );
+    let at_most = format!(r#"{{"head":"{}","length":{MAX_DECODED_LENGTH}}}"#, "a".repeat(32));
+    let p = Previewed.decode(&value(&at_most)).unwrap();
+    assert_eq!((p.head(), p.length(), p.is_truncated()), ("a".repeat(32).as_str(), MAX_DECODED_LENGTH, true));
+    assert_eq!(Previewed.encode(&p), Ok(value(&at_most)), "the largest length round trips");
 }
 
 #[test]

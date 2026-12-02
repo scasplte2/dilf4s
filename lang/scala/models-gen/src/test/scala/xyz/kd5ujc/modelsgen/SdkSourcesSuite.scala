@@ -457,14 +457,22 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val out = gen(family)
     val rust = out.map(_.rust.toMap.getOrElse("t.rs", ""))
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
-    val scala = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
+    // Scala emits a family once it holds no free text: the reference's own types hold its reasons until then
+    val textual = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
+    val scala = Main.generate(Vector("t" -> family.replace("\"what\": text", "\"what\": uint .le 9")), "p").map(_.foldMap(_._2))
     expect(
-      scala.exists(_.contains("sealed trait E extends Product with Serializable {")),
-      scala.map(identity).fixtureAt("the generated sources")
+      textual.exists(s => !s.contains("sealed trait E ") && s.contains("enum EKind(val wire: String)")),
+      textual.map(identity).fixtureAt("a family holding free text, in Scala")
     )
       .and(
         expect(
-          scala.exists(_.contains("final case class Bad(what: String, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
+          scala.exists(_.contains("sealed trait E extends Product with Serializable {")),
+          scala.map(identity).fixtureAt("the generated sources")
+        )
+      )
+      .and(
+        expect(
+          scala.exists(_.contains("final case class Bad(what: Int, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
           "a kind with fields"
         )
       )
@@ -474,7 +482,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
           scala.exists(
             _.contains(
               "  lazy val codec: Codec[E] = Codec(\n    {\n      case a: E.Bad =>\n        Codec.record(List(\n" +
-              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n          Codec.field(\"what\", Codec.text, a.what),\n" +
+              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n          Codec.field(\"what\", Codec.intIn(0, 9), a.what),\n" +
               "          Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count)\n        ))\n      case E.Gone =>\n" +
               "        Codec.record(List(\n          Codec.field(\"kind\", Codec.text, \"Gone\")\n        ))"
             )
@@ -579,7 +587,16 @@ object SdkSourcesSuite extends SimpleIOSuite {
       ),
       rust.map(identity).fixtureAt("the generated sources")
     )
-      .and(expect(rust.exists(_.contains("            _ => Err(c::unknown_enum_integer(\"N\", n)),")), "G3: no text built at the site"))
+      .and(
+        expect(
+          rust.exists(
+            _.contains(
+              "        Ok(match c::enum_case(value, &[1, 2], \"N\")? {\n            0 => Self::A,\n            _ => Self::B,\n        })"
+            )
+          ),
+          "G3: an integer of any width that is no case, by the selector's index; no text built at the site"
+        )
+      )
       .and(
         expect(
           rust.exists(
@@ -634,7 +651,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
   private val previewed =
     "e-kind = \"Unknown\" / \"Gone\"\n" +
     "e = { \"kind\": \"Unknown\", \"name\": preview, ? \"alias\": preview // \"kind\": \"Gone\" }\n" +
-    "preview = { \"head\": text, \"length\": uint }\n"
+    "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
 
   pureTest("an error's preview field is each SDK's Preview, and the rule preview is not generated") {
     val out = gen(previewed)
@@ -675,7 +692,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   pureTest("a preview is an error's field only, and the rule preview has the preview's fields") {
     def both(cddl: String) = outside(gen(cddl)) && outside(Main.generate(Vector("t" -> cddl), "p"))
-    val p = "preview = { \"head\": text, \"length\": uint }\n"
+    val p = "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
     expect(both(p + "r = { \"p\": preview }\n"), "a record field")
       .and(expect(both(p + "r = [* preview]\n"), "an array element"))
       .and(expect(both(p + "r = { * text => preview }\n"), "a map value"))
@@ -688,6 +705,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
         )
       )
       .and(expect(both("preview = { \"head\": text }\n"), "a preview without its length"))
+      .and(expect(both("preview = { \"head\": text, \"length\": uint }\n"), "a length past 2^53 - 1, which an SDK could not hold"))
       .and(expect(both("preview = { \"head\": text, \"length\": uint, \"x\": uint }\n"), "a preview with another field"))
       .and(expect(gen(p).isRight, "the rule alone is fine"))
       .and(

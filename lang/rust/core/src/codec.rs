@@ -733,8 +733,12 @@ impl<'a> Fields<'a> {
 
     /// The value at `key`, which must be present.
     pub fn required<C: Codec>(&self, key: &str, codec: &C) -> Result<C::Target, DecodeFailure> {
-        let v = self.0.get(key).ok_or_else(|| missing(key))?;
-        codec.decode(v).map_err(|e| e.at(key))
+        codec.decode(self.value(key)?).map_err(|e| e.at(key))
+    }
+
+    /// The canonical value at `key`, which must be present, borrowed: a decoder that checks it in place reads it here.
+    pub fn value(&self, key: &str) -> Result<&'a Value, DecodeFailure> {
+        self.0.get(key).ok_or_else(|| missing(key))
     }
 
     /// The value at `key`, if present.
@@ -758,23 +762,54 @@ pub fn select_alternative(
     texts: &[&str],
 ) -> Result<usize, DecodeFailure> {
     match value {
-        // the schema's keys are looked up in the map, and the map's checked against the schema's: nothing is copied
+        Value::Map(m) => records.iter().position(|(required, all)| fits(m, required, all)).ok_or_else(|| no_record(m)),
+        Value::Text(t) => {
+            texts.iter().position(|x| x == t).map(|i| records.len().saturating_add(i)).ok_or_else(|| no_text(t))
+        }
+        other => Err(neither(other)),
+    }
+}
+
+/// The tag of the alternative of a choice that `value` fits, as [`select_alternative`] chooses it, with the same
+/// refusals: a hand-written decoder that mirrors a generated one matches on its own closed tags, never on an index.
+pub fn select<T: Copy>(
+    value: &Value,
+    records: &[(&[&str], &[&str], T)],
+    texts: &[(&str, T)],
+) -> Result<T, DecodeFailure> {
+    match value {
         Value::Map(m) => records
             .iter()
-            .position(|(required, all)| {
-                required.iter().all(|r| m.get(r).is_some()) && m.entries().all(|(k, _)| all.contains(&k.as_str()))
-            })
-            .ok_or_else(|| DecodeFailure::new(DecodeReason::NoMapAlternative { keys: size(m.entries().len()) })),
-        Value::Text(t) => texts
-            .iter()
-            .position(|x| x == t)
-            .map(|i| records.len().saturating_add(i))
-            .ok_or_else(|| DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of(t) })),
-        other => Err(DecodeFailure::new(DecodeReason::ExpectedType {
-            expected: alloc::vec![ValueKind::Map, ValueKind::Text],
-            actual: kind_of_value(other),
-        })),
+            .find(|(required, all, _)| fits(m, required, all))
+            .map(|(_, _, tag)| *tag)
+            .ok_or_else(|| no_record(m)),
+        Value::Text(t) => texts.iter().find(|(x, _)| *x == t.as_str()).map(|(_, tag)| *tag).ok_or_else(|| no_text(t)),
+        other => Err(neither(other)),
     }
+}
+
+/// Whether a map fits a record alternative: every required key present, and no key outside the allowed ones. The
+/// schema's keys are looked up in the map, and the map's checked against the schema's: nothing is copied.
+fn fits(m: &Map, required: &[&str], all: &[&str]) -> bool {
+    required.iter().all(|r| m.get(r).is_some()) && m.entries().all(|(k, _)| all.contains(&k.as_str()))
+}
+
+/// A choice's refusal of a map no record alternative fits.
+fn no_record(m: &Map) -> DecodeFailure {
+    DecodeFailure::new(DecodeReason::NoMapAlternative { keys: size(m.entries().len()) })
+}
+
+/// A choice's refusal of a text that is none of its text alternatives.
+fn no_text(t: &str) -> DecodeFailure {
+    DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of(t) })
+}
+
+/// A choice's refusal of a value that is neither a map nor a text.
+fn neither(value: &Value) -> DecodeFailure {
+    DecodeFailure::new(DecodeReason::ExpectedType {
+        expected: alloc::vec![ValueKind::Map, ValueKind::Text],
+        actual: kind_of_value(value),
+    })
 }
 
 /// An error family's kind, by its index in `kinds`, checked cheapest first: a map, holding `"kind"`, a text, one of
@@ -790,12 +825,19 @@ pub fn kind_of(value: &Value, kinds: &[&str]) -> Result<usize, DecodeFailure> {
     }
 }
 
-/// An integer that is none of an enumeration's cases: the enumeration by its type name, the integer by its bit
-/// length, never its digits.
-pub fn unknown_enum_integer(name: &str, n: i128) -> DecodeFailure {
-    DecodeFailure::new(DecodeReason::UnknownEnumInteger {
-        enum_name: Preview::of(name),
-        actual_bits: bit_length(&BigInt::from(n)),
+/// The case of an enumeration a value is, by the index of its wire integer in `wires`, compared without a range check
+/// first, so an integer of any width is compared: an integer that is none of them is refused by the enumeration's type
+/// name and its bit length, never its digits. Only indices of `wires` are returned, so a generated decoder's last case
+/// takes every index past the others.
+pub fn enum_case(value: &Value, wires: &[i128], name: &str) -> Result<usize, DecodeFailure> {
+    let Value::Int(n) = value else { return Err(expected(ValueKind::Int, value)) };
+    // an integer wider than `i128` is no wire: it is compared by failing to convert, never range-checked first
+    let held = i128::try_from(n).ok();
+    wires.iter().position(|w| held == Some(*w)).ok_or_else(|| {
+        DecodeFailure::new(DecodeReason::UnknownEnumInteger {
+            enum_name: Preview::of(name),
+            actual_bits: n.bit_length(),
+        })
     })
 }
 
@@ -814,20 +856,21 @@ impl Codec for Previewed {
         self.encode_at(value, 0)
     }
     fn encode_at(&self, value: &Preview, depth: usize) -> Result<Value, CanonicalError> {
-        let inner = nested(depth)?;
+        nested(depth)?;
         record([
-            field("head", &Text, &String::from(value.head()), inner)?,
-            field("length", &PREVIEW_LENGTH, &size(value.length()), inner)?,
+            Some((String::from("head"), Value::text(value.head()))),
+            Some((String::from("length"), PREVIEW_LENGTH.encode(&value.length())?)),
         ])
     }
+    /// The head is read in place and copied only once [`Preview::decoded`]'s checks pass, so a long head is never
+    /// copied whole.
     fn decode(&self, value: &Value) -> Result<Preview, DecodeFailure> {
         let fields = Fields::of(value, &["head", "length"])?;
-        let head = fields.required("head", &Text)?;
+        let head = match fields.value("head")? {
+            Value::Text(t) => t.as_str(),
+            other => return Err(expected(ValueKind::Text, other).at("head")),
+        };
         let length = fields.required("length", &PREVIEW_LENGTH)?;
-        // a length past this target's `usize` (a 32-bit one) is past the range it holds
-        let length = usize::try_from(length).map_err(|_| {
-            outside(&BigInt::from(length), Some(BigInt::from(0u8)), Some(BigInt::from(usize::MAX))).at("length")
-        })?;
-        Preview::decoded(&head, length).map_err(|refusal| DecodeFailure::new(DecodeReason::InvalidPreview { refusal }))
+        Preview::decoded(head, length).map_err(|refusal| DecodeFailure::new(DecodeReason::InvalidPreview { refusal }))
     }
 }

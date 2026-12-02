@@ -61,13 +61,12 @@ impl c::Model for TrieChildren {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let n = c::Codec::decode(&c::INT, value)?;
-        match n {
-            1 => Ok(Self::Left),
-            2 => Ok(Self::Right),
-            3 => Ok(Self::Both),
-            _ => Err(c::unknown_enum_integer("TrieChildren", n)),
-        }
+        // G3: an integer, of any width, that is no case is refused as UnknownEnumInteger, by its bit length
+        Ok(match c::enum_case(value, &[1, 2, 3], "TrieChildren")? {
+            0 => Self::Left,
+            1 => Self::Right,
+            _ => Self::Both,
+        })
     }
 }
 

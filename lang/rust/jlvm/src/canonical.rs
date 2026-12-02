@@ -68,19 +68,32 @@ fn root(form: &Value) -> Result<&Value, JlvmError> {
     }
 }
 
-/// The record alternatives of `jlvm-expr`, as its generated decoder selects them (`c::select_alternative`): the record
-/// whose required keys (first) are all present and which allows every key present (second). In the schema's order;
-/// at most one fits any map.
-const ALTERNATIVES: [(&[&str], &[&str]); 8] = [
-    (&[], &[]),
-    (&["lit"], &["lit"]),
-    (&["var"], &["default", "var"]),
-    (&["path"], &["default", "path"]),
-    (&["args", "op"], &["args", "op"]),
-    (&["arg", "spread"], &["arg", "spread"]),
-    (&["arr"], &["arr"]),
-    (&["map"], &["map"]),
+/// The record alternatives of `jlvm-expr`, as its generated decoder selects them (`c::select`): the record whose
+/// required keys (first) are all present and which allows every key present (second), tagged by its shape. In the
+/// schema's order; at most one fits any map.
+const ALTERNATIVES: [(&[&str], &[&str], Shape); 8] = [
+    (&[], &[], Shape::Null),
+    (&["lit"], &["lit"], Shape::Lit),
+    (&["var"], &["default", "var"], Shape::Var),
+    (&["path"], &["default", "path"], Shape::VarAt),
+    (&["args", "op"], &["args", "op"], Shape::Apply),
+    (&["arg", "spread"], &["arg", "spread"], Shape::Spread),
+    (&["arr"], &["arr"], Shape::Arr),
+    (&["map"], &["map"], Shape::Map),
 ];
+
+/// Which record alternative of `jlvm-expr` a node is.
+#[derive(Clone, Copy)]
+enum Shape {
+    Null,
+    Lit,
+    Var,
+    VarAt,
+    Apply,
+    Spread,
+    Arr,
+    Map,
+}
 
 /// One node of a form, as `jlvm-expr` reads it, borrowing its parts.
 #[derive(Clone, Copy)]
@@ -109,22 +122,21 @@ fn items(v: &Value) -> Result<&[Value], JlvmError> {
 
 /// The node `v` is, with its own fields checked; its sub-expressions are read by the caller.
 fn node(v: &Value) -> Result<Node<'_>, JlvmError> {
-    let alternative = c::select_alternative(v, &ALTERNATIVES, &[]).map_err(|e| not_a_program(&e))?;
+    let shape = c::select(v, &ALTERNATIVES, &[]).map_err(|e| not_a_program(&e))?;
     let Value::Map(m) = v else { return Err(expected(ValueKind::Map, v)) };
     let field = |key: &str| m.get(key).ok_or_else(|| missing(key));
-    // the selector gives only indices of ALTERNATIVES, so the last takes every index past the others
-    match alternative {
-        0 => Ok(Node::Null),
-        1 => field("lit").map(Node::Lit),
-        2 => match field("var")? {
+    match shape {
+        Shape::Null => Ok(Node::Null),
+        Shape::Lit => field("lit").map(Node::Lit),
+        Shape::Var => match field("var")? {
             Value::Text(t) => Ok(Node::Var(t.as_str(), m.get("default"))),
             other => Err(expected(ValueKind::Text, other)),
         },
-        3 => field("path").map(|p| Node::VarAt(p, m.get("default"))),
-        4 => Ok(Node::Apply(op(field("op")?)?, items(field("args")?)?)),
-        5 => Ok(Node::Spread(op(field("spread")?)?, field("arg")?)),
-        6 => items(field("arr")?).map(Node::Arr),
-        _ => match field("map")? {
+        Shape::VarAt => field("path").map(|p| Node::VarAt(p, m.get("default"))),
+        Shape::Apply => Ok(Node::Apply(op(field("op")?)?, items(field("args")?)?)),
+        Shape::Spread => Ok(Node::Spread(op(field("spread")?)?, field("arg")?)),
+        Shape::Arr => items(field("arr")?).map(Node::Arr),
+        Shape::Map => match field("map")? {
             Value::Map(fields) => Ok(Node::Map(fields)),
             other => Err(expected(ValueKind::Map, other)),
         },

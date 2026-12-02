@@ -47,7 +47,7 @@ fn a_preview_keeps_the_first_32_code_points_and_the_utf8_length() {
             panic!("{}: expected a duplicate key", c.json)
         };
         assert_eq!(p.head(), c.head, "{}", c.json);
-        assert_eq!(u64::try_from(p.length()).unwrap(), c.length, "{}", c.json);
+        assert_eq!(p.length(), c.length, "{}", c.json);
         assert_eq!(p.is_truncated(), c.truncated, "{}", c.json);
     }
 }
@@ -67,7 +67,7 @@ fn a_repeated_1_mib_json_member_name_is_a_preview() {
     let e = json::parse(&format!("{{\"{key}\":1,\"{key}\":2}}")).unwrap_err();
     let CanonicalError::DuplicateKey { key: p } = &e else { panic!("a duplicate key, got {e}") };
     kept(p);
-    assert_eq!(p.length(), HUGE);
+    assert_eq!(p.length(), u64::try_from(HUGE).unwrap());
     bounded("DuplicateKey", &rendered(&e));
     let m = Value::map([(key.clone(), Value::int(1)), (key, Value::int(2))]).unwrap_err();
     bounded("DuplicateKey", &rendered(&m));

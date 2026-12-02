@@ -94,7 +94,7 @@ func describe(r DecodeReason) string {
 			return ""
 		}
 		return r.Cause.Error()
-	case DecodeReasonCodecMisuse:
+	case DecodeReasonMisuse:
 		return describeMisuse(r.Misuse)
 	}
 	return ""
@@ -111,8 +111,10 @@ func describeMisuse(m CodecMisuse) string {
 		return "the schema's size bounds are not numbers"
 	case CodecMisuseSchemaPattern:
 		return "the schema's pattern is not one of the shared patterns"
-	case CodecMisuseSchemaLiteral:
-		return "the schema's literal is not of its type"
+	case CodecMisuseSchemaTextLiteral:
+		return "the schema's literal is not a string"
+	case CodecMisuseSchemaIntegerLiteral:
+		return "the schema's literal is not a bigint"
 	case CodecMisuseSchemaName:
 		return "the schema's name is not a string"
 	case CodecMisuseSchemaCases:

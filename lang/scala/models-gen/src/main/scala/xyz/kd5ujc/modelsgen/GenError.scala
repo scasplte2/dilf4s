@@ -225,7 +225,7 @@ enum ProfileRefusal {
     case RepeatedErrorKinds(kinds)    => s"error family with repeated kinds: ${kinds.mkString(", ")}"
     case ErrorKindOrder(rule, kinds, _) =>
       s"error family whose kinds are not listed, in order, by ${rule.name} = ${kinds.map(CanonicalEmitter.literal).mkString(" / ")}"
-    case PreviewShape(_)           => "preview that is not { \"head\": text, \"length\": uint }"
+    case PreviewShape(_)           => "preview that is not { \"head\": text, \"length\": uint .le 9007199254740991 }"
     case ConstantOutOfRange(value) => s"constant $value (a constant is a uint, 0..2^64-1)"
     case InlineChoice(_)           => "inline choice (a choice is of named map rules and text literals; use an enumeration for integers)"
     case GroupRule                 => "group rule"

@@ -26,7 +26,8 @@ CodecMisuse: TypeAlias = Literal[
     "schemaIntegerBounds",
     "schemaSizeBounds",
     "schemaPattern",
-    "schemaLiteral",
+    "schemaTextLiteral",
+    "schemaIntegerLiteral",
     "schemaName",
     "schemaCases",
     "schemaFields",
@@ -57,7 +58,7 @@ DecodeReasonKind: TypeAlias = Literal[
     "InvalidPreview",
     "OverWeight",
     "Canonical",
-    "CodecMisuse",
+    "Misuse",
 ]
 
 
@@ -301,7 +302,7 @@ class Canonical:
 
 @final
 @dataclass(frozen=True, slots=True)
-class CodecMisuse:
+class Misuse:
     """The codec itself misused (TypeScript and Go only; never in a vector).
 
     Attributes:
@@ -309,7 +310,7 @@ class CodecMisuse:
     """
 
     misuse: CodecMisuse
-    kind: Literal["CodecMisuse"] = field(default="CodecMisuse", init=False)
+    kind: Literal["Misuse"] = field(default="Misuse", init=False)
 
 
 DecodeReason: TypeAlias = (
@@ -329,5 +330,5 @@ DecodeReason: TypeAlias = (
     | InvalidPreview
     | OverWeight
     | Canonical
-    | CodecMisuse
+    | Misuse
 )

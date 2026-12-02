@@ -23,7 +23,8 @@ import xyz.kd5ujc.modelsgen.Ast.Occ
  *   - a rule whose whole body is an unsigned integer literal (`max-depth = 256`) is a [[ModelRule.Constant]]: a named
  *     value, not a type. Range bounds and sizes may name it (`0..max-depth`); a field or element may not
  *   - a rule named `preview` is [[ModelRule.PreviewType]]: each SDK's `Preview` (caller text as an error holds it,
- *     conformance.md section 8), so its body must be the preview's normative fields, `{ "head": text, "length": uint }`.
+ *     conformance.md section 8), so its body must be the preview's normative fields,
+ *     `{ "head": text, "length": uint .le 9007199254740991 }`.
  *     Nothing is emitted for it; an error's field may name it, a wire type may not
  *   - anything else in the profile (a primitive, a range, a sized string, a homogeneous array, a text-keyed map, a
  *     reference) is a [[ModelRule.Alias]]
@@ -333,27 +334,28 @@ final class Profile(val schema: Schema) {
   }
 
   /**
-   * The error families an error family's fields name directly or as an array's elements; a rule that does not resolve
-   * keeps its own error.
+   * The error families an error family's fields name: directly, as an array's elements, or through aliases (of a
+   * family, or of an array of one), so no path back to a family is hidden. A rule that does not resolve keeps its own
+   * error.
    */
   private def nested(q: QName): Either[GenError, Set[QName]] = {
     @scala.annotation.tailrec
-    def named(t: RT): Option[QName] = t match {
-      case RT.Ref(r)                                 => Some(r)
-      case RT.Arr(Vector(REntry(_, _, _, inner, _))) => named(inner)
-      case _                                         => None
+    def named(todo: List[RT], seen: Set[QName], found: Set[QName]): Either[GenError, Set[QName]] = todo match {
+      case Nil                                               => found.asRight
+      case RT.Arr(Vector(REntry(_, _, _, inner, _))) :: rest => named(inner :: rest, seen, found)
+      case RT.Ref(r) :: rest if seen(r)                      => named(rest, seen, found)
+      case RT.Ref(r) :: rest =>
+        schema.rule(r) match {
+          case Left(e)                                                    => e.asLeft
+          case Right(RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_)))) => named(rest, seen + r, found + r)
+          case Right(RuleDef(_, RuleBody.Type(body)))                     => named(body :: rest, seen + r, found)
+          case Right(_)                                                   => named(rest, seen + r, found)
+        }
+      case _ :: rest => named(rest, seen, found)
     }
     schema.rule(q).flatMap {
       case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(alternatives))) =>
-        alternatives.flatten.toList.traverseFilter { e =>
-          named(e.value).fold(none[QName].asRight[GenError]) { r =>
-            schema.rule(r).map {
-              case RuleDef(_, RuleBody.Type(Profile.ErrorFamilyOf(_))) => r.some
-              case _                                                   => none[QName]
-            }
-          }
-        }
-          .map(_.toSet)
+        named(alternatives.flatten.toList.map(_.value), Set.empty, Set.empty)
       case _ => Set.empty[QName].asRight
     }
   }
@@ -389,7 +391,7 @@ final class Profile(val schema: Schema) {
    * The first free text a family holds, through its fields, nested families, aliases and arrays, as the family and kind
    * holding it and the field's key: text and sized text, never a preview or a pattern, which are bounded.
    */
-  private def freeText(family: QName): Either[GenError, Option[(QName, String, String)]] = {
+  def freeText(family: QName): Either[GenError, Option[(QName, String, String)]] = {
     def holds(t: RT, seen: Set[QName]): Either[GenError, Option[RT]] = t match {
       case RT.Prim(PrimKind.Text) | RT.SizedText(_, _)           => Some(t).asRight
       case RT.Arr(Vector(REntry(_, _, _, inner, _)))             => holds(inner, seen)
@@ -556,8 +558,12 @@ object Profile {
 
   /** The rule that is each SDK's `Preview`, and the fields its body must have: the preview's normative fields. */
   val PreviewRule: String = "preview"
+
+  /** The longest text a preview describes: 2^53 - 1 UTF-8 bytes, which every SDK holds exactly (TypeScript a `number`). */
+  val MaxPreviewLength: BigInt = (BigInt(1) << 53) - 1
+
   val PreviewFields: Vector[ProfileField] =
-    Vector(ProfileField("head", false, FieldType.Text), ProfileField("length", false, FieldType.Uint))
+    Vector(ProfileField("head", false, FieldType.Text), ProfileField("length", false, FieldType.IntRange(0, MaxPreviewLength)))
 
   /** CDDL `int` (RFC 8610: major types 0 and 1). */
   val IntMin: BigInt = -(BigInt(1) << 64)

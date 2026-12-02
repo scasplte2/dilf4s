@@ -256,7 +256,7 @@ position, or by a preview, §8), an integer (a size, offset or period, `uint .le
 Go `uint64`, TypeScript `number`, the type of the SDK's own sizes and periods), a boolean, a kind, another family, a
 **preview**, or an array of these with a finite maximum (`[0*16 path-segment]`: Scala `Vector`, Rust `Vec`, Go a
 slice, TypeScript a readonly array); the generator refuses bytes, maps, records and unbounded arrays in an error. A
-field naming the rule `preview` (`{ "head": text, "length": uint }`, the preview's normative fields, §8) holds the
+field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
 SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, Go `core.Preview`,
 TypeScript `Preview`): caller text in an error is typed as a preview, never as text. The rule itself is not generated,
 and no wire type holds a preview but through an error.
@@ -269,7 +269,9 @@ as its own map, a preview as `{"head", "length"}`. A decoder checks, cheapest fi
 fields in schema order. Scala's emitter writes a native family's body too, as its **wire view** (the view of
 `xyz.kd5ujc.crypto.kes.KesError` is `xyz.kd5ujc.models.crypto_errors.KesError`), and each native type projects onto its
 view through a `given xyz.kd5ujc.core.canonical.WireProjection[Native, View]`, one exhaustive match, so a native case
-added without its projection does not compile. TypeScript decodes an error's `number` only up to 2^53 - 1 (beyond,
+added without its projection does not compile. Scala writes a family's body (a view or a family of its own) only once
+the family holds no free text at any depth: before, no vector can hold it, and it would be a text-holding error type
+beside the reference's typed one; its kinds are always written. TypeScript decodes an error's `number` only up to 2^53 - 1 (beyond,
 `IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
 a family in a wire type (§2), as a record field, an array element or a map value, never as a choice alternative (a
 choice is told apart by its keys: `{ "merkle": errors.merkle-error }`), and only a family with no free text at any
@@ -460,9 +462,12 @@ The preview type admits one other construction, its codec's checked decoder (§6
 `Preview.decoded`, Rust's has private fields, `Preview::of` and `Preview::decoded`, Go's unexported fields, `PreviewOf`
 and `DecodePreview`, TypeScript's a private constructor, `Preview.of` and the core's `preview` codec. The decoder
 refuses, as `decode-reason`'s `InvalidPreview`, in this order: a head of more than 32 code points (`headTooLong`,
-counted only that far); a length below the head's UTF-8 length (`lengthBelowHead`); a head of fewer than 32 code points
-whose length says the text was longer (`headNotFull`). A decoded length is at most 2^53 - 1 in every SDK (`IntegerRange`
-beyond). Its head is a fresh copy, never a view of the caller's text (an engine may keep a slice's whole parent alive).
+counted only that far, before the head is measured or copied); a length below the head's UTF-8 length
+(`lengthBelowHead`); a head of fewer than 32 code points whose length says the text was longer (`headNotFull`). A
+preview's length is at most 2^53 - 1, as the rule `preview` states (`IntegerRange` beyond). In Go, whose strings may
+hold ill-formed UTF-8, each ill-formed byte counts 3 in the length, as its replacement U+FFFD does, so every preview an
+SDK builds from text is one the decoder accepts; TypeScript's `Preview.notText` (the preview of an argument that is no
+string) has none, and its encoder refuses it as every preview encoder refuses what its decoder would. Its head is a fresh copy, never a view of the caller's text (an engine may keep a slice's whole parent alive).
 
 **Where caller text appears.**
 

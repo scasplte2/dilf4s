@@ -100,7 +100,8 @@ const MISUSE: Readonly<Record<CodecMisuse, string>> = {
   schemaIntegerBounds: "the schema's integer bounds are not bigints",
   schemaSizeBounds: "the schema's size bounds are not numbers",
   schemaPattern: "the schema's pattern is not one of the shared patterns",
-  schemaLiteral: "the schema's literal is not of its type",
+  schemaTextLiteral: "the schema's literal is not a string",
+  schemaIntegerLiteral: "the schema's literal is not a bigint",
   schemaName: "the schema's name is not a string",
   schemaCases: "the schema's enumeration or family cases are not of their type",
   schemaFields: "the schema's fields are not an object of record fields",
@@ -155,7 +156,7 @@ export function describeReason(reason: DecodeReason): string {
       return `the value weighs over ${reason.limit.toString()}`;
     case "Canonical":
       return `not canonical: ${reason.cause.kind}`;
-    case "CodecMisuse":
+    case "Misuse":
       return MISUSE[reason.misuse];
   }
 }
@@ -172,6 +173,22 @@ const PATTERNS = membersOf({
   "0|[1-9][0-9]*": true,
   "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*": true,
 } satisfies Record<ProfilePattern, true>);
+const CANONICAL_KINDS = membersOf({
+  UnpairedSurrogate: true,
+  DuplicateKey: true,
+  RationalTooWide: true,
+  IntegerTooWide: true,
+  JsonSyntax: true,
+  InvalidNumber: true,
+  NotJsonRepresentable: true,
+  TypeMismatch: true,
+  UnexpectedEnd: true,
+  TrailingBytes: true,
+  DepthExceeded: true,
+  NonCanonical: true,
+  Unsupported: true,
+  InvalidUtf8: true,
+} satisfies Record<CanonicalErrorKind, true>);
 const PREVIEW_REFUSALS = membersOf({ headTooLong: true, lengthBelowHead: true, headNotFull: true } satisfies Record<PreviewRefusal, true>);
 const MISUSES = Object.freeze(Object.keys(MISUSE));
 
@@ -218,8 +235,9 @@ function readKinds(x: unknown): readonly ValueKind[] | undefined {
 /**
  * `x` as a decode reason, a fresh copy of what was read, or `undefined` when it is not one: an object (not a revoked
  * Proxy) whose `kind`, read once, is a decode-reason kind, and each of that kind's fields, read once, of its type. A
- * `Canonical` reason's cause must be an object with a string `kind`, and is passed on as given, as a hand-made codec's
- * encode refusal is. Internal to this package: a hand-made codec's refusal is read through it.
+ * `Canonical` reason's cause must be an object whose `kind`, read once, is one of `CanonicalError`'s (a closed list);
+ * past its kind it is passed on as given, as a hand-made codec's encode refusal is. Internal to this package: a
+ * hand-made codec's refusal is read through it.
  */
 export function readReason(x: unknown): DecodeReason | undefined {
   if (typeof x !== "object" || x === null || isRevokedProxy(x)) return undefined;
@@ -292,11 +310,13 @@ export function readReason(x: unknown): DecodeReason | undefined {
       return typeof limit === "bigint" && limit >= 0n && limit < 2n ** 64n ? { kind, limit } : undefined;
     }
     case "Canonical": {
+      // a cause of one of the closed CanonicalError kinds, read once; past its kind it is passed on as given, as a
+      // hand-made codec's encode refusal is
       const cause = field(x, "cause");
-      const ok = typeof cause === "object" && cause !== null && !isRevokedProxy(cause) && typeof readGuarded(cause, "kind") === "string";
+      const ok = typeof cause === "object" && cause !== null && !isRevokedProxy(cause) && member(readGuarded(cause, "kind"), CANONICAL_KINDS);
       return ok ? { kind, cause: cause as CanonicalError } : undefined;
     }
-    case "CodecMisuse": {
+    case "Misuse": {
       const misuse = field(x, "misuse");
       return member(misuse, MISUSES) ? { kind, misuse: misuse as CodecMisuse } : undefined;
     }

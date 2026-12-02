@@ -43,11 +43,14 @@ object Preview {
    */
   def decoded(head: String, length: Long): Either[PreviewRefusal, Preview] = {
     val points = codePoints(head, 0, 0)
-    val bytes = utf8Length(head)
+    // the head is measured only once its code points are known to be few: a long head is refused unread past them
     if (points > MaxCodePoints) PreviewRefusal.HeadTooLong.asLeft
-    else if (length < bytes) PreviewRefusal.LengthBelowHead.asLeft
-    else if (points < MaxCodePoints && length > bytes) PreviewRefusal.HeadNotFull.asLeft
-    else (new Preview(head, length) {}).asRight
+    else {
+      val bytes = utf8Length(head)
+      if (length < bytes) PreviewRefusal.LengthBelowHead.asLeft
+      else if (points < MaxCodePoints && length > bytes) PreviewRefusal.HeadNotFull.asLeft
+      else (new Preview(head, length) {}).asRight
+    }
   }
 
   /** The code points of `s` from `i`, counted only to one past [[MaxCodePoints]]. */

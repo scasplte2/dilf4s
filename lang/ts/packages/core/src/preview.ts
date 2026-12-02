@@ -39,6 +39,18 @@ export const MAX_DECODED_PREVIEW_LENGTH = Number.MAX_SAFE_INTEGER;
  * package: the codec's `preview` is its one caller.
  */
 export function decodedPreview(head: string, length: number): Preview | PreviewRefusal {
+  const refused = previewRefusal(head, length);
+  // a fresh string of the head's code points, as `of` builds one, never the decoded text itself
+  return refused ?? mintChecked(String.fromCodePoint(...Array.from(head, (ch) => ch.codePointAt(0) ?? 0xfffd)), length, utf8LengthOf(head));
+}
+
+/**
+ * Why {@link Preview.of} could not have produced a preview of `head` and `length`, or `undefined` when it could: the
+ * checks of {@link decodedPreview}, in its order, the code points counted only one past
+ * {@link MAX_PREVIEW_CODE_POINTS}. The codec's encoder refuses such a preview ({@link Preview.notText}'s), as its
+ * decoder would. Internal to this package.
+ */
+export function previewRefusal(head: string, length: number): PreviewRefusal | undefined {
   let points = 0;
   let bytes = 0;
   for (let i = 0; i < head.length && points <= MAX_PREVIEW_CODE_POINTS; ) {
@@ -50,8 +62,7 @@ export function decodedPreview(head: string, length: number): Preview | PreviewR
   if (points > MAX_PREVIEW_CODE_POINTS) return "headTooLong";
   if (length < bytes) return "lengthBelowHead";
   if (points < MAX_PREVIEW_CODE_POINTS && length > bytes) return "headNotFull";
-  // a fresh string of the head's code points, as `of` builds one, never the decoded text itself
-  return mintChecked(String.fromCodePoint(...Array.from(head, (ch) => ch.codePointAt(0) ?? 0xfffd)), length, bytes);
+  return undefined;
 }
 
 /**

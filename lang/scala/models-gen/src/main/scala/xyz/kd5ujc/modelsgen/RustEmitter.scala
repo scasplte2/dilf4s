@@ -225,6 +225,11 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
     cases.find { case (_, v) => v < Profile.IntMin || v > Profile.IntMax }.fold {
       val n = typeName(rule)
       val names = cases.map { case (l, v) => (CanonicalEmitter.pascal(l), l, v) }
+      val select = s"c::enum_case(value, &[${names.map { case (_, _, v) => number(v) }.mkString(", ")}], ${string(n)})?"
+      val decodeCase = names match {
+        case Vector((cn, _, _)) => s"        $select;\n        Ok(Self::$cn)"
+        case _                  => s"        Ok(match $select {\n${arms(names.map { case (cn, _, _) => s"Self::$cn" })}\n        })"
+      }
       names.collectFirst { case (cn, _, _) if reserved(cn) => GenError.ReservedName(rule.toString, Language.Rust, cn) }.toLeft {
         s"""${doc(rule)}
          |#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -247,11 +252,8 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
          |    }
          |
          |    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-         |        let n = c::Codec::decode(&c::INT, value)?;
-         |        match n {
-         |${names.map { case (cn, _, v) => s"            ${number(v)} => Ok(Self::$cn)," }.mkString("\n")}
-         |            _ => Err(c::unknown_enum_integer(${string(n)}, n)),
-         |        }
+         |        // G3: an integer, of any width, that is no case is refused as UnknownEnumInteger, by its bit length
+         |${decodeCase}
          |    }
          |}
          |""".stripMargin

@@ -134,7 +134,7 @@ func (e Encoding) Nested() (Encoding, error) {
 // noEncoder and noDecoder refuse a codec built without its function (a nil func), which is never called.
 func noEncoder() error { return typeMismatch("a codec without an encoder") }
 
-func noDecoder() error { return Failure(DecodeReasonCodecMisuse{Misuse: CodecMisuseNoDecoder}) }
+func noDecoder() error { return Failure(DecodeReasonMisuse{Misuse: CodecMisuseNoDecoder}) }
 
 // expected is the refusal of v, which is of none of the kinds the schema allows there.
 func expected(v Value, kinds ...ValueKind) DecodeFailure {
@@ -407,7 +407,7 @@ func encodeMatching(s string, p TextPattern) (Value, error) {
 func decodeMatching(v Value, p TextPattern) (string, error) {
 	pattern, valid := p.profile()
 	if !valid {
-		return "", Failure(DecodeReasonCodecMisuse{Misuse: CodecMisuseSchemaPattern})
+		return "", Failure(DecodeReasonMisuse{Misuse: CodecMisuseSchemaPattern})
 	}
 	s, ok := v.AsText()
 	if !ok {

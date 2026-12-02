@@ -136,14 +136,15 @@ export const CanonicalErrorKind: c.Codec<CanonicalErrorKind> = c.union<Canonical
  *
  * A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
  * out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
- * bounds, pattern, literal, name, enumeration or family cases, record fields or names that are not of their types; a hand-made
+ * bounds, pattern, text literal, integer literal, name, enumeration or family cases, record fields or names that are not
+ * of their types; a hand-made
  * codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
  * integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
  * reading a container; a codec without a decoder.
  */
-export type CodecMisuse = "schemaFunctions" | "schemaIntegerBounds" | "schemaSizeBounds" | "schemaPattern" | "schemaLiteral" | "schemaName" | "schemaCases" | "schemaFields" | "schemaNames" | "revokedFunction" | "notAValue" | "weightBudget" | "notAResult" | "notACodec" | "circularCodec" | "noDecoder";
+export type CodecMisuse = "schemaFunctions" | "schemaIntegerBounds" | "schemaSizeBounds" | "schemaPattern" | "schemaTextLiteral" | "schemaIntegerLiteral" | "schemaName" | "schemaCases" | "schemaFields" | "schemaNames" | "revokedFunction" | "notAValue" | "weightBudget" | "notAResult" | "notACodec" | "circularCodec" | "noDecoder";
 
-export const CodecMisuse: c.Codec<CodecMisuse> = c.union<CodecMisuse>("CodecMisuse", [], ["schemaFunctions", "schemaIntegerBounds", "schemaSizeBounds", "schemaPattern", "schemaLiteral", "schemaName", "schemaCases", "schemaFields", "schemaNames", "revokedFunction", "notAValue", "weightBudget", "notAResult", "notACodec", "circularCodec", "noDecoder"]);
+export const CodecMisuse: c.Codec<CodecMisuse> = c.union<CodecMisuse>("CodecMisuse", [], ["schemaFunctions", "schemaIntegerBounds", "schemaSizeBounds", "schemaPattern", "schemaTextLiteral", "schemaIntegerLiteral", "schemaName", "schemaCases", "schemaFields", "schemaNames", "revokedFunction", "notAValue", "weightBudget", "notAResult", "notACodec", "circularCodec", "noDecoder"]);
 
 /**
  * `decode-reason` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`DecodeReasonKind`).
@@ -278,7 +279,7 @@ export type DecodeReason =
     }
   /** The codec itself misused (TypeScript and Go only; never in a vector). */
   | {
-      readonly kind: "CodecMisuse";
+      readonly kind: "Misuse";
       /** How. */
       readonly misuse: CodecMisuse;
     };
@@ -300,13 +301,13 @@ export const DecodeReason: c.Codec<DecodeReason> = c.family<DecodeReason>("Decod
   InvalidPreview: c.record<Extract<DecodeReason, { readonly kind: "InvalidPreview" }>>({ kind: c.required("kind", c.literalText("InvalidPreview")), refusal: c.required("refusal", c.defer(() => PreviewRefusal)) }),
   OverWeight: c.record<Extract<DecodeReason, { readonly kind: "OverWeight" }>>({ kind: c.required("kind", c.literalText("OverWeight")), limit: c.required("limit", c.uint) }),
   Canonical: c.record<Extract<DecodeReason, { readonly kind: "Canonical" }>>({ kind: c.required("kind", c.literalText("Canonical")), cause: c.required("cause", c.defer(() => CanonicalError)) }),
-  CodecMisuse: c.record<Extract<DecodeReason, { readonly kind: "CodecMisuse" }>>({ kind: c.required("kind", c.literalText("CodecMisuse")), misuse: c.required("misuse", c.defer(() => CodecMisuse)) }),
+  Misuse: c.record<Extract<DecodeReason, { readonly kind: "Misuse" }>>({ kind: c.required("kind", c.literalText("Misuse")), misuse: c.required("misuse", c.defer(() => CodecMisuse)) }),
 });
 
 /** `decode-reason-kind` (`shared/schemas/codec-errors.cddl`). */
-export type DecodeReasonKind = "ExpectedType" | "IntegerRange" | "ByteLength" | "TextLength" | "ArrayLength" | "MissingKey" | "UnknownKeys" | "IntegerLiteral" | "TextLiteral" | "PatternMismatch" | "UnknownTextAlternative" | "NoMapAlternative" | "UnknownEnumInteger" | "InvalidPreview" | "OverWeight" | "Canonical" | "CodecMisuse";
+export type DecodeReasonKind = "ExpectedType" | "IntegerRange" | "ByteLength" | "TextLength" | "ArrayLength" | "MissingKey" | "UnknownKeys" | "IntegerLiteral" | "TextLiteral" | "PatternMismatch" | "UnknownTextAlternative" | "NoMapAlternative" | "UnknownEnumInteger" | "InvalidPreview" | "OverWeight" | "Canonical" | "Misuse";
 
-export const DecodeReasonKind: c.Codec<DecodeReasonKind> = c.union<DecodeReasonKind>("DecodeReasonKind", [], ["ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "CodecMisuse"]);
+export const DecodeReasonKind: c.Codec<DecodeReasonKind> = c.union<DecodeReasonKind>("DecodeReasonKind", [], ["ExpectedType", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "MissingKey", "UnknownKeys", "IntegerLiteral", "TextLiteral", "PatternMismatch", "UnknownTextAlternative", "NoMapAlternative", "UnknownEnumInteger", "InvalidPreview", "OverWeight", "Canonical", "Misuse"]);
 
 /**
  * `decode-refusal` (`shared/schemas/codec-errors.cddl`): an error family, by `kind` (`DecodeRefusalKind`).

@@ -65,14 +65,15 @@ file round-trips through its schema without loss.
     maximum (`[0*16 path-segment]`). Only a vector schema (`*-vectors.cddl`) holds a family in a wire type, as a record
     field, an array element or a map value, and only a family with no free text at any depth; no other schema may
     reach one, even through another schema's rules. Scala writes the families it implements natively as wire views,
-    onto which each native type projects (`WireProjection`);
+    onto which each native type projects (`WireProjection`), and writes any family's body only once it holds no free
+    text;
   - **named texts**: a choice of rules that are each one text literal (`jlvm-op = op-not / op-eq`, `op-not = "!"`) is a
     closed type whose members are named by their rules, the prefix they all share up to a `-` removed and the rest
     split at `-` (`op-strict-eq` is `StrictEq`, `op-sha3_256` `Sha3_256`), so a text need not be an identifier: Scala an
     `enum` carrying `wire` (and `fromWire`), Rust an enum with `wire()`, `from_wire` and `ALL`, TypeScript a union of
     the texts. A choice mixing such rules with anything else is refused; a field naming one of the rules is its
     literal. Nothing is emitted for the member rules themselves;
-  - **previews**: a rule named `preview`, whose body must be `{ "head": text, "length": uint }` (the preview's
+  - **previews**: a rule named `preview`, whose body must be `{ "head": text, "length": uint .le 9007199254740991 }` (the preview's
     normative fields, `docs/specs/conformance.md` §8), is each SDK's own `Preview` (Scala
     `xyz.kd5ujc.core.canonical.Preview`, Rust `c::Preview`, Go `core.Preview`, TypeScript `Preview` from
     `preview.ts`). It is not generated; an error's field naming it holds a Preview, so caller text in an error is
