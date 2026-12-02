@@ -155,5 +155,8 @@ describe("cheap checks first (conformance.md, decoding order)", () => {
     const p = expectOk(parse(JSON.stringify({ merkle_verify: [head, "a", 1, "rfc6962"] })), "program");
     const o = expectOk(evaluate(p, expectOk(parseValue("null"), "data"), { gasLimit: MAX_GAS_LIMIT }), "evaluates");
     expect(outcome(o)).toBe("error Type op merkle_verify cause none");
+    // the native payload: the leaf's kind in its role, never the proof's Merkle Encoding
+    const e = expectErr(o.result, "a text rfc6962 leaf");
+    expect(e).toStrictEqual({ kind: "Type", op: "merkle_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: "rfc6962Leaf" }, message: messageOf(e) });
   });
 });
