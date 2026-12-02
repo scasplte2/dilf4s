@@ -352,8 +352,9 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
     # them: from the shape (its plan), never from the job's own files
     if [c.case for c in checked] != [shapes.ANCHOR, shapes.REFERENCE] + j.shape.expected():
         return NotConfirmed(path, Unconfirmed.CASES)
-    # work other than an evaluation is charged its adjustment exactly
-    if any(c.charge != c.adjust for c in checked if c.case.work != shapes.Work.EVALUATE):
+    # work other than an evaluation is charged its adjustment exactly, and that is a charge: schedule v2's rate on at
+    # least one unit, never zero or less
+    if any(c.adjust <= 0 or c.charge != c.adjust for c in checked if c.case.work != shapes.Work.EVALUATE):
         return NotConfirmed(path, Unconfirmed.CHARGE)
     try:
         raw = ratios.load(path)
@@ -744,14 +745,17 @@ def selftest():
         io_spec = dict(spec, shape='suite:io-exponent', id='003-measure-jvm-suite-io-exponent-h4-j1')
         io_text = suite_text(exponents, 'literalExponent')
 
-        def io_job(name, adjust=6000, group='literalExponent', last_work=works[-1], text=io_text):
-            j = suite_job(name, text, spec=io_spec, names=exponents, group=group, work='parse-program', adjust=adjust)
+        def io_job(name, adjust=6000, group='literalExponent', last_work=works[-1], text=io_text, check=None):
+            j = suite_job(name, text, check, spec=io_spec, names=exponents, group=group, work='parse-program', adjust=adjust)
             lines = open(os.path.join(j.path, 'cases.tsv')).read().splitlines()
             with open(os.path.join(j.path, 'cases.tsv'), 'w') as f:
                 f.write('\n'.join(lines[:-1] + [lines[-1].rsplit('\t', 1)[0] + '\t' + last_work]) + '\n')
             return j
         assert works == ['parse-program'] * 5 + ['parse-data']
         for name, kwargs, reason in [('io', {}, None), ('io-adjust', dict(adjust=6001), Unconfirmed.CHARGE),
+                                     # charged its adjustment exactly, in every file, but that is no charge
+                                     ('io-zero', dict(adjust=0, text=suite_text(exponents, 'literalExponent', charges=[0] * 6),
+                                                      check=(6000, 1000) + (0,) * 6), Unconfirmed.CHARGE),
                                      ('io-group', dict(group='inputByte', text=io_text.replace('literalExponent', 'inputByte')),
                                       Unconfirmed.CASES),
                                      ('io-work', dict(last_work='parse-program'), Unconfirmed.CASES)]:
