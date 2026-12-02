@@ -313,6 +313,28 @@ rm -rf /tmp/dilf4s-out
 du -sh ~/repos/dilf4s/target ~/.sp1
 ```
 
+### On cavendish (CPU)
+
+The CPU prover needs no GPU: built without `cuda`, `prove` uses it, and its gnark step runs in Docker
+(`ghcr.io/succinctlabs/sp1-gnark:v6.1.0`, pulled on first use). Measured on cavendish (16 cores, 62 GB, no GPU) for
+`contract multisig_wallet: 2 of 3 owners sign`: 13 min 26 s at 4.10M cycles on a quiet machine, and 20 min 10 s at
+4.93M cycles while other builds ran; peak resident memory 31.7 GB and 37.7 GB. Run one proof at a time.
+
+- The Groth16 circuit artifacts (about 8 GB) download on first use, as on euler, to `~/.sp1/circuits/groth16/v6.1.0`.
+- `protoc` must find the well-known types (`google/protobuf/empty.proto`): if its install has no `include` directory,
+  point `PROTOC_INCLUDE` at a protobuf source tree's `src`.
+- The guest built there is the one CI builds (the build is reproducible): `vkey` and `elf-sha256.txt` must match what
+  the failing gate names as the guest built in CI.
+
+```sh
+cd lang/rust/zk && ./check-toolchain.sh
+C="contract multisig_wallet: 2 of 3 owners sign"
+cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- prove --case "$C" --mode groth16 --out <dir>
+DILF4S_ZK_PROOF=<dir>/proof-groth16.bin cargo test --release --manifest-path host/Cargo.toml --test jlvm_call -- \
+  --ignored --nocapture a_proof_fixture
+cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vector --proof "$C=<dir>/proof-groth16.bin"
+```
+
 ## The patches
 
 The patches are pinned in `lang/rust/Cargo.toml`, the guest's workspace root, at their SP1 6.10.0 tags. One exception is
