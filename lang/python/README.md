@@ -14,7 +14,8 @@ Every call that can refuse returns `Ok(value)` or `Err(error)`, frozen and match
 refusal. An argument of the wrong type is `Err(TypeMismatch(...))`. No caller code runs while an argument is read, with
 one exception: `Replica.restore` also takes an iterator of chunks (a generator streaming a snapshot, say). It takes
 each chunk only when it is ready for it and none after a refusal, and an exception the iterator raises propagates
-unchanged.
+unchanged, except `StopIteration` (or a subclass), which Python's iterator protocol reads as the end of the chunks: the
+snapshot is then judged on the chunks taken, and one that is not complete is refused.
 
 ## Signing with ristretto255: new randomness every time
 

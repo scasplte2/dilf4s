@@ -9,7 +9,8 @@
 //! ([`items_lazily`]).
 //!
 //! A Python exception leaves a call only for what is no refusal: the package's own modules failing to import, the
-//! interpreter failing (memory exhausted, an interrupt), or a caller's iterator raising, which is raised unchanged.
+//! interpreter failing (memory exhausted, an interrupt), or a caller's iterator raising, which is raised unchanged
+//! (except `StopIteration` or a subclass, which the iterator protocol reads as the end of the items).
 
 use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
@@ -536,7 +537,8 @@ pub(crate) type Items<'py> = Box<dyn Iterator<Item = Result<Bound<'py, PyAny>, F
 /// [`not_items`] says, running no caller code. An iterator is the one argument whose code runs: a stream (as
 /// TypeScript's `Replica.restore` takes an `Iterable`), so a caller need not hold a whole snapshot to have it read
 /// within a budget. Its `__next__` runs when the next item is wanted and never after a refusal, while the call holds
-/// nothing of an earlier item; what it raises is raised unchanged. Anything else is a `TypeMismatch`.
+/// nothing of an earlier item; what it raises is raised unchanged, except `StopIteration` (or a subclass), which ends
+/// the items as the iterator protocol says. Anything else is a `TypeMismatch`.
 pub(crate) fn items_lazily<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Items<'py>, Fail<'py>> {
     if let Ok(t) = obj.cast::<PyTuple>() {
         return Ok(Box::new(t.clone().into_iter().map(Ok)));

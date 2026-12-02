@@ -991,7 +991,8 @@ impl PyReplica {
     /// generator streaming them), every check of the snapshot reader against `trusted` within a budget of `max_items`
     /// items and `max_bytes` bytes, and both roots rebuilt. Each chunk is read, decoded and checked before the next is
     /// taken; none is kept but by the reader, and none is taken after a refusal. An exception an iterator raises is
-    /// raised from this call unchanged, never a refusal.
+    /// raised from this call unchanged, never a refusal, except `StopIteration` (or a subclass): the iterator protocol
+    /// reads it as the end of the chunks, and a snapshot not complete by then is refused.
     #[staticmethod]
     fn restore(
         vt: &Bound<'_, PyAny>,
