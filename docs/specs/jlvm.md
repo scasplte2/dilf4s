@@ -770,19 +770,20 @@ Schedule v2 adds four rates, each charged before the work it pays for, from a si
   encoding. Charged first, from the lengths alone, before any byte is decoded or parsed. Under a schedule with these
   rates the limit is therefore checked (`Limit`, no gas used) before the inputs are read, not after as in v1.
 - **Rationals.** `inputRationalLimbs2` per unit of `(GcdLimbs + ⌊n/8⌋ + ⌊d/8⌋)^2` for each non-integer rational an
-  input holds, where `n` and `d` are its numerator's and denominator's magnitude lengths in bytes, as its encoding states
-  them: a bignum's (tag 2 or 3) byte-string length, or the head argument's width (0, 1, 2, 4 or 8) for a part of
-  major type 0 or 1. Charged when the decoder reaches the rational, before it is built or its gcd taken.
+  input holds, where `n` and `d` are the encoded widths in bytes of its numerator and denominator: a bignum's (tag 2
+  or 3) byte-string length, or the head argument's width (0, 1, 2, 4 or 8) for a part of major type 0 or 1, as the
+  encoding states them. Charged when the decoder reaches the rational, before it is built or its gcd taken.
 - **Exponents.** `literalExponent` per unit of each number literal's exponent magnitude in a program's or the data's
   text (the units the JSON exponent budget counts, `canonical-encoding.md` §3). Charged when the parser reaches the
   literal, before it is converted.
 - **Result bytes.** `resultByte` per byte of the result's canonical encoding, after the result is computed and before
-  it is returned; a failed evaluation pays none. Its length is measured against the bytes the gas left pays for
-  (`⌊left / resultByte⌋`), with work bounded by that many bytes, so a shared structure is paid as the encoding it
-  expands to and is never walked past what the gas pays for. The measurement is also capped at the encoding ceiling
-  (2^31 − 9 bytes, `conformance.md` §4), which no host can write past: a longer encoding is refused the same way.
-  An encoding longer than that is `OutOfGas` with `required` the gas used plus `resultByte × (⌊left / resultByte⌋ + 1)`,
-  the smallest charge over the gas left, since its whole length is never measured.
+  it is returned; a failed evaluation pays none. Its length is checked against `p = ⌊left / resultByte⌋`, the bytes the
+  gas left pays for, and against 2^31 − 9 bytes (the reference's encoding ceiling, `conformance.md` §4), a cap this
+  charge applies whatever a host's encoder can write. The work of that check is bounded by the smaller of the two:
+  a weight over it is refused from the cached weight, and otherwise the length is measured in work linear in the
+  weight (no encoding is shorter than its value's weight), so a shared structure is paid as the encoding it expands
+  to. An encoding longer than either is `OutOfGas` with
+  `required` the gas used plus `resultByte × (p + 1)`, and the whole limit used.
 The result charge is in place in all three evaluators, taken only by a schedule that has these rates; the input
 charges are specified here and not yet charged by any implementation, and no published schedule has the rates yet.
 The input charges are a property of the bytes read: a program read once and evaluated many times pays them with every
