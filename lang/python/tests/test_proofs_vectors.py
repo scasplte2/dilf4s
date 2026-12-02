@@ -406,6 +406,12 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
     not_a_proof = untyped("a proof")
     assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(depth=0)
     assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(depth=257)
+    # the path's length comes before the leaf and the root are read
+    length_first = err(poseidon_verify_inclusion(FR_MODULUS, short, FR_MODULUS, 2), "length first")
+    assert length_first == pmt_errors.DepthMismatch(expected=2, actual=1)
+    assert err(poseidon_verify_absence(short, FR_MODULUS, 2), "length first") == pmt_errors.DepthMismatch(
+        expected=2, actual=1
+    )
     assert isinstance(err(poseidon_verify_absence(not_a_proof, root, 2), "proof"), TypeMismatch)
 
 

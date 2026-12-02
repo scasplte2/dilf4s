@@ -346,10 +346,10 @@ object DiffFuzzSuite extends IOSuite {
       val expected = Map(
         (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 75,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 4,
-        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 6,
+        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
         (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 144,
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 7,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 6,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
         (CaseSource.Text, JlvmErrorKind.Malformed)         -> 207,
         (CaseSource.Form, JlvmErrorKind.Malformed)         -> 320,

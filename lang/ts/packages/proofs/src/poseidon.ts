@@ -334,7 +334,8 @@ const byPosition = (a: Placed, b: Placed): number => (a[0] < b[0] ? -1 : a[0] > 
  * low 64 bits, so they are only ever compared: one stable sort, then each level pairs neighbours in one pass. O(n log n)
  * comparisons and O(n · depth) compressions. A `Map` is an iterable of entries, so it may be passed as before.
  * `leaves` is read once, as `for...of` reads it (its iterator closed on a refusal); an entry that is not a
- * `[bigint, Fr]` array (read by index) is a `TypeMismatch`, as is a depth that is not a safe integer.
+ * `[bigint, Fr]` array (read by index) is a `TypeMismatch`, as is a depth that is not an integer within 64 bits; an
+ * integer depth outside `1..MAX_DEPTH` is `Depth`.
  */
 export function treeRoot(depth: number, leaves: Iterable<Placed>): Result<Fr, PoseidonMerkleError | TypeMismatch> {
   const zeros = zeroHashes(depth);

@@ -1385,8 +1385,10 @@ fn poseidon_verify_inclusion(
 ) -> PyResult<Py<PyAny>> {
     let py = leaf.py();
     call(py, || {
-        let d = pmt_depth(depth)?;
-        let (l, p, r) = (fr(leaf)?, pmt_of(proof)?, fr(root)?);
+        // the depth, then the path's length, before the leaf or the root is read
+        let (d, p) = (pmt_depth(depth)?, pmt_of(proof)?);
+        dilf4s_proofs::poseidon::merkle::check_depth(p.depth(), d).map_err(pmt_err(py))?;
+        let (l, r) = (fr(leaf)?, fr(root)?);
         Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_inclusion(l, p, r, d).map_err(pmt_err(py))?))
     })
 }
@@ -1401,8 +1403,10 @@ fn poseidon_verify_absence(
 ) -> PyResult<Py<PyAny>> {
     let py = proof.py();
     call(py, || {
-        let d = pmt_depth(depth)?;
-        let (p, r) = (pmt_of(proof)?, fr(root)?);
+        // the depth, then the path's length, before the root is read
+        let (d, p) = (pmt_depth(depth)?, pmt_of(proof)?);
+        dilf4s_proofs::poseidon::merkle::check_depth(p.depth(), d).map_err(pmt_err(py))?;
+        let r = fr(root)?;
         Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_absence(p, r, d).map_err(pmt_err(py))?))
     })
 }
