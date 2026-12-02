@@ -289,7 +289,7 @@ mod tests {
     use curve25519_dalek::scalar::Scalar;
     use curve25519_dalek::traits::Identity;
 
-    use super::{decode_zip215, reduce_y};
+    use super::{decode_zip215, reduce_y, strict_point};
     use crate::util::canonical_y;
 
     /// `p + d` (`d < 19`), little-endian, with the sign bit `sign`.
@@ -334,6 +334,19 @@ mod tests {
             assert!(canonical_y(&encoding));
             assert_eq!(reduce_y(&encoding), encoding);
         }
+    }
+
+    /// Strict decoding refuses a non-canonical encoding of a point not of small order (`y = p + 3`), for its encoding
+    /// alone, and takes the canonical one (`y = 3`).
+    #[test]
+    fn strict_decoding_refuses_a_non_canonical_large_order_point() {
+        let encoding = non_canonical(3, 0);
+        let point = decode_zip215(&encoding).unwrap();
+        assert!(!point.is_small_order());
+        assert_eq!(strict_point(&encoding), None);
+        let mut canonical = [0u8; 32];
+        canonical[0] = 3;
+        assert_eq!(strict_point(&canonical), Some(point));
     }
 
     /// `x = 0` with the sign bit set: upstream takes it as `x = 0` (zero negated), for `y = 1` (the identity) and

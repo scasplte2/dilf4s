@@ -490,8 +490,9 @@ All inputs are bytes. Malformed input is a `Crypto` error; a well-formed signatu
 | `ecrecover` | `[digest32, sig65]` | Ethereum's signer recovery. `sig65` is `r ‖ s ‖ v`, with `v` in {27, 28} or {0, 1}. The result is the signer's 20-byte address. A signature that recovers no key is a `Crypto` error, never a value: Ethereum's precompile returns the zero address, and a null would likewise equal an unset owner, so a comparison would accept any signature. It recovers no key when `r` or `s` is zero or not below the order, `s` is above half the order (EIP-2's twin signature: OpenZeppelin's `ECDSA.recover` rule, stricter than the precompile), or `r` is not an x-coordinate. Other sizes, or another `v`, are malformed. |
 
 `ed25519_verify` and `ed25519_verify_strict` decode a key the same way, so a malformed key or signature is the same
-`Crypto` error under both. They differ only on keys and `R` values that are non-canonical encodings or of small order,
-which `ed25519_verify` accepts and `ed25519_verify_strict` reports as `false`. Under a small-order key, ZIP-215 accepts
+`Crypto` error under both. They differ only on keys and `R` values that are non-canonical encodings or of small order.
+`ed25519_verify` may accept a signature with such a value, and `ed25519_verify_strict` always reports `false` for
+it. Under a small-order key, ZIP-215 accepts
 `S = 0` with a small-order `R` on every message: `ed25519_verify` is `true` for the all-zero signature under the
 all-zero key. A program that authorises with `ed25519_verify` must therefore use only a key it trusts, never an unset,
 zeroed or caller-supplied one. Use `ed25519_verify_strict` where the key comes from the caller, or where a signature

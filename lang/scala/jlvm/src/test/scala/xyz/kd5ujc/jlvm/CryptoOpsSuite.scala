@@ -127,7 +127,8 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   test("ed25519_verify_strict refuses what only ZIP-215 accepts: S = 0 under the all-zero (small-order) key") { b =>
     IO {
       val (key, sig) = (CBytes(ByteVector.low(32)), CBytes(ByteVector.low(64)))
-      expect.same(Some(Right(CBool(true))), b.ops(Op.Ed25519Verify, Vector(key, CBytes(message), sig)))
+      expect
+        .same(Some(Right(CBool(true))), b.ops(Op.Ed25519Verify, Vector(key, CBytes(message), sig)))
         .and(expect.same(Some(Right(CBool(false))), b.ops(Op.Ed25519VerifyStrict, Vector(key, CBytes(message), sig))))
     }
   }
@@ -709,7 +710,16 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   private given Show[CanonicalValue] = Show.fromToString
 
   private val signatureOps: List[Op] =
-    List(Op.Ed25519Verify, Op.Ed25519VerifyStrict, Op.Secp256k1Verify, Op.Bip340Verify, Op.BlsVerify, Op.BlsAggregateVerify, Op.SchnorrVerify, Op.SigmaVerify)
+    List(
+      Op.Ed25519Verify,
+      Op.Ed25519VerifyStrict,
+      Op.Secp256k1Verify,
+      Op.Bip340Verify,
+      Op.BlsVerify,
+      Op.BlsAggregateVerify,
+      Op.SchnorrVerify,
+      Op.SigmaVerify
+    )
 
   private enum VerificationOutcome {
     case Unimplemented, BooleanValue, Address

@@ -337,13 +337,13 @@ object GasSchedule {
       Blake2b256  -> c(115, 1, Weight),
       // the anchor: libsecp256k1 (native, JNI) on the JVM, k256 on Rust. Ed25519 (ZIP-215) is the pure-Scala
       // edwards25519 core on the JVM, its slowest node; BLS is blst (JNI) on the JVM and zkcrypto's bls12_381 on Rust
-      Ed25519Verify   -> c(20000, 1, Weight),
+      Ed25519Verify -> c(20000, 1, Weight),
       // ZIP-215's check plus two encodings and two cofactor multiplications: priced as ed25519_verify until calibrated
       Ed25519VerifyStrict -> c(20000, 1, Weight),
-      Secp256k1Verify -> c(7200, 1, Weight),
-      Bip340Verify    -> c(9000, 1, Weight),
-      Ecrecover       -> c(32500),
-      BlsVerify       -> c(290000, 1, Weight),
+      Secp256k1Verify     -> c(7200, 1, Weight),
+      Bip340Verify        -> c(9000, 1, Weight),
+      Ecrecover           -> c(32500),
+      BlsVerify           -> c(290000, 1, Weight),
       // a key is an element; the message is hashed to G2, so it pays the hashing rate by weight, as bls_verify's does
       BlsAggregateVerify -> c(250000, 33000, Elements).at(1, 1, Weight),
       // BN254 and Groth16: gnark (JNI) on the JVM, substrate-bn on Rust, which is the slower (a pairing about 2.3 times

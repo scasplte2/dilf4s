@@ -28,16 +28,16 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
   /** `None` for operations not implemented here. */
   def apply(op: Op, args: Vector[CanonicalValue]): Option[Result] =
     op match {
-      case Op.Ed25519Verify      => Option(signature(op, args)(Ed25519.codec, Ed25519.verifier))
+      case Op.Ed25519Verify       => Option(signature(op, args)(Ed25519.codec, Ed25519.verifier))
       case Op.Ed25519VerifyStrict => Option(signature(op, args)(Ed25519.codec, Ed25519.strictVerifier))
-      case Op.Secp256k1Verify    => Option(signature(op, args)(secp.ecdsaCodec, secp.ecdsaVerifier))
-      case Op.BlsVerify          => Option(signature(op, args)(bls.codec, bls.verifier))
-      case Op.Bip340Verify       => Option(bip340(op, args))
-      case Op.Ecrecover          => Option(ecrecover(op, args))
-      case Op.BlsAggregateVerify => Option(blsAggregate(op, args))
-      case Op.SigmaVerify        => Option(sigma(op, args))
-      case Op.SchnorrVerify      => Option(schnorr(op, args))
-      case _                     => ProofOps(op, args).orElse(zk(op, args))
+      case Op.Secp256k1Verify     => Option(signature(op, args)(secp.ecdsaCodec, secp.ecdsaVerifier))
+      case Op.BlsVerify           => Option(signature(op, args)(bls.codec, bls.verifier))
+      case Op.Bip340Verify        => Option(bip340(op, args))
+      case Op.Ecrecover           => Option(ecrecover(op, args))
+      case Op.BlsAggregateVerify  => Option(blsAggregate(op, args))
+      case Op.SigmaVerify         => Option(sigma(op, args))
+      case Op.SchnorrVerify       => Option(schnorr(op, args))
+      case _                      => ProofOps(op, args).orElse(zk(op, args))
     }
 
   private def crypto[A](op: Op)(e: CryptoError): JlvmError = JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.Signing(e)))

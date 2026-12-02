@@ -73,7 +73,7 @@ public class SigningVectorsTest {
   @Test
   void verification() {
     final List<Value.Map> rows = rows(signing, "verification");
-    assertEquals(668, rows.size());
+    assertEquals(674, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
       final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));

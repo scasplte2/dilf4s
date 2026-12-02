@@ -348,16 +348,17 @@ object DiffFuzzSuite extends IOSuite {
         .and(
           expect.same(
             Map(
-              (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 75,
-              (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 4,
-              (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 6,
-              (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 153,
-              (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
-              (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 6,
+              (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 78,
+              (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
+              (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 9,
+              (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 146,
+              (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 4,
+              (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 4,
               (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-              (CaseSource.Text, JlvmErrorKind.Malformed)         -> 205,
-              (CaseSource.Form, JlvmErrorKind.Malformed)         -> 322,
-              (CaseSource.Form, JlvmErrorKind.Limit)             -> 35
+              (CaseSource.Text, JlvmErrorKind.Malformed)         -> 199,
+              (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
+              (CaseSource.Form, JlvmErrorKind.Malformed)         -> 329,
+              (CaseSource.Form, JlvmErrorKind.Limit)             -> 30
             ),
             refused
           )

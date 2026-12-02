@@ -191,8 +191,9 @@ object OpCoverageCases extends IOApp {
       ("an R with y = p + 1", "01" + "00" * 31, "ee" + "ff" * 30 + "7f" + "00" * 32),
       ("an R with y = p + 1 and the sign bit, a key with x = 0 and the sign bit", "01" + "00" * 30 + "80", pPlus1Signed + "00" * 32),
       ("a key and an R with y = p + 1 and the sign bit", pPlus1Signed, pPlus1Signed + "00" * 32)
-    ).flatMap { case (name, pk, sig) =>
-      List(Op.Ed25519Verify, Op.Ed25519VerifyStrict).map(op => probe(s"non-canonical: $name", op, bytes(pk), bytes(zcash), bytes(sig)))
+    ).flatMap {
+      case (name, pk, sig) =>
+        List(Op.Ed25519Verify, Op.Ed25519VerifyStrict).map(op => probe(s"non-canonical: $name", op, bytes(pk), bytes(zcash), bytes(sig)))
     }
   }
 

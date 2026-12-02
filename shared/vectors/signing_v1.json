@@ -5563,6 +5563,54 @@
       "result" : "valid"
     },
     {
+      "scheme" : "Ed25519",
+      "name" : "small-order-a-only",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a-only",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a-only",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519",
+      "name" : "small-order-r-only",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05004950a6c5bd894643e9292da07c9a05964af81ca8481f568bb0abc0f4bff700",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-r-only",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05004950a6c5bd894643e9292da07c9a05964af81ca8481f568bb0abc0f4bff700",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-r-only",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05004950a6c5bd894643e9292da07c9a05964af81ca8481f568bb0abc0f4bff700",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "P-256-ECDSA",
       "name" : "valid",
       "verifyingKey" : "027a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",

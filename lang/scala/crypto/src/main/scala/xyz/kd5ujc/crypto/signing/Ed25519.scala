@@ -117,7 +117,7 @@ object Ed25519 {
       } yield Point.cofactoredEquation(s, k, a, r)).getOrElse(false)
 
     /** A canonical encoding of a point not of small order: it decodes, re-encodes to itself, and `[8]P` is not `0`. */
-    private def strictPoint(bytes: ByteVector): Option[Point] =
+    def strictPoint(bytes: ByteVector): Option[Point] =
       decode(bytes).filter(p => p.compress == bytes && !p.isSmallOrder)
 
     def verifyStrict(key: ByteVector, message: ByteVector, signature: ByteVector): Boolean =

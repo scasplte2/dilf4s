@@ -160,6 +160,12 @@ object SigningRejections {
     val honestR = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).compress().toByteArray)
     val mixedAChallenge = Scalar.fromBytesModOrderWide(sha512(honestR ++ mixedA ++ abc).toArray)
     val mixedOrderA = honestR ++ ByteVector.view(mixedAChallenge.multiplyAndAdd(secret, nonce).toByteArray)
+    // A canonical small-order point in one role only: as A beside an honest R = [r]B with S = r, or as R under the seed's
+    // key with S = k·a. ZIP-215 clears the torsion; strict verification refuses the small-order point by itself.
+    val orderEight = smallOrder(4)
+    val smallOrderA = honestR ++ ByteVector.view(nonce.toByteArray)
+    val smallRChallenge = Scalar.fromBytesModOrderWide(sha512(orderEight ++ vk ++ abc).toArray)
+    val smallOrderR = orderEight ++ ByteVector.view(smallRChallenge.multiply(secret).toByteArray)
     def rules(
       name:   String,
       k:      ByteVector,
@@ -185,7 +191,9 @@ object SigningRejections {
     rules("non-canonical-r-nonzero-s", vk, abc, nonCanonicalR, Valid, Invalid, Invalid) ++
     rules("non-canonical-a-nonzero-s", identity, abc, nonCanonicalA, Valid, Invalid, Invalid) ++
     rules("mixed-order-r", vk, abc, mixedOrderR, Valid, Invalid, Valid) ++
-    rules("mixed-order-a", mixedA, abc, mixedOrderA, Valid, Invalid, Valid)
+    rules("mixed-order-a", mixedA, abc, mixedOrderA, Valid, Invalid, Valid) ++
+    rules("small-order-a-only", orderEight, abc, smallOrderA, Valid, Invalid, Invalid) ++
+    rules("small-order-r-only", vk, abc, smallOrderR, Valid, Invalid, Invalid)
   }
 
   private def ecdsa[S](scheme: String, n: BigInt, kp: KeyPair[S], sig: ByteVector)(

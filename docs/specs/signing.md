@@ -47,8 +47,9 @@ it, such as Cardano KES leaves. It requires all of the following:
 - `A` with canonical `y` and not of small order;
 - `[S]B − [k]A`, computed cofactorless, encodes exactly to `R` and is not of small order.
 
-**Strict verification** is RFC 8032 §5.1.7 with its open choices fixed. It is offered beside ZIP-215, never in place of
-it, and requires all of the following:
+**Strict verification** is RFC 8032 §5.1.7 with its open choices fixed, plus one policy of its own: neither `A` nor
+`R` may be of small order, which RFC 8032 does not require. It is offered beside ZIP-215, never in place of it, and
+requires all of the following:
 
 - `S < L`;
 - `A` and `R` canonical encodings: `y < p`, and no sign bit when `x = 0`. Equivalently, each decodes and re-encodes to
@@ -56,11 +57,13 @@ it, and requires all of the following:
 - neither `A` nor `R` of small order (`[8]P ≠ 0`);
 - the cofactored equation `[8]([S]B − R − [k]A) = 0`, with `k = SHA-512(R ‖ A ‖ M) mod L`.
 
-Every signature strict verification accepts, ZIP-215 accepts. It refuses what ZIP-215 accepts only for non-canonical
-`A` or `R` and for small-order `A` or `R`, which include the all-zero signature under a small-order key. Unlike
-libsodium's rule it is cofactored, so a mixed-order `A` or `R` (a canonical point with a torsion component) verifies.
-Use ZIP-215 where every node must reach the same verdict, as in consensus and batch verification. Use strict where a
-signature must bind its key: a small-order key verifies an `S = 0` signature on every message under ZIP-215.
+Strict verification accepts a signature only if ZIP-215 accepts it. ZIP-215 also accepts non-canonical encodings and
+small-order points when its own checks pass, and strict verification refuses them. Among them is the all-zero
+signature under a small-order key. Both rules are cofactored, so a mixed-order `A` or `R` (a canonical point with a
+torsion component) fails neither of them by itself, and verifies when the remaining checks pass. The libsodium rule
+above, as this specification defines it, is cofactorless and refuses such a signature. Use ZIP-215 where every node must reach the same verdict, as in
+consensus and batch verification. Use strict verification where a signature must bind its key: under ZIP-215, a
+small-order key accepts an `S = 0` signature on every message.
 
 ZIP-215 fixes the accept set exactly, so every implementation agrees on every signature (batch-compatible). Strict
 verification and libsodium's rule are fixed exactly too. A verifying key decodes under ZIP-215 in every mode, so a

@@ -143,7 +143,7 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   }
 
   test("verification verdicts: valid, invalid, or the part refused and its kind", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(668);
+    expect(vectors.verification.length).toBe(674);
     const mismatches: string[] = [];
     for (const c of vectors.verification) {
       const a = adapter(c.scheme);

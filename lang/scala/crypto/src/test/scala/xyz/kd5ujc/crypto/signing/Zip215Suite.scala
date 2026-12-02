@@ -72,6 +72,14 @@ object Zip215Suite extends SimpleIOSuite {
       .and(expect(Ed25519.codec.verifyingKey(nonCanonicalIdentity).isRight, "ZIP-215 keys may be non-canonical"))
   }
 
+  pureTest("strict decoding refuses a non-canonical encoding of a point that is not of small order (y = p + 3)") {
+    val nonCanonical = hex"f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    val canonical = hex"0300000000000000000000000000000000000000000000000000000000000000"
+    expect(Ed25519.Zip215.decode(nonCanonical).exists(p => !p.isSmallOrder), "y = p + 3 decodes under ZIP-215, not small-order")
+      .and(expect(Ed25519.Zip215.strictPoint(nonCanonical).isEmpty, "strict refuses it for its encoding alone"))
+      .and(expect(Ed25519.Zip215.strictPoint(canonical).exists(_.compress == canonical), "strict takes y = 3, canonical"))
+  }
+
   pureTest("honest signatures verify under both rules") {
     val sig = Ed25519.signer.sign(kp.signing, message)
     expect(Ed25519.verifier.verify(kp.verifying, message, sig)).and(expect(Ed25519.strictVerifier.verify(kp.verifying, message, sig)))
