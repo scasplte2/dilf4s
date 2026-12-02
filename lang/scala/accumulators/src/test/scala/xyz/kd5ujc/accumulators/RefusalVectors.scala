@@ -708,11 +708,17 @@ object RefusalVectors {
         digestWidth(MerkleError.DigestSubject.Root, 31L)
       ),
       // then the leaf hash, the caller's second digest, still before the proof is decoded: a 31-byte leaf hash answers
-      // before the short path
+      // before a proof whose decoding refuses its index (IndexOutOfRange, were it decoded first)
       Case(
-        "merkle inclusion: precedence: a path one digest short, and a 31-byte leaf hash: the leaf hash first",
+        "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first",
         RefusalCheck.MerkleInclusion,
-        List("root" -> hex(tree.root.bytes), "leafHash" -> hex(leaves.head.bytes.take(31)), input(literal(short))),
+        List(
+          "root"     -> hex(tree.root.bytes),
+          "leafHash" -> hex(leaves.head.bytes.take(31)),
+          input(
+            literal(obj("index" -> int(3), "size" -> int(3), "path" -> arr(CBytes(ByteVector.fill(32)(0)), CBytes(ByteVector.fill(32)(0)))))
+          )
+        ),
         digestWidth(MerkleError.DigestSubject.LeafHash, 31L)
       ),
       incBytes(
@@ -1246,7 +1252,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "merkle inclusion: precedence: a path one digest short, against another root: the path first",
       "merkle inclusion: precedence: an index not below the size, and a 31-byte path digest: the path first",
       "merkle inclusion: precedence: a path one digest short, against a 31-byte root: the root first",
-      "merkle inclusion: precedence: a path one digest short, and a 31-byte leaf hash: the leaf hash first",
+      "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first",
       "merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first",
       "merkle inclusion: a path of 508400 digests, over the weight cap",
       "merkle consistency: 1 to 3",

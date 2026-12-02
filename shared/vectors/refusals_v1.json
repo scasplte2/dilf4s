@@ -668,12 +668,12 @@
       "outcome" : {
         "merkle" : "Encoding"
       },
-      "name" : "merkle inclusion: precedence: a path one digest short, and a 31-byte leaf hash: the leaf hash first",
+      "name" : "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first",
       "check" : "merkle-inclusion",
       "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
       "leafHash" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5",
       "input" : {
-        "leaf" : "a364706174688158204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e76473697a650365696e64657800"
+        "leaf" : "a364706174688258200000000000000000000000000000000000000000000000000000000000000000582000000000000000000000000000000000000000000000000000000000000000006473697a650365696e64657803"
       }
     },
     {
