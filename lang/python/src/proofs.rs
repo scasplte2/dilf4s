@@ -25,8 +25,8 @@ use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
-    Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, instance, items, items_within, mismatch,
-    py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg, value,
+    Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, i64_saturating_arg, instance, items,
+    items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -1363,24 +1363,52 @@ fn poseidon_merkle_root(leaf: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> Py
     call(py, || Ok(py_fr(py, dilf4s_proofs::poseidon::merkle::compute_root(fr(leaf)?, pmt_of(proof)?))?))
 }
 
-/// Whether the leaf is at the proof's position under `root`.
+/// The verifier's depth, read before the leaf, proof and root: an int (else a `TypeMismatch`) in `1..=MAX_DEPTH`, else
+/// `Depth`, saturated to 64 bits.
+fn pmt_depth<'py>(depth: &Bound<'py, PyAny>) -> Result<usize, Fail<'py>> {
+    let py = depth.py();
+    let d = i64_saturating_arg(depth, "the depth")?;
+    usize::try_from(d)
+        .ok()
+        .filter(|n| (1..=dilf4s_proofs::poseidon::merkle::MAX_DEPTH).contains(n))
+        .ok_or_else(|| PoseidonMerkleError::Depth { depth: d }.refuse(py))
+}
+
+/// Whether the leaf is at the proof's position in the tree of `depth` under `root`: the depth is the caller's, never
+/// the proof's; a proof with another number of siblings is `DepthMismatch`.
 #[pyfunction]
 fn poseidon_verify_inclusion(
     leaf: &Bound<'_, PyAny>,
     proof: &Bound<'_, PyAny>,
     root: &Bound<'_, PyAny>,
+    depth: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyAny>> {
     let py = leaf.py();
     call(py, || {
-        Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_inclusion(fr(leaf)?, pmt_of(proof)?, fr(root)?)))
+        // the depth, then the path's length, before the leaf or the root is read
+        let (d, p) = (pmt_depth(depth)?, pmt_of(proof)?);
+        dilf4s_proofs::poseidon::merkle::check_depth(p.depth(), d).map_err(pmt_err(py))?;
+        let (l, r) = (fr(leaf)?, fr(root)?);
+        Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_inclusion(l, p, r, d).map_err(pmt_err(py))?))
     })
 }
 
-/// Whether the proof's position is empty (the zero leaf) under `root`.
+/// Whether the proof's position is empty (the zero leaf) in the tree of `depth` under `root`, refused as
+/// `poseidon_verify_inclusion` refuses.
 #[pyfunction]
-fn poseidon_verify_absence(proof: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+fn poseidon_verify_absence(
+    proof: &Bound<'_, PyAny>,
+    root: &Bound<'_, PyAny>,
+    depth: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
     let py = proof.py();
-    call(py, || Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_absence(pmt_of(proof)?, fr(root)?))))
+    call(py, || {
+        // the depth, then the path's length, before the root is read
+        let (d, p) = (pmt_depth(depth)?, pmt_of(proof)?);
+        dilf4s_proofs::poseidon::merkle::check_depth(p.depth(), d).map_err(pmt_err(py))?;
+        let r = fr(root)?;
+        Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_absence(p, r, d).map_err(pmt_err(py))?))
+    })
 }
 
 /// The empty subtrees' roots, from the leaf (0) up to `depth`, at most `MAX_DEPTH`.

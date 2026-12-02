@@ -162,8 +162,8 @@ def checkJlvm (path : String) : IO Bool := do
       | _, _ => failures := failures.push s!"{(str? (field c "name")).getD "?"}: unreadable case or warnings"
   IO.println s!"jlvm_v1.json: {cases.length} cases, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  let counts := [("corpus", cases.length, 3374), ("in scope", inScopeCount, 862),
-    ("excluded", cases.length - inScopeCount, 2512), ("values", inScopeCount - errors, 465),
+  let counts := [("corpus", cases.length, 3388), ("in scope", inScopeCount, 862),
+    ("excluded", cases.length - inScopeCount, 2526), ("values", inScopeCount - errors, 465),
     ("errors", errors, 397), ("OutOfGas", outOfGas, 10)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"

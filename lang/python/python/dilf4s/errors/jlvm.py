@@ -194,7 +194,7 @@ class Crypto:
         message: What was wrong.
         cause: The typed refusal of the cryptographic family the operation called, when one refused (normative by its
             family and kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a
-            head's fields).
+            head's fields), except pmt_verify's depth and path length, which are the Poseidon tree's refusals.
     """
 
     op: JlvmSite

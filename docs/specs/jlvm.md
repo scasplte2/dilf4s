@@ -251,11 +251,12 @@ head's root of the wrong length), or a proof structure's refusal (`proofs-errors
   claims over `MaxProofWeight` (`TooLarge`), a proof that does not decode or breaks the mode's rules (`Encoding`,
   `InvalidProof`), and a proof that does not reach the query (`NotCovered`);
 - `Poseidon` (`poseidon`, `pmt_verify`): a 32-byte field element not below `r` (`NonCanonical`, by its bit length);
-- `PoseidonMerkle` (`pmt_verify`): an index outside `[0, 2^depth)` (`Position`, by the index's bit length and the
-  depth).
+- `PoseidonMerkle` (`pmt_verify`): a depth outside `1..256` (`Depth`), a number of siblings other than the depth
+  (`DepthMismatch`, by the depth and the count), and an index outside `[0, 2^depth)` (`Position`, by the index's bit
+  length and the depth).
 
-It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields, at most
-256 siblings). A well-formed proof that proves something else is `false`, never a cause. The cause is
+It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
+`pmt_verify`'s depth and path length, which are the Poseidon tree's refusals. A well-formed proof that proves something else is `false`, never a cause. The cause is
 **normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
 as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
 present exactly when the error has one.
@@ -507,7 +508,7 @@ canonical (less than the modulus).
 | Operation | Arguments | Result |
 |---|---|---|
 | `poseidon` | 1–4 field elements, as separate arguments or one array | 32 bytes |
-| `pmt_verify` | `[root, leaf, index, [sibling, ...]]`, at most 256 siblings, root-first | boolean |
+| `pmt_verify` | `[root, leaf, index, [sibling, ...], depth]`, siblings root-first, exactly `depth` of them | boolean |
 | `groth16_verify` | `[vkey32, publicValues, proof]` (an SP1 Groth16 proof) | boolean |
 | `ecvrf_verify` | `[key32, alpha, proof80]` (RFC 9381, Edwards25519 TAI) | `{valid: true, beta}` or `{valid: false}` |
 | `bn254_add` | `[g1, g1]` | `g1` |
@@ -515,6 +516,15 @@ canonical (less than the modulus).
 | `bn254_pairing` | at most 64 `[g1, g2]` pairs, as separate arguments or one array; no pairs is `true` | boolean |
 
 `bn254_pairing` is priced by weight, so both argument forms cost the same.
+
+`pmt_verify`'s depth is the verifier's, from the program, never from the proof (`zk.md` §4): a shorter path would fold
+an inner node, or the root itself, to the root. It refuses, in order: an argument count other than five (`Arity`);
+a root or leaf that is not a 32-byte field element (`Type`, `Crypto`); an index that is not an integer or siblings that
+are not an array (`Type`); a depth that is not an integer (`Type`); a depth outside `1..256` (`Crypto`, cause
+`PoseidonMerkle` `Depth`, named by the nearest 64-bit value); siblings other than `depth` in number (`Crypto`, cause
+`PoseidonMerkle` `DepthMismatch`); a sibling that is not a field element (`Type`, `Crypto`); and an index outside
+`[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`). The depth's range and the count are checked before any
+sibling is read. A path of the right length that does not fold to the root is `false`.
 
 The BN254 operations and `groth16_verify` run on gnark-crypto, through Besu's native build of the EIP-196/197
 precompiles. It is loaded with the other native backends (`Jlvm.load`), pinned by checksum and vendored
@@ -901,7 +911,7 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `bls_verify` | 290000 | 1 per `Weight` |  |
 | `bls_aggregate_verify` | 250000 | 33000 per `Elements` | argument 1: 1 per `Weight` |
 | `poseidon` | 1800 | 3900 per `Elements` |  |
-| `pmt_verify` | 1000 | 11000 per `Elements` |  |
+| `pmt_verify` | 1000 | 11000 per `Elements` | argument 4: 0 per none |
 | `groth16_verify` | 480000 | 1 per `Weight` |  |
 | `ecvrf_verify` | 130000 | 1 per `Weight` |  |
 | `bn254_add` | 700 |  |  |
@@ -955,3 +965,4 @@ The parser reads only the surface of §1. Programs written for metakit are porte
 | 20 | An array headed by an operation's name is a call (`["+", 1, 2]`); `let` names are read with plain paths. | A parse error in each case (§1, §4.2). | Text shaped like a call, or a plain read of a bound name, never silently reads data. |
 | 21 | `prove_dlog_verify`, `prove_dhtuple_verify`, `mpt_verify`, `mpt_prefix_verify`, `smt_verify`, `noop`. | Not operations; the parse error names the operation to use (§1). | Replaced by `sigma_verify` (§8 #14) and the binary trie (`trie.md`). `noop` did nothing. |
 | 22 | Evaluation depth is capped at run time (about 255 evaluated levels; an untaken branch never counts). | The program is bounded before it runs: its canonical form, and its rendered JSON, must fit 256 levels (§1), about 127 nested operations. Every depth violation is `Limit`. | Every program has an identity and an exact rendering; depth is known before any gas is spent. |
+| 23 | `pmt_verify [root, leaf, index, siblings]`: the depth is the number of siblings the prover sends, so the root passes as a leaf on the empty path, and an inner node on a shorter one. | `pmt_verify [root, leaf, index, siblings, depth]`: the program states the depth; a path of another length is a `Crypto` error (`DepthMismatch`). A ported program appends its tree's depth, which metakit's builder defaults to 32 (the conformance vectors' tree has 8). | A proof must not choose its own tree. |

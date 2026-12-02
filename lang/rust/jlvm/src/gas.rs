@@ -444,7 +444,8 @@ const fn v1(op: Op) -> OpCost {
         // the message is only hashed: it pays the hashing rate per unit of weight, as sigma_verify's does
         Op::BlsAggregateVerify => c(250_000, 33000, Elements).at(1, 1, Weight),
         Op::Poseidon => c(1800, 3900, Elements),
-        Op::PmtVerify => c(1000, 11000, Elements),
+        // the depth is a scalar compared once, which the base pays for: it has no size charge
+        Op::PmtVerify => c(1000, 11000, Elements).at(4, 0, None),
         Op::Groth16Verify => c(480_000, 1, Weight),
         Op::EcvrfVerify => c(130_000, 1, Weight),
         Op::Bn254Add => c(700, 0, None),

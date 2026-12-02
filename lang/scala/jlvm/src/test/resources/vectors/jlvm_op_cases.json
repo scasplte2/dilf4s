@@ -11997,6 +11997,76 @@
       "data" : "{\"a0\":{\"root\":\"0x59c04ec13f9fba50a5bff434a4c0f69ea391381e23ab52d15065b5f83fd58275\",\"size\":2},\"a1\":{\"root\":\"0x1c702077ae5a63db9b6911b4ca96cdc039fa85babeb67b46208cbe6dded5dda0\",\"size\":5},\"a2\":\"0x00\"}"
     },
     {
+      "name" : "dilf4s pmt_verify: depth binding: leaf 0 of a depth-2 tree",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: another leaf at depth 2",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000009\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a path longer than the depth",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":1}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: an inner node as a leaf on a shorter path",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: the root as a leaf on the empty path",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a2\":0,\"a3\":[],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: poseidon(L, Rr) at depth 16 by the path [Rr]",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":16}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: poseidon(L, Rr) at depth 16 as its own leaf",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a1\":\"0x0486078d7389231bb84de8ba65e77b8046834bfa73edc1043e6114de433f9ffb\",\"a2\":0,\"a3\":[],\"a4\":16}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth 0",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":0}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth -1",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":-1}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth 257",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":257}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a 2^100 depth",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":1267650600228229401496703205376}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: depth 0, before a sibling that is not a field element",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"x\"],\"a4\":0}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a shorter path, before a sibling that is not a field element",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"x\"],\"a4\":2}"
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a depth that is not an integer",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":\"2\"}"
+    },
+    {
       "name" : "dilf4s proof weight: merkle_verify, 508399 padded digests, within the cap, is decoded: false",
       "program" : "{\"merkle_verify\": [{\"var\": \"head\"}, {\"var\": \"leaf\"}, {\"var\": \"$proof\"}]}",
       "data" : "{\"head\":{\"root\":\"0x0673307cecf465f209cddd9cac520d0e59894ad8fc6756f5d39d503ffdcae6dc\",\"size\":1},\"leaf\":\"0x\"}",

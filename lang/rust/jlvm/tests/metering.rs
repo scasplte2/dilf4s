@@ -11,6 +11,8 @@ use alloc::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use dilf4s_core::BigInt;
+use dilf4s_core::generated::jlvm_errors::JlvmCryptoCause;
+use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
     Compiled, Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Outcome, Site, Value, Warning, parse,
     parse_value,
@@ -509,8 +511,39 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
     }
     // a pmt_verify index of 33219 bits, charged as one element, is refused before it is copied or rendered
     let zero = format!("0x{}", "00".repeat(32));
-    let pmt = eval(&format!(r#"{{"pmt_verify": ["{zero}", "{zero}", {{"var": "n"}}, []]}}"#), &obj(vec![("n", huge)]));
-    assert!(matches!(pmt.result, Err(JlvmError::Crypto { .. })), "{:?}", pmt.result);
+    let pmt = eval(
+        &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", {{"var": "n"}}, ["{zero}"], 1]}}"#),
+        &obj(vec![("n", huge.clone())]),
+    );
+    assert!(
+        matches!(
+            &pmt.result,
+            Err(JlvmError::Crypto {
+                cause: Some(JlvmCryptoCause::PoseidonMerkle {
+                    error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
+                }),
+                ..
+            })
+        ),
+        "{:?}",
+        pmt.result
+    );
+    // and a depth of 33219 bits is refused by its range, reported saturated to 64 bits, before any sibling is read
+    let deep = eval(
+        &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", 0, ["{zero}"], {{"var": "n"}}]}}"#),
+        &obj(vec![("n", huge)]),
+    );
+    assert!(
+        matches!(
+            &deep.result,
+            Err(JlvmError::Crypto {
+                cause: Some(JlvmCryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } }),
+                ..
+            })
+        ),
+        "{:?}",
+        deep.result
+    );
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
 
@@ -683,4 +716,23 @@ fn production_dedup_keys_preserve_unsigned_bytes_unicode_and_first_occurrences()
         Ok(Value::Bool(false))
     );
     assert_eq!(eval_limit(r#"{"intersect":[["ÿ"],["Ā"]]}"#, &Value::Null, 1 << 24).result, Ok(Value::Bool(false)));
+}
+
+/// The backend, called directly, checks the verifier's depth and the path's length before it reads the index or a
+/// sibling: an index of 1 on the empty path at depth 1 is `DepthMismatch`, never a `Position` of depth 0.
+#[test]
+fn the_backend_checks_the_depth_before_the_index() {
+    use dilf4s_jlvm::{CryptoBackend, CryptoCause};
+    let native = Native::new().unwrap();
+    let zero = [0u8; 32];
+    let cause = |r: Result<bool, dilf4s_jlvm::CryptoFailure>| r.err().and_then(|f| f.cause);
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[], 1)),
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::DepthMismatch { expected: 1, actual: 0 } })
+    );
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[&[0xff; 32]], 0)),
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: 0 } })
+    );
+    assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1).map_err(|f| f.cause), Ok(false));
 }

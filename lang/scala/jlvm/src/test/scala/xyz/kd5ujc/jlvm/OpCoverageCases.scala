@@ -8,12 +8,15 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ProofInput
 import xyz.kd5ujc.accumulators.merkle.MerkleCodec
+import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleTree
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue}
 import xyz.kd5ujc.core.circe.CanonicalCirce
+import xyz.kd5ujc.core.hash.{Fr, Poseidon}
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
+import xyz.kd5ujc.crypto.zk.Bn254
 import xyz.kd5ujc.models.sigma_vectors.{SigmaKind, SigmaType}
 import xyz.kd5ujc.test.{absent, fixture, fixtureAt, unexpected}
 
@@ -332,6 +335,38 @@ object OpCoverageCases extends IOApp {
       probe(s"$m0 to $n", Op.MerkleConsistencyVerify, headOf(oldRoot, m0), headOf(root, n), consistency),
       probe(s"$m0 to $n, wrong old root", Op.MerkleConsistencyVerify, headOf(root, m0), headOf(root, n), consistency),
       probe(s"$m0 to $n, malformed proof", Op.MerkleConsistencyVerify, headOf(oldRoot, m0), headOf(root, n), bytes("00"))
+    )
+  }
+
+  /**
+   * `pmt_verify` binds the verifier's depth (zk.md §4). In a depth-2 tree of 5 at 0 and 9 at 1, a path of another
+   * length is refused both ways, so an inner node is no leaf; so is the audit's forgery, `R = poseidon(L, Rr)` checked
+   * at depth 16 with the one-sibling path `[Rr]` and with `R` itself on the empty path. A depth outside 1..256 is
+   * refused before the path's length, and both before a sibling is read.
+   */
+  val poseidonMerkle: List[Case] = {
+    def fe(f: Fr): CanonicalValue = CBytes(Bn254.be32(f.value))
+    val (l, r) = (Fr.from(BigInt(5)).fixture, Fr.from(BigInt(9)).fixture)
+    val tree = PoseidonMerkleTree.empty(2).flatMap(_.insertAll(List(BigInt(0) -> l, BigInt(1) -> r))).fixture
+    val path = tree.proof(0).fixture.siblings.map(fe)
+    val (root, inner) = (fe(tree.root), fe(Poseidon.compress(l, r)))
+    def pmt(name: String, root: CanonicalValue, leaf: CanonicalValue, siblings: Vector[CanonicalValue], depth: CanonicalValue) =
+      probe(s"depth binding: $name", Op.PmtVerify, root, leaf, int(0), a(siblings*), depth)
+    List(
+      pmt("leaf 0 of a depth-2 tree", root, fe(l), path, int(2)),
+      pmt("another leaf at depth 2", root, fe(r), path, int(2)),
+      pmt("a path longer than the depth", root, fe(l), path, int(1)),
+      pmt("an inner node as a leaf on a shorter path", root, inner, path.take(1), int(2)),
+      pmt("the root as a leaf on the empty path", root, root, Vector.empty, int(2)),
+      pmt("poseidon(L, Rr) at depth 16 by the path [Rr]", inner, fe(l), Vector(fe(r)), int(16)),
+      pmt("poseidon(L, Rr) at depth 16 as its own leaf", inner, inner, Vector.empty, int(16)),
+      pmt("depth 0", root, fe(l), path, int(0)),
+      pmt("depth -1", root, fe(l), path, int(-1)),
+      pmt("depth 257", root, fe(l), path, int(PoseidonMerkleTree.MaxDepth + 1)),
+      pmt("a 2^100 depth", root, fe(l), path, int(BigInt(1) << 100)),
+      pmt("depth 0, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(0)),
+      pmt("a shorter path, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(2)),
+      pmt("a depth that is not an integer", root, fe(l), path, text("2"))
     )
   }
 
@@ -825,7 +860,9 @@ object OpCoverageCases extends IOApp {
   def run(args: List[String]): IO[ExitCode] =
     (Secp256k1.load[IO], vector("merkle_v1.json"), vector("trie_v1.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
-        sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ proofWeight(mk) ++ tries(tr) ++ sigmaBounds ++
+        sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
+          tr
+        ) ++ sigmaBounds ++
         frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++
         verdicts(sg) ++ rootVerifiers(sg)
       )

@@ -350,6 +350,7 @@ impl Refusal for PoseidonMerkleError {
             Self::Depth { depth } => kind!(py, m, &k, depth),
             Self::OccupiedPosition { position_bits } => kind!(py, m, &k, position_bits),
             Self::Encoding { reason } => kind!(py, m, &k, reason),
+            Self::DepthMismatch { expected, actual } => kind!(py, m, &k, expected, actual),
         }
     }
 }

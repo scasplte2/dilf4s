@@ -35,8 +35,8 @@ type ErrorOf<F extends Family> = Extract<Cause, { readonly kind: F }>["error"];
 
 /** The most pairs `bn254_pairing` accepts. */
 const MAX_PAIRS = models.limits.JLVM_MAX_PAIRS;
-/** The most siblings `pmt_verify` accepts: the deepest Poseidon Merkle tree. */
-const MAX_SIBLINGS = poseidon.MAX_DEPTH;
+/** The deepest Poseidon Merkle tree `pmt_verify` accepts. */
+const MAX_DEPTH = poseidon.MAX_DEPTH;
 const FIELD_BYTES = 32;
 const G1_BYTES = 64;
 const G2_BYTES = 128;
@@ -264,12 +264,21 @@ function be32(n: bigint): Uint8Array {
   return out;
 }
 
-/** `pmt_verify [root, leaf, index, [siblings, root-first]]`: an index out of range for the depth is `PoseidonMerkle`'s refusal. */
+/** A signed 64-bit integer's bounds: a `Depth` refusal holds the depth asked for, saturated to them (proofs-errors.cddl). */
+const I64_MIN = -(1n << 63n);
+const I64_MAX = (1n << 63n) - 1n;
+
+/**
+ * `pmt_verify [root, leaf, index, [siblings, root-first], depth]`, `depth` the tree's, which the program trusts, never
+ * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`, a
+ * depth outside 64 bits saturated), then the number of siblings against it (`DepthMismatch`), before any sibling is
+ * decoded; an index out of range for the depth is `Position`.
+ */
 const pmtVerify: CryptoHandler = (args) => {
   const op = "pmt_verify";
-  const [rootV, leafV, indexV, siblingsV] = args;
-  if (args.length !== 4 || rootV === undefined || leafV === undefined || indexV === undefined || siblingsV === undefined) {
-    return arityError(op, "takes [root, leaf, index, siblings]", args);
+  const [rootV, leafV, indexV, siblingsV, depthV] = args;
+  if (args.length !== 5 || rootV === undefined || leafV === undefined || indexV === undefined || siblingsV === undefined || depthV === undefined) {
+    return arityError(op, "takes [root, leaf, index, siblings, depth]", args);
   }
   const root = fr(op, "root", rootV);
   if (!root.ok) return root;
@@ -279,7 +288,17 @@ const pmtVerify: CryptoHandler = (args) => {
   if (!index.ok) return index;
   const given = array(op, "siblings", siblingsV);
   if (!given.ok) return given;
-  if (given.value.length > MAX_SIBLINGS) return bad(crypto(op, `at most ${MAX_SIBLINGS.toString()} siblings, got ${given.value.length.toString()}`));
+  const asked = integer(op, "depth", depthV);
+  if (!asked.ok) return asked;
+  if (asked.value < 1n || asked.value > BigInt(MAX_DEPTH)) {
+    const depth = Number(asked.value < I64_MIN ? I64_MIN : asked.value > I64_MAX ? I64_MAX : asked.value);
+    return bad({ kind: "Crypto", op, message: `depth: outside 1..${MAX_DEPTH.toString()}`, cause: { kind: "PoseidonMerkle", error: { kind: "Depth", depth } } });
+  }
+  const depth = Number(asked.value);
+  if (given.value.length !== depth) {
+    const error = { kind: "DepthMismatch", expected: depth, actual: given.value.length } as const;
+    return bad({ kind: "Crypto", op, message: `siblings: expected ${depth.toString()}, got ${given.value.length.toString()}`, cause: { kind: "PoseidonMerkle", error } });
+  }
   const siblings: poseidon.Fr[] = [];
   for (const [i, v] of given.value.entries()) {
     const x = fr(op, `sibling[${i.toString()}]`, v);
@@ -293,7 +312,7 @@ const pmtVerify: CryptoHandler = (args) => {
     if (error.kind === "TypeMismatch") return bad(refused(op, "PoseidonMerkle", error));
     return bad({ kind: "Crypto", op, message: `index is out of range for depth ${siblings.length.toString()}`, cause: { kind: "PoseidonMerkle", error } });
   }
-  const r = from(op, "PoseidonMerkle", poseidon.verifyInclusion(leaf.value, proof.value, root.value));
+  const r = from(op, "PoseidonMerkle", poseidon.verifyInclusion(leaf.value, proof.value, root.value, depth));
   return r.ok ? good(bool(r.value)) : r;
 };
 

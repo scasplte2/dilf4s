@@ -229,7 +229,8 @@ func (e JlvmCryptoCausePoseidon) Unwrap() error {
 	return e.Err
 }
 
-// A Poseidon Merkle path whose index does not fit its depth (pmt_verify).
+// A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+// (pmt_verify).
 type JlvmCryptoCausePoseidonMerkle struct {
 	// The refusal.
 	Err proofserrors.PoseidonMerkleError
@@ -433,7 +434,8 @@ type JlvmErrorCrypto struct {
 	Message string
 
 	// The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
-	// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields).
+	// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
+	// except pmt_verify's depth and path length, which are the Poseidon tree's refusals.
 	Cause core.Optional[JlvmCryptoCause]
 }
 
