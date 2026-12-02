@@ -11,11 +11,10 @@ use alloc::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use dilf4s_core::BigInt;
-use dilf4s_core::generated::jlvm_errors::JlvmCryptoCause;
 use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
-    Compiled, Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Outcome, Site, Value, Warning, parse,
-    parse_value,
+    Compiled, Config, Construct, CryptoCause, CryptoReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, LimitReason,
+    MAX_WEIGHT, Native, Op, Outcome, Role, Site, Value, Warning, parse, parse_value,
 };
 
 const S: GasSchedule = GasSchedule::V1;
@@ -518,34 +517,32 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", {{"var": "n"}}, ["{zero}"], 1]}}"#),
         &obj(vec![("n", huge.clone())]),
     );
-    assert!(
-        matches!(
-            &pmt.result,
-            Err(JlvmError::Crypto {
-                cause: Some(JlvmCryptoCause::PoseidonMerkle {
+    assert_eq!(
+        pmt.result,
+        Err(JlvmError::Crypto {
+            op: Site::JlvmOp(Op::PmtVerify),
+            reason: CryptoReason::Refused {
+                cause: CryptoCause::PoseidonMerkle {
                     error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
-                }),
-                ..
-            })
-        ),
-        "{:?}",
-        pmt.result
+                },
+                role: Role::Index,
+            },
+        })
     );
     // and a depth of 33219 bits is refused by its range, reported saturated to 64 bits, before any sibling is read
     let deep = eval(
         &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", 0, ["{zero}"], {{"var": "n"}}]}}"#),
         &obj(vec![("n", huge)]),
     );
-    assert!(
-        matches!(
-            &deep.result,
-            Err(JlvmError::Crypto {
-                cause: Some(JlvmCryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } }),
-                ..
-            })
-        ),
-        "{:?}",
-        deep.result
+    assert_eq!(
+        deep.result,
+        Err(JlvmError::Crypto {
+            op: Site::JlvmOp(Op::PmtVerify),
+            reason: CryptoReason::Refused {
+                cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } },
+                role: Role::Depth,
+            },
+        })
     );
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
@@ -558,7 +555,10 @@ fn a_map_to_a_large_value_shares_it_and_stops_at_the_weight_bound() {
     let data = obj(vec![("xs", arr(vec![int(1); 10_000])), ("big", t(&"b".repeat(1 << 20)))]);
     let start = std::time::Instant::now();
     let o = eval(r#"{"map": [{"var": "xs"}, {"var": "big"}]}"#, &data);
-    assert!(is_limit(&o), "{:?}", o.result);
+    assert_eq!(
+        o.result,
+        Err(JlvmError::Limit(LimitReason::ValueWeight { at: Construct::Operation(Op::Map), max: MAX_WEIGHT }))
+    );
     assert!(gas(&o) < 2_000_000, "{} gas", gas(&o));
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
     // the same text kept by a filter is shared too
@@ -725,10 +725,10 @@ fn production_dedup_keys_preserve_unsigned_bytes_unicode_and_first_occurrences()
 /// sibling: an index of 1 on the empty path at depth 1 is `DepthMismatch`, never a `Position` of depth 0.
 #[test]
 fn the_backend_checks_the_depth_before_the_index() {
-    use dilf4s_jlvm::{CryptoBackend, CryptoCause};
+    use dilf4s_jlvm::{CryptoBackend, CryptoFailure};
     let native = Native::new().unwrap();
     let zero = [0u8; 32];
-    let cause = |r: Result<bool, dilf4s_jlvm::CryptoFailure>| r.err().and_then(|f| f.cause);
+    let cause = |r: Result<bool, CryptoFailure>| r.err().and_then(|f| f.cause().cloned());
     assert_eq!(
         cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[], 1)),
         Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::DepthMismatch { expected: 1, actual: 0 } })
@@ -737,5 +737,5 @@ fn the_backend_checks_the_depth_before_the_index() {
         cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[&[0xff; 32]], 0)),
         Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: 0 } })
     );
-    assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1).map_err(|f| f.cause), Ok(false));
+    assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1), Ok(false));
 }

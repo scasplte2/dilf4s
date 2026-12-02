@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_jlvm::{
-    Compiled, Config, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, Program, Value,
-    Warning, decode, from_canonical, parse, parse_value,
+    Compiled, Config, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, MalformedReason, Native, Outcome,
+    Program, Value, Warning, decode, from_canonical, parse, parse_value,
 };
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -52,8 +52,7 @@ fn refuse<'py>(py: Python<'py>, e: &JlvmError) -> Fail<'py> {
 /// Program or data text: a surrogate code point, which no JSON text this JLVM reads holds, is `Malformed`.
 fn source<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a str, Fail<'py>> {
     let py = obj.py();
-    text(obj)?
-        .ok_or_else(|| refuse(py, &JlvmError::Malformed { message: String::from("text with an unpaired surrogate") }))
+    text(obj)?.ok_or_else(|| refuse(py, &JlvmError::Malformed(MalformedReason::UnpairedSurrogate)))
 }
 
 #[pymethods]
@@ -221,9 +220,9 @@ fn jlvm_evaluate(
             None => GasLimit::DEFAULT.0.value(),
             Some(Ok(limit)) => limit,
             // a limit Rust's u64 cannot hold is refused as one past 2**53 - 1 is: Limit, with no gas used
-            Some(Err(message)) => {
+            Some(Err(reason)) => {
                 let refused =
-                    Outcome { gas_used: Gas::new(0), result: Err(JlvmError::Limit { message }), warnings: Vec::new() };
+                    Outcome { gas_used: Gas::new(0), result: Err(JlvmError::Limit(reason)), warnings: Vec::new() };
                 return Ok(outcome(py, &refused)?);
             }
         };
