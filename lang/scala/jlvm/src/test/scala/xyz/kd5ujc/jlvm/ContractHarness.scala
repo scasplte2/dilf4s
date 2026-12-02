@@ -15,6 +15,10 @@ import xyz.kd5ujc.test.{FixtureFault, fixture, fixtureAt}
  * data input: `oracle`, an oracle pool's state), and the host bindings (`$sender`, the authenticated caller; `$ordinal`,
  * the snapshot ordinal, which deadlines count in; `$txHash`, what Ergo-style proofs sign), and returns
  * `{"state": next, "effects": [...]}` or `{"reject": reason}`. Every node sees the same inputs and bindings.
+ *
+ * Signed messages name their instance by an id in its state (`multisig_wallet`'s `wallet`, `oracle_pool`'s `pool`).
+ * The host assigns each instance a unique id that no call can change, or signatures over one instance replay into
+ * another with the same signers.
  */
 object ContractHarness {
 
