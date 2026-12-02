@@ -69,10 +69,10 @@ object HashRefusalCoverageSuite extends SimpleIOSuite {
 
   pureTest("each case's kind is its name, and the schema lists the kinds in the family's order") {
     val samples: List[HashError] = List(
-      HashError.InvalidLength("SHA-256", 32, 31),
+      HashError.InvalidLength(HashAlgorithm.Sha256, 32, 31),
       HashError.InvalidHex(0),
       HashError.InvalidDomainTag(Preview.of("x")),
-      HashError.InvalidExpansion(ExpansionRefusal.EmptyDst, "SHA-256", 8160),
+      HashError.InvalidExpansion(ExpansionRefusal.EmptyDst, HashAlgorithm.Sha256, 8160),
       HashError.UnknownAlgorithm(Preview.of("x"))
     )
     expect

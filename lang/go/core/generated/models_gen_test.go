@@ -107,6 +107,7 @@ func models() []modelCodec {
 		model("diagnostic-vectors:diagnostic-preview", diagnosticvectors.DecodeDiagnosticPreview, diagnosticvectors.EncodeDiagnosticPreview),
 		model("diagnostic-vectors:diagnostic-vectors", diagnosticvectors.DecodeDiagnosticVectors, diagnosticvectors.EncodeDiagnosticVectors),
 		model("hash-errors:expansion-refusal", core.DecodeExpansionRefusal, core.EncodeExpansionRefusal),
+		model("hash-errors:hash-algorithm", core.DecodeHashAlgorithm, core.EncodeHashAlgorithm),
 		model("hash-errors:hash-error-kind", core.DecodeHashErrorKind, core.EncodeHashErrorKind),
 		model("jlvm:jlvm-apply", jlvm.DecodeJlvmApply, jlvm.EncodeJlvmApply),
 		model("jlvm:jlvm-array", jlvm.DecodeJlvmArray, jlvm.EncodeJlvmArray),

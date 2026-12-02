@@ -184,7 +184,7 @@ object TrieVectors {
         arrayOf(Vector(record("h" -> CanonicalValue.bytes(ByteVector.low(31))))),
         EncodingReason.InvalidDigest(
           TrieError.DigestSubject.Record(0, TrieError.RecordField.StubHash),
-          HashError.InvalidLength(T.hasher.name, 32L, 31L)
+          HashError.InvalidLength(T.hasher.algorithm, 32L, 31L)
         )
       ),
       refusedByDecoder("trailing-record", variable1, arrayOf(records(both) :+ leafRecord), EncodingReason.TrailingRecords),

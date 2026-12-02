@@ -1642,7 +1642,7 @@ mod tests {
     use core::cell::Cell;
 
     use dilf4s_core::generated::trie::{TrieLeaf, TrieRecord, TrieSegment};
-    use dilf4s_core::hash::{Digest, Hasher, Sha256};
+    use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
     use dilf4s_proofs::trie::{KeyMode, TrieError, TrieHashing, TrieProof, VerifiedProof};
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyList};
@@ -1659,7 +1659,7 @@ mod tests {
     enum Counted {}
 
     impl Hasher for Counted {
-        const NAME: &'static str = Sha256::NAME;
+        const ALGORITHM: HashAlgorithm = Sha256::ALGORITHM;
         const OUTPUT_SIZE: usize = Sha256::OUTPUT_SIZE;
         type Output = <Sha256 as Hasher>::Output;
         type State = <Sha256 as Hasher>::State;

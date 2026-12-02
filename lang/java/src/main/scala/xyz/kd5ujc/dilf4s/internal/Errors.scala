@@ -138,12 +138,12 @@ object Errors {
   def hashError(e: xyz.kd5ujc.models.hash_errors.HashError): xyz.kd5ujc.dilf4s.error.HashError =
     e match {
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidLength(algorithm, expected, actual) =>
-        new xyz.kd5ujc.dilf4s.error.HashError.InvalidLength(algorithm, expected, actual)
+        new xyz.kd5ujc.dilf4s.error.HashError.InvalidLength(Hashes.algorithm(algorithm), expected, actual)
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidHex(offset) => new xyz.kd5ujc.dilf4s.error.HashError.InvalidHex(offset)
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidDomainTag(tag) =>
         new xyz.kd5ujc.dilf4s.error.HashError.InvalidDomainTag(preview(tag))
       case xyz.kd5ujc.models.hash_errors.HashError.InvalidExpansion(refusal, algorithm, limit) =>
-        new xyz.kd5ujc.dilf4s.error.HashError.InvalidExpansion(expansionRefusal(refusal), algorithm, limit)
+        new xyz.kd5ujc.dilf4s.error.HashError.InvalidExpansion(expansionRefusal(refusal), Hashes.algorithm(algorithm), limit)
       case xyz.kd5ujc.models.hash_errors.HashError.UnknownAlgorithm(name) =>
         new xyz.kd5ujc.dilf4s.error.HashError.UnknownAlgorithm(preview(name))
     }

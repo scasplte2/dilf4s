@@ -16,7 +16,7 @@ object MerkleErrorSuite extends FunSuite {
   private val H = Hasher[Sha256]
   private def leaf(i: Int) = M.leaf(ByteVector.fromInt(i))
   private val tree = MerkleTree.fromLeafHashes[Sha256]((0 until 5).map(leaf).toList)
-  private val short = HashError.InvalidLength(H.name, 32L, 31L)
+  private val short = HashError.InvalidLength(H.algorithm, 32L, 31L)
 
   test("verification names the path's fault and both roots' bytes") {
     val proof = ProofFixture.get(tree.inclusionProof(2L))
@@ -157,7 +157,7 @@ object MerkleErrorSuite extends FunSuite {
   test("diagnostics render the typed reasons at the boundary") {
     expect
       .same(
-        "path element 3: InvalidLength(SHA-256,32,31)",
+        "path element 3: InvalidLength(Sha256,32,31)",
         MerkleError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Path(3), short)).message
       )
       .and(expect.same("path is too long for the sizes", MerkleError.InvalidProof(ProofReason.PathTooLong(ProofForm.Consistency)).message))

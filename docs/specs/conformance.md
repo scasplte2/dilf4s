@@ -250,10 +250,10 @@ API's one error type (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core:
 
 | Kind | Fields | Raised by |
 |---|---|---|
-| `InvalidLength` | `algorithm`, `expected` (the output size), `actual` | a digest from bytes or hex of another length |
+| `InvalidLength` | `algorithm` (a `hash-algorithm`, the closed choice of the seven names), `expected` (the output size), `actual` | a digest from bytes or hex of another length |
 | `InvalidHex` | `offset` (normative, §3) | hex decoding, and a digest from hex |
 | `InvalidDomainTag` | `tag`, a preview | a domain tag outside the grammar |
-| `InvalidExpansion` | `refusal` (normative, §3), `algorithm`, `limit` (the most bytes it expands to) | `expand_message_xmd` |
+| `InvalidExpansion` | `refusal` (normative, §3), `algorithm` (a `hash-algorithm`), `limit` (the most bytes it expands to) | `expand_message_xmd` |
 | `UnknownAlgorithm` | `name`, a preview | a hash function by name |
 
 In TypeScript, an argument of the wrong type (from JavaScript, or a cast) is none of these kinds: it is core's

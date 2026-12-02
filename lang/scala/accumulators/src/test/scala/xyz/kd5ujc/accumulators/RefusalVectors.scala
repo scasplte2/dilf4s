@@ -173,7 +173,7 @@ object RefusalVectors {
       .flatMap(_.leftMap(ReadError.Trie(_)))
   }
 
-  private val sha256: String = xyz.kd5ujc.core.hash.Hasher[Sha256].name
+  private val sha256: xyz.kd5ujc.core.hash.HashAlgorithm = xyz.kd5ujc.core.hash.Hasher[Sha256].algorithm
 
   /** A proof family's own refusal, before the vector projects it to its wire fields. */
   enum ProofRefusal {
