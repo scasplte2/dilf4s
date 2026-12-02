@@ -407,7 +407,7 @@ def normalised(o: Json) -> Json:
 
 
 def test_every_refusal_case_gives_its_kind_and_normative_fields() -> None:
-    assert len(REFUSALS["cases"]) == 79, "refusal cases"
+    assert len(REFUSALS["cases"]) == 80, "refusal cases"
     assert len({c["check"] for c in REFUSALS["cases"]}) == 15, "a case for every check"
     failed = [
         f"{c['name']}: expected {c['outcome']}, got {run(c)}"

@@ -340,8 +340,11 @@ fn consistency_heads_are_checked_before_the_proof() {
         (String::from("path"), Value::array(vec![]).unwrap()),
     ])
     .unwrap();
-    let decoded = merkle_consistency_verify(&tagged, &empty, &empty, &backwards).unwrap_err();
-    assert_eq!(decoded.kind(), MerkleErrorKind::InvalidSizes, "the backwards proof, with heads in range: {decoded:?}");
+    assert_eq!(
+        merkle_consistency_verify(&tagged, &empty, &empty, &backwards),
+        Err(MerkleError::InvalidSizes { old_size: 3, new_size: 1 }),
+        "the backwards proof, with heads in range"
+    );
     for proof in [&p, &backwards, &Value::int(1)] {
         let old = merkle_consistency_verify(&tagged, &wide, &empty, proof).unwrap_err();
         assert_eq!(old.kind(), MerkleErrorKind::Encoding, "the old head: {old:?}");

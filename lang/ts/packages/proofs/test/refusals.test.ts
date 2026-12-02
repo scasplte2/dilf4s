@@ -180,7 +180,7 @@ function run(c: Case, rootOverride?: Uint8Array): Outcome {
 
 describe("refusals_v1.json", { timeout: 120_000 }, () => {
   it("has a case for every check", () => {
-    expect(vectors.cases.length, "the corpus's cases").toBe(79);
+    expect(vectors.cases.length, "the corpus's cases").toBe(80);
     expect(new Set(vectors.cases.map((c) => c.check)).size).toBe(15);
   });
 
