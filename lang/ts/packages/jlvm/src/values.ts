@@ -5,7 +5,7 @@
 import { ArrayValue, BoolValue, BytesValue, cbor, equals, IntValue, models, NullValue, TextValue, type CanonicalError, type MapValue, type RationalValue, type Result, type Value } from "@kd5ujc/dilf4s-core";
 import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
-import { limit, typeError, type JlvmError } from "./error.js";
+import { expectedKind, limit, typeError, type Construct, type JlvmError } from "./error.js";
 import type { JlvmOp } from "./op.js";
 import { RadixIndex, radixKey, type RadixKey } from "./radix.js";
 
@@ -40,7 +40,7 @@ export const bool = (b: boolean): BoolValue => (b ? TRUE : FALSE);
  */
 export function count(n: number | bigint): Out<IntValue> {
   const r = IntValue.of(BigInt(n));
-  return r.ok ? good(r.value) : bad(limit("a count past the integer bound"));
+  return r.ok ? good(r.value) : bad(limit({ kind: "CountBound", cause: r.error }));
 }
 
 /** JsonLogic truthiness: null, false, 0, "", empty bytes, [] and {} are falsy. */
@@ -92,7 +92,7 @@ export type Num = IntValue | RationalValue;
 export const isNumber = (v: Value): v is Num => v.kind === "int" || v.kind === "rational";
 
 /** The `Limit` of a number past {@link MAX_NUMBER_BITS}. */
-export const tooLarge = (op: JlvmOp): JlvmError => limit(`${op}: a number exceeds ${MAX_NUMBER_BITS.toString()} bits`);
+export const tooLarge = (op: JlvmOp): JlvmError => limit({ kind: "NumberBits", op, max: MAX_NUMBER_BITS });
 
 /** Whether a number's parts are within {@link MAX_NUMBER_BITS}, from their cached bit lengths: O(1). */
 export function fits(x: Num): boolean {
@@ -101,13 +101,13 @@ export function fits(x: Num): boolean {
 
 /** A number operand, within {@link MAX_NUMBER_BITS}: checked from its cached bit lengths, before any arithmetic. */
 export function numeric(op: JlvmOp, v: Value): Out<Num> {
-  if (!isNumber(v)) return bad(typeError(op, `expected a number, got ${kindName(v)}`));
+  if (!isNumber(v)) return bad(expectedKind(op, "number", v));
   return fits(v) ? good(v) : bad(tooLarge(op));
 }
 
 /** An integer operand, within {@link MAX_NUMBER_BITS}. */
 export function integer(op: JlvmOp, v: Value): Out<IntValue> {
-  if (v.kind !== "int") return bad(typeError(op, `expected an integer, got ${kindName(v)}`));
+  if (v.kind !== "int") return bad(expectedKind(op, "integer", v));
   return v.bitLength <= MAX_NUMBER_BITS ? good(v) : bad(tooLarge(op));
 }
 
@@ -117,41 +117,41 @@ export function num(op: JlvmOp, x: Num): Out<Num> {
 }
 
 /** `v`, if its weight is within {@link MAX_RESULT_WEIGHT}: O(1), from its cached weight. `place` names the construct. */
-export function bounded<T extends Value>(place: string, v: T): Out<T> {
-  return v.weight <= MAX_RESULT_WEIGHT ? good(v) : bad(limit(`${place}: the result exceeds weight ${MAX_RESULT_WEIGHT.toString()}`));
+export function bounded<T extends Value>(place: Construct, v: T): Out<T> {
+  return v.weight <= MAX_RESULT_WEIGHT ? good(v) : bad(limit({ kind: "ValueWeight", where: place, max: MAX_RESULT_WEIGHT }));
 }
 
 /** The refusal of `op`'s result over {@link MAX_RESULT_WEIGHT} before it is built: {@link bounded}'s, for `map`'s running bound. */
-export const overWeight = (op: JlvmOp): JlvmError => limit(`${op}: the result exceeds weight ${MAX_RESULT_WEIGHT.toString()}`);
+export const overWeight = (op: JlvmOp): JlvmError => limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT });
 
 /** A text result: its weight, then the text. Text built from well-formed text is well-formed. */
-export function text(place: string, s: string): Out<TextValue> {
+export function text(place: Construct, s: string): Out<TextValue> {
   const t = TextValue.of(s);
-  return t.ok ? bounded(place, t.value) : bad(limit(`${place}: text with an unpaired surrogate`));
+  return t.ok ? bounded(place, t.value) : bad(limit({ kind: "UnpairedSurrogate", where: place, cause: t.error }));
 }
 
 /** A byte-string result, within the weight bound. */
-export function bytes(place: string, b: Uint8Array): Out<BytesValue> {
+export function bytes(place: Construct, b: Uint8Array): Out<BytesValue> {
   const v = BytesValue.of(b);
-  return v.ok ? bounded(place, v.value) : bad(limit(`${place}: not bytes`));
+  return v.ok ? bounded(place, v.value) : bad(limit({ kind: "NotBytes", where: place, cause: v.error }));
 }
 
-/** The `Limit` of a container that would nest deeper than the data model allows. */
-const tooDeep = (place: string): JlvmError => limit(`${place}: nests deeper than ${models.limits.CANONICAL_MAX_DEPTH.toString()}`);
+/** The `Limit` of a container the data model refuses: one that would nest deeper than it allows. */
+const tooDeep = (place: Construct, cause: CanonicalError): JlvmError => limit({ kind: "Canonical", where: place, cause });
 
 /**
  * An array result: depth, then weight. Core's own constructor builds it, as for any caller: a copy of `items`, each
  * read once and checked a value (which every value the machine holds is), O(n), as the elements were paid for. Its
  * one refusal for them is the depth.
  */
-export function array(place: string, items: readonly Value[]): Out<ArrayValue> {
+export function array(place: Construct, items: readonly Value[]): Out<ArrayValue> {
   const a = ArrayValue.of(items);
-  return a.ok ? bounded(place, a.value) : bad(tooDeep(place));
+  return a.ok ? bounded(place, a.value) : bad(tooDeep(place, a.error));
 }
 
 /** A map result: depth (the only refusal a map the machine builds can meet), then weight. */
-export function mapResult(place: string, m: Result<MapValue, CanonicalError>): Out<MapValue> {
-  return m.ok ? bounded(place, m.value) : bad(tooDeep(place));
+export function mapResult(place: Construct, m: Result<MapValue, CanonicalError>): Out<MapValue> {
+  return m.ok ? bounded(place, m.value) : bad(tooDeep(place, m.error));
 }
 
 /** The elements of an array. */
@@ -212,7 +212,7 @@ export function compare(op: JlvmOp, a: Value, b: Value): Out<number> {
     if (!y.ok) return y;
     return good(compareNumbers(x.value, y.value));
   }
-  return bad(typeError(op, `cannot order ${kindName(a)} and ${kindName(b)}`));
+  return bad(typeError(op, { kind: "Ordering", left: a.kind, right: b.kind }));
 }
 
 // ---- text
@@ -348,7 +348,7 @@ function keyOf(op: JlvmOp, value: Value): Out<RadixKey> {
     return i % 2 === 0 ? c >>> 8 : c & 255;
   }));
   if (value.kind === "bytes") {
-    if (value.length > MAX_KEY_BYTES) return bad(limit(`${op}: a byte string past ${MAX_KEY_BYTES.toString()} bytes`));
+    if (value.length > MAX_KEY_BYTES) return bad(limit({ kind: "KeyBytes", op, max: MAX_KEY_BYTES }));
     const bytes = value.bytes;
     return good(radixKey(rank, bytes.length, (i) => bytes[i] ?? 0));
   }
@@ -357,7 +357,7 @@ function keyOf(op: JlvmOp, value: Value): Out<RadixKey> {
   const encoded = cbor.encodeWithin(value, cap);
   return encoded.ok
     ? good(radixKey(rank, encoded.value.length, (i) => encoded.value[i] ?? 0))
-    : bad(limit(`${op}: the encoding exceeds ${cap.toString()} bytes`));
+    : bad(limit({ kind: "KeyEncoding", op, max: cap, cause: encoded.error }));
 }
 
 /** First occurrences, in input order, with work linear in the typed keys' total length. */
