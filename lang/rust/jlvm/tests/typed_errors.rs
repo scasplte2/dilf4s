@@ -1,13 +1,13 @@
 //! The evaluator's and the proved call's errors are typed (AGENTS.md): every failure is a closed reason with structured
-//! payloads and its typed cause, and a message exists only as a reason's `Display`. The source guard refuses the
-//! string-valued error shapes in `src/` and in the proved call (`zk/cases/src/call.rs`); the cases below assert exact
-//! reasons, payloads and retained causes.
+//! payloads and its typed cause, and a message exists only as a reason's `Display`. The source guard parses `src/` and
+//! the proved call (`zk/cases/src/call.rs`), resolves every type by its full path, and refuses string-valued errors; the
+//! cases below assert exact reasons, payloads and retained causes.
 
 #![allow(clippy::panic, reason = "tests fail by panicking")]
 
 extern crate alloc;
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use core::error::Error as _;
 use std::path::{Path, PathBuf};
 
@@ -19,200 +19,485 @@ use dilf4s_jlvm::{
     JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value,
     ValueKind, parse,
 };
+use syn::visit::{self, Visit};
+use syn::{
+    Expr, ExprCall, ExprMethodCall, Field, GenericArgument, Generics, Ident, ImplItem, Item, ItemImpl, ItemMod,
+    PathArguments, Stmt, Type, TypeImplTrait, TypeParamBound, TypePath, UseTree,
+};
 
-/// Spellings, after `normalize`, of an error carried or built as text: a text payload or constructor argument, or an
-/// error built from text chosen where it is raised. A `Result` whose error position is text is found by `channels`.
-const FORBIDDEN: &[&str] = &[
-    "Err(format!",
-    "Err(alloc::format!",
-    "Err(String::from",
-    "Err(String::new",
-    "map_err(|e|format!",
-    "map_err(|e|alloc::format!",
-    "map_err(|e|e.to_string())",
-    "map_err(|_|format!",
-    "map_err(|_|alloc::format!",
-    "message:String",
-    "reason:String",
-    "impl Into<String>",
-    "(&'static str)",
-];
+/// A path from its crate's name, as the guard resolves it: `["dilf4s_jlvm", "crypto", "Result"]`.
+type FullPath = Vec<String>;
 
-/// How a type names text: an owned `String`, a borrowed `str`, or an alias of either.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How deep the guard follows imports and aliases: past it, a name resolves to nothing.
+const FUEL: u8 = 32;
+
+fn join(path: &[String], name: &str) -> FullPath {
+    path.iter().cloned().chain([name.to_owned()]).collect()
+}
+
+fn segments(path: &syn::Path) -> FullPath {
+    path.segments.iter().map(|segment| segment.ident.to_string()).collect()
+}
+
+/// The type arguments of a path's last segment.
+fn type_args(path: &syn::Path) -> Vec<&Type> {
+    match path.segments.last().map(|segment| &segment.arguments) {
+        Some(PathArguments::AngleBracketed(args)) => args
+            .args
+            .iter()
+            .filter_map(|arg| match arg {
+                GenericArgument::Type(ty) => Some(ty),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How a type is text.
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Text {
-    Owned,
-    Borrowed,
-    Alias,
+    /// `alloc::string::String`, however named (`std`'s, the prelude's, an import's), or a reference to it
+    String,
+    /// `str`, behind a reference
+    Str,
+    /// a type alias of text, by its full path
+    Alias(FullPath),
+    /// an `impl`'s associated type of text (`Self::Error`), by its name
+    Associated(String),
+}
+
+/// What builds an error's text where it is raised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Built {
+    /// `format!`
+    Format,
+    /// `String::from` or `String::new`
+    StringFn,
+    /// `.to_string()`
+    ToString,
+}
+
+/// A field whose name says it carries an error's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextField {
+    Message,
+    Reason,
+}
+
+impl TextField {
+    fn of(name: &Ident) -> Option<Self> {
+        match name.to_string().as_str() {
+            "message" => Some(Self::Message),
+            "reason" => Some(Self::Reason),
+            _ => None,
+        }
+    }
 }
 
 /// A string-valued error the guard refuses.
 #[derive(Debug, PartialEq, Eq)]
 enum StringError {
-    /// a `Result` whose error type, as written, is text
-    Channel { written: String, text: Text },
-    /// a `FORBIDDEN` spelling
-    Spelling(&'static str),
+    /// a `Result`, or an alias of one, whose error type is text
+    Channel(Text),
+    /// `Err(..)` of text built where it is raised
+    RaisedText(Built),
+    /// `map_err` to text built from the error
+    MappedText(Built),
+    /// a `message` or `reason` field of text
+    Field(TextField, Text),
+    /// a parameter of `impl Into<..>` text
+    IntoText(Text),
+    /// a tuple field of `&'static` text: `Variant(&'static str)`
+    StaticPayload(Text),
 }
 
-fn word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+/// The paths outside the scanned crates the guard knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Known {
+    String,
+    Str,
+    Result,
+    Err,
+    Into,
 }
 
-fn after_word(code: &str, at: usize) -> bool {
-    code.get(..at).and_then(|before| before.chars().next_back()).is_some_and(word)
-}
-
-/// The code without comments (line, and block comments however nested), its whitespace dropped except one space
-/// between two word characters: a signature split across lines has one spelling, and `&'a str` keeps its lifetime
-/// apart from its type. A comment separates as whitespace does.
-fn normalize(text: &str) -> String {
-    let mut code = String::new();
-    let mut chars = text.chars().peekable();
-    let mut gap = true;
-    let mut line = false;
-    let mut block = 0_usize;
-    while let Some(c) = chars.next() {
-        let next = chars.peek().copied();
-        if line {
-            line = c != '\n';
-            continue;
+impl Known {
+    fn of(path: &[String]) -> Option<Self> {
+        match path.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["alloc" | "std", "string", "String"] => Some(Self::String),
+            ["str"] | ["core" | "std", "primitive", "str"] => Some(Self::Str),
+            ["core" | "std", "result", "Result"] => Some(Self::Result),
+            ["core" | "std", "result", "Result", "Err"] => Some(Self::Err),
+            ["core" | "std", "convert", "Into"] => Some(Self::Into),
+            _ => None,
         }
-        match (block, c, next) {
-            (0, '/', Some('/')) => line = true,
-            (_, '/', Some('*')) => {
-                chars.next();
-                block = block.saturating_add(1);
-            }
-            (1.., '*', Some('/')) => {
-                chars.next();
-                block = block.saturating_sub(1);
-            }
-            (1.., _, _) => {}
-            (0, _, _) if c.is_whitespace() => {}
-            (0, _, _) => {
-                if gap && word(c) && code.chars().next_back().is_some_and(word) {
-                    code.push(' ');
+    }
+
+    /// The prelude's path for a name nothing in scope binds.
+    fn prelude(name: &str) -> Option<FullPath> {
+        let path: &[&str] = match name {
+            "String" => &["alloc", "string", "String"],
+            "Result" => &["core", "result", "Result"],
+            "Err" => &["core", "result", "Result", "Err"],
+            "Into" => &["core", "convert", "Into"],
+            _ => return None,
+        };
+        Some(path.iter().map(|segment| (*segment).to_owned()).collect())
+    }
+}
+
+/// What a name denotes in a module.
+enum Def<'a> {
+    /// a module, by its full path
+    Module(FullPath),
+    /// a type alias: its parameters and its type, read in its module
+    Alias(&'a Generics, &'a Type),
+    /// an import of `path`, read in its module (`global`: written `::path`)
+    Import { global: bool, path: FullPath },
+    /// any other item: a struct, enum, union, trait, function, constant or static
+    Item,
+}
+
+/// A module's names and glob imports.
+#[derive(Default)]
+struct Module<'a> {
+    names: BTreeMap<String, Def<'a>>,
+    globs: Vec<(bool, FullPath)>,
+}
+
+/// The scanned modules, by full path.
+#[derive(Default)]
+struct Crates<'a> {
+    modules: BTreeMap<FullPath, Module<'a>>,
+}
+
+impl<'a> Crates<'a> {
+    fn module_mut(&mut self, module: &[String]) -> &mut Module<'a> {
+        self.modules.entry(module.to_vec()).or_default()
+    }
+
+    fn index(&mut self, module: &[String], items: &'a [Item]) {
+        self.module_mut(module);
+        for item in items {
+            let (name, def) = match item {
+                Item::Mod(m) => {
+                    let path = join(module, &m.ident.to_string());
+                    if let Some((_, items)) = &m.content {
+                        self.index(&path, items);
+                    }
+                    (&m.ident, Def::Module(path))
                 }
-                gap = false;
-                code.push(c);
-                continue;
-            }
+                Item::Type(t) => (&t.ident, Def::Alias(&t.generics, &t.ty)),
+                Item::Struct(s) => (&s.ident, Def::Item),
+                Item::Enum(e) => (&e.ident, Def::Item),
+                Item::Union(u) => (&u.ident, Def::Item),
+                Item::Trait(t) => (&t.ident, Def::Item),
+                Item::Fn(f) => (&f.sig.ident, Def::Item),
+                Item::Const(c) => (&c.ident, Def::Item),
+                Item::Static(s) => (&s.ident, Def::Item),
+                Item::ExternCrate(c) => {
+                    let name = c.rename.as_ref().map_or(&c.ident, |(_, rename)| rename);
+                    (name, Def::Import { global: true, path: vec![c.ident.to_string()] })
+                }
+                Item::Use(u) => {
+                    self.imports(module, u.leading_colon.is_some(), &[], &u.tree);
+                    continue;
+                }
+                _ => continue,
+            };
+            self.module_mut(module).names.insert(name.to_string(), def);
         }
-        gap = true;
     }
-    code
-}
 
-/// The top-level arguments of the generic list that `rest` continues after its `<`.
-fn generic_args(rest: &str) -> Vec<&str> {
-    let mut args = Vec::new();
-    let mut depth = 0_usize;
-    let mut start = 0;
-    let mut previous = None;
-    for (at, c) in rest.char_indices() {
-        match c {
-            '>' if previous == Some('-') => {}
-            '<' | '(' | '[' => depth = depth.saturating_add(1),
-            '>' | ')' | ']' if depth > 0 => depth = depth.saturating_sub(1),
-            '>' | ')' | ']' => {
-                args.extend(rest.get(start..at));
-                return args;
-            }
-            ',' if depth == 0 => {
-                args.extend(rest.get(start..at));
-                start = at.saturating_add(1);
-            }
-            _ => {}
+    fn imports(&mut self, module: &[String], global: bool, prefix: &[String], tree: &UseTree) {
+        match tree {
+            UseTree::Path(p) => self.imports(module, global, &join(prefix, &p.ident.to_string()), &p.tree),
+            UseTree::Group(g) => g.items.iter().for_each(|tree| self.imports(module, global, prefix, tree)),
+            UseTree::Glob(_) => self.module_mut(module).globs.push((global, prefix.to_vec())),
+            UseTree::Name(n) => self.import(module, global, prefix, &n.ident, &n.ident),
+            UseTree::Rename(r) => self.import(module, global, prefix, &r.ident, &r.rename),
         }
-        previous = Some(c);
     }
-    args
-}
 
-/// Whether a type, as written, is text; a reference is classified by its referent and a path by its last segment.
-fn text(written: &str, aliases: &BTreeSet<String>) -> Option<Text> {
-    let referent = written.strip_prefix('&').map_or(written, |r| {
-        let r = r.strip_prefix('\'').map_or(r, |l| l.split_once(' ').map_or(l, |(_, t)| t));
-        r.strip_prefix("mut ").unwrap_or(r)
-    });
-    let last = referent.rsplit("::").next().unwrap_or(referent);
-    match last {
-        "String" => Some(Text::Owned),
-        "str" => Some(Text::Borrowed),
-        _ if aliases.contains(last.split('<').next().unwrap_or(last)) => Some(Text::Alias),
-        _ => None,
+    /// `use prefix::ident as name;`, where `self` is the prefix itself.
+    fn import(&mut self, module: &[String], global: bool, prefix: &[String], ident: &Ident, name: &Ident) {
+        let path = if ident == "self" { prefix.to_vec() } else { join(prefix, &ident.to_string()) };
+        let bound = if name == "self" { prefix.last().cloned() } else { Some(name.to_string()) };
+        if let Some(bound) = bound.filter(|bound| bound != "_") {
+            self.module_mut(module).names.insert(bound, Def::Import { global, path });
+        }
+    }
+
+    /// The full path `path` names in `module`: through `crate`, `self`, `super`, the module's own items (which a glob
+    /// import cannot shadow), its imports, its glob imports, then the prelude. Past the scanned modules a path
+    /// continues as written.
+    fn resolve(&self, module: &[String], global: bool, path: &[String], fuel: u8) -> Option<FullPath> {
+        let fuel = fuel.checked_sub(1)?;
+        let (first, rest) = path.split_first()?;
+        let start = match first.as_str() {
+            _ if global => vec![first.clone()],
+            "crate" => vec![module.first()?.clone()],
+            "self" => module.to_vec(),
+            "super" => module.split_last()?.1.to_vec(),
+            name => {
+                self.name(module, name, fuel).or_else(|| Known::prelude(name)).unwrap_or_else(|| vec![first.clone()])
+            }
+        };
+        rest.iter().try_fold(start, |at, segment| match segment.as_str() {
+            "super" => Some(at.split_last()?.1.to_vec()),
+            name if self.modules.contains_key(&at) => {
+                Some(self.name(&at, name, fuel).unwrap_or_else(|| join(&at, name)))
+            }
+            name => Some(join(&at, name)),
+        })
+    }
+
+    /// What `name` denotes in a scanned module: its own item or import, else a glob import's.
+    fn name(&self, module: &[String], name: &str, fuel: u8) -> Option<FullPath> {
+        let fuel = fuel.checked_sub(1)?;
+        let scope = self.modules.get(module)?;
+        match scope.names.get(name) {
+            Some(Def::Import { global, path }) => self.resolve(module, *global, path, fuel),
+            Some(Def::Module(path)) => Some(path.clone()),
+            Some(Def::Alias(..) | Def::Item) => Some(join(module, name)),
+            None => scope.globs.iter().find_map(|(global, path)| {
+                let from = self.resolve(module, *global, path, fuel)?;
+                self.name(&from, name, fuel)
+            }),
+        }
+    }
+
+    fn def<'p>(&'p self, path: &'p [String]) -> Option<(&'p [String], &'p Def<'a>)> {
+        let (name, module) = path.split_last()?;
+        Some((module, self.modules.get(module)?.names.get(name)?))
+    }
+
+    /// How `ty`, read in `module` (and the impl whose associated types `associated` holds), is text.
+    fn text(&self, module: &[String], associated: Option<&Associated<'a>>, ty: &Type, fuel: u8) -> Option<Text> {
+        let fuel = fuel.checked_sub(1)?;
+        match ty {
+            Type::Paren(t) => self.text(module, associated, &t.elem, fuel),
+            Type::Group(t) => self.text(module, associated, &t.elem, fuel),
+            Type::Reference(t) => self.text(module, associated, &t.elem, fuel),
+            Type::Path(t) => self.path_text(module, associated, t, fuel),
+            _ => None,
+        }
+    }
+
+    fn path_text(
+        &self,
+        module: &[String],
+        associated: Option<&Associated<'a>>,
+        ty: &TypePath,
+        fuel: u8,
+    ) -> Option<Text> {
+        if let Some(name) = associated_name(ty) {
+            let inner = associated?.get(&name)?;
+            return self.text(module, associated, inner, fuel).map(|_| Text::Associated(name));
+        }
+        if ty.qself.is_some() {
+            return None;
+        }
+        let path = self.resolve(module, ty.path.leading_colon.is_some(), &segments(&ty.path), fuel)?;
+        match Known::of(&path) {
+            Some(Known::String) => Some(Text::String),
+            Some(Known::Str) => Some(Text::Str),
+            Some(Known::Result | Known::Err | Known::Into) => None,
+            None => match self.def(&path)? {
+                (alias_module, Def::Alias(_, inner)) => {
+                    self.text(alias_module, None, inner, fuel).map(|_| Text::Alias(path.clone()))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// The error type of a `Result`, or of an alias of one whose error is one of the alias's parameters (its argument,
+    /// else its default), with the module it is read in.
+    fn error_type(&self, module: &[String], ty: &'a TypePath, fuel: u8) -> Option<(FullPath, &'a Type)> {
+        let fuel = fuel.checked_sub(1)?;
+        if ty.qself.is_some() {
+            return None;
+        }
+        let args = type_args(&ty.path);
+        let path = self.resolve(module, ty.path.leading_colon.is_some(), &segments(&ty.path), fuel)?;
+        if Known::of(&path) == Some(Known::Result) {
+            return args.get(1).map(|error| (module.to_vec(), *error));
+        }
+        let (alias_module, Def::Alias(generics, aliased)) = self.def(&path)? else { return None };
+        let (generics, aliased): (&'a Generics, &'a Type) = (generics, aliased);
+        let Type::Path(inner) = aliased else { return None };
+        let (at, error) = self.error_type(alias_module, inner, fuel)?;
+        let Type::Path(error) = error else { return None };
+        let name = error.path.get_ident().filter(|_| at == alias_module && error.qself.is_none())?;
+        let index = generics.type_params().position(|param| param.ident == *name)?;
+        match args.get(index) {
+            Some(arg) => Some((module.to_vec(), *arg)),
+            None => generics.type_params().nth(index)?.default.as_ref().map(|default| (alias_module.to_vec(), default)),
+        }
+    }
+
+    fn is(&self, module: &[String], path: &syn::Path, known: Known) -> bool {
+        self.resolve(module, path.leading_colon.is_some(), &segments(path), FUEL).and_then(|p| Known::of(&p))
+            == Some(known)
     }
 }
 
-/// Every `type Name<..> = T;` in normalized code, as `(Name, T)`.
-fn declarations(code: &str) -> impl Iterator<Item = (&str, &str)> {
-    code.match_indices("type ").filter(|(at, _)| !after_word(code, *at)).filter_map(|(at, keyword)| {
-        let (head, tail) = code.get(at.saturating_add(keyword.len())..)?.split_once('=')?;
-        let name = head.split('<').next()?;
-        name.chars().all(word).then_some((name, tail.split(';').next()?))
-    })
+/// An impl's associated types, by name.
+type Associated<'a> = BTreeMap<String, &'a Type>;
+
+/// `Self::Name` or `<Self as Trait>::Name`: the associated type's name.
+fn associated_name(ty: &TypePath) -> Option<String> {
+    let last = ty.path.segments.last()?;
+    let is_self = |t: &Type| matches!(t, Type::Path(p) if p.qself.is_none() && p.path.is_ident("Self"));
+    match &ty.qself {
+        None => {
+            (ty.path.segments.len() == 2 && ty.path.segments.first()?.ident == "Self").then(|| last.ident.to_string())
+        }
+        Some(q) => is_self(&q.ty).then(|| last.ident.to_string()),
+    }
 }
 
-/// The names a code declares itself: its type aliases and its `struct`, `enum`, `union` and `trait` items.
-fn declared(code: &str) -> BTreeSet<&str> {
-    let nominal = ["struct ", "enum ", "union ", "trait "].into_iter().flat_map(|keyword| {
-        code.match_indices(keyword)
-            .filter(|(at, _)| !after_word(code, *at))
-            .filter_map(|(at, keyword)| code.get(at.saturating_add(keyword.len())..)?.split(|c: char| !word(c)).next())
-    });
-    nominal.chain(declarations(code).map(|(name, _)| name)).collect()
+/// The visitor over one scanned file: its module (through inline modules) and the impls it is in.
+struct Guard<'s, 'a> {
+    crates: &'s Crates<'a>,
+    module: FullPath,
+    associated: Vec<Associated<'a>>,
+    found: Vec<StringError>,
 }
 
-/// `base` and every declared name whose type is text under it, followed through aliases of aliases.
-fn resolve(declared: &[(&str, &str)], base: &BTreeSet<String>) -> BTreeSet<String> {
-    let mut aliases = base.clone();
-    loop {
-        let found: BTreeSet<String> = declared
+impl Guard<'_, '_> {
+    fn text(&self, ty: &Type) -> Option<Text> {
+        self.crates.text(&self.module, self.associated.last(), ty, FUEL)
+    }
+
+    /// What builds text in `expr`, an error raised or mapped.
+    fn built(&self, expr: &Expr) -> Option<Built> {
+        match expr {
+            Expr::Macro(m) => m.mac.path.segments.last().filter(|s| s.ident == "format").map(|_| Built::Format),
+            Expr::Call(c) => match &*c.func {
+                Expr::Path(f) => {
+                    let path =
+                        self.crates.resolve(&self.module, f.path.leading_colon.is_some(), &segments(&f.path), FUEL)?;
+                    let (function, owner) = path.split_last()?;
+                    (Known::of(owner) == Some(Known::String) && (function == "from" || function == "new"))
+                        .then_some(Built::StringFn)
+                }
+                _ => None,
+            },
+            Expr::MethodCall(m) if m.method == "to_string" && m.args.is_empty() => Some(Built::ToString),
+            Expr::Paren(e) => self.built(&e.expr),
+            Expr::Group(e) => self.built(&e.expr),
+            Expr::Block(b) => match b.block.stmts.as_slice() {
+                [Stmt::Expr(e, None)] => self.built(e),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+impl<'a> Visit<'a> for Guard<'_, 'a> {
+    fn visit_item_mod(&mut self, node: &'a ItemMod) {
+        self.module.push(node.ident.to_string());
+        visit::visit_item_mod(self, node);
+        self.module.pop();
+    }
+
+    fn visit_item_impl(&mut self, node: &'a ItemImpl) {
+        let types = node.items.iter().filter_map(|item| match item {
+            ImplItem::Type(t) => Some((t.ident.to_string(), &t.ty)),
+            _ => None,
+        });
+        self.associated.push(types.collect());
+        visit::visit_item_impl(self, node);
+        self.associated.pop();
+    }
+
+    fn visit_type_path(&mut self, node: &'a TypePath) {
+        let channel = self.crates.error_type(&self.module, node, FUEL).and_then(|(module, error)| {
+            let associated = (module == self.module).then(|| self.associated.last()).flatten();
+            self.crates.text(&module, associated, error, FUEL)
+        });
+        self.found.extend(channel.map(StringError::Channel));
+        visit::visit_type_path(self, node);
+    }
+
+    fn visit_type_impl_trait(&mut self, node: &'a TypeImplTrait) {
+        let into: Vec<StringError> = node
+            .bounds
             .iter()
-            .filter(|(_, written)| text(written, &aliases).is_some())
-            .map(|(name, _)| (*name).to_owned())
-            .chain(base.iter().cloned())
+            .filter_map(|bound| match bound {
+                TypeParamBound::Trait(t) if self.crates.is(&self.module, &t.path, Known::Into) => Some(&t.path),
+                _ => None,
+            })
+            .filter_map(|path| type_args(path).first().and_then(|arg| self.text(arg)))
+            .map(StringError::IntoText)
             .collect();
-        if found == aliases {
-            return aliases;
-        }
-        aliases = found;
+        self.found.extend(into);
+        visit::visit_type_impl_trait(self, node);
+    }
+
+    fn visit_field(&mut self, node: &'a Field) {
+        let found = match (&node.ident, &node.ty) {
+            (Some(name), ty) => {
+                TextField::of(name).zip(self.text(ty)).map(|(field, text)| StringError::Field(field, text))
+            }
+            (None, Type::Reference(r)) if r.lifetime.as_ref().is_some_and(|l| l.ident == "static") => {
+                self.text(&r.elem).map(StringError::StaticPayload)
+            }
+            (None, _) => None,
+        };
+        self.found.extend(found);
+        visit::visit_field(self, node);
+    }
+
+    fn visit_expr_call(&mut self, node: &'a ExprCall) {
+        let raised = match (&*node.func, node.args.first()) {
+            (Expr::Path(f), Some(arg)) if node.args.len() == 1 && self.crates.is(&self.module, &f.path, Known::Err) => {
+                self.built(arg)
+            }
+            _ => None,
+        };
+        self.found.extend(raised.map(StringError::RaisedText));
+        visit::visit_expr_call(self, node);
+    }
+
+    fn visit_expr_method_call(&mut self, node: &'a ExprMethodCall) {
+        let mapped = match node.args.first() {
+            Some(Expr::Closure(c)) if node.method == "map_err" && node.args.len() == 1 => self.built(&c.body),
+            _ => None,
+        };
+        self.found.extend(mapped.map(StringError::MappedText));
+        visit::visit_expr_method_call(self, node);
     }
 }
 
-/// The names declared for text anywhere in the crate's codes: what a code may import.
-fn text_aliases<'c>(codes: impl IntoIterator<Item = &'c str>) -> BTreeSet<String> {
-    let declared: Vec<(&str, &str)> = codes.into_iter().flat_map(declarations).collect();
-    resolve(&declared, &BTreeSet::new())
+/// A source the guard reads: its module's full path (`"dilf4s_jlvm::crypto"`) and its text.
+struct Source<'t> {
+    module: &'t str,
+    text: &'t str,
 }
 
-/// The text aliases in scope in one code: the crate's, less every name the code declares itself (its own `Error`
-/// shadows another module's), plus the code's own aliases of text.
-fn scope(code: &str, crate_aliases: &BTreeSet<String>) -> BTreeSet<String> {
-    let own = declared(code);
-    let inherited = crate_aliases.iter().filter(|name| !own.contains(name.as_str())).cloned().collect();
-    resolve(&declarations(code).collect::<Vec<_>>(), &inherited)
-}
-
-/// The text error position of every `Result<T, E>` in normalized code.
-fn channels<'c>(code: &'c str, aliases: &'c BTreeSet<String>) -> impl Iterator<Item = StringError> + 'c {
-    code.match_indices("Result<").filter(|(at, _)| !after_word(code, *at)).filter_map(move |(at, keyword)| {
-        let written = *generic_args(code.get(at.saturating_add(keyword.len())..)?).get(1)?;
-        text(written, aliases).map(|text| StringError::Channel { written: written.to_owned(), text })
-    })
-}
-
-fn string_errors(code: &str, aliases: &BTreeSet<String>) -> Vec<StringError> {
-    let spellings = FORBIDDEN.iter().copied().filter(|spelling| code.contains(spelling)).map(StringError::Spelling);
-    channels(code, aliases).chain(spellings).collect()
-}
-
-/// The guard over a crate's sources: each source's findings, in order.
-fn guard<'s>(sources: impl IntoIterator<Item = &'s str>) -> Vec<Vec<StringError>> {
-    let codes: Vec<String> = sources.into_iter().map(normalize).collect();
-    let crate_aliases = text_aliases(codes.iter().map(String::as_str));
-    codes.iter().map(|code| string_errors(code, &scope(code, &crate_aliases))).collect()
+/// The guard over the sources of one or more crates, resolved together: each source's findings, in order.
+fn guard(sources: &[Source<'_>]) -> Vec<Vec<StringError>> {
+    let files: Vec<syn::File> =
+        sources.iter().map(|s| syn::parse_file(s.text).unwrap_or_else(|e| panic!("{}: {e}", s.module))).collect();
+    let modules: Vec<FullPath> = sources.iter().map(|s| s.module.split("::").map(str::to_owned).collect()).collect();
+    let mut crates = Crates::default();
+    for (module, file) in modules.iter().zip(&files) {
+        crates.index(module, &file.items);
+    }
+    modules
+        .into_iter()
+        .zip(&files)
+        .map(|(module, file)| {
+            let mut guard = Guard { crates: &crates, module, associated: Vec::new(), found: Vec::new() };
+            guard.visit_file(file);
+            guard.found
+        })
+        .collect()
 }
 
 fn sources() -> Vec<PathBuf> {
@@ -227,59 +512,105 @@ fn sources() -> Vec<PathBuf> {
     files
 }
 
+/// The module a scanned file is: `src/lib.rs` the evaluator's root, `src/name.rs` its `name`, and the proved call.
+fn module_of(file: &Path) -> String {
+    let stem = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_else(|| panic!("{}", file.display()));
+    match (file.ends_with("zk/cases/src/call.rs"), stem) {
+        (true, _) => String::from("dilf4s_zk_cases::call"),
+        (false, "lib") => String::from("dilf4s_jlvm"),
+        (false, name) => format!("dilf4s_jlvm::{name}"),
+    }
+}
+
 #[test]
 fn no_string_valued_error_remains() {
     let files = sources();
     assert_eq!(files.len(), 17, "the sixteen evaluator sources and the proved call: {files:?}");
-    let texts: Vec<String> = files
+    let read: Vec<(String, String)> = files
         .iter()
-        .map(|file| std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
+        .map(|file| {
+            (module_of(file), std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
+        })
         .collect();
+    let scanned: Vec<Source<'_>> = read.iter().map(|(module, text)| Source { module, text }).collect();
     let found: Vec<(&PathBuf, Vec<StringError>)> =
-        files.iter().zip(guard(texts.iter().map(String::as_str))).filter(|(_, errors)| !errors.is_empty()).collect();
+        files.iter().zip(guard(&scanned)).filter(|(_, errors)| !errors.is_empty()).collect();
     assert!(found.is_empty(), "string-valued errors: {found:#?}");
 }
 
-/// The guard applied to one source on its own.
-fn scan(source: &str) -> Vec<StringError> {
-    guard([source]).into_iter().flatten().collect()
+/// The guard applied to one source on its own, the root of crate `k`.
+fn scan(text: &str) -> Vec<StringError> {
+    guard(&[Source { module: "k", text }]).into_iter().flatten().collect()
 }
 
-fn channel(written: &str, text: Text) -> StringError {
-    StringError::Channel { written: written.to_owned(), text }
+fn alias(path: &str) -> Text {
+    Text::Alias(path.split("::").map(str::to_owned).collect())
 }
 
 #[test]
 fn the_guard_refuses_text_in_a_results_error_position() {
-    assert_eq!(scan("fn f() -> Result<u8, alloc::string::String> {}"), [channel("alloc::string::String", Text::Owned)]);
-    assert_eq!(scan("fn f() -> Result<u8, &'static str,> {}"), [channel("&'static str", Text::Borrowed)]);
-    assert_eq!(
-        scan("fn f() -> core::result::Result<\n    u8,\n    String, // why\n> {}"),
-        [channel("String", Text::Owned)]
-    );
-    assert_eq!(scan("fn f<'a>() -> Result<u8, &'a mut str> {}"), [channel("&'a mut str", Text::Borrowed)]);
-    assert_eq!(scan("fn f() -> Result<Vec<u8>, &str> {}"), [channel("&str", Text::Borrowed)]);
-    assert_eq!(
-        scan("type Msg = std::string::String;\ntype Note<'a> = &'a Msg;\nfn f() -> Result<u8, Note<'static>> {}"),
-        [channel("Note<'static>", Text::Alias)]
-    );
-    assert_eq!(
-        scan(
-            "impl TryFrom<u8> for X {\n    type Error = String;\n    fn try_from(v: u8) -> Result<Self, Self::Error> {}\n}"
+    for (source, text) in [
+        ("fn f() -> Result<u8, alloc::string::String> {}", Text::String),
+        ("fn f() -> Result<u8, &'static str,> {}", Text::Str),
+        ("fn f() -> core::result::Result<\n    u8,\n    String, // why\n> {}", Text::String),
+        ("fn f() -> std::result::Result<u8, std::string::String> {}", Text::String),
+        ("fn f() -> ::core::result::Result<u8, ::alloc::string::String> {}", Text::String),
+        ("fn f<'a>() -> Result<u8, &'a mut str> {}", Text::Str),
+        ("fn f() -> Result<Vec<u8>, &str> {}", Text::Str),
+        ("fn f() -> Result<(), &core::primitive::str> {}", Text::Str),
+        ("fn f() -> Result<(), /* diagnostic */ String> {}", Text::String),
+        // a comment opener inside a string literal is text, not a comment
+        ("const S: &str = \"/*\";\nfn f() -> Result<(), String> {}\nconst T: &str = \"*/\";", Text::String),
+        ("use alloc::string::String as Message;\nfn f() -> Result<(), Message> {}", Text::String),
+        ("fn f() -> Option<Result<u8, String>> {}", Text::String),
+        ("fn f() {\n    let x = v.iter().collect::<Result<Vec<u8>, String>>();\n}", Text::String),
+        ("type Res<T> = Result<T, String>;", Text::String),
+        ("type Res<T, E = String> = Result<T, E>;\nfn f() -> Res<u8> {}", Text::String),
+        ("type Res<T, E> = Result<T, E>;\nfn f() -> Res<u8, &'static str> {}", Text::Str),
+        (
+            "type Msg = std::string::String;\ntype Note<'a> = &'a Msg;\nfn f() -> Result<u8, Note<'static>> {}",
+            alias("k::Note"),
         ),
-        [channel("Self::Error", Text::Alias)]
-    );
-    assert_eq!(scan("fn f() -> Result<(), /* diagnostic */ String> {}"), [channel("String", Text::Owned)]);
-    assert_eq!(scan("fn f() -> Result<(), &/* a /* b */ c */str> {}"), [channel("&str", Text::Borrowed)]);
-    assert_eq!(scan("fn f() -> Result<u8, E> { Err(format!(\"{x}\")) }"), [StringError::Spelling("Err(format!")]);
-    assert_eq!(scan("enum E {\n    Bad(&'static str),\n}"), [StringError::Spelling("(&'static str)")]);
-    assert_eq!(scan("fn bad(why: impl Into<String>) -> E {}"), [StringError::Spelling("impl Into<String>")]);
+        (
+            "impl TryFrom<u8> for X {\n    type Error = String;\n    fn try_from(v: u8) -> Result<Self, Self::Error> {}\n}",
+            Text::Associated(String::from("Error")),
+        ),
+        (
+            "impl TryFrom<u8> for X {\n    type Error = &'static str;\n    fn f() -> Result<Self, <Self as TryFrom<u8>>::Error> {}\n}",
+            Text::Associated(String::from("Error")),
+        ),
+    ] {
+        assert_eq!(scan(source), [StringError::Channel(text)], "{source}");
+    }
+}
+
+#[test]
+fn the_guard_refuses_text_built_or_carried_as_an_error() {
+    for (source, error) in [
+        ("fn f() -> Result<u8, E> { Err(format!(\"{x}\")) }", StringError::RaisedText(Built::Format)),
+        ("fn f() -> Result<u8, E> { Err(alloc::format!(\"{x}\")) }", StringError::RaisedText(Built::Format)),
+        ("fn f() -> Result<u8, E> { Result::Err(format!(\"{x}\")) }", StringError::RaisedText(Built::Format)),
+        ("fn f() -> Result<u8, E> { Err(String::from(\"x\")) }", StringError::RaisedText(Built::StringFn)),
+        ("fn f() -> Result<u8, E> { Err(std::string::String::new()) }", StringError::RaisedText(Built::StringFn)),
+        ("fn f() -> Result<u8, E> { Err(e.to_string()) }", StringError::RaisedText(Built::ToString)),
+        ("fn f() -> R { g().map_err(|e| format!(\"{e}\")) }", StringError::MappedText(Built::Format)),
+        ("fn f() -> R { g().map_err(|_| alloc::format!(\"x\")) }", StringError::MappedText(Built::Format)),
+        ("fn f() -> R { g().map_err(|e| e.to_string()) }", StringError::MappedText(Built::ToString)),
+        ("fn f() -> R { g().map_err(|e| { e.to_string() }) }", StringError::MappedText(Built::ToString)),
+        ("struct E {\n    message: String,\n}", StringError::Field(TextField::Message, Text::String)),
+        ("enum E {\n    Bad { reason: &'static str },\n}", StringError::Field(TextField::Reason, Text::Str)),
+        ("enum E {\n    Bad(&'static str),\n}", StringError::StaticPayload(Text::Str)),
+        ("fn bad(why: impl Into<String>) -> E {}", StringError::IntoText(Text::String)),
+    ] {
+        assert_eq!(scan(source), [error], "{source}");
+    }
 }
 
 #[test]
 fn the_guard_accepts_text_as_data() {
     for source in [
         "fn f() -> Option<alloc::string::String> {}",
+        "fn f() -> Option<String> {}",
         "fn f() -> Result<Vec<alloc::string::String>, JlvmError> {}",
         "fn f() -> Result<String, JlvmError> {}",
         "fn f() -> Result<(String, &'static str), JlvmError> {}",
@@ -287,24 +618,50 @@ fn the_guard_accepts_text_as_data() {
         "fn f() -> BTreeMap<u32, String> {}",
         "fn f() -> std::io::Result<String> {}",
         "type Name = String;\nfn f() -> Result<Name, JlvmError> {}",
+        "type Res<T, E> = Result<T, E>;\nfn f() -> Res<String, JlvmError> {}",
+        "type Result<T> = core::result::Result<T, JlvmError>;\nfn f() -> Result<String> {}",
+        "struct String;\nfn f() -> Result<(), String> {}",
+        "fn f(e: E) -> Result<u8, E> { Err(e) }",
+        "struct S<'a> {\n    name: String,\n    view: &'a str,\n}",
+        "struct Key<'a>(&'a str);",
+        "fn f() -> impl Into<u64> {}",
         "/* fn f() -> Result<u8, String> {} */\nfn f() -> u8 {}",
         "/* outer /* inner */ Result<u8, String> */\nfn f() -> u8 {}",
+        "const S: &str = \"Result<u8, String>\";",
     ] {
         assert_eq!(scan(source), Vec::<StringError>::new(), "{source}");
     }
 }
 
 #[test]
-fn an_alias_is_in_scope_where_it_is_declared_or_imported_and_a_local_type_shadows_it() {
+fn a_name_resolves_by_its_full_path_through_imports_and_a_local_item_shadows_a_glob() {
+    let sources = [
+        Source { module: "k", text: "mod a;\npub use a::Error as Reexported;" },
+        Source { module: "k::a", text: "pub type Error = String;\nfn f() -> Result<(), Error> {}" },
+        Source { module: "k::b", text: "enum Error {\n    A,\n}\nfn g() -> Result<(), Error> {}" },
+        Source { module: "k::c", text: "struct Error;\nfn g() -> Result<(), self::Error> {}" },
+        Source { module: "k::d", text: "type Error = crate::Typed;\nfn g() -> Result<(), Error> {}" },
+        Source { module: "k::e", text: "use crate::a::Error;\nfn h() -> Result<(), Error> {}" },
+        // a local `Error` does not hide another module's alias named by its full path
+        Source {
+            module: "k::f",
+            text: "struct Error;\nfn h() -> Result<(), crate::a::Error> {}\nfn i() -> Result<(), Error> {}",
+        },
+        Source { module: "k::g", text: "use crate::a::*;\nfn h() -> Result<(), Error> {}" },
+        Source { module: "k::h", text: "use crate::a::*;\nstruct Error;\nfn h() -> Result<(), Error> {}" },
+        Source { module: "k::i", text: "use super::a::Error as Message;\nfn h() -> Result<(), Message> {}" },
+        Source {
+            module: "k::j",
+            text: "mod inner {\n    use super::super::a::Error;\n    fn h() -> Result<(), Error> {}\n}\n\
+                   mod tests {\n    use super::*;\n    fn t() -> Result<(), Error> {}\n}\nstruct Error;",
+        },
+        Source { module: "other::m", text: "fn h() -> Result<(), k::Reexported> {}" },
+    ];
+    let a = || vec![StringError::Channel(alias("k::a::Error"))];
     assert_eq!(
-        guard([
-            "type Error = String;\nfn f() -> Result<(), Error> {}",
-            "enum Error {\n    A,\n}\nfn g() -> Result<(), Error> {}",
-            "struct Error;\nfn g() -> Result<(), self::Error> {}",
-            "type Error = crate::Typed;\nfn g() -> Result<(), Error> {}",
-            "use crate::a::Error;\nfn h() -> Result<(), Error> {}",
-        ]),
-        [vec![channel("Error", Text::Alias)], vec![], vec![], vec![], vec![channel("Error", Text::Alias)],]
+        guard(&sources),
+        [vec![], a(), vec![], vec![], vec![], a(), a(), a(), vec![], a(), a(), a()],
+        "k, k::a .. k::j, other::m"
     );
 }
 

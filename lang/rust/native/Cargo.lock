@@ -410,6 +410,7 @@ dependencies = [
  "num-bigint 0.5.1",
  "num-integer",
  "num-traits",
+ "syn 2.0.119",
 ]
 
 [[package]]
