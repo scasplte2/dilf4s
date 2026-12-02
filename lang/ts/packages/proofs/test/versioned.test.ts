@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cbor, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { versioned } from "../src/index.js";
-import { bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf } from "./vectors.js";
+import { bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf, snapshotBudget } from "./vectors.js";
 
 const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
 const versionKey = expectOk(versioned.VersionKey.unsignedLong(Number(vectors.width)), "version key");
@@ -61,7 +61,7 @@ describe("versioned_trie_v1.json", () => {
       const decoded = expectOk(vt.decodeChunk(c), "chunk decodes");
       if (decoded.kind !== "head") expect(decoded.kind === "state" ? decoded.entries.length : decoded.versions.length).toBeLessThanOrEqual(Number(vectors.snapshot.chunkEntries));
     }
-    const replica = expectOk(versioned.Replica.restore(vt, finalHead, chunks), "restores");
+    const replica = expectOk(versioned.Replica.restore(vt, finalHead, chunks, snapshotBudget), "restores");
     expect(hexOf(expectOk(replica.root(), "root") ?? new Uint8Array(0))).toBe(vectors.root);
     expect(replica.history().map(([v]) => v)).toEqual(vectors.commits.map((c) => c.version));
     expect(expectOk(replica.get(key("oracle/a/b")), "get")).toEqual(expectOk(Value.text("a"), "text"));
@@ -262,7 +262,7 @@ describe("versioned trie checks", () => {
 describe("snapshots and replicas", () => {
   const chunks = vectors.snapshot.chunks.map(bytes);
   const feedAll = (cs: readonly Uint8Array[]): versioned.VersionedRefusal | undefined => {
-    let reader = expectOk(versioned.SnapshotReader.start(vt, finalHead), "SnapshotReader.start");
+    let reader = expectOk(versioned.SnapshotReader.start(vt, finalHead, snapshotBudget), "SnapshotReader.start");
     for (const c of cs) {
       const r = reader.feedBytes(c);
       if (!r.ok) return r.error;
@@ -285,13 +285,13 @@ describe("snapshots and replicas", () => {
     const stateChunks = rest.filter((c) => expectOk(vt.decodeChunk(c), "decodes").kind === "state");
     if (stateChunks.length > 1) expect(reason(feedAll([head, stateChunks[1] ?? head, stateChunks[0] ?? head]))).toMatch(/does not follow/);
     const other = { ...finalHead, stateRoot: vt.hashing.empty };
-    const foreign = expectOk(versioned.SnapshotReader.start(vt, other), "SnapshotReader.start").feedBytes(head);
+    const foreign = expectOk(versioned.SnapshotReader.start(vt, other, snapshotBudget), "SnapshotReader.start").feedBytes(head);
     expect(reason(foreign.ok ? undefined : foreign.error)).toMatch(/not the trusted head/);
   });
 
   it("restoring checks the roots against the trusted head", () => {
     const snapshot = { head: finalHead, entries: [] as const, history: [[finalHead.version, finalHead.stateRoot] as const] };
-    expect(expectErr(versioned.Replica.fromSnapshot(vt, finalHead, snapshot), "dropped entries")).toMatchObject({ kind: "RootMismatch", component: "state" });
+    expect(expectErr(versioned.Replica.fromSnapshot(vt, finalHead, snapshot, snapshotBudget), "dropped entries")).toMatchObject({ kind: "RootMismatch", component: "state" });
   });
 
   it("a replica owns its roots: mutating what goes in or comes out leaves it intact", () => {
@@ -307,7 +307,7 @@ describe("snapshots and replicas", () => {
     expect(expectOk(one.root(), "root after")).toEqual(root);
     expectOk(one.applyDelta(d2), "the next delta still applies");
 
-    const restored = expectOk(versioned.Replica.restore(vt, finalHead, vectors.snapshot.chunks.map(bytes)), "restores");
+    const restored = expectOk(versioned.Replica.restore(vt, finalHead, vectors.snapshot.chunks.map(bytes), snapshotBudget), "restores");
     for (const [, stateRoot] of restored.history()) stateRoot.fill(0);
     expect(restored.history().every(([, r]) => r.some((b) => b !== 0))).toBe(true);
   });
@@ -422,7 +422,7 @@ describe("a snapshot's out-of-order versions are named by their full keys", () =
       b[w - 1] = 2;
       const root = p.hashing.empty;
       const head = { version: b, stateRoot: root, historyRoot: root };
-      const reader = expectOk(expectOk(versioned.SnapshotReader.start(p, head), "start").feed({ kind: "head", head }), "head");
+      const reader = expectOk(expectOk(versioned.SnapshotReader.start(p, head, snapshotBudget), "start").feed({ kind: "head", head }), "head");
       const e = expectErr(reader.feed({ kind: "history", versions: [[b, root], [a, root]] }), "out of order");
       expect(e.kind === "Malformed" ? e.reason : e.kind).toContain(`version ${hexOf(a)} does not follow ${hexOf(b)}`);
     });

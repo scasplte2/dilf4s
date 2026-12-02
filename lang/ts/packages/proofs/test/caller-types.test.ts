@@ -11,7 +11,7 @@ import { ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, versioned } from "../src/index.js";
 import { bytesEqual } from "../src/bytes.js";
 import { isSized, measured, type Measured, type Oversized } from "../src/check.js";
-import { bytes, expectErr, expectOk, int, loadVectors, valueOf } from "./vectors.js";
+import { bytes, expectErr, expectOk, int, loadVectors, valueOf, snapshotBudget } from "./vectors.js";
 
 /** What a JavaScript caller, or a cast, can pass past the types. */
 const bad = (x: unknown): never => x as never;
@@ -488,7 +488,7 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     // it held a proof no root was checked against, and its holds(key, null) claimed absence: true
     expect(state.holds(key("fiber/1"), null)).toEqual(mismatch("expected a VerifiedState"));
     expect(state.lookup(key("fiber/1"))).toEqual(mismatch("expected a VerifiedState"));
-    const reader = forge(versioned.SnapshotReader, [vt, finalHead, "done", undefined, undefined, [], []]) as versioned.SnapshotReader<bigint>;
+    const reader = forge(versioned.SnapshotReader, [vt, finalHead, snapshotBudget, { stage: "done" }]) as versioned.SnapshotReader<bigint>;
     expect(reader.finish()).toEqual(mismatch("expected a SnapshotReader"));
     const replica = forge(versioned.Replica, [vt, finalHead, {}, {}]) as versioned.Replica<bigint>;
     expect(replica.root()).toEqual(mismatch("expected a Replica"));
@@ -507,16 +507,16 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
   });
 
   it("snapshots: a reader's profile and head, chunks of the wrong type, and a restore's chunks that are not bytes", () => {
-    expect(versioned.SnapshotReader.start(bad({}), finalHead)).toEqual(mismatch("expected a VersionedTrie"));
-    expect(versioned.SnapshotReader.start(vt, bad(null))).toEqual(mismatch("expected the trusted head to be a Head"));
-    const reader = expectOk(versioned.SnapshotReader.start(vt, finalHead), "reader");
+    expect(versioned.SnapshotReader.start(bad({}), finalHead, snapshotBudget)).toEqual(mismatch("expected a VersionedTrie"));
+    expect(versioned.SnapshotReader.start(vt, bad(null), snapshotBudget)).toEqual(mismatch("expected the trusted head to be a Head"));
+    const reader = expectOk(versioned.SnapshotReader.start(vt, finalHead, snapshotBudget), "reader");
     for (const c of [null, 5, { kind: "unknown" }, { kind: "state", entries: [["a", int(1n)]] }, { kind: "history", versions: [[1n, "root"]] }]) {
       expect(expectErr(reader.feed(bad(c)), label(c)).kind, label(c)).toBe("TypeMismatch");
     }
     for (const x of notBytesCases()) expect(reader.feedBytes(bad(x)), label(x)).toEqual(notBytes);
-    expect(expectErr(versioned.Replica.restore(vt, finalHead, bad([null])), "a null chunk").kind).toBe("TypeMismatch");
-    expect(expectErr(versioned.Replica.restore(vt, finalHead, bad(5)), "no iterable").kind).toBe("TypeMismatch");
-    expect(versioned.Replica.fromSnapshot(vt, finalHead, bad({ head: finalHead, entries: null, history: [] }))).toEqual(mismatch("expected the snapshot's entries"));
+    expect(expectErr(versioned.Replica.restore(vt, finalHead, bad([null]), snapshotBudget), "a null chunk").kind).toBe("TypeMismatch");
+    expect(expectErr(versioned.Replica.restore(vt, finalHead, bad(5), snapshotBudget), "no iterable").kind).toBe("TypeMismatch");
+    expect(versioned.Replica.fromSnapshot(vt, finalHead, bad({ head: finalHead, entries: null, history: [] }), snapshotBudget)).toEqual(mismatch("expected the snapshot's entries"));
     expect(versioned.Replica.empty(bad(null))).toEqual(mismatch("expected a VersionedTrie"));
   });
 });
@@ -896,12 +896,12 @@ describe("a versioned query is encoded before the claims or the proof are read: 
 
   it("a snapshot's versions are encoded once, as they are fed: a version that revokes itself after its first read restores", () => {
     const trustedHead = expectOk(ot.decodeHead(valueOf(vectors.head.cbor)), "the head");
-    let reader = expectOk(versioned.SnapshotReader.start(ot, trustedHead), "reader");
+    let reader = expectOk(versioned.SnapshotReader.start(ot, trustedHead, snapshotBudget), "reader");
     for (const c of vectors.snapshot.chunks.map(bytes)) reader = expectOk(reader.feedBytes(c), "fed");
-    const snapshot = expectOk(reader.finish(), "the snapshot");
-    const once = { ...snapshot, history: snapshot.history.map(([v, s]) => [revokingAfterFirstRead({ ...v }), s] as const) };
-    const restored = expectOk(versioned.Replica.fromSnapshot(ot, trustedHead, once), "restores, every version read once");
-    expect(restored.history().length, "every version kept").toBe(snapshot.history.length);
+    const replica = expectOk(reader.finish(), "the verified replica");
+    const once = { head: trustedHead, entries: replica.entries(), history: replica.history().map(([v, s]) => [revokingAfterFirstRead({ ...v }), s] as const) };
+    const restored = expectOk(versioned.Replica.fromSnapshot(ot, trustedHead, once, snapshotBudget), "restores, every version read once");
+    expect(restored.history().length, "every version kept").toBe(once.history.length);
   });
 
   it("verifyVersions: a later claim's getter cannot rewrite an earlier claim's version", () => {
@@ -1012,7 +1012,7 @@ describe("an iterator's next is called directly, never through bind", () => {
 
 describe("a snapshot chunk's size bound is checked before any of its items is read", () => {
   it("state and history chunks past MAX_CHUNK_ENTRIES, or empty, read no item", { timeout: 5_000 }, () => {
-    const reader = expectOk(versioned.SnapshotReader.start(vt, finalHead), "reader");
+    const reader = expectOk(versioned.SnapshotReader.start(vt, finalHead, snapshotBudget), "reader");
     for (const length of [versioned.MAX_CHUNK_ENTRIES + 1, 2 ** 32 - 1, 0]) {
       let reads = 0;
       const items = new Proxy([], {
@@ -1149,7 +1149,7 @@ describe("versioned byte fields are measured before they are copied", () => {
     expect(vt.verifyVersion(bytes(vectors.root), withBig, 255n).ok, "a 16 MiB at.stateRoot").toBe(false);
     const huge = expectOk(versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => ({ ok: true, value: big }), decode: (b) => versioned.VersionKey.long.decode(b) }), "profile");
     expect(huge.root(finalHead).ok, "a 16 MiB encoding").toBe(false);
-    const reader = expectOk(versioned.SnapshotReader.start(vt, finalHead), "reader");
+    const reader = expectOk(versioned.SnapshotReader.start(vt, finalHead, snapshotBudget), "reader");
     const state = expectOk(reader.feedBytes(bytes(vectors.snapshot.chunks[0] ?? "")), "the head chunk");
     // a root longer than the profile's digest: refused by the chunk's size check, after the versions, uncopied
     expect(expectErr(state.feed(bad({ kind: "history", versions: [[1n, big]] })), "a 16 MiB history root").kind).toBe("Malformed");

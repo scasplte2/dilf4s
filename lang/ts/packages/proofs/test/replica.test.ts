@@ -18,7 +18,7 @@ vi.mock(import("../src/bytes.js"), async (original) => {
 });
 
 import { trie, versioned } from "../src/index.js";
-import { expectErr, expectOk, int, hexOf } from "./vectors.js";
+import { expectErr, expectOk, int, hexOf, snapshotBudget } from "./vectors.js";
 
 // The replica's tries (docs/specs/versioned-trie.md section 7): updated incrementally, equal to a full rebuild after
 // every delta (deletes, re-inserts, an emptied state, refused deltas), hashing only the changed keys' paths whatever
@@ -120,7 +120,7 @@ describe("a replica's incremental roots", { timeout: 60_000 }, () => {
         expect(replica.history().map(([v, s]) => [v, hex(s)])).toEqual([...model.history.values()].map(([v, s]) => [v, hex(s)]));
         if (i % 20 === 0) expect([replica.size, hex(replica.head?.stateRoot ?? new Uint8Array(0))]).toEqual([0, hex(vt.hashing.empty)]);
         if (i % 7 === 0) {
-          const restored = expectOk(versioned.Replica.fromSnapshot(vt, model.head ?? delta.head, snapshotOf(model)), at);
+          const restored = expectOk(versioned.Replica.fromSnapshot(vt, model.head ?? delta.head, snapshotOf(model), snapshotBudget), at);
           expect([expectOk(restored.root(), at), entriesOf(restored)]).toEqual([expectOk(replica.root(), at), entriesOf(replica)]);
         }
       }
@@ -165,7 +165,7 @@ describe("a replica's work per delta", { timeout: 60_000 }, () => {
 
   const seeded = (keys: readonly versioned.StateKey[]): [versioned.Replica<bigint>, Model] => {
     const [delta, model] = step(emptyModel, 1n, keys.map((k, i) => [k, int(BigInt(i))] as const), []);
-    return [expectOk(versioned.Replica.fromSnapshot(vt, delta.head, snapshotOf(model)), "restores"), model];
+    return [expectOk(versioned.Replica.fromSnapshot(vt, delta.head, snapshotOf(model), snapshotBudget), "restores"), model];
   };
 
   /** A delta changing three keys (one updated, one removed, one new): its node hashes, and their bound. */
@@ -230,7 +230,7 @@ describe("a replica's work per delta", { timeout: 60_000 }, () => {
     const [delta, model] = step(emptyModel, 1n, keys.map((k, i) => [k, int(BigInt(i))] as const), []);
     const [next] = step(model, 2n, keys.slice(0, 64).map((k) => [k, int(-1n)] as const), keys.slice(64, 128));
     const watch = [vi.spyOn(Map.prototype, "get"), vi.spyOn(Map.prototype, "set"), vi.spyOn(Map.prototype, "has"), vi.spyOn(Set.prototype, "add"), vi.spyOn(Set.prototype, "has")];
-    const replica = expectOk(versioned.Replica.fromSnapshot(vt, delta.head, snapshotOf(model)), "restores");
+    const replica = expectOk(versioned.Replica.fromSnapshot(vt, delta.head, snapshotOf(model), snapshotBudget), "restores");
     const applied = expectOk(replica.applyDelta(next), "applies");
     expect(expectOk(applied.get(keys[0] ?? key("a")), "get")).toEqual(int(-1n));
     expect(expectOk(applied.get(keys[64] ?? key("a")), "get")).toBeUndefined();

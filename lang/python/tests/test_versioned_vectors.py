@@ -53,6 +53,8 @@ def head_of(h: Json) -> VersionedHead:
 
 
 FINAL: Final = head_of(VECTORS["head"])
+# a reader budget no snapshot here reaches
+ANY: Final = 2**53 - 1
 
 
 def key_outcome(r: Ok[str] | Err[object]) -> Json:
@@ -103,7 +105,7 @@ def test_the_snapshot_restores_chunk_by_chunk_to_the_root() -> None:
                 assert len(vs) <= VECTORS["snapshot"]["chunkEntries"]
             case HeadChunk(head=h):
                 assert h == FINAL
-    replica = ok(Replica.restore(VT, FINAL, chunks), "restores")
+    replica = ok(Replica.restore(VT, FINAL, chunks, ANY, ANY), "restores")
     assert ok(replica.root(), "root") == ROOT
     assert ok(replica.get("oracle/a/b"), "get") == ok(Value.text("a"), "a")
     assert len(replica) == len(replica.entries())
@@ -114,9 +116,49 @@ def test_restore_refuses_at_the_first_chunk_that_fails_reading_none_after_it() -
     chunk that does not decode is read (and a list of many references to one chunk costs it once)."""
     chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
     state = next(c for c in chunks if isinstance(ok(VT.decode_chunk(c), "chunk"), StateChunk))
-    refusal = err(Replica.restore(VT, FINAL, [state] * 3 + [b"\xff"]), "out of order")
+    refusal = err(Replica.restore(VT, FINAL, [state] * 3 + [b"\xff"], ANY, ANY), "out of order")
     assert kind_of(refusal) == "Malformed"
     assert getattr(refusal, "reason", None) == "snapshot: it starts with its head"
+
+
+def snapshot_totals(chunks: list[bytes]) -> tuple[int, int]:
+    """The items and bytes the reader budget counts (versioned-trie.md section 7): a state entry's key and canonical
+    CBOR value, a history entry's version key and state root."""
+    items, size = 0, 0
+    for c in chunks:
+        match ok(VT.decode_chunk(c), "chunk"):
+            case StateChunk(entries=es):
+                items += len(es)
+                size += sum(len(k.encode()) + len(ok(cbor_encode(v), "encode")) for k, v in es)
+            case HistoryChunk(versions=vs):
+                items += len(vs)
+                size += sum(VECTORS["width"] + len(s) for _, s in vs)
+            case HeadChunk():
+                pass
+    return items, size
+
+
+def test_restore_is_bounded_by_the_callers_budget() -> None:
+    """Exactly at the budget a snapshot restores; one under either limit it is refused, by the last chunk, as the
+    family's TooLarge with the budget's limit."""
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    items, size = snapshot_totals(chunks)
+    replica = ok(Replica.restore(VT, FINAL, chunks, items, size), "at the budget")
+    assert ok(replica.root(), "root") == ROOT
+    over_items = err(Replica.restore(VT, FINAL, chunks, items - 1, size), "one item over")
+    assert over_items == vt_errors.TooLarge(what="a snapshot's items", limit=items - 1)
+    over_bytes = err(Replica.restore(VT, FINAL, chunks, items, size - 1), "one byte over")
+    assert over_bytes == vt_errors.TooLarge(what="a snapshot's bytes", limit=size - 1)
+    # the first state chunk over a zero budget is refused before a later chunk that does not decode is read
+    nothing = err(Replica.restore(VT, FINAL, [*chunks[:2], b"\xff"], 0, 0), "zero budget")
+    assert nothing == vt_errors.TooLarge(what="a snapshot's items", limit=0)
+
+
+def test_a_budget_limit_is_an_int_up_to_2_53_minus_1() -> None:
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    for items, size in [(2**53, ANY), (ANY, 2**53), (-1, ANY), (ANY, "1")]:
+        refusal = err(Replica.restore(VT, FINAL, chunks, items, size), "out of range")  # type: ignore[arg-type]
+        assert kind_of(refusal) == "TypeMismatch", (items, size)
 
 
 def test_state_keys_namespaces_and_their_bytes() -> None:

@@ -53,27 +53,42 @@ object Replica {
   /**
    * A replica of `snapshot`, which must reproduce `trusted`: its state root and history root, with the head invariant
    * (the last history entry is the head version with the head's state root). The snapshot's own head is only a claim;
-   * its contents pass every check of [[SnapshotReader]].
+   * its contents pass every check of [[SnapshotReader]] within `budget`, chunk by chunk, before the next is made.
    */
   def fromSnapshot[V, H](
     trusted:  Head[V, H],
+    budget:   SnapshotBudget,
     snapshot: Snapshot[V, H]
-  )(implicit V: VersionKey[V], T: TrieHashing[H]): Either[VersionedTrieError, Replica[V, H]] = fromSnapshotIn(trusted, snapshot, keyOrder)
+  )(implicit V: VersionKey[V], T: TrieHashing[H]): Either[VersionedTrieError, Replica[V, H]] =
+    fromSnapshotIn(trusted, budget, snapshot, keyOrder)
 
   /** [[fromSnapshot]] with its values in `order` (see [[emptyIn]]). */
   private[versioned] def fromSnapshotIn[V, H](
     trusted:  Head[V, H],
+    budget:   SnapshotBudget,
     snapshot: Snapshot[V, H],
     order:    Ordering[StateKey]
   )(implicit V: VersionKey[V], T: TrieHashing[H]): Either[VersionedTrieError, Replica[V, H]] =
+    // every structural check of the incremental reader: order, sizes, no nulls, the budget, the history ending at the head
+    Snapshot
+      .feedAll(SnapshotReader.start(trusted, budget), Snapshot.lazyChunks(trusted, snapshot))
+      .flatMap(_ => rebuild(trusted, snapshot.copy(head = trusted), order))
+
+  /**
+   * The replica of a snapshot the reader has checked (keys and versions strictly increase, the history ends at the
+   * head), once its entries and versions rebuild `trusted`'s state root and history root.
+   */
+  private[versioned] def rebuild[V, H](
+    trusted: Head[V, H],
+    checked: Snapshot[V, H],
+    order:   Ordering[StateKey]
+  )(implicit V: VersionKey[V], T: TrieHashing[H]): Either[VersionedTrieError, Replica[V, H]] =
     for {
-      modes <- (VersionedTrie.stateMode, VersionedTrie.historyMode[V]).tupled
-      // every structural check of the incremental reader: order, sizes, no nulls, the history ending at the head
-      checked <- Snapshot.read(trusted, Snapshot.chunks(snapshot.copy(head = trusted)))
-      keys    <- checked.history.traverse { case (u, _) => V.keyOf(u) }
-      hashed  <- checked.entries.traverse { case (k, v) => VersionedTrie.valueHash[H](v).map(k.bytes -> _) }
-      state   <- VersionedTrie.trie(Trie.fromEntries[H](modes._1, hashed))
-      _       <- Either.cond(state.root == trusted.stateRoot, (), mismatch(VtRootComponent.State, trusted.stateRoot, state.root))
+      modes  <- (VersionedTrie.stateMode, VersionedTrie.historyMode[V]).tupled
+      keys   <- checked.history.traverse { case (u, _) => V.keyOf(u) }
+      hashed <- checked.entries.traverse { case (k, v) => VersionedTrie.valueHash[H](v).map(k.bytes -> _) }
+      state  <- VersionedTrie.trie(Trie.fromEntries[H](modes._1, hashed))
+      _      <- Either.cond(state.root == trusted.stateRoot, (), mismatch(VtRootComponent.State, trusted.stateRoot, state.root))
       history <- VersionedTrie.trie(
         Trie.fromEntries[H](modes._2, keys.zip(checked.history).map { case (k, (_, s)) => k -> VersionedTrie.bytesHash[H](s.bytes) })
       )
