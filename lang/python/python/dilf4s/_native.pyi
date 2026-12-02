@@ -4,6 +4,7 @@ Every argument is read at run time too: one of the wrong type is `Err(TypeMismat
 """
 
 import builtins
+from collections.abc import Iterator
 from fractions import Fraction
 from typing import Final, Literal, final
 
@@ -651,7 +652,7 @@ class Replica:
     def empty(vt: VersionedTrie) -> _Result[Replica, _Mismatch]: ...
     @staticmethod
     def restore[B: _Bytes](
-        vt: VersionedTrie, trusted: _p.VersionedHead, chunks: _Items[B], max_items: int, max_bytes: int
+        vt: VersionedTrie, trusted: _p.VersionedHead, chunks: _Items[B] | Iterator[B], max_items: int, max_bytes: int
     ) -> _VtResult[Replica]: ...
     @property
     def head(self) -> _p.VersionedHead | None: ...

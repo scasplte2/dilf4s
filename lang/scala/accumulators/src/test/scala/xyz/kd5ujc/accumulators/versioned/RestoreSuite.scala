@@ -1,8 +1,17 @@
 package xyz.kd5ujc.accumulators.versioned
 
-import cats.effect.IO
+import java.io.StringWriter
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import javax.tools.{Diagnostic, DiagnosticCollector, JavaCompiler, JavaFileObject, SimpleJavaFileObject, ToolProvider}
+
+import cats.effect.{IO, Resource}
 import cats.mtl.Handle
 import cats.syntax.all._
+
+import scala.compiletime.testing.{ErrorKind, typeCheckErrors}
+import scala.jdk.CollectionConverters._
 
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
@@ -326,6 +335,65 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
         )
       )
       .and(expect(SnapshotBudget.of(SnapshotBudget.MaxLimit, SnapshotBudget.MaxLimit).isRight, "the largest budget"))
+  }
+
+  pureTest("Scala reaches a budget only through of and Largest: no constructor, apply, copy or Mirror") {
+    val rejected = List(
+      typeCheckErrors("new SnapshotBudget(-1L, 0L)"),
+      typeCheckErrors("SnapshotBudget(-1L, 0L)"),
+      typeCheckErrors("SnapshotBudget.Largest.copy(items = -1L)"),
+      typeCheckErrors("summon[scala.deriving.Mirror.ProductOf[SnapshotBudget]]")
+    )
+    expect
+      .same(List.empty, typeCheckErrors("SnapshotBudget.of(-1L, 0L)") ++ typeCheckErrors("SnapshotBudget.Largest"))
+      .and(expect.same(List.fill(4)(List(ErrorKind.Typer)), rejected.map(_.map(_.kind))))
+  }
+
+  /** A Java compilation unit held in memory. */
+  private final class JavaSource(name: String, code: String)
+      extends SimpleJavaFileObject(URI.create(s"string:///$name.java"), JavaFileObject.Kind.SOURCE) {
+    override def getCharContent(ignoreEncodingErrors: Boolean): CharSequence = code
+  }
+
+  test("Java reaches a budget only through of and Largest: the constructor is private in the class file") {
+    val budget = "xyz.kd5ujc.accumulators.versioned.SnapshotBudget"
+    // line 4 is the only one that does not compile
+    val probe = List(
+      "final class BudgetProbe {",
+      s"  static Object checked() { return $budget.of(-1L, 0L); }",
+      s"  static Object largest() { return $budget.Largest; }",
+      s"  static Object forged() { return new $budget(-1L, 0L); }",
+      "}"
+    ).mkString("\n")
+    def compile(javac: JavaCompiler): IO[(Boolean, List[(Diagnostic.Kind, Long)])] =
+      (for {
+        diagnostics <- Resource.eval(IO.delay(new DiagnosticCollector[JavaFileObject]))
+        files <- Resource.fromAutoCloseable(
+          IO.blocking(javac.getStandardFileManager(diagnostics, Locale.ROOT, StandardCharsets.UTF_8))
+        )
+      } yield diagnostics -> files).use {
+        case (diagnostics, files) =>
+          IO.blocking(
+            javac
+              .getTask(
+                new StringWriter,
+                files,
+                diagnostics,
+                List("-proc:none", "-classpath", sys.props.getOrElse("java.class.path", "")).asJava,
+                List.empty[String].asJava,
+                List(new JavaSource("BudgetProbe", probe)).asJava
+              )
+              .call()
+              .booleanValue
+          ).map(_ -> diagnostics.getDiagnostics.asScala.toList.map(d => d.getKind -> d.getLineNumber))
+      }
+    Option(ToolProvider.getSystemJavaCompiler).fold(IO.pure(failure("no system Java compiler: the tests need a JDK"))) { javac =>
+      compile(javac).map {
+        case (compiled, found) =>
+          expect(!compiled, "the probe compiled, so Java can call the constructor")
+            .and(expect.same(List(Diagnostic.Kind.ERROR -> 4L), found))
+      }
+    }
   }
 
   test("a forged entry is refused when the reader finishes, so no unchecked entry is ever handed out") {

@@ -1,6 +1,10 @@
 """`versioned_trie_v1.json` and `refusals_v1.json` through the Python API."""
 
+import tracemalloc
+from collections.abc import Iterator, Sequence
 from typing import Final, get_args
+
+import pytest
 
 from dilf4s import Err, Ok, Value
 from dilf4s.core import Data, cbor_decode, cbor_encode
@@ -169,13 +173,74 @@ def test_a_budget_limit_is_an_int_up_to_2_53_minus_1() -> None:
         assert refusal == expected, (items, size)
 
 
-def test_restore_measures_a_chunk_before_copying_it_and_reads_no_item_after_a_refusal() -> None:
-    """A bytearray over the 4 MiB chunk limit is refused by its length, before it is copied; the item after it, which
-    is not bytes, is never reached."""
+class Pulls[T](Iterator[T]):
+    """Chunks as a stream: an iterator that records the index of each chunk the reader takes from it."""
+
+    def __init__(self, chunks: Sequence[T]) -> None:
+        self.taken: list[int] = []
+        self._chunks = chunks
+
+    def __next__(self) -> T:
+        at = len(self.taken)
+        if at == len(self._chunks):
+            raise StopIteration
+        self.taken.append(at)
+        return self._chunks[at]
+
+
+def test_restore_streams_its_chunks_taking_none_after_a_refusal() -> None:
+    """From an iterator, a snapshot restores as from a list; a refusal at a chunk takes no chunk after it, so a stream
+    over the budget is read only as far as the chunk that passes it."""
     chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
-    huge = bytearray(4 * 1024 * 1024 + 1)
-    refusal = err(Replica.restore(VT, FINAL, [chunks[0], huge, "not bytes"], ANY, ANY), "too large")  # type: ignore[type-var]
-    assert refusal == vt_errors.TooLarge(what="a snapshot chunk", limit=4 * 1024 * 1024)
+    whole = Pulls(chunks)
+    replica = ok(Replica.restore(VT, FINAL, whole, ANY, ANY), "streamed")
+    assert ok(replica.root(), "root") == ROOT
+    assert whole.taken == list(range(len(chunks)))
+    # the head, then the first state chunk, which passes a zero item budget
+    over = Pulls(chunks)
+    refusal = err(Replica.restore(VT, FINAL, over, 0, ANY), "zero items")
+    assert refusal == vt_errors.TooLarge(what="a snapshot's items", limit=0)
+    assert len(chunks) == 6, "the snapshot's six chunks: four follow the refused one"
+    assert over.taken == [0, 1], "no chunk after the refused one is taken"
+
+
+def test_restore_measures_a_chunk_before_copying_it_and_takes_no_item_after_a_refusal() -> None:
+    """A memoryview or bytearray over the 4 MiB chunk limit is refused by its length, before it is copied: no copy of
+    the view's bytes is ever allocated. The item after it, which is not bytes, is never taken."""
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    limit = 4 * 1024 * 1024
+    too_large = vt_errors.TooLarge(what="a snapshot chunk", limit=limit)
+    for huge in [memoryview(bytearray(limit + 1)), bytearray(limit + 1)]:
+        stream = Pulls([chunks[0], huge, "not bytes"])
+        tracemalloc.start()
+        try:
+            refusal = err(Replica.restore(VT, FINAL, stream, ANY, ANY), "too large")  # type: ignore[type-var]
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert refusal == too_large, type(huge)
+        assert stream.taken == [0, 1], type(huge)
+        assert peak < limit // 4, f"{type(huge).__name__}: {peak} bytes allocated, as if the chunk were copied"
+
+
+def test_restore_takes_a_list_a_tuple_or_an_iterator_and_raises_what_the_iterator_raises() -> None:
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    shapes: list[tuple[bytes, ...] | Iterator[bytes]] = [tuple(chunks), iter(chunks), (c for c in chunks)]
+    for shape in shapes:
+        assert ok(ok(Replica.restore(VT, FINAL, shape, ANY, ANY), "restores").root(), "root") == ROOT
+    mismatch = TypeMismatch(reason="expected the chunks: a list, a tuple or an iterator")
+    for not_a_stream in [set(chunks), {c: c for c in chunks}, chunks[0], range(3)]:
+        refusal = err(Replica.restore(VT, FINAL, not_a_stream, ANY, ANY), "not a stream")  # type: ignore[arg-type]
+        assert refusal == mismatch, type(not_a_stream)
+    closed = ConnectionResetError("the stream closed")
+
+    def broken() -> Iterator[bytes]:
+        yield chunks[0]
+        raise closed
+
+    with pytest.raises(ConnectionResetError) as raised:
+        Replica.restore(VT, FINAL, broken(), ANY, ANY)
+    assert raised.value is closed
 
 
 def test_state_keys_namespaces_and_their_bytes() -> None:

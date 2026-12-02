@@ -2,7 +2,7 @@ package xyz.kd5ujc.accumulators.versioned
 
 import cats.syntax.all._
 
-import scala.annotation.tailrec
+import scala.annotation.{static, tailrec}
 
 import xyz.kd5ujc.accumulators.trie.TrieHashing
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
@@ -17,7 +17,10 @@ final case class Snapshot[V, H](head: Head[V, H], entries: List[(StateKey, Canon
 
 /**
  * A receiver's budget for one snapshot (docs/specs/versioned-trie.md §7): at most `items` items and `bytes` bytes,
- * totals over the state and the history together, each limit from 0 to [[SnapshotBudget.MaxLimit]].
+ * totals over the state and the history together, each limit from 0 to [[SnapshotBudget.MaxLimit]]. Only
+ * [[SnapshotBudget.of]] and [[SnapshotBudget.Largest]] make one: not a case class, so no `apply`, `copy` or `Mirror`
+ * reaches the constructor, and they are static members of this class, so its constructor stays private in the class
+ * file (one the companion object called would be public there, open to Java).
  */
 final class SnapshotBudget private (val items: Long, val bytes: Long) {
   override def equals(other: Any): Boolean = other match {
@@ -31,18 +34,18 @@ final class SnapshotBudget private (val items: Long, val bytes: Long) {
 object SnapshotBudget {
 
   /** The largest limit: 2^53 - 1, which every implementation holds exactly. */
-  val MaxLimit: Long = (1L << 53) - 1L
+  @static val MaxLimit: Long = (1L << 53) - 1L
+
+  /** The largest budget: for a snapshot the caller already trusts to fit, such as its own. */
+  @static val Largest: SnapshotBudget = new SnapshotBudget(MaxLimit, MaxLimit)
 
   /** A limit outside 0 to [[MaxLimit]]. */
   final case class OutOfRange(resource: SnapshotResource, requested: Long)
 
-  def of(items: Long, bytes: Long): Either[OutOfRange, SnapshotBudget] =
+  @static def of(items: Long, bytes: Long): Either[OutOfRange, SnapshotBudget] =
     if (items < 0L || items > MaxLimit) OutOfRange(SnapshotResource.Items, items).asLeft
     else if (bytes < 0L || bytes > MaxLimit) OutOfRange(SnapshotResource.Bytes, bytes).asLeft
     else new SnapshotBudget(items, bytes).asRight
-
-  /** The largest budget: for a snapshot the caller already trusts to fit, such as its own. */
-  val Largest: SnapshotBudget = new SnapshotBudget(MaxLimit, MaxLimit)
 }
 
 /**
@@ -166,17 +169,16 @@ final class SnapshotReader[V, H] private (
   private def malformed[A](reason: SnapshotRefusal): Either[VersionedTrieError, A] =
     VersionedTrieError.Malformed(MalformedReason.Snapshot(reason)).asLeft[A]
 
-  /** The total after a chunk's `amount`, refused when it would pass `limit` (totals stay within 2^53 - 1 + a chunk). */
   /**
-   * The total after a chunk's `amount`, refused when it would pass `limit`. Compared without overflow, and the total
-   * reached saturates, so even a budget built around [[SnapshotBudget.of]] (from Java) cannot wrap.
+   * The total after a chunk's `amount`, refused when it would pass `limit`. A limit is at most 2^53 - 1 (no budget is
+   * made any other way) and a chunk's amount is far below 2^62, so neither `limit - total` nor the sum can overflow.
    */
   private def charge(resource: SnapshotResource, total: Long, amount: Long, limit: Long): Either[VersionedTrieError, Long] =
-    if (amount <= limit - total) (total + amount).asRight
-    else {
-      val reached = if (total > Long.MaxValue - amount) Long.MaxValue else total + amount
-      VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(resource, reached), limit).asLeft
-    }
+    Either.cond(
+      amount <= limit - total,
+      total + amount,
+      VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(resource, total + amount), limit)
+    )
 
   private def sized(n: Int, what: SnapshotPart): Either[VersionedTrieError, Unit] =
     if (n < 1 || n > VersionedTrie.MaxChunkEntries) malformed(SnapshotRefusal.ChunkSize(what, n, VersionedTrie.MaxChunkEntries))

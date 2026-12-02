@@ -987,9 +987,10 @@ impl PyReplica {
         call(py, || Ok(Bound::new(py, Self(vt_of(vt)?.vt.empty_replica()))?.into_any()))
     }
 
-    /// A replica restored from snapshot chunks (their CBOR, in order), every check of the snapshot reader against
-    /// `trusted` within a budget of `max_items` items and `max_bytes` bytes, and both roots rebuilt. Each chunk is read,
-    /// decoded and checked before the next is read; none is kept but by the reader.
+    /// A replica restored from snapshot chunks (their CBOR, in order: a list, a tuple, or an iterator such as a
+    /// generator streaming them), every check of the snapshot reader against `trusted` within a budget of `max_items`
+    /// items and `max_bytes` bytes, and both roots rebuilt. Each chunk is read, decoded and checked before the next is
+    /// taken; none is kept but by the reader, and none is taken after a refusal.
     #[staticmethod]
     fn restore(
         vt: &Bound<'_, PyAny>,
@@ -1006,6 +1007,7 @@ impl PyReplica {
             let objs = items_lazily(chunks, "the chunks")?;
             let mut reader = t.vt.restore(&head, budget).map_err(fail(py))?;
             for c in objs {
+                let c = c?;
                 // measured before it is copied, and a fresh read each: a chunk's copy, if it needs one, is dropped
                 // once it is fed; no item after a refused one is reached
                 reader.admit(bytes_len(&c)?).map_err(fail(py))?;

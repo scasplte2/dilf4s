@@ -19,7 +19,9 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyUnicodeEncodeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyInt, PyList, PyMemoryView, PyString, PyTuple, PyType};
+use pyo3::types::{
+    PyBool, PyByteArray, PyBytes, PyDict, PyInt, PyIterator, PyList, PyMemoryView, PyString, PyTuple, PyType,
+};
 
 use crate::value::PyValue;
 
@@ -510,17 +512,26 @@ pub(crate) fn items<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Vec<Boun
     obj.cast::<PyList>().map(|l| l.iter().collect()).map_err(|_| not_items(obj.py(), what))
 }
 
-/// The items of a sequence argument, one at a time, none collected: a list's items as it holds them when each is
-/// reached, or a tuple's.
-pub(crate) fn items_lazily<'py>(
-    obj: &Bound<'py, PyAny>,
-    what: &str,
-) -> Result<Box<dyn Iterator<Item = Bound<'py, PyAny>> + 'py>, Fail<'py>> {
+/// A stream argument's items, each taken when it is wanted, or what taking it raised.
+pub(crate) type Items<'py> = Box<dyn Iterator<Item = Result<Bound<'py, PyAny>, Fail<'py>>> + 'py>;
+
+/// The items of a stream argument, one at a time, none collected: a list's items as it holds them when each is
+/// reached, a tuple's, or an iterator's (a generator's, say) as it yields them. A list or tuple is read as
+/// [`not_items`] says, running no caller code. An iterator is the one argument whose code runs: a stream (as
+/// TypeScript's `Replica.restore` takes an `Iterable`), so a caller need not hold a whole snapshot to have it read
+/// within a budget. Its `__next__` runs when the next item is wanted and never after a refusal, while the call holds
+/// nothing of an earlier item; what it raises is raised unchanged. Anything else is a `TypeMismatch`.
+pub(crate) fn items_lazily<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Items<'py>, Fail<'py>> {
     if let Ok(t) = obj.cast::<PyTuple>() {
-        return Ok(Box::new(t.clone().into_iter()));
+        return Ok(Box::new(t.clone().into_iter().map(Ok)));
     }
-    let list = obj.cast::<PyList>().map_err(|_| not_items(obj.py(), what))?;
-    Ok(Box::new(list.clone().into_iter()))
+    if let Ok(l) = obj.cast::<PyList>() {
+        return Ok(Box::new(l.clone().into_iter().map(Ok)));
+    }
+    let stream = obj
+        .cast::<PyIterator>()
+        .map_err(|_| mismatch(obj.py(), &alloc::format!("expected {what}: a list, a tuple or an iterator")))?;
+    Ok(Box::new(stream.clone().map(|item| item.map_err(Fail::Internal))))
 }
 
 /// The items of a sequence argument holding at most `max`, or the count of one holding more, which is refused by its
