@@ -148,3 +148,15 @@ describe("pmt_verify binds the program's depth", () => {
     expect(count).toStrictEqual({ kind: "Arity", op: "pmt_verify", expected: { kind: "Exactly", count: 5 }, actual: 4, message: messageOf(count) });
   });
 });
+
+describe("cheap checks first (conformance.md, decoding order)", () => {
+  it("refuses an rfc6962 leaf that is not bytes before the proof is decoded", () => {
+    const head = { object: { root: { unhex: `0x${"00".repeat(32)}` }, size: 1 } };
+    const p = expectOk(parse(JSON.stringify({ merkle_verify: [head, "a", 1, "rfc6962"] })), "program");
+    const o = expectOk(evaluate(p, expectOk(parseValue("null"), "data"), { gasLimit: MAX_GAS_LIMIT }), "evaluates");
+    expect(outcome(o)).toBe("error Type op merkle_verify cause none");
+    // the native payload: the leaf's kind in its role, never the proof's Merkle Encoding
+    const e = expectErr(o.result, "a text rfc6962 leaf");
+    expect(e).toStrictEqual({ kind: "Type", op: "merkle_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: "rfc6962Leaf" }, message: messageOf(e) });
+  });
+});

@@ -54,7 +54,7 @@ object Proofs {
     as.asScala.to(LazyList).foldLeftM(Vector.empty[B])((done, a) => f(a, done.size).map(done :+ _))
 
   /**
-   * A trusted root for a verifier that checks its width itself, after the key and the claims: copied only at the
+   * A trusted root for a verifier that checks its width itself, before its other arguments: copied only at the
    * digest's width. A root of any other width is passed as a view, which the verifier only measures before refusing it.
    */
   private def rootBytes[H](root: Array[Byte])(using h: Hasher[H]): ByteVector =
@@ -312,9 +312,9 @@ object Proofs {
   }
 
   /**
-   * `TrieProofs.verify`: the proof decoded and its root recomputed under `m`; another root is `RootMismatch`. The proof
-   * is decoded and its structure checked before the root is read, so a root of another width is no root of this trie:
-   * `RootMismatch` naming it by its length (docs/specs/conformance.md §8), as the TypeScript and Python SDKs answer.
+   * `TrieProofs.verify`: the proof decoded and its root recomputed under `m`; another root is `RootMismatch`. The
+   * caller's root is checked first: one of the wrong width is `Encoding`, naming the root, before the proof is decoded
+   * (docs/specs/conformance.md, "Decoding order").
    */
   def trieCheck(a: Algorithm, m: KeyMode, root: Array[Byte], proof: CanonicalValue): Result[VerifiedTrie, JTrieError] =
     trieCheckOf(Hashes.hasher(a), m, root, proof)
@@ -327,14 +327,9 @@ object Proofs {
     }
     Values.result(
       for {
+        r <- digestOf[H](root).leftMap(e => Errors.trieError(trieDigest(TrieError.DigestSubject.Root)(e)))
         p <- TrieProofs.decode[H](proof).leftMap(Errors.trieError)
-        v <-
-          if (root.length.toLong == h.outputSize)
-            digestOf[H](root)
-              .leftMap(trieDigest(TrieError.DigestSubject.Root))
-              .flatMap(TrieProofs.verify(m, _, p))
-              .leftMap(Errors.trieError)
-          else TrieProofs.computedRoot(m, p).leftMap(Errors.trieError).flatMap(Errors.trieRootWidth(root.length, _).asLeft)
+        v <- TrieProofs.verify(m, r, p).leftMap(Errors.trieError)
       } yield
         new VerifiedTrie(
           key =>
@@ -404,7 +399,7 @@ object Proofs {
 
   /**
    * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in `[from, until)`, checked in
-   * the order of `verifyPrefixClaims`: each entry's key against the mode, the claims' weight, then the root, the proof.
+   * the order of `verifyPrefixClaims`: the root, each entry's key against the mode, the claims' weight, then the proof.
    */
   def trieRangeVerify(
     a:       Algorithm,
@@ -430,6 +425,7 @@ object Proofs {
     val upper = Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv(_).bits)
     trie(
       for {
+        r <- TrieProofs.trustedRoot[H](rootBytes[H](root))
         paths <- pairs(entries).traverse {
           case (k, v) =>
             if (v == CanonicalValue.CNull) (TrieError.Encoding(TrieError.EncodingReason.NullEntryValue): TrieError).asLeft
@@ -440,7 +436,6 @@ object Proofs {
           case (p, v) =>
             ValueCommitment.source(v).bimap(e => TrieError.TooLarge(e.limit): TrieError, s => p -> summon[TrieHashing[H]].valueOf(s))
         }
-        r <- digestOf[H](root).leftMap(trieDigest(TrieError.DigestSubject.Root))
         p <- TrieProofs.decode[H](proof)
         v <- TrieProofs.verify(m, r, p) match {
           case Right(v)                           => Option(v).asRight

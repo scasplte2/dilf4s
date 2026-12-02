@@ -176,6 +176,17 @@ describe("versioned trie checks", () => {
     expect(expectErr(vt.verifyHistoricalKey(root, byName("version-3-never-committed"), 3n), "never committed").kind).toBe("UnknownVersion");
   });
 
+  it("cheap checks first: a trusted root of the wrong width is Malformed, naming it, before the proof is read", () => {
+    const short = root.slice(1);
+    const width = { kind: "Malformed", reason: "the root is 32 bytes, got 31" };
+    expect(expectErr(vt.verifyHead(short, byName("current-keys")), "a 31-byte root, a proof with no history")).toEqual(width);
+    expect(expectErr(vt.verifyState(short, byName("key-at-version-1")), "a 31-byte root, a historical proof")).toEqual(width);
+    expect(expectErr(vt.verifyVersion(new Uint8Array(33), byName("current-keys"), 1n), "a 33-byte root, a proof with no at")).toEqual({ kind: "Malformed", reason: "the root is 32 bytes, got 33" });
+    expect(expectErr(vt.verifyHistoricalKey(short, byName("version-3-never-committed"), 3n), "a 31-byte root, a version never committed")).toEqual(width);
+    expect(expectErr(vt.verifyVersions(short, byName("current-keys"), 0n, null, []), "versions: a 31-byte root")).toEqual(width);
+    expect(expectErr(vt.verifyAsOf(short, byName("current-keys"), 1n), "as of: a 31-byte root")).toEqual(width);
+  });
+
   it("a head that does not hash to the root, and a top trie of another head", () => {
     const p = byName("head");
     const forgedHead = { ...p.head, stateRoot: vt.hashing.empty };

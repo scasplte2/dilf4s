@@ -55,7 +55,7 @@ type C<T> = Result<T, VersionedRefusal>;
 const malformed = (reason: string): R<never> => err({ kind: "Malformed", reason });
 const notCovered = (what: string): R<never> => err({ kind: "NotCovered", what });
 const viaTrie = <T>(r: Result<T, trie.TrieError>): R<T> => (r.ok ? r : err({ kind: "Trie", error: r.error }));
-// a trusted root of the wrong width is the caller's: named by its length, never hex-encoded whole (conformance.md section 8)
+// a claimed root of the wrong width (a delta's) is named by its length, never hex-encoded whole (conformance.md section 8)
 const mismatch = (component: Component, expected: Measured, computed: Uint8Array): R<never> =>
   err({ kind: "RootMismatch", component, expected: rootText(expected, computed.length), computed: toHexOf(computed) });
 
@@ -68,6 +68,14 @@ const versionHex = (key: Uint8Array): models.proofsErrors.VersionKeyHex => toHex
 
 /** A root as a refusal names it: its hex at the digest's width, otherwise its length (an oversized one's, uncopied). */
 const rootText = (root: Measured, width: number): string => (isSized(root, width) ? toHexOf(root) : `a root of ${root.length.toString()} bytes`);
+
+/**
+ * A caller's trusted root narrowed to a digest of `size` bytes, or `Malformed` naming it by its length (an oversized
+ * one's, uncopied, so it is never hex-encoded whole): refused before the proof is read, decoded or hashed (cheap checks
+ * first, conformance.md sections 5 and 8).
+ */
+const trustedRoot = (root: Measured, size: number): R<Uint8Array> =>
+  isSized(root, size) ? ok(root) : malformed(`the root is ${size.toString()} bytes, got ${root.length.toString()}`);
 
 // ------------------------------------------------------------------ keys (section 2)
 
@@ -1009,13 +1017,15 @@ export class VersionedTrie<V> {
     return proof === undefined ? malformed(`the proof has no ${what} proof`) : viaTrie(TRIE.check(this.hashing, mode, root, proof));
   }
 
-  /** The checked arguments every rule starts from: a root (a plain view) and a proof (a frozen copy). */
-  #args(root: unknown, proof: unknown): Result<readonly [Measured, MeasuredProof<V>], TypeMismatch> {
+  /** The checked arguments every rule starts from: a root (a plain view, of the digest's size) and a proof (a frozen copy). */
+  #args(root: unknown, proof: unknown): C<readonly [Uint8Array, MeasuredProof<V>]> {
     // the trusted root copied first: the proof's getters, and a caller's version key later, are caller code
     const r = digestField(root, this.hashing.size);
     if (r === undefined) return err(NOT_BYTES);
     const p = proofArg<V>(proof, this);
-    return p.ok ? ok([r, p.value]) : p;
+    if (!p.ok) return p;
+    const t = trustedRoot(r, this.hashing.size);
+    return t.ok ? ok([t.value, p.value]) : t;
   }
 
   /**
@@ -1023,18 +1033,21 @@ export class VersionedTrie<V> {
    * proof's fields are read: a proof's getter (caller code) cannot change the query, which is only ever used as these
    * bytes from then on.
    */
-  #asking(root: unknown, u: V): C<readonly [Measured, Uint8Array]> {
+  #asking(root: unknown, u: V): C<readonly [Uint8Array, Uint8Array]> {
     const r = digestField(root, this.hashing.size);
     if (r === undefined) return err(NOT_BYTES);
+    // the root's width before the version's encoding: each caller argument's shape in order (conformance.md section 5)
+    const t = trustedRoot(r, this.hashing.size);
+    if (!t.ok) return t;
     const k = this.versionKey.encode(u);
-    return k.ok ? ok([r, k.value]) : k;
+    return k.ok ? ok([t.value, k.value]) : k;
   }
 
   /**
    * Rule 1: the head binds to `root`, and the proof's top trie holds the head's values in slots 0x00..0x02. The head,
    * with its version's key, encoded once here and used as these bytes from then on.
    */
-  #bind(root: Measured, proof: MeasuredProof<V>): C<{ readonly head: Head<V>; readonly vkey: Uint8Array }> {
+  #bind(root: Uint8Array, proof: MeasuredProof<V>): C<{ readonly head: Head<V>; readonly vkey: Uint8Array }> {
     // the head's version encoded once: its root, its slot and every history check after use these bytes, so a version
     // (a caller's object, a Proxy) is never read again
     const encoded = this.versionKey.encode(proof.head.version);
@@ -1046,8 +1059,7 @@ export class VersionedTrie<V> {
     const head = sized.value;
     const claimed = this.#rootOf(vkey, head);
     if (!claimed.ok) return claimed;
-    // a trusted root past the digest's size (Oversized) matches no head's root
-    if (!isMeasuredBytes(root) || !bytesEqual(claimed.value, root)) return mismatch("root", root, claimed.value);
+    if (!bytesEqual(claimed.value, root)) return mismatch("root", root, claimed.value);
     const top = this.#verified(this.topMode, root, "top", proof.top);
     if (!top.ok) return top;
     const slots: readonly (readonly [Uint8Array, Uint8Array])[] = [

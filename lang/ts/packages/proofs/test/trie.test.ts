@@ -90,9 +90,10 @@ describe("trie_v1.json", () => {
       expect(expectOk(trie.verify(T, mode, other, proof), "verdict")).toBeNull();
       const mismatch = expectErr(trie.check(T, mode, other, proof), "mismatch");
       expect(mismatch.kind).toBe("RootMismatch");
-      // conformance.md section 8: a root of the wrong width is named by its length, never hex-encoded whole
+      // conformance.md sections 5 and 8: a root of the wrong width is the root's Encoding, before the proof is hashed,
+      // and named by its length, never hex-encoded whole
       const huge = expectErr(trie.check(T, mode, new Uint8Array(1 << 20), proof), "a 1 MiB root");
-      expect(huge).toMatchObject({ kind: "RootMismatch", expected: "a root of 1048576 bytes" });
+      expect(huge).toEqual({ kind: "Encoding", reason: "the root is 32 bytes, got 1048576" });
     });
   });
 });
@@ -206,6 +207,27 @@ describe("JLVM trie operations", () => {
     // a leaf ending off a byte boundary in variable mode
     const oddLeaf = records([{ s: segment(7n, [0x60]), v: v1 }]);
     expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, oddLeaf), "odd leaf").kind).toBe("InvalidProof");
+  });
+
+  it("cheap checks first: a root of the wrong width is Encoding, before the key, the claims and the proof", () => {
+    let heavy: Value = Value.null;
+    for (let i = 0; i < 30; i++) heavy = expectOk(Value.array([heavy, heavy]), "array");
+    const short = root.slice(1);
+    const rootWidth = (n: number): unknown => ({ kind: "Encoding", reason: `the root is 32 bytes, got ${n.toString()}` });
+    expect(expectErr(trie.trieVerify(T, variable, short, Uint8Array.of(0x61), heavy, full), "a 31-byte root, a claim over the cap")).toEqual(rootWidth(31));
+    expect(expectErr(trie.trieVerify(T, fixed2, short, Uint8Array.of(0x61), null, full), "a 31-byte root, a key the mode refuses")).toEqual(rootWidth(31));
+    expect(expectErr(trie.trieVerify(T, variable, new Uint8Array(33), Uint8Array.of(0x61), null, Value.null), "a 33-byte root, a proof that does not decode")).toEqual(rootWidth(33));
+    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61), heavy, full), "a key the mode refuses, a claim over the cap")).toEqual({
+      kind: "InvalidKey",
+      reason: "fixed(2) mode needs 2-byte keys, got 1",
+    });
+    expect(expectErr(trie.triePrefixVerify(T, variable, short, new Uint8Array(0), [[Uint8Array.of(0x61), heavy]], full), "prefix: a 31-byte root, claims over the cap")).toEqual(rootWidth(31));
+    expect(expectErr(trie.trieRangeVerify(T, variable, short, new Uint8Array(0), null, [[Uint8Array.of(0x61), heavy]], full), "range: a 31-byte root, claims over the cap")).toEqual(rootWidth(31));
+    // check and verify: a proof the mode forbids against a root of the wrong width is the root's refusal, never RootMismatch
+    const p = expectOk(trie.TrieProof.decode(T, full), "decodes");
+    expect(expectErr(trie.check(T, fixed2, short, p), "check: a 31-byte root, a proof the mode forbids")).toEqual(rootWidth(31));
+    expect(expectErr(trie.verify(T, fixed2, short, p), "verify: a 31-byte root, a proof the mode forbids")).toEqual(rootWidth(31));
+    expect(expectErr(trie.check(T, variable, new Uint8Array(33), p), "check: a 33-byte root")).toEqual(rootWidth(33));
   });
 
   it("malformed records are Encoding errors", () => {

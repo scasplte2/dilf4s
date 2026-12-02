@@ -255,8 +255,9 @@ order, then each removed key; a head's `v`, `s`, then `h`; a history chunk's ver
 Every check is against a trusted root `R` and the configured width `w`. "Not covered" (a proof that reaches a stub
 where the query needs an answer) is an error, never a negative answer.
 
-1. **Binding.** The head's top trie must hash to `R`, and the proof's top trie must verify against `R` with slots
-   `0x00`, `0x01` and `0x02` present and holding the head's values.
+1. **Binding.** In this order: the head's top trie must hash to `R` (`RootMismatch`, component `root`), then the
+   proof's top trie must verify against `R`, then its slots `0x00`, `0x01` and `0x02` must be present and hold the
+   head's values (`conformance.md` §5, "Decoding order").
 2. **Current state.** No `at`; the state part verifies against `stateRoot`. A key is present with `valueHash(commit(x))`,
    or absent. A namespace or range listing is complete.
 3. **Version `u`.** `at.v = vkey(u)`. The history part verifies against `historyRoot`, and `vkey(u)` is either present

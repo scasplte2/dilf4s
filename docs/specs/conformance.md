@@ -141,25 +141,50 @@ so they need no weight check. The JLVM's proof operations surface the refusal as
 Merkle leaf, a trie value, the values of a claimed listing) are hashed by their commitment, which costs O(their
 weight). Together they must weigh at most `MaxProofWeight`: heavier is `TooLarge` with that `limit` (`Crypto` in the
 JLVM), refused from their cached weights before any is hashed and before the proof is decoded. A listing's values are
-summed, so many entries sharing one heavy value are refused as a whole. In the boolean forms the arguments that say what is
-asked are checked first (a Merkle tree head, a trie mode, a key's validity, an entry's shape), then the claims, then a
-trie's root and the proof, each step only once the last has passed, so a refused claim costs no decoding. A Merkle
+summed, so many entries sharing one heavy value are refused as a whole. In the boolean forms the arguments are checked
+in the order "Decoding order" below gives (a Merkle tree head, a trie mode and root, a key's validity, an entry's
+shape), then the claims, then the proof, each step only once the last has passed, so a refused claim costs no
+decoding. A Merkle
 leaf given as raw bytes (RFC 6962) weighs one more than its length. The versioned trie's `holds` already answers
 `false` in O(1) for a claim no commit accepts (over 1 MiB), which is stricter.
 
-**Decoding order.** A decoder refuses a record with several faults for the first in a fixed order, the same in every
-implementation. It runs in two stages: first the record's **shape**, as its schema in `shared/schemas` states it, is
-checked whole (any shape fault is the family's malformed kind, `Encoding` or `Malformed`, before any field's meaning is
-read); then each field's **meaning**, in this order: a Merkle proof's path digests before its index and sizes; a trie
-proof's records in order, its structure before its root (`InvalidProof` before `RootMismatch`); a Merkle path's length
-before its root; a Poseidon proof's siblings before its position; the versioned trie's records in the order
-`versioned-trie.md` §5 gives. Within canonical CBOR, a bignum's faults come in the order `canonical-encoding.md` §2
+**Decoding order.** Cheap checks come first. A verifier or decoder refuses a call with several faults for the first in
+a fixed order, the same in every implementation, in three stages:
+
+1. **The caller's arguments**, each by its own shape, in argument order, before any untrusted input is decoded or
+   hashed. An SDK's checks of its host language's types at its boundary (an argument that is not of the API's type,
+   `TypeMismatch` in TypeScript) come before this stage and are not a family's refusal. These are the O(1) checks: a digest's width (a trusted root, an old or new root, a tree head's root, a leaf
+   or value hash), a key's length against its mode, a size, index, depth, count or range, a mode or profile. A digest
+   argument of the wrong width is the family's malformed kind (`Encoding`; the versioned trie's `Malformed`) for that
+   argument, naming it (the root, the old root, the new root, the head's root, the leaf hash) with the digest's width
+   and the argument's, never a `RootMismatch` and never after the proof is read; the JLVM's proof operations refuse it as a `Crypto` error caused by the hash
+   family's `InvalidLength`, naming the argument's role. Claimed values (a leaf, a value, a listing's entries) are then
+   checked in their own order (an entry's null value, then its key), and last their weight together against
+   `MaxProofWeight` (`TooLarge`, before any is hashed). So `trie_verify` checks the root, the key, then the claim;
+   `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds, then the entries; `merkle_verify`
+   the head, then the leaf.
+2. **The untrusted input's shape.** The record (a proof, head, delta or chunk) is checked whole, as its schema in
+   `shared/schemas` states it: any shape fault, the weight cap on a proof included, is the family's malformed kind,
+   `Encoding` or `Malformed`, before any field's meaning is read.
+3. **Its meaning**, field by field, in this order: a Merkle proof's path digests before its index and sizes; a trie
+   proof's records in order, its structure before its root (`InvalidProof` before `RootMismatch`); a Merkle path's
+   length before its root; a Poseidon proof's siblings before its position; the versioned trie's records in the order
+   `versioned-trie.md` §5 gives. A proof's root comparison (`RootMismatch`) comes after its own structure: a
+   well-formed proof of another root. The versioned trie binds its head to the trusted root first, as
+   `versioned-trie.md` §6 rule 1 orders it: it compares the root its head derives with the trusted root
+   (`RootMismatch`, component `root`), then verifies the proof's embedded `fixed(1)` top trie against that root (a
+   refusal there is `Trie`, caused by the trie's kind), then the top trie's slots `0x00`, `0x01` and `0x02`
+   (`NotCovered`, or `Malformed` for a slot that does not hold the head's value). Only then does it read the history
+   and state tries' structure, in the order `versioned-trie.md` §5 gives.
+
+Within canonical CBOR, a bignum's faults come in the order `canonical-encoding.md` §2
 gives (the wrapped item's head, that it is a byte string, present in full, in canonical form, then its width), and a rational's faults in the order it
 gives: its pair, its numerator then the numerator's width, its denominator then the denominator's width, the
 denominator's range, and lowest terms last (so a part too wide is `RationalTooWide` even when the denominator is below 2
 or the rational is not in lowest terms; `canonical_encoding_v1.json`'s `cborRejections` pin each pair). The refusal
-vectors pin each pair of faults that would otherwise answer differently, shape against meaning as well as meaning
-against meaning.
+vectors pin each pair of faults that would otherwise answer differently: an argument against the input (a root of the
+wrong width against a proof that does not decode, is malformed, or is over the cap, and against a claim over the cap),
+argument against argument, shape against meaning, and meaning against meaning.
 
 **Codec order.** Canonical CBOR and canonical JSON are refused in the orders `canonical-encoding.md` §2 and §3 state:
 one pass in reading order, the first fault met is the refusal, a container that would pass the depth limit is refused
@@ -379,17 +404,17 @@ outcome, and `"accepted"` means every step succeeded.
 | `vt-chunk` | `zeros` | decode a snapshot chunk of that many zero bytes |
 | `vt-delta` | `input` | decode a delta |
 | `vt-proof` | `input` | decode a proof |
-| `vt-state` | `root`, `input`, `stateKey` | decode the proof, verify the current state against `root`, look up the key |
-| `vt-historical` | `root`, `input`, `at`, `stateKey` | decode the proof, verify the state at version `at`, look up the key |
+| `vt-state` | `root`, `input`, `stateKey` | the root's length (`Malformed`), decode the proof, verify the current state against `root`, look up the key |
+| `vt-historical` | `root`, `input`, `at`, `stateKey` | the root's length (`Malformed`), decode the proof, verify the state at version `at`, look up the key |
 | `vt-replica` | `inputs` | from an empty replica, decode and apply each delta in order |
-| `merkle-inclusion` | `root`, `leafHash`, `input` | decode the proof, check it (SHA-256, tagged profile) |
-| `merkle-consistency` | `oldRoot`, `root`, `input` | decode the proof, check it |
-| `trie-lookup` | `mode`, `root`, `key`, `input` | decode the proof, check it against `root` under `mode`, the key's path, look the key up |
+| `merkle-inclusion` | `root`, `leafHash`, `input` | the root's length, the leaf hash's length, decode the proof, check it (SHA-256, tagged profile) |
+| `merkle-consistency` | `oldRoot`, `root`, `input` | the old root's length, the root's length, decode the proof, check it |
+| `trie-lookup` | `mode`, `root`, `key`, `input` | the root's length, decode the proof, check it against `root` under `mode`, the key's path, look the key up |
 | `poseidon-proof` | `input` | decode the proof |
 | `merkle-verify` | `root`, `size`, `claim`, `input` | `merkle_verify`: the head (the root's length), the leaf claim's weight, decode the proof, the size, check it (tagged profile) |
-| `trie-verify` | `mode`, `root`, `key`, `claim` (absent: absence), `input` | `trie_verify`: the key's path, the claim's weight, the root's length, decode the proof, check it against `root`, look the key up |
+| `trie-verify` | `mode`, `root`, `key`, `claim` (absent: absence), `input` | `trie_verify`: the root's length, the key's path, the claim's weight, decode the proof, check it against `root`, look the key up |
 | `vt-commit` | `batch` | commit the batch at version 1 to an empty store: what each value's depth and weight alone refuse, the weight of the delta it would serve (no parent; the head's version key and both roots at their widths) against `MaxProofWeight`, then each value's `checkValue`. An SDK without a store checks the same, building that delta |
-| `trie-prefix-verify` | `mode`, `root`, `prefix`, `entries`, `input` | `trie_prefix_verify`: each entry's key and value, the values' weight together, the root's length, decode the proof, check it, list the prefix |
+| `trie-prefix-verify` | `mode`, `root`, `prefix`, `entries`, `input` | `trie_prefix_verify`: the root's length, each entry's key and value, the values' weight together, decode the proof, check it, list the prefix |
 
 Versioned-trie checks use the default version key (8 bytes) and SHA-256.
 
@@ -449,8 +474,8 @@ is a fresh copy, never a view of the caller's text (an engine may keep a slice's
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
 | Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | within the signed 64-bit range, as the reference's `Long`: TypeScript saturates a wider caller value |
 | versioned trie `VersionNotIncreasing`, `UnknownVersion`, `CommitRewrite`, `NotRetained`, `VersionConflict` | `head`, `next`, `version`, `expected`, `actual` | a version key's full lowercase hex: at most 2048 characters, the width being the verifier's configuration (below) |
-| trie and versioned-trie `RootMismatch` (wire and text-based SDKs) | `expected` | the trusted root's hex at the digest's width; any other width by its length |
-| Scala Merkle and trie `RootMismatch`, trie `MissingNode` (Scala's versioned-trie `RootMismatch` holds optional bytes, absent as `None`) | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter. Java's `Trie.check` takes the root as bytes of any width: one of another width is `RootMismatch` after the proof's own checks, its `expected` the root's length as in the row above |
+| trie and versioned-trie `RootMismatch` (wire and text-based SDKs) | `expected` | the trusted root's hex, at the digest's width: a root of any other width is refused first, as the family's malformed kind (trie `Encoding`, versioned-trie `Malformed`; §5, "Decoding order") |
+| Scala Merkle and trie `RootMismatch`, trie `MissingNode` (Scala's versioned-trie `RootMismatch` holds optional bytes, absent as `None`) | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter. Java's `Trie.check` takes the root as bytes of any width: one of another width is `Encoding`, naming the root, before the proof is decoded |
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
 | signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
 
@@ -489,8 +514,8 @@ checked wrapper of a caller's key) before a refusal names it.
 - *Free text and raw-string fields.* Messages are not normative (§2). Generated decoders pass their own messages as
   text, so `DecodeFailure.reason` and `TypeMismatch.reason` (in every SDK but Scala, whose reasons are typed:
   `DecodeReason` and `SchemaReason`) and the other free-text fields, and raw-string fields such as
-  a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length;
-  Scala's Merkle and trie families hold roots as bytes, in the table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
+  a `RootMismatch`'s `expected` (the trusted root's hex; Scala's Merkle and trie families hold roots as bytes, in the
+  table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
   codec's expected literal is a schema constant, quoted as it is (Scala previews an expected text literal and writes an
   expected integer literal, an `Int`, as its digits); a refused integer is named by its bit length. Scala
