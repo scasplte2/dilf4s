@@ -8,8 +8,16 @@ reference's, and the shared vectors in `shared/vectors` hold for it as they do f
 
 - **No exceptions.** Every fallible call returns a sealed `Result<T, E>`, `Ok` or `Err`, so a `switch` over one is
   exhaustive. The refusals are the reference's error families (`xyz.kd5ujc.dilf4s.error`), one sealed interface per
-  family and one record per kind, with the kinds and fields of `shared/schemas/*-errors.cddl`. A null argument is the
-  shared `TypeMismatch`, which is a member of every family, as in the TypeScript SDK.
+  family and one record per kind, with the kinds and fields of `shared/schemas/*-errors.cddl`. Each family's `kind()`
+  is its own closed `enum Kind`, in the schema's order, so a `switch` over kinds is exhaustive too; `Kind.wire()` is
+  the name the schema and the vectors write, for presentation and the wire only.
+- **A null argument is a value.** Each family that a call taking a reference returns has its own `TypeMismatch`
+  record (`HashError.TypeMismatch`, `MerkleError.TypeMismatch`, ...), naming the argument by its role: `Argument`,
+  the parameter's name as a closed enum (`Argument.VERIFYING_KEY`). A call checks each argument for null in O(1), in
+  parameter order, then the parts of each (a list's elements, a record's components), and names the first that is
+  absent. `CanonicalError.TypeMismatch` holds a `Mismatch`: a null argument, a zero denominator (`Value.number`), or
+  the reference's typed `SchemaReason` (a scale bound outside `0..Json.MAX_SCALE`). A null value to render is
+  `RenderError.Canonical` holding that `TypeMismatch`.
 - **Records** for data, **sealed interfaces** for choices, `Optional` for absence, unmodifiable `List`s and `Map`s.
 - **Arrays are copied** at the boundary in both directions: changing an array you passed or got changes nothing.
 - **No Scala type** in any public signature (a test scans the API by reflection). The conversions from the reference's

@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +74,8 @@ public final class VersionedTrie {
      * @return the hash, empty, or the refusal
      */
     public Result<Optional<byte[]>, VersionedTrieError> lookup(String key) {
-      return key == null ? Result.err(Wrap.nullArgument("a key")) : scala.lookup(key);
+      return Args.of(KEY, key)
+        .then(VersionedTrieError.TypeMismatch::new, () -> scala.lookup(key));
     }
 
     /**
@@ -83,7 +86,8 @@ public final class VersionedTrie {
      * @return the verdict, or the refusal
      */
     public Result<Boolean, VersionedTrieError> holds(String key, Optional<Value> value) {
-      return key == null || value == null ? Result.err(Wrap.nullArgument("a key and a value")) : scala.holds(key, value.map(Wrap::scala));
+      return Args.of(KEY, key).and(VALUE, value)
+        .then(VersionedTrieError.TypeMismatch::new, () -> scala.holds(key, value.map(Wrap::scala)));
     }
 
     /**
@@ -93,7 +97,8 @@ public final class VersionedTrie {
      * @return the listing, or the refusal
      */
     public Result<List<Map.Entry<String, byte[]>>, VersionedTrieError> namespace(String namespace) {
-      return namespace == null ? Result.err(Wrap.nullArgument("a namespace")) : scala.namespace(namespace).map(List::copyOf);
+      return Args.of(NAMESPACE, namespace)
+        .then(VersionedTrieError.TypeMismatch::new, () -> scala.namespace(namespace).map(List::copyOf));
     }
 
     /**
@@ -105,7 +110,8 @@ public final class VersionedTrie {
      * @return the listing, or the refusal
      */
     public Result<List<Map.Entry<String, byte[]>>, VersionedTrieError> range(String from, Optional<String> until) {
-      return from == null || until == null ? Result.err(Wrap.nullArgument("bounds")) : scala.range(from, until).map(List::copyOf);
+      return Args.of(FROM, from).and(UNTIL, until)
+        .then(VersionedTrieError.TypeMismatch::new, () -> scala.range(from, until).map(List::copyOf));
     }
   }
 
@@ -116,7 +122,8 @@ public final class VersionedTrie {
    * @return the key, or the refusal
    */
   public static Result<String, StateKeyError> stateKey(String key) {
-    return key == null ? Result.err(Wrap.nullArgument("a key")) : Proofs.stateKey(key);
+    return Args.of(KEY, key)
+      .then(StateKeyError.TypeMismatch::new, () -> Proofs.stateKey(key));
   }
 
   /**
@@ -126,7 +133,8 @@ public final class VersionedTrie {
    * @return the namespace, or the refusal
    */
   public static Result<String, StateKeyError> namespace(String namespace) {
-    return namespace == null ? Result.err(Wrap.nullArgument("a namespace")) : Proofs.namespace(namespace);
+    return Args.of(NAMESPACE, namespace)
+      .then(StateKeyError.TypeMismatch::new, () -> Proofs.namespace(namespace));
   }
 
   /**
@@ -148,7 +156,8 @@ public final class VersionedTrie {
    * @return the version, or the refusal
    */
   public static Result<Long, VersionedTrieError> version(int width, byte[] key) {
-    return key == null ? Result.err(Wrap.nullArgument("a key")) : Proofs.versionOf(width, key);
+    return Args.of(KEY, key)
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.versionOf(width, key));
   }
 
   /**
@@ -161,9 +170,8 @@ public final class VersionedTrie {
    * @return the state, or the refusal
    */
   public static Result<State, VersionedTrieError> verifyState(int width, Hashing.Algorithm algorithm, byte[] root, Value proof) {
-    return algorithm == null || root == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a root and a proof"))
-      : Proofs.verifyState(width, algorithm, root, Wrap.scala(proof)).map(State::new);
+    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyState(width, algorithm, root, Wrap.scala(proof)).map(State::new));
   }
 
   /**
@@ -177,9 +185,8 @@ public final class VersionedTrie {
    * @return the state, or the refusal ({@code UnknownVersion} for a version never committed)
    */
   public static Result<State, VersionedTrieError> verifyHistoricalKey(int width, Hashing.Algorithm algorithm, byte[] root, Value proof, long version) {
-    return algorithm == null || root == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a root and a proof"))
-      : Proofs.verifyHistoricalKey(width, algorithm, root, Wrap.scala(proof), version).map(State::new);
+    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyHistoricalKey(width, algorithm, root, Wrap.scala(proof), version).map(State::new));
   }
 
   /**
@@ -192,9 +199,8 @@ public final class VersionedTrie {
    * @return the head, or the refusal
    */
   public static Result<Head, VersionedTrieError> verifyHead(int width, Hashing.Algorithm algorithm, byte[] root, Value proof) {
-    return algorithm == null || root == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a root and a proof"))
-      : Proofs.verifyHead(width, algorithm, root, Wrap.scala(proof));
+    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyHead(width, algorithm, root, Wrap.scala(proof)));
   }
 
   /**
@@ -208,9 +214,8 @@ public final class VersionedTrie {
    * @return the state root, empty, or the refusal
    */
   public static Result<Optional<byte[]>, VersionedTrieError> verifyVersion(int width, Hashing.Algorithm algorithm, byte[] root, Value proof, long version) {
-    return algorithm == null || root == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a root and a proof"))
-      : Proofs.verifyVersion(width, algorithm, root, Wrap.scala(proof), version);
+    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersion(width, algorithm, root, Wrap.scala(proof), version));
   }
 
   /**
@@ -235,10 +240,13 @@ public final class VersionedTrie {
     OptionalLong until,
     List<Map.Entry<Long, byte[]>> claimed
   ) {
-    return algorithm == null || root == null || proof == null || until == null || claimed == null
-        || claimed.stream().anyMatch(e -> e == null || e.getKey() == null || e.getValue() == null)
-      ? Result.err(Wrap.nullArgument("an algorithm, a root, a proof, a bound and claims"))
-      : Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, claimed.stream().map(e -> Map.entry(e.getKey(), e.getValue().clone())).toList());
+    return Args.of(ALGORITHM, algorithm)
+      .and(ROOT, root)
+      .and(PROOF, proof)
+      .and(UNTIL, until)
+      .and(CLAIMED, claimed)
+      .entries(CLAIMED, claimed)
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, claimed.stream().map(e -> Map.entry(e.getKey(), e.getValue().clone())).toList()));
   }
 
   /**
@@ -252,8 +260,7 @@ public final class VersionedTrie {
    * @return the answer, empty, or the refusal
    */
   public static Result<Optional<Map.Entry<Long, byte[]>>, VersionedTrieError> verifyAsOf(int width, Hashing.Algorithm algorithm, byte[] root, Value proof, long version) {
-    return algorithm == null || root == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a root and a proof"))
-      : Proofs.verifyAsOf(width, algorithm, root, Wrap.scala(proof), version);
+    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(PROOF, proof)
+      .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyAsOf(width, algorithm, root, Wrap.scala(proof), version));
   }
 }

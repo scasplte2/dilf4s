@@ -7,16 +7,20 @@ public sealed interface KesError
     KesError.PeriodOutOfRange,
     KesError.Exhausted,
     KesError.InconsistentKey,
-    TypeMismatch {
+    KesError.TypeMismatch {
 
-  /** The kind, as the schema and the vectors name it. */
-  String kind();
+  /**
+   * The kind.
+   *
+   * @return the kind, whose {@link Kind#wire()} is the name the schema and the vectors give it
+   */
+  Kind kind();
 
   /** {@code Malformed}: a parameter or input of the wrong shape, by its typed reason. */
   record Malformed(MalformedReason reason) implements KesError {
     @Override
-    public String kind() {
-      return "Malformed";
+    public Kind kind() {
+      return Kind.MALFORMED;
     }
 
     /**
@@ -41,24 +45,24 @@ public sealed interface KesError
   /** {@code PeriodOutOfRange}. */
   record PeriodOutOfRange(long period, long total) implements KesError {
     @Override
-    public String kind() {
-      return "PeriodOutOfRange";
+    public Kind kind() {
+      return Kind.PERIOD_OUT_OF_RANGE;
     }
   }
 
   /** {@code Exhausted}. */
   record Exhausted(long period) implements KesError {
     @Override
-    public String kind() {
-      return "Exhausted";
+    public Kind kind() {
+      return Kind.EXHAUSTED;
     }
   }
 
   /** {@code InconsistentKey}: a signing key whose parts disagree, by how they do. */
   record InconsistentKey(Inconsistency reason) implements KesError {
     @Override
-    public String kind() {
-      return "InconsistentKey";
+    public Kind kind() {
+      return Kind.INCONSISTENT_KEY;
     }
 
     /**
@@ -279,6 +283,47 @@ public sealed interface KesError
       public String message() {
         return "the super signature does not certify the sub tree";
       }
+    }
+  }
+
+  /**
+   * {@code TypeMismatch}: a null argument.
+   *
+   * @param argument the argument that was null
+   */
+  record TypeMismatch(Argument argument) implements KesError {
+    @Override
+    public Kind kind() {
+      return Kind.TYPE_MISMATCH;
+    }
+  }
+
+  /** The kinds of {@code KesError}, in the order the schema lists them. */
+  enum Kind {
+    /** {@code Malformed}. */
+    MALFORMED("Malformed"),
+    /** {@code PeriodOutOfRange}. */
+    PERIOD_OUT_OF_RANGE("PeriodOutOfRange"),
+    /** {@code Exhausted}. */
+    EXHAUSTED("Exhausted"),
+    /** {@code InconsistentKey}. */
+    INCONSISTENT_KEY("InconsistentKey"),
+    /** {@code TypeMismatch}: a null argument. */
+    TYPE_MISMATCH("TypeMismatch");
+
+    private final String wire;
+
+    Kind(String wire) {
+      this.wire = wire;
+    }
+
+    /**
+     * The kind's name as the schema and the vectors write it: for presentation and the wire, never to branch on.
+     *
+     * @return the wire name
+     */
+    public String wire() {
+      return wire;
     }
   }
 }

@@ -35,6 +35,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     expect
       .same(MerkleErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.merkleError(c._1))))
+      .and(expect.same(JMerkle.Kind.values.toVector.filterNot(_ == JMerkle.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   pureTest("every trie case maps to its Java record, digests as hex and queries by their label") {
@@ -56,6 +57,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     expect
       .same(TrieErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.trieError(c._1))))
+      .and(expect.same(JTrie.Kind.values.toVector.filterNot(_ == JTrie.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   pureTest("every Poseidon Merkle case maps to its Java record") {
@@ -71,6 +73,9 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     expect
       .same(PoseidonMerkleErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.poseidonMerkleError(c._1))))
+      .and(
+        expect.same(JPoseidonMerkle.Kind.values.toVector.filterNot(_ == JPoseidonMerkle.Kind.TYPE_MISMATCH), cases.map(_._2.kind))
+      )
   }
 
   /** A list whose elements past the first must never be read: reading one stops the test with that index. */

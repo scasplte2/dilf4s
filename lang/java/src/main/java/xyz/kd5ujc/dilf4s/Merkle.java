@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.util.List;
 
 import xyz.kd5ujc.dilf4s.error.EncodeError;
@@ -105,9 +107,8 @@ public final class Merkle {
    * @return the hash, or {@code TypeMismatch} for a null argument
    */
   public static Result<byte[], MerkleError> leafHash(Profile profile, Hashing.Algorithm algorithm, byte[] leaf) {
-    return profile == null || algorithm == null || leaf == null
-      ? Result.err(Wrap.nullArgument("a profile, an algorithm and a leaf"))
-      : Result.ok(Proofs.bytesLeaf(tagged(profile), algorithm, leaf));
+    return Args.of(PROFILE, profile).and(ALGORITHM, algorithm).and(LEAF, leaf)
+      .then(MerkleError.TypeMismatch::new, () -> Result.ok(Proofs.bytesLeaf(tagged(profile), algorithm, leaf)));
   }
 
   /**
@@ -119,9 +120,8 @@ public final class Merkle {
    * @return the hash, or {@code TooLarge}
    */
   public static Result<byte[], EncodeError> valueLeafHash(Hashing.Algorithm algorithm, Value leaf) {
-    return algorithm == null || leaf == null
-      ? Result.err(Wrap.nullArgument("an algorithm and a leaf"))
-      : Proofs.merkleLeaf(algorithm, Wrap.scala(leaf));
+    return Args.of(ALGORITHM, algorithm).and(LEAF, leaf)
+      .then(EncodeError.TypeMismatch::new, () -> Proofs.merkleLeaf(algorithm, Wrap.scala(leaf)));
   }
 
   /**
@@ -133,9 +133,11 @@ public final class Merkle {
    * @return the root, or {@code Encoding} for a hash of the wrong length
    */
   public static Result<byte[], MerkleError> root(Profile profile, Hashing.Algorithm algorithm, List<byte[]> leafHashes) {
-    return profile == null || algorithm == null || Bytes.anyNull(leafHashes)
-      ? Result.err(Wrap.nullArgument("a profile, an algorithm and leaf hashes"))
-      : Proofs.merkleRoot(tagged(profile), algorithm, List.copyOf(leafHashes));
+    return Args.of(PROFILE, profile)
+      .and(ALGORITHM, algorithm)
+      .and(LEAF_HASHES, leafHashes)
+      .each(LEAF_HASHES, leafHashes)
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.merkleRoot(tagged(profile), algorithm, List.copyOf(leafHashes)));
   }
 
   /**
@@ -148,9 +150,11 @@ public final class Merkle {
    * @return the proof, or the refusal
    */
   public static Result<InclusionProof, MerkleError> inclusionProof(Profile profile, Hashing.Algorithm algorithm, List<byte[]> leafHashes, long index) {
-    return profile == null || algorithm == null || Bytes.anyNull(leafHashes)
-      ? Result.err(Wrap.nullArgument("a profile, an algorithm and leaf hashes"))
-      : Proofs.inclusionProof(tagged(profile), algorithm, List.copyOf(leafHashes), index);
+    return Args.of(PROFILE, profile)
+      .and(ALGORITHM, algorithm)
+      .and(LEAF_HASHES, leafHashes)
+      .each(LEAF_HASHES, leafHashes)
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.inclusionProof(tagged(profile), algorithm, List.copyOf(leafHashes), index));
   }
 
   /**
@@ -163,9 +167,11 @@ public final class Merkle {
    * @return the proof, or the refusal
    */
   public static Result<ConsistencyProof, MerkleError> consistencyProof(Profile profile, Hashing.Algorithm algorithm, List<byte[]> leafHashes, long oldSize) {
-    return profile == null || algorithm == null || Bytes.anyNull(leafHashes)
-      ? Result.err(Wrap.nullArgument("a profile, an algorithm and leaf hashes"))
-      : Proofs.consistencyProof(tagged(profile), algorithm, List.copyOf(leafHashes), oldSize);
+    return Args.of(PROFILE, profile)
+      .and(ALGORITHM, algorithm)
+      .and(LEAF_HASHES, leafHashes)
+      .each(LEAF_HASHES, leafHashes)
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.consistencyProof(tagged(profile), algorithm, List.copyOf(leafHashes), oldSize));
   }
 
   /**
@@ -180,9 +186,13 @@ public final class Merkle {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, MerkleError> verifyInclusion(Profile profile, Hashing.Algorithm algorithm, byte[] root, byte[] leafHash, InclusionProof proof) {
-    return profile == null || algorithm == null || root == null || leafHash == null || proof == null || Bytes.anyNull(proof.path)
-      ? Result.err(Wrap.nullArgument("a profile, an algorithm, a root, a leaf hash and a proof"))
-      : Proofs.verifyInclusion(tagged(profile), algorithm, root, leafHash, proof);
+    return Args.of(PROFILE, profile)
+      .and(ALGORITHM, algorithm)
+      .and(ROOT, root)
+      .and(LEAF_HASH, leafHash)
+      .and(PROOF, proof)
+      .parts(PROOF, () -> Bytes.anyNull(proof.path))
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.verifyInclusion(tagged(profile), algorithm, root, leafHash, proof));
   }
 
   /**
@@ -196,9 +206,13 @@ public final class Merkle {
    * @return the verdict, or the refusal ({@code InvalidSizes} when the old size passes the new)
    */
   public static Result<Boolean, MerkleError> verifyConsistency(Profile profile, Hashing.Algorithm algorithm, byte[] oldRoot, byte[] newRoot, ConsistencyProof proof) {
-    return profile == null || algorithm == null || oldRoot == null || newRoot == null || proof == null || Bytes.anyNull(proof.path)
-      ? Result.err(Wrap.nullArgument("a profile, an algorithm, two roots and a proof"))
-      : Proofs.verifyConsistency(tagged(profile), algorithm, oldRoot, newRoot, proof);
+    return Args.of(PROFILE, profile)
+      .and(ALGORITHM, algorithm)
+      .and(OLD_ROOT, oldRoot)
+      .and(NEW_ROOT, newRoot)
+      .and(PROOF, proof)
+      .parts(PROOF, () -> Bytes.anyNull(proof.path))
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.verifyConsistency(tagged(profile), algorithm, oldRoot, newRoot, proof));
   }
 
   /**
@@ -214,9 +228,8 @@ public final class Merkle {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, MerkleError> verifyLeaf(Hashing.Algorithm algorithm, byte[] root, long size, Value leaf, Value proof) {
-    return algorithm == null || root == null || leaf == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a root, a leaf and a proof"))
-      : Proofs.verifyLeaf(algorithm, root, size, Wrap.scala(leaf), Wrap.scala(proof));
+    return Args.of(ALGORITHM, algorithm).and(ROOT, root).and(LEAF, leaf).and(PROOF, proof)
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.verifyLeaf(algorithm, root, size, Wrap.scala(leaf), Wrap.scala(proof)));
   }
 
   /**
@@ -227,9 +240,8 @@ public final class Merkle {
    * @return the value, or the refusal
    */
   public static Result<Value, MerkleError> encode(Hashing.Algorithm algorithm, InclusionProof proof) {
-    return algorithm == null || proof == null || Bytes.anyNull(proof.path)
-      ? Result.err(Wrap.nullArgument("an algorithm and a proof"))
-      : Proofs.encodeInclusion(algorithm, proof).map(Wrap::of);
+    return Args.of(ALGORITHM, algorithm).and(PROOF, proof).parts(PROOF, () -> Bytes.anyNull(proof.path))
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.encodeInclusion(algorithm, proof).map(Wrap::of));
   }
 
   /**
@@ -240,9 +252,8 @@ public final class Merkle {
    * @return the value, or the refusal
    */
   public static Result<Value, MerkleError> encode(Hashing.Algorithm algorithm, ConsistencyProof proof) {
-    return algorithm == null || proof == null || Bytes.anyNull(proof.path)
-      ? Result.err(Wrap.nullArgument("an algorithm and a proof"))
-      : Proofs.encodeConsistency(algorithm, proof).map(Wrap::of);
+    return Args.of(ALGORITHM, algorithm).and(PROOF, proof).parts(PROOF, () -> Bytes.anyNull(proof.path))
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.encodeConsistency(algorithm, proof).map(Wrap::of));
   }
 
   /**
@@ -254,9 +265,8 @@ public final class Merkle {
    * @return the proof, or the refusal
    */
   public static Result<InclusionProof, MerkleError> decodeInclusion(Hashing.Algorithm algorithm, Value value) {
-    return algorithm == null || value == null
-      ? Result.err(Wrap.nullArgument("an algorithm and a value"))
-      : Proofs.decodeInclusion(algorithm, Wrap.scala(value));
+    return Args.of(ALGORITHM, algorithm).and(VALUE, value)
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.decodeInclusion(algorithm, Wrap.scala(value)));
   }
 
   /**
@@ -267,8 +277,7 @@ public final class Merkle {
    * @return the proof, or the refusal
    */
   public static Result<ConsistencyProof, MerkleError> decodeConsistency(Hashing.Algorithm algorithm, Value value) {
-    return algorithm == null || value == null
-      ? Result.err(Wrap.nullArgument("an algorithm and a value"))
-      : Proofs.decodeConsistency(algorithm, Wrap.scala(value));
+    return Args.of(ALGORITHM, algorithm).and(VALUE, value)
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.decodeConsistency(algorithm, Wrap.scala(value)));
   }
 }

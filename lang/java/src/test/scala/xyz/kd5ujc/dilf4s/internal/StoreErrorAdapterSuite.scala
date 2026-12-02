@@ -35,6 +35,7 @@ object StoreErrorAdapterSuite extends SimpleIOSuite {
       .same(7, cases.size)
       .and(expect.same(StoreErrorKind.values.toVector, cases.map(_._1.kind)))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.storeError(c._1))))
+      .and(expect.same(JStoreError.Kind.values.toVector, cases.map(_._2.kind)))
   }
 
   pureTest("a backend failure keeps the backend's exception as its cause and renders it only in message()") {
@@ -74,7 +75,7 @@ object StoreErrorAdapterSuite extends SimpleIOSuite {
     expect
       .same(Vector(StoreErrorKind.Backend, StoreErrorKind.Backend), cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.storeError(c._1))))
-      .and(expect.same(Vector("Backend", "Backend"), cases.map(_._2.kind)))
+      .and(expect.same(Vector(JStoreError.Kind.BACKEND, JStoreError.Kind.BACKEND), cases.map(_._2.kind)))
       .and(
         expect.same(
           Vector("configure scanChunkSize: 0 is below the minimum 1", "configure blockCacheBytes: -1 is below the minimum 0"),

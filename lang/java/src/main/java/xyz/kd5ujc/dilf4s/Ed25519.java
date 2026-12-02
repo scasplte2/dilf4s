@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
 
@@ -20,9 +22,8 @@ public final class Ed25519 {
    * @return whether it verifies, or the refusal of a malformed key or signature
    */
   public static Result<Boolean, CryptoError> verify(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a key, a message and a signature"))
-      : Signatures.ed25519Verify(verifyingKey, message, signature);
+    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ed25519Verify(verifyingKey, message, signature));
   }
 
   /**
@@ -35,9 +36,8 @@ public final class Ed25519 {
    * @return whether it verifies, or the refusal
    */
   public static Result<Boolean, CryptoError> verifyStrict(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a key, a message and a signature"))
-      : Signatures.ed25519VerifyStrict(verifyingKey, message, signature);
+    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ed25519VerifyStrict(verifyingKey, message, signature));
   }
 
   /**
@@ -49,9 +49,8 @@ public final class Ed25519 {
    * @return whether it verifies, or the refusal
    */
   public static Result<Boolean, CryptoError> verifyLibsodium(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a key, a message and a signature"))
-      : Signatures.ed25519VerifyLibsodium(verifyingKey, message, signature);
+    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ed25519VerifyLibsodium(verifyingKey, message, signature));
   }
 
   /**
@@ -62,9 +61,8 @@ public final class Ed25519 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(byte[] signingKey, byte[] message) {
-    return signingKey == null || message == null
-      ? Result.err(Wrap.nullArgument("a key and a message"))
-      : Signatures.ed25519Sign(signingKey, message);
+    return Args.of(SIGNING_KEY, signingKey).and(MESSAGE, message)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ed25519Sign(signingKey, message));
   }
 
   /**
@@ -74,7 +72,8 @@ public final class Ed25519 {
    * @return the verifying key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(byte[] signingKey) {
-    return signingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.ed25519PublicKey(signingKey);
+    return Args.of(SIGNING_KEY, signingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ed25519PublicKey(signingKey));
   }
 
   /**
@@ -84,7 +83,8 @@ public final class Ed25519 {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> fromSeed(byte[] seed) {
-    return seed == null ? Result.err(Wrap.nullArgument("a seed")) : Signatures.ed25519FromSeed(seed);
+    return Args.of(SEED, seed)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ed25519FromSeed(seed));
   }
 
   /**
@@ -94,6 +94,7 @@ public final class Ed25519 {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> checkVerifyingKey(byte[] verifyingKey) {
-    return verifyingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.ed25519CheckKey(verifyingKey);
+    return Args.of(VERIFYING_KEY, verifyingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ed25519CheckKey(verifyingKey));
   }
 }

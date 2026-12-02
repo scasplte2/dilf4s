@@ -293,8 +293,8 @@ and fields in every language, generated except where noted (Scala `xyz.kd5ujc.co
 their kinds (`canonical-error-kind`, `state-key-error-kind`). Scala's `CanonicalError` is a native ADT with the
 generated kind enum: its `TypeMismatch` holds a typed `SchemaReason` (sizes and bounds, a range's ends exact within
 128 bits and a wider end by its sign and bit length, a previewed pattern, or a circe decoder's refusal projected to
-bounded typed details, `JsonDecoderRefusal`, §8) where the generated type and the other SDKs hold text; adapters
-render it as text, and compiler-negative tests and payload guards check its constructors. A canonical refusal's reasons are closed types too:
+bounded typed details, `JsonDecoderRefusal`, §8) where the generated type and the other SDKs hold text; the Java
+binding mirrors it as a typed `SchemaReason`, and compiler-negative tests and payload guards check its constructors. A canonical refusal's reasons are closed types too:
 `JsonSyntax`'s `reason` (`json-syntax-reason`), `NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s
 `what` (`not-json`), and two families nested in it, `InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or
 the `Scale` saturated at the 32-bit range, each with its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a
@@ -488,7 +488,8 @@ checked wrapper of a caller's key) before a refusal names it.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). Generated decoders pass their own messages as
   text, so `DecodeFailure.reason` and `TypeMismatch.reason` (in every SDK but Scala, whose reasons are typed:
-  `DecodeReason` and `SchemaReason`) and the other free-text fields, and raw-string fields such as
+  `DecodeReason` and `SchemaReason`; Java's `TypeMismatch` is typed too, its `SchemaReason` and its null argument's
+  `Argument`) and the other free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (built at its call sites by `rootText`, the digest's hex or a wrong width's length;
   Scala's Merkle and trie families hold roots as bytes, in the table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A

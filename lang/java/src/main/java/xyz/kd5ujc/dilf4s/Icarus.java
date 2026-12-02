@@ -1,7 +1,8 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.util.List;
-import java.util.Objects;
 
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
@@ -23,9 +24,8 @@ public final class Icarus {
    * @return whether it verifies, or the refusal
    */
   public static Result<Boolean, CryptoError> verify(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a key, a message and a signature"))
-      : Signatures.icarusVerify(verifyingKey, message, signature);
+    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.icarusVerify(verifyingKey, message, signature));
   }
 
   /**
@@ -36,9 +36,8 @@ public final class Icarus {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(byte[] signingKey, byte[] message) {
-    return signingKey == null || message == null
-      ? Result.err(Wrap.nullArgument("a key and a message"))
-      : Signatures.icarusSign(signingKey, message);
+    return Args.of(SIGNING_KEY, signingKey).and(MESSAGE, message)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.icarusSign(signingKey, message));
   }
 
   /**
@@ -48,7 +47,8 @@ public final class Icarus {
    * @return the verifying key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(byte[] signingKey) {
-    return signingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.icarusPublicKey(signingKey);
+    return Args.of(SIGNING_KEY, signingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.icarusPublicKey(signingKey));
   }
 
   /**
@@ -61,7 +61,8 @@ public final class Icarus {
    * @return the root key, or {@code InvalidDerivation}
    */
   public static Result<Signing.ExtendedKey, KeyError> root(byte[] secret) {
-    return secret == null ? Result.err(Wrap.nullArgument("a secret")) : Signatures.icarusRoot(secret);
+    return Args.of(SECRET, secret)
+      .then(KeyError.TypeMismatch::new, () -> Signatures.icarusRoot(secret));
   }
 
   /**
@@ -72,8 +73,10 @@ public final class Icarus {
    * @return the key, or the refusal
    */
   public static Result<Signing.ExtendedKey, KeyError> derive(Signing.ExtendedKey root, List<Signing.ChildIndex> path) {
-    return root == null || root.key() == null || root.chainCode() == null || path == null || path.stream().anyMatch(Objects::isNull)
-      ? Result.err(Wrap.nullArgument("a key and a path"))
-      : Signatures.icarusDerive(root, List.copyOf(path));
+    return Args.of(ROOT, root)
+      .and(PATH, path)
+      .parts(ROOT, () -> root.key() == null || root.chainCode() == null)
+      .each(PATH, path)
+      .then(KeyError.TypeMismatch::new, () -> Signatures.icarusDerive(root, List.copyOf(path)));
   }
 }

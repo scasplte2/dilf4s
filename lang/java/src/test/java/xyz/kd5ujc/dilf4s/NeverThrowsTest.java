@@ -1,5 +1,6 @@
 package xyz.kd5ujc.dilf4s;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,19 +8,47 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
+import java.lang.reflect.ParameterizedType;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
-import xyz.kd5ujc.dilf4s.error.TypeMismatch;
+import xyz.kd5ujc.dilf4s.error.Argument;
+import xyz.kd5ujc.dilf4s.error.CanonicalError;
+import xyz.kd5ujc.dilf4s.error.CryptoError;
+import xyz.kd5ujc.dilf4s.error.EncodeError;
+import xyz.kd5ujc.dilf4s.error.Groth16Error;
+import xyz.kd5ujc.dilf4s.error.HashError;
+import xyz.kd5ujc.dilf4s.error.JlvmError;
+import xyz.kd5ujc.dilf4s.error.KesError;
+import xyz.kd5ujc.dilf4s.error.KeyError;
+import xyz.kd5ujc.dilf4s.error.MerkleError;
+import xyz.kd5ujc.dilf4s.error.PoseidonError;
+import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
+import xyz.kd5ujc.dilf4s.error.RenderError;
+import xyz.kd5ujc.dilf4s.error.SigmaError;
+import xyz.kd5ujc.dilf4s.error.StateKeyError;
+import xyz.kd5ujc.dilf4s.error.TrieError;
+import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
+import xyz.kd5ujc.dilf4s.error.VrfError;
+import xyz.kd5ujc.dilf4s.error.ZkError;
 
 /**
- * No call throws: every public static method of the API, and every public method of a sample of each kind of object
- * it returns, called with null for each reference argument (and zero for each primitive), returns; a fallible one
- * returns a refusal, {@link TypeMismatch} for a null.
+ * No call throws, and a null is refused by name: every public static method of the API, and every public method of a
+ * sample of each kind of object it returns, is called once for each reference parameter, with that argument null, the
+ * ones before it present and the ones after it null (zero for a primitive). It returns; a fallible one returns its
+ * family's {@code TypeMismatch} naming that parameter ({@link Argument}), since a call checks its arguments in order.
  */
 public class NeverThrowsTest {
 
@@ -31,18 +60,129 @@ public class NeverThrowsTest {
     return null;
   }
 
-  private record Called(String method, Optional<Throwable> thrown, Object returned, boolean anyNull) {}
+  private static final Hashing.Algorithm SHA256 = Hashing.Algorithm.SHA_256;
 
-  private static Called call(Method m, Object target) {
-    final Object[] args = Arrays.stream(m.getParameterTypes()).map(NeverThrowsTest::zero).toArray();
-    final boolean anyNull = Arrays.stream(m.getParameterTypes()).anyMatch(t -> !t.isPrimitive());
+  /** A present argument of each reference type the API takes before another: never null, and holding no null. */
+  private static Map<Class<?>, Object> present() {
+    final Kes.Construction kes = new Kes.Construction.CardanoSum(1);
+    final Jlvm.Program program = V.ok(Jlvm.parse("1"), "program");
+    final Bip39.WordList words = V.ok(Bip39.wordList(Bip39.Language.ENGLISH, IntStream.range(0, 2048).mapToObj(i -> "w" + i).toList()), "words");
+    return Map.ofEntries(
+      Map.entry(byte[].class, new byte[0]),
+      Map.entry(String.class, ""),
+      Map.entry(BigInteger.class, BigInteger.ONE),
+      Map.entry(Value.class, Value.nul()),
+      Map.entry(List.class, List.of()),
+      Map.entry(Map.class, Map.of()),
+      Map.entry(Optional.class, Optional.empty()),
+      Map.entry(OptionalLong.class, OptionalLong.empty()),
+      Map.entry(Backends.class, V.backends()),
+      Map.entry(Hashing.Algorithm.class, SHA256),
+      Map.entry(Hashing.DomainTag.class, V.ok(Hashing.domainTag("a/v1"), "tag")),
+      Map.entry(Merkle.Profile.class, Merkle.Profile.DILF4S),
+      Map.entry(Merkle.InclusionProof.class, new Merkle.InclusionProof(0, 1, List.of())),
+      Map.entry(Merkle.ConsistencyProof.class, new Merkle.ConsistencyProof(1, 1, List.of())),
+      Map.entry(Trie.KeyMode.class, V.ok(Trie.fixed(2), "mode")),
+      Map.entry(Kes.Construction.class, kes),
+      Map.entry(Kes.Key.class, new Kes.Key(new byte[0], 0, new byte[0])),
+      Map.entry(Jlvm.Program.class, program),
+      Map.entry(Jlvm.Compiled.class, V.ok(Jlvm.compile(program), "compiled")),
+      Map.entry(Bip39.Language.class, Bip39.Language.ENGLISH),
+      Map.entry(Bip39.WordList.class, words),
+      Map.entry(Bip39.Mnemonic.class, V.ok(Bip39.toMnemonic(new byte[16], words), "mnemonic")),
+      Map.entry(Signing.ExtendedKey.class, new Signing.ExtendedKey(new byte[0], new byte[0])),
+      Map.entry(Signing.ChildIndex.class, new Signing.ChildIndex(0, false)),
+      Map.entry(Vrf.Suite.class, Vrf.Suite.TAI),
+      Map.entry(Poseidon.MerkleProof.class, new Poseidon.MerkleProof(BigInteger.ZERO, List.of()))
+    );
+  }
+
+  /** Each family's refusal of a null argument, by its role: the record a call of that family returns for one. */
+  private static Map.Entry<Class<?>, Function<Argument, Object>> refusal(Class<?> family, Function<Argument, Object> f) {
+    return Map.entry(family, f);
+  }
+
+  private static final Map<Class<?>, Function<Argument, Object>> NULL_REFUSAL = Map.ofEntries(
+    refusal(CanonicalError.class, a -> new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(a))),
+    refusal(RenderError.class, a -> new RenderError.Canonical(new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(a)))),
+    refusal(EncodeError.class, EncodeError.TypeMismatch::new),
+    refusal(HashError.class, HashError.TypeMismatch::new),
+    refusal(CryptoError.class, CryptoError.TypeMismatch::new),
+    refusal(KeyError.class, KeyError.TypeMismatch::new),
+    refusal(VrfError.class, VrfError.TypeMismatch::new),
+    refusal(KesError.class, KesError.TypeMismatch::new),
+    refusal(SigmaError.class, SigmaError.TypeMismatch::new),
+    refusal(ZkError.class, ZkError.TypeMismatch::new),
+    refusal(Groth16Error.class, Groth16Error.TypeMismatch::new),
+    refusal(MerkleError.class, MerkleError.TypeMismatch::new),
+    refusal(PoseidonError.class, PoseidonError.TypeMismatch::new),
+    refusal(PoseidonMerkleError.class, PoseidonMerkleError.TypeMismatch::new),
+    refusal(TrieError.class, TrieError.TypeMismatch::new),
+    refusal(StateKeyError.class, StateKeyError.TypeMismatch::new),
+    refusal(VersionedTrieError.class, VersionedTrieError.TypeMismatch::new),
+    refusal(JlvmError.class, JlvmError.TypeMismatch::new)
+  );
+
+  /** The role a parameter's null is refused as: the {@link Argument} of its name. */
+  private static Argument role(Parameter p) {
+    assertTrue(p.isNamePresent(), "the API keeps its parameters' names (-parameters): " + p);
+    return Arrays.stream(Argument.values())
+      .filter(a -> a.parameter().equals(p.getName()))
+      .findFirst()
+      .orElseThrow(() -> new V.UnknownLabel("argument", p.getName()));
+  }
+
+  /** A method's refusal family: the {@code E} of the {@code Result<T, E>} it returns, if it returns one. */
+  private static Optional<Class<?>> family(Method m) {
+    return m.getGenericReturnType() instanceof ParameterizedType p && p.getRawType() == Result.class && p.getActualTypeArguments()[1] instanceof Class<?> e
+      ? Optional.of(e)
+      : Optional.empty();
+  }
+
+  /** A call with the reference argument at {@code position} null: what it threw or returned, and what it should refuse. */
+  private record Called(String method, int position, Optional<Throwable> thrown, Object returned, Optional<Object> refusal) {}
+
+  private static Called call(Map<Class<?>, Object> present, Method m, Object target, int position) {
+    final Class<?>[] types = m.getParameterTypes();
+    final Object[] args = IntStream.range(0, types.length)
+      .mapToObj(j -> j < position && !types[j].isPrimitive() ? Optional.ofNullable(present.get(types[j])).orElseThrow(() -> new MissingSample(types[j], m)) : zero(types[j]))
+      .toArray();
+    final Optional<Object> refusal = position < types.length
+      ? family(m).map(f -> Optional.ofNullable(NULL_REFUSAL.get(f)).orElseThrow(() -> new MissingFamily(f, m)).apply(role(m.getParameters()[position])))
+      : Optional.empty();
     try {
-      return new Called(m.toGenericString(), Optional.empty(), m.invoke(target, args), anyNull);
+      return new Called(m.toGenericString(), position, Optional.empty(), m.invoke(target, args), refusal);
     } catch (InvocationTargetException e) {
-      return new Called(m.toGenericString(), Optional.of(e.getCause()), null, anyNull);
+      return new Called(m.toGenericString(), position, Optional.of(e.getCause()), null, refusal);
     } catch (IllegalAccessException e) {
-      return new Called(m.toGenericString(), Optional.of(e), null, anyNull);
+      return new Called(m.toGenericString(), position, Optional.of(e), null, refusal);
     }
+  }
+
+  /** A reference type taken before another reference argument with no present sample here. */
+  private static final class MissingSample extends AssertionError {
+    private static final long serialVersionUID = 1L;
+
+    MissingSample(Class<?> type, Method m) {
+      super("no present " + type.getName() + " for " + m.toGenericString());
+    }
+  }
+
+  /** A refusal family no entry of {@link #NULL_REFUSAL} covers. */
+  private static final class MissingFamily extends AssertionError {
+    private static final long serialVersionUID = 1L;
+
+    MissingFamily(Class<?> family, Method m) {
+      super("no null refusal for " + family.getName() + ", which " + m.toGenericString() + " returns");
+    }
+  }
+
+  /** One call per reference parameter, that argument null; a method with none is called once, with zeros. */
+  private static Stream<Called> calls(Map<Class<?>, Object> present, Method m, Object target) {
+    final int[] references = IntStream.range(0, m.getParameterCount()).filter(i -> !m.getParameterTypes()[i].isPrimitive()).toArray();
+    return references.length == 0
+      ? Stream.of(call(present, m, target, m.getParameterCount()))
+      : Arrays.stream(references).mapToObj(i -> call(present, m, target, i));
   }
 
   private static Stream<Method> methods(Class<?> c, boolean statics) {
@@ -56,30 +196,44 @@ public class NeverThrowsTest {
       .filter(m -> !(c.isEnum() && m.getName().equals("valueOf")));
   }
 
+  /** Each failing call kept whole: what it threw, a null it accepted, or a refusal other than its null's. */
   private static void check(List<Called> calls) {
     assertTrue(calls.size() > 0, "methods were called");
-    // each failing call is kept whole: the exception it threw, or the result it returned
     assertEquals(List.of(), calls.stream().filter(c -> c.thrown().isPresent()).toList(), "calls that threw");
     final List<Called> accepted = calls.stream()
-      .filter(c -> c.anyNull() && c.returned() instanceof Result<?, ?> r && r.isOk())
+      .filter(c -> c.refusal().isPresent() && c.returned() instanceof Result<?, ?> r && r.isOk())
       .toList();
     assertEquals(List.of(), accepted, "calls that accepted a null");
-    final List<Called> notMismatch = calls.stream()
-      .filter(c -> c.anyNull() && c.returned() instanceof Result.Err<?, ?> e && !mismatch(e.error()))
+    final List<String> misnamed = calls.stream()
+      .filter(c -> c.refusal().isPresent() && c.returned() instanceof Result.Err<?, ?> e && !e.error().equals(c.refusal().get()))
+      .map(c -> c.method() + " #" + c.position() + ": expected " + c.refusal().get() + ", got " + ((Result.Err<?, ?>) c.returned()).error())
       .toList();
-    assertEquals(List.of(), notMismatch, "a null is a TypeMismatch");
-  }
-
-  private static boolean mismatch(Object error) {
-    return error instanceof TypeMismatch
-      || (error instanceof xyz.kd5ujc.dilf4s.error.RenderError.Canonical c && c.error() instanceof TypeMismatch);
+    assertEquals(List.of(), misnamed, "a null is its family's TypeMismatch, naming its parameter");
   }
 
   @Test
   void staticMethodsWithNulls() throws Exception {
-    final List<Called> calls = Api.publicClasses().stream().flatMap(c -> methods(c, true)).map(m -> call(m, null)).toList();
-    assertTrue(calls.size() >= 120, calls.size() + " static methods");
-    check(calls);
+    final Map<Class<?>, Object> present = present();
+    final List<Method> methods = Api.publicClasses().stream().flatMap(c -> methods(c, true)).toList();
+    final List<Called> calls = methods.stream().flatMap(m -> calls(present, m, null)).toList();
+    assertAll(
+      () -> assertEquals(STATIC_METHODS, methods.size(), "public static methods"),
+      () -> assertEquals(STATIC_NULLS, calls.stream().filter(c -> c.refusal().isPresent()).count(), "fallible calls with a null"),
+      () -> check(calls)
+    );
+  }
+
+  /** Every refusal family of the API is one {@link #NULL_REFUSAL} covers, and each it covers is one a call returns. */
+  @Test
+  void everyFamilyRefusesANullByName() throws Exception {
+    final Set<Class<?>> returned = Stream.concat(
+      Api.publicClasses().stream().flatMap(c -> methods(c, true)),
+      samples().stream().flatMap(s -> Stream.concat(methods(s.getClass(), false), Arrays.stream(s.getClass().getInterfaces()).flatMap(i -> methods(i, false))))
+    )
+      .filter(m -> Arrays.stream(m.getParameterTypes()).anyMatch(t -> !t.isPrimitive()))
+      .flatMap(m -> family(m).stream())
+      .collect(Collectors.toSet());
+    assertEquals(NULL_REFUSAL.keySet(), returned, "the refusal families of calls that take a reference");
   }
 
   /** A record constructor that failed on nulls, kept whole: the exception it threw, or the reflective call's own. */
@@ -149,12 +303,22 @@ public class NeverThrowsTest {
 
   @Test
   void instanceMethodsWithNulls() throws Exception {
+    final Map<Class<?>, Object> present = present();
     final List<Called> calls = samples().stream()
       .flatMap(s -> Stream.concat(methods(s.getClass(), false), Arrays.stream(s.getClass().getInterfaces()).flatMap(i -> methods(i, false)))
         .filter(m -> !List.of("equals", "hashCode", "toString").contains(m.getName()))
-        .map(m -> call(m, s)))
+        .flatMap(m -> calls(present, m, s)))
       .toList();
-    assertTrue(calls.size() >= 40, calls.size() + " instance methods");
-    check(calls);
+    assertAll(
+      () -> assertEquals(INSTANCE_CALLS, calls.size(), "instance calls"),
+      () -> assertEquals(INSTANCE_NULLS, calls.stream().filter(c -> c.refusal().isPresent()).count(), "fallible instance calls with a null"),
+      () -> check(calls)
+    );
   }
+
+  // the exact sizes of the scan: a method added to the API, or a parameter, changes them
+  private static final int STATIC_METHODS = 205;
+  private static final long STATIC_NULLS = 334;
+  private static final int INSTANCE_CALLS = 77;
+  private static final long INSTANCE_NULLS = 13;
 }

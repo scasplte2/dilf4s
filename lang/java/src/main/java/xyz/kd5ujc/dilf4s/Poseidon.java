@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
@@ -37,8 +39,9 @@ public final class Poseidon {
     }
   }
 
-  private static boolean malformed(MerkleProof p) {
-    return p == null || p.position() == null || p.siblings() == null || p.siblings().stream().anyMatch(Objects::isNull);
+  /** Whether a proof (checked present before) holds a null part. */
+  private static boolean holdsNull(MerkleProof p) {
+    return p.position() == null || p.siblings() == null || p.siblings().stream().anyMatch(Objects::isNull);
   }
 
   /**
@@ -48,7 +51,8 @@ public final class Poseidon {
    * @return the element, or {@code NonCanonical}
    */
   public static Result<BigInteger, PoseidonError> element(BigInteger value) {
-    return value == null ? Result.err(Wrap.nullArgument("an integer")) : Proofs.frCheck(value);
+    return Args.of(VALUE, value)
+      .then(PoseidonError.TypeMismatch::new, () -> Proofs.frCheck(value));
   }
 
   /**
@@ -58,7 +62,8 @@ public final class Poseidon {
    * @return the element, or {@code TypeMismatch} for null
    */
   public static Result<BigInteger, PoseidonError> reduce(BigInteger value) {
-    return value == null ? Result.err(Wrap.nullArgument("an integer")) : Result.ok(Proofs.frReduce(value));
+    return Args.of(VALUE, value)
+      .then(PoseidonError.TypeMismatch::new, () -> Result.ok(Proofs.frReduce(value)));
   }
 
   /**
@@ -68,9 +73,8 @@ public final class Poseidon {
    * @return the hash, or the refusal
    */
   public static Result<BigInteger, PoseidonError> hash(List<BigInteger> inputs) {
-    return inputs == null || inputs.stream().anyMatch(Objects::isNull)
-      ? Result.err(Wrap.nullArgument("inputs"))
-      : Proofs.poseidonHash(List.copyOf(inputs));
+    return Args.of(INPUTS, inputs).each(INPUTS, inputs)
+      .then(PoseidonError.TypeMismatch::new, () -> Proofs.poseidonHash(List.copyOf(inputs)));
   }
 
   /**
@@ -81,7 +85,8 @@ public final class Poseidon {
    * @return the hash, or the refusal
    */
   public static Result<BigInteger, PoseidonError> compress(BigInteger left, BigInteger right) {
-    return left == null || right == null ? Result.err(Wrap.nullArgument("two elements")) : Proofs.poseidonCompress(left, right);
+    return Args.of(LEFT, left).and(RIGHT, right)
+      .then(PoseidonError.TypeMismatch::new, () -> Proofs.poseidonCompress(left, right));
   }
 
   /**
@@ -91,7 +96,8 @@ public final class Poseidon {
    * @return the proof, or the refusal
    */
   public static Result<MerkleProof, PoseidonMerkleError> check(MerkleProof proof) {
-    return malformed(proof) ? Result.err(Wrap.nullArgument("a proof")) : Proofs.poseidonProofCheck(proof);
+    return Args.of(PROOF, proof).parts(PROOF, () -> holdsNull(proof))
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonProofCheck(proof));
   }
 
   /**
@@ -102,7 +108,8 @@ public final class Poseidon {
    * @return the root, or the refusal
    */
   public static Result<BigInteger, PoseidonMerkleError> computeRoot(BigInteger leaf, MerkleProof proof) {
-    return leaf == null || malformed(proof) ? Result.err(Wrap.nullArgument("a leaf and a proof")) : Proofs.poseidonComputeRoot(leaf, proof);
+    return Args.of(LEAF, leaf).and(PROOF, proof).parts(PROOF, () -> holdsNull(proof))
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonComputeRoot(leaf, proof));
   }
 
   /**
@@ -119,9 +126,8 @@ public final class Poseidon {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, PoseidonMerkleError> verifyInclusion(BigInteger leaf, MerkleProof proof, BigInteger root, int depth) {
-    return leaf == null || root == null || malformed(proof)
-      ? Result.err(Wrap.nullArgument("a leaf, a proof and a root"))
-      : Proofs.poseidonVerifyInclusion(leaf, proof, root, depth);
+    return Args.of(LEAF, leaf).and(PROOF, proof).and(ROOT, root).parts(PROOF, () -> holdsNull(proof))
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonVerifyInclusion(leaf, proof, root, depth));
   }
 
   /**
@@ -134,9 +140,8 @@ public final class Poseidon {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, PoseidonMerkleError> verifyAbsence(MerkleProof proof, BigInteger root, int depth) {
-    return root == null || malformed(proof)
-      ? Result.err(Wrap.nullArgument("a proof and a root"))
-      : Proofs.poseidonVerifyAbsence(proof, root, depth);
+    return Args.of(PROOF, proof).and(ROOT, root).parts(PROOF, () -> holdsNull(proof))
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonVerifyAbsence(proof, root, depth));
   }
 
   /**
@@ -149,10 +154,6 @@ public final class Poseidon {
     return Proofs.poseidonZeroHashes(depth).map(List::copyOf);
   }
 
-  private static boolean anyNullEntry(List<Map.Entry<BigInteger, BigInteger>> entries) {
-    return entries == null || entries.stream().anyMatch(e -> e == null || e.getKey() == null || e.getValue() == null);
-  }
-
   /**
    * The root of the tree of {@code depth} with {@code entries} (position and leaf) set; a repeated position is refused.
    *
@@ -161,7 +162,8 @@ public final class Poseidon {
    * @return the root, or the refusal
    */
   public static Result<BigInteger, PoseidonMerkleError> treeRoot(int depth, List<Map.Entry<BigInteger, BigInteger>> entries) {
-    return anyNullEntry(entries) ? Result.err(Wrap.nullArgument("entries")) : Proofs.poseidonTreeRoot(depth, List.copyOf(entries));
+    return Args.of(ENTRIES, entries).entries(ENTRIES, entries)
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeRoot(depth, List.copyOf(entries)));
   }
 
   /**
@@ -173,9 +175,8 @@ public final class Poseidon {
    * @return the proof, or the refusal
    */
   public static Result<MerkleProof, PoseidonMerkleError> treeProof(int depth, List<Map.Entry<BigInteger, BigInteger>> entries, BigInteger position) {
-    return anyNullEntry(entries) || position == null
-      ? Result.err(Wrap.nullArgument("entries and a position"))
-      : Proofs.poseidonTreeProof(depth, List.copyOf(entries), position);
+    return Args.of(ENTRIES, entries).and(POSITION, position).entries(ENTRIES, entries)
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeProof(depth, List.copyOf(entries), position));
   }
 
   /**
@@ -185,7 +186,8 @@ public final class Poseidon {
    * @return the value, or the refusal
    */
   public static Result<Value, PoseidonMerkleError> encode(MerkleProof proof) {
-    return malformed(proof) ? Result.err(Wrap.nullArgument("a proof")) : Proofs.poseidonToValue(proof).map(Wrap::of);
+    return Args.of(PROOF, proof).parts(PROOF, () -> holdsNull(proof))
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonToValue(proof).map(Wrap::of));
   }
 
   /**
@@ -195,6 +197,7 @@ public final class Poseidon {
    * @return the proof, or the refusal
    */
   public static Result<MerkleProof, PoseidonMerkleError> decode(Value value) {
-    return value == null ? Result.err(Wrap.nullArgument("a value")) : Proofs.poseidonFromValue(Wrap.scala(value));
+    return Args.of(VALUE, value)
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonFromValue(Wrap.scala(value)));
   }
 }

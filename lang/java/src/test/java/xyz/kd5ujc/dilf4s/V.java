@@ -109,17 +109,66 @@ final class V {
   }
 
   /** A vector's outcome label: the word {@code success} names a success; any other label is a refusal's kind. */
-  static <K> Outcome<K> outcome(String label, String success, Function<String, scala.Option<K>> fromWire) {
-    return label.equals(success) ? new Outcome.Success<>() : new Outcome.Refused<>(kind(fromWire, label));
+  static <K extends Enum<K>> Outcome<K> outcome(String label, String success, Kinds<K> kinds) {
+    return label.equals(success) ? new Outcome.Success<>() : new Outcome.Refused<>(kind(kinds, label));
   }
 
-  /** What a call gave, typed as an {@link Outcome}: a success, or its refusal's kind read into the same enum. */
-  static <T, E, K> Outcome<K> outcome(Result<T, E> r, Function<E, String> kindOf, Function<String, scala.Option<K>> fromWire) {
+  /** What a call gave, typed as an {@link Outcome}: a success, or its refusal's kind. */
+  static <T, E, K> Outcome<K> outcome(Result<T, E> r, Function<E, K> kindOf) {
     return switch (r) {
       case Result.Ok<T, E> o -> new Outcome.Success<>();
-      case Result.Err<T, E> e -> new Outcome.Refused<>(kind(fromWire, kindOf.apply(e.error())));
+      case Result.Err<T, E> e -> new Outcome.Refused<>(kindOf.apply(e.error()));
     };
   }
+
+  /**
+   * A family's kind enum, read from the vectors' labels by each kind's wire name.
+   *
+   * @param values the enum's constants
+   * @param wire each constant's wire name
+   */
+  record Kinds<K extends Enum<K>>(K[] values, Function<K, String> wire) {}
+
+  /** The kind a label names, read into its family's enum; one the family lacks fails the test. */
+  static <K extends Enum<K>> K kind(Kinds<K> kinds, String label) {
+    return java.util.Arrays.stream(kinds.values())
+      .filter(k -> kinds.wire().apply(k).equals(label))
+      .findFirst()
+      .orElseThrow(() -> new UnknownLabel(kinds.values().getClass().getComponentType().getName(), label));
+  }
+
+  static final Kinds<xyz.kd5ujc.dilf4s.error.CanonicalError.Kind> CANONICAL_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.CanonicalError.Kind.values(), xyz.kd5ujc.dilf4s.error.CanonicalError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.StateKeyError.Kind> STATE_KEY_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.StateKeyError.Kind.values(), xyz.kd5ujc.dilf4s.error.StateKeyError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.HashError.Kind> HASH_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.HashError.Kind.values(), xyz.kd5ujc.dilf4s.error.HashError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.CryptoError.Kind> CRYPTO_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.CryptoError.Kind.values(), xyz.kd5ujc.dilf4s.error.CryptoError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.KeyError.Kind> KEY_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.KeyError.Kind.values(), xyz.kd5ujc.dilf4s.error.KeyError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.VrfError.Kind> VRF_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.VrfError.Kind.values(), xyz.kd5ujc.dilf4s.error.VrfError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.KesError.Kind> KES_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.KesError.Kind.values(), xyz.kd5ujc.dilf4s.error.KesError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.SigmaError.Kind> SIGMA_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.SigmaError.Kind.values(), xyz.kd5ujc.dilf4s.error.SigmaError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.ZkError.Kind> ZK_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.ZkError.Kind.values(), xyz.kd5ujc.dilf4s.error.ZkError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.Groth16Error.Kind> GROTH16_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.Groth16Error.Kind.values(), xyz.kd5ujc.dilf4s.error.Groth16Error.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.MerkleError.Kind> MERKLE_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.MerkleError.Kind.values(), xyz.kd5ujc.dilf4s.error.MerkleError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.TrieError.Kind> TRIE_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.TrieError.Kind.values(), xyz.kd5ujc.dilf4s.error.TrieError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.PoseidonError.Kind> POSEIDON_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.PoseidonError.Kind.values(), xyz.kd5ujc.dilf4s.error.PoseidonError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind> POSEIDON_MERKLE_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind.values(), xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind> VERSIONED_TRIE_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind.values(), xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind::wire);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.JlvmError.Kind> JLVM_KINDS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.JlvmError.Kind.values(), xyz.kd5ujc.dilf4s.error.JlvmError.Kind::wire);
 
   static Value.Map map(Value v) {
     return v instanceof Value.Map m ? m : fail("expected a map, got " + v);

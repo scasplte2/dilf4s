@@ -1,7 +1,8 @@
 package xyz.kd5ujc.dilf4s;
 
 import xyz.kd5ujc.core.canonical.CanonicalValue;
-import xyz.kd5ujc.dilf4s.error.TypeMismatch;
+import xyz.kd5ujc.dilf4s.error.Argument;
+import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.internal.ValueCases;
 import xyz.kd5ujc.dilf4s.internal.Values;
 
@@ -68,8 +69,8 @@ final class Wrap {
     };
   }
 
-  /** The refusal of a null argument: every family holds {@link TypeMismatch}. */
-  static TypeMismatch nullArgument(String what) {
-    return new TypeMismatch("expected " + what + ", got null");
+  /** A canonical refusal of a null argument, by its role. */
+  static CanonicalError nullCanonical(Argument argument) {
+    return new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(argument));
   }
 }

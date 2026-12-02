@@ -3,6 +3,7 @@ package xyz.kd5ujc.dilf4s;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
@@ -14,12 +15,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
+import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.HashError;
 import xyz.kd5ujc.dilf4s.error.RenderError;
-import xyz.kd5ujc.dilf4s.error.TooLarge;
-import xyz.kd5ujc.models.codec_errors.CanonicalErrorKind;
 import xyz.kd5ujc.models.hash_errors.ExpansionRefusal;
-import xyz.kd5ujc.models.hash_errors.HashErrorKind;
 
 /** {@code shared/vectors/canonical_encoding_v1.json}, every section, through the Java API. */
 public class CanonicalVectorsTest {
@@ -52,7 +51,7 @@ public class CanonicalVectorsTest {
       final Result<Value, CanonicalError> parsed = Json.parse(text);
       if (r.get("error").isPresent()) {
         final CanonicalError e = err(parsed, text);
-        assertEquals(kind(CanonicalErrorKind::fromWire, str(r, "error")), kind(CanonicalErrorKind::fromWire, e.kind()), "the refusal of " + text);
+        assertEquals(kind(CANONICAL_KINDS, str(r, "error")), e.kind(), "the refusal of " + text);
         r.get("limit").ifPresent(l -> assertEquals(big(l).longValueExact(), limitOf(e), "the limit of " + text));
       } else {
         final Value v = ok(parsed, text);
@@ -106,8 +105,8 @@ public class CanonicalVectorsTest {
   void renderRejections() {
     check("renderRejections", 3, r -> () -> {
       final RenderError e = err(Json.render(cbor(str(r, "cbor"))), "render");
-      final CanonicalErrorKind expected = kind(CanonicalErrorKind::fromWire, str(r, "error"));
-      assertTrue(e instanceof RenderError.Canonical c && kind(CanonicalErrorKind::fromWire, c.error().kind()).equals(expected), "refused as " + expected + ": " + e);
+      final CanonicalError.Kind expected = kind(CANONICAL_KINDS, str(r, "error"));
+      assertTrue(e instanceof RenderError.Canonical c && c.error().kind().equals(expected), "refused as " + expected + ": " + e);
     });
   }
 
@@ -131,20 +130,25 @@ public class CanonicalVectorsTest {
       } else {
         final Labels.LimitKind kind = Labels.LimitKind.of(kindOf(outcome));
         final Labels.LimitKind got = asCbor
-          ? Labels.LimitKind.of(err(Cbor.encodeWithin(v, max), str(r, "name")).kind())
+          ? switch (err(Cbor.encodeWithin(v, max), str(r, "name"))) {
+            case EncodeError.TooLarge l -> new Labels.LimitKind.TooLarge();
+            case EncodeError.TypeMismatch m -> fail(str(r, "name") + ": a null argument, " + m.argument());
+          }
           : switch (err(Json.renderWithin(v, max), str(r, "name"))) {
-            case RenderError.Canonical c -> Labels.LimitKind.of(c.error().kind());
-            case TooLarge l -> Labels.LimitKind.of(l.kind());
+            case RenderError.Canonical c -> new Labels.LimitKind.Canonical(c.error().kind());
+            case RenderError.TooLarge l -> new Labels.LimitKind.TooLarge();
           };
         assertEquals(kind, got, str(r, "name"));
         if (asCbor) {
-          assertEquals(new TooLarge(num(map(outcome), "limit")), err(Cbor.encodedLengthWithin(v, max), str(r, "name")), str(r, "name") + ": measured refusal");
+          assertEquals(new EncodeError.TooLarge(num(map(outcome), "limit")), err(Cbor.encodedLengthWithin(v, max), str(r, "name")), str(r, "name") + ": measured refusal");
         }
         map(outcome).get("limit").ifPresent(l -> {
-          final long applied = asCbor
-            ? ((TooLarge) err(Cbor.encodeWithin(v, max), "limit")).limit()
-            : ((TooLarge) err(Json.renderWithin(v, max), "limit")).limit();
-          assertEquals(big(l).longValueExact(), applied, str(r, "name") + ": the limit");
+          final long limit = big(l).longValueExact();
+          if (asCbor) {
+            assertEquals(new EncodeError.TooLarge(limit), err(Cbor.encodeWithin(v, max), "limit"), str(r, "name") + ": the limit");
+          } else {
+            assertEquals(new RenderError.TooLarge(limit), err(Json.renderWithin(v, max), "limit"), str(r, "name") + ": the limit");
+          }
         });
       }
     });
@@ -154,7 +158,7 @@ public class CanonicalVectorsTest {
   void cborRejections() {
     check("cborRejections", 62, r -> () -> {
       final CanonicalError e = err(Cbor.decode(hex(str(r, "cbor"))), str(r, "cbor"));
-      assertEquals(kind(CanonicalErrorKind::fromWire, str(r, "error")), kind(CanonicalErrorKind::fromWire, e.kind()), "the refusal of " + str(r, "cbor"));
+      assertEquals(kind(CANONICAL_KINDS, str(r, "error")), e.kind(), "the refusal of " + str(r, "cbor"));
       r.get("limit").ifPresent(l -> assertEquals(big(l).longValueExact(), limitOf(e), "the limit"));
     });
   }
@@ -176,22 +180,22 @@ public class CanonicalVectorsTest {
   void names() {
     check("domainTags", 18, r -> () -> {
       final Result<Hashing.DomainTag, HashError> tag = Hashing.domainTag(str(r, "tag"));
-      assertEquals(outcome(str(r, "outcome"), "accepted", HashErrorKind::fromWire), outcome(tag, HashError::kind, HashErrorKind::fromWire), str(r, "tag"));
+      assertEquals(outcome(str(r, "outcome"), "accepted", HASH_KINDS), outcome(tag, HashError::kind), str(r, "tag"));
     });
     check("algorithms", 21, r -> () -> {
       final Result<Hashing.Algorithm, HashError> a = Hashing.algorithm(str(r, "name"));
-      assertEquals(outcome(str(r, "outcome"), "accepted", HashErrorKind::fromWire), outcome(a, HashError::kind, HashErrorKind::fromWire), str(r, "name"));
+      assertEquals(outcome(str(r, "outcome"), "accepted", HASH_KINDS), outcome(a, HashError::kind), str(r, "name"));
       a.success().ifPresent(x -> assertEquals(str(r, "name"), x.wire()));
     });
     check("digestHex", 38, r -> () -> {
       final Hashing.Algorithm a = ok(Hashing.algorithm(str(r, "algorithm")), "algorithm");
       final Result<Hashing.Digest, HashError> d = Hashing.digestFromHex(a, str(r, "hex"));
-      final Outcome<HashErrorKind> outcome = outcome(str(r, "outcome"), "accepted", HashErrorKind::fromWire);
-      if (outcome instanceof Outcome.Success<HashErrorKind>) {
+      final Outcome<HashError.Kind> outcome = outcome(str(r, "outcome"), "accepted", HASH_KINDS);
+      if (outcome instanceof Outcome.Success<HashError.Kind>) {
         assertEquals(str(r, "hex").replaceFirst("^0x", "").toLowerCase(java.util.Locale.ROOT), ok(d, "hex").hex(), str(r, "hex"));
       } else {
         final HashError e = err(d, str(r, "hex"));
-        assertEquals(outcome, outcome(d, HashError::kind, HashErrorKind::fromWire), str(r, "hex"));
+        assertEquals(outcome, outcome(d, HashError::kind), str(r, "hex"));
         r.get("offset").ifPresent(o -> assertEquals(big(o).longValueExact(), ((HashError.InvalidHex) e).offset(), "the offset"));
       }
     });
@@ -202,12 +206,12 @@ public class CanonicalVectorsTest {
     check("expansions", 26, r -> () -> {
       final Hashing.Algorithm a = ok(Hashing.algorithm(str(r, "algorithm")), "algorithm");
       final Result<byte[], HashError> x = Hashing.expandMessageXmd(a, hexAt(r, "message"), hexAt(r, "dst"), num(r, "length"));
-      final Outcome<HashErrorKind> outcome = outcome(str(r, "outcome"), "accepted", HashErrorKind::fromWire);
-      if (outcome instanceof Outcome.Success<HashErrorKind>) {
+      final Outcome<HashError.Kind> outcome = outcome(str(r, "outcome"), "accepted", HASH_KINDS);
+      if (outcome instanceof Outcome.Success<HashError.Kind>) {
         assertEquals(str(r, "output"), hex(ok(x, "expansion")), "expansion");
       } else {
         final HashError e = err(x, "expansion");
-        assertEquals(outcome, outcome(x, HashError::kind, HashErrorKind::fromWire), "refusal");
+        assertEquals(outcome, outcome(x, HashError::kind), "refusal");
         assertTrue(e instanceof HashError.InvalidExpansion, "an invalid expansion: " + e);
         assertEquals(
           kind(ExpansionRefusal::fromWire, str(r, "refusal")),

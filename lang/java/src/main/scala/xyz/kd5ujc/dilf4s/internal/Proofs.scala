@@ -79,7 +79,9 @@ object Proofs {
   def merkleLeaf(a: Algorithm, v: CanonicalValue): Result[Array[Byte], EncodeError] = merkleLeafOf(Hashes.hasher(a), v)
 
   private def merkleLeafOf[H](h: Hasher[H], v: CanonicalValue): Result[Array[Byte], EncodeError] =
-    Values.result(ValueCommitment.source(v).bimap(e => new TooLarge(e.limit), MerkleHashing.tagged[H](using h).leafOf(_).bytes.toArray))
+    Values.result(
+      ValueCommitment.source(v).bimap(e => new EncodeError.TooLarge(e.limit), MerkleHashing.tagged[H](using h).leafOf(_).bytes.toArray)
+    )
 
   /** A leaf's hash over its bytes as they are (`MerkleHashing.leaf`): the tagged leaf hash, or RFC 6962's `H(0x00 || leaf)`. */
   def bytesLeaf(tagged: Boolean, a: Algorithm, leaf: Array[Byte]): Array[Byte] = bytesLeafOf(Hashes.hasher(a), tagged, leaf)
@@ -276,7 +278,9 @@ object Proofs {
   def trieValue(a: Algorithm, v: CanonicalValue): Result[Array[Byte], EncodeError] = trieValueOf(Hashes.hasher(a), v)
 
   private def trieValueOf[H](h: Hasher[H], v: CanonicalValue): Result[Array[Byte], EncodeError] =
-    Values.result(ValueCommitment.source(v).bimap(e => new TooLarge(e.limit), TrieHashing.tagged[H](using h).valueOf(_).bytes.toArray))
+    Values.result(
+      ValueCommitment.source(v).bimap(e => new EncodeError.TooLarge(e.limit), TrieHashing.tagged[H](using h).valueOf(_).bytes.toArray)
+    )
 
   def trieRoot(
     a:       Algorithm,

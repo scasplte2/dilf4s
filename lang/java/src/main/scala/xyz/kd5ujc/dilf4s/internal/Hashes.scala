@@ -7,7 +7,7 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.core.hash._
 import xyz.kd5ujc.dilf4s.Hashing.Algorithm
 import xyz.kd5ujc.dilf4s.Result
-import xyz.kd5ujc.dilf4s.error.{EncodeError, HashError => JHashError, TooLarge, TypeMismatch}
+import xyz.kd5ujc.dilf4s.error.{EncodeError, HashError => JHashError}
 
 import scodec.bits.ByteVector
 
@@ -61,27 +61,20 @@ object Hashes {
   private def fromHexOf[H](h: Hasher[H], text: String): Result[Array[Byte], JHashError] =
     Values.result(Digest.fromHex[H](text)(using h).bimap(hashError, _.bytes.toArray))
 
-  /** `tag`, if it is a domain tag. */
-  def domainTag(tag: String): Result[String, JHashError] = Values.result(DomainTag(tag).bimap(hashError, _.value))
+  /** `tag`, if it is a domain tag: the Java `DomainTag` holds it, so tagged hashing never checks it again. */
+  def domainTag(tag: String): Result[DomainTag, JHashError] = Values.result(DomainTag(tag).left.map(hashError))
 
-  private def tagged[H](h: Hasher[H], tag: String): Either[HashError, TaggedHash[H]] =
-    DomainTag(tag).map(TaggedHash[H](_)(using h))
+  def taggedHash(a: Algorithm, tag: DomainTag, message: Array[Byte]): Array[Byte] = taggedHashOf(hasher(a), tag, message)
 
-  def taggedHash(a: Algorithm, tag: String, message: Array[Byte]): Result[Array[Byte], JHashError] = taggedHashOf(hasher(a), tag, message)
-
-  private def taggedHashOf[H](h: Hasher[H], tag: String, message: Array[Byte]): Result[Array[Byte], JHashError] =
-    Values.result(tagged(h, tag).bimap(hashError, _.apply(ByteVector(message)).bytes.toArray))
+  private def taggedHashOf[H](h: Hasher[H], tag: DomainTag, message: Array[Byte]): Array[Byte] =
+    TaggedHash[H](tag)(using h).apply(ByteVector(message)).bytes.toArray
 
   /** The tagged hash of `v`'s canonical encoding, streamed: `TooLarge` past `maxBytes`, before anything is hashed. */
-  def taggedValue(a: Algorithm, tag: String, v: CanonicalValue, maxBytes: Long): Result[Array[Byte], EncodeError] =
+  def taggedValue(a: Algorithm, tag: DomainTag, v: CanonicalValue, maxBytes: Long): Result[Array[Byte], EncodeError] =
     taggedValueOf(hasher(a), tag, v, maxBytes)
 
-  private def taggedValueOf[H](h: Hasher[H], tag: String, v: CanonicalValue, maxBytes: Long): Result[Array[Byte], EncodeError] =
-    Values.result(
-      tagged(h, tag).left
-        .map(e => new TypeMismatch(s"expected a domain tag: ${e.kind}"): EncodeError)
-        .flatMap(_.valueWithin(v, maxBytes).bimap(e => new TooLarge(e.limit), _.bytes.toArray))
-    )
+  private def taggedValueOf[H](h: Hasher[H], tag: DomainTag, v: CanonicalValue, maxBytes: Long): Result[Array[Byte], EncodeError] =
+    Values.result(TaggedHash[H](tag)(using h).valueWithin(v, maxBytes).bimap(e => new EncodeError.TooLarge(e.limit), _.bytes.toArray))
 
   def expansionLimit(a: Algorithm): Long = limitOf(hasher(a))
 
@@ -100,7 +93,7 @@ object Hashes {
   val CborTag: Byte = ValueCommitment.CborTag
 
   def commitment(v: CanonicalValue, maxBytes: Long): Result[Array[Byte], EncodeError] =
-    Values.result(ValueCommitment.bytesWithin(v, maxBytes).bimap(e => new TooLarge(e.limit), _.toArray))
+    Values.result(ValueCommitment.bytesWithin(v, maxBytes).bimap(e => new EncodeError.TooLarge(e.limit), _.toArray))
 
   val MaxEncodedBytes: Long = Cbor.MaxEncodedBytes
 }

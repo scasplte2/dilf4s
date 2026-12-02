@@ -26,7 +26,7 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
     expect
       .same(VrfErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.vrfError(c._1))))
-      .and(expect.same(cases.map(_._1.kind.wire), cases.map(_._2.kind)))
+      .and(expect.same(JVrf.Kind.values.toVector.filterNot(_ == JVrf.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   test("all KES cases retain Java record kinds, periods, and render what was refused and where keys disagree") {
@@ -39,7 +39,7 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
     expect
       .same(KesErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.kesError(c._1))))
-      .and(expect.same(cases.map(_._1.kind.wire), cases.map(_._2.kind)))
+      .and(expect.same(JKes.Kind.values.toVector.filterNot(_ == JKes.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   test("every KES malformed reason and inconsistency is typed in Java, and rendered only by what() and message()") {
@@ -122,9 +122,9 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
     expect
       .same(ZkErrorKind.values.toVector, zk.map(_._1.kind))
       .and(expect.same(zk.map(_._2), zk.map(c => Errors.zkError(c._1))))
-      .and(expect.same(zk.map(_._1.kind.wire), zk.map(_._2.kind)))
+      .and(expect.same(JZk.Kind.values.toVector.filterNot(_ == JZk.Kind.TYPE_MISMATCH), zk.map(_._2.kind)))
       .and(expect.same(Groth16ErrorKind.values.toVector, groth16.map(_._1.kind)))
       .and(expect.same(groth16.map(_._2), groth16.map(c => Errors.groth16Error(c._1))))
-      .and(expect.same(groth16.map(_._1.kind.wire), groth16.map(_._2.kind)))
+      .and(expect.same(JGroth16.Kind.values.toVector.filterNot(_ == JGroth16.Kind.TYPE_MISMATCH), groth16.map(_._2.kind)))
   }
 }
