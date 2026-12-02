@@ -123,13 +123,16 @@ public class TypeMismatchTest {
     );
   }
 
-  /** Two faults, one a null element: the call's fixed-cost check on sizes and widths wins, before any element is read. */
+  /**
+   * Two faults, one a null element: the call's fixed-cost check on sizes and widths wins, before any element is read.
+   * The widths and the word count, whose refusals hold the reference's rendered reasons, are pinned in
+   * {@code PrecedenceSuite}, against refusals built from the reference's own cases.
+   */
   @Test
   void aFixedCostCheckPrecedesTheWalk() {
-    final byte[] digest = new byte[32];
-    final byte[] shortRoot = new byte[1];
     final List<byte[]> nullPath = Arrays.asList((byte[]) null);
     final List<BigInteger> nullSiblings = Arrays.asList(BigInteger.ONE, null);
+    final List<Map.Entry<BigInteger, BigInteger>> nullEntries = Arrays.asList(entry(BigInteger.ONE, BigInteger.ONE), null);
     assertAll(
       () -> assertEquals(new PoseidonError.InputCount(5, 4), err(Poseidon.hash(Arrays.asList(BigInteger.ONE, null, BigInteger.ONE, BigInteger.ONE, BigInteger.ONE)), "five inputs")),
       () -> assertEquals(
@@ -140,6 +143,8 @@ public class TypeMismatchTest {
         new PoseidonMerkleError.Depth(0),
         err(Poseidon.verifyAbsence(new Poseidon.MerkleProof(BigInteger.ZERO, nullSiblings), BigInteger.ONE, 0), "depth 0")
       ),
+      () -> assertEquals(new PoseidonMerkleError.Depth(0), err(Poseidon.treeRoot(0, nullEntries), "a tree of depth 0")),
+      () -> assertEquals(new PoseidonMerkleError.Depth(0), err(Poseidon.treeProof(0, nullEntries, BigInteger.ONE), "a proof in a tree of depth 0")),
       () -> assertEquals(
         new MerkleError.IndexOutOfRange(BigInteger.valueOf(5), BigInteger.ONE),
         err(Merkle.inclusionProof(Merkle.Profile.DILF4S, SHA256, nullPath, 5), "index 5 of one leaf")
@@ -147,25 +152,7 @@ public class TypeMismatchTest {
       () -> assertEquals(
         new MerkleError.InvalidSizes(BigInteger.TWO, BigInteger.ONE),
         err(Merkle.consistencyProof(Merkle.Profile.DILF4S, SHA256, nullPath, 2), "old size 2 of one leaf")
-      ),
-      // a root of the wrong width: the refusal of the same call with a present path
-      () -> assertEquals(
-        err(Merkle.verifyInclusion(Merkle.Profile.DILF4S, SHA256, shortRoot, digest, new Merkle.InclusionProof(0, 1, List.of())), "a short root"),
-        err(Merkle.verifyInclusion(Merkle.Profile.DILF4S, SHA256, shortRoot, digest, new Merkle.InclusionProof(0, 1, nullPath)), "a short root, a null in the path")
-      ),
-      () -> assertEquals(
-        MerkleError.Kind.ENCODING,
-        err(Merkle.verifyConsistency(Merkle.Profile.DILF4S, SHA256, digest, shortRoot, new Merkle.ConsistencyProof(1, 2, nullPath)), "a short new root").kind()
-      ),
-      () -> assertEquals(
-        err(VersionedTrie.verifyVersions(8, SHA256, shortRoot, Value.nul(), 0, OptionalLong.empty(), List.of()), "a short root"),
-        err(VersionedTrie.verifyVersions(8, SHA256, shortRoot, Value.nul(), 0, OptionalLong.empty(), List.of(entry(0L, (byte[]) null))), "a short root, a null claim")
-      ),
-      () -> assertEquals(
-        err(Bip39.wordList(Bip39.Language.ENGLISH, List.of("a", "b")), "two words"),
-        err(Bip39.wordList(Bip39.Language.ENGLISH, Arrays.asList("a", null)), "two words, one null")
-      ),
-      () -> assertEquals(KeyError.Kind.INVALID_WORD_LIST, err(Bip39.wordList(Bip39.Language.ENGLISH, Arrays.asList("a", null)), "two words, one null").kind())
+      )
     );
   }
 

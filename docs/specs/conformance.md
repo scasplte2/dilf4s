@@ -70,6 +70,15 @@ character outside the BMP (two UTF-16 units, four UTF-8 bytes) they differ: for 
 
 A refusal costs no more than the spec says, whatever the input:
 
+- The Java binding checks a call's arguments for null first, each in O(1) in parameter order (`TypeMismatch` naming
+  the argument). Where the reference checks sizes or fixed-width inputs alone, the binding runs those checks next,
+  before it reads an element of a caller's collection: the leaf count against the index (`IndexOutOfRange`) or old
+  size (`InvalidSizes`) in `Merkle.inclusionProof` and `consistencyProof`; the roots' and leaf hash's widths in
+  `Merkle.verifyInclusion` and `verifyConsistency`; the input count in `Poseidon.hash` (`InputCount`); the depth and
+  sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) and the depth in
+  `treeRoot` and `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
+  `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
+
 - **Byte budgets.** A value over a byte limit (an encoding, a commitment, a JSON rendering, a versioned value or
   snapshot chunk) is refused with kind `TooLarge` and its `limit`: never a measured size or a lower bound on one. A
   value whose weight (`jlvm.md` §2) is over the limit is refused in O(1), since its encoding is never shorter than its

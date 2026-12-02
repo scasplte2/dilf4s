@@ -2,9 +2,10 @@ package xyz.kd5ujc.dilf4s.error;
 
 /**
  * The argument a {@code TypeMismatch} names: which argument of the call was null, by the name of the parameter that
- * took it. A call checks its arguments in order, each in O(1); then any check of its own that reads only sizes and
- * fixed-width inputs (a count, a range, a width, a depth), refused as that check's kind; then the parts of each
- * argument (a collection's elements, a record's components). A refusal names the first argument found absent.
+ * took it. A call checks its arguments in order, each in O(1), then the parts of each argument (a collection's
+ * elements, a record's components), and names the first found absent. A call whose reference checks sizes or
+ * fixed-width inputs alone (a count, a range, a width, a depth) runs those checks between the two, refused as their
+ * own kinds (the Java README lists the calls).
  */
 public enum Argument {
   /** {@code algorithm}: a hash algorithm. */

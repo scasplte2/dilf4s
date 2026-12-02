@@ -114,6 +114,12 @@ object Proofs {
   def poseidonDepthFits(depth: Int, siblings: Int): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(depthFits(depth, siblings).as(java.lang.Boolean.TRUE))
 
+  /** `PoseidonMerkleTree.empty`'s depth check, on the depth alone: before an entry is read. */
+  def poseidonTreeDepthFits(depth: Int): Result[java.lang.Boolean, JPoseidonMerkleError] =
+    poseidonTree(
+      Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.Depth(depth.toLong))
+    )
+
   /** `Poseidon.hash`'s arity check, on the input count alone: 1 to `Poseidon.MaxInputs` inputs. */
   def poseidonArityFits(count: Int): Result[java.lang.Boolean, JPoseidonError] =
     poseidon(
@@ -134,9 +140,7 @@ object Proofs {
       VersionKey
         .unsignedLong(width)
         .flatMap(_ =>
-          Digest
-            .fromBytes[H](bv(root))
-            .leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+          digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
         )
         .as(java.lang.Boolean.TRUE)
     )
@@ -583,9 +587,7 @@ object Proofs {
   )(using h: Hasher[H]): Either[VersionedTrieError, A] =
     for {
       v <- VersionKey.unsignedLong(width)
-      r <- Digest
-        .fromBytes[H](bv(root))
-        .leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+      r <- digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
       p <- VersionedTrieWire.decodeProof[Long, H](proof)(using v, h)
       x <- f(v, r, p)
     } yield x

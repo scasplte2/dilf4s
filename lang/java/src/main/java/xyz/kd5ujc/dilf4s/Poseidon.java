@@ -168,8 +168,10 @@ public final class Poseidon {
    * @return the root, or the refusal
    */
   public static Result<BigInteger, PoseidonMerkleError> treeRoot(int depth, List<Map.Entry<BigInteger, BigInteger>> entries) {
-    return Args.of(ENTRIES, entries).entries(ENTRIES, entries)
-      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeRoot(depth, List.copyOf(entries)));
+    return Args.of(ENTRIES, entries)
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeDepthFits(depth))
+      .flatMap(fits -> Args.present().entries(ENTRIES, entries)
+        .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeRoot(depth, List.copyOf(entries))));
   }
 
   /**
@@ -181,8 +183,10 @@ public final class Poseidon {
    * @return the proof, or the refusal
    */
   public static Result<MerkleProof, PoseidonMerkleError> treeProof(int depth, List<Map.Entry<BigInteger, BigInteger>> entries, BigInteger position) {
-    return Args.of(ENTRIES, entries).and(POSITION, position).entries(ENTRIES, entries)
-      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeProof(depth, List.copyOf(entries), position));
+    return Args.of(ENTRIES, entries).and(POSITION, position)
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeDepthFits(depth))
+      .flatMap(fits -> Args.present().entries(ENTRIES, entries)
+        .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeProof(depth, List.copyOf(entries), position)));
   }
 
   /**

@@ -14,9 +14,12 @@ reference's, and the shared vectors in `shared/vectors` hold for it as they do f
 - **A null argument is a value.** Each family that a call taking a reference returns has its own `TypeMismatch`
   record (`HashError.TypeMismatch`, `MerkleError.TypeMismatch`, ...), naming the argument by its role: `Argument`,
   the parameter's name as a closed enum (`Argument.VERIFYING_KEY`). A call checks each argument for null in O(1), in
-  parameter order; then any check of its own on sizes and fixed-width inputs alone (a count, a range, a width, a
-  depth); then the parts of each argument (a list's elements, a record's components). It names the first argument
-  found absent. `CanonicalError.TypeMismatch` holds a `Mismatch`: a null argument, a zero denominator (`Value.number`), or
+  parameter order, then the parts of each argument (a list's elements, a record's components), and names the first
+  argument found absent. These calls run the reference's checks on sizes and fixed-width inputs alone (a count, a
+  range, a width, a depth) between the two, so they read no element before them: `Merkle.inclusionProof`, `consistencyProof`, `verifyInclusion` and `verifyConsistency`;
+  `Poseidon.hash`, `verifyInclusion`, `verifyAbsence`, `treeRoot` and `treeProof`; `VersionedTrie.verifyVersions`;
+  `Bip39.wordList`
+  (`docs/specs/conformance.md` section 4). `CanonicalError.TypeMismatch` holds a `Mismatch`: a null argument, a zero denominator (`Value.number`), or
   the reference's typed `SchemaReason` (a scale bound outside `0..Json.MAX_SCALE`). A null value to render is
   `RenderError.Canonical` holding that `TypeMismatch`.
 - **Records** for data, **sealed interfaces** for choices, `Optional` for absence, unmodifiable `List`s and `Map`s.
