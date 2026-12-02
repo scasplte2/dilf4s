@@ -103,7 +103,7 @@ object ErgoContractsSuite extends IOSuite {
     )
     val state = poolState(pool)
     def point(w: BigInt, v: Int, epoch: Int = 1, pool: ByteVector = pool): IO[String] =
-      prove(e.random, dlog(w), Vector(w), ExampleMessages.oracleDatapoint(pool, epoch, v))
+      prove(e.random, dlog(w), Vector(w), ExampleMessages.oracleDatapoint(pool, epoch, v).fixture)
         .map(p => s"""{"oracle": ${h(pk(w))}, "value": $v, "proof": ${h(p)}}""")
     def update(ps: List[String]) = s"""{"method": "update", "datapoints": [${ps.mkString(", ")}]}"""
     val tooFew: Either[StepError, CanonicalValue] = Left(StepError.Rejected(text("too few valid datapoints")))
@@ -121,6 +121,31 @@ object ErgoContractsSuite extends IOSuite {
         .and(expect.same(tooFew, c.next(state, update(elsewhere), at(60)*)))
         .and(expect.same(tooFew, c.next(poolState(otherPool), update(four), at(60)*)))
         .and(expect.same(tooFew, c.next(state, update(four.take(2) ++ elsewhere.drop(2)), at(60)*)))
+        .and(
+          expect.same(
+            tooFew,
+            c.next(state, update(four.take(2) :+ (s"""{"state": {"oracles": [${h(pk(BigInt(99)))}]}, """ + outsider.drop(1))), at(60)*)
+          )
+        )
+        .and(
+          expect.same(
+            Left(StepError.Rejected(text("the pool id is not bytes"))),
+            c.next(
+              value(
+                s"""{"pool": "pool-a", "oracles": [${oracles.map(w => h(pk(w))).mkString(", ")}], "minDatapoints": 3, "epoch": 0,
+                   | "rate": 0, "epochLength": 60, "lastUpdate": 0}""".stripMargin
+              ),
+              update(four),
+              at(60)*
+            )
+          )
+        )
+        .and(
+          expect.same(
+            Left(ExampleMessages.Refusal.IntegerDoesNotFit(BigInt(-1), 32)),
+            ExampleMessages.oracleDatapoint(pool, 1, -1)
+          )
+        )
         .and(expect(rejected(c.next(state, update(four), at(59)*)), "not before the epoch ends"))
         .and(expect(rejected(c.next(state, update(four.take(2) :+ stale), at(60)*)), "a datapoint for another epoch is invalid"))
         .and(expect(rejected(c.next(state, update(four.take(2) :+ outsider), at(60)*)), "a non-oracle's datapoint is invalid"))

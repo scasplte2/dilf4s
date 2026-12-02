@@ -111,7 +111,7 @@ object ContractVectorCases extends IOApp {
               .map(k => h(EthKeys.address(k)))
               .mkString(", ")}], "threshold": 2, "nonce": 0}"""
         )
-        val digest = ExampleMessages.multisigExecute(wallet, 0, to, 5, ByteVector.empty)
+        val digest = ExampleMessages.multisigExecute(wallet, 0, to, 5, ByteVector.empty).fixture
         def call(to: ByteVector, value: BigInt, data: ByteVector, sigs: List[ByteVector]) =
           s"""{"method": "execute", "to": ${h(to)}, "value": $value, "data": ${h(data)}, "signatures": [${sigs
               .map(h)
@@ -119,7 +119,7 @@ object ContractVectorCases extends IOApp {
         def exec(sigs: List[ByteVector]) = call(to, 5, ByteVector.empty, sigs)
         // red team R8: the old payload, wallet ‖ nonce ‖ to ‖ value ‖ data, read these two calls as the same bytes
         val signed = be(1000000, 32) ++ ByteVector(0xde, 0xad, 0xbe, 0xef)
-        val signedSigs = keys.take(2).map(EthKeys.sign(_, ExampleMessages.multisigExecute(wallet, 0, to, 5, signed)))
+        val signedSigs = keys.take(2).map(EthKeys.sign(_, ExampleMessages.multisigExecute(wallet, 0, to, 5, signed).fixture))
         List(
           Case("2 of 3 owners sign", "multisig_wallet", state, exec(keys.take(2).map(EthKeys.sign(_, digest))), Nil),
           Case("one owner twice is rejected", "multisig_wallet", state, exec(List.fill(2)(EthKeys.sign(keys(0), digest))), Nil),
@@ -252,7 +252,7 @@ object ContractVectorCases extends IOApp {
         val otherPool = ByteVector.fill(32)(0x0b)
         def points(pool: ByteVector) = List(31 -> 100, 32 -> 102, 33 -> 98, 34 -> 105).traverse {
           case (w, v) =>
-            prove(random, dlog(w), Vector(BigInt(w)), ExampleMessages.oracleDatapoint(pool, 1, v))
+            prove(random, dlog(w), Vector(BigInt(w)), ExampleMessages.oracleDatapoint(pool, 1, v).fixture)
               .map(p => s"""{"oracle": ${h(pk(w))}, "value": $v, "proof": ${h(p)}}""")
         }
         (points(pool), points(otherPool)).mapN { (ps, others) =>

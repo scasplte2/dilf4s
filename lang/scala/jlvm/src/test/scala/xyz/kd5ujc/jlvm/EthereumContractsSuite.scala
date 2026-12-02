@@ -102,7 +102,7 @@ object EthereumContractsSuite extends IOSuite with Checkers {
 
   private val to = ByteVector.fill(20)(0x0b)
   private def digest(nonce: Int, value: BigInt, to: ByteVector = to, data: ByteVector = ByteVector.empty): ByteVector =
-    ExampleMessages.multisigExecute(wallet, nonce, to, value, data)
+    ExampleMessages.multisigExecute(wallet, nonce, to, value, data).fixture
   private def call(to: ByteVector, value: BigInt, data: ByteVector, signatures: List[ByteVector]) =
     s"""{"method": "execute", "to": "${EthKeys.hex(to)}", "value": $value, "data": "${EthKeys.hex(data)}",
        | "signatures": [${signatures.map(sig => s"\"${EthKeys.hex(sig)}\"").mkString(", ")}]}""".stripMargin
@@ -158,6 +158,41 @@ object EthereumContractsSuite extends IOSuite with Checkers {
       .and(expect.same(tooFew, c.next(walletState(0), call(ByteVector.fill(20)(0x0c), 5, data, signed))))
       .and(expect.same(tooFew, c.next(walletState(0), call(to, 6, data, signed))))
       .and(expect.same(tooFew, c.next(otherWallet, call(to, 5, data, signed))))
+      .and(
+        expect.same(
+          refusal("the wallet id is not bytes"),
+          c.next(
+            value(s"""{"wallet": "wallet-a", "owners": [${owners
+                .map(a => s"\"${EthKeys.hex(a)}\"")
+                .mkString(", ")}], "threshold": 2, "nonce": 0}"""),
+            call(to, 5, data, signed)
+          )
+        )
+      )
+      .and(
+        expect.same(
+          Left(JlvmError.Domain(Op.IntToBytes, JlvmError.DomainReason.NegativeInteger)),
+          c.run(walletState(0), call(to, -1, data, signed)).result
+        )
+      )
+      .and(
+        expect.same(
+          Left(JlvmError.Domain(Op.IntToBytes, JlvmError.DomainReason.IntegerDoesNotFit(32))),
+          c.run(walletState(0), call(to, BigInt(2).pow(256), data, signed)).result
+        )
+      )
+      .and(
+        expect.same(
+          Left(ExampleMessages.Refusal.IntegerDoesNotFit(BigInt(2).pow(256), 32)),
+          ExampleMessages.multisigExecute(wallet, 0, to, BigInt(2).pow(256), data)
+        )
+      )
+      .and(
+        expect.same(
+          Left(ExampleMessages.Refusal.DestinationWidth(52)),
+          ExampleMessages.multisigExecute(wallet, 0, to ++ ByteVector(5).padLeft(32), 1000000, data.drop(32))
+        )
+      )
       .and(
         expect.same(
           refusal("the call data is not bytes"),

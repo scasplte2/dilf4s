@@ -5,6 +5,8 @@
  {"if": [
   {"!=": [{"var": "$c.method"}, "execute"]},
   {"object": {"reject": "unknown method"}},
+  {"!=": [{"typeof": {"var": "$s.wallet"}}, "bytes"]},
+  {"object": {"reject": "the wallet id is not bytes"}},
   {"or": [{"!=": [{"typeof": {"var": "$c.to"}}, "bytes"]}, {"!=": [{"length": {"var": "$c.to"}}, 20]}]},
   {"object": {"reject": "the destination is not a 20-byte address"}},
   {"!=": [{"typeof": {"var": "$c.data"}}, "bytes"]},
