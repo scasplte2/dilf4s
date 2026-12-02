@@ -7,7 +7,7 @@
 
 extern crate alloc;
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use core::error::Error as _;
 use std::path::{Path, PathBuf};
 
@@ -19,10 +19,9 @@ use dilf4s_jlvm::{
     ValueKind, parse,
 };
 
-/// Whitespace-free spellings of a string-valued error: a `String` error channel or payload, or an error built from
-/// text chosen where it is raised.
+/// Spellings, after `normalize`, of an error carried or built as text: a text payload or constructor argument, or an
+/// error built from text chosen where it is raised. A `Result` whose error position is text is found by `channels`.
 const FORBIDDEN: &[&str] = &[
-    ",String>",
     "Err(format!",
     "Err(alloc::format!",
     "Err(String::from",
@@ -34,16 +33,135 @@ const FORBIDDEN: &[&str] = &[
     "map_err(|_|alloc::format!",
     "message:String",
     "reason:String",
-    "implInto<String>",
-    ",String,>",
-    "::String>",
-    "::String,>",
-    ",&'staticstr>",
-    ",&'staticstr,>",
-    ",&str>",
-    ",&str,>",
-    "(&'staticstr)",
+    "impl Into<String>",
+    "(&'static str)",
 ];
+
+/// How a type names text: an owned `String`, a borrowed `str`, or an alias of either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Text {
+    Owned,
+    Borrowed,
+    Alias,
+}
+
+/// A string-valued error the guard refuses.
+#[derive(Debug, PartialEq, Eq)]
+enum StringError {
+    /// a `Result` whose error type, as written, is text
+    Channel { written: String, text: Text },
+    /// a `FORBIDDEN` spelling
+    Spelling(&'static str),
+}
+
+fn word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn after_word(code: &str, at: usize) -> bool {
+    code.get(..at).and_then(|before| before.chars().next_back()).is_some_and(word)
+}
+
+/// The code without comments, its whitespace dropped except one space between two word characters: a signature split
+/// across lines has one spelling, and `&'a str` keeps its lifetime apart from its type.
+fn normalize(text: &str) -> String {
+    let mut code = String::new();
+    for line in text.lines() {
+        let mut gap = true;
+        for c in line.split("//").next().unwrap_or_default().chars() {
+            if c.is_whitespace() {
+                gap = true;
+                continue;
+            }
+            if gap && word(c) && code.chars().next_back().is_some_and(word) {
+                code.push(' ');
+            }
+            gap = false;
+            code.push(c);
+        }
+    }
+    code
+}
+
+/// The top-level arguments of the generic list that `rest` continues after its `<`.
+fn generic_args(rest: &str) -> Vec<&str> {
+    let mut args = Vec::new();
+    let mut depth = 0_usize;
+    let mut start = 0;
+    let mut previous = None;
+    for (at, c) in rest.char_indices() {
+        match c {
+            '>' if previous == Some('-') => {}
+            '<' | '(' | '[' => depth = depth.saturating_add(1),
+            '>' | ')' | ']' if depth > 0 => depth = depth.saturating_sub(1),
+            '>' | ')' | ']' => {
+                args.extend(rest.get(start..at));
+                return args;
+            }
+            ',' if depth == 0 => {
+                args.extend(rest.get(start..at));
+                start = at.saturating_add(1);
+            }
+            _ => {}
+        }
+        previous = Some(c);
+    }
+    args
+}
+
+/// Whether a type, as written, is text; a reference is classified by its referent and a path by its last segment.
+fn text(written: &str, aliases: &BTreeSet<String>) -> Option<Text> {
+    let referent = written.strip_prefix('&').map_or(written, |r| {
+        let r = r.strip_prefix('\'').map_or(r, |l| l.split_once(' ').map_or(l, |(_, t)| t));
+        r.strip_prefix("mut ").unwrap_or(r)
+    });
+    let last = referent.rsplit("::").next().unwrap_or(referent);
+    match last {
+        "String" => Some(Text::Owned),
+        "str" => Some(Text::Borrowed),
+        _ if aliases.contains(last.split('<').next().unwrap_or(last)) => Some(Text::Alias),
+        _ => None,
+    }
+}
+
+/// Every `type Name<..> = T;` in normalized code, as `(Name, T)`.
+fn declarations(code: &str) -> impl Iterator<Item = (&str, &str)> {
+    code.match_indices("type ").filter(|(at, _)| !after_word(code, *at)).filter_map(|(at, keyword)| {
+        let (head, tail) = code.get(at.saturating_add(keyword.len())..)?.split_once('=')?;
+        let name = head.split('<').next()?;
+        name.chars().all(word).then_some((name, tail.split(';').next()?))
+    })
+}
+
+/// The names declared for text across the codes, followed through aliases of aliases.
+fn text_aliases<'c>(codes: impl IntoIterator<Item = &'c str>) -> BTreeSet<String> {
+    let declared: Vec<(&str, &str)> = codes.into_iter().flat_map(declarations).collect();
+    let mut aliases = BTreeSet::new();
+    loop {
+        let found: BTreeSet<String> = declared
+            .iter()
+            .filter(|(_, written)| text(written, &aliases).is_some())
+            .map(|(name, _)| (*name).to_owned())
+            .collect();
+        if found == aliases {
+            return aliases;
+        }
+        aliases = found;
+    }
+}
+
+/// The text error position of every `Result<T, E>` in normalized code.
+fn channels<'c>(code: &'c str, aliases: &'c BTreeSet<String>) -> impl Iterator<Item = StringError> + 'c {
+    code.match_indices("Result<").filter(|(at, _)| !after_word(code, *at)).filter_map(move |(at, keyword)| {
+        let written = *generic_args(code.get(at.saturating_add(keyword.len())..)?).get(1)?;
+        text(written, aliases).map(|text| StringError::Channel { written: written.to_owned(), text })
+    })
+}
+
+fn string_errors(code: &str, aliases: &BTreeSet<String>) -> Vec<StringError> {
+    let spellings = FORBIDDEN.iter().copied().filter(|spelling| code.contains(spelling)).map(StringError::Spelling);
+    channels(code, aliases).chain(spellings).collect()
+}
 
 fn sources() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -61,23 +179,69 @@ fn sources() -> Vec<PathBuf> {
 fn no_string_valued_error_remains() {
     let files = sources();
     assert_eq!(files.len(), 16, "the fifteen evaluator sources and the proved call: {files:?}");
-    let mut found = Vec::new();
-    for file in &files {
-        let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        // the code without comments and without whitespace, so a signature split across lines is one spelling
-        let squeezed: String = text
-            .lines()
-            .map(|line| line.split("//").next().unwrap_or_default())
-            .flat_map(str::chars)
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        for pattern in FORBIDDEN {
-            if squeezed.contains(pattern) {
-                found.push(format!("{}: {pattern}", file.display()));
-            }
-        }
+    let codes: Vec<(&PathBuf, String)> = files
+        .iter()
+        .map(|file| {
+            (file, normalize(&std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))))
+        })
+        .collect();
+    let aliases = text_aliases(codes.iter().map(|(_, code)| code.as_str()));
+    let found: Vec<(&PathBuf, StringError)> = codes
+        .iter()
+        .flat_map(|(file, code)| string_errors(code, &aliases).into_iter().map(move |e| (*file, e)))
+        .collect();
+    assert!(found.is_empty(), "string-valued errors: {found:#?}");
+}
+
+/// The guard applied to one source on its own.
+fn scan(source: &str) -> Vec<StringError> {
+    let code = normalize(source);
+    string_errors(&code, &text_aliases([code.as_str()]))
+}
+
+fn channel(written: &str, text: Text) -> StringError {
+    StringError::Channel { written: written.to_owned(), text }
+}
+
+#[test]
+fn the_guard_refuses_text_in_a_results_error_position() {
+    assert_eq!(scan("fn f() -> Result<u8, alloc::string::String> {}"), [channel("alloc::string::String", Text::Owned)]);
+    assert_eq!(scan("fn f() -> Result<u8, &'static str,> {}"), [channel("&'static str", Text::Borrowed)]);
+    assert_eq!(
+        scan("fn f() -> core::result::Result<\n    u8,\n    String, // why\n> {}"),
+        [channel("String", Text::Owned)]
+    );
+    assert_eq!(scan("fn f<'a>() -> Result<u8, &'a mut str> {}"), [channel("&'a mut str", Text::Borrowed)]);
+    assert_eq!(scan("fn f() -> Result<Vec<u8>, &str> {}"), [channel("&str", Text::Borrowed)]);
+    assert_eq!(
+        scan("type Msg = std::string::String;\ntype Note<'a> = &'a Msg;\nfn f() -> Result<u8, Note<'static>> {}"),
+        [channel("Note<'static>", Text::Alias)]
+    );
+    assert_eq!(
+        scan(
+            "impl TryFrom<u8> for X {\n    type Error = String;\n    fn try_from(v: u8) -> Result<Self, Self::Error> {}\n}"
+        ),
+        [channel("Self::Error", Text::Alias)]
+    );
+    assert_eq!(scan("fn f() -> Result<u8, E> { Err(format!(\"{x}\")) }"), [StringError::Spelling("Err(format!")]);
+    assert_eq!(scan("enum E {\n    Bad(&'static str),\n}"), [StringError::Spelling("(&'static str)")]);
+    assert_eq!(scan("fn bad(why: impl Into<String>) -> E {}"), [StringError::Spelling("impl Into<String>")]);
+}
+
+#[test]
+fn the_guard_accepts_text_as_data() {
+    for source in [
+        "fn f() -> Option<alloc::string::String> {}",
+        "fn f() -> Result<Vec<alloc::string::String>, JlvmError> {}",
+        "fn f() -> Result<String, JlvmError> {}",
+        "fn f() -> Result<(String, &'static str), JlvmError> {}",
+        "fn f() -> Result<fn(&str) -> String, JlvmError> {}",
+        "fn f() -> BTreeMap<u32, String> {}",
+        "fn f() -> std::io::Result<String> {}",
+        "type Name = String;\nfn f() -> Result<Name, JlvmError> {}",
+    ] {
+        assert_eq!(scan(source), Vec::<StringError>::new(), "{source}");
     }
-    assert!(found.is_empty(), "string-valued errors:\n{}", found.join("\n"));
 }
 
 fn run(source: &str) -> JlvmError {
@@ -165,7 +329,7 @@ fn a_gas_limit_past_the_largest_keeps_the_limit_asked_for() {
     let program = parse(r#"{"+": [1, 2]}"#).unwrap_or_else(|e| panic!("{e}"));
     let jlvm = Jlvm::new(Native::new().unwrap_or_else(|e| panic!("{e:?}")));
     // a Gas holds at most i64::MAX, so that is the widest limit a caller can ask for
-    for requested in [max + 1, i64::MAX.unsigned_abs()] {
+    for requested in [max.saturating_add(1), i64::MAX.unsigned_abs()] {
         let config = Config { limit: GasLimit(Gas::new(requested)), schedule: GasSchedule::LATEST };
         let o = jlvm.evaluate(&program, &Value::Null, &BTreeMap::new(), &config);
         assert_eq!(o.result, Err(JlvmError::Limit(LimitReason::GasRange { requested, max })), "{requested}");
