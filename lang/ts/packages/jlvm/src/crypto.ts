@@ -54,10 +54,15 @@ const crypto = (op: CryptoOp, reason: CryptoReason): JlvmError => cryptoError(op
  * of its type; it would be a `Crypto` error with no normative cause, its own retained as the reason's, never a verdict.
  */
 function refused<F extends Family>(op: CryptoOp, family: F, e: ErrorOf<F> | TypeMismatch, role: Role = "argument"): JlvmError {
-  if (e.kind === "TypeMismatch") return crypto(op, { kind: "InvalidInput", family, cause: e });
-  const cause = { kind: family, error: e } as Cause;
-  return crypto(op, { kind: "Refused", cause, role });
+  if (e.kind === "TypeMismatch") return invalid(op, family, e);
+  return refusal(op, { kind: family, error: e } as Cause, role);
 }
+
+/** A family's refusal, its cause built and checked by the caller. */
+const refusal = (op: CryptoOp, cause: Cause, role: Role = "argument"): JlvmError => crypto(op, { kind: "Refused", cause, role });
+
+/** A package refusing an argument's JavaScript type: no normative cause, the refusal retained as the reason's. */
+const invalid = (op: CryptoOp, family: Family, cause: TypeMismatch): JlvmError => crypto(op, { kind: "InvalidInput", family, cause });
 
 /** A package's result, its refusal as {@link refused}. */
 function from<T, F extends Family>(op: CryptoOp, family: F, r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorOf<F> | TypeMismatch }): Out<T> {
@@ -86,7 +91,9 @@ function fr(op: CryptoOp, role: Role, v: Value): Out<poseidon.Fr> {
   const b = sized(op, role, v, FIELD_BYTES);
   if (!b.ok) return b;
   const x = poseidon.Fr.of(beToBig(b.value));
-  return x.ok ? x : bad(refused(op, "Poseidon", x.error, role));
+  if (x.ok) return x;
+  const error = x.error;
+  return bad(error.kind === "TypeMismatch" ? invalid(op, "Poseidon", error) : refusal(op, { kind: "Poseidon", error }, role));
 }
 
 function beToBig(b: Uint8Array): bigint {
@@ -279,7 +286,10 @@ const pmtVerify: CryptoHandler = (args) => {
   }
   // the index is charged as one element, whatever its size: the refusal carries its bit length, never its digits
   const proof = poseidon.PoseidonMerkleProof.of(index.value, siblings);
-  if (!proof.ok) return bad(refused(op, "PoseidonMerkle", proof.error, "index"));
+  if (!proof.ok) {
+    const error = proof.error;
+    return bad(error.kind === "TypeMismatch" ? invalid(op, "PoseidonMerkle", error) : refusal(op, { kind: "PoseidonMerkle", error }, "index"));
+  }
   const r = from(op, "PoseidonMerkle", poseidon.verifyInclusion(leaf.value, proof.value, root.value));
   return r.ok ? good(bool(r.value)) : r;
 };
@@ -301,7 +311,7 @@ const groth16Verify: CryptoHandler = (args) => {
   if (!publicValues.ok) return publicValues;
   const proof = raw(op, pf, "proof");
   if (!proof.ok) return proof;
-  if (!SP1_KEY.ok) return bad(crypto(op, { kind: "Unavailable", facility: "Sp1Groth16Key" }));
+  if (!SP1_KEY.ok) return bad(crypto(op, { kind: "Unavailable", facility: "Sp1Groth16Key", cause: SP1_KEY.error }));
   const r = zk.groth16.sp1.verifyWith(SP1_KEY.value, vkey.value, publicValues.value, proof.value);
   if (r.ok) return good(TRUE);
   return r.error.kind === "Malformed" || r.error.kind === "TypeMismatch" ? bad(refused(op, "Groth16", r.error)) : good(FALSE);
@@ -391,16 +401,18 @@ function claims(values: readonly Value[]): boolean {
   return total <= MAX_PROOF_WEIGHT;
 }
 
-const merkleTooLarge = (op: CryptoOp): JlvmError => refused(op, "Merkle", { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
+const merkleTooLarge = (op: CryptoOp): JlvmError => refusal(op, { kind: "Merkle", error: { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) } });
 
-const trieTooLarge = (op: CryptoOp): JlvmError => refused(op, "Trie", { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
+const trieTooLarge = (op: CryptoOp): JlvmError => refusal(op, { kind: "Trie", error: { kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) } });
 
 /** A SHA-256 digest: bytes (`Type`) of 32 bytes (`Crypto`, caused by the hash family's `InvalidLength`). */
 function digest(op: CryptoOp, role: Role, v: Value): Out<Uint8Array> {
   if (v.kind !== "bytes") return bad(expectedKind(op, "bytes", v, role));
   const b = bytesView(v);
   const d = digestFromBytes(SHA256, b);
-  return d.ok ? good(b) : bad(refused(op, "Hash", d.error, role));
+  if (d.ok) return good(b);
+  const error = d.error;
+  return bad(error.kind === "TypeMismatch" ? invalid(op, "Hash", error) : refusal(op, { kind: "Hash", error }, role));
 }
 
 /** The entry at `key` of a map the machine holds. */
@@ -443,7 +455,8 @@ const merkleVerify: CryptoHandler = (args) => {
   const p = profile(op, args.slice(3));
   if (!p.ok) return p;
   if (!claims([leaf])) return bad(merkleTooLarge(op));
-  if (!TAGGED.ok || !RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing" }));
+  if (!TAGGED.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: TAGGED.error }));
+  if (!RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: RFC6962.error }));
   const hashing = p.value === "tagged" ? TAGGED.value : RFC6962.value;
   const proof = from(op, "Merkle", merkle.InclusionProof.decode(hashing, proofV));
   if (!proof.ok) return proof;
@@ -457,7 +470,8 @@ const merkleVerify: CryptoHandler = (args) => {
 
 /** A leaf's hash: the tagged profile commits the value (`commit(v)`), RFC 6962 hashes its raw bytes. */
 function leafHashOf(op: CryptoOp, p: Profile, leaf: Value): Out<Uint8Array> {
-  if (!TAGGED.ok || !RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing" }));
+  if (!TAGGED.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: TAGGED.error }));
+  if (!RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: RFC6962.error }));
   if (p === "rfc6962") return leaf.kind === "bytes" ? from(op, "Merkle", RFC6962.value.leaf(bytesView(leaf))) : bad(expectedKind(op, "bytes", leaf, "rfc6962Leaf"));
   return from(op, "Merkle", TAGGED.value.leaf(leaf));
 }
@@ -473,7 +487,8 @@ const merkleConsistencyVerify: CryptoHandler = (args) => {
   if (!newHead.ok) return newHead;
   const p = profile(op, args.slice(3));
   if (!p.ok) return p;
-  if (!TAGGED.ok || !RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing" }));
+  if (!TAGGED.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: TAGGED.error }));
+  if (!RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: RFC6962.error }));
   const hashing = p.value === "tagged" ? TAGGED.value : RFC6962.value;
   const proof = from(op, "Merkle", merkle.ConsistencyProof.decode(hashing, proofV));
   if (!proof.ok) return proof;
@@ -523,7 +538,7 @@ const trieVerify: CryptoHandler = (args) => {
   if (!claims(absent ? [] : [claimed])) return bad(trieTooLarge(op));
   const root = digest(op, "root", rootV);
   if (!root.ok) return root;
-  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing" }));
+  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.trieVerify(TRIE_HASHING.value, m.value, root.value, k.value, absent ? null : claimed, proofV));
 };
 
@@ -560,7 +575,7 @@ const triePrefixVerify: CryptoHandler = (args) => {
   if (!claimed.ok) return claimed;
   const root = digest(op, "root", rootV);
   if (!root.ok) return root;
-  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing" }));
+  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.triePrefixVerify(TRIE_HASHING.value, m.value, root.value, prefix.value, claimed.value, proofV));
 };
 
@@ -581,7 +596,7 @@ const trieRangeVerify: CryptoHandler = (args) => {
   if (!claimed.ok) return claimed;
   const root = digest(op, "root", rootV);
   if (!root.ok) return root;
-  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing" }));
+  if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.trieRangeVerify(TRIE_HASHING.value, m.value, root.value, lo.value, hi.value, claimed.value, proofV));
 };
 

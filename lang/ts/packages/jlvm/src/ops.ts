@@ -7,7 +7,7 @@
  * right), so the first error is the same. {@link STRICT} has exactly one handler per strict operation: its type is a
  * record over every {@link StrictOp}, so a missing or extra one does not compile.
  */
-import { cbor, json, MapValue, models, type HashAlgorithm, type Value } from "@kd5ujc/dilf4s-core";
+import { cbor, IntValue, json, MapValue, models, type HashAlgorithm, type Value } from "@kd5ujc/dilf4s-core";
 import { bitLengthOf, codePointKeys, codePointValues, digestOf, toHexOf, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
 
 import { arithmetic, arity, atLeast, between as range, domain, exactly, expectedKind, limit, typeError, type ExpectedKind, type JlvmError } from "./error.js";
@@ -91,8 +91,8 @@ const numBinary = (op: StrictOp, args: readonly Value[], f: (x: Num, y: Num) => 
   });
 
 const integerOf = (op: StrictOp, n: bigint): Out<Num> => {
-  const r = count(n);
-  return r.ok ? r : bad(tooLarge(op));
+  const r = IntValue.of(n);
+  return r.ok ? good(r.value) : bad(limit({ kind: "NumberValue", op, cause: r.error }));
 };
 
 const expected = (op: StrictOp, what: ExpectedKind, v: Value): Out<never> => bad(expectedKind(op, what, v));
@@ -254,7 +254,7 @@ function piece(op: "cat" | "join", v: Value): Out<string> {
       const s = json.decimal(v);
       return s.ok
         ? s
-        : bad(arithmetic(op, { kind: "NonTerminatingDecimal", numeratorBits: v.numeratorBitLength, denominatorBits: v.denominatorBitLength }));
+        : bad(arithmetic(op, { kind: "NonTerminatingDecimal", numeratorBits: v.numeratorBitLength, denominatorBits: v.denominatorBitLength, cause: s.error }));
     }
     case "bytes":
     case "array":
@@ -574,7 +574,7 @@ function intToBytes(args: readonly Value[]): Out {
     if (!i.ok) return i;
     // core's minimal big-endian bytes (empty for 0), which refuse only a negative integer
     const m = cbor.magnitudeBytes(i.value.value);
-    return m.ok ? good(m.value) : bad(domain(op, { kind: "NegativeInteger" }));
+    return m.ok ? good(m.value) : bad(domain(op, { kind: "NegativeInteger", cause: m.error }));
   };
   const [i, w] = args;
   if (args.length === 1 && i !== undefined) {

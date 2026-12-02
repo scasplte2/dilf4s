@@ -1,31 +1,48 @@
-// A guard on the package's sources: a failure is built only from a typed reason (error.ts), and its message is that
-// reason's presentation, rendered in error.ts and read nowhere else. A new string-built error fails here.
+// A guard on the package's sources, read as TypeScript syntax trees: a failure is built only from a typed reason
+// (error.ts), its message is that reason's presentation, rendered in error.ts and read nowhere else, and no reason
+// carries free text. A new string-built error fails here.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { Preview, type Value } from "@kd5ujc/dilf4s-core";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { evaluate, parse, parseValue, type JlvmError } from "../src/index.js";
+import { evaluate, messageOf, parse, parseValue, toWire, type JlvmError } from "../src/index.js";
 import { expectErr, expectOk } from "./vectors.js";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 const FILES = readdirSync(SRC)
   .filter((f) => f.endsWith(".ts"))
   .sort();
-const source = (f: string): string => readFileSync(`${SRC}${f}`, "utf8");
+const tree = (f: string): ts.SourceFile => ts.createSourceFile(f, readFileSync(`${SRC}${f}`, "utf8"), ts.ScriptTarget.Latest, true);
 
-/** A line that is only a comment: prose may name what the code never does. */
-const commentOnly = (line: string): boolean => /^\s*(\/\/|\/\*|\*)/.test(line);
-
-/** The code lines of `f` that match `pattern`, as `file:line`. */
-function hits(f: string, pattern: RegExp): readonly string[] {
-  return source(f)
-    .split("\n")
-    .flatMap((line, i) => (!commentOnly(line) && pattern.test(line) ? [`${f}:${(i + 1).toString()}`] : []));
+/** Every node of `f`'s tree that `test` picks, as `file:line`. */
+function nodes(f: string, test: (n: ts.Node) => boolean): readonly string[] {
+  const sf = tree(f);
+  const found: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (test(n)) found.push(`${f}:${(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1).toString()}`);
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found;
 }
 
-const everywhere = (pattern: RegExp, except: readonly string[] = []): readonly string[] => FILES.filter((f) => !except.includes(f)).flatMap((f) => hits(f, pattern));
+const everywhere = (test: (n: ts.Node) => boolean, except: readonly string[] = []): readonly string[] => FILES.filter((f) => !except.includes(f)).flatMap((f) => nodes(f, test));
+
+/** A property name, as written: an identifier, or a string or numeric literal. */
+const nameOf = (n: ts.PropertyName): string | undefined => (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n) ? n.text : undefined);
+
+/** An object literal with a property named `name`. */
+const hasProperty = (o: ts.ObjectLiteralExpression, name: string): boolean => o.properties.some((p) => p.name !== undefined && nameOf(p.name) === name);
+
+/** A read of `.message` or `["message"]`. */
+const readsMessage = (n: ts.Node): boolean =>
+  (ts.isPropertyAccessExpression(n) && n.name.text === "message") || (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && n.argumentExpression.text === "message");
+
+/** The reason types error.ts declares: none may hold a `string` field. */
+const REASON_TYPES = ["ArgumentCount", "ArithmeticReason", "CallName", "CryptoReason", "DomainReason", "LimitReason", "MalformedReason", "Role", "TypeReason"];
 
 describe("the JLVM's errors are typed", () => {
   it("reads exactly the package's source files", () => {
@@ -33,33 +50,54 @@ describe("the JLVM's errors are typed", () => {
   });
 
   it("never throws", () => {
-    expect(everywhere(/\bthrow\b|\bnew Error\(/)).toEqual([]);
+    expect(everywhere((n) => ts.isThrowStatement(n) || (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "Error"))).toEqual([]);
   });
 
-  it("passes no string as a reason to an error constructor", () => {
-    const reasonFirst = /\b(malformed|limit)\(\s*["'`]/;
-    const reasonSecond = /\b(typeError|arity|arithmetic|domain|cryptoError|crypto|expectedKind)\(\s*[^,()]*,\s*["'`]/;
-    expect(everywhere(reasonFirst)).toEqual([]);
-    expect(everywhere(reasonSecond).filter((at) => !EXPECTED_KIND_LITERALS.has(at))).toEqual([]);
+  it("builds no error object with a message, and reads none, outside error.ts", () => {
+    expect(everywhere((n) => ts.isObjectLiteralExpression(n) && hasProperty(n, "message"), ["error.ts"])).toEqual([]);
+    expect(everywhere(readsMessage, ["error.ts"])).toEqual([]);
   });
 
-  it("builds no error object with a message outside error.ts", () => {
-    expect(everywhere(/\bmessage\s*:\s*[`"'a-z]/, ["error.ts"])).toEqual([]);
+  it("passes no text as a reason to an error constructor, cast or not", () => {
+    // the argument each constructor takes its reason from: an op site before it may be a literal, as it is typed
+    const reasonAt: ReadonlyMap<string, number> = new Map([
+      ["malformed", 0],
+      ["limit", 0],
+      ["typeError", 1],
+      ["arithmetic", 1],
+      ["domain", 1],
+      ["cryptoError", 1],
+      ["crypto", 1],
+      ["arity", 1],
+    ]);
+    const bare = (e: ts.Expression): ts.Expression => (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? bare(e.expression) : e);
+    const text = (e: ts.Expression): boolean => ts.isStringLiteral(e) || ts.isTemplateExpression(e) || ts.isNoSubstitutionTemplateLiteral(e) || ts.isBinaryExpression(e);
+    const textual = (n: ts.Node): boolean => {
+      if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+      const at = reasonAt.get(n.expression.text);
+      const arg = at === undefined ? undefined : n.arguments[at];
+      return arg !== undefined && text(bare(arg));
+    };
+    expect(everywhere(textual)).toEqual([]);
   });
 
-  it("reads no error's rendered message outside error.ts", () => {
-    expect(everywhere(/\.message\b/, ["error.ts"])).toEqual([]);
+  it("declares every reason without a free-text field", () => {
+    const declared = nodes("error.ts", (n) => ts.isTypeAliasDeclaration(n) && REASON_TYPES.includes(n.name.text));
+    expect(declared).toHaveLength(REASON_TYPES.length);
+    const inReason = (n: ts.Node): boolean => {
+      const alias = ts.findAncestor(n, ts.isTypeAliasDeclaration);
+      return alias !== undefined && REASON_TYPES.includes(alias.name.text);
+    };
+    expect(nodes("error.ts", (n) => ts.isPropertySignature(n) && n.type?.kind === ts.SyntaxKind.StringKeyword && inReason(n))).toEqual([]);
   });
 
   it("builds a core TypeMismatch from text only at the sites core's own type still requires", () => {
     // core's `TypeMismatch` carries its reason as text (a core-wide migration); these are the JLVM's only producers
-    const files = everywhere(/kind:\s*"TypeMismatch",\s*reason:/).map((at) => at.slice(0, at.indexOf(":")));
-    expect(files).toEqual(["ast.ts", "ast.ts", "ast.ts", "bindings.ts", "index.ts"]);
+    const producer = (n: ts.Node): boolean =>
+      ts.isObjectLiteralExpression(n) && hasProperty(n, "reason") && n.properties.some((p) => ts.isPropertyAssignment(p) && nameOf(p.name) === "kind" && ts.isStringLiteral(p.initializer) && p.initializer.text === "TypeMismatch");
+    expect(everywhere(producer).map((at) => at.slice(0, at.indexOf(":")))).toEqual(["ast.ts", "ast.ts", "ast.ts", "bindings.ts", "index.ts"]);
   });
 });
-
-/** `expectedKind(op, "<kind>", v)`: the expected kind is a closed `ExpectedKind` literal, not a message. */
-const EXPECTED_KIND_LITERALS: ReadonlySet<string> = new Set(everywhere(/\bexpectedKind\(\s*[^,()]*,\s*"(number|integer|string|string key|array|object|bytes|bytes or hex text|bytes or a string)"/));
 
 const NO_DATA: Value = expectOk(parseValue("{}"), "data");
 
@@ -79,7 +117,12 @@ describe("each failure carries its typed reason and retained cause", () => {
   it("an unknown operation, and a removed one, by name", () => {
     expect(expectErr(parse('{"nope": 1}'), "unknown")).toMatchObject({ kind: "Malformed", reason: { kind: "UnknownOperation", name: Preview.of("nope") } });
     expect(expectErr(parse('{"noop": 1}'), "removed")).toMatchObject({ kind: "Malformed", reason: { kind: "RemovedOperation", op: "noop" } });
-    expect(expectErr(parse('["noop", 1]'), "an array call")).toMatchObject({ kind: "Malformed", reason: { kind: "ArrayCall", name: Preview.of("noop"), removed: "noop" } });
+    expect(expectErr(parse('["noop", 1]'), "an array call")).toMatchObject({ kind: "Malformed", reason: { kind: "ArrayCall", call: { kind: "Removed", op: "noop" } } });
+    expect(expectErr(parse('["+", 1, 2]'), "an operation's call")).toEqual({
+      kind: "Malformed",
+      reason: { kind: "ArrayCall", call: { kind: "Operation", op: "+", name: Preview.of("+") } },
+      message: 'an array may not start with "+", which reads as a call: write the call as {"+": [...]}; quote data as {"literal": [...]}, or start it with {"literal": "+"}',
+    });
   });
 
   it("a form's argument count", () => {
@@ -122,6 +165,7 @@ describe("each failure carries its typed reason and retained cause", () => {
   it("a family's refusal is the normative cause, and the reason says which argument it was about", () => {
     const e = failure('{"merkle_verify": [{"object": {"root": "0x00", "size": 1}}, 1, "0x"]}');
     expect(e).toMatchObject({ kind: "Crypto", op: "merkle_verify", reason: { kind: "Refused", role: { kind: "HeadRoot", head: "head" }, cause: { kind: "Hash", error: { kind: "InvalidLength" } } } });
+    expect(toWire(e)).toEqual({ kind: "Crypto", op: "merkle_verify", message: messageOf(e), cause: e.kind === "Crypto" ? e.cause : undefined });
     expect(e.kind === "Crypto" ? e.cause : undefined).toBe(e.kind === "Crypto" && e.reason.kind === "Refused" ? e.reason.cause : "not a refusal");
   });
 });

@@ -11,7 +11,7 @@
 import { ArrayValue, BytesValue, json, MapValue, Preview, Value, type CanonicalError, type Result } from "@kd5ujc/dilf4s-core";
 
 import { canonicalError, Fields, NULL_EXPR, parseVar, programOf, type Expr, type Program } from "./ast.js";
-import { malformed, type JlvmError } from "./error.js";
+import { malformed, type CallName, type JlvmError } from "./error.js";
 import { callName, isVariadic, opNamed, removed, type JlvmOp } from "./op.js";
 import { hexBytes } from "./values.js";
 
@@ -223,7 +223,11 @@ function array(items: readonly Json[], r: Spans): Planned {
   const head = items[0];
   const name = head === undefined ? undefined : r.str(head);
   if (name === undefined || !callName(name)) return elements(items);
-  return bad(malformed({ kind: "ArrayCall", name: Preview.of(name), removed: removed(name) }));
+  const gone = removed(name);
+  const op = opNamed(name);
+  const call: CallName | undefined = gone !== undefined ? { kind: "Removed", op: gone } : name === "var" ? { kind: "Variable" } : op === undefined ? undefined : { kind: "Operation", op, name: Preview.of(name) };
+  // callName admitted the name, so it is one of the three
+  return call === undefined ? elements(items) : bad(malformed({ kind: "ArrayCall", call }));
 }
 
 /** A map expression: its fields' keys are distinct, as the strict parser checked. */

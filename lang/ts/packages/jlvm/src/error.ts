@@ -89,7 +89,8 @@ export type CryptoFacility = "Sp1Groth16Key" | "MerkleHashing" | "TrieHashing";
 export type CryptoReason =
   | { readonly kind: "Refused"; readonly cause: JlvmCryptoCause; readonly role: Role }
   | { readonly kind: "InvalidInput"; readonly family: CryptoFamily; readonly cause: TypeMismatch }
-  | { readonly kind: "Unavailable"; readonly facility: CryptoFacility }
+  | { readonly kind: "Unavailable"; readonly facility: "Sp1Groth16Key"; readonly cause: FamilyError<"Groth16"> | TypeMismatch }
+  | { readonly kind: "Unavailable"; readonly facility: "MerkleHashing" | "TrieHashing"; readonly cause: TypeMismatch }
   | { readonly kind: "NoRecoveredKey" }
   | { readonly kind: "ByteWidth"; readonly role: Role; readonly expected: number; readonly actual: number }
   | { readonly kind: "SiblingCount"; readonly max: number; readonly actual: number }
@@ -98,6 +99,15 @@ export type CryptoReason =
   | { readonly kind: "TreeSize"; readonly role: HeadRole }
   | { readonly kind: "TreeHead"; readonly role: HeadRole }
   | { readonly kind: "ResultEncoding"; readonly cause: CanonicalError };
+
+/** A name heading an array that reads as a call (`JlvmError.CallName`). */
+export type CallName = { readonly kind: "Operation"; readonly op: JlvmOp; readonly name: Preview } | { readonly kind: "Variable" } | { readonly kind: "Removed"; readonly op: RemovedOp };
+
+/** Why core has no number for a result: a part too wide, or a zero denominator. */
+export type NumberCause = CanonicalError | { readonly kind: "DivisionByZero" };
+
+/** The typed refusal of family `F` (generated). */
+export type FamilyError<F extends CryptoFamily> = Extract<JlvmCryptoCause, { readonly kind: F }>["error"];
 
 /** A kind an operand was expected to have, as the operation names it. */
 export type ExpectedKind = "number" | "integer" | "string" | "string key" | "array" | "object" | "bytes" | "bytes or hex text" | "bytes or a string";
@@ -136,7 +146,7 @@ export type MalformedReason =
   | { readonly kind: "BindingsShape" }
   | { readonly kind: "DuplicateBinding" }
   | { readonly kind: "UnboundBinding"; readonly name: Preview }
-  | { readonly kind: "ArrayCall"; readonly name: Preview; readonly removed: RemovedOp | undefined }
+  | { readonly kind: "ArrayCall"; readonly call: CallName }
   | { readonly kind: "RemovedOperation"; readonly op: RemovedOp }
   | { readonly kind: "UnknownOperation"; readonly name: Preview }
   | { readonly kind: "NotAnOperation"; readonly name: Preview };
@@ -158,36 +168,37 @@ export type TypeReason =
 export type ArithmeticReason =
   | { readonly kind: "DivisionByZero" }
   | { readonly kind: "ExponentRange"; readonly limit: number }
-  | { readonly kind: "NonTerminatingDecimal"; readonly numeratorBits: number; readonly denominatorBits: number };
+  | { readonly kind: "NonTerminatingDecimal"; readonly numeratorBits: number; readonly denominatorBits: number; readonly cause: json.DecimalError };
 
 /** Why a value of the right kind is outside an operation's domain (`JlvmError.DomainReason`). */
 export type DomainReason =
   | { readonly kind: "EmptySeparator" }
   | { readonly kind: "InvalidHex" }
-  | { readonly kind: "NegativeInteger" }
+  | { readonly kind: "NegativeInteger"; readonly cause: TypeMismatch }
   | { readonly kind: "PathSegmentWidth" }
   | { readonly kind: "IntegerWidth"; readonly max: number }
   | { readonly kind: "IntegerDoesNotFit"; readonly width: number }
   | { readonly kind: "ComputedPath"; readonly cause: JlvmError }
   | { readonly kind: "MerkleProfile" }
   | { readonly kind: "TrieModeShape" }
-  | { readonly kind: "TrieMode"; readonly cause: Extract<JlvmCryptoCause, { readonly kind: "Trie" }>["error"] | TypeMismatch };
+  | { readonly kind: "TrieMode"; readonly cause: FamilyError<"Trie"> | TypeMismatch };
 
 /** Which resource bound a program or value passed (`JlvmError.LimitReason`). */
 export type LimitReason =
   | { readonly kind: "CountBound"; readonly cause: CanonicalError }
   | { readonly kind: "NumberBits"; readonly op: JlvmOp; readonly max: number }
+  | { readonly kind: "NumberValue"; readonly op: JlvmOp; readonly cause: NumberCause }
   | { readonly kind: "ResultBits"; readonly op: JlvmOp; readonly max: number }
   | { readonly kind: "ValueWeight"; readonly where: Construct; readonly max: bigint }
   | { readonly kind: "UnpairedSurrogate"; readonly where: Construct; readonly cause: CanonicalError }
   | { readonly kind: "NotBytes"; readonly where: Construct; readonly cause: CanonicalError }
   | { readonly kind: "Canonical"; readonly where: Construct; readonly cause: CanonicalError }
   | { readonly kind: "KeyBytes"; readonly op: JlvmOp; readonly max: number }
-  | { readonly kind: "KeyEncoding"; readonly op: JlvmOp; readonly max: number }
+  | { readonly kind: "KeyEncoding"; readonly op: JlvmOp; readonly max: number; readonly cause: cbor.EncodeError }
   | { readonly kind: "SurfaceDepth"; readonly actual: number; readonly max: number }
   | { readonly kind: "ProgramSize"; readonly max: number }
   | { readonly kind: "ProgramDepth"; readonly max: number }
-  | { readonly kind: "CanonicalDepth"; readonly max: number }
+  | { readonly kind: "CanonicalDepth"; readonly cause: Extract<CanonicalError, { readonly kind: "DepthExceeded" }> }
   | { readonly kind: "CanonicalWeight"; readonly max: bigint }
   | { readonly kind: "ProgramEncoding"; readonly cause: cbor.EncodeError }
   | { readonly kind: "NegativeGas"; readonly requested: number }
@@ -203,7 +214,8 @@ export type JlvmError =
   | { readonly kind: "Arity"; readonly op: JlvmSite; readonly expected: ArgumentCount; readonly actual: number; readonly message: string }
   | { readonly kind: "Arithmetic"; readonly op: JlvmSite; readonly reason: ArithmeticReason; readonly message: string }
   | { readonly kind: "Domain"; readonly op: JlvmSite; readonly reason: DomainReason; readonly message: string }
-  | { readonly kind: "Crypto"; readonly op: JlvmSite; readonly reason: CryptoReason; readonly message: string; readonly cause?: JlvmCryptoCause }
+  | { readonly kind: "Crypto"; readonly op: JlvmSite; readonly reason: Refusal; readonly message: string; readonly cause: JlvmCryptoCause }
+  | { readonly kind: "Crypto"; readonly op: JlvmSite; readonly reason: Exclude<CryptoReason, Refusal>; readonly message: string; readonly cause?: never }
   | { readonly kind: "Limit"; readonly reason: LimitReason; readonly message: string }
   | { readonly kind: "OutOfGas"; readonly required: number; readonly available: number };
 
@@ -220,9 +232,30 @@ export const arithmetic = (op: JlvmSite, reason: ArithmeticReason): JlvmError =>
 export const domain = (op: JlvmSite, reason: DomainReason): JlvmError => ({ kind: "Domain", op, reason, message: domainMessage(reason) });
 export const limit = (reason: LimitReason): JlvmError => ({ kind: "Limit", reason, message: limitMessage(reason) });
 
+/** A family's refusal: the reason a `Crypto` error with a normative cause holds. */
+export type Refusal = Extract<CryptoReason, { readonly kind: "Refused" }>;
+
 /** A `Crypto` error; its normative `cause` is the refusing family's, present exactly when a family refused. */
 export const cryptoError = (op: JlvmSite, reason: CryptoReason): JlvmError =>
   reason.kind === "Refused" ? { kind: "Crypto", op, reason, message: cryptoMessage(reason), cause: reason.cause } : { kind: "Crypto", op, reason, message: cryptoMessage(reason) };
+
+/** The wire view of `e` (`jlvm-errors.cddl`): its kind, site, message and normative cause, without the native reason. */
+export function toWire(e: JlvmError): JlvmWireError {
+  switch (e.kind) {
+    case "Malformed":
+    case "Limit":
+      return { kind: e.kind, message: e.message };
+    case "Type":
+    case "Arity":
+    case "Arithmetic":
+    case "Domain":
+      return { kind: e.kind, op: e.op, message: e.message };
+    case "Crypto":
+      return e.cause === undefined ? { kind: "Crypto", op: e.op, message: e.message } : { kind: "Crypto", op: e.op, message: e.message, cause: e.cause };
+    case "OutOfGas":
+      return { kind: "OutOfGas", required: e.required, available: e.available };
+  }
+}
 
 /** A type error for an operand that is not of the `expected` kind. */
 export const expectedKind = (op: JlvmSite, expected: ExpectedKind, v: Value, role: Role = "argument"): JlvmError => typeError(op, { kind: "Expected", expected, actual: v.kind, role });
@@ -305,6 +338,18 @@ export function countMessage(c: ArgumentCount): string {
 
 const preview = (p: Preview): string => p.toString();
 
+/** A call name as written: an operation's own spelling (a short name, never truncated), `var`, or the removed name. */
+function spelling(c: CallName): string {
+  switch (c.kind) {
+    case "Operation":
+      return c.name.short();
+    case "Variable":
+      return "var";
+    case "Removed":
+      return c.op;
+  }
+}
+
 const MODE_MESSAGE = "the trie refuses the mode";
 
 export function malformedMessage(r: MalformedReason): string {
@@ -374,8 +419,8 @@ export function malformedMessage(r: MalformedReason): string {
     case "UnboundBinding":
       return `the binding ${preview(r.name)} is not bound`;
     case "ArrayCall": {
-      const name = preview(r.name);
-      const call = r.removed === undefined ? `write the call as {"${name}": [...]}` : `"${r.removed}" is not an operation: ${removedHint(r.removed)}`;
+      const name = spelling(r.call);
+      const call = r.call.kind === "Removed" ? `"${name}" is not an operation: ${removedHint(r.call.op)}` : `write the call as {"${name}": [...]}`;
       return `an array may not start with "${name}", which reads as a call: ${call}; quote data as {"literal": [...]}, or start it with {"literal": "${name}"}`;
     }
     case "RemovedOperation":
@@ -425,7 +470,7 @@ export function cryptoMessage(r: CryptoReason): string {
     case "InvalidInput":
       return `${r.family} refused an argument's JavaScript type (${r.cause.kind})`;
     case "Unavailable":
-      return `${facilityMessage(r.facility)} is unavailable`;
+      return `${facilityMessage(r.facility)} is unavailable: ${r.cause.kind}`;
     case "NoRecoveredKey":
       return "the signature recovers no key (r or s out of range, high s, or r not an x-coordinate)";
     case "ByteWidth":
@@ -477,7 +522,7 @@ export function arithmeticMessage(r: ArithmeticReason): string {
     case "ExponentRange":
       return `the exponent must be an integer in -${r.limit.toString()}..${r.limit.toString()}`;
     case "NonTerminatingDecimal":
-      return `a rational of ${r.numeratorBits.toString()}/${r.denominatorBits.toString()} bits has no finite decimal form`;
+      return `a rational of ${r.numeratorBits.toString()}/${r.denominatorBits.toString()} bits has no finite decimal form (${r.cause.kind})`;
   }
 }
 
@@ -488,7 +533,7 @@ export function domainMessage(r: DomainReason): string {
     case "InvalidHex":
       return "expected 0x followed by an even number of lowercase hex digits";
     case "NegativeInteger":
-      return "negative integer";
+      return `negative integer (${r.cause.kind})`;
     case "PathSegmentWidth":
       return "an integer path segment must fit in 64 bits";
     case "IntegerWidth":
@@ -512,6 +557,8 @@ export function limitMessage(r: LimitReason): string {
       return "a count past the integer bound";
     case "NumberBits":
       return `${r.op}: a number exceeds ${r.max.toString()} bits`;
+    case "NumberValue":
+      return `${r.op}: no number: ${r.cause.kind}`;
     case "ResultBits":
       return `${r.op}: the result would exceed ${r.max.toString()} bits`;
     case "ValueWeight":
@@ -525,7 +572,7 @@ export function limitMessage(r: LimitReason): string {
     case "KeyBytes":
       return `${r.op}: a byte string past ${r.max.toString()} bytes`;
     case "KeyEncoding":
-      return `${r.op}: the encoding exceeds ${r.max.toString()} bytes`;
+      return `${r.op}: the encoding exceeds ${r.max.toString()} bytes (${r.cause.kind})`;
     case "SurfaceDepth":
       return `the program's JSON surface nests ${r.actual.toString()} deep, deeper than ${r.max.toString()}`;
     case "ProgramSize":
@@ -533,7 +580,7 @@ export function limitMessage(r: LimitReason): string {
     case "ProgramDepth":
       return `the program nests deeper than ${r.max.toString()}`;
     case "CanonicalDepth":
-      return `the program nests deeper than its canonical form allows (${r.max.toString()} levels)`;
+      return `the program nests deeper than its canonical form allows (${r.cause.limit.toString()} levels)`;
     case "CanonicalWeight":
       return `the form weighs more than any program's, ${r.max.toString()}`;
     case "ProgramEncoding":

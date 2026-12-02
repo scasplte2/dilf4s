@@ -363,7 +363,7 @@ function isCallText(e: Expr): boolean {
 
 /** A depth bound is `Limit`, however it is reached; anything else malformed is `Malformed`. */
 export function canonicalError(e: CanonicalError): JlvmError {
-  return e.kind === "DepthExceeded" ? limit({ kind: "CanonicalDepth", max: e.limit }) : malformed({ kind: "NotCanonicalProgram", cause: e });
+  return e.kind === "DepthExceeded" ? limit({ kind: "CanonicalDepth", cause: e }) : malformed({ kind: "NotCanonicalProgram", cause: e });
 }
 
 /** The key the constructor takes, private to this module: without it, what it builds is not a program. */
