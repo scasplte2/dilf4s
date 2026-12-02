@@ -31,7 +31,11 @@ input or a result: a program's text parsed and compiled (`parse-program`), its c
 program's value (evaluated once, before anything is timed) measured as the result charge measures it and encoded
 (`encode-result`). The program and baseline fields hold that input, in hex for an encoding. An evaluation is charged its
 gas; any other work is charged its adjustment, schedule v2's charge for the difference between program and baseline at
-the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple.
+the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple. Every case's work
+is run once before anything is timed, and refused with its typed cause if it does not complete; each run's result is
+summed, and the JVM prints the sum (`# sink`) when it is done, so no run's work is dead. `harness-cases.tsv` holds case
+lines with their exact outcomes and charges, which both harnesses' tests read (`GasRatiosReferenceSuite`,
+`cargo test -p dilf4s-jlvm --example gas_ratios`).
 
 Parsing and constructing input are outside the timed section. The baseline is one `a0` lookup; intersection also
 includes its second lookup. For `repeated` unique, the baseline looks up `a2` instead. Checks assert that `unique`

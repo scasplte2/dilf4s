@@ -101,9 +101,10 @@ class Group(enum.Enum):
 
 @dataclass(frozen=True)
 class Parsed:
-    """A group, read into closed types: its shapes and, per shape, the jobs it starts (backends x jobs, or heaps)."""
+    """A group, read into closed types: how many shapes it names and, per shape, the jobs it starts (backends x jobs,
+    or heaps). Its shapes are built only once the whole plan's count is within MAX_JOBS."""
     group: Group
-    shapes: list
+    shapes: int
     backends: list
     per: int
     rounds: int
@@ -112,13 +113,13 @@ class Parsed:
     image: Runner
 
     def count(self):
-        return len(self.shapes) * len(self.backends) * self.per * len(self.heaps)
+        return self.shapes * len(self.backends) * self.per * len(self.heaps)
 
-    def jobs(self):
+    def jobs(self, shapes):
         mode = Mode.CAPACITY if self.group == Group.CAPACITY else Mode.MEASURE
         return [dict(mode=mode.value, backend=be.value, shape=s.token(), rounds=self.rounds, processes=self.processes,
                      heap=heap, job=job, runner=self.image.value)
-                for s, heap, be, job in itertools.product(self.shapes, self.heaps, self.backends, range(1, self.per + 1))]
+                for s, heap, be, job in itertools.product(shapes, self.heaps, self.backends, range(1, self.per + 1))]
 
 
 def dedup_count(i, g):
@@ -146,11 +147,11 @@ def parsed(i, group, g):
         if not isinstance(heaps, list) or not heaps or any(
                 not isinstance(h, int) or isinstance(h, bool) or not 0 < h <= 64 for h in heaps):
             raise InvalidField(i, 'heaps')
-        return Parsed(group, [None] * dedup_count(i, g), [Backend.JVM], 1, 0, 0, heaps, image)
+        return Parsed(group, dedup_count(i, g), [Backend.JVM], 1, 0, 0, heaps, image)
     rounds, processes, per = positive(i, g, 'rounds', 1001), positive(i, g, 'processes', 20), positive(i, g, 'jobs', 64)
     heap, image = positive(i, g, 'heap', 64), runner(i, g)
-    named = [None] * dedup_count(i, g) if group == Group.MEASURE else [Named(s) for s in values(i, g, 'suites', Suite)]
-    return Parsed(group, named, values(i, g, 'backends', Backend), per, rounds, processes, [heap], image)
+    count = dedup_count(i, g) if group == Group.MEASURE else len(values(i, g, 'suites', Suite))
+    return Parsed(group, count, values(i, g, 'backends', Backend), per, rounds, processes, [heap], image)
 
 
 def matrix(plan):
@@ -164,9 +165,7 @@ def matrix(plan):
         raise TooManyJobs(total)
     jobs = []
     for i, ((group, g), p) in enumerate(zip(groups, read)):
-        built = p if group == Group.SUITES else Parsed(group, dedups(i, g), p.backends, p.per, p.rounds, p.processes,
-                                                       p.heaps, p.image)
-        jobs += built.jobs()
+        jobs += p.jobs([Named(s) for s in values(i, g, 'suites', Suite)] if group == Group.SUITES else dedups(i, g))
     for k, j in enumerate(jobs, start=1):
         j['id'] = (f"{k:03d}-{j['mode']}-{j['backend']}-{shape.parse(j['shape']).render()}-h{j['heap']}-j{j['job']}"
                    + ('' if j['runner'] == Runner.LATEST.value else f"-{j['runner']}"))
@@ -237,6 +236,9 @@ def selftest():
         (dict(measure=[dict(group, counts=list(range(1, 5001)))]), TooManyJobs(40000)),
         (dict(capacity=[dict(kinds=['int', 'short'], counts=list(range(1, 201)), orders=['permuted'], ops=['unique'],
                              heaps=[4])]), TooManyJobs(400)),
+        # a Cartesian product of 10^8 shapes is counted, never listed
+        (dict(measure=[dict(group, kinds=['int'] * 100, counts=list(range(1, 101)), orders=['permuted'] * 100,
+                            ops=['unique'] * 100, backends=['jvm'], jobs=1)]), TooManyJobs(100000000)),
     ]
     for plan, expected in refusals:
         try:

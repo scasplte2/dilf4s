@@ -8,7 +8,7 @@ import java.util.concurrent.Executors
 import cats.data.NonEmptyList
 import cats.effect.std.SecureRandom
 import cats.effect.unsafe.IORuntimeConfig
-import cats.effect.{ExitCode, IO, IOApp, Resource}
+import cats.effect.{ExitCode, IO, IOApp, Ref, Resource}
 import cats.syntax.all._
 
 import scala.annotation.tailrec
@@ -20,6 +20,7 @@ import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, Preview}
 import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.signing.Secp256k1
 import xyz.kd5ujc.jlvm._
+import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 
 import com.sun.management.HotSpotDiagnosticMXBean
 import scodec.bits.ByteVector
@@ -66,7 +67,8 @@ object GasRatios extends IOApp {
     case InvalidAdjustment(value: Preview)
     case InvalidWork(value: Preview)
     case FieldCount(actual: Int)
-    case Preparation(name: String, cause: JlvmError)
+    case Program(name: String, cause: JlvmError)
+    case Baseline(name: String, cause: JlvmError)
     case Input(name: String, cause: DedupInputs.Error)
     case Hex(name: String, value: Preview)
     case UnusedData(name: String, work: Work, value: Preview)
@@ -272,7 +274,7 @@ object GasRatios extends IOApp {
     perform(jlvm, c.program).flatMap(_ => perform(jlvm, c.baseline)).bimap(Error.Refused(c.c.name, _), _ => ())
 
   final case class Prepared(c: GasCase, program: Task, baseline: Task, dedup: Option[Expectation]) {
-    def gas(jlvm: Jlvm, t: Task): Long = perform(jlvm, t).fold(_ => -1L, identity)
+    private def gas(jlvm: Jlvm, t: Task): Either[Error, Long] = perform(jlvm, t).leftMap(Error.Refused(c.name, _))
 
     /**
      * An evaluation's charge is its gas used net of its baseline's, plus `adjust`; any other work's is `adjust`. Outside
@@ -281,8 +283,12 @@ object GasRatios extends IOApp {
     def charged(jlvm: Jlvm): Either[Error, Long] =
       (program, baseline) match {
         case (Task.Evaluation(_, _), Task.Evaluation(_, _)) =>
-          val total = BigInt(gas(jlvm, program)) - BigInt(gas(jlvm, baseline)) + BigInt(c.adjust)
-          Either.cond(total.isValidLong, total.toLong, Error.ChargeRange(c.name))
+          for {
+            p     <- gas(jlvm, program)
+            b     <- gas(jlvm, baseline)
+            total <- Right(BigInt(p) - BigInt(b) + BigInt(c.adjust))
+            fits  <- Either.cond(total.isValidLong, total.toLong, Error.ChargeRange(c.name))
+          } yield fits
         case _ => Right(c.adjust)
       }
   }
@@ -309,7 +315,7 @@ object GasRatios extends IOApp {
    * data must be `null`.
    */
   private[benchmarks] def prepare(jlvm: Jlvm)(c: GasCase): Either[Error, Prepared] = {
-    def compiled(text: String) = Parser.parse(text).flatMap(Compiled(_)).leftMap(Error.Preparation(c.name, _))
+    def compiled(text: String, refused: JlvmError => Error) = Parser.parse(text).flatMap(Compiled(_)).leftMap(refused)
     def hex(text:      String) = strictHex(text).toRight(Error.Hex(c.name, Preview.of(text)))
     def value(p: Compiled, data: CanonicalValue) =
       jlvm.evaluate(p, data, Map.empty, unlimited).result.leftMap(Error.Unevaluated(c.name, _))
@@ -322,25 +328,26 @@ object GasRatios extends IOApp {
         // a recipe's group first, from its prefix alone, then the programs, then the data
         for {
           dedup    <- if (DedupInputs.isRecipe(c.data)) expectation(c).map(Some(_)) else Right(None)
-          program  <- compiled(c.program)
-          baseline <- compiled(c.baseline)
+          program  <- compiled(c.program, Error.Program(c.name, _))
+          baseline <- compiled(c.baseline, Error.Baseline(c.name, _))
           data     <- input
         } yield Prepared(c, Task.Evaluation(program, data), Task.Evaluation(baseline, data), dedup)
       case Work.EncodeResult =>
         for {
           _        <- Either.cond(!DedupInputs.isRecipe(c.data), (), Error.RecipeWork(c.name, c.work))
-          program  <- compiled(c.program)
-          baseline <- compiled(c.baseline)
+          program  <- compiled(c.program, Error.Program(c.name, _))
+          baseline <- compiled(c.baseline, Error.Baseline(c.name, _))
           data     <- input
           v        <- value(program, data)
           w        <- value(baseline, data)
         } yield Prepared(c, Task.Result(v), Task.Result(w), None)
       case Work.ParseProgram => unused(Right(Prepared(c, Task.ProgramText(c.program), Task.ProgramText(c.baseline), None)))
       case Work.ParseData    => unused(Right(Prepared(c, Task.DataText(c.program), Task.DataText(c.baseline), None)))
+      // the program's field, then the baseline's, each only once the one before it reads
       case Work.DecodeProgram =>
-        unused((hex(c.program), hex(c.baseline)).mapN((p, b) => Prepared(c, Task.ProgramForm(p), Task.ProgramForm(b), None)))
+        unused(hex(c.program).flatMap(p => hex(c.baseline).map(b => Prepared(c, Task.ProgramForm(p), Task.ProgramForm(b), None))))
       case Work.DecodeData =>
-        unused((hex(c.program), hex(c.baseline)).mapN((p, b) => Prepared(c, Task.DataEncoding(p), Task.DataEncoding(b), None)))
+        unused(hex(c.program).flatMap(p => hex(c.baseline).map(b => Prepared(c, Task.DataEncoding(p), Task.DataEncoding(b), None))))
     }
   }
 
@@ -357,7 +364,20 @@ object GasRatios extends IOApp {
    * recipe's exact expectation; any other work's `ok`, once its program's and its baseline's work both complete. Work
    * that is refused fails the check with its typed cause: it would time a refusal, not the work it names.
    */
-  private[benchmarks] def checked(jlvm: Jlvm, c: Prepared): IO[String] =
+  /** A case's outcome as `check` prints it: `ok`, `false`, or an evaluation's error kind. */
+  enum Shown {
+    case Ok
+    case False
+    case Failed(kind: JlvmErrorKind)
+
+    def render: String = this match {
+      case Ok           => "ok"
+      case False        => "false"
+      case Failed(kind) => s"error ${kind.wire}"
+    }
+  }
+
+  private[benchmarks] def checked(jlvm: Jlvm, c: Prepared): IO[Shown] =
     (c.program, c.baseline) match {
       case (Task.Evaluation(program, data), Task.Evaluation(baseline, _)) =>
         val o = jlvm.evaluate(program, data, Map.empty, unlimited)
@@ -367,12 +387,19 @@ object GasRatios extends IOApp {
         }
         expected
           .traverse_(wanted => IO.raiseWhen(wanted != o.result)(Failure(Error.UnexpectedDedup(c.c.name, wanted, o.result))))
-          .as(o.result.fold(e => s"error ${e.kind.wire}", v => if (v == CanonicalValue.CBool(false)) "false" else "ok"))
-      case _ => preflight(jlvm, c).leftMap(Failure(_)).liftTo[IO].as("ok")
+          .as(o.result.fold(e => Shown.Failed(e.kind), v => if (v == CanonicalValue.CBool(false)) Shown.False else Shown.Ok))
+      case _ => preflight(jlvm, c).leftMap(Failure(_)).liftTo[IO].as(Shown.Ok)
     }
 
-  private def loop(jlvm: Jlvm, c: Prepared, p: Task, n: Int): Long = {
-    @tailrec def go(i: Int, sink: Long): Long = if (i >= n) sink else go(i + 1, sink + c.gas(jlvm, p))
+  /** `n` runs of `p`, summing what each returns, or the first refusal (none after the preflight: the work is fixed). */
+  private def loop(jlvm: Jlvm, p: Task, n: Int): Either[Refusal, Long] = {
+    @tailrec def go(i: Int, sink: Long): Either[Refusal, Long] =
+      if (i >= n) Right(sink)
+      else
+        perform(jlvm, p) match {
+          case Right(v) => go(i + 1, sink + v)
+          case Left(e)  => Left(e)
+        }
     go(0, 0L)
   }
 
@@ -386,8 +413,11 @@ object GasRatios extends IOApp {
 
   private val collectors: IO[Collectors] = IO(Collectors(ManagementFactory.getGarbageCollectorMXBeans.asScala.toList))
 
-  /** The evaluator and the collectors every batch reads. */
-  final case class Bench(jlvm: Jlvm, collectors: Collectors)
+  /**
+   * The evaluator and the collectors every batch reads, and the batches' sums folded together (`sinks`), printed when
+   * the process ends: every run's result reaches output, so no work is dead.
+   */
+  final case class Bench(jlvm: Jlvm, collectors: Collectors, sinks: Ref[IO, Long])
 
   /** One timed batch: nanoseconds per evaluation, and how many collections ran inside it. */
   final case class Batch(perEval: Double, collections: Long, sink: Long) {
@@ -405,9 +435,11 @@ object GasRatios extends IOApp {
     for {
       start  <- IO.monotonic
       before <- b.collectors.count
-      sink   <- IO(loop(b.jlvm, c, p, n))
+      run    <- IO(loop(b.jlvm, p, n))
       after  <- b.collectors.count
       end    <- IO.monotonic
+      sink   <- run.leftMap(e => Failure(Error.Refused(c.c.name, e))).liftTo[IO]
+      _      <- b.sinks.update(_ ^ sink)
     } yield Batch((end - start).toNanos.toDouble / n, after - before, sink)
 
   private def probe: IO[Double] = timed(xorshift(ProbeSteps, 0x9e3779b97f4a7c15L)).map(_._1.toDouble)
@@ -534,7 +566,7 @@ object GasRatios extends IOApp {
               IO.fromEither(cases.traverse(prepare(jlvm)).leftMap(Failure(_)))
                 .flatMap(_.traverse_ { c =>
                   (checked(jlvm, c), c.charged(jlvm).leftMap(Failure(_)).liftTo[IO])
-                    .flatMapN((shown, charged) => IO.println(s"${c.c.name}\t$charged\t$shown"))
+                    .flatMapN((shown, charged) => IO.println(s"${c.c.name}\t$charged\t${shown.render}"))
                 })
           }
           .as(ExitCode.Success)
@@ -568,19 +600,21 @@ object GasRatios extends IOApp {
             f"# protocol $Protocol; target $Target%.0f ns; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
           )
           charges <- (anchor.charged(jlvm), reference.charged(jlvm)).tupled.leftMap(Failure(_)).liftTo[IO]
-          // every chosen case's work completes before anything is timed: a refused task would time its refusal
-          _ <- chosen.traverse_ { case (c, _) => preflight(jlvm, c).leftMap(Failure(_)).liftTo[IO] }
+          // every unit's and chosen case's work completes before anything is timed: a refused task would time its refusal
+          _ <- (anchor :: reference :: chosen.map(_._1)).traverse_(c => preflight(jlvm, c).leftMap(Failure(_)).liftTo[IO])
           _ <- IO.println(s"# anchor ${charges._1}; reference ${charges._2}")
           _ <- dedicated.use { ec =>
             (for {
-              g <- collectors
-              b = Bench(jlvm, g)
+              g     <- collectors
+              sinks <- Ref.of[IO, Long](0L)
+              b = Bench(jlvm, g, sinks)
               _ <- warm(b, anchor :: reference :: chosen.map(_._1), 2e8)
               _ <- size(b, anchor, anchor.program, 3e9, 1)
               a <- unit(b, anchor)
               r <- unit(b, reference)
               _ <- IO.println(s"U\tanchor\t${a.n}\t${a.nBase}") *> IO.println(s"U\treference\t${r.n}\t${r.nBase}")
               _ <- chosen.foldLeftM(0x2545f4914f6cdd1dL) { case (seed, (c, i)) => measure(b, a, r, i, c, rounds, seed) }
+              _ <- sinks.get.flatMap(s => IO.println(f"# sink $s%016x"))
             } yield ()).evalOn(ec)
           }
         } yield ExitCode.Success

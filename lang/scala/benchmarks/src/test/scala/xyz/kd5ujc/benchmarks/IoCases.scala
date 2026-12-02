@@ -141,29 +141,17 @@ object IoCases {
   }
 
   /**
-   * The longest byte string whose encoding (head and payload) is at most `length` bytes, for `length` from 1: exactly
-   * `length` unless no head fits it, and then at most 4 bytes shorter.
-   */
-  private[benchmarks] def sameLength(length: Long): CanonicalValue = {
-    val payload = (length - 1L).max(0L)
-    CBytes(ByteVector.fill((payload to (payload - 8L).max(0L) by -1L).find(p => head(p) + p <= length).getOrElse(0L))(0x5a))
-  }
-
-  /** The length of a CBOR head for an argument of `n`. */
-  private def head(n: Long): Long = if (n < 24) 1L else if (n < 256) 2L else if (n < 65536) 3L else if (n < (1L << 32)) 5L else 9L
-
-  /**
-   * `decode rationals`: `n` copies of the rational `p/q` decoded, against a byte string of the same encoded length,
-   * which decodes to a view of its bytes. The difference is reading the rationals' parts and building them, and the
-   * lowest-terms check the rational charge pays for: an upper bound on that work, since `inputByte` also pays for the
-   * parts' bytes. (A control of the same parts as integer pairs builds arrays and integers the rationals do not, and
-   * comes out costlier than small rationals.)
+   * `decode rationals`: `n` copies of the rational `p/q` decoded, against the empty array's encoding, as `decode data`
+   * is. The difference is the whole decoding: reading the parts, building them and the lowest-terms check the rational
+   * charge pays for. An upper bound on that work, since `inputByte` also pays for the bytes, and one that holds on
+   * both backends alike (a same-length byte string decodes as a view on the JVM but as a copy in Rust, and integer pairs
+   * build arrays and integers the rationals do not).
    */
   private def rationals(name: String, n: Int, p: BigInt, q: BigInt): GasCase = {
     val r = get(Ratio.of(p, q))
     val (num, den) = (r.numerator, r.denominator)
     val bytes = encoded(a(Vector.fill(n)(rat(num, den))))
-    val base = encoded(sameLength(bytes.size))
+    val base = encoded(EmptyArray)
     GasCase(
       s"decode rationals: $name",
       "inputRationalLimbs2",

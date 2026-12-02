@@ -43,8 +43,8 @@ use dilf4s_core::cbor::{self, TooLarge};
 use dilf4s_core::hash::HashError;
 use dilf4s_core::{CanonicalError, Preview};
 use dilf4s_jlvm::{
-    Compiled, Config, CryptoFailure, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Value, decode, parse,
-    parse_value,
+    Compiled, Config, CryptoFailure, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorKind, Native, Op, Value, decode,
+    parse, parse_value,
 };
 
 /// Each batch of a unit takes at least this many nanoseconds (`GasRatios.Target`).
@@ -431,29 +431,29 @@ impl Bench {
             .map_err(|e| UsageError::Refused(c.name.clone(), e))
     }
 
-    fn gas(&self, c: &Case, task: &Task) -> u64 {
-        self.perform(c, task).unwrap_or(u64::MAX)
-    }
-
     /// An evaluation's charge is its gas used net of its baseline's, plus the adjustment; any other work's is the
     /// adjustment. Outside 64 signed bits it is [`UsageError::ChargeRange`] (`GasRatios.Prepared.charged`).
     fn charged(&self, c: &Case) -> Result<i64, UsageError> {
         match (&c.program, &c.baseline) {
             (Task::Evaluation(_), Task::Evaluation(_)) => {
-                let total =
-                    i128::from(self.gas(c, &c.program)) - i128::from(self.gas(c, &c.baseline)) + i128::from(c.adjust);
+                let gas = |t| self.perform(c, t).map_err(|e| UsageError::Refused(c.name.clone(), e));
+                let total = i128::from(gas(&c.program)?) - i128::from(gas(&c.baseline)?) + i128::from(c.adjust);
                 i64::try_from(total).map_err(|_| UsageError::ChargeRange(c.name.clone()))
             }
             _ => Ok(c.adjust),
         }
     }
 
-    /// A batch of `n`, then its settle.
+    /// A batch of `n`, then its settle. A run refused mid-batch (none after the preflight: the work is fixed) stops the
+    /// harness with its typed cause, as every other refusal does.
     fn batch(&self, c: &Case, p: &Task, n: u64) -> Batch {
         let start = Instant::now();
-        let sink = (0..n).fold(0u64, |s, _| s.wrapping_add(self.gas(c, p)));
+        let sink = (0..n).try_fold(0u64, |s, _| self.perform(c, p).map(|v| s.wrapping_add(v)));
         let ns = start.elapsed().as_nanos() as f64;
-        core::hint::black_box(sink);
+        match sink {
+            Ok(sink) => core::hint::black_box(sink),
+            Err(e) => panic!("{:?}", UsageError::Refused(c.name.clone(), e)),
+        };
         Batch { per_eval: ns / n as f64, settle: settle() }
     }
 
@@ -516,10 +516,28 @@ impl Bench {
 /// What `check` prints for a case (`GasRatios.checked`): an evaluation's outcome (`ok`, `false` or its error kind), held
 /// to a deduplication recipe's exact expectation; any other work's `ok`, once its program's and its baseline's work
 /// both complete. Work that is refused fails the check with its typed cause.
-fn checked(b: &Bench, c: &Case) -> Result<String, UsageError> {
+/// A case's outcome as `check` prints it (`GasRatios.Shown`): `ok`, `false`, or an evaluation's error kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    Ok,
+    False,
+    Failed(JlvmErrorKind),
+}
+
+impl Shown {
+    fn render(self) -> String {
+        match self {
+            Self::Ok => String::from("ok"),
+            Self::False => String::from("false"),
+            Self::Failed(kind) => format!("error {kind}"),
+        }
+    }
+}
+
+fn checked(b: &Bench, c: &Case) -> Result<Shown, UsageError> {
     let (Task::Evaluation(program), Task::Evaluation(baseline)) = (&c.program, &c.baseline) else {
         b.preflight(c)?;
-        return Ok(String::from("ok"));
+        return Ok(Shown::Ok);
     };
     let o = b.jlvm.evaluate_compiled(program, &c.data, &b.env, &b.config);
     if let Some(expectation) = c.dedup {
@@ -535,15 +553,14 @@ fn checked(b: &Bench, c: &Case) -> Result<String, UsageError> {
             })));
         }
     }
-    Ok(o.result.as_ref().map_or_else(
-        |e| format!("error {}", e.kind()),
-        |v| String::from(if *v == Value::Bool(false) { "false" } else { "ok" }),
-    ))
+    Ok(o.result
+        .as_ref()
+        .map_or_else(|e| Shown::Failed(e.kind()), |v| if *v == Value::Bool(false) { Shown::False } else { Shown::Ok }))
 }
 
 fn check(b: &Bench, cases: &[Case]) -> Result<(), UsageError> {
     for c in cases {
-        let result = checked(b, c)?;
+        let result = checked(b, c)?.render();
         println!("{}\t{}\t{result}", c.name, b.charged(c)?);
     }
     Ok(())
@@ -562,8 +579,8 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
         "# protocol {PROTOCOL}; target {TARGET:.0} ns; {CLEAN_BATCHES} clean baselines per unit after {PROBE_WARMUP} probes before each case's rounds; program, baseline, baseline per occurrence; settle {SETTLE_BYTES}-byte allocation after every batch"
     );
     let (anchor_gas, reference_gas) = (b.charged(anchor)?, b.charged(reference)?);
-    // every chosen case's work completes before anything is timed: a refused task would time its refusal
-    for (_, c) in &chosen {
+    // every unit's and chosen case's work completes before anything is timed: a refused task would time its refusal
+    for c in [anchor, reference].into_iter().chain(chosen.iter().map(|(_, c)| *c)) {
         b.preflight(c)?;
     }
     println!("# anchor {anchor_gas}; reference {reference_gas}");
@@ -755,15 +772,127 @@ mod tests {
             b.preflight(&c),
             Err(UsageError::Refused(name, Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 }))) if name == "io"
         ));
-        assert!(matches!(checked(&b, &c), Err(UsageError::Refused(_, Refusal::Canonical(_)))));
+        assert!(matches!(
+            checked(&b, &c),
+            Err(UsageError::Refused(name, Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 }))) if name == "io"
+        ));
         let big = format!("[{}]", vec!["1"; 200_000].join(","));
         let c = prepared(&b, &io("parse-program", &big, "1", "null"));
         assert!(
             matches!(b.preflight(&c), Err(UsageError::Refused(_, Refusal::Jlvm(e))) if e.kind() == JlvmErrorKind::Limit)
         );
         let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
-        assert!(matches!(checked(&b, &c), Ok(shown) if shown == "ok"));
+        assert!(matches!(checked(&b, &c), Ok(Shown::Ok)));
         let c = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
-        assert!(matches!(checked(&b, &c), Ok(shown) if shown == "error Arithmetic"));
+        assert!(matches!(checked(&b, &c), Ok(Shown::Failed(JlvmErrorKind::Arithmetic))));
+        assert_eq!(Shown::Failed(JlvmErrorKind::Arithmetic).render(), "error Arithmetic");
+    }
+
+    /// Why a fixture line is refused before anything runs, as `GasRatiosReferenceSuite.Reason` names it.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Reason {
+        Adjust,
+        Work,
+        FieldCount,
+        Program,
+        Baseline,
+        Data,
+        DedupGroup,
+        Hex,
+        UnusedData,
+        RecipeWork,
+        Unevaluated,
+    }
+
+    /// A fixture line's outcome, typed (`GasRatiosReferenceSuite.Expected`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Expected {
+        Checked(Shown, i64),
+        RefusedCanonical(i64),
+        RefusedJlvm(i64),
+        Invalid(Reason),
+    }
+
+    fn reason(text: &str) -> Option<Reason> {
+        match text {
+            "adjust" => Some(Reason::Adjust),
+            "work" => Some(Reason::Work),
+            "program" => Some(Reason::Program),
+            "baseline" => Some(Reason::Baseline),
+            "data" => Some(Reason::Data),
+            "dedup-group" => Some(Reason::DedupGroup),
+            "hex" => Some(Reason::Hex),
+            "unused-data" => Some(Reason::UnusedData),
+            "recipe-work" => Some(Reason::RecipeWork),
+            "unevaluated" => Some(Reason::Unevaluated),
+            _ => None,
+        }
+    }
+
+    fn expected(outcome: &str, charge: &str) -> Option<Expected> {
+        let charge = charge.parse::<i64>().ok();
+        match (outcome.split_once(':'), charge) {
+            (None, Some(c)) if outcome == "ok" => Some(Expected::Checked(Shown::Ok, c)),
+            (Some(("error", kind)), Some(c)) => {
+                <JlvmErrorKind as dilf4s_core::codec::Model>::from_value(&Value::text(kind))
+                    .ok()
+                    .map(|k| Expected::Checked(Shown::Failed(k), c))
+            }
+            (Some(("refused", "canonical")), Some(c)) => Some(Expected::RefusedCanonical(c)),
+            (Some(("refused", "jlvm")), Some(c)) => Some(Expected::RefusedJlvm(c)),
+            (Some(("invalid", r)), None) => reason(r).map(Expected::Invalid),
+            _ => None,
+        }
+    }
+
+    /// A case refusal's reason (`GasRatiosReferenceSuite.reason`), over every refusal a line can meet.
+    fn refusal(e: &CaseError) -> Reason {
+        match e {
+            CaseError::FieldCount(_) => Reason::FieldCount,
+            CaseError::Adjust(_) => Reason::Adjust,
+            CaseError::Work(_) => Reason::Work,
+            CaseError::Program(_) => Reason::Program,
+            CaseError::Baseline(_) => Reason::Baseline,
+            CaseError::Data(_) => Reason::Data,
+            CaseError::DedupGroup(_) => Reason::DedupGroup,
+            CaseError::Hex(_) => Reason::Hex,
+            CaseError::UnusedData(_, _) => Reason::UnusedData,
+            CaseError::RecipeWork(_) => Reason::RecipeWork,
+            CaseError::Unevaluated(_) => Reason::Unevaluated,
+        }
+    }
+
+    fn outcome(b: &Bench, line: &str) -> Option<Expected> {
+        match case(b, line) {
+            Err(e) => Some(Expected::Invalid(refusal(&e))),
+            Ok(c) => {
+                let charge = b.charged(&c).ok()?;
+                match checked(b, &c) {
+                    Ok(shown) => Some(Expected::Checked(shown, charge)),
+                    Err(UsageError::Refused(_, Refusal::Jlvm(_))) => Some(Expected::RefusedJlvm(charge)),
+                    Err(UsageError::Refused(_, Refusal::Canonical(_))) => Some(Expected::RefusedCanonical(charge)),
+                    Err(_) => None,
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn both_harnesses_read_the_shared_cases_alike() {
+        let b = bench();
+        let rows: Vec<(&str, &str, String)> = include_str!("../../../../tools/gas/harness-cases.tsv")
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| {
+                let mut f = l.splitn(3, '\t');
+                (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default().to_owned())
+            })
+            .collect();
+        assert_eq!(rows.len(), 23);
+        for (out, charge, line) in rows {
+            let want = expected(out, charge);
+            assert!(want.is_some(), "unreadable outcome {out} {charge}");
+            assert_eq!(outcome(&b, &line), want, "{line}");
+        }
     }
 }

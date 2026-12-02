@@ -1,5 +1,8 @@
 package xyz.kd5ujc.benchmarks
 
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.{Files, Paths}
+
 import cats.effect.IO
 import cats.syntax.all._
 
@@ -7,6 +10,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Preview}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason}
 import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, Op, Parser, Program}
+import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -172,9 +176,100 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           .flatMap(GasRatios.checked(jlvm, _))
       ).mapN { (ok, refused, failed) =>
         expect
-          .same("ok", ok)
+          .same(GasRatios.Shown.Ok, ok)
           .and(expect.same(Left(GasRatios.Failure(GasRatios.Error.Refused("io", CanonicalError.TrailingBytes(1L)))), refused))
-          .and(expect.same("error Arithmetic", failed))
+          .and(expect.same(GasRatios.Shown.Failed(JlvmErrorKind.Arithmetic), failed))
+          .and(expect.same("error Arithmetic", failed.render))
+      }
+    }
+  }
+
+  /**
+   * `tools/gas/harness-cases.tsv`, which `gas_ratios.rs`'s tests read too: each line's expected outcome, parsed into
+   * [[Expected]], against this harness's typed outcome, classified exhaustively.
+   */
+  enum Reason {
+    case Adjust, Work, FieldCount, Program, Baseline, Data, DedupGroup, Hex, UnusedData, RecipeWork, Unevaluated
+  }
+
+  enum Expected {
+    case Checked(shown: GasRatios.Shown, charge: Long)
+    case RefusedCanonical(charge: Long)
+    case RefusedJlvm(charge: Long)
+    case Invalid(reason: Reason)
+  }
+
+  private val reasons: Map[String, Reason] = Map(
+    "adjust"      -> Reason.Adjust,
+    "work"        -> Reason.Work,
+    "program"     -> Reason.Program,
+    "baseline"    -> Reason.Baseline,
+    "data"        -> Reason.Data,
+    "dedup-group" -> Reason.DedupGroup,
+    "hex"         -> Reason.Hex,
+    "unused-data" -> Reason.UnusedData,
+    "recipe-work" -> Reason.RecipeWork,
+    "unevaluated" -> Reason.Unevaluated
+  )
+
+  private def expected(outcome: String, charge: String): Option[Expected] =
+    (outcome.split(":", 2).toList, charge.toLongOption) match {
+      case (List("ok"), Some(c))                   => Some(Expected.Checked(GasRatios.Shown.Ok, c))
+      case (List("error", kind), Some(c))          => JlvmErrorKind.fromWire(kind).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
+      case (List("refused", "canonical"), Some(c)) => Some(Expected.RefusedCanonical(c))
+      case (List("refused", "jlvm"), Some(c))      => Some(Expected.RefusedJlvm(c))
+      case (List("invalid", reason), None)         => reasons.get(reason).map(Expected.Invalid(_))
+      case _                                       => None
+    }
+
+  /** A case refusal's reason; every other error is not a case's, and has none. */
+  private def reason(e: GasRatios.Error): Option[Reason] = e match {
+    case GasRatios.Error.InvalidAdjustment(_) => Some(Reason.Adjust)
+    case GasRatios.Error.InvalidWork(_)       => Some(Reason.Work)
+    case GasRatios.Error.FieldCount(_)        => Some(Reason.FieldCount)
+    case GasRatios.Error.Program(_, _)        => Some(Reason.Program)
+    case GasRatios.Error.Baseline(_, _)       => Some(Reason.Baseline)
+    case GasRatios.Error.Input(_, _)          => Some(Reason.Data)
+    case GasRatios.Error.DedupGroup(_, _)     => Some(Reason.DedupGroup)
+    case GasRatios.Error.Hex(_, _)            => Some(Reason.Hex)
+    case GasRatios.Error.UnusedData(_, _, _)  => Some(Reason.UnusedData)
+    case GasRatios.Error.RecipeWork(_, _)     => Some(Reason.RecipeWork)
+    case GasRatios.Error.Unevaluated(_, _)    => Some(Reason.Unevaluated)
+    case GasRatios.Error.Refused(_, _) | GasRatios.Error.ChargeRange(_) | GasRatios.Error.UnexpectedDedup(_, _, _) |
+        GasRatios.Error.HeapArgument(_) | GasRatios.Error.RoundsArgument(_) | GasRatios.Error.MissingUnits(_) |
+        GasRatios.Error.DuplicateNames(_) =>
+      None
+  }
+
+  /** What this harness does with one fixture line, typed as the fixture states it. */
+  private def outcome(jlvm: Jlvm, line: String): IO[Option[Expected]] =
+    GasRatios.parseCase(line).flatMap(GasRatios.prepare(jlvm)) match {
+      case Left(e) => IO.pure(reason(e).map(Expected.Invalid(_)))
+      case Right(p) =>
+        p.charged(jlvm)
+          .toOption
+          .traverse { charge =>
+            GasRatios.checked(jlvm, p).attempt.map {
+              case Right(shown)                                                           => Some(Expected.Checked(shown, charge))
+              case Left(GasRatios.Failure(GasRatios.Error.Refused(_, _: JlvmError)))      => Some(Expected.RefusedJlvm(charge))
+              case Left(GasRatios.Failure(GasRatios.Error.Refused(_, _: CanonicalError))) => Some(Expected.RefusedCanonical(charge))
+              case Left(_)                                                                => None
+            }
+          }
+          .map(_.flatten)
+    }
+
+  test("both harnesses read tools/gas/harness-cases.tsv alike: every line's exact outcome and charge") {
+    val lines = Files.readAllLines(Paths.get("tools", "gas", "harness-cases.tsv"), UTF_8).toArray.toList.map(_.toString)
+    val rows = lines.filterNot(l => l.startsWith("#") || l.isEmpty).map(_.split("\t", -1).toList)
+    Jlvm.load[IO].flatMap { jlvm =>
+      rows.traverse {
+        case out :: charge :: fields => outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge), got))
+        case other                   => IO.pure((other.headOption, None, None))
+      }.map { results =>
+        results.foldLeft(expect.same(23, results.size)) {
+          case (acc, (name, want, got)) => acc.and(expect(want.isDefined, s"$name: unreadable outcome")).and(expect.same(want, got))
+        }
       }
     }
   }
