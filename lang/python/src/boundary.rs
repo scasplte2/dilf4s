@@ -424,14 +424,17 @@ fn int<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Option<&'a Bound<'py, PyInt>> {
 pub(crate) fn gas_limit_arg<'py>(obj: &Bound<'py, PyAny>) -> Result<Result<u64, dilf4s_jlvm::LimitReason>, Fail<'py>> {
     let py = obj.py();
     let n = int(obj).ok_or_else(|| mismatch(py, "expected the gas limit: an int"))?;
-    Ok(match n.extract::<u64>() {
-        Ok(v) => Ok(v),
-        Err(_) if n.lt(0).unwrap_or(false) => Err(dilf4s_jlvm::LimitReason::NegativeGas),
-        Err(_) => {
-            let bits = n.call_method0("bit_length").and_then(|b| b.extract::<u64>()).unwrap_or(u64::MAX);
-            Err(dilf4s_jlvm::LimitReason::GasWidth { bits, max: dilf4s_jlvm::GasLimit::MAX.0.value() })
-        }
-    })
+    if let Ok(v) = n.extract::<u64>() {
+        return Ok(Ok(v));
+    }
+    // the sign and the width from int's own methods, never a subclass's overrides
+    let int_type = INT.get_or_try_init(py, || Ok::<_, PyErr>(py.get_type::<PyInt>().into_any().unbind()))?.bind(py);
+    let negative: bool = int_type.getattr("__lt__")?.call1((n, 0))?.extract()?;
+    if negative {
+        return Ok(Err(dilf4s_jlvm::LimitReason::NegativeGas));
+    }
+    let bits: u64 = int_type.getattr("bit_length")?.call1((n,))?.extract()?;
+    Ok(Err(dilf4s_jlvm::LimitReason::GasWidth { bits, max: dilf4s_jlvm::GasLimit::MAX.0.value() }))
 }
 
 /// A non-negative integer that fits 64 bits.

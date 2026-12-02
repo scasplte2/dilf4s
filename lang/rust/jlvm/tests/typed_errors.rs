@@ -12,9 +12,11 @@ use core::error::Error as _;
 use std::path::{Path, PathBuf};
 
 use dilf4s_core::Preview;
+use dilf4s_core::generated::codec_errors::NotJson;
 use dilf4s_jlvm::{
-    ArgumentCount, Config, CryptoCause, CryptoReason, DomainReason, Jlvm, JlvmError, JlvmErrorView, LimitReason,
-    MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value, ValueKind, parse,
+    ArgumentCount, ArithmeticReason, Config, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit, GasSchedule, Jlvm,
+    JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value,
+    ValueKind, parse,
 };
 
 /// Whitespace-free spellings of a string-valued error: a `String` error channel or payload, or an error built from
@@ -33,8 +35,13 @@ const FORBIDDEN: &[&str] = &[
     "message:String",
     "reason:String",
     "implInto<String>",
+    ",String,>",
+    "::String>",
+    "::String,>",
     ",&'staticstr>",
+    ",&'staticstr,>",
     ",&str>",
+    ",&str,>",
     "(&'staticstr)",
 ];
 
@@ -150,6 +157,34 @@ fn a_computed_path_keeps_its_parse_error() {
     assert_eq!(**inner, JlvmError::Malformed(MalformedReason::EmptyPathSegment(Preview::of("a..b"))));
     let source = e.source().unwrap_or_else(|| panic!("no source: {e:?}"));
     assert_eq!(source.downcast_ref::<JlvmError>(), Some(&**inner));
+}
+
+#[test]
+fn a_gas_limit_past_the_largest_keeps_the_limit_asked_for() {
+    let max = GasLimit::MAX.0.value();
+    let program = parse(r#"{"+": [1, 2]}"#).unwrap_or_else(|e| panic!("{e}"));
+    let jlvm = Jlvm::new(Native::new().unwrap_or_else(|e| panic!("{e:?}")));
+    // a Gas holds at most i64::MAX, so that is the widest limit a caller can ask for
+    for requested in [max + 1, i64::MAX.unsigned_abs()] {
+        let config = Config { limit: GasLimit(Gas::new(requested)), schedule: GasSchedule::LATEST };
+        let o = jlvm.evaluate(&program, &Value::Null, &BTreeMap::new(), &config);
+        assert_eq!(o.result, Err(JlvmError::Limit(LimitReason::GasRange { requested, max })), "{requested}");
+    }
+}
+
+#[test]
+fn a_non_terminating_rational_keeps_its_sizes_and_the_renderer_refusal() {
+    assert_eq!(
+        run(r#"{"cat": [{"/": [1, 3]}]}"#),
+        JlvmError::Arithmetic {
+            op: Site::JlvmOp(Op::Cat),
+            reason: ArithmeticReason::NonTerminatingDecimal {
+                numerator_bits: 1,
+                denominator_bits: 2,
+                cause: NotJson::NonTerminatingRational,
+            },
+        }
+    );
 }
 
 #[test]

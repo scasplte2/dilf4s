@@ -773,7 +773,34 @@ impl MalformedReason {
             Self::Canonical(e) | Self::ObjectKey(e) => Some(e),
             Self::Decode(e) => Some(e),
             Self::ProgramTag(e) => Some(e),
-            _ => None,
+            Self::FormKey(_)
+            | Self::FormKind { .. }
+            | Self::NotJson
+            | Self::UnpairedSurrogate
+            | Self::EmptyForm
+            | Self::SubexpressionCount(_)
+            | Self::ObjectShape
+            | Self::VarPathShape
+            | Self::VarArguments
+            | Self::UnquotedDefault
+            | Self::EmptyPathSegment(_)
+            | Self::EmptyBindingName(_)
+            | Self::UnspellablePath(_)
+            | Self::NullDefault
+            | Self::SpreadUnsupported(_)
+            | Self::SpreadArgumentList(_)
+            | Self::SpreadKind { .. }
+            | Self::BindingShadow { .. }
+            | Self::FormArguments { .. }
+            | Self::BindingName(_)
+            | Self::BindingShape
+            | Self::BindingsShape
+            | Self::DuplicateBinding
+            | Self::UnboundBinding(_)
+            | Self::UnsupportedOperation { .. }
+            | Self::ArrayCall(_)
+            | Self::RemovedOperation(_)
+            | Self::UnknownOperation(_) => None,
         }
     }
 }
@@ -915,7 +942,16 @@ impl DomainReason {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::ComputedPath(e) => Some(&**e),
-            _ => None,
+            Self::EmptySeparator
+            | Self::InvalidHex
+            | Self::NegativeInteger
+            | Self::PathSegmentWidth
+            | Self::MerkleProfile
+            | Self::TrieModeShape
+            | Self::FixedKeyLength(_)
+            | Self::VariableKeyLimit(_)
+            | Self::IntegerWidth(_)
+            | Self::IntegerDoesNotFit(_) => None,
         }
     }
 }
@@ -998,7 +1034,16 @@ impl CryptoReason {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Refused { cause, .. } => Some(family_error(cause)),
-            _ => None,
+            Self::Unavailable
+            | Self::NoRecoveredKey
+            | Self::ByteWidth { .. }
+            | Self::SiblingCount { .. }
+            | Self::PairCount { .. }
+            | Self::PairWidth { .. }
+            | Self::MissingHeadRoot(_)
+            | Self::TreeSize(_)
+            | Self::TreeHead(_)
+            | Self::Rfc6962Leaf(_) => None,
         }
     }
 }
@@ -1136,7 +1181,19 @@ impl LimitReason {
         match self {
             Self::Canonical { cause, .. } => Some(cause),
             Self::ValueEncoding { cause, .. } => Some(cause),
-            _ => None,
+            Self::NumberBits { .. }
+            | Self::ResultBits { .. }
+            | Self::ValueWeight { .. }
+            | Self::KeyBytes { .. }
+            | Self::NegativeGas
+            | Self::GasRange { .. }
+            | Self::GasWidth { .. }
+            | Self::SurfaceDepth { .. }
+            | Self::ProgramSize(_)
+            | Self::ProgramDepth(_)
+            | Self::CanonicalDepth(_)
+            | Self::CanonicalWeight(_)
+            | Self::RadixIndex => None,
         }
     }
 }
