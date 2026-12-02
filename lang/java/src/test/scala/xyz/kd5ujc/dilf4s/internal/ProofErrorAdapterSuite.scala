@@ -161,7 +161,22 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
             Proofs.poseidonVerifyInclusion(
               BigInteger.valueOf(-2),
               new Poseidon.MerkleProof(BigInteger.ZERO, List(BigInteger.ZERO).asJava),
-              BigInteger.ZERO
+              BigInteger.ZERO,
+              1
+            )
+          )
+        )
+      )
+      .and(
+        expect.same(
+          // the verifier's depth is checked before the leaf is read
+          Some(new JPoseidonMerkle.Depth(0L)),
+          err(
+            Proofs.poseidonVerifyInclusion(
+              BigInteger.valueOf(-2),
+              new Poseidon.MerkleProof(BigInteger.ZERO, List(BigInteger.ZERO).asJava),
+              BigInteger.ZERO,
+              0
             )
           )
         )
