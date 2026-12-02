@@ -389,12 +389,18 @@ jobs:
       # one family at a time: each test runs SP1's native executor in a child process backed by /dev/shm,
       # which parallel tests can fill: SP1 reports that as a SIGBUS crash ("CrashDetails { signal: 7 }")
       - run: df -h /dev/shm
-      - run: cargo test --locked --release --manifest-path host/Cargo.toml -- --nocapture --test-threads=1
+      # --no-fail-fast: a changed guest fails the key and vector tests below until the file is regenerated, and every
+      # other test binary still runs and reports
+      - run: cargo test --locked --release --manifest-path host/Cargo.toml --no-fail-fast -- --nocapture --test-threads=1
       # after the tests: under clippy, sp1-build skips the guest build, and the host includes the guest's ELF. The
       # tests include tests/jlvm_call.rs: the JLVM call guest against native code, and shared/vectors/zk_jlvm_v1.json
-      # current with the guest's verifying key (a changed guest fails until the file is regenerated)
-      - run: cargo clippy --locked --manifest-path host/Cargo.toml --all-targets -- -D warnings
+      # current with the guest's verifying key (a changed guest fails until the file is regenerated). The steps from
+      # here run after a failed test step too (the job still fails), so a stale key hides no lint or lockfile failure
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path host/Cargo.toml --all-targets -- -D warnings
       # the prove path's CUDA prover compiles (sp1-cuda needs no CUDA toolkit to build); nothing is proved here
-      - run: cargo clippy --locked --manifest-path host/Cargo.toml --all-targets --features cuda -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path host/Cargo.toml --all-targets --features cuda -- -D warnings
       # no lockfile may change while checking
-      - run: git diff --exit-code -- '*.lock'
+      - if: ${{ !cancelled() }}
+        run: git diff --exit-code -- '*.lock'
