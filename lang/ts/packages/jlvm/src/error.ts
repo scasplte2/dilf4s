@@ -7,7 +7,7 @@
  * the original typed cause. Its `message` is the reason's presentation, rendered here and nowhere else, so the wire
  * shape (`models.jlvmErrors.JlvmError`) stays the same while every native failure keeps its reason.
  */
-import { describeFailure, err, type CanonicalError, type cbor, type DecodeFailure, type Err, type HashErrorOf, type json, type models, type Preview, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { describeFailure, err, type CanonicalError, type cbor, type DecodeFailure, type Err, type HashErrorOf, type json, type models, type Preview, type RationalValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { isResult, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { opFromWire, type JlvmOp } from "./op.js";
@@ -103,8 +103,8 @@ export type CryptoReason =
 /** A name heading an array that reads as a call (`JlvmError.CallName`). */
 export type CallName = { readonly kind: "Operation"; readonly op: JlvmOp; readonly name: Preview } | { readonly kind: "Variable" } | { readonly kind: "Removed"; readonly op: RemovedOp };
 
-/** Why core has no number for a result: a part too wide, or a zero denominator. */
-export type NumberCause = CanonicalError | { readonly kind: "DivisionByZero" };
+/** Why core has no number for a result (`RationalValue.number`'s refusal, which covers `IntValue.of`'s). */
+export type NumberCause = Extract<ReturnType<typeof RationalValue.number>, { readonly ok: false }>["error"];
 
 /** The typed refusal of family `F` (generated). */
 export type FamilyError<F extends CryptoFamily> = Extract<JlvmCryptoCause, { readonly kind: F }>["error"];

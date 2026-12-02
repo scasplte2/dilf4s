@@ -76,7 +76,7 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
       const o = run(c, vectors.gasLimit);
       if (filter !== undefined) console.log(`${c.name}: ${actual(o)} gas ${o.gasUsed.toString()}`);
       const [want, got] = [expected(c), actual(o)];
-      if (want !== got) failures.push(`outcome ${c.name}: want ${want}, got ${got} (${JSON.stringify(o.result.ok ? null : toWire(o.result.error))})`);
+      if (want !== got) failures.push(`outcome ${c.name}: want ${want}, got ${got} (${JSON.stringify(o.result.ok ? null : toWire(o.result.error), (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v))})`);
       else if (BigInt(o.gasUsed) !== c.gasUsed) failures.push(`gas ${c.name}: want ${c.gasUsed.toString()}, got ${o.gasUsed.toString()} (${got})`);
       else {
         const warnings = o.warnings.map((w) => ({ kind: w.kind, path: { head: w.path.head, length: BigInt(w.path.length), truncated: w.path.truncated } }));

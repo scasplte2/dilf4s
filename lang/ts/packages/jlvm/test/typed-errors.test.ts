@@ -4,12 +4,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { Preview, type Value } from "@kd5ujc/dilf4s-core";
+import { models, Preview, type Value } from "@kd5ujc/dilf4s-core";
+import { MAX_PROOF_WEIGHT } from "@kd5ujc/dilf4s-proofs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { evaluate, messageOf, parse, parseValue, toWire, type JlvmError } from "../src/index.js";
-import { expectErr, expectOk } from "./vectors.js";
+import { Bindings, evaluate, messageOf, parse, parseValue, toWire, type JlvmError } from "../src/index.js";
+import { built, expectErr, expectOk, loadVectors } from "./vectors.js";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 const FILES = readdirSync(SRC)
@@ -37,9 +38,11 @@ const nameOf = (n: ts.PropertyName): string | undefined => (ts.isIdentifier(n) |
 /** An object literal with a property named `name`. */
 const hasProperty = (o: ts.ObjectLiteralExpression, name: string): boolean => o.properties.some((p) => p.name !== undefined && nameOf(p.name) === name);
 
-/** A read of `.message` or `["message"]`. */
+/** A read of `.message`, `["message"]` or a destructured `{ message }`. */
 const readsMessage = (n: ts.Node): boolean =>
-  (ts.isPropertyAccessExpression(n) && n.name.text === "message") || (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && n.argumentExpression.text === "message");
+  (ts.isPropertyAccessExpression(n) && n.name.text === "message") ||
+  (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && n.argumentExpression.text === "message") ||
+  (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && ((n.propertyName !== undefined && nameOf(n.propertyName) === "message") || (n.propertyName === undefined && ts.isIdentifier(n.name) && n.name.text === "message")));
 
 /** The reason types error.ts declares: none may hold a `string` field. */
 const REASON_TYPES = ["ArgumentCount", "ArithmeticReason", "CallName", "CryptoReason", "DomainReason", "LimitReason", "MalformedReason", "Role", "TypeReason"];
@@ -72,13 +75,21 @@ describe("the JLVM's errors are typed", () => {
     ]);
     const bare = (e: ts.Expression): ts.Expression => (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? bare(e.expression) : e);
     const text = (e: ts.Expression): boolean => ts.isStringLiteral(e) || ts.isTemplateExpression(e) || ts.isNoSubstitutionTemplateLiteral(e) || ts.isBinaryExpression(e);
-    const textual = (n: ts.Node): boolean => {
-      if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
-      const at = reasonAt.get(n.expression.text);
-      const arg = at === undefined ? undefined : n.arguments[at];
-      return arg !== undefined && text(bare(arg));
+    const textual = (f: string): readonly string[] => {
+      // a constructor imported under another name (`limit as limitError`) is found by the name it was imported as
+      const local = new Map<string, string>();
+      nodes(f, (n) => {
+        if (ts.isImportSpecifier(n) && n.propertyName !== undefined && ts.isIdentifier(n.propertyName)) local.set(n.name.text, n.propertyName.text);
+        return false;
+      });
+      return nodes(f, (n) => {
+        if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+        const at = reasonAt.get(local.get(n.expression.text) ?? n.expression.text);
+        const arg = at === undefined ? undefined : n.arguments[at];
+        return arg !== undefined && text(bare(arg));
+      });
     };
-    expect(everywhere(textual)).toEqual([]);
+    expect(FILES.flatMap(textual)).toEqual([]);
   });
 
   it("declares every reason without a free-text field", () => {
@@ -100,6 +111,19 @@ describe("the JLVM's errors are typed", () => {
 });
 
 const NO_DATA: Value = expectOk(parseValue("{}"), "data");
+
+const VECTORS = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+
+/** The error the shared vector `name` fails with, run as the conformance suite runs it. */
+function vector(name: string): JlvmError {
+  const c = VECTORS.cases.find((x) => x.name === name);
+  if (c === undefined) return expect.unreachable(`no vector ${name}`);
+  const env: [string, Value][] = [...(c.built ?? new Map<string, models.jlvmVectors.BuiltValue>())].map(([k, b]) => [k, built(b)]);
+  const bindings = expectOk(Bindings.of(env), "the host bindings");
+  const p = expectOk(parse(c.program), name);
+  const o = expectOk(evaluate(p, expectOk(parseValue(c.data), "data"), { env: bindings, gasLimit: Number(c.gasLimit ?? VECTORS.gasLimit) }), "evaluates");
+  return expectErr(o.result, name);
+}
 
 /** The error evaluating `text` fails with, at the default gas limit. */
 function failure(text: string, gasLimit?: number): JlvmError {
@@ -149,6 +173,27 @@ describe("each failure carries its typed reason and retained cause", () => {
       op: "var",
       reason: { kind: "ComputedPath", cause: { kind: "Malformed", reason: { kind: "EmptyPathSegment", path: Preview.of("a..b") }, message: 'empty segment in var path "a..b" (UTF-8 length 4)' } },
       message: 'empty segment in var path "a..b" (UTF-8 length 4)',
+    });
+  });
+
+  it("a refusal keeps core's own: a decimal that does not terminate, a negative magnitude", () => {
+    expect(failure('{"cat": [{"/": [1, 3]}]}')).toMatchObject({ kind: "Arithmetic", op: "cat", reason: { kind: "NonTerminatingDecimal", numeratorBits: 1, denominatorBits: 2, cause: { kind: "NotJsonRepresentable" } } });
+    expect(failure('{"int_to_bytes": [-1]}')).toMatchObject({ kind: "Domain", op: "int_to_bytes", reason: { kind: "NegativeInteger", cause: { kind: "TypeMismatch" } } });
+  });
+
+  it("claims over the proof weight are the structure's TooLarge, about the argument", () => {
+    const limit = Number(MAX_PROOF_WEIGHT);
+    expect(vector("dilf4s proof weight: merkle_verify, a leaf one over the cap: Crypto")).toMatchObject({
+      kind: "Crypto",
+      op: "merkle_verify",
+      reason: { kind: "Refused", role: "argument", cause: { kind: "Merkle", error: { kind: "TooLarge", limit } } },
+      cause: { kind: "Merkle", error: { kind: "TooLarge", limit } },
+    });
+    expect(vector("dilf4s proof weight: trie_verify, a claimed value one over the cap: Crypto")).toMatchObject({
+      kind: "Crypto",
+      op: "trie_verify",
+      reason: { kind: "Refused", role: "argument", cause: { kind: "Trie", error: { kind: "TooLarge", limit } } },
+      cause: { kind: "Trie", error: { kind: "TooLarge", limit } },
     });
   });
 
