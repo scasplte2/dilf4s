@@ -201,6 +201,9 @@ object SigningRejections {
     val m32 = xyz.kd5ujc.core.hash.Hasher[xyz.kd5ujc.core.hash.Sha256].digest(abc).bytes
     val bipSig = get(Message32.from(m32).flatMap(secp.bip340SignWithAux(bip.signing, _, CryptoVectors.randomness))).bytes
     val taggedSig = get(secp.taggedSchnorrSignWithAux(tagged.signing, abc, CryptoVectors.randomness)).bytes
+    val schnorrTag =
+      xyz.kd5ujc.core.hash.TaggedHash[xyz.kd5ujc.core.hash.Sha256](xyz.kd5ujc.core.hash.DomainTag.literal(Secp256k1.SchnorrTag))
+    val taggedDigest = schnorrTag(abc).bytes
     val bipCases = {
       implicit val v: Verifier[Bip340] = bip340Verifier
       val vk = bip.verifying.bytes
@@ -208,6 +211,8 @@ object SigningRejections {
         row[Bip340]("BIP-340", "valid", vk, m32, bipSig, Valid),
         row[Bip340]("BIP-340", "wrong-message", vk, m32.update(0, (m32(0) ^ 1).toByte), bipSig, Invalid),
         row[Bip340]("BIP-340", "tagged-signature", vk, m32, taggedSig, Invalid),
+        // a tagged signature is the BIP-340 signature of the tagged digest, so BIP-340 accepts it over that digest
+        row[Bip340]("BIP-340", "tagged-signature-of-tagged-digest", vk, taggedDigest, taggedSig, Valid),
         row[Bip340]("BIP-340", "s-not-below-n", vk, m32, bipSig.take(32) ++ be32(beInt(bipSig.drop(32)) + nSecp256k1), Invalid),
         row[Bip340]("BIP-340", "key-off-curve", offCurve(bip340Codec.verifyingKey, ByteVector.empty, 32), m32, bipSig, MalformedKey),
         row[Bip340]("BIP-340", "short-signature", vk, m32, bipSig.take(63), MalformedSignature)
@@ -218,7 +223,8 @@ object SigningRejections {
       List(
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "valid", vk, abc, taggedSig, Valid),
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "wrong-message", vk, abd, taggedSig, Invalid),
-        // the BIP-340 signature of SHA-256("abc"): the same key, but neither scheme accepts the other's signatures
+        // the BIP-340 signature of SHA-256("abc"), verified as a tagged signature of "abc" and of SHA-256("abc"): it signs
+        // neither tagged digest, so both are invalid
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "bip340-signature", vk, abc, bipSig, Invalid),
         row[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", "bip340-signature-of-digest", vk, m32, bipSig, Invalid)
       )

@@ -64,7 +64,7 @@ fn verification_verdicts() {
         })
         .collect();
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
-    assert_eq!(v.verification.len(), 458, "verification cases");
+    assert_eq!(v.verification.len(), 459, "verification cases");
 }
 
 #[test]

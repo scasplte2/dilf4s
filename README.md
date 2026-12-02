@@ -42,6 +42,11 @@ npm run test:ts
 (cd lang/go && go test ./...)
 ```
 
+Run `npm ci` at the root of the checkout or git worktree whose sources you test, never only inside `lang/ts`: a
+worktree nested in another checkout without its own install resolves packages through the outer checkout's
+`node_modules`. The TypeScript tests resolve the workspace packages to their own checkout's sources in any case
+(`lang/ts/vitest.config.ts`).
+
 Python build/test instructions are in [lang/python](lang/python/README.md); the separate SP1 build is documented in
 [lang/rust/zk](lang/rust/zk/README.md). Open `lang/scala` as the sbt build in an IDE. `tools/sbt` is a thin wrapper for
 that build; ordinary `sbt` commands also work from `lang/scala`. The `checkPR` and `preparePR` aliases pass the
