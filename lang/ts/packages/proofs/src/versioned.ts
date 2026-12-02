@@ -1411,7 +1411,8 @@ export class SnapshotReader<V> {
   /** Feeds one chunk; one that is not a `SnapshotChunk` (its fields read once into a copy) is a `TypeMismatch`. */
   feed(chunk: SnapshotChunk<V>): C<SnapshotReader<V>> {
     if (!READER.has(this)) return err(NOT_A_READER);
-    const c = chunkArg<V>(chunk, this.profile, (kind, length) => this.#checkChunkSize(kind, length));
+    // a caller's array is not walked past a refusal its length alone shows: the chunk's count, then the item total
+    const c = chunkArg<V>(chunk, this.profile, (kind, length) => this.#checkChunkSize(kind, length) ?? this.#overBudget("items", length));
     return c.ok ? this.#feed(c.value) : c;
   }
 
@@ -1449,25 +1450,24 @@ export class SnapshotReader<V> {
     if (stage === "done") return bad("nothing follows the head version");
     if (chunk.kind === "state") return bad("state entries precede the history");
     const vs = chunk.versions;
-    const keyed: (readonly [V, Measured, Uint8Array])[] = [];
+    // every state root of the hashing's size (as the wire form decodes it), then the item total, then the versions'
+    // keys: Rust and Scala decode the roots first and encode the versions after the item total
+    const size = this.profile.hashing.size;
+    for (const [, s] of vs) {
+      if (!isSized(s, size)) return bad(`a state root is ${size.toString()} bytes, got ${s.length.toString()}`);
+    }
+    const overItems = this.#overBudget("items", vs.length);
+    if (overItems !== undefined) return err(overItems);
+    const sized: KeyedVersion<V>[] = [];
+    let bytes = 0;
     for (const [u, s] of vs) {
       const k = key.encode(u);
       if (!k.ok) return k;
-      keyed.push([u, s, k.value]);
+      // narrowed to bytes above, before any is compared or kept
+      const root = s as Uint8Array;
+      sized.push([u, root, k.value]);
+      bytes += k.value.length + root.length;
     }
-    // every state root of the hashing's size, after the versions (as the wire form orders them), narrowed to bytes before
-    // any is compared or kept
-    const size = this.profile.hashing.size;
-    const sized: KeyedVersion<V>[] = [];
-    let bytes = 0;
-    for (const [u, s, k] of keyed) {
-      if (!isSized(s, size)) return bad(`a state root is ${size.toString()} bytes, got ${s.length.toString()}`);
-      sized.push([u, s, k]);
-      bytes += k.length + s.length;
-    }
-    // well formed as the wire decodes it (versions and roots of their sizes): the item total, before its rules
-    const overItems = this.#overBudget("items", vs.length);
-    if (overItems !== undefined) return err(overItems);
     // the trusted head's version encoded once, for the first history chunk, and carried: never read again
     const hk = headKey === undefined ? key.encode(this.#trusted.version) : ok(headKey);
     if (!hk.ok) return hk;

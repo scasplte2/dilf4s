@@ -298,9 +298,10 @@ Transport is out of scope; these are the data and the checks.
   its version key plus the length of its state root. Both limits are integers from 0 to 2^53 − 1, and the totals are
   exact. A chunk that would take a total over its limit is refused before anything in it is kept, with the resource
   (items or bytes), the limit and the total the chunk would reach; on the wire this is `TooLarge` with that limit. A
-  chunk is first decoded (its wire form: keys, versions and roots of their sizes) and placed (which kind of chunk may
-  come next, rules 1 and 3); then come its item count (rule 4), the item total, its entries' other rules (2 or 3), and
-  last the byte total. A receiver never sees an entry of a snapshot before both roots are rebuilt and match: reading ends in
+  chunk's bytes are first decoded (its wire form, which holds 1 to 1024 items, rule 4, and keys, versions and roots of
+  their sizes) and the chunk placed (which kind may come next, rules 1 and 3); then come the item total, its entries'
+  other rules (2 or 3), and last the byte total. A caller's chunk given already decoded may be refused by its item
+  count and the item total, from its length alone, before it is placed. A receiver never sees an entry of a snapshot before both roots are rebuilt and match: reading ends in
   the replica, or the restored store, never in the entries alone.
 - **Replica.** A replica starts empty, or from a snapshot checked as above. A replica
   applies a delta only if the delta's parent is its head, its version is greater, no key is both written and removed,

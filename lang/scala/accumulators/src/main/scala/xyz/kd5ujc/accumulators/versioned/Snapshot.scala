@@ -167,10 +167,16 @@ final class SnapshotReader[V, H] private (
     VersionedTrieError.Malformed(MalformedReason.Snapshot(reason)).asLeft[A]
 
   /** The total after a chunk's `amount`, refused when it would pass `limit` (totals stay within 2^53 - 1 + a chunk). */
-  private def charge(resource: SnapshotResource, total: Long, amount: Long, limit: Long): Either[VersionedTrieError, Long] = {
-    val reached = total + amount
-    Either.cond(reached <= limit, reached, VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(resource, reached), limit))
-  }
+  /**
+   * The total after a chunk's `amount`, refused when it would pass `limit`. Compared without overflow, and the total
+   * reached saturates, so even a budget built around [[SnapshotBudget.of]] (from Java) cannot wrap.
+   */
+  private def charge(resource: SnapshotResource, total: Long, amount: Long, limit: Long): Either[VersionedTrieError, Long] =
+    if (amount <= limit - total) (total + amount).asRight
+    else {
+      val reached = if (total > Long.MaxValue - amount) Long.MaxValue else total + amount
+      VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(resource, reached), limit).asLeft
+    }
 
   private def sized(n: Int, what: SnapshotPart): Either[VersionedTrieError, Unit] =
     if (n < 1 || n > VersionedTrie.MaxChunkEntries) malformed(SnapshotRefusal.ChunkSize(what, n, VersionedTrie.MaxChunkEntries))
