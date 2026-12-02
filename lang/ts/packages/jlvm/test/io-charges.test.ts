@@ -43,6 +43,7 @@ describe("schedule v2's input and result charges", () => {
 
   it("charge an input per byte", () => {
     expect(inputCharge(IO_CHARGES_V2, 0)).toBe(0);
+    expect(inputCharge(IO_CHARGES_V2, -1)).toBe(0);
     expect(inputCharge(IO_CHARGES_V2, 4096)).toBe(331 * 4096);
     expect(inputCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
   });
@@ -59,12 +60,14 @@ describe("schedule v2's input and result charges", () => {
   it("charge literals per unit of exponent magnitude", () => {
     expect(exponentCharge(IO_CHARGES_V2, 503 * 9999)).toBe(19 * 503 * 9999);
     expect(exponentCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(exponentCharge(IO_CHARGES_V2, -1)).toBe(0);
   });
 
   it("charge a result per byte of its encoding", () => {
     expect(resultCharge(IO_CHARGES_V2, 1)).toBe(11);
     expect(resultCharge(IO_CHARGES_V2, 165_000_000)).toBe(11 * 165_000_000);
     expect(resultCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(resultCharge(IO_CHARGES_V2, -1)).toBe(0);
   });
 });
 
@@ -81,8 +84,8 @@ describe("a schedule with input and result charges", () => {
     return acc;
   }
 
-  function ran(program: string, data: Value, schedule: GasSchedule): Ran {
-    return run(schedule, expectOk(compile(expectOk(parse(program), program)), program), data, undefined, limit);
+  function ran(program: string, data: Value, schedule: GasSchedule, gasLimit: number = limit): Ran {
+    return run(schedule, expectOk(compile(expectOk(parse(program), program)), program), data, undefined, gasLimit);
   }
 
   it("charges a result within the gas left per byte of its encoding", () => {
@@ -102,6 +105,19 @@ describe("a schedule with input and result charges", () => {
     expect(cbor.encodedLengthWithin(data, payable).ok).toBe(false);
     expect(v2.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: v1.used + 11 * (payable + 1), available: limit } });
     expect(v2.used).toBe(limit);
+  });
+
+  it("passes a result the gas left pays for exactly, and refuses it with one gas less, measured from its length", () => {
+    const data = doubled(2);
+    const used = ran('{"var":""}', data, SCHEDULE_V1).used;
+    const bytes = expectOk(cbor.encode(data), "the encoding").length;
+    expect(data.weight < BigInt(bytes)).toBe(true);
+    const exact = ran('{"var":""}', data, withIo, used + 11 * bytes);
+    const short = ran('{"var":""}', data, withIo, used + 11 * bytes - 1);
+    expect(exact.result).toEqual({ ok: true, value: data });
+    expect(exact.used).toBe(used + 11 * bytes);
+    expect(short.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: used + 11 * bytes, available: used + 11 * bytes - 1 } });
+    expect(short.used).toBe(used + 11 * bytes - 1);
   });
 
   it("charges a failure nothing for its result", () => {

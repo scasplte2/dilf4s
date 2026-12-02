@@ -104,7 +104,7 @@ mod tests {
     use dilf4s_core::Value;
 
     use super::IoCharges;
-    use crate::{Config, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, parse};
+    use crate::{Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, parse};
 
     const WITH_IO: GasSchedule = GasSchedule { io: Some(IoCharges::V2), ..GasSchedule::V1 };
 
@@ -115,9 +115,13 @@ mod tests {
     }
 
     fn run(program: &str, data: &Value, schedule: GasSchedule) -> Outcome {
+        run_within(program, data, schedule, GasLimit::DEFAULT.0.value())
+    }
+
+    fn run_within(program: &str, data: &Value, schedule: GasSchedule, limit: u64) -> Outcome {
         let jlvm = Jlvm::new(Native::new().unwrap_or_else(|e| panic!("{e:?}")));
         let program = parse(program).unwrap_or_else(|e| panic!("{e:?}"));
-        jlvm.evaluate(&program, data, &BTreeMap::new(), &Config { limit: GasLimit::DEFAULT, schedule })
+        jlvm.evaluate(&program, data, &BTreeMap::new(), &Config { limit: GasLimit(Gas::new(limit)), schedule })
     }
 
     #[test]
@@ -143,6 +147,23 @@ mod tests {
             Err(JlvmError::OutOfGas { required: v1.gas_used.value() + 11 * (payable + 1), available: limit })
         );
         assert_eq!(v2.gas_used.value(), limit);
+    }
+
+    #[test]
+    fn a_result_the_gas_left_pays_for_exactly_passes_and_one_gas_less_is_out_of_gas() {
+        let data = doubled(2);
+        let used = run(r#"{"var":""}"#, &data, GasSchedule::V1).gas_used.value();
+        let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).len()).unwrap_or(u64::MAX);
+        assert!(data.weight() < bytes, "the weight fits under the budget, so the length is measured");
+        let exact = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 11 * bytes);
+        let short = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 11 * bytes - 1);
+        assert_eq!(exact.result, Ok(data));
+        assert_eq!(exact.gas_used.value(), used + 11 * bytes);
+        assert_eq!(
+            short.result,
+            Err(JlvmError::OutOfGas { required: used + 11 * bytes, available: used + 11 * bytes - 1 })
+        );
+        assert_eq!(short.gas_used.value(), used + 11 * bytes - 1);
     }
 
     #[test]

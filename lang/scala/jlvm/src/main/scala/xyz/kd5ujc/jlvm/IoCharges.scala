@@ -49,7 +49,7 @@ final case class IoCharges(inputByte: Gas, inputRationalLimbs2: Gas, literalExpo
       val payable = left.value / resultByte.value
       Cbor
         .encodedLengthWithin(value, payable.min(Cbor.MaxEncodedBytes))
-        .fold(_ => Left(resultByte * (payable + 1L)), bytes => Right(result(bytes)))
+        .fold(_ => Left(resultByte * (Gas(payable) + Gas(1L)).value), bytes => Right(result(bytes)))
     }
 }
 

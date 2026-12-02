@@ -7,7 +7,7 @@ import { cbor, type Value } from "@kd5ujc/dilf4s-core";
 
 import { GCD_LIMBS, plus, times } from "./gas.js";
 
-/** The rates. */
+/** The rates. Counts below 0 are 0, and amounts saturate at `GAS_CAP` (2^53), as every amount in this package does. */
 export interface IoCharges {
   /** Per byte of an input as given (a program's text or canonical form, the data's encoding). */
   readonly inputByte: number;
@@ -23,7 +23,7 @@ export interface IoCharges {
 export const IO_CHARGES_V2: IoCharges = Object.freeze({ inputByte: 331, inputRationalLimbs2: 13, literalExponent: 19, resultByte: 11 });
 
 /** An input of `bytes` bytes. */
-export const inputCharge = (io: IoCharges, bytes: number): number => times(io.inputByte, bytes);
+export const inputCharge = (io: IoCharges, bytes: number): number => times(io.inputByte, Math.max(0, bytes));
 
 /** A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes. */
 export function rationalCharge(io: IoCharges, numerator: number, denominator: number): number {
@@ -32,10 +32,10 @@ export function rationalCharge(io: IoCharges, numerator: number, denominator: nu
 }
 
 /** Number literals whose exponents' magnitudes total `magnitude`. */
-export const exponentCharge = (io: IoCharges, magnitude: number): number => times(io.literalExponent, magnitude);
+export const exponentCharge = (io: IoCharges, magnitude: number): number => times(io.literalExponent, Math.max(0, magnitude));
 
 /** A result whose canonical encoding is `bytes` bytes. */
-export const resultCharge = (io: IoCharges, bytes: number): number => times(io.resultByte, bytes);
+export const resultCharge = (io: IoCharges, bytes: number): number => times(io.resultByte, Math.max(0, bytes));
 
 /** The result charge (`IoCharges.resulted`): within the gas left, or the smallest charge over it. */
 export type ResultCharge = { readonly t: "within"; readonly gas: number } | { readonly t: "over"; readonly gas: number };

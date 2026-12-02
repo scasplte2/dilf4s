@@ -118,8 +118,23 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
       CanonicalValue.array(Vector(acc, acc)).fixture
     )
 
-  private def run(jlvm: Jlvm, data: CanonicalValue, schedule: GasSchedule): Outcome =
-    jlvm.evaluate(program("""{"var":""}"""), data, Map.empty, Config(limit = GasLimit(Gas(Limit)), schedule = schedule))
+  private def run(jlvm: Jlvm, data: CanonicalValue, schedule: GasSchedule, limit: Long = Limit): Outcome =
+    jlvm.evaluate(program("""{"var":""}"""), data, Map.empty, Config(limit = GasLimit(Gas(limit)), schedule = schedule))
+
+  test("a result whose encoding the gas left pays for exactly passes; one gas less is OutOfGas, measured from its length") { jlvm =>
+    IO {
+      val data = doubled(2)
+      val used = run(jlvm, data, GasSchedule.V1).gasUsed.value
+      val bytes = Cbor.encode(data).map(_.size).fixture
+      val exact = run(jlvm, data, WithIo, used + 11L * bytes)
+      val short = run(jlvm, data, WithIo, used + 11L * bytes - 1L)
+      expect(data.weight < bytes, s"the weight ${data.weight} fits under the $bytes-byte budget, so the length is measured")
+        .and(expect.same(Right(data), exact.result))
+        .and(expect.eql(used + 11L * bytes, exact.gasUsed.value))
+        .and(expect.same(Left(JlvmError.OutOfGas(used + 11L * bytes, used + 11L * bytes - 1L)), short.result))
+        .and(expect.eql(used + 11L * bytes - 1L, short.gasUsed.value))
+    }
+  }
 
   test("a result within the gas left pays resultByte per byte of its encoding") { jlvm =>
     IO {
