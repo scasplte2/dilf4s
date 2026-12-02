@@ -177,8 +177,10 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   count: c(45, 2, "Elements"),
   merge: mergingMaps(c(210, 8, "Weight"), 12, 2),
   in: and(c(70, 1, "Weight"), 1, "Elements"),
-  intersect: c(50, 17, "Weight"),
-  unique: c(60, 23, "Weight"),
+  // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the keys'
+  // bytes); both arrays for intersect. Provisional, from the dedup campaign's fit
+  intersect: and(c(50, 310, "Elements"), 2, "Weight"),
+  unique: and(c(60, 520, "Elements"), 2, "Weight"),
   slice: c(120, 7, "Elements"),
   reverse: c(55, 12, "Elements"),
   flatten: c(70, 7, "Weight"),

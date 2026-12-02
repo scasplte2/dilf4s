@@ -175,6 +175,10 @@ bounds: a read (`var`), and an operation that returns one of its arguments, or a
 `and`, `or`, `default`, `find`, `min`, `max`, `reduce`'s accumulator), passes a heavier value through unchanged. So
 only the input data or a host binding can carry a value heavier than 2^24 (§6).
 
+`map` holds the bound as it builds: its result weighs 1 plus its elements' weights, and it adds each body's value to a
+running (saturating) sum before keeping it. The first value that takes the result past 2^24 is `Limit`, and no later
+body runs (§4.3).
+
 **Truthiness.** The falsy values are null, `false`, `0`, `""`, empty bytes, `[]` and `{}`. Every other value is truthy,
 including every non-integer rational.
 
@@ -364,7 +368,8 @@ else is a `Type` error.
 element (§4.1).
 
 **Forms.**
-- `map`
+- `map`: the bodies' values, in order. Each is added to the result's weight before it is kept; the first that takes it
+  past the result-weight bound (§2) is `Limit`, and no later body runs.
 - `filter`
 - `all`: false on an empty array; stops at the first falsy body.
 - `none`: stops at the first truthy body.
@@ -721,6 +726,10 @@ a 4096-bit rational result.
   operand. The operands are paid by the size charge; each step after the first also pays the size charge of its
   accumulator, as if it were an argument. Every intermediate is checked against the number bound (§2), so `*` of 10,000
   twos is `Limit` at the 4097th bit, not a 10,000-bit product.
+- **Comparisons.** `min` and `max` fold left, keeping the first of equal operands, once every operand is read as a
+  number (a non-numeric operand is `Type` before any comparison). Each comparison after the first compares the
+  accumulator again, and pays `<`'s size charge on it first (`perUnit(<) × weight` plus `<`'s `RationalWeight` rate),
+  as `<` pays for an argument. The operands are paid by the size charge.
 - **Rendering numbers** (`cat`, `join`): `rendering` per unit of `(6 + ⌊b/64⌋)^2` for each number rendered, where `b`
   bounds the bits of its decimal expansion: the numerator's bits for an integer, and `bits(p) + ⌊(7 bits(q) + 2)/3⌋`
   for a rational `p/q` (the expansion of `p/(2^a 5^c)` is `p 2^(s-a) 5^(s-c)`, `s = max(a, c)`). The conversion is
@@ -742,7 +751,8 @@ a 4096-bit rational result.
   payload's length, its kind, then the payload: nothing for `null`, one byte for a boolean, a text's characters or a
   byte string's bytes read in place, a number's or collection's canonical encoding), and the keys go into a crit-bit
   (binary radix) set. Inserting or looking up a key of L bytes takes O(L) work whatever the other keys are, so the
-  work is linear in the keys' total length, at the operations' calibrated rates, whatever the values.
+  work is linear in the keys' total length, whatever the values. The size charge is therefore per element (building
+  and indexing a key) plus per unit of weight (which bounds the keys' bytes), over both arrays for `intersect`.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the reference's encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys
@@ -761,14 +771,14 @@ GasCalibration measures these with the argument `metering`.
 | Node | Charges, in order |
 |---|---|
 | Literal | `literal`. |
-| Variable | `varAccess + perPathSegment × segments`. A `$name` counts as one segment, and every segment counts once more per 32 UTF-16 units of its length (it is compared on a hit, and rendered in a warning). A non-empty plain path inside callbacks may consult every enclosing frame, and each compares the first segment with its element (work that grows with the length the keys share), so the first segment's count is added once more per enclosing frame. A computed path is evaluated first. Text then pays `perUnit(split) × weight` before it is parsed, and then the access and the segments it gives; an array pays the access and its segments (counted the same way) before they are converted. |
+| Variable | `varAccess + perPathSegment × segments`. A `$name` counts as one segment, and every segment counts once more per 32 UTF-16 units of its length (it is compared on a hit, and rendered in a warning). A non-empty plain path inside callbacks may consult every enclosing frame, and each compares the first segment with its element (work that grows with the length the keys share), so the first segment's count is added once more per enclosing frame. An enclosing frame whose element is a map is searched for the first segment as `get` searches: the path also pays `(perLevel(get) + perBlock(get) × c) × L`, where `c` is the first segment's count and `L` the sum of `levels` (Map searches) over the enclosing frames whose element is a map, `n` being its entries. Other frames (a scalar or array element, `reduce`'s) compare at most two names, constant work paid by the per-frame charge. `L` is kept as frames are entered, so the charge is O(1) in the frame count. A computed path is evaluated first. Text then pays `perUnit(split) × weight` before it is parsed, and then the access and the segments it gives; an array pays the access and its segments (counted the same way) before they are converted. |
 | Array or map expression | `literal + element × n`, then each item. |
 | Strict operation | `base(op)`, then each argument, then `perUnit(op) × size(arguments)`, then the operation, with the charges above for `+`, `*`, `cat` and `join`. A spread first pays `element` per element of its array (each is an argument), then is charged the same way, on those elements. |
-| Lookup | `base(op)`, then each argument, then `perUnit(op) × size(arguments)` plus, for each key, `perUnit(split) × weight(key)` and, per enclosing frame, `perPathSegment` × the segment count of the whole key text (as `var` pays for its first segment; the whole text bounds the first segment, and prices the key without parsing it), then the lookup. |
+| Lookup | `base(op)`, then each argument, then `perUnit(op) × size(arguments)` plus, for each key, `perUnit(split) × weight(key)` and, per enclosing frame, `perPathSegment` × the segment count of the whole key text, plus the map frames' search charge with that count (as `var` pays for its first segment; the whole text bounds the first segment, and prices the key without parsing it). A key of `""`, in `missing` and in `missing_some`, is the empty path: it reads the element itself, so it keeps the per-frame charge and pays no map search. Then the lookup. |
 | `if` | `base(if)`, then for each condition tested `element` and the condition, then the branch taken. |
 | `and`, `or`, `default` | `base(op)`, then only the subexpressions actually evaluated. |
 | `let` | `base(let) + element × Σ (1 + ⌊len(name)/32⌋)` over the bindings (each binding is an insertion into the scope, and comparing names costs like a path segment), then the bindings and the body. |
-| Callback | `base(op)`, then the collection, then `perUnit(op) × elements`, then for each body run: `callbackRun` plus the body. For `some` with a quorum, `min` is evaluated after the collection. For `reduce`, `initial` is evaluated after the collection. |
+| Callback | `base(op)`, then the collection, then `perUnit(op) × elements`, then for each body run: `callbackRun` plus the body. `map` checks each body's value against the result-weight bound before the next run (§4.3). For `some` with a quorum, `min` is evaluated after the collection. For `reduce`, `initial` is evaluated after the collection. |
 
 A program that does not compile uses no gas.
 
@@ -823,7 +833,12 @@ Schedule v2, inputs and results (provisional): `inputByte` 331, `inputRationalLi
 
 <!-- io-charges: end -->
 
-**The table.** Every operation's charges in schedule v1 (the charge points above say when each is taken):
+**The table.** Every operation's charges in schedule v1 (the charge points above say when each is taken).
+
+**Provisional prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight) are
+the dedup campaign's fit at the 4 GiB reference heap, rounded up, and the `min`/`max` comparison, frame-search and
+`map` bound charges reuse `<`'s and `get`'s rates. They are provisional, pending a calibration campaign over these
+shapes (element count apart from key bytes and weight, frame count against map size, comparison widths).
 
 <!-- gas-table: generated from GasSchedule.V1 by GasTableGen; do not edit -->
 
@@ -869,8 +884,8 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `count` | 45 | 2 per `Elements` |  |
 | `merge` | 210 | 8 per `Weight` | merging: 12 per level and entry, 2 per level and weight block |
 | `in` | 70 | 1 per `Weight` | plus 1 per `Elements` |
-| `intersect` | 50 | 17 per `Weight` |  |
-| `unique` | 60 | 23 per `Weight` |  |
+| `intersect` | 50 | 310 per `Elements` | plus 2 per `Weight` |
+| `unique` | 60 | 520 per `Elements` | plus 2 per `Weight` |
 | `slice` | 120 | 7 per `Elements` |  |
 | `reverse` | 55 | 12 per `Elements` |  |
 | `flatten` | 70 | 7 per `Weight` |  |

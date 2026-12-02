@@ -195,10 +195,13 @@ fn each_frame_a_read_searches_pays_for_its_first_keys_length() {
     let long = format!("{}a", "k".repeat(95));
     // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame
     let extra = 3 * S.per_path_segment.value();
+    // and each frame's one-entry map is searched as `get` searches, over its 2 levels: `get`'s per-block rate for each
+    let per_block = S.cost(Op::Get).search.map_or(0, |s| s.per_block);
+    let searched = 3 * per_block * 2;
     for frames in 1..=3u64 {
         let n = usize::try_from(frames).unwrap_or_else(|e| panic!("{e}"));
         let delta = gas(&eval(&nested(n, &long), &data)) - gas(&eval(&nested(n, "a"), &data));
-        assert_eq!(delta, extra * (1 + frames), "{frames} frames");
+        assert_eq!(delta, extra * (1 + frames) + searched * frames, "{frames} frames");
     }
 }
 

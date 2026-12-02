@@ -276,8 +276,22 @@ def segmentCount (s : String) : Nat := 1 + utf16Length s / 32
 
 def readCost (segments : Nat) : Nat := gasAdd varAccess (gasMul perPathSegment segments)
 
-/-- Each enclosing frame compares the first segment. -/
-def frameCost (sc : Scope) (first : Nat) : Nat := gasMul (gasMul perPathSegment sc.frames.length) first
+/-- `get`'s search rates: per level of a map, and per level and block of the key. -/
+def getPerLevel : Nat := 3
+def getPerBlock : Nat := 1
+
+/-- The levels a lookup in a frame searches: a map element's, as `get` pays; any other frame's is constant work. -/
+def frameLevels (f : Value) : Nat :=
+  match f with
+  | .map es => levels es.length
+  | _ => 0
+
+/-- Each enclosing frame compares the first segment, and each map element is searched for it as `get` searches. A
+path with no first key (the empty path) searches no frame. -/
+def frameCost (sc : Scope) (first : Nat) : Nat :=
+  gasAdd (gasMul (gasMul perPathSegment sc.frames.length) first)
+    (if first = 0 then 0
+     else gasMul (gasAdd getPerLevel (gasMul getPerBlock first)) (sc.frames.foldl (fun n f => gasAdd n (frameLevels f)) 0))
 
 theorem readCost_ge (n x : Nat) : 10 ≤ gasAdd (readCost n) x := by
   unfold readCost gasAdd varAccess satMax; omega
@@ -606,7 +620,10 @@ def iterate (op : String) (body : Node) (sc : Scope) (vs : List Value) (i : Nat)
     let inner : Scope := { sc with bindings := ("current", x) :: ("index", .num (i : Int)) :: sc.bindings,
                                    frames := x :: sc.frames }
     let r ← eval body inner
-    if op = "map" then iterate op body sc rest (i + 1) nonEmpty (r :: acc)
+    if op = "map" then
+      -- the result weighs 1 plus its elements' weights, refused at the first value past the bound
+      if maxWeight < 1 + (r :: acc).foldl (fun n v => n + v.weight) 0 then fail .limit
+      else iterate op body sc rest (i + 1) nonEmpty (r :: acc)
     else if r.truthy then iterate op body sc rest (i + 1) nonEmpty acc
     else Ev.pure (.bool false)
 termination_by (sizeOf body, vs.length + 1)

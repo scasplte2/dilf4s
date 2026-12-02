@@ -840,6 +840,70 @@ object OpCoverageCases extends IOApp {
     ).map { case (name, program) => Case(s"dilf4s result bound: $name", program, CNull, built = Map("m" -> heavy)) }
   }
 
+  /**
+   * Work an argument's size does not bound (jlvm.md §7): `min` and `max` pay `<`'s size charge on their accumulator
+   * before each comparison after the first, whether the winner stays or changes, and refuse a non-numeric operand or an
+   * empty spread before any comparison; a plain path or a `missing` key inside callbacks pays for searching each
+   * enclosing map element as `get` searches; and `map` refuses its result at the first body that takes it past the
+   * result-weight bound, before any later body runs.
+   */
+  val unboundedWork: List[Case] = {
+    val tiny = m("d" -> int(BigInt(5).pow(100)), "w" -> int((BigInt(1) << 4000) + 1))
+    val folds = List(
+      (
+        "a rational winner compared again with three 4001-bit integers",
+        """{"min": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""",
+        tiny
+      ),
+      (
+        "the winner changes from a rational to a 4001-bit integer",
+        """{"max": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""",
+        tiny
+      ),
+      (
+        "a spread keeps the first of equal operands",
+        """{"min": {"var": "xs"}}""",
+        m("xs" -> a(int(3), surface("2.5"), surface("2.5"), int(7)))
+      ),
+      ("a non-numeric operand is Type before any comparison", """{"max": [1, {"var": "w"}, "a", 2]}""", tiny),
+      ("a spread of nothing is Arity", """{"min": {"var": "xs"}}""", m("xs" -> a()))
+    ).map { case (name, program, data) => Case(s"dilf4s min and max: $name", program, data) }
+    def keyed(n: Int, prefix: Int): CanonicalValue = m((0 until n).map(i => ("k" * prefix + f"$i%04d") -> int(i))*)
+    val long = "k" * 300
+    val frames = List(
+      (
+        "a plain path searches a 64-entry map element",
+        """{"map": [{"var": "ms"}, {"var": "k0007"}]}""",
+        m("ms" -> a(keyed(64, 1), keyed(64, 1)))
+      ),
+      (
+        "a plain path searches two enclosing map elements, then the data",
+        """{"map": [{"var": "ms"}, {"map": [{"var": "ms"}, {"var": "k0007"}]}]}""",
+        m("ms" -> a(keyed(64, 1), keyed(3, 1)))
+      ),
+      (
+        "a key sharing a 300-unit prefix with a 64-entry map element",
+        s"""{"map": [{"var": "ms"}, {"var": "${long}0007"}]}""",
+        m("ms" -> a(keyed(64, 300)))
+      ),
+      (
+        "a missing key searches the map element; the empty key reads it, unsearched",
+        """{"map": [{"var": "ms"}, {"missing": ["k0001", "zz", ""]}]}""",
+        m("ms" -> a(keyed(64, 1)))
+      )
+    ).map { case (name, program, data) => Case(s"dilf4s frame search: $name", program, data) }
+    val half = BuiltValues.ofWeight(1L << 23)
+    val bound = List(
+      Case(
+        "dilf4s map: the body past the result bound is Limit, and no later body runs",
+        """{"map": [[1, 2, 3], {"var": "$h"}]}""",
+        CNull,
+        built = Map("h" -> half)
+      )
+    )
+    folds ++ frames ++ bound
+  }
+
   private def render(cases: List[Case]): String =
     Json
       .obj(
@@ -863,7 +927,7 @@ object OpCoverageCases extends IOApp {
         sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
           tr
         ) ++ sigmaBounds ++
-        frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++
+        frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
         verdicts(sg) ++ rootVerifiers(sg)
       )
       .flatMap(cases => IO.blocking(Files.write(path, render(cases).getBytes(UTF_8))))
