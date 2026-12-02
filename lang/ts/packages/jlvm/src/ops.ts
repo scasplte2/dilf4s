@@ -7,10 +7,10 @@
  * right), so the first error is the same. {@link STRICT} has exactly one handler per strict operation: its type is a
  * record over every {@link StrictOp}, so a missing or extra one does not compile.
  */
-import { cbor, json, MapValue, models, type HashAlgorithm, type Value } from "@kd5ujc/dilf4s-core";
+import { cbor, IntValue, json, MapValue, models, type HashAlgorithm, type Value } from "@kd5ujc/dilf4s-core";
 import { bitLengthOf, codePointKeys, codePointValues, digestOf, toHexOf, utf8LengthOf } from "@kd5ujc/dilf4s-core/internal";
 
-import { arithmetic, arity, domain, limit, typeError, type JlvmError } from "./error.js";
+import { arithmetic, arity, atLeast, between as range, domain, exactly, expectedKind, limit, typeError, type ExpectedKind, type JlvmError } from "./error.js";
 import type { StrictOp } from "./op.js";
 import * as ratio from "./ratio.js";
 import {
@@ -64,12 +64,12 @@ export type Handler = (args: readonly Value[]) => Out;
 
 function unary(op: StrictOp, args: readonly Value[], f: (a: Value) => Out): Out {
   const [a] = args;
-  return args.length === 1 && a !== undefined ? f(a) : bad(arity(op, `takes 1 argument, got ${args.length.toString()}`));
+  return args.length === 1 && a !== undefined ? f(a) : bad(arity(op, exactly(1), args.length));
 }
 
 function binary(op: StrictOp, args: readonly Value[], f: (a: Value, b: Value) => Out): Out {
   const [a, b] = args;
-  return args.length === 2 && a !== undefined && b !== undefined ? f(a, b) : bad(arity(op, `takes 2 arguments, got ${args.length.toString()}`));
+  return args.length === 2 && a !== undefined && b !== undefined ? f(a, b) : bad(arity(op, exactly(2), args.length));
 }
 
 const numUnary = (op: StrictOp, args: readonly Value[], f: (x: Num) => Out<Num>): Out =>
@@ -91,26 +91,26 @@ const numBinary = (op: StrictOp, args: readonly Value[], f: (x: Num, y: Num) => 
   });
 
 const integerOf = (op: StrictOp, n: bigint): Out<Num> => {
-  const r = count(n);
-  return r.ok ? r : bad(tooLarge(op));
+  const r = IntValue.of(n);
+  return r.ok ? good(r.value) : bad(limit({ kind: "NumberValue", op, cause: r.error }));
 };
 
-const expected = (op: StrictOp, what: string, v: Value): Out<never> => bad(typeError(op, `expected ${what}, got ${kindName(v)}`));
+const expected = (op: StrictOp, what: ExpectedKind, v: Value): Out<never> => bad(expectedKind(op, what, v));
 
 function str(op: StrictOp, v: Value): Out<string> {
-  return v.kind === "text" ? good(v.value) : expected(op, "a string", v);
+  return v.kind === "text" ? good(v.value) : expected(op, "string", v);
 }
 
 function arr(op: StrictOp, v: Value): Out<readonly Value[]> {
-  return v.kind === "array" ? good(v.items) : expected(op, "an array", v);
+  return v.kind === "array" ? good(v.items) : expected(op, "array", v);
 }
 
 function obj(op: StrictOp, v: Value): Out<MapValue> {
-  return v.kind === "map" ? good(v) : expected(op, "an object", v);
+  return v.kind === "map" ? good(v) : expected(op, "object", v);
 }
 
 function textKey(op: StrictOp, v: Value): Out<string> {
-  return v.kind === "text" ? good(v.value) : expected(op, "a string key", v);
+  return v.kind === "text" ? good(v.value) : expected(op, "string key", v);
 }
 
 function rawBytes(op: StrictOp, v: Value): Out<Uint8Array> {
@@ -119,7 +119,7 @@ function rawBytes(op: StrictOp, v: Value): Out<Uint8Array> {
 
 /** An integer index; any integer, since every use clamps it to a collection's size. */
 function index(op: StrictOp, v: Value): Out<bigint> {
-  return v.kind === "int" ? good(v.value) : expected(op, "an integer", v);
+  return v.kind === "int" ? good(v.value) : expected(op, "integer", v);
 }
 
 /**
@@ -129,7 +129,7 @@ function index(op: StrictOp, v: Value): Out<bigint> {
  */
 function spreading(op: StrictOp, vs: readonly Value[]): Out {
   const weight = vs.reduce((w, v) => w + (v.kind === "array" ? v.weight - 1n : v.weight), 1n);
-  return weight > MAX_RESULT_WEIGHT ? bad(limit(`${op}: the result exceeds weight ${MAX_RESULT_WEIGHT.toString()}`)) : array(op, spreadAll(vs));
+  return weight > MAX_RESULT_WEIGHT ? bad(limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT })) : array(op, spreadAll(vs));
 }
 
 /** Arrays' elements spread, and other values appended, in order. */
@@ -164,7 +164,7 @@ function ordering(op: StrictOp, args: readonly Value[], holds: (c: number) => bo
     const y = compare(op, b, c);
     return y.ok ? good(bool(holds(x.value) && holds(y.value))) : y;
   }
-  return bad(arity(op, between ? "takes 2 or 3 arguments" : "takes 2 arguments"));
+  return bad(arity(op, between ? range(2, 3) : exactly(2), args.length));
 }
 
 /** Every argument as a number within the bound, in order. */
@@ -186,7 +186,7 @@ function fold(op: StrictOp, args: readonly Value[], keep: (c: number) => boolean
   const rs = operands(op, args);
   if (!rs.ok) return rs;
   const [first, ...rest] = rs.value;
-  if (first === undefined) return bad(arity(op, "takes at least 1 argument"));
+  if (first === undefined) return bad(arity(op, atLeast(1), 0));
   return good(rest.reduce((a, b) => (keep(compareNumbers(a, b)) ? a : b), first));
 }
 
@@ -218,17 +218,17 @@ function subtract(op: StrictOp, args: readonly Value[]): Out {
   if (!rs.ok) return rs;
   const [a, b] = rs.value;
   const r = rs.value.length === 1 && a !== undefined ? ratio.negate(op, a) : rs.value.length === 2 && a !== undefined && b !== undefined ? ratio.subtract(op, a, b) : undefined;
-  if (r === undefined) return bad(arity(op, `takes 1 or 2 arguments, got ${rs.value.length.toString()}`));
+  if (r === undefined) return bad(arity(op, range(1, 2), rs.value.length));
   return r.ok ? num(op, r.value) : r;
 }
 
 /** An integer exponent in `-999..999`; the result's size is checked before it is computed. */
 function power(op: StrictOp, base: Num, exponent: Num): Out<Num> {
   const e = exponent.kind === "int" && exponent.value >= -BigInt(MAX_EXPONENT) && exponent.value <= BigInt(MAX_EXPONENT) ? Number(exponent.value) : undefined;
-  if (e === undefined) return bad(arithmetic(op, `the exponent must be an integer in -${MAX_EXPONENT.toString()}..${MAX_EXPONENT.toString()}`));
+  if (e === undefined) return bad(arithmetic(op, { kind: "ExponentRange", limit: MAX_EXPONENT }));
   const [n, d] = parts(base);
   const bits = Math.max(bitLengthOf(n), bitLengthOf(d)) * Math.abs(e);
-  if (bits > MAX_NUMBER_BITS) return bad(limit(`${op}: the result would exceed ${MAX_NUMBER_BITS.toString()} bits`));
+  if (bits > MAX_NUMBER_BITS) return bad(limit({ kind: "ResultBits", op, max: MAX_NUMBER_BITS }));
   return ratio.power(op, base, e);
 }
 
@@ -254,12 +254,12 @@ function piece(op: "cat" | "join", v: Value): Out<string> {
       const s = json.decimal(v);
       return s.ok
         ? s
-        : bad(arithmetic(op, `a rational of ${v.numeratorBitLength.toString()}/${v.denominatorBitLength.toString()} bits has no finite decimal form`));
+        : bad(arithmetic(op, { kind: "NonTerminatingDecimal", numeratorBits: v.numeratorBitLength, denominatorBits: v.denominatorBitLength, cause: s.error }));
     }
     case "bytes":
     case "array":
     case "map":
-      return bad(typeError(op, `cannot render ${kindName(v)} as text`));
+      return bad(typeError(op, { kind: "TextRendering", actual: v.kind }));
   }
 }
 
@@ -268,7 +268,7 @@ const projected = (pieces: readonly string[], separators: number): bigint => pie
 
 /** A text result's weight, checked before the text is built. */
 function fitting(op: "cat" | "join", weight: bigint): JlvmError | undefined {
-  return weight <= MAX_RESULT_WEIGHT ? undefined : limit(`${op}: the result would exceed weight ${MAX_RESULT_WEIGHT.toString()}`);
+  return weight <= MAX_RESULT_WEIGHT ? undefined : limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT });
 }
 
 const allOf = (args: readonly Value[], kind: Value["kind"]): boolean => args.length > 0 && args.every((v) => v.kind === kind);
@@ -287,7 +287,7 @@ export function cat(args: readonly Value[]): Out {
   if (allOf(args, "bytes")) {
     // the size charge paid for every byte; the weight is checked before the copy
     const length = args.reduce((n, v) => n + (v.kind === "bytes" ? v.length : 0), 0);
-    if (BigInt(length) + 1n > MAX_RESULT_WEIGHT) return bad(limit(`${op}: the result exceeds weight ${MAX_RESULT_WEIGHT.toString()}`));
+    if (BigInt(length) + 1n > MAX_RESULT_WEIGHT) return bad(limit({ kind: "ValueWeight", where: op, max: MAX_RESULT_WEIGHT }));
     const out = new Uint8Array(length);
     let at = 0;
     for (const v of args) {
@@ -311,7 +311,7 @@ export function cat(args: readonly Value[]): Out {
 function substr(args: readonly Value[]): Out {
   const op = "substr";
   const [s, start, len] = args;
-  if (args.length < 2 || args.length > 3 || s === undefined || start === undefined) return bad(arity(op, "takes [text, start] or [text, start, length]"));
+  if (args.length < 2 || args.length > 3 || s === undefined || start === undefined) return bad(arity(op, range(2, 3), args.length));
   const t = str(op, s);
   if (!t.ok) return t;
   const i = index(op, start);
@@ -329,7 +329,7 @@ function substr(args: readonly Value[]): Out {
 /** Null on either side means "not present" and gives `false`. */
 function affix(op: "startsWith" | "endsWith", args: readonly Value[]): Out {
   const [s, p] = args;
-  if (args.length !== 2 || s === undefined || p === undefined) return bad(arity(op, `takes 2 arguments, got ${args.length.toString()}`));
+  if (args.length !== 2 || s === undefined || p === undefined) return bad(arity(op, exactly(2), args.length));
   if (s.kind === "null" || (s.kind === "text" && p.kind === "null")) return good(FALSE);
   const a = str(op, s);
   if (!a.ok) return a;
@@ -354,7 +354,7 @@ export function separatorBytes(j: Joining): number {
 export function joining(args: readonly Value[]): Out<Joining> {
   const op = "join";
   const [a, sep] = args;
-  if (args.length !== 2 || a === undefined || sep === undefined) return bad(arity(op, `takes 2 arguments, got ${args.length.toString()}`));
+  if (args.length !== 2 || a === undefined || sep === undefined) return bad(arity(op, exactly(2), args.length));
   const vs = arr(op, a);
   if (!vs.ok) return vs;
   const separator = str(op, sep);
@@ -382,7 +382,7 @@ function split(args: readonly Value[]): Out {
     if (!t.ok) return t;
     const s = str(op, b);
     if (!s.ok) return s;
-    if (s.value.length === 0) return bad(domain(op, "the separator must not be empty"));
+    if (s.value.length === 0) return bad(domain(op, { kind: "EmptySeparator" }));
     const pieces: Value[] = [];
     for (const p of t.value.split(s.value)) {
       const x = text(op, p);
@@ -409,7 +409,7 @@ function length(v: Value): Out {
     case "bool":
     case "int":
     case "rational":
-      return bad(typeError(op, `cannot take the length of ${kindName(v)}`));
+      return bad(typeError(op, { kind: "Length", actual: v.kind }));
   }
 }
 
@@ -445,7 +445,7 @@ function contains(n: Value, h: Value): Out {
   if (n.kind === "text" && h.kind === "text") return good(bool(containsText(h.value, n.value)));
   if (n.kind === "bytes" && h.kind === "bytes") return good(bool(containsBytes(h.bytes, n.bytes)));
   if (h.kind === "array") return good(bool(h.items.some((x) => equal(x, n))));
-  return bad(typeError("in", `cannot look for ${kindName(n)} in ${kindName(h)}`));
+  return bad(typeError("in", { kind: "Membership", needle: n.kind, haystack: h.kind }));
 }
 
 /** Whether every element of the first array is in the second; null is the empty set. */
@@ -465,7 +465,7 @@ function intersect(a: Value, b: Value): Out {
 function slice(args: readonly Value[]): Out {
   const op = "slice";
   const [a = NULL, s = NULL, e] = args;
-  if (args.length < 2 || args.length > 3) return bad(arity(op, "takes [array, start] or [array, start, end]"));
+  if (args.length < 2 || args.length > 3) return bad(arity(op, range(2, 3), args.length));
   const vs = arr(op, a);
   if (!vs.ok) return vs;
   const from = index(op, s);
@@ -512,7 +512,7 @@ function listing(op: "keys" | "values" | "entries", args: readonly Value[]): Out
 function get(args: readonly Value[]): Out {
   const op = "get";
   const [m, k, d] = args;
-  if (args.length < 2 || args.length > 3 || m === undefined || k === undefined) return bad(arity(op, "takes [object, key] or [object, key, default]"));
+  if (args.length < 2 || args.length > 3 || m === undefined || k === undefined) return bad(arity(op, range(2, 3), args.length));
   const o = obj(op, m);
   if (!o.ok) return o;
   const key = str(op, k);
@@ -524,7 +524,7 @@ function get(args: readonly Value[]): Out {
 function set(args: readonly Value[]): Out {
   const op = "set";
   const [m, k, v] = args;
-  if (args.length !== 3 || m === undefined || k === undefined || v === undefined) return bad(arity(op, `takes [object, key, value], got ${args.length.toString()} arguments`));
+  if (args.length !== 3 || m === undefined || k === undefined || v === undefined) return bad(arity(op, exactly(3), args.length));
   const o = obj(op, m);
   if (!o.ok) return o;
   const key = textKey(op, k);
@@ -541,7 +541,7 @@ function hexInput(op: StrictOp, v: Value): Out<Uint8Array> {
   if (v.kind === "bytes") return good(v.bytes);
   if (v.kind === "text") {
     const b = hexBytes(v.value);
-    return b === undefined ? bad(domain(op, "expected 0x followed by an even number of lowercase hex digits")) : good(b);
+    return b === undefined ? bad(domain(op, { kind: "InvalidHex" })) : good(b);
   }
   return expected(op, "bytes or hex text", v);
 }
@@ -574,21 +574,21 @@ function intToBytes(args: readonly Value[]): Out {
     if (!i.ok) return i;
     // core's minimal big-endian bytes (empty for 0), which refuse only a negative integer
     const m = cbor.magnitudeBytes(i.value.value);
-    return m.ok ? good(m.value) : bad(domain(op, "negative integer"));
+    return m.ok ? good(m.value) : bad(domain(op, { kind: "NegativeInteger", cause: m.error }));
   };
   const [i, w] = args;
   if (args.length === 1 && i !== undefined) {
     const raw = unsigned(i);
     return raw.ok ? bytes(op, raw.value) : raw;
   }
-  if (args.length !== 2 || i === undefined || w === undefined) return bad(arity(op, "takes [integer] or [integer, width]"));
+  if (args.length !== 2 || i === undefined || w === undefined) return bad(arity(op, range(1, 2), args.length));
   const raw = unsigned(i);
   if (!raw.ok) return raw;
   const n = integer(op, w);
   if (!n.ok) return n;
-  if (n.value.value < 0n || n.value.value > BigInt(MAX_INT_BYTES)) return bad(domain(op, `the width must be in 0..${MAX_INT_BYTES.toString()}`));
+  if (n.value.value < 0n || n.value.value > BigInt(MAX_INT_BYTES)) return bad(domain(op, { kind: "IntegerWidth", max: MAX_INT_BYTES }));
   const width = Number(n.value.value);
-  if (raw.value.length > width) return bad(domain(op, `the integer does not fit in ${width.toString()} bytes`));
+  if (raw.value.length > width) return bad(domain(op, { kind: "IntegerDoesNotFit", width }));
   const out = new Uint8Array(width);
   out.set(raw.value, width - raw.value.length);
   return bytes(op, out);
@@ -700,7 +700,7 @@ export const STRICT: Readonly<Record<StrictOp, Handler>> = Object.freeze({
     unary("hex", args, (v) => {
       if (v.kind !== "bytes") return expected("hex", "bytes", v);
       // the text is twice as long as the bytes, so its weight is checked before it is built
-      if (BigInt(2 * v.length + 3) > MAX_RESULT_WEIGHT) return bad(limit(`hex: the result would exceed weight ${MAX_RESULT_WEIGHT.toString()}`));
+      if (BigInt(2 * v.length + 3) > MAX_RESULT_WEIGHT) return bad(limit({ kind: "ValueWeight", where: "hex", max: MAX_RESULT_WEIGHT }));
       return text("hex", `0x${toHexOf(v.bytes)}`);
     }),
   unhex: (args) =>

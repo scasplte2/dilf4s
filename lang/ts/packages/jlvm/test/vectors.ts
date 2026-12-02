@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, type models, type Result, toHex, type Value } from "@kd5ujc/dilf4s-core";
 
+import { NOT_A_JLVM_ERROR, siteOf, type JlvmError } from "../src/index.js";
+
 type Codec<T> = codec.Codec<T>;
 
 /** The repository root, for the shared vectors and the specification. */
@@ -72,4 +74,10 @@ export function built(b: models.jlvmVectors.BuiltValue): Value {
     }
   }
   return v;
+}
+
+/** An error's site as a vector records it: `none` for a kind without one. */
+export function site(e: JlvmError): string {
+  const s = siteOf(e);
+  return s === undefined ? "none" : s === NOT_A_JLVM_ERROR ? "not a JLVM error" : s;
 }

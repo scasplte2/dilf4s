@@ -13,13 +13,13 @@ import type { MapShape } from "@kd5ujc/dilf4s-core/internal";
 
 import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
-import { arity, domain, malformed, typeError, type JlvmError } from "./error.js";
+import { arity, domain, exactly, expectedKind, malformed, typeError, type JlvmError } from "./error.js";
 import { amount, base, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
 import { resultedCharge } from "./io-charges.js";
 import { position, type Bindings as LetBindings, type Iteration, type Logical, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
-import { array, at, bad, bool, compareNumbers, count, FALSE, integer, kindName, mapResult, MAX_RESULT_WEIGHT, NULL, num, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
+import { array, at, bad, bool, compareNumbers, count, FALSE, integer, mapResult, MAX_RESULT_WEIGHT, NULL, num, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
 
 /** A lint finding recorded during evaluation. It never changes a result or its gas. */
 export interface Warning {
@@ -435,7 +435,7 @@ class Machine {
         return this.lookup(then.ref, then.default, then.scope);
       case "parsePath": {
         const r = parseVar(then.text);
-        return r.ok ? this.read(r.value, then.default, then.scope) : fail(domain("var", r.error.kind === "Malformed" ? r.error.message : "a malformed path"));
+        return r.ok ? this.read(r.value, then.default, then.scope) : fail(domain("var", { kind: "ComputedPath", cause: r.error }));
       }
       case "segmentPath": {
         const p: string[] = [];
@@ -524,14 +524,14 @@ class Machine {
           }
           return charge(g, { t: "segmentPath", segments: items, default: k.default, scope: k.scope });
         }
-        return fail(typeError("var", `a computed path is text or an array of segments, got ${kindName(v)}`));
+        return fail(typeError("var", { kind: "ComputedPath", actual: v.kind }));
       }
       case "all":
         k.acc.push(v);
         return this.all(k.args, k.i + 1, k.acc, k.scope, k.then);
       // the elements are sized where they are, and taken out of the array only once that is paid
       case "spread": {
-        if (v.kind !== "array") return fail(typeError(k.op, `a spread argument is an array, got ${kindName(v)}`));
+        if (v.kind !== "array") return fail(typeError(k.op, { kind: "SpreadArgument", actual: v.kind }));
         // each element is an argument: it pays `element` first, so sizing a long spread is paid for
         const per = times(this.schedule.element, v.length);
         const left = this.left();
@@ -557,7 +557,7 @@ class Machine {
       case "collection":
         if (v.kind === "array") return charge(times(perUnit(this.schedule, k.op), v.length), { t: "proceed", then: k.then, vs: v.items });
         if (v.kind === "null") return this.proceed(k.then, []);
-        return fail(typeError(k.op, `expected an array, got ${kindName(v)}`));
+        return fail(expectedKind(k.op, "array", v));
       case "quorumMin": {
         const n = integer("some", v);
         if (!n.ok) return fail(n.error);
@@ -617,7 +617,7 @@ class Machine {
     }
     const v = binding(this.#slots, scope, ref.name);
     if (v !== undefined) return done(orDefault(at(v, ref.path)));
-    return d !== undefined ? done(d) : fail(malformed(`the binding ${Preview.of(ref.name).toString()} is not bound`));
+    return d !== undefined ? done(d) : fail(malformed({ kind: "UnboundBinding", name: Preview.of(ref.name) }));
   }
 
   // ---- strict operations
@@ -833,9 +833,9 @@ function segment(v: Value): Out<string> {
   if (v.kind === "text") return { ok: true, value: v.value };
   if (v.kind === "int") {
     const t = smallIntegerText(v.value);
-    return t === undefined ? bad(domain("var", "an integer path segment must fit in 64 bits")) : { ok: true, value: t };
+    return t === undefined ? bad(domain("var", { kind: "PathSegmentWidth" })) : { ok: true, value: t };
   }
-  return bad(typeError("var", `a path segment is text or an integer, got ${kindName(v)}`));
+  return bad(typeError("var", { kind: "PathSegment", actual: v.kind }));
 }
 
 // ---- lookups (Lookups.scala)
@@ -857,7 +857,7 @@ function lookups(op: "missing" | "missing_some", args: Elements, absent: (path: 
     const list = ks.length === 1 && only?.kind === "array" ? only.items : ks;
     const out: TextValue[] = [];
     for (const k of list) {
-      if (k.kind !== "text") return bad(typeError(op, `a key is a string path, got ${kindName(k)}`));
+      if (k.kind !== "text") return bad(typeError(op, { kind: "KeyPath", actual: k.kind }));
       out.push(k);
     }
     return { ok: true, value: out };
@@ -869,7 +869,7 @@ function lookups(op: "missing" | "missing_some", args: Elements, absent: (path: 
     return array(op, missing(ks.value));
   }
   const [min, ks] = args;
-  if (args.length !== 2 || min === undefined || ks?.kind !== "array") return bad(arity(op, "takes [minimum, [keys]]"));
+  if (args.length !== 2 || min === undefined || ks?.kind !== "array") return bad(arity(op, exactly(2), args.length));
   const n = integer(op, min);
   if (!n.ok) return n;
   const all = keys([ks]);

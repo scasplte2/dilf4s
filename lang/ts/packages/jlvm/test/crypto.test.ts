@@ -11,8 +11,8 @@ import { cbor, models } from "@kd5ujc/dilf4s-core";
 import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, MAX_GAS_LIMIT, parse, parseValue, siteOf, type Outcome } from "../src/index.js";
-import { built, expectOk, hex, loadVectors } from "./vectors.js";
+import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, type Outcome } from "../src/index.js";
+import { built, expectErr, expectOk, hex, loadVectors, site } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
@@ -49,7 +49,7 @@ const cause = (e: { kind: string; cause?: { kind: string; error: { kind: string 
 function outcome(o: Outcome): string {
   if (o.result.ok) return `value ${hex(expectOk(cbor.encode(o.result.value), "encodes"))}`;
   const e = o.result.error;
-  return `error ${e.kind} op ${siteOf(e) ?? "none"} cause ${cause(e)}`;
+  return `error ${e.kind} op ${site(e)} cause ${cause(e)}`;
 }
 
 function expected(c: Case): string {
@@ -137,7 +137,14 @@ describe("pmt_verify binds the program's depth", () => {
   });
 
   it("a depth that is not an integer is Type, and four arguments are Arity", () => {
-    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [], "2"`))).toEqual({ kind: "Type", op: "pmt_verify", cause: undefined });
-    expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}]`))).toEqual({ kind: "Arity", op: "pmt_verify", cause: undefined });
+    const text = pmt(`${lit(root)}, ${lit(leaf)}, 0, [], "2"`);
+    expect(refusal(text)).toEqual({ kind: "Type", op: "pmt_verify", cause: undefined });
+    const four = pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}, ${lit(right)}]`);
+    expect(refusal(four)).toEqual({ kind: "Arity", op: "pmt_verify", cause: undefined });
+    // the native payloads: the kind the depth must have and the role it is checked in; the count taken and given
+    const notInteger = expectErr(text.result, "a text depth");
+    expect(notInteger).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: "integer", actual: "text", role: "depth" }, message: messageOf(notInteger) });
+    const count = expectErr(four.result, "four arguments");
+    expect(count).toStrictEqual({ kind: "Arity", op: "pmt_verify", expected: { kind: "Exactly", count: 5 }, actual: 4, message: messageOf(count) });
   });
 });
