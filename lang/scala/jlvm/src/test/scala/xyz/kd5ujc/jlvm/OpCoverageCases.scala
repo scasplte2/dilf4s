@@ -8,12 +8,15 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ProofInput
 import xyz.kd5ujc.accumulators.merkle.MerkleCodec
+import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleTree
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue}
 import xyz.kd5ujc.core.circe.CanonicalCirce
+import xyz.kd5ujc.core.hash.{Fr, Poseidon}
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
+import xyz.kd5ujc.crypto.zk.Bn254
 import xyz.kd5ujc.models.sigma_vectors.{SigmaKind, SigmaType}
 import xyz.kd5ujc.test.{absent, fixture, fixtureAt, unexpected}
 
@@ -169,6 +172,7 @@ object OpCoverageCases extends IOApp {
     val m32 = ByteVector.fill(32)(7)
     val bip340 = secp.bip340SignWithAux(schnorr.signing, Message32.from(m32).fixture, ByteVector.fill(32)(0)).fixture
     scheme(Op.Ed25519Verify, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
+    scheme(Op.Ed25519VerifyStrict, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
     scheme(Op.Secp256k1Verify, ec.verifying.bytes, secp.ecdsaSigner.sign(ec.signing, message).bytes, message, other) ++
     scheme(Op.Bip340Verify, schnorr.verifying.bytes, bip340.bytes, m32, ByteVector.fill(32)(8)) :+
     probe("a message not 32 bytes", Op.Bip340Verify, CBytes(schnorr.verifying.bytes), CBytes(message), CBytes(bip340.bytes))
@@ -177,7 +181,8 @@ object OpCoverageCases extends IOApp {
   /**
    * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v1.json`'s small-order
    * rows: a key and an `R` with one, and `x = 0` with the sign bit set. Each verifies; the challenge hashes the
-   * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first.
+   * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first. Each is
+   * also run under `ed25519_verify_strict`, which refuses non-canonical and small-order points: false.
    */
   val nonCanonicalEd25519: List[Case] = {
     val zcash = "5a63617368"
@@ -189,7 +194,10 @@ object OpCoverageCases extends IOApp {
       ("an R with y = p + 1", "01" + "00" * 31, "ee" + "ff" * 30 + "7f" + "00" * 32),
       ("an R with y = p + 1 and the sign bit, a key with x = 0 and the sign bit", "01" + "00" * 30 + "80", pPlus1Signed + "00" * 32),
       ("a key and an R with y = p + 1 and the sign bit", pPlus1Signed, pPlus1Signed + "00" * 32)
-    ).map { case (name, pk, sig) => probe(s"non-canonical: $name", Op.Ed25519Verify, bytes(pk), bytes(zcash), bytes(sig)) }
+    ).flatMap {
+      case (name, pk, sig) =>
+        List(Op.Ed25519Verify, Op.Ed25519VerifyStrict).map(op => probe(s"non-canonical: $name", op, bytes(pk), bytes(zcash), bytes(sig)))
+    }
   }
 
   /**
@@ -332,6 +340,38 @@ object OpCoverageCases extends IOApp {
       probe(s"$m0 to $n", Op.MerkleConsistencyVerify, headOf(oldRoot, m0), headOf(root, n), consistency),
       probe(s"$m0 to $n, wrong old root", Op.MerkleConsistencyVerify, headOf(root, m0), headOf(root, n), consistency),
       probe(s"$m0 to $n, malformed proof", Op.MerkleConsistencyVerify, headOf(oldRoot, m0), headOf(root, n), bytes("00"))
+    )
+  }
+
+  /**
+   * `pmt_verify` binds the verifier's depth (zk.md §4). In a depth-2 tree of 5 at 0 and 9 at 1, a path of another
+   * length is refused both ways, so an inner node is no leaf; so is the audit's forgery, `R = poseidon(L, Rr)` checked
+   * at depth 16 with the one-sibling path `[Rr]` and with `R` itself on the empty path. A depth outside 1..256 is
+   * refused before the path's length, and both before a sibling is read.
+   */
+  val poseidonMerkle: List[Case] = {
+    def fe(f: Fr): CanonicalValue = CBytes(Bn254.be32(f.value))
+    val (l, r) = (Fr.from(BigInt(5)).fixture, Fr.from(BigInt(9)).fixture)
+    val tree = PoseidonMerkleTree.empty(2).flatMap(_.insertAll(List(BigInt(0) -> l, BigInt(1) -> r))).fixture
+    val path = tree.proof(0).fixture.siblings.map(fe)
+    val (root, inner) = (fe(tree.root), fe(Poseidon.compress(l, r)))
+    def pmt(name: String, root: CanonicalValue, leaf: CanonicalValue, siblings: Vector[CanonicalValue], depth: CanonicalValue) =
+      probe(s"depth binding: $name", Op.PmtVerify, root, leaf, int(0), a(siblings*), depth)
+    List(
+      pmt("leaf 0 of a depth-2 tree", root, fe(l), path, int(2)),
+      pmt("another leaf at depth 2", root, fe(r), path, int(2)),
+      pmt("a path longer than the depth", root, fe(l), path, int(1)),
+      pmt("an inner node as a leaf on a shorter path", root, inner, path.take(1), int(2)),
+      pmt("the root as a leaf on the empty path", root, root, Vector.empty, int(2)),
+      pmt("poseidon(L, Rr) at depth 16 by the path [Rr]", inner, fe(l), Vector(fe(r)), int(16)),
+      pmt("poseidon(L, Rr) at depth 16 as its own leaf", inner, inner, Vector.empty, int(16)),
+      pmt("depth 0", root, fe(l), path, int(0)),
+      pmt("depth -1", root, fe(l), path, int(-1)),
+      pmt("depth 257", root, fe(l), path, int(PoseidonMerkleTree.MaxDepth + 1)),
+      pmt("a 2^100 depth", root, fe(l), path, int(BigInt(1) << 100)),
+      pmt("depth 0, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(0)),
+      pmt("a shorter path, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(2)),
+      pmt("a depth that is not an integer", root, fe(l), path, text("2"))
     )
   }
 
@@ -805,6 +845,70 @@ object OpCoverageCases extends IOApp {
     ).map { case (name, program) => Case(s"dilf4s result bound: $name", program, CNull, built = Map("m" -> heavy)) }
   }
 
+  /**
+   * Work an argument's size does not bound (jlvm.md §7): `min` and `max` pay `<`'s size charge on their accumulator
+   * before each comparison after the first, whether the winner stays or changes, and refuse a non-numeric operand or an
+   * empty spread before any comparison; a plain path or a `missing` key inside callbacks pays for searching each
+   * enclosing map element as `get` searches; and `map` refuses its result at the first body that takes it past the
+   * result-weight bound, before any later body runs.
+   */
+  val unboundedWork: List[Case] = {
+    val tiny = m("d" -> int(BigInt(5).pow(100)), "w" -> int((BigInt(1) << 4000) + 1))
+    val folds = List(
+      (
+        "a rational winner compared again with three 4001-bit integers",
+        """{"min": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""",
+        tiny
+      ),
+      (
+        "the winner changes from a rational to a 4001-bit integer",
+        """{"max": [{"/": [1, {"var": "d"}]}, {"var": "w"}, {"var": "w"}, {"var": "w"}]}""",
+        tiny
+      ),
+      (
+        "a spread keeps the first of equal operands",
+        """{"min": {"var": "xs"}}""",
+        m("xs" -> a(int(3), surface("2.5"), surface("2.5"), int(7)))
+      ),
+      ("a non-numeric operand is Type before any comparison", """{"max": [1, {"var": "w"}, "a", 2]}""", tiny),
+      ("a spread of nothing is Arity", """{"min": {"var": "xs"}}""", m("xs" -> a()))
+    ).map { case (name, program, data) => Case(s"dilf4s min and max: $name", program, data) }
+    def keyed(n: Int, prefix: Int): CanonicalValue = m((0 until n).map(i => ("k" * prefix + f"$i%04d") -> int(i))*)
+    val long = "k" * 300
+    val frames = List(
+      (
+        "a plain path searches a 64-entry map element",
+        """{"map": [{"var": "ms"}, {"var": "k0007"}]}""",
+        m("ms" -> a(keyed(64, 1), keyed(64, 1)))
+      ),
+      (
+        "a plain path searches two enclosing map elements, then the data",
+        """{"map": [{"var": "ms"}, {"map": [{"var": "ms"}, {"var": "k0007"}]}]}""",
+        m("ms" -> a(keyed(64, 1), keyed(3, 1)))
+      ),
+      (
+        "a key sharing a 300-unit prefix with a 64-entry map element",
+        s"""{"map": [{"var": "ms"}, {"var": "${long}0007"}]}""",
+        m("ms" -> a(keyed(64, 300)))
+      ),
+      (
+        "a missing key searches the map element; the empty key reads it, unsearched",
+        """{"map": [{"var": "ms"}, {"missing": ["k0001", "zz", ""]}]}""",
+        m("ms" -> a(keyed(64, 1)))
+      )
+    ).map { case (name, program, data) => Case(s"dilf4s frame search: $name", program, data) }
+    val half = BuiltValues.ofWeight(1L << 23)
+    val bound = List(
+      Case(
+        "dilf4s map: the body past the result bound is Limit, and no later body runs",
+        """{"map": [[1, 2, 3], {"var": "$h"}]}""",
+        CNull,
+        built = Map("h" -> half)
+      )
+    )
+    folds ++ frames ++ bound
+  }
+
   private def render(cases: List[Case]): String =
     Json
       .obj(
@@ -825,8 +929,10 @@ object OpCoverageCases extends IOApp {
   def run(args: List[String]): IO[ExitCode] =
     (Secp256k1.load[IO], vector("merkle_v1.json"), vector("trie_v1.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
-        sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ proofWeight(mk) ++ tries(tr) ++ sigmaBounds ++
-        frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++
+        sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
+          tr
+        ) ++ sigmaBounds ++
+        frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
         verdicts(sg) ++ rootVerifiers(sg)
       )
       .flatMap(cases => IO.blocking(Files.write(path, render(cases).getBytes(UTF_8))))

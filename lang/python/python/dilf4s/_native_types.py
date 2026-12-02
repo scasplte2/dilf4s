@@ -37,6 +37,7 @@ type HashAlgorithmName = Literal[
 
 type Scheme = Literal[
     "Ed25519",
+    "Ed25519-strict",
     "Ed25519-libsodium",
     "P-256-ECDSA",
     "secp256k1-ECDSA",

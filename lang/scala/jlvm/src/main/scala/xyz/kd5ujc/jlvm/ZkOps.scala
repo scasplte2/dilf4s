@@ -2,7 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import cats.syntax.all._
 
-import xyz.kd5ujc.accumulators.poseidon.{PoseidonMerkleProof, PoseidonMerkleTree}
+import xyz.kd5ujc.accumulators.poseidon.{PoseidonMerkleError, PoseidonMerkleProof, PoseidonMerkleTree}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.hash.{Fr, Poseidon => PoseidonHash}
@@ -60,25 +60,40 @@ final class ZkOps(engine: Bn254Engine) {
     } yield out
   }
 
-  // ---- pmt_verify [root, leaf, index, [siblings, root-first]] -> bool
+  // ---- pmt_verify [root, leaf, index, [siblings, root-first], depth] -> bool
 
+  /**
+   * The depth is the verifier's (zk.md §4): its range is checked before the path's length, and both before a sibling is
+   * read. A path of any other length is refused, so no inner node passes as a leaf.
+   */
   private def pmtVerify(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
-      case Vector(rootV, leafV, indexV, siblingsV) =>
+      case Vector(rootV, leafV, indexV, siblingsV, depthV) =>
         for {
           root  <- fr(op, Role.Root, rootV)
           leaf  <- fr(op, Role.Leaf, leafV)
           index <- integer(op, Role.Index, indexV)
           raw   <- array(op, Role.Siblings, siblingsV)
-          _     <- Either.cond(raw.size <= MaxSiblings, (), crypto(op, CryptoReason.SiblingCount(MaxSiblings, raw.size)))
-          sibs  <- raw.zipWithIndex.traverse { case (v, i) => fr(op, Role.Sibling(i), v) }
+          depth <- integer(op, Role.Depth, depthV)
+          d <- Either.cond(
+            depth >= 1 && depth <= MaxSiblings,
+            depth.toInt,
+            poseidonMerkle(op, Role.Depth, PoseidonMerkleError.Depth(depth.max(Long.MinValue).min(Long.MaxValue).toLong))
+          )
+          _ <- Either.cond(
+            raw.size == d,
+            (),
+            poseidonMerkle(op, Role.Siblings, PoseidonMerkleError.DepthMismatch(d.toLong, raw.size.toLong))
+          )
+          sibs <- raw.zipWithIndex.traverse { case (v, i) => fr(op, Role.Sibling(i), v) }
           // the index is charged as one element, whatever its size: the error never renders it
-          proof <- PoseidonMerkleProof
-            .from(index, sibs)
-            .leftMap(e => JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.PoseidonMerkle(e), Role.Index)))
-        } yield Values.bool(PoseidonMerkleTree.verifyInclusion(leaf, proof, root))
-      case _ => JlvmError.Arity(op, ArgumentCount.Exactly(4), args.size).asLeft
+          proof <- PoseidonMerkleProof.from(index, sibs).leftMap(poseidonMerkle(op, Role.Index, _))
+        } yield Values.bool(PoseidonMerkleTree.computeRoot(leaf, proof) == root)
+      case _ => JlvmError.Arity(op, ArgumentCount.Exactly(5), args.size).asLeft
     }
+
+  private def poseidonMerkle(op: Op, role: Role, e: PoseidonMerkleError): JlvmError =
+    JlvmError.Crypto(op, CryptoReason.Refused(CryptoCause.PoseidonMerkle(e), role))
 
   // ---- groth16_verify [programVKey (32), publicValues, proof (SP1 Groth16 v6.1.0)] -> bool
 
@@ -219,7 +234,7 @@ object ZkOps {
   /** The most pairs `bn254_pairing` accepts (metakit has no bound; gas already grows with the count). */
   val MaxPairs: Int = xyz.kd5ujc.models.limits.JlvmMaxPairs
 
-  /** The most siblings `pmt_verify` accepts: the deepest Poseidon Merkle tree. */
+  /** The deepest tree `pmt_verify` verifies, and so the most siblings it accepts. */
   val MaxSiblings: Int = PoseidonMerkleTree.MaxDepth
 
   private val FieldBytes: Long = 32L

@@ -68,7 +68,10 @@ export type JlvmCryptoCause =
       /** The refusal. */
       readonly error: proofsErrors.PoseidonError;
     }
-  /** A Poseidon Merkle path whose index does not fit its depth (pmt_verify). */
+  /**
+   * A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+   * (pmt_verify).
+   */
   | {
       readonly kind: "PoseidonMerkle";
       /** The refusal. */
@@ -138,7 +141,8 @@ export type JlvmError =
       readonly message: string;
       /**
        * The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
-       * kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields).
+       * kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
+       * except pmt_verify's depth and path length, which are the Poseidon tree's refusals.
        */
       readonly cause?: JlvmCryptoCause;
     }
@@ -173,4 +177,4 @@ export const JlvmErrorKind: c.Codec<JlvmErrorKind> = c.union<JlvmErrorKind>("Jlv
  */
 export type JlvmSite = "var" | jlvm.JlvmOp;
 
-export const JlvmSite: c.Codec<JlvmSite> = c.union<JlvmSite>("JlvmSite", [], ["var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"]);
+export const JlvmSite: c.Codec<JlvmSite> = c.union<JlvmSite>("JlvmSite", [], ["var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"]);

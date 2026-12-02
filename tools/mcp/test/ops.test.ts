@@ -40,7 +40,7 @@ const TOO_MANY: Readonly<Partial<Record<JlvmOp, string>>> = { merkle_verify: "Do
 describe("the operation catalogue", { timeout: 120_000 }, () => {
   it("is exactly the closed op list, in the schema's order, with the schedule's costs", () => {
     expect(CATALOGUE.map((e) => e.op)).toEqual([...ALL_OPS]);
-    expect(CATALOGUE).toHaveLength(93);
+    expect(CATALOGUE).toHaveLength(94);
     for (const e of CATALOGUE) {
       const c = SCHEDULE_V1.costs[e.op];
       expect([e.cost.base, e.cost.perUnit, e.cost.unit, e.cost.extra.length], e.op).toEqual([c.base, c.perUnit, c.unit, c.extra.length]);

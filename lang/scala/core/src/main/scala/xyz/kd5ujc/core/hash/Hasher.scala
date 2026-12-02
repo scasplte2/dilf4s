@@ -32,7 +32,7 @@ sealed abstract case class Digest[H](bytes: ByteVector) {
 object Digest {
 
   def fromBytes[H](bytes: ByteVector)(implicit H: Hasher[H]): Either[HashError, Digest[H]] =
-    Either.cond(bytes.size == H.outputSize, new Digest[H](bytes) {}, HashError.InvalidLength(H.name, H.outputSize, bytes.size))
+    Either.cond(bytes.size == H.outputSize, new Digest[H](bytes) {}, HashError.InvalidLength(H.algorithm, H.outputSize, bytes.size))
 
   /**
    * The digest of its hex: an optional `0x`, then exactly twice the output size in ASCII hex digits, either case
@@ -47,7 +47,7 @@ object Digest {
     if (digits > width)
       Hex
         .firstNonDigit(text, from, from + width.toInt + 1)
-        .fold(HashError.InvalidLength(H.name, H.outputSize, (digits + 1) / 2): HashError)(i => HashError.InvalidHex(i.toLong))
+        .fold(HashError.InvalidLength(H.algorithm, H.outputSize, (digits + 1) / 2): HashError)(i => HashError.InvalidHex(i.toLong))
         .asLeft
     else Hex.decode(text, from).flatMap(fromBytes[H])
   }
@@ -70,7 +70,12 @@ object Digest {
 
 /** A pure hash function. Instances wrap BouncyCastle digests: each call uses a fresh digest object and fresh arrays. */
 trait Hasher[H] {
-  def name: String
+
+  /** The algorithm, as an error names it. */
+  def algorithm: HashAlgorithm
+
+  /** The name the specs and vectors write (`"SHA-256"`). */
+  def name: String = algorithm.wire
   def outputSize: Long
 
   /** The compression function's input block size in bytes (HMAC, `expand_message_xmd`). */
@@ -89,19 +94,31 @@ object Hasher {
 
   def apply[H](implicit H: Hasher[H]): Hasher[H] = H
 
-  implicit val sha256: Hasher[Sha256] = bouncyCastle("SHA-256", () => new SHA256Digest())
-  implicit val sha512: Hasher[Sha512] = bouncyCastle("SHA-512", () => new SHA512Digest())
-  implicit val sha3_256: Hasher[Sha3_256] = bouncyCastle("SHA3-256", () => new SHA3Digest(256))
-  implicit val sha3_512: Hasher[Sha3_512] = bouncyCastle("SHA3-512", () => new SHA3Digest(512))
-  implicit val keccak256: Hasher[Keccak256] = bouncyCastle("Keccak-256", () => new KeccakDigest(256))
-  implicit val blake2b256: Hasher[Blake2b256] = bouncyCastle("BLAKE2b-256", () => new Blake2bDigest(256))
-  implicit val blake2b512: Hasher[Blake2b512] = bouncyCastle("BLAKE2b-512", () => new Blake2bDigest(512))
+  implicit val sha256: Hasher[Sha256] = bouncyCastle(HashAlgorithm.Sha256, () => new SHA256Digest())
+  implicit val sha512: Hasher[Sha512] = bouncyCastle(HashAlgorithm.Sha512, () => new SHA512Digest())
+  implicit val sha3_256: Hasher[Sha3_256] = bouncyCastle(HashAlgorithm.Sha3_256, () => new SHA3Digest(256))
+  implicit val sha3_512: Hasher[Sha3_512] = bouncyCastle(HashAlgorithm.Sha3_512, () => new SHA3Digest(512))
+  implicit val keccak256: Hasher[Keccak256] = bouncyCastle(HashAlgorithm.Keccak256, () => new KeccakDigest(256))
+  implicit val blake2b256: Hasher[Blake2b256] = bouncyCastle(HashAlgorithm.Blake2b256, () => new Blake2bDigest(256))
+  implicit val blake2b512: Hasher[Blake2b512] = bouncyCastle(HashAlgorithm.Blake2b512, () => new Blake2bDigest(512))
 
   /** Every hash function of docs/specs/canonical-encoding.md §4. */
   val all: Vector[Hasher[?]] = Vector(sha256, sha512, sha3_256, sha3_512, keccak256, blake2b256, blake2b512)
 
   /** The hash function with this name, as the specs and vectors write it (`"SHA-256"`); any other is previewed. */
-  def named(name: String): Either[HashError, Hasher[?]] = all.find(_.name == name).toRight(HashError.UnknownAlgorithm(Preview.of(name)))
+  def named(name: String): Either[HashError, Hasher[?]] =
+    HashAlgorithm.fromWire(name).map(of).toRight(HashError.UnknownAlgorithm(Preview.of(name)))
+
+  /** The hash function of `algorithm`. */
+  def of(algorithm: HashAlgorithm): Hasher[?] = algorithm match {
+    case HashAlgorithm.Sha256     => sha256
+    case HashAlgorithm.Sha512     => sha512
+    case HashAlgorithm.Sha3_256   => sha3_256
+    case HashAlgorithm.Sha3_512   => sha3_512
+    case HashAlgorithm.Keccak256  => keccak256
+    case HashAlgorithm.Blake2b256 => blake2b256
+    case HashAlgorithm.Blake2b512 => blake2b512
+  }
 
   /** The most of an encoding staged, or of a byte string copied out, at once to absorb it: nothing is copied whole. */
   val Window: Int = 512
@@ -112,9 +129,9 @@ object Hasher {
    * state once ([[ByteSink]]). `update` and `doFinal` cannot throw here: bounds come from the arrays themselves, every
    * copy is at most the window's length, and the output buffer is sized by `getDigestSize`.
    */
-  private[hash] def bouncyCastle[H](algorithm: String, make: () => ExtendedDigest): Hasher[H] =
+  private[hash] def bouncyCastle[H](id: HashAlgorithm, make: () => ExtendedDigest): Hasher[H] =
     new Hasher[H] {
-      val name: String = algorithm
+      val algorithm: HashAlgorithm = id
       val outputSize: Long = make().getDigestSize.toLong
       val blockSize: Long = make().getByteLength.toLong
 
@@ -195,7 +212,7 @@ object Hasher {
  * A hash refusal, by kind (docs/specs/conformance.md §6): generated from `shared/schemas/hash-errors.cddl`, as the
  * Rust and TypeScript SDKs' are. Caller text is held as a [[Preview]], never as itself.
  */
-export xyz.kd5ujc.models.hash_errors.{ExpansionRefusal, HashError, HashErrorKind}
+export xyz.kd5ujc.models.hash_errors.{ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind}
 
 /** Hexadecimal text as the hash API reads it: ASCII digits and letters `a`-`f` in either case, two per byte. */
 private[hash] object Hex {

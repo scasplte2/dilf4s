@@ -6,10 +6,10 @@ that does not verify is `False`. Secret keys never show their bytes in a `repr` 
 Rust values are zeroized when the last reference drops, but `to_bytes` gives Python a copy it cannot zeroize.
 Randomised signers take their randomness explicitly.
 
-Nonce reuse reveals a ristretto255 signing key. `SigningKey.sign` for "ristretto255-Schnorr" derives its nonce from the
-32 bytes of `randomness` and the signing key only, not from the message (docs/specs/signing.md section 1.5). Pass new
-bytes from `secrets.token_bytes(32)` on every call: the same randomness used by one key for two different messages
-gives both signatures the same nonce, and anyone who sees both computes the signing key. Never reuse a value.
+`SigningKey.sign` for "ristretto255-Schnorr" derives a hedged nonce from the 32 bytes of `randomness`, the signing key
+and the message (docs/specs/signing.md section 1.5). The same randomness used by one key for two different messages
+no longer forces a repeated nonce and does not reveal the key. Still pass new bytes from `secrets.token_bytes(32)` on
+every call: fresh randomness can mitigate some fault and side-channel attacks.
 """
 
 from typing import Final

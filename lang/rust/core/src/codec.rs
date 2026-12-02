@@ -49,9 +49,15 @@ pub trait Codec {
 /// `Ok` if `value` weighs at most `max_weight`, read from its cached weight in O(1).
 fn within_weight(value: &Value, max_weight: u64) -> Result<(), DecodeFailure> {
     if value.weight() > max_weight {
-        return Err(DecodeFailure::new(format!("the value weighs over {max_weight}")));
+        return Err(over_weight(max_weight));
     }
     Ok(())
+}
+
+/// [`Codec::decode_within`]'s refusal of a value heavier than `max_weight`: a constructor that takes a model's typed
+/// parts, and bounds them by the weight of the value they encode, refuses them with the same failure.
+pub fn over_weight(max_weight: u64) -> DecodeFailure {
+    DecodeFailure::new(format!("the value weighs over {max_weight}"))
 }
 
 /// A type generated from a schema rule: a record, an enumeration or a choice.

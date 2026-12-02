@@ -145,10 +145,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "expected": true,
-      "status": "ported"
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended"
     },
     {
       "category": "pmt_verify",
@@ -166,10 +168,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "expected": false,
-      "status": "ported"
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended"
     },
     {
       "category": "pmt_verify",
@@ -187,10 +191,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "expected": false,
-      "status": "ported"
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended"
     },
     {
       "category": "pmt_verify",
@@ -208,10 +214,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "expected": false,
-      "status": "ported",
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended",
       "note": "wrong index: correct leaf+siblings for pos 42 but index 170 \u2014 exercises LSB left/right bits \u21d2 false"
     },
     {
@@ -230,10 +238,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "error": "Crypto",
-      "status": "ported",
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended",
       "note": "out-of-range index (== 2^depth, depth=8) \u2014 must be rejected"
     },
     {
@@ -252,10 +262,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0e71c6b4bb8013b16a4ea255fd6a751abf7429523f201b561c3c54eb3fa238fa"
-        ]
+        ],
+        8
       ],
       "expected": false,
-      "status": "ported",
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended",
       "note": "deeper-sibling tamper (top/root-most sibling changed) \u21d2 false"
     },
     {
@@ -274,10 +286,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "error": "Crypto",
-      "status": "ported",
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended",
       "note": "non-canonical leaf hex (all-ones > R) \u2014 rejected"
     },
     {
@@ -296,10 +310,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "error": "Type",
       "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended",
       "adaptation": "a string that is not 0x + even lowercase hex is text in the JLVM surface: Type error, not a hex-decoding error",
       "note": "malformed leaf hex (non-hex / wrong width) \u2014 rejected"
     },
@@ -319,10 +335,12 @@
           "0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1",
           "0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864",
           "0x0000000000000000000000000000000000000000000000000000000000000000"
-        ]
+        ],
+        8
       ],
       "expected": false,
-      "status": "ported",
+      "status": "adapted",
+      "adaptation": "pmt_verify takes the verifier's depth as a fifth argument (jlvm.md section 6): the depth of metakit's tree, 8, is appended",
       "note": "arg-order discriminator: root and leaf swapped \u21d2 false (proves arg order matters)"
     },
     {

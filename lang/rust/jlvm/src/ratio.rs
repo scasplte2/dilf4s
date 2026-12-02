@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 
-use dilf4s_core::{NumberError, Value};
+use dilf4s_core::{Fraction, NumberError, Value};
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_traits::{One, Signed, Zero};
@@ -22,10 +22,6 @@ fn sub(a: &BigInt, b: &BigInt) -> BigInt {
     a.checked_sub(b).unwrap_or_default()
 }
 
-fn neg(a: &BigInt) -> BigInt {
-    sub(&BigInt::zero(), a)
-}
-
 /// Truncated quotient and remainder.
 fn div_rem(a: &BigInt, b: &BigInt) -> (BigInt, BigInt) {
     if b.is_zero() { (BigInt::zero(), BigInt::zero()) } else { a.div_rem(b) }
@@ -35,16 +31,14 @@ fn div(a: &BigInt, b: &BigInt) -> BigInt {
     div_rem(a, b).0
 }
 
-/// `numerator / denominator`, gcd-reduced, `denominator > 0`.
+/// `numerator / denominator`, gcd-reduced, `denominator > 0`: a [`Fraction`], so a value is built from it with no
+/// second gcd.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Ratio {
-    n: BigInt,
-    d: BigInt,
-}
+pub(crate) struct Ratio(Fraction);
 
 impl Ratio {
     pub(crate) fn integer(n: BigInt) -> Self {
-        Self { n, d: BigInt::one() }
+        Self(Fraction::integer(n))
     }
 
     pub(crate) fn zero() -> Self {
@@ -55,64 +49,59 @@ impl Ratio {
         Self::integer(BigInt::one())
     }
 
-    /// Callers guarantee `d != 0`. A denominator of one is already reduced: integer sums and products skip the gcd,
-    /// whose binary algorithm is quadratic in the numerator's length even against one.
+    /// Callers guarantee `d != 0`. [`Fraction::reduce`] takes one Euclidean step before its gcd, so a wide numerator
+    /// over a narrow denominator costs a division by the narrow one, not a binary gcd over the wide one's length; a
+    /// denominator of one runs no gcd at all.
     fn reduced(n: &BigInt, d: &BigInt) -> Self {
-        if d.is_one() {
-            return Self::integer(n.clone());
-        }
-        let g = n.gcd(d);
-        if g.is_zero() {
-            // only when d == 0, which callers exclude
-            return Self::zero();
-        }
-        let (n, d) = if d.is_negative() { (neg(n), neg(d)) } else { (n.clone(), d.clone()) };
-        Self { n: div(&n, &g), d: div(&d, &g) }
+        // the zero only when d == 0, which callers exclude
+        Self(Fraction::reduce(n, d).unwrap_or_else(|_| Fraction::integer(BigInt::zero())))
     }
 
     /// `n / d`, or `None` when `d` is zero.
+    #[cfg(test)]
     pub(crate) fn of(n: &BigInt, d: &BigInt) -> Option<Self> {
-        (!d.is_zero()).then(|| Self::reduced(n, d))
+        Fraction::reduce(n, d).ok().map(Self)
     }
 
     /// The number a value holds, if it is one.
     pub(crate) fn from_value(v: &Value) -> Option<Self> {
         match v {
             Value::Int(i) => Some(Self::integer(i.as_bigint().clone())),
-            Value::Rational(r) => Some(Self { n: r.numerator().clone(), d: r.denominator().clone() }),
+            Value::Rational(r) => Some(Self(Fraction::from(r))),
             _ => None,
         }
     }
 
     /// The value in the single numeric domain, or the refusal of a number wider than the data model allows
     /// ([`dilf4s_core::MAX_INTEGER_BITS`], [`dilf4s_core::MAX_RATIONAL_BITS`]; within the JLVM's number bound it never
-    /// is).
+    /// is). Already reduced, so no gcd.
     pub(crate) fn to_value(&self) -> Result<Value, NumberError> {
-        if self.d.is_one() { Ok(Value::integer(self.n.clone())?) } else { Value::number(&self.n, &self.d) }
+        self.0.to_value()
     }
 
     pub(crate) const fn numerator(&self) -> &BigInt {
-        &self.n
+        self.0.numerator()
     }
 
     pub(crate) const fn denominator(&self) -> &BigInt {
-        &self.d
+        self.0.denominator()
     }
 
     pub(crate) fn is_integer(&self) -> bool {
-        self.d.is_one()
+        self.denominator().is_one()
     }
 
     pub(crate) fn neg(&self) -> Self {
-        Self { n: neg(&self.n), d: self.d.clone() }
+        Self(self.0.negate())
     }
 
     pub(crate) fn abs(&self) -> Self {
-        Self { n: self.n.abs(), d: self.d.clone() }
+        Self(self.0.abs())
     }
 
     pub(crate) fn add(&self, o: &Self) -> Self {
-        Self::reduced(&add(&mul(&self.n, &o.d), &mul(&o.n, &self.d)), &mul(&self.d, &o.d))
+        let (n, d, on, od) = (self.numerator(), self.denominator(), o.numerator(), o.denominator());
+        Self::reduced(&add(&mul(n, od), &mul(on, d)), &mul(d, od))
     }
 
     pub(crate) fn sub(&self, o: &Self) -> Self {
@@ -120,11 +109,12 @@ impl Ratio {
     }
 
     pub(crate) fn mul(&self, o: &Self) -> Self {
-        Self::reduced(&mul(&self.n, &o.n), &mul(&self.d, &o.d))
+        Self::reduced(&mul(self.numerator(), o.numerator()), &mul(self.denominator(), o.denominator()))
     }
 
+    /// `None` for zero. The inverse of a reduced fraction is reduced: no gcd.
     pub(crate) fn inverse(&self) -> Option<Self> {
-        Self::of(&self.d, &self.n)
+        self.0.inverse().ok().map(Self)
     }
 
     /// `None` on division by zero.
@@ -132,45 +122,46 @@ impl Ratio {
         o.inverse().map(|i| self.mul(&i))
     }
 
-    /// Integer power; a negative exponent inverts, so zero to a negative power is `None` (division by zero).
+    /// Integer power; a negative exponent inverts, so zero to a negative power is `None` (division by zero). Powers
+    /// of coprime parts are coprime, so the result is built reduced, with no gcd.
     pub(crate) fn pow(&self, exponent: i64) -> Option<Self> {
         let e = usize::try_from(exponent.unsigned_abs()).ok()?;
         let base = if exponent >= 0 { Some(self.clone()) } else { self.inverse() }?;
-        Some(Self::reduced(&num_traits::pow(base.n, e), &num_traits::pow(base.d, e)))
+        Some(Self(base.0.pow(e)))
     }
 
     pub(crate) fn cmp(&self, o: &Self) -> Ordering {
-        mul(&self.n, &o.d).cmp(&mul(&o.n, &self.d))
+        mul(self.numerator(), o.denominator()).cmp(&mul(o.numerator(), self.denominator()))
     }
 
     /// Round toward zero.
     pub(crate) fn truncate(&self) -> BigInt {
-        div(&self.n, &self.d)
+        div(self.numerator(), self.denominator())
     }
 
     pub(crate) fn floor(&self) -> BigInt {
-        let (q, r) = div_rem(&self.n, &self.d);
-        if self.n.is_negative() && !r.is_zero() { sub(&q, &BigInt::one()) } else { q }
+        let (q, r) = div_rem(self.numerator(), self.denominator());
+        if self.numerator().is_negative() && !r.is_zero() { sub(&q, &BigInt::one()) } else { q }
     }
 
     pub(crate) fn ceil(&self) -> BigInt {
-        let (q, r) = div_rem(&self.n, &self.d);
-        if self.n.is_positive() && !r.is_zero() { add(&q, &BigInt::one()) } else { q }
+        let (q, r) = div_rem(self.numerator(), self.denominator());
+        if self.numerator().is_positive() && !r.is_zero() { add(&q, &BigInt::one()) } else { q }
     }
 
     /// Half away from zero.
     pub(crate) fn round_half_up(&self) -> BigInt {
         let two = BigInt::from(2u8);
-        let q = div(&add(&mul(&self.n.abs(), &two), &self.d), &mul(&self.d, &two));
-        mul(&q, &self.n.signum())
+        let q = div(&add(&mul(&self.numerator().abs(), &two), self.denominator()), &mul(self.denominator(), &two));
+        mul(&q, &self.numerator().signum())
     }
 
     /// Half to even.
     pub(crate) fn round_half_even(&self) -> BigInt {
         let lo = self.floor();
-        let twice = mul(&sub(&self.n, &mul(&lo, &self.d)), &BigInt::from(2u8));
+        let twice = mul(&sub(self.numerator(), &mul(&lo, self.denominator())), &BigInt::from(2u8));
         let up = |lo: &BigInt| add(lo, &BigInt::one());
-        match twice.cmp(&self.d) {
+        match twice.cmp(self.denominator()) {
             Ordering::Less => lo,
             Ordering::Equal if lo.is_even() => lo,
             Ordering::Greater | Ordering::Equal => up(&lo),
@@ -185,9 +176,12 @@ impl Ratio {
 
 #[cfg(test)]
 mod tests {
-    use dilf4s_core::{MAX_RATIONAL_BITS, NumberError, Value};
+    #![allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+
+    use dilf4s_core::{MAX_RATIONAL_BITS, NumberError, Rational, Value};
     use num_bigint::BigInt;
-    use num_traits::One;
+    use num_integer::Integer;
+    use num_traits::{One, Signed, Zero};
 
     use super::Ratio;
 
@@ -204,5 +198,77 @@ mod tests {
         assert_eq!(Ratio::integer(wide.clone()).to_value(), Err(NumberError::IntegerTooWide));
         let widest = &wide - BigInt::one();
         assert_eq!(Ratio::integer(widest.clone()).to_value(), Value::integer(widest).map_err(NumberError::from));
+    }
+
+    /// The fraction `n / d` reduced by the plain gcd, as before the Euclidean step: the reference the operations must
+    /// equal.
+    fn by_gcd(n: &BigInt, d: &BigInt) -> (BigInt, BigInt) {
+        let g = n.gcd(d);
+        let (n, d) = (super::div(n, &g), super::div(d, &g));
+        if d.is_negative() { (super::sub(&BigInt::zero(), &n), super::sub(&BigInt::zero(), &d)) } else { (n, d) }
+    }
+
+    /// The value of reduced parts, built by the checked constructors, not through [`dilf4s_core::Fraction`].
+    fn value_of((n, d): (BigInt, BigInt)) -> Result<Value, NumberError> {
+        if d.is_one() {
+            Value::integer(n).map_err(NumberError::from)
+        } else {
+            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide)
+        }
+    }
+
+    fn parts(r: &Ratio) -> (BigInt, BigInt) {
+        (r.numerator().clone(), r.denominator().clone())
+    }
+
+    /// Sums, differences, products, quotients and powers of a wide integer and a narrow rational (the red-team's R1
+    /// shape), of two wide rationals and of narrow ones equal the plain gcd reduction of their cross products, and
+    /// their values are those of the reference parts.
+    #[test]
+    fn the_operations_reduce_as_the_plain_gcd_does() {
+        let wide = (BigInt::one() << 4095u32) - BigInt::from(1u8);
+        let odd_wide = (BigInt::one() << 4000u32) * BigInt::from(3u8) + BigInt::from(7u8);
+        let numbers = [
+            Ratio::integer(wide.clone()),
+            Ratio::integer(-wide.clone()),
+            Ratio::integer(BigInt::one() << 4095u32),
+            Ratio::of(&BigInt::one(), &BigInt::from(2u8)).unwrap(),
+            Ratio::of(&BigInt::from(-1), &BigInt::from(5u8)).unwrap(),
+            Ratio::of(&BigInt::from(6u8), &BigInt::from(4u8)).unwrap(),
+            Ratio::of(&odd_wide, &(&wide * BigInt::from(2u8))).unwrap(),
+            Ratio::of(&(&wide * BigInt::from(9u8)), &(BigInt::from(6u8) * &odd_wide)).unwrap(),
+            Ratio::zero(),
+            Ratio::one(),
+        ];
+        for a in &numbers {
+            for b in &numbers {
+                let (an, ad, bn, bd) = (a.numerator(), a.denominator(), b.numerator(), b.denominator());
+                let sum = by_gcd(&(an * bd + bn * ad), &(ad * bd));
+                let difference = by_gcd(&(an * bd - bn * ad), &(ad * bd));
+                let product = by_gcd(&(an * bn), &(ad * bd));
+                assert_eq!(parts(&a.add(b)), sum, "{a:?} + {b:?}");
+                assert_eq!(parts(&a.sub(b)), difference, "{a:?} - {b:?}");
+                assert_eq!(parts(&a.mul(b)), product, "{a:?} * {b:?}");
+                assert_eq!(a.div(b).map(|q| parts(&q)), (!bn.is_zero()).then(|| by_gcd(&(an * bd), &(ad * bn))));
+                for (r, expected) in [(a.add(b), sum), (a.sub(b), difference), (a.mul(b), product)] {
+                    assert_eq!(r.to_value(), value_of(expected), "{r:?}");
+                }
+            }
+            for e in [0i64, 1, 2, 3, -1, -2] {
+                let expected = if e >= 0 {
+                    let e = usize::try_from(e).unwrap();
+                    Some(by_gcd(
+                        &num_traits::pow(a.numerator().clone(), e),
+                        &num_traits::pow(a.denominator().clone(), e),
+                    ))
+                } else {
+                    let e = usize::try_from(-e).unwrap();
+                    (!a.numerator().is_zero()).then(|| {
+                        by_gcd(&num_traits::pow(a.denominator().clone(), e), &num_traits::pow(a.numerator().clone(), e))
+                    })
+                };
+                assert_eq!(a.pow(e).map(|p| parts(&p)), expected, "{a:?} ^ {e}");
+            }
+        }
     }
 }

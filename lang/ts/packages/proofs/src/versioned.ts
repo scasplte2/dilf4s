@@ -17,6 +17,7 @@ import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredB
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
+import { provideReaderShares } from "./versioned-internal.js";
 import { TrieMap } from "./trie-map.js";
 
 /**
@@ -1357,6 +1358,13 @@ export class SnapshotReader<V> {
 
   static {
     feedSnapshot = (r, snapshot) => r.#feedSnapshot(snapshot);
+    // one list of accepted chunks: a feed keeps it, or appends one node whose previous is the list it had
+    provideReaderShares(
+      (next, previous) =>
+        READER.has(next) &&
+        READER.has(previous) &&
+        (next.#progress.chunks === previous.#progress.chunks || (next.#progress.chunks !== undefined && next.#progress.chunks.previous === previous.#progress.chunks)),
+    );
   }
 
   /**

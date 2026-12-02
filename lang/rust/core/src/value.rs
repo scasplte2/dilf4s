@@ -192,10 +192,7 @@ impl Value {
     /// wider than [`MAX_INTEGER_BITS`], otherwise a reduced [`Rational`], refused when its numerator or denominator is
     /// wider than [`MAX_RATIONAL_BITS`].
     pub fn number(numerator: &BigInt, denominator: &BigInt) -> Result<Self, NumberError> {
-        match Rational::reduce(numerator, denominator)? {
-            Reduced::Integer(n) => Ok(Self::integer(n)?),
-            Reduced::Fraction(r) => Ok(Self::Rational(r)),
-        }
+        Fraction::reduce(numerator, denominator)?.to_value()
     }
 
     /// An array of `items`, if within the depth limit.
@@ -614,6 +611,109 @@ fn strip_fives(n: BigUint, cap: usize) -> (BigUint, usize) {
     })
 }
 
+/// `gcd(|a|, |b|)`. One Euclidean step comes first: num-bigint's binary gcd is quadratic in the wider operand's length
+/// even against a narrow one, while `wide mod narrow` costs a division by the narrow one and leaves a gcd of operands no
+/// wider than it. Of two equally wide operands, the step is one cheap division.
+fn gcd(a: &BigInt, b: &BigInt) -> BigUint {
+    let (a, b) = (a.magnitude(), b.magnitude());
+    let (wide, narrow) = if a >= b { (a, b) } else { (b, a) };
+    if narrow.is_zero() { wide.clone() } else { narrow.gcd(&(wide % narrow)) }
+}
+
+/// A fraction in lowest terms with a positive denominator, of any width: a number before [`Fraction::to_value`] checks
+/// it against the data model's bounds. Its parts are private and every constructor keeps the invariant, so building a
+/// value from one runs no gcd.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fraction {
+    numerator: BigInt,
+    denominator: BigInt,
+}
+
+impl Fraction {
+    /// The integer `n`: a denominator of one is in lowest terms, with no gcd.
+    pub fn integer(n: BigInt) -> Self {
+        Self { numerator: n, denominator: BigInt::one() }
+    }
+
+    /// `numerator / denominator` in lowest terms (one [`gcd`], none when the denominator is one), or
+    /// [`NumberError::DivisionByZero`].
+    pub fn reduce(numerator: &BigInt, denominator: &BigInt) -> Result<Self, NumberError> {
+        if denominator.is_zero() {
+            return Err(NumberError::DivisionByZero);
+        }
+        if denominator.is_one() {
+            return Ok(Self::integer(numerator.clone()));
+        }
+        let g = BigInt::from(gcd(numerator, denominator));
+        let sign = if denominator.is_negative() { -BigInt::one() } else { BigInt::one() };
+        let exact = |x: &BigInt| if g.is_one() { x * &sign } else { x.div_floor(&g) * &sign };
+        // g >= 1 here: the denominator is non-zero, so the divisions are exact
+        Ok(Self { numerator: exact(numerator), denominator: exact(denominator) })
+    }
+
+    /// The numerator, carrying the sign.
+    pub const fn numerator(&self) -> &BigInt {
+        &self.numerator
+    }
+
+    /// The denominator, at least 1.
+    pub const fn denominator(&self) -> &BigInt {
+        &self.denominator
+    }
+
+    /// `-self`: negation keeps a fraction in lowest terms.
+    #[must_use]
+    pub fn negate(&self) -> Self {
+        Self { numerator: -&self.numerator, denominator: self.denominator.clone() }
+    }
+
+    /// `|self|`, in lowest terms as `self` is.
+    #[must_use]
+    pub fn abs(&self) -> Self {
+        Self { numerator: self.numerator.abs(), denominator: self.denominator.clone() }
+    }
+
+    /// `1 / self`, or [`NumberError::DivisionByZero`] for zero: the parts swap, the sign moves to the numerator, and
+    /// they stay coprime, with no gcd.
+    pub fn inverse(&self) -> Result<Self, NumberError> {
+        if self.numerator.is_zero() {
+            return Err(NumberError::DivisionByZero);
+        }
+        let sign = if self.numerator.is_negative() { -BigInt::one() } else { BigInt::one() };
+        Ok(Self { numerator: &self.denominator * &sign, denominator: self.numerator.abs() })
+    }
+
+    /// `self^exponent`: powers of coprime parts are coprime and a positive denominator's power is positive, so the
+    /// result is built in lowest terms, with no gcd.
+    #[must_use]
+    pub fn pow(&self, exponent: usize) -> Self {
+        Self {
+            numerator: num_traits::pow(self.numerator.clone(), exponent),
+            denominator: num_traits::pow(self.denominator.clone(), exponent),
+        }
+    }
+
+    /// The number as a value, as [`Value::number`] gives it, with no gcd: an integer when the denominator is one,
+    /// refused when wider than [`MAX_INTEGER_BITS`], otherwise a [`Rational`], refused when a part is wider than
+    /// [`MAX_RATIONAL_BITS`].
+    pub fn to_value(&self) -> Result<Value, NumberError> {
+        if self.denominator.is_one() {
+            Ok(Value::integer(self.numerator.clone())?)
+        } else {
+            Rational::checked(self.numerator.clone(), self.denominator.clone())
+                .map(Value::Rational)
+                .ok_or(NumberError::RationalTooWide)
+        }
+    }
+}
+
+impl From<&Rational> for Fraction {
+    /// A rational is in lowest terms with a denominator of at least 2.
+    fn from(r: &Rational) -> Self {
+        Self { numerator: r.numerator().clone(), denominator: r.denominator().clone() }
+    }
+}
+
 pub(crate) enum Reduced {
     Integer(BigInt),
     Fraction(Rational),
@@ -642,7 +742,7 @@ impl Rational {
     /// `unscaled / 10^scale` in lowest terms. `10^scale`'s only primes are 2 and 5, so the common factor is
     /// `2^min(v2, scale) 5^min(v5, scale)`: the twos go in one shift, and the fives by trial division by `5^(2^i)` from
     /// the largest `2^i <= scale` down, which builds `min(v5, scale)` bit by bit (about 14 divisions for a scale of
-    /// 10000). The same result as [`Rational::reduce`] against `10^scale`, without its general gcd.
+    /// 10000). The same result as [`Fraction::reduce`] against `10^scale`, without its general gcd.
     /// `None` for a rational wider than [`MAX_RATIONAL_BITS`].
     pub(crate) fn reduce_decimal(unscaled: &BigInt, scale: usize) -> Option<Reduced> {
         let magnitude = unscaled.magnitude();
@@ -659,22 +759,6 @@ impl Rational {
             Some(Reduced::Integer(numerator))
         } else {
             Self::checked(numerator, denominator).map(Reduced::Fraction)
-        }
-    }
-
-    pub(crate) fn reduce(numerator: &BigInt, denominator: &BigInt) -> Result<Reduced, NumberError> {
-        if denominator.is_zero() {
-            return Err(NumberError::DivisionByZero);
-        }
-        let g = numerator.gcd(denominator);
-        let sign = if denominator.is_negative() { -BigInt::one() } else { BigInt::one() };
-        // g >= 1 here: the denominator is non-zero, so the divisions are exact and cannot fail
-        let n = numerator.div_floor(&g) * &sign;
-        let d = denominator.div_floor(&g) * sign;
-        if d.is_one() {
-            Ok(Reduced::Integer(n))
-        } else {
-            Self::checked(n, d).map(Reduced::Fraction).ok_or(NumberError::RationalTooWide)
         }
     }
 
@@ -1104,6 +1188,115 @@ impl fmt::Debug for ShownEntries<'_> {
             list.entry(&(k, Shown(v, left)));
         }
         list.finish()
+    }
+}
+
+#[cfg(test)]
+mod fraction_tests {
+    #![allow(clippy::unwrap_used, reason = "tests fail by panicking")]
+
+    use num_integer::Integer;
+    use num_traits::{One, Signed, Zero};
+
+    use super::{BigInt, Fraction, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, NumberError, Rational, Value};
+
+    /// `n / d` reduced by num-bigint's binary gcd alone: the reference [`Fraction::reduce`] must equal.
+    fn by_gcd(n: &BigInt, d: &BigInt) -> (BigInt, BigInt) {
+        let g = n.gcd(d);
+        let sign = if d.is_negative() { -BigInt::one() } else { BigInt::one() };
+        (n.div_floor(&g) * &sign, d.div_floor(&g) * sign)
+    }
+
+    fn parts(f: &Fraction) -> (BigInt, BigInt) {
+        (f.numerator().clone(), f.denominator().clone())
+    }
+
+    /// The value of reduced parts, built by the checked constructors, not through [`Fraction`]: an integer over one,
+    /// otherwise a [`Rational`] (whose constructor checks lowest terms and the width itself).
+    fn value_of((n, d): (BigInt, BigInt)) -> Result<Value, NumberError> {
+        if d.is_one() {
+            Value::integer(n).map_err(NumberError::from)
+        } else {
+            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide)
+        }
+    }
+
+    /// Wide over narrow, narrow over wide, equal widths, shared factors, signs and zero: the Euclidean step first
+    /// gives the plain gcd's reduction; a value built from the fraction is [`Value::number`]'s; inverse and power
+    /// built with no gcd are the reductions of the swapped and raised parts.
+    #[test]
+    fn a_fraction_is_the_plain_gcd_reduction() {
+        let wide = (BigInt::one() << 4095u32) - BigInt::one();
+        let wide_even = BigInt::one() << 4095u32;
+        let other = (BigInt::one() << 4000u32) * BigInt::from(3u8) + BigInt::from(7u8);
+        let numbers = [
+            BigInt::zero(),
+            BigInt::one(),
+            BigInt::from(-1),
+            BigInt::from(2u8),
+            BigInt::from(-6),
+            BigInt::from(10u8),
+            BigInt::from(15u8),
+            wide.clone(),
+            -wide.clone(),
+            wide_even.clone(),
+            &wide * BigInt::from(6u8),
+            other.clone(),
+            -(&other * BigInt::from(5u8)),
+        ];
+        for n in &numbers {
+            assert_eq!(Fraction::reduce(n, &BigInt::zero()), Err(NumberError::DivisionByZero), "{n} / 0");
+            for d in numbers.iter().filter(|d| !d.is_zero()) {
+                let f = Fraction::reduce(n, d).unwrap();
+                assert_eq!(parts(&f), by_gcd(n, d), "{n} / {d}");
+                assert_eq!(f.to_value(), value_of(by_gcd(n, d)), "{n} / {d}");
+                assert_eq!(Value::number(n, d), f.to_value(), "{n} / {d}");
+                let inverse = (!n.is_zero()).then(|| by_gcd(d, n));
+                assert_eq!(f.inverse().ok().map(|i| parts(&i)), inverse, "1 / ({n} / {d})");
+                for e in [0usize, 1, 2, 3] {
+                    let raised = by_gcd(&num_traits::pow(n.clone(), e), &num_traits::pow(d.clone(), e));
+                    assert_eq!(parts(&f.pow(e)), raised, "({n} / {d}) ^ {e}");
+                }
+                assert_eq!(parts(&f.negate()), by_gcd(&-n, d), "-({n} / {d})");
+                assert_eq!(parts(&f.abs()), by_gcd(&n.abs(), &d.abs()), "|{n} / {d}|");
+            }
+        }
+        assert_eq!(
+            Fraction::reduce(&BigInt::zero(), &BigInt::from(-3)).unwrap().inverse(),
+            Err(NumberError::DivisionByZero)
+        );
+    }
+
+    /// At the data model's bounds a fraction's value is the rational or integer, and one bit past them the exact
+    /// refusal, whichever part is wide and whatever its sign.
+    #[test]
+    fn a_fraction_past_the_bounds_is_refused_by_width() {
+        let widest = (BigInt::one() << MAX_RATIONAL_BITS) - BigInt::one();
+        let past = BigInt::one() << MAX_RATIONAL_BITS;
+        let widest_integer = (BigInt::one() << MAX_INTEGER_BITS) - BigInt::one();
+        let three = BigInt::from(3u8);
+        let value = |n: &BigInt, d: &BigInt| Fraction::reduce(n, d).unwrap().to_value();
+        let rational = |n: &BigInt, d: &BigInt| Value::Rational(Rational::new(n.clone(), d.clone()).unwrap());
+        assert_eq!(value(&widest, &three), Ok(rational(&widest, &three)));
+        assert_eq!(value(&-&widest, &three), Ok(rational(&-&widest, &three)));
+        assert_eq!(value(&three, &widest), Ok(rational(&three, &widest)));
+        assert_eq!(value(&three, &-&widest), Ok(rational(&-&three, &widest)));
+        // `2^bound + 1` is odd, so over 2 it stays one bit too wide
+        let (odd_past, two) = (&past + BigInt::one(), BigInt::from(2u8));
+        assert_eq!(value(&odd_past, &two), Err(NumberError::RationalTooWide));
+        assert_eq!(value(&-&odd_past, &two), Err(NumberError::RationalTooWide));
+        assert_eq!(value(&two, &odd_past), Err(NumberError::RationalTooWide));
+        assert_eq!(value(&two, &-&odd_past), Err(NumberError::RationalTooWide));
+        // reduced first: a numerator and denominator with a common factor, wider together, are within the bounds
+        assert_eq!(value(&(&widest * &three), &(&three * &three)), Ok(rational(&widest, &three)));
+        assert_eq!(
+            Fraction::integer(widest_integer.clone()).to_value(),
+            Ok(Value::integer(widest_integer.clone()).unwrap())
+        );
+        assert_eq!(Fraction::integer(-&widest_integer).to_value(), Ok(Value::integer(-&widest_integer).unwrap()));
+        let past_integer = BigInt::one() << MAX_INTEGER_BITS;
+        assert_eq!(value(&(&past_integer * &three), &three), Err(NumberError::IntegerTooWide));
+        assert_eq!(Fraction::integer(past_integer).to_value(), Err(NumberError::IntegerTooWide));
     }
 }
 

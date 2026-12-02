@@ -26,6 +26,40 @@ object ExpansionRefusal {
 }
 
 /**
+ * The seven hash functions of canonical-encoding.md section 4, by the names the specs and vectors write: a closed
+ * type in every SDK, so an error names its algorithm as a member, never as text.
+ */
+enum HashAlgorithm(val wire: String) {
+  /** SHA-256 (FIPS 180-4). */
+  case Sha256 extends HashAlgorithm("SHA-256")
+  /** SHA-512 (FIPS 180-4). */
+  case Sha512 extends HashAlgorithm("SHA-512")
+  /** SHA3-256 (FIPS 202). */
+  case Sha3_256 extends HashAlgorithm("SHA3-256")
+  /** SHA3-512 (FIPS 202). */
+  case Sha3_512 extends HashAlgorithm("SHA3-512")
+  /** Keccak-256 as Ethereum uses it: the pre-standard padding, not SHA3-256's. */
+  case Keccak256 extends HashAlgorithm("Keccak-256")
+  /** BLAKE2b with a 32-byte output parameter (RFC 7693), not a truncated BLAKE2b-512. */
+  case Blake2b256 extends HashAlgorithm("BLAKE2b-256")
+  /** BLAKE2b-512 (RFC 7693). */
+  case Blake2b512 extends HashAlgorithm("BLAKE2b-512")
+}
+
+object HashAlgorithm {
+
+  private lazy val byWire = HashAlgorithm.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[HashAlgorithm] = byWire.get(wire)
+
+  lazy val codec: Codec[HashAlgorithm] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[HashAlgorithm](v, List(), List(("SHA-256", HashAlgorithm.Sha256), ("SHA-512", HashAlgorithm.Sha512), ("SHA3-256", HashAlgorithm.Sha3_256), ("SHA3-512", HashAlgorithm.Sha3_512), ("Keccak-256", HashAlgorithm.Keccak256), ("BLAKE2b-256", HashAlgorithm.Blake2b256), ("BLAKE2b-512", HashAlgorithm.Blake2b512)))
+  )
+}
+
+/**
  * `hash-error` (`shared/schemas/hash-errors.cddl`): an error family, by kind ([[HashErrorKind]]).
  *
  * A digest of the wrong length (`expected`, the algorithm's output size, and `actual`); text that is not hexadecimal
@@ -40,7 +74,7 @@ sealed trait HashError extends Product with Serializable {
 }
 
 object HashError {
-  final case class InvalidLength(algorithm: String, expected: Long, actual: Long) extends HashError {
+  final case class InvalidLength(algorithm: HashAlgorithm, expected: Long, actual: Long) extends HashError {
     def kind: HashErrorKind = HashErrorKind.InvalidLength
   }
 
@@ -52,7 +86,7 @@ object HashError {
     def kind: HashErrorKind = HashErrorKind.InvalidDomainTag
   }
 
-  final case class InvalidExpansion(refusal: ExpansionRefusal, algorithm: String, limit: Long) extends HashError {
+  final case class InvalidExpansion(refusal: ExpansionRefusal, algorithm: HashAlgorithm, limit: Long) extends HashError {
     def kind: HashErrorKind = HashErrorKind.InvalidExpansion
   }
 

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { cbor, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
-import { versioned } from "../src/index.js";
+import { trie, versioned } from "../src/index.js";
+import { VERSIONED } from "../src/versioned-internal.js";
 import { bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf, snapshotBudget } from "./vectors.js";
 
 const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
@@ -287,6 +288,47 @@ describe("snapshots and replicas", () => {
     const other = { ...finalHead, stateRoot: vt.hashing.empty };
     const foreign = expectOk(versioned.SnapshotReader.start(vt, other, snapshotBudget), "SnapshotReader.start").feedBytes(head);
     expect(reason(foreign.ok ? undefined : foreign.error)).toMatch(/not the trusted head/);
+  });
+
+  it("each feed appends one node to the list its reader held and shares it, so n chunks cost O(n)", () => {
+    const n = 3000;
+    const keyAt = (i: number): versioned.StateKey => key(`k${i.toString().padStart(5, "0")}`);
+    const stateRootOf = (es: readonly (readonly [versioned.StateKey, Value])[]): Uint8Array =>
+      expectOk(trie.trieRoot(vt.hashing, vt.stateMode, es.map(([k, v]) => [k.bytes(), expectOk(vt.valueHash(v), "value hash")] as const)), "state root");
+    const fedEntries = Array.from({ length: n }, (_, i) => [keyAt(i), int(BigInt(i))] as const);
+    // a head committing to exactly the entries fed, so that finish rebuilds both roots
+    const version = 1n;
+    const stateRoot = stateRootOf(fedEntries);
+    const historyRoot = expectOk(
+      trie.trieRoot(vt.hashing, vt.historyMode, [[expectOk(versionKey.encode(version), "version key"), expectOk(vt.bytesHash(stateRoot), "root hash")] as const]),
+      "history root",
+    );
+    const head = { version, stateRoot, historyRoot };
+    const started = expectOk(versioned.SnapshotReader.start(vt, head, snapshotBudget), "start");
+    const readers = [started, expectOk(started.feed({ kind: "head", head }), "head")];
+    for (const [i, entry] of fedEntries.entries()) {
+      const last = readers[readers.length - 1] ?? started;
+      readers.push(expectOk(last.feed({ kind: "state", entries: [entry] }), `state chunk ${i.toString()}`));
+    }
+    const fed = readers[readers.length - 1] ?? started;
+    const done = expectOk(fed.feed({ kind: "history", versions: [[version, stateRoot]] }), "history");
+    readers.push(done);
+    const copied = readers.slice(1).flatMap((r, i) => (VERSIONED.readerShares(r, readers[i] ?? started) ? [] : [i]));
+    expect(copied, "feeds whose reader does not share the list of the reader it was fed from").toEqual([]);
+    const [, headRead, oneChunk] = readers;
+    if (headRead === undefined || oneChunk === undefined) throw new Error("readers after the head and one chunk");
+    expect(VERSIONED.readerShares(fed, headRead), "a reader many chunks on is not one append away").toBe(false);
+    const replica = expectOk(done.finish(), "finish");
+    expect(replica.entries().map(([k, v]) => [hexOf(k.bytes()), v]), "the entries in the order they were fed").toEqual(
+      fedEntries.map(([k, v]) => [hexOf(k.bytes()), v]),
+    );
+    expect(replica.history()).toEqual([[version, stateRoot]]);
+    // an earlier reader fed again keeps its own list: the branch holds its two entries alone, and the readers fed from
+    // the earlier one are unchanged
+    const branchEntries = [fedEntries[0] ?? [keyAt(0), int(0n)], [keyAt(n), int(-1n)] as const] as const;
+    const branch = expectOk(expectOk(oneChunk.feed({ kind: "state", entries: [branchEntries[1]] }), "branch").feed({ kind: "history", versions: [[version, stateRoot]] }), "branch history");
+    expect(expectErr(branch.finish(), "branch finish")).toEqual({ kind: "RootMismatch", component: "state", expected: hexOf(stateRoot), computed: hexOf(stateRootOf(branchEntries)) });
+    expect(expectOk(done.finish(), "finish again").entries().length, "the reader fed n chunks is unchanged by the branch").toBe(n);
   });
 
   it("restoring checks the roots against the trusted head", () => {

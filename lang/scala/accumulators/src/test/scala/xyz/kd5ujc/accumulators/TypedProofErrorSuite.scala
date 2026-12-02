@@ -123,7 +123,8 @@ object TypedProofErrorSuite extends FunSuite {
       PoseidonMerkleError.Position(1, 0),
       PoseidonMerkleError.Depth(0),
       PoseidonMerkleError.OccupiedPosition(1),
-      PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Decode(cause))
+      PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Decode(cause)),
+      PoseidonMerkleError.DepthMismatch(2, 1)
     )
     // one sample per case, in declaration order, each carrying the kind of the same position
     expect

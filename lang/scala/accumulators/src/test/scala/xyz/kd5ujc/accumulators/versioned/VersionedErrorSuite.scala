@@ -28,7 +28,7 @@ object VersionedErrorSuite extends SimpleIOSuite {
   pureTest("head conversion preserves the hash algorithm and wrong length") {
     val head = VersionedTrieHead(vk(1L), ByteVector.empty, T.empty.bytes)
     expect.same(
-      Left(VersionedTrieError.Malformed(MalformedReason.Digest(HashError.InvalidLength("SHA-256", 32, 0)))),
+      Left(VersionedTrieError.Malformed(MalformedReason.Digest(HashError.InvalidLength(xyz.kd5ujc.core.hash.HashAlgorithm.Sha256, 32, 0)))),
       VersionedTrieWire.fromHead[Long, H](head)
     )
   }

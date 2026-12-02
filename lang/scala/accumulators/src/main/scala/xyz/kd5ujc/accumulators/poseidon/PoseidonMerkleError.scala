@@ -17,21 +17,26 @@ enum PoseidonMerkleError {
   case OccupiedPosition(positionBits: Long)
   case Encoding(reason: PoseidonMerkleError.EncodingReason)
 
+  /** A proof of `actual` siblings, where the verifier's depth is `expected`. */
+  case DepthMismatch(expected: Long, actual: Long)
+
   def kind: PoseidonMerkleErrorKind = this match {
     case Position(_, _)      => PoseidonMerkleErrorKind.Position
     case Depth(_)            => PoseidonMerkleErrorKind.Depth
     case OccupiedPosition(_) => PoseidonMerkleErrorKind.OccupiedPosition
     case Encoding(_)         => PoseidonMerkleErrorKind.Encoding
+    case DepthMismatch(_, _) => PoseidonMerkleErrorKind.DepthMismatch
   }
 
   /** A diagnostic for presentation boundaries only. */
   def message: String = this match {
     case Position(_, depth) if depth > PoseidonMerkleTree.MaxDepth =>
       s"$depth siblings, more than ${PoseidonMerkleTree.MaxDepth}"
-    case Position(bits, depth)  => s"a position of $bits bits is outside a tree of depth $depth"
-    case Depth(depth)           => s"depth $depth is outside 1..${PoseidonMerkleTree.MaxDepth}"
-    case OccupiedPosition(bits) => s"the position of $bits bits holds a leaf"
-    case Encoding(reason)       => reason.message
+    case Position(bits, depth)           => s"a position of $bits bits is outside a tree of depth $depth"
+    case Depth(depth)                    => s"depth $depth is outside 1..${PoseidonMerkleTree.MaxDepth}"
+    case OccupiedPosition(bits)          => s"the position of $bits bits holds a leaf"
+    case Encoding(reason)                => reason.message
+    case DepthMismatch(expected, actual) => s"$actual siblings, where the depth is $expected"
   }
 }
 

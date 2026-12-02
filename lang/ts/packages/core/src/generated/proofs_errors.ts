@@ -137,6 +137,14 @@ export type PoseidonMerkleError =
       readonly kind: "Encoding";
       /** Why. */
       readonly reason: string;
+    }
+  /** A proof whose number of siblings is not the depth the verifier expects (zk.md section 4). */
+  | {
+      readonly kind: "DepthMismatch";
+      /** The verifier's depth, in 1 to PoseidonMaxDepth: normative. */
+      readonly expected: number;
+      /** The proof's number of siblings: normative. */
+      readonly actual: number;
     };
 
 /**
@@ -144,9 +152,9 @@ export type PoseidonMerkleError =
  *
  * Every kind of PoseidonMerkleError, in the family's order.
  */
-export type PoseidonMerkleErrorKind = "Position" | "Depth" | "OccupiedPosition" | "Encoding";
+export type PoseidonMerkleErrorKind = "Position" | "Depth" | "OccupiedPosition" | "Encoding" | "DepthMismatch";
 
-export const PoseidonMerkleErrorKind: c.Codec<PoseidonMerkleErrorKind> = c.union<PoseidonMerkleErrorKind>("PoseidonMerkleErrorKind", [], ["Position", "Depth", "OccupiedPosition", "Encoding"]);
+export const PoseidonMerkleErrorKind: c.Codec<PoseidonMerkleErrorKind> = c.union<PoseidonMerkleErrorKind>("PoseidonMerkleErrorKind", [], ["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"]);
 
 /**
  * `trie-error` (`shared/schemas/proofs-errors.cddl`): an error family, by `kind` (`TrieErrorKind`).

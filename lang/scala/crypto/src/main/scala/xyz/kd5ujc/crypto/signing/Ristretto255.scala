@@ -13,11 +13,12 @@ import org.bouncycastle.crypto.digests.SHA512Digest
 import scodec.bits.ByteVector
 
 /**
- * Schnorr signatures over ristretto255 with the FROST(ristretto255, SHA-512) ciphersuite (RFC 9591): the single-signer
- * form of FROST, so a threshold group signature verifies under the same rule.
+ * Schnorr signatures over ristretto255 that verify under the FROST(ristretto255, SHA-512) rule (RFC 9591), so a threshold
+ * group signature verifies too. The signer is dilf4s's own hedged-nonce construction (`signing.md` 1.5), not FROST's.
  *
  *   - secret key: a canonical, non-zero scalar; verifying key `PK = [sk]G` (32-byte compressed ristretto255)
- *   - nonce: `k = H3(random(32) || sk)` (RFC 9591 `nonce_generate`); signing is randomised
+ *   - nonce: hedged, `k = Hn(random(32) || sk || msg)` with its own label (`signing.md` 1.5), so repeating the
+ *     randomness for another message no longer forces a repeated nonce; signing is randomised
  *   - challenge: `c = H2(R || PK || msg)`; signature `R || z` with `z = k + c sk`
  *   - verification: `[z]G == R + [c]PK`, rejecting identity elements and non-canonical encodings
  *
@@ -93,7 +94,7 @@ object Ristretto255Schnorr {
     message:    ByteVector,
     randomness: ByteVector
   ): Signature[Ristretto255Schnorr] = {
-    val k = hashToScalar("nonce", randomness, key.bytes)
+    val k = hashToScalar("hedged-nonce-v1", randomness, key.bytes, message)
     val r = ByteVector.view(Constants.RISTRETTO_GENERATOR_TABLE.multiply(k).compress().toByteArray)
     val c = hashToScalar("chal", r, publicKeyOf.verifyingKey(key).bytes, message)
     Signature(r ++ ByteVector.view(c.multiplyAndAdd(secret(key), k).toByteArray))

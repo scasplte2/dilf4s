@@ -5,7 +5,8 @@ import xyz.kd5ujc.dilf4s.internal.Signatures;
 
 /**
  * Ed25519 (RFC 8032): 32-byte seeds and keys, 64-byte signatures. {@link #verify} is ZIP-215, the consensus rule;
- * {@link #verifyStrict} is RFC 8032's (canonical {@code A} and {@code R}); {@link #verifyLibsodium} is libsodium's.
+ * {@link #verifyStrict} is RFC 8032's, made exact (canonical {@code A} and {@code R}, neither of small order);
+ * {@link #verifyLibsodium} is libsodium's.
  */
 public final class Ed25519 {
   private Ed25519() {}
@@ -25,7 +26,8 @@ public final class Ed25519 {
   }
 
   /**
-   * RFC 8032 verification: rejects non-canonical encodings that ZIP-215 accepts.
+   * Strict verification (RFC 8032 section 5.1.7): ZIP-215's cofactored check, with canonical encodings of {@code A} and
+   * {@code R}, neither of small order. It accepts a subset of what {@link #verify} accepts.
    *
    * @param verifyingKey 32 bytes
    * @param message the message

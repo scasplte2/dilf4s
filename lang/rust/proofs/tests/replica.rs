@@ -19,7 +19,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use dilf4s_core::hash::{Digest, Hasher, Sha256};
+use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::trie::{BRANCH_TAG, LEAF_TAG, root_from_entries};
 use dilf4s_proofs::versioned::VersionedTrieErrorKind;
@@ -39,7 +39,7 @@ thread_local! {
 enum Counted {}
 
 impl Hasher for Counted {
-    const NAME: &'static str = Sha256::NAME;
+    const ALGORITHM: HashAlgorithm = Sha256::ALGORITHM;
     const OUTPUT_SIZE: usize = Sha256::OUTPUT_SIZE;
     type Output = <Sha256 as Hasher>::Output;
     /// SHA-256's state, and whether nothing has been absorbed yet: a hash's first part tells a node hash.

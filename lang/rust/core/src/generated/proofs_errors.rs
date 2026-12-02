@@ -258,6 +258,13 @@ pub enum PoseidonMerkleError {
         /// Why.
         reason: String,
     },
+    /// A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
+    DepthMismatch {
+        /// The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+        expected: u64,
+        /// The proof's number of siblings: normative.
+        actual: u64,
+    },
 }
 
 impl PoseidonMerkleError {
@@ -268,6 +275,7 @@ impl PoseidonMerkleError {
             Self::Depth { .. } => PoseidonMerkleErrorKind::Depth,
             Self::OccupiedPosition { .. } => PoseidonMerkleErrorKind::OccupiedPosition,
             Self::Encoding { .. } => PoseidonMerkleErrorKind::Encoding,
+            Self::DepthMismatch { .. } => PoseidonMerkleErrorKind::DepthMismatch,
         }
     }
 }
@@ -279,6 +287,7 @@ impl core::fmt::Display for PoseidonMerkleError {
             Self::Depth { depth: a0 } => write!(f, "Depth (depth: {a0})"),
             Self::OccupiedPosition { position_bits: a0 } => write!(f, "OccupiedPosition (positionBits: {a0})"),
             Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
+            Self::DepthMismatch { expected: a0, actual: a1 } => write!(f, "DepthMismatch (expected: {a0}, actual: {a1})"),
         }
     }
 }
@@ -298,6 +307,8 @@ pub enum PoseidonMerkleErrorKind {
     OccupiedPosition,
     /// The text `Encoding`.
     Encoding,
+    /// The text `DepthMismatch`.
+    DepthMismatch,
 }
 
 impl c::Model for PoseidonMerkleErrorKind {
@@ -307,15 +318,17 @@ impl c::Model for PoseidonMerkleErrorKind {
             Self::Depth => Ok(c::Value::text("Depth")),
             Self::OccupiedPosition => Ok(c::Value::text("OccupiedPosition")),
             Self::Encoding => Ok(c::Value::text("Encoding")),
+            Self::DepthMismatch => Ok(c::Value::text("DepthMismatch")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Position", "Depth", "OccupiedPosition", "Encoding"])? {
+        match c::select_alternative(value, &[], &["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"])? {
             c::Alternative::Text(0) => Ok(Self::Position),
             c::Alternative::Text(1) => Ok(Self::Depth),
             c::Alternative::Text(2) => Ok(Self::OccupiedPosition),
             c::Alternative::Text(3) => Ok(Self::Encoding),
+            c::Alternative::Text(4) => Ok(Self::DepthMismatch),
             other => Err(c::unknown_alternative(other)),
         }
     }
@@ -323,7 +336,7 @@ impl c::Model for PoseidonMerkleErrorKind {
 
 impl PoseidonMerkleErrorKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 4] = [Self::Position, Self::Depth, Self::OccupiedPosition, Self::Encoding];
+    pub const ALL: [Self; 5] = [Self::Position, Self::Depth, Self::OccupiedPosition, Self::Encoding, Self::DepthMismatch];
 }
 
 impl core::fmt::Display for PoseidonMerkleErrorKind {
@@ -333,6 +346,7 @@ impl core::fmt::Display for PoseidonMerkleErrorKind {
             Self::Depth => f.write_str("Depth"),
             Self::OccupiedPosition => f.write_str("OccupiedPosition"),
             Self::Encoding => f.write_str("Encoding"),
+            Self::DepthMismatch => f.write_str("DepthMismatch"),
         }
     }
 }

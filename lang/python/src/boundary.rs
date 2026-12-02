@@ -460,6 +460,20 @@ pub(crate) fn usize_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<usiz
         .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from 0 to 2**64 - 1")))
 }
 
+/// An int saturated to 64 bits (`i64::MIN` or `i64::MAX` beyond them), else a `TypeMismatch`: for an argument whose
+/// range the callee refuses with the value it was given, such as a Poseidon Merkle verifier's depth.
+pub(crate) fn i64_saturating_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<i64, Fail<'py>> {
+    let py = obj.py();
+    let n = int(obj).ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int")))?;
+    if let Ok(small) = n.extract::<i64>() {
+        return Ok(small);
+    }
+    // the sign by int's own comparison, never a subclass's, and its failure kept as the cause
+    let int_type = INT.get_or_try_init(py, || Ok::<_, PyErr>(py.get_type::<PyInt>().into_any().unbind()))?.bind(py);
+    let negative: bool = int_type.getattr("__lt__")?.call1((n, 0))?.extract()?;
+    Ok(if negative { i64::MIN } else { i64::MAX })
+}
+
 /// An integer of any width that is not wider than `max_bits` in Python's `bit_length` (a bound on its allocation:
 /// Java's `bitLength`, which the data model bounds, is never greater), or `Err(None)` when it is wider. Read with
 /// `int`'s own `bit_length` and `to_bytes`, never through decimal text (superlinear, and capped by Python).

@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
 import xyz.kd5ujc.dilf4s.error.StateKeyError;
 import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
@@ -251,14 +252,24 @@ public class ProofVectorsTest {
         final Poseidon.MerkleProof proof = new Poseidon.MerkleProof(position, items(get(r, "siblings")).stream().map(x -> new BigInteger(text(x))).toList());
         assertEquals(proof, ok(Poseidon.treeProof(depth, leaves, position), "proof"), "the proof of " + position);
         final BigInteger leaf = leaves.stream().filter(e -> e.getKey().equals(position)).map(Map.Entry::getValue).findFirst().orElse(BigInteger.ZERO);
-        assertEquals(true, ok(Poseidon.verifyInclusion(leaf, proof, root), "verify"), "the proof of " + position + " verifies");
+        assertEquals(true, ok(Poseidon.verifyInclusion(leaf, proof, root, depth), "verify"), "the proof of " + position + " verifies");
         // a root, like a leaf, is a field element: one outside the field is refused, never a mismatch
         final PoseidonMerkleErrorKind encoding = kind(PoseidonMerkleErrorKind::fromWire, "Encoding");
         assertAll(Stream.of(Poseidon.MODULUS, BigInteger.ONE.negate()).flatMap(bad -> Stream.of(
-          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(leaf, proof, bad), "a bad root").kind()), "inclusion under root " + bad),
-          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyAbsence(proof, bad), "a bad root").kind()), "absence under root " + bad),
-          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(bad, proof, root), "a bad leaf").kind()), "inclusion of leaf " + bad)
+          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(leaf, proof, bad, depth), "a bad root").kind()), "inclusion under root " + bad),
+          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyAbsence(proof, bad, depth), "a bad root").kind()), "absence under root " + bad),
+          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(bad, proof, root, depth), "a bad leaf").kind()), "inclusion of leaf " + bad)
         )));
+        // the depth is the verifier's: a path of another length is refused, and a depth out of range before it
+        final Poseidon.MerkleProof shorter = new Poseidon.MerkleProof(BigInteger.ZERO, proof.siblings().subList(1, depth));
+        assertAll(
+          () -> assertEquals(new PoseidonMerkleError.DepthMismatch(depth, depth - 1), err(Poseidon.verifyInclusion(leaf, shorter, root, depth), "a shorter path"), "a shorter path"),
+          () -> assertEquals(new PoseidonMerkleError.DepthMismatch(depth - 1, depth), err(Poseidon.verifyInclusion(leaf, proof, root, depth - 1), "a longer path"), "a longer path"),
+          () -> assertEquals(new PoseidonMerkleError.DepthMismatch(depth, depth - 1), err(Poseidon.verifyAbsence(shorter, root, depth), "a shorter path"), "absence on a shorter path"),
+          () -> assertEquals(new PoseidonMerkleError.Depth(0), err(Poseidon.verifyInclusion(leaf, proof, root, 0), "depth 0"), "depth 0"),
+          () -> assertEquals(new PoseidonMerkleError.Depth(257), err(Poseidon.verifyAbsence(proof, root, 257), "depth 257"), "depth 257"),
+          () -> assertEquals(new PoseidonMerkleError.Depth(0), err(Poseidon.verifyInclusion(leaf, proof, Poseidon.MODULUS, 0), "depth 0 before the root"), "the depth before the root")
+        );
         assertEquals(proof, ok(Poseidon.decode(ok(Poseidon.encode(proof), "encode")), "decode"), "its canonical form reads back");
       }),
       rows(p, "builds").stream().map(b -> (Executable) () -> {

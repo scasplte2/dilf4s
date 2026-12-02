@@ -86,6 +86,15 @@ enum Frame {
 }
 
 impl Frame {
+    /// The levels a plain path's lookup in this frame searches (`Machine.scala` `Scope.levels`): a map element's
+    /// [`crate::gas::levels`], as `get` pays; any other frame compares its key with at most two names.
+    fn levels(&self) -> u64 {
+        match self {
+            Self::Element(Value::Map(m)) => crate::gas::levels(len_u64(m.len())),
+            Self::Element(_) | Self::Accumulating(_, _) => 0,
+        }
+    }
+
     /// What `""` reads.
     fn element(&self) -> &Value {
         match self {
@@ -118,6 +127,8 @@ struct Scope<'a> {
     bindings: Rc<Bindings<'a>>,
     frames: Option<Rc<Frames>>,
     frame_count: u64,
+    /// The levels a plain path's lookup searches across the frames (`Machine.scala` `Scope.levels`).
+    frame_levels: u64,
 }
 
 impl<'a> Scope<'a> {
@@ -128,6 +139,7 @@ impl<'a> Scope<'a> {
     fn enter(&self, bindings: Bindings<'a>, frame: Frame) -> Self {
         Self {
             bindings: Rc::new(bindings),
+            frame_levels: self.frame_levels.saturating_add(frame.levels()),
             frames: Some(Rc::new(Frames { frame, parent: self.frames.clone() })),
             frame_count: self.frame_count.saturating_add(1),
         }
@@ -290,6 +302,8 @@ enum Then<'a> {
     FoldRun { vs: Elements, body: &'a Node, scope: Scope<'a>, i: usize, acc: Value },
     /// `Machine.scala:325-326`: one step of `+` or `*`, after its accumulator's charge.
     Accumulate { op: Op, rest: Vec<Ratio>, i: usize, acc: Ratio },
+    /// `Machine.scala` `extremum`: one comparison of `min` or `max`, after its accumulator's charge.
+    Extremum { op: Op, rest: Vec<(Ratio, Value)>, i: usize, acc: (Ratio, Value) },
     /// `Machine.scala:308`: renders `join`'s pieces, after the rendering charge.
     JoinPieces { vs: Vec<Value> },
     /// `Machine.scala:308`: builds a `join`, after its separators' charge.
@@ -398,7 +412,7 @@ impl<'a> Machine<'a> {
             slots: Vec::new(),
             meter: Meter { used: Gas::ZERO, limit, warnings: Vec::new() },
         };
-        let scope = Scope { bindings: Rc::new(Bindings::Host(env)), frames: None, frame_count: 0 };
+        let scope = Scope { bindings: Rc::new(Bindings::Host(env)), frames: None, frame_count: 0, frame_levels: 0 };
         let result = m.drive(root, scope);
         Ran { used: m.meter.used, result, warnings: m.meter.warnings }
     }
@@ -553,6 +567,7 @@ impl<'a> Machine<'a> {
                 Step::Eval(body, inner, Kont::FoldBody { vs, body, scope, i })
             }
             Then::Accumulate { op, rest, i, acc } => self.combine(op, rest, i, &acc),
+            Then::Extremum { op, rest, i, acc } => self.compare(op, rest, i, acc),
             Then::JoinPieces { vs } => match ops::joining(vs) {
                 Ok(j) => {
                     let g = self.schedule.per_unit(Op::Join).times(j.separator_bytes());
@@ -690,8 +705,13 @@ impl<'a> Machine<'a> {
                 let next = i.saturating_add(1);
                 match kind {
                     Iteration::Map => {
+                        // the result weighs 1 plus its elements' weights: `n` keeps their sum, refused at the first excess
+                        let held = n.saturating_add(v.weight());
+                        if held.saturating_add(1) > values::MAX_WEIGHT {
+                            return Step::Fail(values::over_weight(kind.op()));
+                        }
                         acc.push(v);
-                        self.iterate(kind, vs, body, scope, next, acc, picked, n)
+                        self.iterate(kind, vs, body, scope, next, acc, picked, held)
                     }
                     Iteration::Filter => {
                         if t {
@@ -727,10 +747,20 @@ impl<'a> Machine<'a> {
     }
 
     /// A plain path inside callbacks may consult every enclosing frame, and each compares its first key with the
-    /// frame's element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count
-    /// (`Machine.scala` `frameCost`).
+    /// frame's element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count. A
+    /// frame whose element is a map is searched for that key as `get` searches: `get`'s search rates per level of each
+    /// such map, with the first segment's count bounding the key's blocks (`Machine.scala` `frameCost`). A path with no
+    /// first key (a binding, or the empty path) searches no frame.
     fn frame_cost(&self, scope: &Scope<'a>, first_segment: u64) -> Gas {
-        self.schedule.per_path_segment.times(scope.frame_count).times(first_segment)
+        self.frame_cost_searching(scope, first_segment, first_segment > 0)
+    }
+
+    /// [`Machine::frame_cost`], searching the map frames only when `searches`: a `missing` key of `""` is the empty path.
+    fn frame_cost_searching(&self, scope: &Scope<'a>, first_segment: u64, searches: bool) -> Gas {
+        let map_search = self.schedule.cost(Op::Get).search.filter(|_| searches).map_or(Gas::ZERO, |s| {
+            Gas::new(s.per_level).plus(Gas::new(s.per_block).times(first_segment)).times(scope.frame_levels)
+        });
+        self.schedule.per_path_segment.times(scope.frame_count).times(first_segment).plus(map_search)
     }
 
     /// A static read: its segments were counted at compilation, the first one apart for the frames a non-empty plain
@@ -810,7 +840,13 @@ impl<'a> Machine<'a> {
                 let g = keys
                     .iter()
                     .try_fold(self.sized(op, &vs), |g, k| {
-                        let next = g.plus(self.schedule.path_text(k)).plus(self.frame_cost(&scope, path_segments(k)));
+                        // a key of "" is the empty path, which searches no frame
+                        let searches = !matches!(k, Value::Text(t) if t.as_str().is_empty());
+                        let next = g.plus(self.schedule.path_text(k)).plus(self.frame_cost_searching(
+                            &scope,
+                            path_segments(k),
+                            searches,
+                        ));
                         if next > left { Err(next) } else { Ok(next) }
                     })
                     .unwrap_or_else(|over| over);
@@ -830,6 +866,17 @@ impl<'a> Machine<'a> {
                     match it.next() {
                         Some(first) => self.accumulate(op, it.collect(), 0, first),
                         None => Step::Done(ops::identity(op)),
+                    }
+                }
+                Err(e) => Step::Fail(e),
+            },
+            Op::Min | Op::Max => match ops::operands(op, &vs) {
+                Ok(rs) => {
+                    let mut it = rs.into_iter().zip(vs);
+                    match it.next() {
+                        Some(first) => self.extremum(op, it.collect(), 0, first),
+                        // no operand: refused as the operation refuses it
+                        None => result(ops::apply(op, Vec::new())),
                     }
                 }
                 Err(e) => Step::Fail(e),
@@ -872,6 +919,27 @@ impl<'a> Machine<'a> {
         }
     }
 
+    /// `min` or `max`, left to right, keeping the first of equal operands (`Machine.scala` `extremum`): each comparison
+    /// after the first pays `<`'s size charge on the accumulator before it runs.
+    fn extremum(&self, op: Op, rest: Vec<(Ratio, Value)>, i: usize, acc: (Ratio, Value)) -> Step<'a> {
+        if i >= rest.len() {
+            Step::Done(acc.1)
+        } else if i == 0 {
+            self.compare(op, rest, i, acc)
+        } else {
+            Step::Charge(self.sized(Op::Lt, core::slice::from_ref(&acc.1)), Then::Extremum { op, rest, i, acc })
+        }
+    }
+
+    fn compare(&self, op: Op, rest: Vec<(Ratio, Value)>, i: usize, acc: (Ratio, Value)) -> Step<'a> {
+        let Some(x) = rest.get(i) else {
+            return Step::Done(acc.1);
+        };
+        let keep = if op == Op::Min { acc.0.cmp(&x.0).is_le() } else { acc.0.cmp(&x.0).is_ge() };
+        let next = if keep { acc } else { x.clone() };
+        self.extremum(op, rest, i.saturating_add(1), next)
+    }
+
     // ---- lazy forms
 
     /// Each condition tested is charged one element (`Machine.scala:332-337`).
@@ -901,6 +969,7 @@ impl<'a> Machine<'a> {
             bindings: Rc::new(Bindings::Let { parent: outer.bindings.clone(), node, slot, count: i }),
             frames: outer.frames.clone(),
             frame_count: outer.frame_count,
+            frame_levels: outer.frame_levels,
         };
         match node.bindings.get(i) {
             Some((_, x)) => Step::Eval(x, scope, Kont::BindValue { node, body, slot, i, outer }),

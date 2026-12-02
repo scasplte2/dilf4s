@@ -38,6 +38,7 @@ object Corpus {
   /** A signing scheme of `signing_v1.json`, by its wire name, and the JLVM operation that verifies it, if one does. */
   private enum Scheme(val wire: String, val op: Option[Op]) {
     case Ed25519 extends Scheme("Ed25519", Some(Op.Ed25519Verify))
+    case Ed25519Strict extends Scheme("Ed25519-strict", Some(Op.Ed25519VerifyStrict))
     case Ed25519Libsodium extends Scheme("Ed25519-libsodium", None)
     case P256 extends Scheme("P-256-ECDSA", None)
     case Secp256k1 extends Scheme("secp256k1-ECDSA", Some(Op.Secp256k1Verify))
@@ -142,6 +143,7 @@ object Corpus {
 
   val crypto: Set[Op] = Set(
     Op.Ed25519Verify,
+    Op.Ed25519VerifyStrict,
     Op.Secp256k1Verify,
     Op.Bip340Verify,
     Op.Ecrecover,

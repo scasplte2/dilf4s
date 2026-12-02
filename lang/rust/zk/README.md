@@ -83,7 +83,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and SP1 Groth16 | Every add, mul, pairing and `sp1Groth16` case |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v1.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 717 of the 3346 rows of `jlvm_v1.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (21), and one of the rest |
+| JLVM | 734 of the 3432 rows of `jlvm_v1.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -184,10 +184,10 @@ of it one bounds test that builds 508,399 digests.
 verify the pinned proof through `groth16_verify` (and that it proves nothing else); both fail if there is none. So
 the `rust` and `scala` CI jobs check the proof too.
 
-**Proving is not CI's job.** Only euler proves (below). GitHub's free hosted runner cannot: a core proof of
-`{"+": [1, 2]}` was OOM-killed there at a 15 GB cap, with every SP1 worker pool at 1 (measured 2026-11-08); on
-cavendish it peaks at 24 GB (core) and 30 GB (compressed). A change that moves the key is therefore proved again on
-euler, and its PR carries the new `zk_jlvm_v1.json`. When two such PRs are open, the one that merges second proves
+**Proving is not CI's job.** euler proves on its GPU, or cavendish on its CPU (both below). GitHub's free hosted
+runner cannot: a core proof of `{"+": [1, 2]}` was OOM-killed there at a 15 GB cap, with every SP1 worker pool at 1
+(measured 2026-11-08); on cavendish it peaks at 24 GB (core) and 30 GB (compressed). A change that moves the key is
+therefore proved again on one of the two, and its PR carries the new `zk_jlvm_v1.json`. When two such PRs are open, the one that merges second proves
 again after its rebase.
 
 ## Proving a JLVM call
@@ -311,6 +311,42 @@ for pid in $(pgrep -x sp1-gpu-server); do
 done
 rm -rf /tmp/dilf4s-out
 du -sh ~/repos/dilf4s/target ~/.sp1
+```
+
+### On cavendish (CPU)
+
+The CPU prover needs no GPU: built without `cuda`, `prove` uses it, and its gnark step runs in Docker
+(`ghcr.io/succinctlabs/sp1-gnark:v6.1.0`, pulled on first use; `docker info` must work). Groth16 proofs of
+`contract multisig_wallet: 2 of 3 owners sign` on cavendish (16 cores, 62 GB, no GPU):
+
+| Guest | Cycles | Wall | Peak resident | Machine |
+|---|---|---|---|---|
+| guest/v2 at 493dc704 | 4,099,243 | 13 min 26 s | 31.7 GB | otherwise idle |
+| guest/v2 after the audit integration (key `00607c99…`) | 4,927,758 | 20 min 10 s | 37.7 GB | running other builds |
+
+Run one proof at a time. The Groth16 circuit artifacts (about 8 GB) download on first use, as on euler, to
+`~/.sp1/circuits/groth16/v6.1.0`. `protoc` must find the well-known types (`google/protobuf/empty.proto`): if its
+install has no `include` directory, point `PROTOC_INCLUDE` at a protobuf source tree's `src`.
+
+```sh
+cd lang/rust/zk && ./check-toolchain.sh || { echo "the toolchain is not SP1 v6.10.0's: stop"; exit 1; }
+OUT=${OUT:-/tmp/dilf4s-out}
+C="contract multisig_wallet: 2 of 3 owners sign"
+# the guest must be the one CI builds: EXPECT and EXPECT_ELF are the key (without 0x) and ELF digest the failing gate
+# names as the guest built there, or else the pinned ones
+EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v1.json)}
+EXPECT_ELF=${EXPECT_ELF:-$(sed -n 's/.*"elfSha256": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v1.json)}
+K=$(cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vkey) || { echo "no key: stop"; exit 1; }
+V=$(printf '%s\n' "$K" | sed -n 's/^vkey 0x//p')
+E=$(printf '%s\n' "$K" | sed -n 's/^elf sha256 //p')
+[ -n "$V" ] && [ "$V" = "$EXPECT" ] && [ "$E" = "$EXPECT_ELF" ] \
+  || { echo "the guest built here is $V ($E), not $EXPECT ($EXPECT_ELF): stop"; exit 1; }
+cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- \
+  prove --case "$C" --mode groth16 --out "$OUT" || { echo "the proof failed: stop"; exit 1; }
+DILF4S_ZK_PROOF="$OUT/proof-groth16.bin" cargo test --release --manifest-path host/Cargo.toml --test jlvm_call -- \
+  --ignored --nocapture a_proof_fixture || { echo "dilf4s does not verify the proof: stop"; exit 1; }
+cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- \
+  vector --proof "$C=$OUT/proof-groth16.bin" || { echo "the vector was not written: stop"; exit 1; }
 ```
 
 ## The patches

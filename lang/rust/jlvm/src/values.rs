@@ -154,6 +154,11 @@ pub(crate) fn bounded(place: &str, v: Value) -> Result<Value, JlvmError> {
     }
 }
 
+/// The refusal of `op`'s result over [`MAX_WEIGHT`] before it is built: [`bounded`]'s refusal, for `map`'s running bound.
+pub(crate) fn over_weight(op: Op) -> JlvmError {
+    JlvmError::limit(alloc::format!("{}: the result exceeds weight {MAX_WEIGHT}", op.wire()))
+}
+
 /// A text result. Rust text is always well-formed, so only the weight is checked.
 pub(crate) fn text(op: Op, s: String) -> Result<Value, JlvmError> {
     bounded(op.wire(), Value::text(s))

@@ -92,9 +92,9 @@ const argsOf = (c: { readonly program: string; readonly data: string; readonly e
 
 describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
-    expect(vectors.cases.length, "cases").toBe(3371);
-    expect(textual.length, "textual cases").toBe(3351);
-    expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(20);
+    expect(vectors.cases.length, "cases").toBe(3432);
+    expect(textual.length, "textual cases").toBe(3411);
+    expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(21);
   });
 
   it("every text of every case a text carries is within the server's caps, but the rows past the exponent budget", () => {
@@ -117,7 +117,7 @@ describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {
     const heavy = vectors.cases.filter((c) => c.built !== undefined);
-    expect(heavy.length, "the built cases this test checks").toBe(20);
+    expect(heavy.length, "the built cases this test checks").toBe(21);
     for (const c of heavy) {
       const renderings = [...(c.built ?? new Map<string, models.jlvmVectors.BuiltValue>()).values()].map((b) => json.renderWithin(built(b), MAX_TEXT_BYTES));
       expect(
