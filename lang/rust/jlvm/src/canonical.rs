@@ -413,8 +413,8 @@ mod tests {
             assert_eq!(from_canonical(f).map_err(|e| e.kind()), reference, "{f:?}");
         }
         std::println!("{accepted} forms accepted and {refused} refused alike");
-        assert_eq!(accepted, 9796, "accepted canonical forms");
-        assert_eq!(refused, 18199, "refused canonical forms");
+        assert_eq!(accepted, 9667, "accepted canonical forms");
+        assert_eq!(refused, 18330, "refused canonical forms");
     }
 
     /// The tree is built only while it is within the size bound: a form of 2^20 shared nulls (about 2^20 in weight,

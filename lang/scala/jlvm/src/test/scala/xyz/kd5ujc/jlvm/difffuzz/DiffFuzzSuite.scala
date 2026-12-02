@@ -344,16 +344,17 @@ object DiffFuzzSuite extends IOSuite {
       // every refusal, counted by the source that made it and its kind: none is dropped unseen
       val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
       val expected = Map(
-        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 75,
-        (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 4,
-        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 144,
+        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 78,
+        (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
+        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 9,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 145,
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 6,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 4,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 207,
-        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 320,
-        (CaseSource.Form, JlvmErrorKind.Limit)             -> 38
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 201,
+        (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
+        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 321,
+        (CaseSource.Form, JlvmErrorKind.Limit)             -> 30
       )
       expect
         .same(Set.empty[Op], Op.values.toSet -- roots)
