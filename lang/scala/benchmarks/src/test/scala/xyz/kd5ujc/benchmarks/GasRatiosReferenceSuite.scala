@@ -1,10 +1,16 @@
 package xyz.kd5ujc.benchmarks
 
-import xyz.kd5ujc.core.canonical.Preview
+import cats.effect.IO
 
+import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, Preview}
+import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, JlvmErrorKind, Parser}
+
+import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
 
-import GasRatios.Reference
+import GasCases.{GasCase, Work}
+import GasRatios.{Reference, Task}
 import GasRatios.Reference.{Settings, Violation}
 
 /** The calibration's configuration check reads effective settings, so a later flag cannot override the reference. */
@@ -59,26 +65,86 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(Left(GasRatios.Error.HeapArgument(Preview.of("12g"))), GasRatios.Heap.parse("12g")))
   }
 
-  pureTest("a deduplication recipe takes its exact expectation from its operation, and refuses any other group") {
+  test("a deduplication recipe takes its exact expectation from its operation, and refuses any other group") {
     def dedupCase(group: String) =
-      GasCases.GasCase(s"dedup/$group", group, "{\"unique\":[{\"var\":\"a0\"}]}", "{\"var\":\"a0\"}", "dedup:int:5:ascending", 0L)
-    val surface = GasCases.GasCase("surface", "unique", "{\"unique\":[{\"var\":\"a0\"}]}", "{\"var\":\"a0\"}", "{\"a0\":[1,1]}", 0L)
-    expect
-      .same(Right(Some(GasRatios.Expectation.FirstOccurrences)), GasRatios.prepare(dedupCase("unique")).map(_.dedup))
-      .and(expect.same(Right(Some(GasRatios.Expectation.Holds)), GasRatios.prepare(dedupCase("intersect")).map(_.dedup)))
-      .and(expect.same(Right(None), GasRatios.prepare(surface).map(_.dedup)))
-      .and(
-        expect.same(
-          Left(GasRatios.Error.DedupGroup("dedup/sha256", Preview.of("sha256"))),
-          GasRatios.prepare(dedupCase("sha256")).map(_.dedup)
+      GasCase(s"dedup/$group", group, "{\"unique\":[{\"var\":\"a0\"}]}", "{\"var\":\"a0\"}", "dedup:int:5:ascending", 0L)
+    val surface = GasCase("surface", "unique", "{\"unique\":[{\"var\":\"a0\"}]}", "{\"var\":\"a0\"}", "{\"a0\":[1,1]}", 0L)
+    Jlvm.load[IO].map { jlvm =>
+      val prepare = GasRatios.prepare(jlvm)
+      expect
+        .same(Right(Some(GasRatios.Expectation.FirstOccurrences)), prepare(dedupCase("unique")).map(_.dedup))
+        .and(expect.same(Right(Some(GasRatios.Expectation.Holds)), prepare(dedupCase("intersect")).map(_.dedup)))
+        .and(expect.same(Right(None), prepare(surface).map(_.dedup)))
+        .and(expect.same(Left(GasRatios.Error.DedupGroup("dedup/sha256", Preview.of("sha256"))), prepare(dedupCase("sha256")).map(_.dedup)))
+        .and(expect.same(Left(GasRatios.Error.DedupGroup("dedup/getKey", Preview.of("getKey"))), prepare(dedupCase("getKey")).map(_.dedup)))
+    }
+  }
+
+  test("each work prepares its exact tasks, is charged its adjustment alone, and refuses data it does not read") {
+    val form = Parser.parse("[1,2]").flatMap(Parser.encode).toOption.get
+    val one = Parser.parse("1").flatMap(Parser.encode).toOption.get
+    def io(work: Work, program: String, baseline: String, data: String = "null") =
+      GasCase("io", "inputByte", program, baseline, data, 17L, work)
+    Jlvm.load[IO].map { jlvm =>
+      val prepare = GasRatios.prepare(jlvm)
+      def tasks(c: GasCase) = prepare(c).map(p => (p.program, p.baseline))
+      val failed: JlvmError =
+        Parser
+          .parse("{\"+\":[1,\"x\"]}")
+          .map(jlvm.evaluate(_, CanonicalValue.EmptyMap, Map.empty, GasRatios.unlimited).result)
+          .fold(identity, _.left.toOption.get)
+      expect
+        .same(Right((Task.ProgramText("[1,2]"), Task.ProgramText("1"))), tasks(io(Work.ParseProgram, "[1,2]", "1")))
+        .and(expect.same(Right((Task.ProgramForm(form), Task.ProgramForm(one))), tasks(io(Work.DecodeProgram, form.toHex, one.toHex))))
+        .and(
+          expect.same(
+            Right((Task.DataEncoding(ByteVector(0x80)), Task.DataEncoding(ByteVector(0x01)))),
+            tasks(io(Work.DecodeData, "80", "01"))
+          )
         )
-      )
-      .and(
-        expect.same(
-          Left(GasRatios.Error.DedupGroup("dedup/getKey", Preview.of("getKey"))),
-          GasRatios.prepare(dedupCase("getKey")).map(_.dedup)
+        .and(expect.same(Right((Task.DataText("[1]"), Task.DataText("[]"))), tasks(io(Work.ParseData, "[1]", "[]"))))
+        .and(
+          expect.same(
+            Right((Task.Result(CanonicalValue.array(Vector(CInt(3), CInt(3))).toOption.get), Task.Result(CanonicalValue.CNull))),
+            tasks(io(Work.EncodeResult, "[{\"var\":\"a0\"},{\"var\":\"a0\"}]", "null", "{\"a0\":3}"))
+          )
         )
-      )
+        .and(expect.same(Right(17L), prepare(io(Work.DecodeData, "80", "01")).map(_.charged(jlvm))))
+        .and(expect.same(Right(17L), prepare(io(Work.EncodeResult, "[1]", "null", "{}")).map(_.charged(jlvm))))
+        .and(expect.same(Right(Right(3L)), prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.perform(jlvm, p.program))))
+        .and(
+          expect.same(
+            Left(GasRatios.Error.UnusedData("io", Work.ParseData, Preview.of("{}"))),
+            tasks(io(Work.ParseData, "[1]", "[]", "{}"))
+          )
+        )
+        .and(expect.same(Left(GasRatios.Error.Hex("io", Preview.of("8g"))), tasks(io(Work.DecodeData, "8g", "80"))))
+        // the data's refusal comes first, before an input field is read
+        .and(
+          expect.same(Left(GasRatios.Error.UnusedData("io", Work.DecodeData, Preview.of("1"))), tasks(io(Work.DecodeData, "8g", "80", "1")))
+        )
+        .and(expect.same(Left(GasRatios.Error.Hex("io", Preview.of("zz"))), tasks(io(Work.DecodeProgram, one.toHex, "zz"))))
+        .and(
+          expect.same(
+            Left(GasRatios.Error.RecipeWork("io", Work.EncodeResult)),
+            tasks(io(Work.EncodeResult, "{\"var\":\"a0\"}", "null", "dedup:int:5:ascending"))
+          )
+        )
+        .and(
+          expect.same(
+            Left(GasRatios.Error.Unevaluated("io", failed)),
+            tasks(io(Work.EncodeResult, "{\"+\":[1,\"x\"]}", "null", "{}"))
+          )
+        )
+        .and(expect.same(JlvmErrorKind.Type, failed.kind))
+        .and(
+          expect.same(
+            Right(Cbor.decode(ByteVector(0xff)).map(_.weight)),
+            prepare(io(Work.DecodeData, "ff", "80")).map(p => GasRatios.perform(jlvm, p.program))
+          )
+        )
+        .and(expect(Cbor.decode(ByteVector(0xff)).isLeft))
+    }
   }
 
   pureTest("each override has its exact ordered reference violations") {
@@ -101,18 +167,31 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   }
 
   pureTest("gas case input reports the exact invalid field and preserves valid fields") {
-    val valid = GasCases.GasCase("name", "group", "program", "baseline", "data", -2L)
+    val valid = GasCase("name", "group", "program", "baseline", "data", -2L)
+    val io = valid.copy(work = Work.EncodeResult)
     expect
       .same(Right(valid), GasRatios.parseCase(valid.line))
+      .and(expect.same(Right(io), GasRatios.parseCase(io.line)))
+      .and(expect.same("name\tgroup\t-2\tprogram\tbaseline\tdata\tencode-result", io.line))
       .and(expect.same(Left(GasRatios.Error.FieldCount(2)), GasRatios.parseCase("name\tgroup")))
+      .and(expect.same(Left(GasRatios.Error.FieldCount(6)), GasRatios.parseCase("name\tgroup\t0\tprogram\tbaseline\tdata")))
       .and(
-        expect
-          .same(Left(GasRatios.Error.InvalidAdjustment(Preview.of("x"))), GasRatios.parseCase("name\tgroup\tx\tprogram\tbaseline\tdata"))
+        expect.same(
+          Left(GasRatios.Error.InvalidAdjustment(Preview.of("x"))),
+          GasRatios.parseCase("name\tgroup\tx\tprogram\tbaseline\tdata\tevaluate")
+        )
       )
+      .and(
+        expect.same(
+          Left(GasRatios.Error.InvalidWork(Preview.of("encode"))),
+          GasRatios.parseCase("name\tgroup\t0\tprogram\tbaseline\tdata\tencode")
+        )
+      )
+      .and(expect.same(Work.values.toList.map(w => Work.fromWire(w.wire)), Work.values.toList.map(Some(_))))
   }
 
   pureTest("case names are identities: a repeated name is refused with every repeated name, sorted") {
-    def named(name: String) = GasCases.GasCase(name, "g", "p", "b", "d", 0L)
+    def named(name: String) = GasCase(name, "g", "p", "b", "d", 0L)
     val cases = List(named("b"), named("a"), named("b"), named("c"), named("a"))
     expect
       .same(Left(GasRatios.Error.DuplicateNames(List("a", "b"))), GasRatios.distinct(cases))

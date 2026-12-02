@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# One calibration job: one shape, one backend, on one machine, from a bundle (bundle.sh). It records the machine
-# (environment.txt, cpu-model, libc), checks the shape's exact outcome, and then either measures `processes` processes
-# (measure) or stops there (capacity: whether the JVM evaluates the shape in its heap at all). Each command's exit
+# One calibration job: one shape (a token, shape.py: a deduplication input or a suite of named cases), one backend, on
+# one machine, from a bundle (bundle.sh). It records the machine (environment.txt, cpu-model, libc), checks the shape's
+# exact outcome, and then either measures `processes` processes (measure) or stops there (capacity: whether the JVM
+# evaluates the shape in its heap at all). Each command's exit
 # status and wall time go to status.tsv, the pinned CPU's /proc/stat line before and after each process to stat.tsv,
 # and the JVM's collections to *.gc. A process that fails or times out keeps its output as *.incomplete: it is evidence,
 # never a timing. A check that exits nonzero or lacks its exact rows (status.tsv `check-exact` 1) measures nothing, and
@@ -9,15 +10,15 @@
 # a failed `campaign.py --confirm`. ratios.py's table of the complete processes is summary.tsv; `outcome` is a line
 # for people, which no tool reads.
 #
-# usage: tools/gas/job.sh <bundle> <out> <measure|capacity> <jvm|rust> <kind> <count> <order> <op> <rounds> <processes> <heap GiB>
+# usage: tools/gas/job.sh <bundle> <out> <measure|capacity> <jvm|rust> <shape> <rounds> <processes> <heap GiB>
 #   CPU=<n> pins (default: the last CPU this process may run on); PROCESS_TIMEOUT and CHECK_TIMEOUT bound each command
 #   (seconds); JOB_ID names the job in job.json (default: the out directory's name).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-[[ $# -eq 11 ]] || { sed -n 's/^# usage: //p' "$0" >&2; exit 2; }
+[[ $# -eq 8 ]] || { sed -n 's/^# usage: //p' "$0" >&2; exit 2; }
 bundle=$(realpath "$1")
 out=$(realpath -m "$2")
-mode=$3 backend=$4 kind=$5 count=$6 order=$7 op=$8 rounds=$9 processes=${10} heap=${11}
+mode=$3 backend=$4 shape=$5 rounds=$6 processes=$7 heap=$8
 case "$mode/$backend" in measure/jvm | measure/rust | capacity/jvm) ;; *) echo "unknown mode/backend $mode/$backend" >&2; exit 2 ;; esac
 cpu=${CPU:-$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')}
 process_timeout=${PROCESS_TIMEOUT:-18000}
@@ -33,7 +34,7 @@ measure_args=("$rounds" '' "$out/cases.tsv" "$heap")
 
 {
   echo "commit $(cat "$bundle/commit")"
-  echo "job $mode $backend $kind $count $order $op rounds=$rounds processes=$processes heap=${heap}g cpu=$cpu"
+  echo "job $mode $backend $shape rounds=$rounds processes=$processes heap=${heap}g cpu=$cpu"
   date -u '+start %Y-%m-%dT%H:%M:%SZ'
   uname -a
   ldd --version | sed -n 1p
@@ -45,11 +46,11 @@ measure_args=("$rounds" '' "$out/cases.tsv" "$heap")
 } > "$out/environment.txt" 2>&1
 awk -F': ' -v c="$cpu" '/^processor/ { p = $2 } /^model name/ && p == c { print $2; exit }' /proc/cpuinfo > "$out/cpu-model"
 getconf GNU_LIBC_VERSION > "$out/libc"
-python3 - "$out/job.json" "${JOB_ID:-$(basename "$out")}" "$mode" "$backend" "$kind" "$count" "$order" "$op" "$rounds" "$processes" "$heap" <<'JOB'
+python3 - "$out/job.json" "${JOB_ID:-$(basename "$out")}" "$mode" "$backend" "$shape" "$rounds" "$processes" "$heap" <<'JOB'
 import json, sys
-path, id, mode, backend, kind, count, order, op, rounds, processes, heap = sys.argv[1:]
-json.dump(dict(id=id, mode=mode, backend=backend, kind=kind, count=int(count), order=order, op=op, rounds=int(rounds),
-               processes=int(processes), heap=int(heap)), open(path, 'w'))
+path, id, mode, backend, shape, rounds, processes, heap = sys.argv[1:]
+json.dump(dict(id=id, mode=mode, backend=backend, shape=shape, rounds=int(rounds), processes=int(processes), heap=int(heap)),
+          open(path, 'w'))
 JOB
 printf 'label\tstatus\tseconds\n' > "$out/status.tsv"
 printf 'label\tcpu\tuser\tnice\tsystem\tidle\tiowait\tirq\tsoftirq\tsteal\n' > "$out/stat.tsv"
@@ -68,10 +69,10 @@ run() {
   return "$status"
 }
 
-python3 "$here/shape.py" "$bundle/all-cases.tsv" "$out/cases.tsv" "$kind" "$count" "$order" "$op"
+python3 "$here/shape.py" "$bundle/all-cases.tsv" "$out/cases.tsv" "$shape"
 
-# the check asserts the exact dedup outcome (first occurrences for unique, true for intersect) and prints one row per
-# case: its exact name, in order, a whole-number charge and `ok`
+# the check asserts the exact dedup outcome (first occurrences for unique, true for intersect) and that every other work
+# completes, and prints one row per case: its exact name, in order, a whole-number charge and `ok`
 checked() {
   awk -F '\t' 'NR == FNR { name[FNR] = $1; n = FNR; next }
     NF != 3 || $1 != name[FNR] || $2 !~ /^-?[0-9]+$/ || $3 != "ok" { bad = 1 }

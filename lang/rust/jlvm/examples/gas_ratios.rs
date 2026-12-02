@@ -9,6 +9,11 @@
 //! alone, each row after a probe, are its clean baselines: work that both baselines of an occurrence carry in most
 //! rounds cannot move them.
 //!
+//! A case's seventh field names what it times (`GasCases.Work`): an evaluation, or a node's work on an evaluation's
+//! inputs (a program's text or canonical form parsed or decoded and compiled, the data's encoding or text read) or on
+//! its result (its encoded length measured as the result charge measures it, then encoded). Only an evaluation is
+//! charged by its gas; any other case is charged its adjustment, schedule v2's charge for the work.
+//!
 //! The system allocator defers work: glibc keeps freed small blocks in fastbins and consolidates them only when a later
 //! request needs it, so a case that frees millions of small keys hands tens of milliseconds to whichever batch next
 //! asks for a large block. Every batch is therefore followed by a settle, one large allocation that forces that work,
@@ -34,9 +39,12 @@ use alloc::collections::BTreeMap;
 use core::num::ParseIntError;
 use std::time::Instant;
 
+use dilf4s_core::cbor::{self, TooLarge};
+use dilf4s_core::hash::HashError;
 use dilf4s_core::{CanonicalError, Preview};
 use dilf4s_jlvm::{
-    Compiled, Config, CryptoFailure, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Value, parse, parse_value,
+    Compiled, Config, CryptoFailure, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Value, decode, parse,
+    parse_value,
 };
 
 /// Each batch of a unit takes at least this many nanoseconds (`GasRatios.Target`).
@@ -52,6 +60,58 @@ const PROTOCOL: &str = "gross 3";
 const CLEAN_BATCHES: usize = 15;
 /// Untimed probes before a case's clean rows, so their probes run at the speed the rounds' do (`GasRatios.ProbeWarmup`).
 const PROBE_WARMUP: usize = 1024;
+/// The reference's encoding ceiling, `2^31 - 9` bytes (`Cbor.MaxEncodedBytes`), within which a result is measured and
+/// encoded as the result charge measures it.
+const MAX_ENCODED_BYTES: usize = (1 << 31) - 9;
+
+/// What a case times (`GasCases.Work`), from its seventh field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Work {
+    /// The program, evaluated against the data.
+    Evaluate,
+    /// The program field, a program's JSON text, parsed and compiled.
+    ParseProgram,
+    /// The program field, a program's canonical form in hex, decoded and compiled.
+    DecodeProgram,
+    /// The program field, a value's canonical encoding in hex, decoded.
+    DecodeData,
+    /// The program field, a value's JSON surface text, parsed.
+    ParseData,
+    /// The program's value, evaluated once against the data before anything is timed, measured and encoded.
+    EncodeResult,
+}
+
+fn work(text: &str) -> Result<Work, CaseError> {
+    match text {
+        "evaluate" => Ok(Work::Evaluate),
+        "parse-program" => Ok(Work::ParseProgram),
+        "decode-program" => Ok(Work::DecodeProgram),
+        "decode-data" => Ok(Work::DecodeData),
+        "parse-data" => Ok(Work::ParseData),
+        "encode-result" => Ok(Work::EncodeResult),
+        other => Err(CaseError::Work(Preview::of(other))),
+    }
+}
+
+/// One evaluation's work, prepared from a case's program or baseline field as its [`Work`] reads it
+/// (`GasRatios.Task`).
+enum Task {
+    Evaluation(Compiled),
+    ProgramText(String),
+    ProgramForm(Vec<u8>),
+    DataEncoding(Vec<u8>),
+    DataText(String),
+    Result(Value),
+}
+
+/// Why a task's work did not complete: `check` then refuses the case with it.
+#[derive(Debug)]
+#[allow(dead_code, reason = "the payloads are read through Debug, when the harness panics with them")]
+enum Refusal {
+    Jlvm(JlvmError),
+    Canonical(CanonicalError),
+    TooLarge(TooLarge),
+}
 
 /// How a deduplication case's values are generated (`DedupInputs.Kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,10 +158,15 @@ enum InputError {
 enum CaseError {
     FieldCount(usize),
     Adjust(ParseIntError),
+    Work(Preview),
     Program(JlvmError),
     Baseline(JlvmError),
     Data(InputError),
     DedupGroup(Preview),
+    Hex(HashError),
+    UnusedData(Work, Preview),
+    RecipeWork(Work),
+    Unevaluated(JlvmError),
 }
 
 /// Why a run is refused.
@@ -115,6 +180,7 @@ enum UsageError {
     Case(usize, CaseError),
     MissingUnits,
     UnexpectedDedup(Box<Mismatch>),
+    Refused(String, Refusal),
     Native(CryptoFailure),
 }
 
@@ -137,8 +203,8 @@ struct Case {
     name: String,
     group: String,
     adjust: u64,
-    program: Compiled,
-    baseline: Compiled,
+    program: Task,
+    baseline: Task,
     data: Value,
     dedup: Option<Expectation>,
 }
@@ -147,30 +213,65 @@ fn compile(text: &str) -> Result<Compiled, JlvmError> {
     parse(text).and_then(Compiled::new)
 }
 
-fn case(line: &str) -> Result<Case, CaseError> {
+/// A case's line, read and prepared as `GasRatios.prepare` prepares it: an evaluation reads its data (a deduplication
+/// recipe brings its exact expectation); a result's program and baseline are evaluated here, once, against surface
+/// data; an input's work reads its fields alone, and its data must be `null`.
+fn case(b: &Bench, line: &str) -> Result<Case, CaseError> {
     let f: Vec<&str> = line.split('\t').collect();
-    let [name, group, adjust, program, baseline, data] = f.as_slice() else {
+    let [name, group, adjust, program, baseline, data, work_text] = f.as_slice() else {
         return Err(CaseError::FieldCount(f.len()));
     };
+    let adjust = adjust.parse().map_err(CaseError::Adjust)?;
+    let work = work(work_text)?;
     let recipe = data.strip_prefix("dedup:");
-    let dedup = recipe
-        .map(|_| match Op::from_wire(group) {
-            Some(Op::Unique) => Ok(Expectation::FirstOccurrences),
-            Some(Op::Intersect) => Ok(Expectation::Holds),
-            _ => Err(CaseError::DedupGroup(Preview::of(group))),
-        })
-        .transpose()?;
-    Ok(Case {
-        name: (*name).to_owned(),
-        group: (*group).to_owned(),
-        adjust: adjust.parse().map_err(CaseError::Adjust)?,
-        program: compile(program).map_err(CaseError::Program)?,
-        baseline: compile(baseline).map_err(CaseError::Baseline)?,
-        data: recipe
-            .map_or_else(|| parse_value(data).map_err(InputError::Surface), dedup_input)
-            .map_err(CaseError::Data)?,
-        dedup,
-    })
+    let input =
+        || recipe.map_or_else(|| parse_value(data).map_err(InputError::Surface), dedup_input).map_err(CaseError::Data);
+    let unused = || if *data == "null" { Ok(()) } else { Err(CaseError::UnusedData(work, Preview::of(data))) };
+    let hex = |text: &str| dilf4s_core::hex::decode(text).map_err(CaseError::Hex);
+    let (program, baseline, data, dedup) = match work {
+        Work::Evaluate => {
+            let dedup = recipe
+                .map(|_| match Op::from_wire(group) {
+                    Some(Op::Unique) => Ok(Expectation::FirstOccurrences),
+                    Some(Op::Intersect) => Ok(Expectation::Holds),
+                    _ => Err(CaseError::DedupGroup(Preview::of(group))),
+                })
+                .transpose()?;
+            let p = compile(program).map_err(CaseError::Program)?;
+            let q = compile(baseline).map_err(CaseError::Baseline)?;
+            (Task::Evaluation(p), Task::Evaluation(q), input()?, dedup)
+        }
+        Work::EncodeResult => {
+            let p = compile(program).map_err(CaseError::Program)?;
+            let q = compile(baseline).map_err(CaseError::Baseline)?;
+            if recipe.is_some() {
+                return Err(CaseError::RecipeWork(work));
+            }
+            let data = input()?;
+            let value = |c: &Compiled| {
+                b.jlvm.evaluate_compiled(c, &data, &b.env, &b.config).result.map_err(CaseError::Unevaluated)
+            };
+            let (v, w) = (value(&p)?, value(&q)?);
+            (Task::Result(v), Task::Result(w), Value::Null, None)
+        }
+        Work::ParseProgram => {
+            unused()?;
+            (Task::ProgramText((*program).to_owned()), Task::ProgramText((*baseline).to_owned()), Value::Null, None)
+        }
+        Work::ParseData => {
+            unused()?;
+            (Task::DataText((*program).to_owned()), Task::DataText((*baseline).to_owned()), Value::Null, None)
+        }
+        Work::DecodeProgram => {
+            unused()?;
+            (Task::ProgramForm(hex(program)?), Task::ProgramForm(hex(baseline)?), Value::Null, None)
+        }
+        Work::DecodeData => {
+            unused()?;
+            (Task::DataEncoding(hex(program)?), Task::DataEncoding(hex(baseline)?), Value::Null, None)
+        }
+    };
+    Ok(Case { name: (*name).to_owned(), group: (*group).to_owned(), adjust, program, baseline, data, dedup })
 }
 
 fn kind(text: &str) -> Result<Kind, InputError> {
@@ -289,16 +390,39 @@ fn settle() -> f64 {
 }
 
 impl Bench {
-    fn gas(&self, c: &Case, p: &Compiled) -> u64 {
-        self.jlvm.evaluate_compiled(p, &c.data, &self.env, &self.config).gas_used.value()
+    /// What `task` does once (`GasRatios.perform`): an evaluation's gas used, or a number the work computed (a weight, a
+    /// length), so the batches sum something from each and none is dropped.
+    fn perform(&self, c: &Case, task: &Task) -> Result<u64, Refusal> {
+        match task {
+            Task::Evaluation(p) => {
+                Ok(self.jlvm.evaluate_compiled(p, &c.data, &self.env, &self.config).gas_used.value())
+            }
+            Task::ProgramText(text) => parse(text).and_then(Compiled::new).map(|_| 1).map_err(Refusal::Jlvm),
+            Task::ProgramForm(bytes) => decode(bytes).and_then(Compiled::new).map(|_| 1).map_err(Refusal::Jlvm),
+            Task::DataEncoding(bytes) => cbor::decode(bytes).map(|v| v.weight()).map_err(Refusal::Canonical),
+            Task::DataText(text) => parse_value(text).map(|v| v.weight()).map_err(Refusal::Jlvm),
+            Task::Result(v) => cbor::encoded_len_within(v, MAX_ENCODED_BYTES)
+                .and_then(|n| cbor::encode_within(v, MAX_ENCODED_BYTES).map(|e| n + e.len()))
+                .map(|n| n as u64)
+                .map_err(Refusal::TooLarge),
+        }
     }
 
+    fn gas(&self, c: &Case, task: &Task) -> u64 {
+        self.perform(c, task).unwrap_or(u64::MAX)
+    }
+
+    /// An evaluation's charge is its gas used net of its baseline's, plus the adjustment; any other work's is the
+    /// adjustment.
     fn charged(&self, c: &Case) -> u64 {
-        self.gas(c, &c.program) - self.gas(c, &c.baseline) + c.adjust
+        match (&c.program, &c.baseline) {
+            (Task::Evaluation(_), Task::Evaluation(_)) => self.gas(c, &c.program) - self.gas(c, &c.baseline) + c.adjust,
+            _ => c.adjust,
+        }
     }
 
     /// A batch of `n`, then its settle.
-    fn batch(&self, c: &Case, p: &Compiled, n: u64) -> Batch {
+    fn batch(&self, c: &Case, p: &Task, n: u64) -> Batch {
         let start = Instant::now();
         let sink = (0..n).fold(0u64, |s, _| s.wrapping_add(self.gas(c, p)));
         let ns = start.elapsed().as_nanos() as f64;
@@ -315,7 +439,7 @@ impl Bench {
     /// The batch size that takes at least `target` nanoseconds, doubling from 1, judged by the fastest of three
     /// batches at each size (`tries`, as `GasRatios.size`): one interrupted batch cannot stop the doubling early. The
     /// warm-up only needs the work done, once per size.
-    fn size(&self, c: &Case, p: &Compiled, target: f64, tries: usize) -> u64 {
+    fn size(&self, c: &Case, p: &Task, target: f64, tries: usize) -> u64 {
         let mut n = 1u64;
         while (0..tries).map(|_| self.batch(c, p, n).per_eval).fold(f64::INFINITY, f64::min) * (n as f64) < target
             && n < (1 << 24)
@@ -362,28 +486,39 @@ impl Bench {
     }
 }
 
+/// What `check` prints for a case (`GasRatios.checked`): an evaluation's outcome (`ok`, `false` or its error kind), held
+/// to a deduplication recipe's exact expectation; any other work's `ok`, once its program's and its baseline's work
+/// both complete. Work that is refused fails the check with its typed cause.
+fn checked(b: &Bench, c: &Case) -> Result<String, UsageError> {
+    let (Task::Evaluation(program), Task::Evaluation(baseline)) = (&c.program, &c.baseline) else {
+        b.perform(c, &c.program)
+            .and_then(|_| b.perform(c, &c.baseline))
+            .map_err(|e| UsageError::Refused(c.name.clone(), e))?;
+        return Ok(String::from("ok"));
+    };
+    let o = b.jlvm.evaluate_compiled(program, &c.data, &b.env, &b.config);
+    if let Some(expectation) = c.dedup {
+        let expected = match expectation {
+            Expectation::FirstOccurrences => b.jlvm.evaluate_compiled(baseline, &c.data, &b.env, &b.config).result,
+            Expectation::Holds => Ok(Value::Bool(true)),
+        };
+        if o.result != expected {
+            return Err(UsageError::UnexpectedDedup(Box::new(Mismatch {
+                case: c.name.clone(),
+                expected,
+                actual: o.result,
+            })));
+        }
+    }
+    Ok(o.result.as_ref().map_or_else(
+        |e| format!("error {}", e.kind()),
+        |v| String::from(if *v == Value::Bool(false) { "false" } else { "ok" }),
+    ))
+}
+
 fn check(b: &Bench, cases: &[Case]) -> Result<(), UsageError> {
     for c in cases {
-        let o = b.jlvm.evaluate_compiled(&c.program, &c.data, &b.env, &b.config);
-        if let Some(expectation) = c.dedup {
-            let expected = match expectation {
-                Expectation::FirstOccurrences => {
-                    b.jlvm.evaluate_compiled(&c.baseline, &c.data, &b.env, &b.config).result
-                }
-                Expectation::Holds => Ok(Value::Bool(true)),
-            };
-            if o.result != expected {
-                return Err(UsageError::UnexpectedDedup(Box::new(Mismatch {
-                    case: c.name.clone(),
-                    expected,
-                    actual: o.result,
-                })));
-            }
-        }
-        let result = o.result.as_ref().map_or_else(
-            |e| format!("error {}", e.kind()),
-            |v| String::from(if *v == Value::Bool(false) { "false" } else { "ok" }),
-        );
+        let result = checked(b, c)?;
         println!("{}\t{}\t{result}", c.name, b.charged(c));
     }
     Ok(())
@@ -445,17 +580,17 @@ fn run(args: &[String]) -> Result<(), UsageError> {
     };
     let filter = args.get(3).cloned().unwrap_or_default();
     let text = std::fs::read_to_string(path).map_err(UsageError::Read)?;
-    let cases: Vec<Case> = text
-        .lines()
-        .filter(|l| !l.is_empty())
-        .enumerate()
-        .map(|(i, l)| case(l).map_err(|e| UsageError::Case(i + 1, e)))
-        .collect::<Result<_, _>>()?;
     let b = Bench {
         jlvm: Jlvm::new(Native::new().map_err(UsageError::Native)?),
         env: BTreeMap::new(),
         config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V1 },
     };
+    let cases: Vec<Case> = text
+        .lines()
+        .filter(|l| !l.is_empty())
+        .enumerate()
+        .map(|(i, l)| case(&b, l).map_err(|e| UsageError::Case(i + 1, e)))
+        .collect::<Result<_, _>>()?;
     // what each case is charged, and what its program evaluates to: a case that fails early times no operation
     match mode {
         Mode::Check => check(&b, &cases),

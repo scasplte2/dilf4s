@@ -17,6 +17,22 @@ Largest individual arrays within the canonical weight cap have 16777215 integers
 prefix texts. Host data exposes the same array as `a0` and `a1`; each input array fits the value cap independently.
 These are deliberately above the default evaluation gas budget: measurement uses the harness's maximum gas limit.
 
+A calibration job times one shape, written as a token (`shape.py`): `dedup:<kind>:<count>:<order>:<op>` is one such
+input, and `suite:<name>` a fixed list of named cases of the export, timed one after another in each process: the
+shapes behind schedule v2's provisional prices (docs/specs/jlvm.md §7). `io-decode`, `io-parse`, `io-rational`,
+`io-exponent` and `io-result` time a node's work on an evaluation's inputs and result (`IoCases`); `extrema`, `frames`
+and `map-bound` the `min`/`max` accumulator, the frame search of a plain path inside callbacks and `map`'s running
+weight; `ed25519` strict and ZIP-215 verification. `shape.py --verify` checks that every suite's names are in an export,
+each once.
+
+A case's seventh field names the work it times (`GasCases.Work`): an evaluation (`evaluate`), or a node's work on an
+input or a result: a program's text parsed and compiled (`parse-program`), its canonical form decoded and compiled
+(`decode-program`), a value's encoding decoded (`decode-data`) or its JSON surface text parsed (`parse-data`), or a
+program's value (evaluated once, before anything is timed) measured as the result charge measures it and encoded
+(`encode-result`). The program and baseline fields hold that input, in hex for an encoding. An evaluation is charged its
+gas; any other work is charged its adjustment, schedule v2's charge for the difference between program and baseline at
+the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple.
+
 Parsing and constructing input are outside the timed section. The baseline is one `a0` lookup; intersection also
 includes its second lookup. For `repeated` unique, the baseline looks up `a2` instead. Checks assert that `unique`
 returns the exact first occurrences and `intersect` returns true. Java uses a fixed 4 GiB heap, pre-touch and Serial GC
@@ -75,8 +91,8 @@ reversed and permuted inputs, and separately assess duplicate-heavy inputs befor
 
 `.github/workflows/gas-calibration.yml` runs a campaign when a branch named `calibration/<name>` is pushed, and never
 otherwise. `plan.py` expands that branch's `campaign.json` into independent jobs: `measure` groups (backends × kinds ×
-counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB) and
-`capacity` groups (one JVM check per operation and heap). One job builds the bundle (`bundle.sh`: classpath, Rust
+counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB),
+`suites` groups (backends × suites, with the same fields) and `capacity` groups (one JVM check per operation and heap). One job builds the bundle (`bundle.sh`: classpath, Rust
 harness, exported cases, commit), so every job times the same binaries; each measuring job runs `job.sh` and uploads
 its directory (a measuring job fails when its check, every process, its analysis or `campaign.py --confirm` fails; a
 capacity job's failed check is its result); the summary job runs `campaign.py` over all of them and the plan, so a job without an artifact is
@@ -87,7 +103,7 @@ protocols, flagged).
 
 Hosted runners are shared virtual machines of varying CPU models, not a quiet machine. Their results hold only as
 ratios to the anchor measured in the same process, interleaved round by round, over many independent jobs.
-`job.sh` records each job's CPU model and the time stolen from its pinned CPU, and `campaign.py` reports every shape
-per CPU model and for all together: the highest process with its interval, the median process with a bootstrap
+`job.sh` records each job's CPU model and the time stolen from its pinned CPU, and `campaign.py` reports every case
+(each of a suite's under its own name) per CPU model and for all together: the highest process with its interval, the median process with a bootstrap
 interval over processes, spread within and between jobs, rejections and flags. Delete a `calibration/*` branch once
 its artifacts are downloaded.
