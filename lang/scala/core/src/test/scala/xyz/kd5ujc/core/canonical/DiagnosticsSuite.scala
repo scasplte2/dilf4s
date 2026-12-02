@@ -169,7 +169,12 @@ object DiagnosticsSuite extends SimpleIOSuite {
         refusals.take(4)
       )
       // past the one digit it reads beyond the width, the text is not read: its length refuses it, whatever follows
-      .and(expect.same(List(Left(HashError.InvalidLength(xyz.kd5ujc.core.hash.HashAlgorithm.Sha256, 32, (65L + Huge + 1L) / 2L))), refusals.drop(4)))
+      .and(
+        expect.same(
+          List(Left(HashError.InvalidLength(xyz.kd5ujc.core.hash.HashAlgorithm.Sha256, 32, (65L + Huge + 1L) / 2L))),
+          refusals.drop(4)
+        )
+      )
       .and(refusals.foldMap(r => bounded("digest hex", r.fold(_.toString, _.toString))))
   }
 }

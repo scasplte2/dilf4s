@@ -152,3 +152,20 @@ fn a_1_mib_digest_hex_is_refused_by_its_width_holding_sizes_only() {
     assert_eq!(past.kind(), HashErrorKind::InvalidLength);
     bounded("digest hex", &rendered(&past));
 }
+
+#[test]
+fn hash_refusals_name_their_algorithm_as_a_typed_member() {
+    assert_eq!(
+        HashAlgorithm::Sha3_512.digest_from_hex("ab"),
+        Err(HashError::InvalidLength { algorithm: HashAlgorithm::Sha3_512, expected: 64, actual: 1 })
+    );
+    assert_eq!(
+        HashAlgorithm::Blake2b512.expand_message_xmd(&[], &[], 32),
+        Err(HashError::InvalidExpansion {
+            refusal: dilf4s_core::hash::ExpansionRefusal::EmptyDst,
+            algorithm: HashAlgorithm::Blake2b512,
+            limit: 16_320,
+        })
+    );
+    assert_eq!(HashAlgorithm::ALL.map(HashAlgorithm::name), HashAlgorithm::ALL.map(HashAlgorithm::wire));
+}
