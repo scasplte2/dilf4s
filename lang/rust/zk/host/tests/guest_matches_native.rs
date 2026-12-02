@@ -573,8 +573,8 @@ fn the_jlvm_sample_keeps_every_warning_row() {
             _ => None,
         })
         .collect();
-    assert_eq!(warnings.len(), 7, "every warning-bearing row is executed");
-    assert_eq!(warnings.iter().map(|w| w.len()).sum::<usize>(), 71, "all warning entries are checked");
+    assert_eq!(warnings.len(), 8, "every warning-bearing row is executed");
+    assert_eq!(warnings.iter().map(|w| w.len()).sum::<usize>(), 72, "all warning entries are checked");
 }
 
 #[test]
