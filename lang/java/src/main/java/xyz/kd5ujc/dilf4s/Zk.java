@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
@@ -27,25 +29,27 @@ public final class Zk {
   public static final BigInteger SP1_VK_ROOT = Proofs.Sp1VkRoot();
 
   /**
-   * {@code a + b} in G1.
+   * {@code left + right} in G1.
    *
-   * @param a 64 bytes
-   * @param b 64 bytes
+   * @param left 64 bytes
+   * @param right 64 bytes
    * @return the sum, or the refusal
    */
-  public static Result<byte[], ZkError> add(byte[] a, byte[] b) {
-    return a == null || b == null ? Result.err(Wrap.nullArgument("two points")) : Proofs.bn254Add(a, b);
+  public static Result<byte[], ZkError> add(byte[] left, byte[] right) {
+    return Args.of(LEFT, left).and(RIGHT, right)
+      .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Add(left, right));
   }
 
   /**
-   * {@code k * p} in G1.
+   * {@code scalar * point} in G1.
    *
-   * @param p 64 bytes
-   * @param k 32 bytes, big-endian
+   * @param point 64 bytes
+   * @param scalar 32 bytes, big-endian
    * @return the product, or the refusal
    */
-  public static Result<byte[], ZkError> mul(byte[] p, byte[] k) {
-    return p == null || k == null ? Result.err(Wrap.nullArgument("a point and a scalar")) : Proofs.bn254Mul(p, k);
+  public static Result<byte[], ZkError> mul(byte[] point, byte[] scalar) {
+    return Args.of(POINT, point).and(SCALAR, scalar)
+      .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Mul(point, scalar));
   }
 
   /**
@@ -55,9 +59,8 @@ public final class Zk {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, ZkError> pairing(List<Map.Entry<byte[], byte[]>> pairs) {
-    return pairs == null || pairs.stream().anyMatch(e -> e == null || e.getKey() == null || e.getValue() == null)
-      ? Result.err(Wrap.nullArgument("pairs"))
-      : Proofs.bn254Pairing(pairs.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList());
+    return Args.of(PAIRS, pairs).entries(PAIRS, pairs)
+      .then(ZkError.TypeMismatch::new, () -> Proofs.bn254Pairing(pairs.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList()));
   }
 
   /**
@@ -69,9 +72,8 @@ public final class Zk {
    * @return {@link Verified}, or the refusal
    */
   public static Result<Verified, Groth16Error> sp1Verify(byte[] programVKey, byte[] publicValues, byte[] proof) {
-    return programVKey == null || publicValues == null || proof == null
-      ? Result.err(Wrap.nullArgument("a key, public values and a proof"))
-      : Proofs.sp1Verify(programVKey, publicValues, proof);
+    return Args.of(PROGRAM_VKEY, programVKey).and(PUBLIC_VALUES, publicValues).and(PROOF, proof)
+      .then(Groth16Error.TypeMismatch::new, () -> Proofs.sp1Verify(programVKey, publicValues, proof));
   }
 
   /**
@@ -81,6 +83,7 @@ public final class Zk {
    * @return the digest, or {@code TypeMismatch} for null
    */
   public static Result<BigInteger, Groth16Error> sp1PublicValuesHash(byte[] publicValues) {
-    return publicValues == null ? Result.err(Wrap.nullArgument("public values")) : Result.ok(Proofs.sp1HashPublicValues(publicValues));
+    return Args.of(PUBLIC_VALUES, publicValues)
+      .then(Groth16Error.TypeMismatch::new, () -> Result.ok(Proofs.sp1HashPublicValues(publicValues)));
   }
 }

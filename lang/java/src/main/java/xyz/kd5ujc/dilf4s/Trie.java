@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -78,10 +80,6 @@ public final class Trie {
     return Proofs.variable(maxBytes).map(KeyMode::new);
   }
 
-  private static boolean anyNullEntry(List<? extends Map.Entry<byte[], ?>> entries) {
-    return entries == null || entries.stream().anyMatch(e -> e == null || e.getKey() == null || e.getValue() == null);
-  }
-
   /**
    * A value's hash in a trie: the tagged hash of its commitment ({@link ValueCommitment}).
    *
@@ -90,9 +88,8 @@ public final class Trie {
    * @return the hash, or {@code TooLarge}
    */
   public static Result<byte[], EncodeError> valueHash(Hashing.Algorithm algorithm, Value value) {
-    return algorithm == null || value == null
-      ? Result.err(Wrap.nullArgument("an algorithm and a value"))
-      : Proofs.trieValue(algorithm, Wrap.scala(value));
+    return Args.of(ALGORITHM, algorithm).and(VALUE, value)
+      .then(EncodeError.TypeMismatch::new, () -> Proofs.trieValue(algorithm, Wrap.scala(value)));
   }
 
   /**
@@ -104,9 +101,8 @@ public final class Trie {
    * @return the root, or the refusal
    */
   public static Result<byte[], TrieError> root(Hashing.Algorithm algorithm, KeyMode mode, List<Map.Entry<byte[], byte[]>> entries) {
-    return algorithm == null || mode == null || anyNullEntry(entries)
-      ? Result.err(Wrap.nullArgument("an algorithm, a mode and entries"))
-      : Proofs.trieRoot(algorithm, mode.scala, entries.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList());
+    return Args.of(ALGORITHM, algorithm).and(MODE, mode).and(ENTRIES, entries).entries(ENTRIES, entries)
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRoot(algorithm, mode.scala, entries.stream().map(e -> Map.entry(e.getKey().clone(), e.getValue().clone())).toList()));
   }
 
   /** What a verified proof says of one key. */
@@ -203,7 +199,8 @@ public final class Trie {
      * @return the lookup, or the refusal of a key the mode does not accept
      */
     public Result<Lookup, TrieError> lookup(byte[] key) {
-      return key == null ? Result.err(Wrap.nullArgument("a key")) : scala.lookup(key);
+      return Args.of(KEY, key)
+        .then(TrieError.TypeMismatch::new, () -> scala.lookup(key));
     }
 
     /**
@@ -214,7 +211,8 @@ public final class Trie {
      * @return the listing, empty when not covered, or {@code TypeMismatch} for a null prefix
      */
     public Result<Optional<List<Entry>>, TrieError> prefix(byte[] prefix) {
-      return prefix == null ? Result.err(Wrap.nullArgument("a prefix")) : Result.ok(scala.prefix(prefix).map(List::copyOf));
+      return Args.of(PREFIX, prefix)
+        .then(TrieError.TypeMismatch::new, () -> Result.ok(scala.prefix(prefix).map(List::copyOf)));
     }
 
     /**
@@ -225,9 +223,8 @@ public final class Trie {
      * @return the listing, empty when not covered, or {@code TypeMismatch} for a null argument
      */
     public Result<Optional<List<Entry>>, TrieError> range(byte[] from, Optional<byte[]> until) {
-      return from == null || until == null
-        ? Result.err(Wrap.nullArgument("bounds"))
-        : Result.ok(scala.range(from, until.map(byte[]::clone)).map(List::copyOf));
+      return Args.of(FROM, from).and(UNTIL, until)
+        .then(TrieError.TypeMismatch::new, () -> Result.ok(scala.range(from, until.map(byte[]::clone)).map(List::copyOf)));
     }
   }
 
@@ -243,9 +240,8 @@ public final class Trie {
    * @return the verified proof, or the refusal
    */
   public static Result<Verified, TrieError> check(Hashing.Algorithm algorithm, KeyMode mode, byte[] root, Value proof) {
-    return algorithm == null || mode == null || root == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a mode, a root and a proof"))
-      : Proofs.trieCheck(algorithm, mode.scala, root, Wrap.scala(proof)).map(Verified::new);
+    return Args.of(ALGORITHM, algorithm).and(MODE, mode).and(ROOT, root).and(PROOF, proof)
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieCheck(algorithm, mode.scala, root, Wrap.scala(proof)).map(Verified::new));
   }
 
   /**
@@ -260,9 +256,13 @@ public final class Trie {
    * @return the verdict, or the refusal
    */
   public static Result<Boolean, TrieError> verify(Hashing.Algorithm algorithm, KeyMode mode, byte[] root, byte[] key, Optional<Value> claim, Value proof) {
-    return algorithm == null || mode == null || root == null || key == null || claim == null || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a mode, a root, a key, a claim and a proof"))
-      : Proofs.trieVerify(algorithm, mode.scala, root, key, claim.map(Wrap::scala), Wrap.scala(proof));
+    return Args.of(ALGORITHM, algorithm)
+      .and(MODE, mode)
+      .and(ROOT, root)
+      .and(KEY, key)
+      .and(CLAIM, claim)
+      .and(PROOF, proof)
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieVerify(algorithm, mode.scala, root, key, claim.map(Wrap::scala), Wrap.scala(proof)));
   }
 
   private static List<Map.Entry<byte[], xyz.kd5ujc.core.canonical.CanonicalValue>> claims(List<Map.Entry<byte[], Value>> entries) {
@@ -289,9 +289,14 @@ public final class Trie {
     List<Map.Entry<byte[], Value>> entries,
     Value proof
   ) {
-    return algorithm == null || mode == null || root == null || prefix == null || anyNullEntry(entries) || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a mode, a root, a prefix, entries and a proof"))
-      : Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, claims(entries), Wrap.scala(proof));
+    return Args.of(ALGORITHM, algorithm)
+      .and(MODE, mode)
+      .and(ROOT, root)
+      .and(PREFIX, prefix)
+      .and(ENTRIES, entries)
+      .and(PROOF, proof)
+      .entries(ENTRIES, entries)
+      .then(TrieError.TypeMismatch::new, () -> Proofs.triePrefixVerify(algorithm, mode.scala, root, prefix, claims(entries), Wrap.scala(proof)));
   }
 
   /**
@@ -316,8 +321,14 @@ public final class Trie {
     List<Map.Entry<byte[], Value>> entries,
     Value proof
   ) {
-    return algorithm == null || mode == null || root == null || from == null || until == null || anyNullEntry(entries) || proof == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a mode, a root, bounds, entries and a proof"))
-      : Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until.map(byte[]::clone), claims(entries), Wrap.scala(proof));
+    return Args.of(ALGORITHM, algorithm)
+      .and(MODE, mode)
+      .and(ROOT, root)
+      .and(FROM, from)
+      .and(UNTIL, until)
+      .and(ENTRIES, entries)
+      .and(PROOF, proof)
+      .entries(ENTRIES, entries)
+      .then(TrieError.TypeMismatch::new, () -> Proofs.trieRangeVerify(algorithm, mode.scala, root, from, until.map(byte[]::clone), claims(entries), Wrap.scala(proof)));
   }
 }

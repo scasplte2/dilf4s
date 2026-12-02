@@ -5,10 +5,10 @@ import cats.syntax.all._
 import scala.jdk.CollectionConverters._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, Cbor, NumberBounds}
 import xyz.kd5ujc.dilf4s.Result
-import xyz.kd5ujc.dilf4s.error.{CanonicalError, EncodeError, RenderError, TooLarge, TypeMismatch}
-import xyz.kd5ujc.numerics.Ratio
+import xyz.kd5ujc.dilf4s.error.{CanonicalError, EncodeError, NumberBound, RenderError}
+import xyz.kd5ujc.numerics.{ArithmeticError, Ratio}
 
 import scodec.bits.ByteVector
 
@@ -83,9 +83,24 @@ object Values {
     Ratio
       .of(BigInt(numerator), BigInt(denominator))
       .fold(
-        e => new Result.Err[CanonicalValue, CanonicalError](new TypeMismatch(s"not a rational: $e")),
+        e => new Result.Err[CanonicalValue, CanonicalError](notANumber(e)),
         r => canonical(CanonicalValue.number(r))
       )
+
+  /**
+   * `Ratio.of`'s refusal: a zero denominator is `TypeMismatch`; a digit or scale bound (which `Ratio.of` never names) is
+   * `InvalidNumber` with that bound, as the reference maps a decimal's.
+   */
+  private def notANumber(e: ArithmeticError): CanonicalError =
+    e match {
+      case ArithmeticError.DivisionByZero => new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.ZeroDenominator())
+      case ArithmeticError.DigitsOutOfRange(_, _) | ArithmeticError.ScaleOutOfRange(_, _) =>
+        new CanonicalError.InvalidNumber(
+          java.util.OptionalLong.empty(),
+          java.util.OptionalLong.empty(),
+          NumberBounds.of(e).fold(java.util.Optional.empty[NumberBound]())(b => java.util.Optional.of(Errors.numberBound(b)))
+        )
+    }
 
   def text(s: String): Result[CText, CanonicalError] = canonical(CanonicalValue.text(s))
 
@@ -104,7 +119,7 @@ object Values {
 
   // ---- CBOR and JSON
 
-  private def tooLarge(e: Cbor.TooLarge): EncodeError = new TooLarge(e.limit)
+  private def tooLarge(e: Cbor.TooLarge): EncodeError = new EncodeError.TooLarge(e.limit)
 
   def encode(v: CanonicalValue): Result[Array[Byte], EncodeError] = result(Cbor.encode(v).bimap(tooLarge, _.toArray))
 
@@ -122,7 +137,7 @@ object Values {
   private def rendered(e: CanonicalJson.RenderError): RenderError =
     e match {
       case CanonicalJson.RenderError.Canonical(c) => new RenderError.Canonical(Errors.canonicalError(c))
-      case CanonicalJson.RenderError.TooLarge(l)  => new TooLarge(l)
+      case CanonicalJson.RenderError.TooLarge(l)  => new RenderError.TooLarge(l)
     }
 
   def render(v: CanonicalValue, maxBytes: Long): Result[String, RenderError] = result(

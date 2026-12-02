@@ -6,10 +6,14 @@ public sealed interface CryptoError
     CryptoError.InvalidEncoding,
     CryptoError.InvalidKey,
     CryptoError.BackendFailure,
-    TypeMismatch {
+    CryptoError.TypeMismatch {
 
-  /** The kind, as the schema and the vectors name it. */
-  String kind();
+  /**
+   * The kind.
+   *
+   * @return the kind, whose {@link Kind#wire()} is the name the schema and the vectors give it
+   */
+  Kind kind();
 
   /**
    * {@code InvalidEncoding}: bytes the scheme does not accept as {@code subject}, by a typed reason.
@@ -19,8 +23,8 @@ public sealed interface CryptoError
    */
   record InvalidEncoding(Subject subject, EncodingReason reason) implements CryptoError {
     @Override
-    public String kind() {
-      return "InvalidEncoding";
+    public Kind kind() {
+      return Kind.INVALID_ENCODING;
     }
 
     /**
@@ -49,8 +53,8 @@ public sealed interface CryptoError
    */
   record InvalidKey(KeyReason reason) implements CryptoError {
     @Override
-    public String kind() {
-      return "InvalidKey";
+    public Kind kind() {
+      return Kind.INVALID_KEY;
     }
 
     /**
@@ -71,8 +75,8 @@ public sealed interface CryptoError
    */
   record BackendFailure(Operation operation, Throwable cause) implements CryptoError {
     @Override
-    public String kind() {
-      return "BackendFailure";
+    public Kind kind() {
+      return Kind.BACKEND_FAILURE;
     }
 
     /**
@@ -540,6 +544,45 @@ public sealed interface CryptoError
       public String message() {
         return cause.message();
       }
+    }
+  }
+
+  /**
+   * {@code TypeMismatch}: a null argument.
+   *
+   * @param argument the argument that was null
+   */
+  record TypeMismatch(Argument argument) implements CryptoError {
+    @Override
+    public Kind kind() {
+      return Kind.TYPE_MISMATCH;
+    }
+  }
+
+  /** The kinds of {@code CryptoError}, in the order the schema lists them. */
+  enum Kind {
+    /** {@code InvalidEncoding}. */
+    INVALID_ENCODING("InvalidEncoding"),
+    /** {@code InvalidKey}. */
+    INVALID_KEY("InvalidKey"),
+    /** {@code BackendFailure}. */
+    BACKEND_FAILURE("BackendFailure"),
+    /** {@code TypeMismatch}: a null argument. */
+    TYPE_MISMATCH("TypeMismatch");
+
+    private final String wire;
+
+    Kind(String wire) {
+      this.wire = wire;
+    }
+
+    /**
+     * The kind's name as the schema and the vectors write it: for presentation and the wire, never to branch on.
+     *
+     * @return the wire name
+     */
+    public String wire() {
+      return wire;
     }
   }
 }

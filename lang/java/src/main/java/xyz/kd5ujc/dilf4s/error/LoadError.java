@@ -6,8 +6,12 @@ package xyz.kd5ujc.dilf4s.error;
  */
 public sealed interface LoadError permits LoadError.Failed, LoadError.Unlinked {
 
-  /** The kind: {@code Failed} or {@code Unlinked}. */
-  String kind();
+  /**
+   * The kind.
+   *
+   * @return the kind, whose {@link Kind#wire()} is its name
+   */
+  Kind kind();
 
   /**
    * The backend that failed.
@@ -35,8 +39,8 @@ public sealed interface LoadError permits LoadError.Failed, LoadError.Unlinked {
    */
   record Failed(Backend backend, String error, String message) implements LoadError {
     @Override
-    public String kind() {
-      return "Failed";
+    public Kind kind() {
+      return Kind.FAILED;
     }
   }
 
@@ -50,8 +54,31 @@ public sealed interface LoadError permits LoadError.Failed, LoadError.Unlinked {
    */
   record Unlinked(Backend backend, String error, String message) implements LoadError {
     @Override
-    public String kind() {
-      return "Unlinked";
+    public Kind kind() {
+      return Kind.UNLINKED;
+    }
+  }
+
+  /** The kinds of {@code LoadError}. */
+  enum Kind {
+    /** {@code Failed}. */
+    FAILED("Failed"),
+    /** {@code Unlinked}. */
+    UNLINKED("Unlinked");
+
+    private final String wire;
+
+    Kind(String wire) {
+      this.wire = wire;
+    }
+
+    /**
+     * The kind's name: for presentation, never to branch on.
+     *
+     * @return the name
+     */
+    public String wire() {
+      return wire;
     }
   }
 }

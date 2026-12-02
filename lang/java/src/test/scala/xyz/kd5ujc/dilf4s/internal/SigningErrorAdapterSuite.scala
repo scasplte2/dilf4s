@@ -27,6 +27,7 @@ object SigningErrorAdapterSuite extends FunSuite {
     expect
       .same(CryptoErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.cryptoError(c._1))))
+      .and(expect.same(JCrypto.Kind.values.toVector.filterNot(_ == JCrypto.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   test("every encoding subject, scheme and reason is typed in Java, causes kept, and rendered only by what() and message()") {
@@ -185,5 +186,6 @@ object SigningErrorAdapterSuite extends FunSuite {
     expect
       .same(KeyErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.keyError(c._1))))
+      .and(expect.same(JKey.Kind.values.toVector.filterNot(_ == JKey.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 }
