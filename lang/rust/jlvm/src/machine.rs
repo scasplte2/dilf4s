@@ -841,7 +841,7 @@ impl<'a> Machine<'a> {
                     .iter()
                     .try_fold(self.sized(op, &vs), |g, k| {
                         // a key of "" is the empty path, which searches no frame
-                        let searches = *k != Value::text("");
+                        let searches = !matches!(k, Value::Text(t) if t.as_str().is_empty());
                         let next = g.plus(self.schedule.path_text(k)).plus(self.frame_cost_searching(
                             &scope,
                             path_segments(k),
