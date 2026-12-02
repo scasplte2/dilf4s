@@ -567,8 +567,8 @@ pub enum DecodeReason {
     },
     /// An integer other than the schema's literal.
     IntegerLiteral {
-        /// The literal.
-        expected: i64,
+        /// The literal, exactly within 128 bits (a range's end is held the same way).
+        expected: IntegerBound,
         /// The integer's bit length.
         actual_bits: u64,
     },
@@ -660,7 +660,7 @@ impl core::fmt::Display for DecodeReason {
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ArrayLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::MissingKey { key: a0 } => write!(f, "MissingKey (key: {a0})"),
             Self::UnknownKeys { count: a0, first: a1 } => write!(f, "UnknownKeys (count: {a0}, first: {a1})"),
-            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => write!(f, "IntegerLiteral (expected: {a0}, actualBits: {a1})"),
+            Self::IntegerLiteral { expected: a0, actual_bits: a1 } => write!(f, "IntegerLiteral (expected: {a0:?}, actualBits: {a1})"),
             Self::TextLiteral { expected: a0, actual: a1 } => write!(f, "TextLiteral (expected: {a0}, actual: {a1})"),
             Self::PatternMismatch { pattern: a0, actual: a1 } => write!(f, "PatternMismatch (pattern: {a0:?}, actual: {a1})"),
             Self::UnknownTextAlternative { actual: a0 } => write!(f, "UnknownTextAlternative (actual: {a0})"),
@@ -720,7 +720,7 @@ impl c::Model for DecodeReason {
             ]),
             Self::IntegerLiteral { expected: a0, actual_bits: a1 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerLiteral"), &(), inner)?,
-                c::field("expected", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("expected", &c::ModelOf::<IntegerBound>::NEW, a0, inner)?,
                 c::field("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
             Self::TextLiteral { expected: a0, actual: a1 } => c::record([
@@ -814,7 +814,7 @@ impl c::Model for DecodeReason {
             },
             7 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actualBits"])?;
-                let f0 = fields.required("expected", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("expected", &c::ModelOf::<IntegerBound>::NEW)?;
                 let f1 = fields.required("actualBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::IntegerLiteral { expected: f0, actual_bits: f1 })
             },

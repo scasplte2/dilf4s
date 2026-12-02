@@ -649,14 +649,22 @@ describe("forged previews and schema arguments of the wrong type", () => {
   });
 
   it("a codec built from bounds of the wrong type refuses every value, both ways", () => {
-    const sizes = "the schema's size bounds are not numbers";
-    for (const [lo, hi] of [["1", null], [Number.NaN, null], [0, "5"], [0, Number.NaN], [0n, null]] as const) {
+    const sizes = "the schema's size bounds are not a range of sizes";
+    // not numbers, not whole, negative, past 2^53 - 1, or an upper bound below the lower one
+    const wrong = [["1", null], [Number.NaN, null], [0, "5"], [0, Number.NaN], [0n, null], [0.5, null], [0, 2.5], [-1, null], [0, -1], [2, 1], [0, Number.POSITIVE_INFINITY], [2 ** 53, null]] as const;
+    for (const [lo, hi] of wrong) {
+      const at = `${String(lo)}..${String(hi)}`;
       const v = codec.vector(codec.uint, bad(lo), bad(hi));
-      expect(v.encode([1n]), `${String(lo)}..${String(hi)}`).toEqual(mismatch(sizes));
-      expect(v.decode(expectOk(Value.array([int(1n)]), "array"))).toEqual(misused("schemaSizeBounds"));
-      expect(codec.sizedBytes(bad(lo), bad(hi)).encode(Uint8Array.of(1))).toEqual(mismatch(sizes));
-      expect(codec.sizedText(bad(lo), bad(hi)).encode("a")).toEqual(mismatch(sizes));
+      expect(v.encode([1n]), at).toEqual(mismatch(sizes));
+      expect(v.decode(expectOk(Value.array([int(1n)]), "array")), at).toEqual(misused("schemaSizeBounds"));
+      expect(codec.sizedBytes(bad(lo), bad(hi)).encode(Uint8Array.of(1)), at).toEqual(mismatch(sizes));
+      expect(codec.sizedBytes(bad(lo), bad(hi)).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")), at).toEqual(misused("schemaSizeBounds"));
+      expect(codec.sizedText(bad(lo), bad(hi)).encode("a"), at).toEqual(mismatch(sizes));
+      expect(codec.sizedText(bad(lo), bad(hi)).decode(expectOk(Value.text("a"), "text")), at).toEqual(misused("schemaSizeBounds"));
     }
+    // a range of sizes: equal ends, and none above
+    expect(codec.vector(codec.uint, 1, 1).decode(expectOk(Value.array([int(1n)]), "array"))).toEqual({ ok: true, value: [1n] });
+    expect(codec.sizedBytes(0, null).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")).ok).toBe(true);
     const ints = "the schema's integer bounds are not bigints";
     for (const [lo, hi] of [[0, 5n], [0n, 5], ["0", null]] as const) {
       expect(codec.intRange(bad(lo), bad(hi)).encode(1n)).toEqual(mismatch(ints));

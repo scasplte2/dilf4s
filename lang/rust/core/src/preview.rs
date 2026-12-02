@@ -57,7 +57,7 @@ impl Preview {
     /// some text (docs/specs/conformance.md section 8), refused otherwise, in this order: a head of more than
     /// [`MAX_CODE_POINTS`] code points (counted only that far); a length below the head's UTF-8 length; a head of fewer
     /// code points whose length says the text was longer. The head is copied only once all three hold.
-    pub fn decoded(head: &str, length: u64) -> Result<Self, PreviewRefusal> {
+    pub(crate) fn decoded(head: &str, length: u64) -> Result<Self, PreviewRefusal> {
         let points = head.chars().take(MAX_CODE_POINTS.saturating_add(1)).count();
         let bytes = u64::try_from(head.len()).unwrap_or(u64::MAX);
         if points > MAX_CODE_POINTS {

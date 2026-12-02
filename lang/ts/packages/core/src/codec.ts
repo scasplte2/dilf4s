@@ -289,8 +289,8 @@ const refusing = <T>(reason: string, how: CodecMisuse): Codec<T> => leafOf<T>(()
 
 /** Whether `lo` and `hi` are size bounds: `lo` a number, `hi` a number or `null`, neither `NaN`. */
 const sizeBounds = (lo: unknown, hi: unknown): boolean =>
-  typeof lo === "number" && !Number.isNaN(lo) && (hi === null || (typeof hi === "number" && !Number.isNaN(hi)));
-const NOT_SIZE_BOUNDS = "the schema's size bounds are not numbers";
+  typeof lo === "number" && Number.isSafeInteger(lo) && lo >= 0 && (hi === null || (typeof hi === "number" && Number.isSafeInteger(hi) && hi >= lo));
+const NOT_SIZE_BOUNDS = "the schema's size bounds are not a range of sizes";
 
 /**
  * An integer in `lo..hi`, either side unbounded when `null`. Bounds that are not `bigint`s or `null` (from a JavaScript
@@ -426,8 +426,8 @@ export function literalInt<N extends bigint>(literal: N): Codec<N> {
     (n) => ((n as unknown) === literal ? IntValue.of(literal) : notA(literal.toString())),
     (v) => {
       if (v.kind !== "int") return expected("int", v);
-      // a schema's integer literal is a CDDL literal of at most 32 bits, so a number holds it exactly
-      return v.value === literal ? ok(literal) : decodeFailure({ kind: "IntegerLiteral", expected: Number(literal), actualBits: bitLengthOf(v.value) });
+      // the literal held as a range's end is: exactly within 128 bits, a wider one by its sign and bit length
+      return v.value === literal ? ok(literal) : decodeFailure({ kind: "IntegerLiteral", expected: boundOf(literal), actualBits: bitLengthOf(v.value) });
     },
   );
 }
@@ -893,7 +893,9 @@ function hasFieldsOf(a: object, required: readonly string[], allowed: readonly s
 
 /**
  * The index of the alternative of a choice that `v` fits: the first record (given as its required and allowed wire
- * keys) that fits a map, then the text alternatives, numbered after the records.
+ * keys) that fits a map, then the text alternatives, numbered after the records. A map with records fitting none is
+ * `NoMapAlternative`, a text with texts that is none `UnknownTextAlternative`; any other value (a map with no records, a
+ * text with no texts) is `ExpectedType` with the kinds the choice takes: a map if it has records, a text if it has texts.
  */
 export function selectAlternative(v: Value, records: readonly (readonly [readonly string[], readonly string[]])[], texts: readonly string[]): Result<number, DecodeFailure> {
   if (!isValue(v)) return notAValue();
@@ -904,16 +906,19 @@ export function selectAlternative(v: Value, records: readonly (readonly [readonl
 
 /** {@link selectAlternative} of a value and schema this package holds, unchecked. */
 function selectAlternativeOf(v: Value, alternatives: readonly (readonly [readonly string[], readonly string[]])[], names: readonly string[]): Result<number, DecodeFailure> {
-  if (v.kind === "map") {
+  if (v.kind === "map" && alternatives.length > 0) {
     const keys = v.keys();
     const i = alternatives.findIndex(([required, allowed]) => required.every((k) => keys.includes(k)) && keys.every((k) => allowed.includes(k)));
     return i >= 0 ? ok(i) : decodeFailure({ kind: "NoMapAlternative", keys: keys.length });
   }
-  if (v.kind === "text") {
+  if (v.kind === "text" && names.length > 0) {
     const i = names.indexOf(v.value);
     return i >= 0 ? ok(alternatives.length + i) : decodeFailure({ kind: "UnknownTextAlternative", actual: Preview.of(v.value) });
   }
-  return expected(["map", "text"], v);
+  // the kinds the choice takes: a map when it has records, a text when it has texts, as every SDK names them
+  const kinds: ValueKind[] = [...(alternatives.length > 0 ? (["map"] as const) : []), ...(names.length > 0 ? (["text"] as const) : [])];
+  // a choice of no alternatives at all is no schema's: its names are not of their type
+  return kinds.length === 0 ? misuse("schemaNames") : expected(kinds, v);
 }
 
 /** The nesting limit was reached before encoding a container. */
@@ -1095,6 +1100,8 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<Value, CanonicalError> } => {
       if (s.kind === "defer") return { to: s.resolve() };
       if (s.kind === "family") {
+        // a family writes a map: at the limit it is refused as a record is, before any of the value is read
+        if (depth >= MAX_DEPTH) return { done: depthExceeded() };
         // the kind read once: the case's record writes it again, through its literal, which refuses any other
         const kind: unknown = typeof v === "object" && v !== null && !isRevokedProxy(v) ? readGuarded(v, "kind") : undefined;
         const fit = s.cases.find(([k]) => k === kind);

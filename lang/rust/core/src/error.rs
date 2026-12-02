@@ -146,7 +146,7 @@ fn message(reason: &DecodeReason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             write!(f, "{count} unknown {}, the first {first}", if *count == 1 { "key" } else { "keys" })
         }
         DecodeReason::IntegerLiteral { expected, actual_bits } => {
-            write!(f, "expected {expected}, got an integer of {actual_bits} bits")
+            write!(f, "expected {}, got an integer of {actual_bits} bits", End(Some(expected)))
         }
         DecodeReason::TextLiteral { expected, actual } => write!(f, "expected {:?}, got {actual}", expected.head()),
         DecodeReason::PatternMismatch { pattern, actual } => write!(f, "{actual} does not match {}", pattern.wire()),

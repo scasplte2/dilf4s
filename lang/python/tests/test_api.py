@@ -99,6 +99,10 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
     assert gen.element("[0*2 uint .le 7]") == "uint .le 7", "an element written with a control"
     assert gen.element("[0*2 [0*3 uint]]") == "[0*3 uint]", "one layer at a time"
     assert gen.element("value-kind") is None, "no array"
+    assert gen.element("[0*1 uint]") == "uint", "at most one, written as a repeat"
+    assert gen.element("[1*1 uint]") == "uint", "exactly one, written as a repeat"
+    assert gen.element("[? uint]") == "uint", "at most one"
+    assert gen.element("[uint]") == "uint", "exactly one"
     assert gen.innermost("[0*2 [0*3 value-kind]]") == "value-kind", "through every layer"
     schemas = gen.Schemas()
     assert schemas.python_type("codec-errors", "[0*16 path-segment]", "decode_refusal") == (
@@ -117,7 +121,9 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
     for unbounded, refused_layer in (
         ("[* value-kind]", "[* value-kind]"),
         ("[1* value-kind]", "[1* value-kind]"),
+        ("[+ value-kind]", "[+ value-kind]"),
         ("[0*2 [* uint]]", "[* uint]"),
+        ("[0*2 [+ uint]]", "[+ uint]"),
     ):
         with pytest.raises(gen.UnboundedErrorArray) as refused:
             gen.innermost(unbounded)

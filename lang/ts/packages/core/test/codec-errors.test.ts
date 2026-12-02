@@ -32,7 +32,7 @@ describe("integer range refusals", () => {
   });
 
   it("literals and enums name the bit length", () => {
-    expect(codec.literalInt(7n).decode(widest)).toEqual({ ok: false, error: { path: [], reason: { kind: "IntegerLiteral", expected: 7, actualBits: 33219 } } });
+    expect(codec.literalInt(7n).decode(widest)).toEqual({ ok: false, error: { path: [], reason: { kind: "IntegerLiteral", expected: { kind: "Exact", value: 7n }, actualBits: 33219 } } });
     const children = codec.intEnum("TrieChildren", [["Left", 1n]] as const);
     const refused = children.decode(widest);
     expect(refused).toEqual({ ok: false, error: { path: [], reason: { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), actualBits: 33219 } } });

@@ -85,6 +85,22 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
     expect(reads, "the kind read to choose the case, then written by its record").toBe(2);
   });
 
+  it("a family at the depth limit is refused as a record is, before its value is read", () => {
+    const depth = { ok: false, error: { kind: "DepthExceeded", limit: MAX_DEPTH } };
+    let reads = 0;
+    const counted = {
+      get kind(): string {
+        reads++;
+        return "Exact";
+      },
+      value: 1n,
+    } as unknown as models.codecErrors.IntegerBound;
+    expect(IntegerBound.encode(counted, MAX_DEPTH), "at the limit").toEqual(depth);
+    expect(codec.vector(IntegerBound, 0, null).encode([counted], MAX_DEPTH - 1), "nested at the limit").toEqual(depth);
+    expect(reads, "no getter read").toBe(0);
+    expect(expectOk(IntegerBound.encode(counted, MAX_DEPTH - 1), "one below the limit")).toEqual(map([["kind", text("Exact")], ["value", int(1n)]]));
+  });
+
   it("a family's cases that are not an object of codecs make a codec refusing everything", () => {
     const broken = codec.family<{ readonly kind: "A" }>("F", null as unknown as codec.FamilyCases<{ readonly kind: "A" }>);
     expect(broken.encode({ kind: "A" })).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's family cases are not an object of codecs" } });
@@ -189,6 +205,33 @@ describe("a preview is decoded only as Preview.of could have built it", () => {
 });
 
 describe("decode failures carry typed reasons", () => {
+  it("an integer literal is held as a range's end is, past 2^53 - 1 exactly", () => {
+    const literal = (1n << 60n) + 1n;
+    const refused = codec.literalInt(literal).decode(int(1n));
+    const reason = { kind: "IntegerLiteral", expected: { kind: "Exact", value: literal }, actualBits: 1 } as const;
+    expect(refused).toEqual(refusal([], reason));
+    roundTrips(DecodeReason, reason);
+    expect(shown(refused), "its presentation").toBe("<root>: expected 1152921504606846977, got an integer of 1 bits");
+    expect(codec.literalInt(1n << 200n).decode(int(1n))).toEqual(refusal([], { kind: "IntegerLiteral", expected: { kind: "Wide", negative: false, bits: 201 }, actualBits: 1 }));
+  });
+
+  it("a choice's wrong kind names the kinds it takes: a map if it has records, a text if it has texts", () => {
+    const { PreviewRefusal } = models.codecErrors;
+    expect(PreviewRefusal.decode(boolValue(true)), "a text-only choice given a bool").toEqual(refusal([], { kind: "ExpectedType", expected: ["text"], actual: "bool" }));
+    expect(PreviewRefusal.decode(map([])), "a text-only choice given a map").toEqual(refusal([], { kind: "ExpectedType", expected: ["text"], actual: "map" }));
+    expect(PreviewRefusal.decode(text("x")), "a text that is none").toEqual(refusal([], { kind: "UnknownTextAlternative", actual: Preview.of("x") }));
+    type R = { readonly a: bigint } | { readonly b: bigint };
+    const A = codec.record<{ readonly a: bigint }>({ a: codec.required("a", codec.uint) });
+    const B = codec.record<{ readonly b: bigint }>({ b: codec.required("b", codec.uint) });
+    const records = codec.union<R>("R", [codec.alternative(A, [["a"], ["a"]], [["a"], ["a"]]), codec.alternative(B, [["b"], ["b"]], [["b"], ["b"]])], []);
+    expect(records.decode(text("a")), "a record-only choice given a text").toEqual(refusal([], { kind: "ExpectedType", expected: ["map"], actual: "text" }));
+    expect(records.decode(map([["c", int(1n)]])), "a map that fits none").toEqual(refusal([], { kind: "NoMapAlternative", keys: 1 }));
+    expect(codec.selectAlternative(int(1n), [], []), "a choice of nothing").toEqual(refusal([], { kind: "Misuse", misuse: "schemaNames" }));
+    expect(DecodeReason.decode(map([["kind", text("InvalidPreview")], ["refusal", boolValue(true)]])), "a family's field").toEqual(
+      refusal(["refusal"], { kind: "ExpectedType", expected: ["text"], actual: "bool" }),
+    );
+  });
+
   it("a generated enumeration names itself and the integer's bit length, however wide the integer", () => {
     const unknown = (actualBits: number): unknown => refusal([], { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), actualBits });
     expect(models.trie.TrieChildren.decode(int(99n))).toEqual(unknown(7));
@@ -197,6 +240,43 @@ describe("decode failures carry typed reasons", () => {
     expect(models.trie.TrieChildren.decode(int(-3n)), "a negative, by Java's bit length").toEqual(unknown(2));
     expect(models.trie.TrieChildren.decode(int(0n))).toEqual(unknown(0));
     expect(models.trie.TrieChildren.decode(int(3n)), "3 is a case").toEqual({ ok: true, value: "both" });
+  });
+
+  it("a hand-made codec's reason is checked whole: a Canonical cause by its kind's fields, an integer bound by its width", () => {
+    const giving = (reason: unknown): Codec<string> =>
+      codec.leaf<string>(
+        (s) => codec.text.encode(s),
+        () => ({ ok: false, error: { path: [], reason } }) as unknown as Result<string, DecodeFailure>,
+      );
+    const misused = refusal([], { kind: "Misuse", misuse: "notAResult" });
+    const malformed: readonly (readonly [string, unknown])[] = [
+      ["DuplicateKey without its key", { kind: "Canonical", cause: { kind: "DuplicateKey" } }],
+      ["DuplicateKey with a string key", { kind: "Canonical", cause: { kind: "DuplicateKey", key: "k" } }],
+      ["JsonSyntax with a reason outside its list", { kind: "Canonical", cause: { kind: "JsonSyntax", offset: 1, reason: "expectedSomething" } }],
+      ["InvalidNumber with a bound of no kind", { kind: "Canonical", cause: { kind: "InvalidNumber", bound: { kind: "Huge", limit: 1 } } }],
+      ["InvalidNumber with a negative length", { kind: "Canonical", cause: { kind: "InvalidNumber", length: -1 } }],
+      ["Unsupported with a tag that is a number", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0, item: { kind: "Tag", tag: 5 } } }],
+      ["Unsupported with information past 255", { kind: "Canonical", cause: { kind: "Unsupported", offset: 0, item: { kind: "FloatOrSimple", info: 256 } } }],
+      ["NotJsonRepresentable with a text outside its list", { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "a date" } }],
+      ["IntegerRange with an exact end of 201 bits", { kind: "IntegerRange", bits: 1, lower: { kind: "Exact", value: 1n << 200n } }],
+      ["IntegerRange with a wide end of 5 bits", { kind: "IntegerRange", bits: 1, upper: { kind: "Wide", negative: false, bits: 5 } }],
+      ["IntegerLiteral with a number", { kind: "IntegerLiteral", expected: 7, actualBits: 1 }],
+    ];
+    for (const [what, reason] of malformed) expect(giving(reason).decode(text("a")), what).toEqual(misused);
+    const valid: readonly unknown[] = [
+      { kind: "DuplicateKey", key: Preview.of("k") },
+      { kind: "InvalidNumber", length: 3, bound: { kind: "Scale", scale: -5, limit: 6176 } },
+      { kind: "Unsupported", offset: 0, item: { kind: "Tag", tag: (1n << 64n) - 1n } },
+      { kind: "NonCanonical", offset: 2, reason: "keyOrder" },
+      { kind: "NotJsonRepresentable", what: "non-terminating rational" },
+    ];
+    for (const cause of valid) {
+      const given = giving({ kind: "Canonical", cause }).decode(text("a"));
+      expect(given, JSON.stringify(cause, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v))).toEqual(refusal([], { kind: "Canonical", cause }));
+      expect(given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined, "retained as given").toBe(cause);
+    }
+    const wide = { kind: "IntegerRange", bits: 300, lower: { kind: "Wide", negative: true, bits: 201 }, upper: { kind: "Exact", value: -(1n << 128n) } };
+    expect(giving(wide).decode(text("a")), "a wide end past 128 bits, an exact one of 128").toEqual(refusal([], wide));
   });
 
   it("a hand-made codec's Canonical reason must name one of CanonicalError's kinds, and is then passed on as given", () => {

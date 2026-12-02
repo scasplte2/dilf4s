@@ -57,7 +57,10 @@ fn big_range_refusals_name_the_size() {
 #[test]
 fn literal_refusal_names_the_size() {
     let failure = LiteralInt(7).decode(&widest()).unwrap_err();
-    assert_eq!(failure.reason, DecodeReason::IntegerLiteral { expected: 7, actual_bits: 33219 });
+    assert_eq!(
+        failure.reason,
+        DecodeReason::IntegerLiteral { expected: IntegerBound::Exact { value: BigInt::from(7u8) }, actual_bits: 33219 }
+    );
     assert_eq!(failure.to_string(), "<root>: expected 7, got an integer of 33219 bits");
 }
 

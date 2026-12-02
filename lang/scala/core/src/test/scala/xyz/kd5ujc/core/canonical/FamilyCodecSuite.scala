@@ -183,6 +183,33 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .and(expect.same("not a preview: headNotFull", DecodeReason.InvalidPreview(wire.PreviewRefusal.HeadNotFull).message))
   }
 
+  pureTest("a choice given a kind it has no alternative of names the kinds it has, the same in every SDK") {
+    val pattern = map("kind" -> txt("PatternMismatch"), "pattern" -> CanonicalValue.CBool(true))
+    expect
+      .same(
+        Left(DecodeFailure(List(Preview.of("pattern")), DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Bool))),
+        wire.SchemaReason.codec.decoder.decode(pattern)
+      )
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Map))),
+          wire.ProfilePattern.codec.decoder.decode(map("a" -> int(1)))
+        )
+      )
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.Text))),
+          xyz.kd5ujc.models.refusal_vectors.RefusalMode.codec.decoder.decode(txt("fixed"))
+        )
+      )
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of("hex")))),
+          wire.ProfilePattern.codec.decoder.decode(txt("hex"))
+        )
+      )
+  }
+
   /** A closed native type of the test's own, projected case by case: no case falls into another's projection. */
   private enum Bound {
     case Small(value: BigInt)

@@ -263,7 +263,15 @@ object SchemaFeaturesSuite extends FunSuite {
       .and(has(out, _.ts, "ns: c.optional(\"ns\", c.vector(c.safeInteger(0n, 7n), 0, 2))"))
       .and(has(out, _.ts, "ps: c.required(\"ps\", c.vector(c.preview, 0, 2))"))
       .and(has(out, _.ts, "import type { Preview } from \"../preview.js\";"))
+      .and(
+        has(
+          gen(family("\"one\": [1*1 k], \"opt\": [0*1 k], \"bare\": [k], \"maybe\": [? k]")),
+          _.scala,
+          "final case class A(one: Vector[p.t.K], opt: Vector[p.t.K], bare: Vector[p.t.K], maybe: Vector[p.t.K]) extends E"
+        )
+      )
       .and(expect.same(Some("t:e" -> ProfileRefusal.UnboundedErrorArray), refusal("t" -> family("\"ks\": [* k]"))))
+      .and(expect.same(Some("t:e" -> ProfileRefusal.UnboundedErrorArray), refusal("t" -> family("\"ks\": [+ k]"))))
       .and(expect.same(Some("t:e" -> ProfileRefusal.UnboundedErrorArray), refusal("t" -> family("\"ks\": [1* k]"))))
       .and(
         expect.same(

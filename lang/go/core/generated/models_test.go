@@ -494,3 +494,20 @@ func TestAnEnumerationRefusesAnUnknownIntegerByItsWidth(t *testing.T) {
 		t.Errorf("a boolean: %v", err)
 	}
 }
+
+// A record-only choice refuses a text as ExpectedType naming map alone, and a map no record fits as NoMapAlternative.
+func TestARecordOnlyChoiceExpectsAMap(t *testing.T) {
+	text, _ := core.Text("fixed")
+	_, err := refusalvectors.DecodeRefusalMode(text)
+	var failure core.DecodeFailure
+	want := core.DecodeReasonExpectedType{Expected: []core.ValueKind{core.ValueKindMap}, Actual: core.ValueKindText}
+	if !errors.As(err, &failure) || len(failure.Path()) != 0 || !slices.Equal(failure.Reason().(core.DecodeReasonExpectedType).Expected, want.Expected) ||
+		failure.Reason().(core.DecodeReasonExpectedType).Actual != want.Actual {
+		t.Errorf("a text: %#v", err)
+	}
+	other, _ := core.Map(core.Entry{Key: "both", Value: core.Int64(1)})
+	_, err = refusalvectors.DecodeRefusalMode(other)
+	if !errors.As(err, &failure) || failure.Reason() != core.DecodeReason(core.DecodeReasonNoMapAlternative{Keys: 1}) {
+		t.Errorf("a map no record fits: %#v", err)
+	}
+}

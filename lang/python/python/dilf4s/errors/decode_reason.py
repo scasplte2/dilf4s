@@ -179,11 +179,11 @@ class IntegerLiteral:
     """An integer other than the schema's literal.
 
     Attributes:
-        expected: The literal.
+        expected: The literal, exactly within 128 bits (a range's end is held the same way).
         actual_bits: The integer's bit length.
     """
 
-    expected: int
+    expected: integer_bound.IntegerBound
     actual_bits: int
     kind: Literal["IntegerLiteral"] = field(default="IntegerLiteral", init=False)
 

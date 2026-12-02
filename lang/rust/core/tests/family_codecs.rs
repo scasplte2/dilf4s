@@ -5,9 +5,11 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
 
 use dilf4s_core::codec::{Codec, Model, Previewed, enum_case, kind_of, select, select_alternative};
+use dilf4s_core::error::{CanonicalErrorKind, ProfilePattern};
 use dilf4s_core::error::{
     DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, PreviewRefusal, ValueKind,
 };
+use dilf4s_core::generated::refusal_vectors::{RefusalMode, RefusalOutcome};
 use dilf4s_core::generated::trie::TrieChildren;
 use dilf4s_core::preview::MAX_DECODED_LENGTH;
 use dilf4s_core::{BigInt, CanonicalError, DecodeFailure, Preview, Value, json};
@@ -129,18 +131,23 @@ fn a_family_is_read_by_its_kind_first_cheapest_first() {
 #[test]
 fn a_preview_decodes_only_as_of_could_have_built_it() {
     let a = |n: usize| "a".repeat(n);
-    assert_eq!(Preview::decoded(&a(33), 33), Err(PreviewRefusal::HeadTooLong));
-    assert_eq!(Preview::decoded(&a(33), 1), Err(PreviewRefusal::HeadTooLong), "the head first");
-    assert_eq!(Preview::decoded("abc", 2), Err(PreviewRefusal::LengthBelowHead));
-    assert_eq!(Preview::decoded("é", 1), Err(PreviewRefusal::LengthBelowHead), "its UTF-8 length");
-    assert_eq!(Preview::decoded("abc", 4), Err(PreviewRefusal::HeadNotFull));
-    assert_eq!(Preview::decoded(&a(31), 40), Err(PreviewRefusal::HeadNotFull));
-    assert_eq!(Preview::decoded(&a(32), 40), Ok(Preview::of(&a(40))), "a truncated head");
-    assert_eq!(Preview::decoded(&a(32), 32), Ok(Preview::of(&a(32))));
-    assert_eq!(Preview::decoded(&a(31), 31), Ok(Preview::of(&a(31))));
-    assert_eq!(Preview::decoded("", 0), Ok(Preview::of("")));
+    let decoded = |head: &str, length: u64| {
+        let v = Value::map([(String::from("head"), Value::text(head)), (String::from("length"), Value::int(length))]);
+        Previewed.decode(&v.unwrap())
+    };
+    let refused = |refusal| Err(failure(DecodeReason::InvalidPreview { refusal }, &[]));
+    assert_eq!(decoded(&a(33), 33), refused(PreviewRefusal::HeadTooLong));
+    assert_eq!(decoded(&a(33), 1), refused(PreviewRefusal::HeadTooLong), "the head first");
+    assert_eq!(decoded("abc", 2), refused(PreviewRefusal::LengthBelowHead));
+    assert_eq!(decoded("é", 1), refused(PreviewRefusal::LengthBelowHead), "its UTF-8 length");
+    assert_eq!(decoded("abc", 4), refused(PreviewRefusal::HeadNotFull));
+    assert_eq!(decoded(&a(31), 40), refused(PreviewRefusal::HeadNotFull));
+    assert_eq!(decoded(&a(32), 40), Ok(Preview::of(&a(40))), "a truncated head");
+    assert_eq!(decoded(&a(32), 32), Ok(Preview::of(&a(32))));
+    assert_eq!(decoded(&a(31), 31), Ok(Preview::of(&a(31))));
+    assert_eq!(decoded("", 0), Ok(Preview::of("")));
     let emoji = "\u{1F600}".repeat(32);
-    assert_eq!(Preview::decoded(&emoji, 200), Ok(Preview::of(&"\u{1F600}".repeat(50))), "code points, not bytes");
+    assert_eq!(decoded(&emoji, 200), Ok(Preview::of(&"\u{1F600}".repeat(50))), "code points, not bytes");
 }
 
 #[test]
@@ -235,6 +242,59 @@ fn a_choice_selects_its_alternative_by_tag_with_the_selector_refusals() {
             DecodeReason::ExpectedType { expected: vec![ValueKind::Map, ValueKind::Text], actual: ValueKind::Null },
             &[]
         )
+    );
+}
+
+#[test]
+fn a_choice_expects_the_kinds_of_the_alternatives_it_has() {
+    let expected =
+        |kinds: &[ValueKind], actual| failure(DecodeReason::ExpectedType { expected: kinds.to_vec(), actual }, &[]);
+    // text alternatives alone: a kind enum, named texts, a choice of texts
+    assert_eq!(CanonicalErrorKind::from_value(&Value::Bool(true)), Err(expected(&[ValueKind::Text], ValueKind::Bool)));
+    assert_eq!(
+        CanonicalErrorKind::from_value(&value(r#"{"a":1}"#)),
+        Err(expected(&[ValueKind::Text], ValueKind::Map)),
+        "a map, with no record to fit"
+    );
+    assert_eq!(ProfilePattern::from_value(&Value::int(1)), Err(expected(&[ValueKind::Text], ValueKind::Int)));
+    assert_eq!(
+        PreviewRefusal::from_value(&Value::text("nope")),
+        Err(failure(DecodeReason::UnknownTextAlternative { actual: Preview::of("nope") }, &[]))
+    );
+    // record alternatives alone
+    assert_eq!(
+        RefusalMode::from_value(&Value::text("fixed")),
+        Err(expected(&[ValueKind::Map], ValueKind::Text)),
+        "a text, with no text to be"
+    );
+    assert_eq!(
+        RefusalMode::from_value(&value(r#"{"other":1}"#)),
+        Err(failure(DecodeReason::NoMapAlternative { keys: 1 }, &[]))
+    );
+    // both
+    assert_eq!(
+        RefusalOutcome::from_value(&Value::int(1)),
+        Err(expected(&[ValueKind::Map, ValueKind::Text], ValueKind::Int))
+    );
+    // a family's text-choice field, under its key
+    assert_eq!(
+        DecodeReason::from_value(&value(r#"{"kind":"InvalidPreview","refusal":true}"#)),
+        Err(failure(
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Text], actual: ValueKind::Bool },
+            &["refusal"]
+        ))
+    );
+    // the selectors alike
+    let records: [(&[&str], &[&str]); 1] = [(&["a"], &["a"])];
+    assert_eq!(select_alternative(&Value::text("a"), &records, &[]), Err(expected(&[ValueKind::Map], ValueKind::Text)));
+    assert_eq!(
+        select_alternative(&value(r#"{"a":1}"#), &[], &["a"]),
+        Err(expected(&[ValueKind::Text], ValueKind::Map))
+    );
+    assert_eq!(select(&value(r#"{"a":1}"#), &[], &[("a", 0u8)]), Err(expected(&[ValueKind::Text], ValueKind::Map)));
+    assert_eq!(
+        select(&Value::text("a"), &[(&["a"][..], &["a"][..], 0u8)], &[]),
+        Err(expected(&[ValueKind::Map], ValueKind::Text))
     );
 }
 

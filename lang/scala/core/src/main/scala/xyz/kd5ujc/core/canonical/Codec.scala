@@ -179,19 +179,25 @@ object Codec {
 
   /**
    * The alternative of a record choice whose key set fits `value`: every required key present and no key outside the
-   * alternative. The generator only accepts choices where at most one alternative can fit.
+   * alternative. The generator only accepts choices where at most one alternative can fit. A value of a kind the choice
+   * has no alternative of is `ExpectedType` with the kinds it has (a map when it has records, a text when it has texts),
+   * the same in every SDK.
    */
   def selectAlternative[A](
     value:        CanonicalValue,
     alternatives: List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
     texts:        List[(String, A)] = Nil
-  ): Either[DecodeFailure, A] =
+  ): Either[DecodeFailure, A] = {
+    val expected = Vector(ValueKind.Map).filter(_ => alternatives.nonEmpty) ++ Vector(ValueKind.Text).filter(_ => texts.nonEmpty)
+    def wrongKind[B](other: CanonicalValue): Either[DecodeFailure, B] =
+      DecodeFailure(Nil, DecodeReason.ExpectedType(expected, ValueKind.of(other))).asLeft
     CanonicalDecoder.keysOf(value) match {
+      case Some(_) if alternatives.isEmpty => wrongKind(value)
       case None =>
         value match {
-          case CText(t) =>
+          case CText(t) if texts.nonEmpty =>
             texts.collectFirst { case (`t`, a) => a }.toRight(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of(t))))
-          case other => DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map, ValueKind.Text), ValueKind.of(other))).asLeft
+          case other => wrongKind(other)
         }
       case Some(keys) =>
         // the schema's names are looked up in the value's keys, and the value's keys in the alternative's names (a key
@@ -202,4 +208,5 @@ object Codec {
           .toRight(DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size)))
           .flatMap(_.decode(value))
     }
+  }
 }

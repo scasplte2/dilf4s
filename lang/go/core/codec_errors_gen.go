@@ -941,8 +941,8 @@ func (e DecodeReasonUnknownKeys) Error() string {
 
 // An integer other than the schema's literal.
 type DecodeReasonIntegerLiteral struct {
-	// The literal.
-	Expected int64
+	// The literal, exactly within 128 bits (a range's end is held the same way).
+	Expected IntegerBound
 
 	// The integer's bit length.
 	ActualBits uint64
@@ -1254,7 +1254,7 @@ func EncodeDecodeReason(x DecodeReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		f1, err := EncodeIntegerBound(e.Expected, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1491,7 +1491,7 @@ func DecodeDecodeReason(v Value) (DecodeReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "expected", Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		f0, err := Required(f, "expected", DecodeIntegerBound)
 		if err != nil {
 			return nil, err
 		}

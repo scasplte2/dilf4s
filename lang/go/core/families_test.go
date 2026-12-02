@@ -270,7 +270,7 @@ func TestAReasonRendersItsMessage(t *testing.T) {
 		{core.DecodeReasonArrayLength{Actual: 3, Lower: 0, Upper: core.Some(uint64(2))}, "<root>: array of 3 elements, expected 0..2"},
 		{core.DecodeReasonMissingKey{Key: core.PreviewOf("x")}, `<root>: missing required key "x"`},
 		{core.DecodeReasonUnknownKeys{Count: 2, First: core.PreviewOf("a")}, `<root>: 2 unknown keys, the first "a" (UTF-8 length 1)`},
-		{core.DecodeReasonIntegerLiteral{Expected: 1, ActualBits: 3}, "<root>: expected 1, got an integer of 3 bits"},
+		{core.DecodeReasonIntegerLiteral{Expected: core.IntegerBoundExact{Value: core.IntOf(1)}, ActualBits: 3}, "<root>: expected 1, got an integer of 3 bits"},
 		{core.DecodeReasonTextLiteral{Expected: core.PreviewOf("v"), Actual: core.PreviewOf("w")}, `<root>: expected "v", got "w" (UTF-8 length 1)`},
 		{core.DecodeReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("z")}, `<root>: "z" (UTF-8 length 1) does not match ([0-9a-f]{2})*`},
 		{core.DecodeReasonUnknownTextAlternative{Actual: core.PreviewOf("z")}, `<root>: "z" (UTF-8 length 1) is not an alternative`},
@@ -357,4 +357,55 @@ func TestEveryMisuseRendersItsMessage(t *testing.T) {
 			t.Errorf("%s renders %q, want %q", m, got, "<root>: "+want[m])
 		}
 	}
+}
+
+// An integer literal's refusal holds the literal as an integer bound, exactly, and the integer by its bit length.
+func TestAnIntegerLiteralIsRefusedByItsBound(t *testing.T) {
+	err := core.DecodeLiteralInt(core.Int64(2), 1)
+	expectRefusal(t, "2 for the literal 1", err, []string{}, core.DecodeReasonIntegerLiteral{Expected: core.IntegerBoundExact{Value: core.IntOf(1)}, ActualBits: 2})
+	if got := err.Error(); got != "<root>: expected 1, got an integer of 2 bits" {
+		t.Errorf("message %q", got)
+	}
+	wide, _ := core.IntFromBig(new(big.Int).Lsh(big.NewInt(1), 64))
+	err = core.DecodeLiteralInt(core.IntValue(wide), -9223372036854775808)
+	expectRefusal(t, "2^64 for the least literal", err, []string{}, core.DecodeReasonIntegerLiteral{Expected: core.IntegerBoundExact{Value: core.IntOf(-9223372036854775808)}, ActualBits: 65})
+	if err := core.DecodeLiteralInt(core.Int64(1), 1); err != nil {
+		t.Errorf("the literal itself: %v", err)
+	}
+}
+
+// One rule for a choice's value of a wrong kind: ExpectedType naming map when the choice has records and text when it has
+// texts; a map no record fits is NoMapAlternative, a text none of the texts UnknownTextAlternative.
+func TestAChoiceRefusesAWrongKindByWhatItHas(t *testing.T) {
+	m := mustJSON(t, `{"a":1}`)
+	text := mustJSON(t, `"z"`)
+	both := mustJSON(t, `true`)
+	records := []core.Keys{{Required: []string{"b"}, Allowed: []string{"b"}}}
+	kinds := func(ks ...core.ValueKind) []core.ValueKind { return ks }
+	cases := []struct {
+		what    string
+		value   core.Value
+		records []core.Keys
+		texts   []string
+		reason  core.DecodeReason
+	}{
+		{"a map, texts only", m, nil, []string{"y"}, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindText), Actual: core.ValueKindMap}},
+		{"a text, records only", text, records, nil, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindMap), Actual: core.ValueKindText}},
+		{"a boolean, both", both, records, []string{"y"}, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindMap, core.ValueKindText), Actual: core.ValueKindBool}},
+		{"a boolean, texts only", both, nil, []string{"y"}, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindText), Actual: core.ValueKindBool}},
+		{"a map no record fits", m, records, []string{"y"}, core.DecodeReasonNoMapAlternative{Keys: 1}},
+		{"a text that is none of the texts", text, records, []string{"y"}, core.DecodeReasonUnknownTextAlternative{Actual: core.PreviewOf("z")}},
+	}
+	for _, c := range cases {
+		_, err := core.SelectAlternative(c.value, c.records, c.texts)
+		expectRefusal(t, c.what, err, []string{}, c.reason)
+	}
+	_, err := core.DecodePreviewRefusal(both)
+	expectRefusal(t, "a text choice given a boolean", err, []string{}, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindText), Actual: core.ValueKindBool})
+	_, err = core.DecodePreviewRefusal(m)
+	expectRefusal(t, "a text choice given a map", err, []string{}, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindText), Actual: core.ValueKindMap})
+	_, err = core.DecodePreviewRefusal(text)
+	expectRefusal(t, "a text choice given another text", err, []string{}, core.DecodeReasonUnknownTextAlternative{Actual: core.PreviewOf("z")})
+	_, err = core.DecodeDecodeReason(mustJSON(t, `{"kind":"InvalidPreview","refusal":true}`))
+	expectRefusal(t, "a reason's text choice given a boolean", err, []string{"refusal"}, core.DecodeReasonExpectedType{Expected: kinds(core.ValueKindText), Actual: core.ValueKindBool})
 }

@@ -24,10 +24,13 @@ func (f DecodeFailure) Path() []Preview { return slices.Clone(f.path) }
 // Reason is what is wrong there.
 func (f DecodeFailure) Reason() DecodeReason { return f.reason }
 
-// At is f one level further down: segment is prepended to the path.
-func (f DecodeFailure) At(segment string) DecodeFailure {
+// At is f one level further down: segment, previewed, is prepended to the path.
+func (f DecodeFailure) At(segment string) DecodeFailure { return f.under(PreviewOf(segment)) }
+
+// under is f one level further down, under the segment p.
+func (f DecodeFailure) under(p Preview) DecodeFailure {
 	path := make([]Preview, 0, len(f.path)+1)
-	path = append(path, PreviewOf(segment))
+	path = append(path, p)
 	return DecodeFailure{path: append(path, f.path...), reason: f.reason}
 }
 
@@ -74,7 +77,7 @@ func describe(r DecodeReason) string {
 		}
 		return strconv.FormatUint(r.Count, 10) + " unknown " + noun + ", the first " + r.First.String()
 	case DecodeReasonIntegerLiteral:
-		return "expected " + strconv.FormatInt(r.Expected, 10) + ", got an integer of " + strconv.FormatUint(r.ActualBits, 10) + " bits"
+		return "expected " + showEnd(r.Expected) + ", got an integer of " + strconv.FormatUint(r.ActualBits, 10) + " bits"
 	case DecodeReasonTextLiteral:
 		return "expected " + quoted(r.Expected) + ", got " + r.Actual.String()
 	case DecodeReasonPatternMismatch:
@@ -141,12 +144,17 @@ func describeMisuse(m CodecMisuse) string {
 	return string(m)
 }
 
-// showBound is a range's end as a message shows it: exact, a wider one by its sign and bit length, nothing when absent.
+// showBound is a range's end as a message shows it (showEnd), nothing when absent.
 func showBound(o Optional[IntegerBound]) string {
 	b, ok := o.Get()
 	if !ok {
 		return ""
 	}
+	return showEnd(b)
+}
+
+// showEnd is an integer bound as a message shows it: exact, or a wider one by its sign and bit length.
+func showEnd(b IntegerBound) string {
 	switch b := b.(type) {
 	case IntegerBoundExact:
 		return b.Value.String()
@@ -180,11 +188,12 @@ func quoted(p Preview) string {
 	return strconv.Quote(p.Head())
 }
 
-// at places err, a decoder's refusal, under segment: a DecodeFailure gets the segment prepended. Any other error (none
-// of this package's decoders give one) is returned as it is, never flattened to its text.
+// at places err, a decoder's refusal, under segment, a canonical value's key, a schema's key or an index ([i]), all
+// well-formed text: a DecodeFailure gets the segment prepended. Any other error (none of this package's decoders give
+// one) is returned as it is, never flattened to its text.
 func at(err error, segment string) error {
 	if f, ok := err.(DecodeFailure); ok {
-		return f.At(segment)
+		return f.under(previewOfText(segment))
 	}
 	return err
 }

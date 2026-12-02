@@ -41,7 +41,7 @@ object Preview {
    * (counted only that far); a length below the head's UTF-8 length; a head of fewer code points whose length says the
    * text was longer. A decoded head is well-formed text, so it holds no surrogate of its own.
    */
-  def decoded(head: String, length: Long): Either[PreviewRefusal, Preview] = {
+  private[canonical] def decoded(head: String, length: Long): Either[PreviewRefusal, Preview] = {
     val points = codePoints(head, 0, 0)
     // the head is measured only once its code points are known to be few: a long head is refused unread past them
     if (points > MaxCodePoints) PreviewRefusal.HeadTooLong.asLeft

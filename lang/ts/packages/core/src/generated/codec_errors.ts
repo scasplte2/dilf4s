@@ -218,8 +218,8 @@ export type DecodeReason =
   /** An integer other than the schema's literal. */
   | {
       readonly kind: "IntegerLiteral";
-      /** The literal. */
-      readonly expected: number;
+      /** The literal, exactly within 128 bits (a range's end is held the same way). */
+      readonly expected: IntegerBound;
       /** The integer's bit length. */
       readonly actualBits: number;
     }
@@ -292,7 +292,7 @@ export const DecodeReason: c.Codec<DecodeReason> = c.family<DecodeReason>("Decod
   ArrayLength: c.record<Extract<DecodeReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   MissingKey: c.record<Extract<DecodeReason, { readonly kind: "MissingKey" }>>({ kind: c.required("kind", c.literalText("MissingKey")), key: c.required("key", c.preview) }),
   UnknownKeys: c.record<Extract<DecodeReason, { readonly kind: "UnknownKeys" }>>({ kind: c.required("kind", c.literalText("UnknownKeys")), count: c.required("count", c.safeInteger(0n, 9223372036854775807n)), first: c.required("first", c.preview) }),
-  IntegerLiteral: c.record<Extract<DecodeReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
+  IntegerLiteral: c.record<Extract<DecodeReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
   TextLiteral: c.record<Extract<DecodeReason, { readonly kind: "TextLiteral" }>>({ kind: c.required("kind", c.literalText("TextLiteral")), expected: c.required("expected", c.preview), actual: c.required("actual", c.preview) }),
   PatternMismatch: c.record<Extract<DecodeReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)), actual: c.required("actual", c.preview) }),
   UnknownTextAlternative: c.record<Extract<DecodeReason, { readonly kind: "UnknownTextAlternative" }>>({ kind: c.required("kind", c.literalText("UnknownTextAlternative")), actual: c.required("actual", c.preview) }),

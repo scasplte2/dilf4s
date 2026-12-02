@@ -23,6 +23,22 @@ type Preview struct {
 // well-formed UTF-8, else measured in one pass that allocates nothing. Its head is a fresh copy, never a view of text.
 func PreviewOf(text string) Preview { return previewOfWTF8(text) }
 
+// previewOfText is the preview of s, which is well-formed UTF-8 (a canonical value's text or map key, or a schema's own
+// key, literal or name): its first MaxPreviewCodePoints code points and its byte length, reading no further than the
+// head, as no ill-formed sequence needs measuring. PreviewOf gives the same preview, but checks the whole of a caller's
+// text first.
+func previewOfText(s string) Preview {
+	cut, n := len(s), 0
+	for i := range s {
+		if n == MaxPreviewCodePoints {
+			cut = i
+			break
+		}
+		n++
+	}
+	return Preview{head: strings.Clone(s[:cut]), length: uint64(len(s))}
+}
+
 // previewOfWTF8 is the preview of generalised UTF-8 (WTF-8), where an unpaired surrogate is its 3-byte form: the JSON
 // parser's member names before they are checked. Any other ill-formed sequence also previews as U+FFFD: each
 // sequence is as wide as its lead byte says (2 for 0xc0..0xdf, 3 for 0xe0..0xef, 4 for 0xf0..0xf7, else 1), as the

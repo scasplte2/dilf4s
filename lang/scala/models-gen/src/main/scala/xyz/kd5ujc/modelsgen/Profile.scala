@@ -166,7 +166,8 @@ final class Profile(val schema: Schema) {
         )
       )
     case Profile.TextMapOf(value) => fieldType(rule, value, inError).map(FieldType.TextMap(_))
-    case RT.Arr(Vector(REntry(occ, _, None, element, _))) if occ != Occ.Once && occ != Occ.Optional =>
+    // a homogeneous array of any occurrence: `[x]` is exactly one, `[? x]` and `[0*1 x]` at most one
+    case RT.Arr(Vector(REntry(occ, _, None, element, _))) =>
       fieldType(rule, element, inError).map(FieldType.Vec(_, occ.min, occ.max))
     case other => outside(rule, ProfileRefusal.FieldTypeInPosition(other)).asLeft
   }

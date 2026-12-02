@@ -316,8 +316,8 @@ decode-reason = {
   "first": hash.preview //
   ; An integer other than the schema's literal.
   "kind": "IntegerLiteral",
-  ; The literal.
-  "expected": -9223372036854775808..9223372036854775807,
+  ; The literal, exactly within 128 bits (a range's end is held the same way).
+  "expected": integer-bound,
   ; The integer's bit length.
   "actualBits": uint .le 9223372036854775807 //
   ; A text other than the schema's literal.

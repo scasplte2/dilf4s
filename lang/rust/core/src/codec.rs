@@ -539,7 +539,7 @@ impl Codec for LiteralInt {
         match value {
             Value::Int(n) if **n == BigInt::from(self.0) => Ok(()),
             Value::Int(n) => Err(DecodeFailure::new(DecodeReason::IntegerLiteral {
-                expected: self.0,
+                expected: bound(BigInt::from(self.0)),
                 actual_bits: bit_length(n.as_bigint()),
             })),
             other => Err(expected(ValueKind::Int, other)),
@@ -755,36 +755,44 @@ pub fn missing(key: &str) -> DecodeFailure {
 /// The alternative of a choice that `value` fits, as its index: a record (numbered first, in order) whose required
 /// keys are all present and which allows every key present, or one of the text literals (numbered after the records).
 /// The generator only accepts choices where at most one record fits, and only indices of the alternatives given are
-/// returned, so a generated decoder's last alternative takes every index past the others.
+/// returned, so a generated decoder's last alternative takes every index past the others. Its refusals are
+/// [`select`]'s.
 pub fn select_alternative(
     value: &Value,
     records: &[(&[&str], &[&str])],
     texts: &[&str],
 ) -> Result<usize, DecodeFailure> {
     match value {
-        Value::Map(m) => records.iter().position(|(required, all)| fits(m, required, all)).ok_or_else(|| no_record(m)),
-        Value::Text(t) => {
+        Value::Map(m) if !records.is_empty() => {
+            records.iter().position(|(required, all)| fits(m, required, all)).ok_or_else(|| no_record(m))
+        }
+        Value::Text(t) if !texts.is_empty() => {
             texts.iter().position(|x| x == t).map(|i| records.len().saturating_add(i)).ok_or_else(|| no_text(t))
         }
-        other => Err(neither(other)),
+        other => Err(wrong_kind(other, !records.is_empty(), !texts.is_empty())),
     }
 }
 
 /// The tag of the alternative of a choice that `value` fits, as [`select_alternative`] chooses it, with the same
 /// refusals: a hand-written decoder that mirrors a generated one matches on its own closed tags, never on an index.
+/// A map when the choice has records, a text when it has texts: a value of any other kind (a map with no records to
+/// fit, a text with no texts to be) is `ExpectedType`, expecting the kinds the choice has; a map that fits no record
+/// is `NoMapAlternative`, and a text that is none of the texts `UnknownTextAlternative`.
 pub fn select<T: Copy>(
     value: &Value,
     records: &[(&[&str], &[&str], T)],
     texts: &[(&str, T)],
 ) -> Result<T, DecodeFailure> {
     match value {
-        Value::Map(m) => records
+        Value::Map(m) if !records.is_empty() => records
             .iter()
             .find(|(required, all, _)| fits(m, required, all))
             .map(|(_, _, tag)| *tag)
             .ok_or_else(|| no_record(m)),
-        Value::Text(t) => texts.iter().find(|(x, _)| *x == t.as_str()).map(|(_, tag)| *tag).ok_or_else(|| no_text(t)),
-        other => Err(neither(other)),
+        Value::Text(t) if !texts.is_empty() => {
+            texts.iter().find(|(x, _)| *x == t.as_str()).map(|(_, tag)| *tag).ok_or_else(|| no_text(t))
+        }
+        other => Err(wrong_kind(other, !records.is_empty(), !texts.is_empty())),
     }
 }
 
@@ -804,12 +812,12 @@ fn no_text(t: &str) -> DecodeFailure {
     DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of(t) })
 }
 
-/// A choice's refusal of a value that is neither a map nor a text.
-fn neither(value: &Value) -> DecodeFailure {
-    DecodeFailure::new(DecodeReason::ExpectedType {
-        expected: alloc::vec![ValueKind::Map, ValueKind::Text],
-        actual: kind_of_value(value),
-    })
+/// A choice's refusal of a value of a kind it has no alternative of: it expects a map when it has records, then a
+/// text when it has texts.
+fn wrong_kind(value: &Value, records: bool, texts: bool) -> DecodeFailure {
+    let expected =
+        [(records, ValueKind::Map), (texts, ValueKind::Text)].into_iter().filter(|(has, _)| *has).map(|(_, k)| k);
+    DecodeFailure::new(DecodeReason::ExpectedType { expected: expected.collect(), actual: kind_of_value(value) })
 }
 
 /// An error family's kind, by its index in `kinds`, checked cheapest first: a map, holding `"kind"`, a text, one of
@@ -842,8 +850,8 @@ pub fn enum_case(value: &Value, wires: &[i128], name: &str) -> Result<usize, Dec
 }
 
 /// A [`Preview`] by its normative fields, `{"head": text, "length": uint}` (docs/specs/conformance.md section 8):
-/// decoded only as [`Preview::of`] could have built it ([`Preview::decoded`]), its length at most
-/// [`crate::preview::MAX_DECODED_LENGTH`].
+/// decoded only as [`Preview::of`] could have built it, its length at most [`crate::preview::MAX_DECODED_LENGTH`].
+/// It is the only way to build a decoded preview.
 #[derive(Clone, Copy, Debug)]
 pub struct Previewed;
 

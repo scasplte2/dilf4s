@@ -31,7 +31,7 @@ RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
 FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
 INT_RANGE = re.compile(r"^-?[0-9]+\.\.-?[0-9]+$")
-ARRAY = re.compile(r"^\[\s*([0-9]*)\s*\*\s*([0-9]*)\s+(.+?)\s*\]$")
+ARRAY = re.compile(r"^\[\s*(\?|\+|[0-9]*\s*\*\s*[0-9]*)?\s*(.+?)\s*\]$")
 
 
 # not frozen: raising an exception sets its traceback
@@ -71,9 +71,11 @@ def element(expr: str) -> str | None:
     matched = ARRAY.match(expr.strip())
     if not matched:
         return None
-    if not matched.group(2):
+    # the occurrence: none (exactly one) or `?` (at most one) is bounded; `+`, `*` and `m*` are not
+    occurrence = (matched.group(1) or "").replace(" ", "")
+    if occurrence == "+" or (occurrence.endswith("*")):
         raise UnboundedErrorArray(expr)
-    return matched.group(3)
+    return matched.group(2)
 
 
 def innermost(expr: str) -> str:

@@ -414,7 +414,7 @@ func decodeMatching(v Value, p TextPattern) (string, error) {
 		return "", expected(v, ValueKindText)
 	}
 	if !p.Matches(s) {
-		return "", Failure(DecodeReasonPatternMismatch{Pattern: pattern, Actual: PreviewOf(s)})
+		return "", Failure(DecodeReasonPatternMismatch{Pattern: pattern, Actual: previewOfText(s)})
 	}
 	return s, nil
 }
@@ -430,7 +430,7 @@ func DecodeLiteralText(v Value, lit string) error {
 		return expected(v, ValueKindText)
 	}
 	if s != lit {
-		return Failure(DecodeReasonTextLiteral{Expected: PreviewOf(lit), Actual: PreviewOf(s)})
+		return Failure(DecodeReasonTextLiteral{Expected: previewOfText(lit), Actual: previewOfText(s)})
 	}
 	return nil
 }
@@ -445,7 +445,7 @@ func DecodeLiteralInt(v Value, lit int64) error {
 		return expected(v, ValueKindInt)
 	}
 	if n, fits := i.Int64(); !fits || n != lit {
-		return Failure(DecodeReasonIntegerLiteral{Expected: lit, ActualBits: i.bits})
+		return Failure(DecodeReasonIntegerLiteral{Expected: IntegerBoundExact{Value: IntOf(lit)}, ActualBits: i.bits})
 	}
 	return nil
 }
@@ -608,7 +608,7 @@ func DecodeTextChoice[T ~string](v Value, valid func(T) bool) (T, error) {
 		return "", expected(v, ValueKindText)
 	}
 	if !valid(T(s)) {
-		return "", Failure(DecodeReasonUnknownTextAlternative{Actual: PreviewOf(s)})
+		return "", Failure(DecodeReasonUnknownTextAlternative{Actual: previewOfText(s)})
 	}
 	return T(s), nil
 }
@@ -637,7 +637,7 @@ func DecodeEnum[T comparable](v Value, all []T, wire func(T) Int, name string) (
 			return c, nil
 		}
 	}
-	return none, Failure(DecodeReasonUnknownEnumInteger{EnumName: PreviewOf(name), ActualBits: i.bits})
+	return none, Failure(DecodeReasonUnknownEnumInteger{EnumName: previewOfText(name), ActualBits: i.bits})
 }
 
 // Keys are a record alternative's required and allowed wire keys, which tell it apart when decoding.
@@ -648,10 +648,20 @@ type Keys struct {
 
 // SelectAlternative is the index of the alternative of a choice that v fits: the first record (given by its keys)
 // whose required keys are all present and which allows every key present, for a map; the text alternatives, numbered
-// after the records, for text. The generator only accepts choices where at most one record fits.
+// after the records, for text. The generator only accepts choices where at most one record fits. A value of a kind the
+// choice has no alternative of (a map with no records, a text with no texts, any other kind) is ExpectedType, naming
+// map when it has records and text when it has texts; a map no record fits is NoMapAlternative, a text none of the texts
+// UnknownTextAlternative.
 func SelectAlternative(v Value, records []Keys, texts []string) (int, error) {
-	switch v.Kind() {
-	case KindMap:
+	kinds := make([]ValueKind, 0, 2)
+	if len(records) > 0 {
+		kinds = append(kinds, ValueKindMap)
+	}
+	if len(texts) > 0 {
+		kinds = append(kinds, ValueKindText)
+	}
+	switch {
+	case v.Kind() == KindMap && len(records) > 0:
 		for i, r := range records {
 			fits := true
 			for _, k := range r.Required {
@@ -671,13 +681,13 @@ func SelectAlternative(v Value, records []Keys, texts []string) (int, error) {
 			}
 		}
 		return 0, Failure(DecodeReasonNoMapAlternative{Keys: size(len(v.n.keys))})
-	case KindText:
+	case v.Kind() == KindText && len(texts) > 0:
 		if i := slices.Index(texts, v.n.text); i >= 0 {
 			return len(records) + i, nil
 		}
-		return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: PreviewOf(v.n.text)})
+		return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: previewOfText(v.n.text)})
 	}
-	return 0, expected(v, ValueKindMap, ValueKindText)
+	return 0, expected(v, kinds...)
 }
 
 // KindOf is the index in kinds of the "kind" of v, an error family's value, checked cheapest first: v a map, its
@@ -689,16 +699,16 @@ func KindOf(v Value, kinds []string) (int, error) {
 	}
 	k, ok := v.Get("kind")
 	if !ok {
-		return 0, Failure(DecodeReasonMissingKey{Key: PreviewOf("kind")})
+		return 0, Failure(DecodeReasonMissingKey{Key: previewOfText("kind")})
 	}
 	s, ok := k.AsText()
 	if !ok {
-		return 0, expected(k, ValueKindText).At("kind")
+		return 0, expected(k, ValueKindText).under(previewOfText("kind"))
 	}
 	if i := slices.Index(kinds, s); i >= 0 {
 		return i, nil
 	}
-	return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: PreviewOf(s)}).At("kind")
+	return 0, Failure(DecodeReasonUnknownTextAlternative{Actual: previewOfText(s)}).under(previewOfText("kind"))
 }
 
 // NoAlternative is the refusal to encode a choice named name holding no alternative (nil, or a type that is not one).
@@ -924,7 +934,7 @@ func RecordFields(v Value, allowed ...string) (Fields, error) {
 		}
 	}
 	if count > 0 {
-		return Fields{}, Failure(DecodeReasonUnknownKeys{Count: size(count), First: PreviewOf(first)})
+		return Fields{}, Failure(DecodeReasonUnknownKeys{Count: size(count), First: previewOfText(first)})
 	}
 	return Fields{m: v}, nil
 }
@@ -938,7 +948,7 @@ func Required[T any](f Fields, key string, dec func(Value) (T, error)) (T, error
 	v, ok := f.m.Get(key)
 	if !ok {
 		var zero T
-		return zero, Failure(DecodeReasonMissingKey{Key: PreviewOf(key)})
+		return zero, Failure(DecodeReasonMissingKey{Key: previewOfText(key)})
 	}
 	x, err := dec(v)
 	if err != nil {

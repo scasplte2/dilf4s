@@ -583,3 +583,17 @@ func TestAKeyIsRefusedByItsLengthBeforeItIsChecked(t *testing.T) {
 		t.Errorf("a dropped key within the allowance: %v", err)
 	}
 }
+
+// A canonical text's preview, read no further than its head, is the preview PreviewOf gives the same text.
+func TestACanonicalTextsPreviewIsPreviewOfs(t *testing.T) {
+	texts := []string{
+		"", "a", "abc", "héllo", "\ufffd", "\U0001F600",
+		strings.Repeat("a", 31), strings.Repeat("a", 32), strings.Repeat("a", 33),
+		strings.Repeat("é", 40), strings.Repeat("\U0001F600", 33), strings.Repeat("a", 1<<20),
+	}
+	for _, s := range texts {
+		if got, want := previewOfText(s), PreviewOf(s); got != want {
+			t.Errorf("%.40q: %#v, want %#v", s, got, want)
+		}
+	}
+}
