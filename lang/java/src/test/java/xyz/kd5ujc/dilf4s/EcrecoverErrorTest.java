@@ -10,8 +10,25 @@ final class EcrecoverErrorTest {
 
   @Test
   void nativeFailuresRetainTheirProtocolCategory() {
-    assertEquals(new CryptoError.InvalidKey("not a secp256k1 public key"),
-      V.err(Ecrecover.address(new byte[0]), "invalid public key"));
+    final CryptoError empty = V.err(Ecrecover.address(new byte[0]), "invalid public key");
+    assertEquals(new CryptoError.InvalidKey(new CryptoError.KeyReason.Recovery(
+      new CryptoError.RecoveryError.InvalidPublicKey(new CryptoError.KeyFault.Length(0)))), empty);
+    assertEquals("not a secp256k1 public key", ((CryptoError.InvalidKey) empty).message());
+    final byte[] tagged = new byte[33];
+    tagged[0] = 5;
+    assertEquals(new CryptoError.InvalidKey(new CryptoError.KeyReason.Recovery(
+      new CryptoError.RecoveryError.InvalidPublicKey(new CryptoError.KeyFault.Prefix(5, 33)))),
+      V.err(Ecrecover.address(tagged), "wrong prefix"));
+    final byte[] offCurve = new byte[33];
+    offCurve[0] = 2;
+    offCurve[32] = 5;
+    final CryptoError notOnCurve = V.err(Ecrecover.address(offCurve), "off the curve");
+    final boolean keptCause = notOnCurve instanceof CryptoError.InvalidKey k
+      && k.reason() instanceof CryptoError.KeyReason.Recovery r
+      && r.cause() instanceof CryptoError.RecoveryError.InvalidPublicKey p
+      && p.fault() instanceof CryptoError.KeyFault.NotOnCurve n
+      && n.cause() != null;
+    assertEquals(true, keptCause, "an off-curve key keeps the decoder's exception: " + notOnCurve);
     final CryptoError digest = V.err(Ecrecover.recover(new byte[31], new byte[65]), "short digest");
     assertEquals(new CryptoError.InvalidEncoding(CryptoError.Subject.Input.ECRECOVER_DIGEST,
       new CryptoError.EncodingReason.Recovery(new CryptoError.RecoveryError.DigestLength(31))), digest);
