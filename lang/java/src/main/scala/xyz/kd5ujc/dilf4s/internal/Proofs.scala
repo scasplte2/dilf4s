@@ -84,29 +84,45 @@ object Proofs {
   def consistencySizeFits(size: Int, oldSize: Long): Result[java.lang.Boolean, JMerkleError] =
     merkle(Either.cond(oldSize >= 0 && oldSize <= size, java.lang.Boolean.TRUE, MerkleError.InvalidSizes(oldSize, size.toLong)))
 
-  /** An inclusion verifier's root and leaf hash, each a digest of `a`'s width: before the proof's path is read. */
-  def inclusionDigestsFit(a: Algorithm, root: Array[Byte], leafHash: Array[Byte]): Result[java.lang.Boolean, JMerkleError] =
-    inclusionDigestsFitOf(Hashes.hasher(a), root, leafHash)
+  /**
+   * An inclusion verifier's root and leaf hash, each a digest of `a`'s width, then the proof's index within its size
+   * (`MerkleVerifier.inclusion`'s first check): before the proof's path is read.
+   */
+  def inclusionShapeFits(
+    a:        Algorithm,
+    root:     Array[Byte],
+    leafHash: Array[Byte],
+    index:    Long,
+    size:     Long
+  ): Result[java.lang.Boolean, JMerkleError] = inclusionShapeFitsOf(Hashes.hasher(a), root, leafHash, index, size)
 
-  private def inclusionDigestsFitOf[H](h: Hasher[H], root: Array[Byte], leafHash: Array[Byte]) = {
+  private def inclusionShapeFitsOf[H](h: Hasher[H], root: Array[Byte], leafHash: Array[Byte], index: Long, size: Long) = {
     given Hasher[H] = h
     merkle(
       digest[H](root, MerkleError.DigestSubject.Root)
         .flatMap(_ => digest[H](leafHash, MerkleError.DigestSubject.LeafHash))
-        .as(java.lang.Boolean.TRUE)
+        .flatMap(_ => Either.cond(index >= 0 && index < size, java.lang.Boolean.TRUE, MerkleError.IndexOutOfRange(index, size)))
     )
   }
 
-  /** A consistency verifier's two roots, each a digest of `a`'s width: before the proof's path is read. */
-  def consistencyDigestsFit(a: Algorithm, oldRoot: Array[Byte], newRoot: Array[Byte]): Result[java.lang.Boolean, JMerkleError] =
-    consistencyDigestsFitOf(Hashes.hasher(a), oldRoot, newRoot)
+  /**
+   * A consistency verifier's two roots, each a digest of `a`'s width, then the proof's old size within its new size
+   * (`MerkleVerifier.consistency`'s first check): before the proof's path is read.
+   */
+  def consistencyShapeFits(
+    a:       Algorithm,
+    oldRoot: Array[Byte],
+    newRoot: Array[Byte],
+    oldSize: Long,
+    newSize: Long
+  ): Result[java.lang.Boolean, JMerkleError] = consistencyShapeFitsOf(Hashes.hasher(a), oldRoot, newRoot, oldSize, newSize)
 
-  private def consistencyDigestsFitOf[H](h: Hasher[H], oldRoot: Array[Byte], newRoot: Array[Byte]) = {
+  private def consistencyShapeFitsOf[H](h: Hasher[H], oldRoot: Array[Byte], newRoot: Array[Byte], oldSize: Long, newSize: Long) = {
     given Hasher[H] = h
     merkle(
       digest[H](oldRoot, MerkleError.DigestSubject.OldRoot)
         .flatMap(_ => digest[H](newRoot, MerkleError.DigestSubject.NewRoot))
-        .as(java.lang.Boolean.TRUE)
+        .flatMap(_ => Either.cond(oldSize >= 0 && oldSize <= newSize, java.lang.Boolean.TRUE, MerkleError.InvalidSizes(oldSize, newSize)))
     )
   }
 
@@ -116,9 +132,20 @@ object Proofs {
 
   /** `PoseidonMerkleTree.empty`'s depth check, on the depth alone: before an entry is read. */
   def poseidonTreeDepthFits(depth: Int): Result[java.lang.Boolean, JPoseidonMerkleError] =
+    poseidonTree(treeDepthFits(depth))
+
+  /** The depth check, then the tree's position check (`checkPosition`, in `0..2^depth`): before an entry is read. */
+  def poseidonTreePositionFits(depth: Int, position: java.math.BigInteger): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.Depth(depth.toLong))
+      treeDepthFits(depth).flatMap { _ =>
+        val p = BigInt(position)
+        Either
+          .cond(p >= 0 && p < (BigInt(1) << depth), java.lang.Boolean.TRUE, PoseidonMerkleError.Position(p.bitLength.toLong, depth.toLong))
+      }
     )
+
+  private def treeDepthFits(depth: Int): Either[PoseidonMerkleError, java.lang.Boolean] =
+    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.Depth(depth.toLong))
 
   /** `Poseidon.hash`'s arity check, on the input count alone: 1 to `Poseidon.MaxInputs` inputs. */
   def poseidonArityFits(count: Int): Result[java.lang.Boolean, JPoseidonError] =

@@ -184,7 +184,7 @@ public final class Poseidon {
    */
   public static Result<MerkleProof, PoseidonMerkleError> treeProof(int depth, List<Map.Entry<BigInteger, BigInteger>> entries, BigInteger position) {
     return Args.of(ENTRIES, entries).and(POSITION, position)
-      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeDepthFits(depth))
+      .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreePositionFits(depth, position))
       .flatMap(fits -> Args.present().entries(ENTRIES, entries)
         .then(PoseidonMerkleError.TypeMismatch::new, () -> Proofs.poseidonTreeProof(depth, List.copyOf(entries), position)));
   }

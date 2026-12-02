@@ -193,7 +193,7 @@ public final class Merkle {
       .and(ROOT, root)
       .and(LEAF_HASH, leafHash)
       .and(PROOF, proof)
-      .then(MerkleError.TypeMismatch::new, () -> Proofs.inclusionDigestsFit(algorithm, root, leafHash))
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.inclusionShapeFits(algorithm, root, leafHash, proof.index(), proof.size()))
       .flatMap(fits -> Args.present().parts(PROOF, () -> Bytes.anyNull(proof.path))
         .then(MerkleError.TypeMismatch::new, () -> Proofs.verifyInclusion(tagged(profile), algorithm, root, leafHash, proof)));
   }
@@ -214,7 +214,7 @@ public final class Merkle {
       .and(OLD_ROOT, oldRoot)
       .and(NEW_ROOT, newRoot)
       .and(PROOF, proof)
-      .then(MerkleError.TypeMismatch::new, () -> Proofs.consistencyDigestsFit(algorithm, oldRoot, newRoot))
+      .then(MerkleError.TypeMismatch::new, () -> Proofs.consistencyShapeFits(algorithm, oldRoot, newRoot, proof.oldSize(), proof.newSize()))
       .flatMap(fits -> Args.present().parts(PROOF, () -> Bytes.anyNull(proof.path))
         .then(MerkleError.TypeMismatch::new, () -> Proofs.verifyConsistency(tagged(profile), algorithm, oldRoot, newRoot, proof)));
   }

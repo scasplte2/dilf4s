@@ -73,10 +73,10 @@ A refusal costs no more than the spec says, whatever the input:
 - The Java binding checks a call's arguments for null first, each in O(1) in parameter order (`TypeMismatch` naming
   the argument). Where the reference checks sizes or fixed-width inputs alone, the binding runs those checks next,
   before it reads an element of a caller's collection: the leaf count against the index (`IndexOutOfRange`) or old
-  size (`InvalidSizes`) in `Merkle.inclusionProof` and `consistencyProof`; the roots' and leaf hash's widths in
-  `Merkle.verifyInclusion` and `verifyConsistency`; the input count in `Poseidon.hash` (`InputCount`); the depth and
-  sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) and the depth in
-  `treeRoot` and `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
+  size (`InvalidSizes`) in `Merkle.inclusionProof` and `consistencyProof`; the roots' and leaf hash's widths, then the
+  proof's index within its size or old size within its new size, in `Merkle.verifyInclusion` and `verifyConsistency`; the input count in `Poseidon.hash` (`InputCount`); the depth and
+  sibling count in `Poseidon.verifyInclusion` and `verifyAbsence` (`Depth`, `DepthMismatch`) the depth in `treeRoot`,
+  and the depth then the position (`Position`) in `treeProof`; the version-key width and root in `VersionedTrie.verifyVersions`; the word count in
   `Bip39.wordList` (`InvalidWordList`). Only then does it check each element for null, and call the reference.
 
 - **Byte budgets.** A value over a byte limit (an encoding, a commitment, a JSON rendering, a versioned value or
