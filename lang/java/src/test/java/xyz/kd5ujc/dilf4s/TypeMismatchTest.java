@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +56,13 @@ public class TypeMismatchTest {
     return m;
   }
 
+  /** A word list of the right length, 2,048, but for one null word: only the null is wrong with it. */
+  private static List<String> wordsWithANull() {
+    final List<String> words = new java.util.ArrayList<>(IntStream.range(0, 2048).mapToObj(i -> "w" + i).toList());
+    words.set(1000, null);
+    return words;
+  }
+
   private static CanonicalError nullCanonical(Argument a) {
     return new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(a));
   }
@@ -80,7 +88,7 @@ public class TypeMismatchTest {
         err(Kes.evolve(new Kes.Construction.CardanoSum(1), new Kes.Key(null, 0, new byte[0])), "a key with no key bytes")
       ),
       () -> assertEquals(new KeyError.TypeMismatch(Argument.ROOT), err(Icarus.derive(new Signing.ExtendedKey(null, new byte[32]), List.of()), "a root with no key")),
-      () -> assertEquals(new KeyError.TypeMismatch(Argument.WORDS), err(Bip39.wordList(Bip39.Language.ENGLISH, Arrays.asList("a", null)), "a null word")),
+      () -> assertEquals(new KeyError.TypeMismatch(Argument.WORDS), err(Bip39.wordList(Bip39.Language.ENGLISH, wordsWithANull()), "a null word")),
       () -> assertEquals(
         new PoseidonMerkleError.TypeMismatch(Argument.PROOF),
         err(Poseidon.check(new Poseidon.MerkleProof(BigInteger.ZERO, null)), "a proof with no siblings")

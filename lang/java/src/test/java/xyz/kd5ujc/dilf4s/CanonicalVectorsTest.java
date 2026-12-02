@@ -18,7 +18,6 @@ import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.HashError;
 import xyz.kd5ujc.dilf4s.error.RenderError;
-import xyz.kd5ujc.models.hash_errors.ExpansionRefusal;
 
 /** {@code shared/vectors/canonical_encoding_v1.json}, every section, through the Java API. */
 public class CanonicalVectorsTest {
@@ -213,11 +212,7 @@ public class CanonicalVectorsTest {
         final HashError e = err(x, "expansion");
         assertEquals(outcome, outcome(x, HashError::kind), "refusal");
         assertTrue(e instanceof HashError.InvalidExpansion, "an invalid expansion: " + e);
-        assertEquals(
-          kind(ExpansionRefusal::fromWire, str(r, "refusal")),
-          kind(ExpansionRefusal::fromWire, ((HashError.InvalidExpansion) e).refusal().wire()),
-          "the reason"
-        );
+        assertEquals(kind(EXPANSION_REFUSALS, str(r, "refusal")), ((HashError.InvalidExpansion) e).refusal(), "the reason");
       }
     });
   }

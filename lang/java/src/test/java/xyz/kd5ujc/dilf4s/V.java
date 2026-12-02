@@ -127,7 +127,13 @@ final class V {
    * @param values the enum's constants
    * @param wire each constant's wire name
    */
-  record Kinds<K extends Enum<K>>(K[] values, Function<K, String> wire) {}
+  record Kinds<K extends Enum<K>>(K[] values, Function<K, String> wire) {
+
+    /** The kinds of a family's schema: its enum less the binding's own kind, which no shared vector writes. */
+    static <K extends Enum<K>> Kinds<K> schema(K[] all, Function<K, String> wire, K bindingOnly) {
+      return new Kinds<>(java.util.Arrays.stream(all).filter(k -> k != bindingOnly).toArray(n -> java.util.Arrays.copyOf(all, n)), wire);
+    }
+  }
 
   /** The kind a label names, read into its family's enum; one the family lacks fails the test. */
   static <K extends Enum<K>> K kind(Kinds<K> kinds, String label) {
@@ -140,35 +146,37 @@ final class V {
   static final Kinds<xyz.kd5ujc.dilf4s.error.CanonicalError.Kind> CANONICAL_KINDS =
     new Kinds<>(xyz.kd5ujc.dilf4s.error.CanonicalError.Kind.values(), xyz.kd5ujc.dilf4s.error.CanonicalError.Kind::wire);
   static final Kinds<xyz.kd5ujc.dilf4s.error.StateKeyError.Kind> STATE_KEY_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.StateKeyError.Kind.values(), xyz.kd5ujc.dilf4s.error.StateKeyError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.StateKeyError.Kind.values(), xyz.kd5ujc.dilf4s.error.StateKeyError.Kind::wire, xyz.kd5ujc.dilf4s.error.StateKeyError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.HashError.Kind> HASH_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.HashError.Kind.values(), xyz.kd5ujc.dilf4s.error.HashError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.HashError.Kind.values(), xyz.kd5ujc.dilf4s.error.HashError.Kind::wire, xyz.kd5ujc.dilf4s.error.HashError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.CryptoError.Kind> CRYPTO_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.CryptoError.Kind.values(), xyz.kd5ujc.dilf4s.error.CryptoError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.CryptoError.Kind.values(), xyz.kd5ujc.dilf4s.error.CryptoError.Kind::wire, xyz.kd5ujc.dilf4s.error.CryptoError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.KeyError.Kind> KEY_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.KeyError.Kind.values(), xyz.kd5ujc.dilf4s.error.KeyError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.KeyError.Kind.values(), xyz.kd5ujc.dilf4s.error.KeyError.Kind::wire, xyz.kd5ujc.dilf4s.error.KeyError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.VrfError.Kind> VRF_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.VrfError.Kind.values(), xyz.kd5ujc.dilf4s.error.VrfError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.VrfError.Kind.values(), xyz.kd5ujc.dilf4s.error.VrfError.Kind::wire, xyz.kd5ujc.dilf4s.error.VrfError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.KesError.Kind> KES_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.KesError.Kind.values(), xyz.kd5ujc.dilf4s.error.KesError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.KesError.Kind.values(), xyz.kd5ujc.dilf4s.error.KesError.Kind::wire, xyz.kd5ujc.dilf4s.error.KesError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.SigmaError.Kind> SIGMA_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.SigmaError.Kind.values(), xyz.kd5ujc.dilf4s.error.SigmaError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.SigmaError.Kind.values(), xyz.kd5ujc.dilf4s.error.SigmaError.Kind::wire, xyz.kd5ujc.dilf4s.error.SigmaError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.ZkError.Kind> ZK_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.ZkError.Kind.values(), xyz.kd5ujc.dilf4s.error.ZkError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.ZkError.Kind.values(), xyz.kd5ujc.dilf4s.error.ZkError.Kind::wire, xyz.kd5ujc.dilf4s.error.ZkError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.Groth16Error.Kind> GROTH16_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.Groth16Error.Kind.values(), xyz.kd5ujc.dilf4s.error.Groth16Error.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.Groth16Error.Kind.values(), xyz.kd5ujc.dilf4s.error.Groth16Error.Kind::wire, xyz.kd5ujc.dilf4s.error.Groth16Error.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.MerkleError.Kind> MERKLE_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.MerkleError.Kind.values(), xyz.kd5ujc.dilf4s.error.MerkleError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.MerkleError.Kind.values(), xyz.kd5ujc.dilf4s.error.MerkleError.Kind::wire, xyz.kd5ujc.dilf4s.error.MerkleError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.TrieError.Kind> TRIE_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.TrieError.Kind.values(), xyz.kd5ujc.dilf4s.error.TrieError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.TrieError.Kind.values(), xyz.kd5ujc.dilf4s.error.TrieError.Kind::wire, xyz.kd5ujc.dilf4s.error.TrieError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.PoseidonError.Kind> POSEIDON_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.PoseidonError.Kind.values(), xyz.kd5ujc.dilf4s.error.PoseidonError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.PoseidonError.Kind.values(), xyz.kd5ujc.dilf4s.error.PoseidonError.Kind::wire, xyz.kd5ujc.dilf4s.error.PoseidonError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind> POSEIDON_MERKLE_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind.values(), xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind.values(), xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind::wire, xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Kind.TYPE_MISMATCH);
   static final Kinds<xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind> VERSIONED_TRIE_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind.values(), xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind.values(), xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind::wire, xyz.kd5ujc.dilf4s.error.VersionedTrieError.Kind.TYPE_MISMATCH);
+  static final Kinds<xyz.kd5ujc.dilf4s.error.ExpansionRefusal> EXPANSION_REFUSALS =
+    new Kinds<>(xyz.kd5ujc.dilf4s.error.ExpansionRefusal.values(), xyz.kd5ujc.dilf4s.error.ExpansionRefusal::wire);
   static final Kinds<xyz.kd5ujc.dilf4s.error.JlvmError.Kind> JLVM_KINDS =
-    new Kinds<>(xyz.kd5ujc.dilf4s.error.JlvmError.Kind.values(), xyz.kd5ujc.dilf4s.error.JlvmError.Kind::wire);
+    Kinds.schema(xyz.kd5ujc.dilf4s.error.JlvmError.Kind.values(), xyz.kd5ujc.dilf4s.error.JlvmError.Kind::wire, xyz.kd5ujc.dilf4s.error.JlvmError.Kind.TYPE_MISMATCH);
 
   static Value.Map map(Value v) {
     return v instanceof Value.Map m ? m : fail("expected a map, got " + v);

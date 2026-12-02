@@ -14,6 +14,7 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -196,17 +197,15 @@ public class NeverThrowsTest {
       .filter(m -> !(c.isEnum() && m.getName().equals("valueOf")));
   }
 
-  /** Each failing call kept whole: what it threw, a null it accepted, or a refusal other than its null's. */
+  /** Each failing call kept whole: what it threw, or anything but its null's refusal. */
   private static void check(List<Called> calls) {
     assertTrue(calls.size() > 0, "methods were called");
     assertEquals(List.of(), calls.stream().filter(c -> c.thrown().isPresent()).toList(), "calls that threw");
-    final List<Called> accepted = calls.stream()
-      .filter(c -> c.refusal().isPresent() && c.returned() instanceof Result<?, ?> r && r.isOk())
-      .toList();
-    assertEquals(List.of(), accepted, "calls that accepted a null");
+    // a fallible call with a null returns exactly Err of its family's refusal naming that parameter: not Ok, not a
+    // null result, not Err(null), not another refusal
     final List<String> misnamed = calls.stream()
-      .filter(c -> c.refusal().isPresent() && c.returned() instanceof Result.Err<?, ?> e && !e.error().equals(c.refusal().get()))
-      .map(c -> c.method() + " #" + c.position() + ": expected " + c.refusal().get() + ", got " + ((Result.Err<?, ?>) c.returned()).error())
+      .filter(c -> c.refusal().isPresent() && !Objects.equals(new Result.Err<>(c.refusal().get()), c.returned()))
+      .map(c -> c.method() + " #" + c.position() + ": expected " + new Result.Err<>(c.refusal().get()) + ", got " + c.returned())
       .toList();
     assertEquals(List.of(), misnamed, "a null is its family's TypeMismatch, naming its parameter");
   }
