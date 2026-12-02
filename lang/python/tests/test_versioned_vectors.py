@@ -29,6 +29,7 @@ from dilf4s.proofs import (
     VersionKey,
     merkle_check_consistency,
     merkle_check_inclusion,
+    merkle_head,
     merkle_verify,
     state_key_from_bytes,
     state_key_parse,
@@ -317,10 +318,8 @@ def run(c: Json) -> Json:
         case "vt-proof":
             return refused(VT.decode_proof(built(c["input"])))
         case "vt-state" | "vt-historical":
+            # the binding parses the caller's root first, then decodes the proof
             proof, root = built(c["input"]), bytes.fromhex(c["root"])
-            decoded = VT.decode_proof(proof)
-            if isinstance(decoded, Err):
-                return outcome_of(decoded.error)
             state = (
                 VT.verify_state(root, proof)
                 if c["check"] == "vt-state"
@@ -336,7 +335,12 @@ def run(c: Json) -> Json:
                     case Ok(next_replica):
                         replica = next_replica
             return "accepted"
+        # cheap checks first: the caller's digests are parsed before the proof is decoded
         case "merkle-inclusion":
+            for d in (c["root"], c["leafHash"]):
+                parsed = merkle_head(TAGGED, ok(Value.of({"root": bytes.fromhex(d), "size": 0}), "head"))
+                if isinstance(parsed, Err):
+                    return outcome_of(parsed.error)
             p = InclusionProof.decode(TAGGED, built(c["input"]))
             if isinstance(p, Err):
                 return outcome_of(p.error)
@@ -344,6 +348,10 @@ def run(c: Json) -> Json:
                 merkle_check_inclusion(TAGGED, bytes.fromhex(c["root"]), bytes.fromhex(c["leafHash"]), p.value)
             )
         case "merkle-consistency":
+            for d in (c["oldRoot"], c["root"]):
+                parsed = merkle_head(TAGGED, ok(Value.of({"root": bytes.fromhex(d), "size": 0}), "head"))
+                if isinstance(parsed, Err):
+                    return outcome_of(parsed.error)
             q = ConsistencyProof.decode(TAGGED, built(c["input"]))
             if isinstance(q, Err):
                 return outcome_of(q.error)
@@ -399,6 +407,7 @@ def normalised(o: Json) -> Json:
 
 
 def test_every_refusal_case_gives_its_kind_and_normative_fields() -> None:
+    assert len(REFUSALS["cases"]) == 79, "refusal cases"
     assert len({c["check"] for c in REFUSALS["cases"]}) == 15, "a case for every check"
     failed = [
         f"{c['name']}: expected {c['outcome']}, got {run(c)}"

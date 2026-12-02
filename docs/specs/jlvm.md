@@ -255,7 +255,9 @@ head's root of the wrong length), or a proof structure's refusal (`proofs-errors
   depth).
 
 It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields, at most
-256 siblings). A well-formed proof that proves something else is `false`, never a cause. The cause is
+256 siblings). The proof operations check in the order `conformance.md` §5 ("Decoding order") gives: each argument's
+shape in argument order (a trie's root before its key, prefix or bounds; a Merkle head before its leaf), then the
+claims' weight, then the proof. A well-formed proof that proves something else is `false`, never a cause. The cause is
 **normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
 as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
 present exactly when the error has one.

@@ -45,3 +45,54 @@ fn a_crypto_error_names_the_refusal_it_wraps() {
     let short_g1 = refusal("bn254_add", &["00".repeat(63), "00".repeat(64)]);
     assert_eq!(cause(&short_g1), None, "a width the operation checks itself");
 }
+
+/// Runs a program and returns its error.
+fn refused(source: &str) -> JlvmError {
+    let program = parse(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    let jlvm = Jlvm::new(Native::new().unwrap_or_else(|e| panic!("{e:?}")));
+    match jlvm.evaluate(&program, &Value::Null, &BTreeMap::new(), &Config::default()).result {
+        Err(e) => e,
+        Ok(v) => panic!("{source}: accepted as {v:?}"),
+    }
+}
+
+/// Cheap checks first (conformance.md, decoding order): the trie operations check their arguments in order, the root's
+/// width (the hash's refusal, with its expected and actual widths) before the key, the entries or the proof.
+#[test]
+fn a_trie_operation_refuses_a_root_of_the_wrong_width_first() {
+    let short_root = format!("{{\"unhex\": \"0x{}\"}}", "00".repeat(31));
+    let expected = CryptoCause::Hash {
+        error: dilf4s_core::hash::HashError::InvalidLength { algorithm: "SHA-256".into(), expected: 32, actual: 31 },
+    };
+    let programs = [
+        // a two-byte key in a fixed(1) trie, and a proof that is not one
+        format!(
+            "{{\"trie_verify\": [{{\"literal\": {{\"fixed\": 1}}}}, {short_root}, {{\"unhex\": \"0x0102\"}}, null, 1]}}"
+        ),
+        format!(
+            "{{\"trie_prefix_verify\": [{{\"literal\": {{\"fixed\": 1}}}}, {short_root}, {{\"unhex\": \"0x\"}}, [[{{\"unhex\": \"0x0102\"}}, 1]], 1]}}"
+        ),
+        format!(
+            "{{\"trie_range_verify\": [{{\"literal\": {{\"fixed\": 1}}}}, {short_root}, {{\"unhex\": \"0x\"}}, null, [[{{\"unhex\": \"0x0102\"}}, 1]], 1]}}"
+        ),
+    ];
+    for source in &programs {
+        let e = refused(source);
+        assert_eq!(cause(&e), Some(&expected), "{source}: {e:?}");
+    }
+}
+
+/// Cheap checks first: under `"rfc6962"` a leaf's kind is its argument's shape, refused before the proof is decoded.
+#[test]
+fn an_rfc6962_leaf_that_is_not_bytes_is_refused_before_the_proof() {
+    let head = Value::map([(String::from("root"), Value::bytes(vec![0; 32])), (String::from("size"), Value::int(1))])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let data = Value::map([(String::from("head"), head)]).unwrap_or_else(|e| panic!("{e}"));
+    let source = "{\"merkle_verify\": [{\"var\": \"head\"}, \"a\", 1, \"rfc6962\"]}";
+    let program = parse(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    let jlvm = Jlvm::new(Native::new().unwrap_or_else(|e| panic!("{e:?}")));
+    match jlvm.evaluate(&program, &data, &BTreeMap::new(), &Config::default()).result {
+        Err(e) => assert_eq!(e.kind(), dilf4s_jlvm::JlvmErrorKind::Type, "{source}: {e:?}"),
+        Ok(v) => panic!("{source}: accepted as {v:?}"),
+    }
+}

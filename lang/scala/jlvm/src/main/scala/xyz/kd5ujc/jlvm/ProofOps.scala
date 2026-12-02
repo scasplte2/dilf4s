@@ -93,19 +93,31 @@ object ProofOps {
       case _ => crypto(op)(CryptoReason.TreeHead(what)).asLeft
     }
 
+  /** A leaf's kind under a profile: any value for the default, bytes for `"rfc6962"`, checked by its kind alone. */
+  private def leafKind(op: Op)(v: CanonicalValue): Either[JlvmError, Unit] =
+    v match {
+      case CBytes(_) => ().asRight
+      case other     => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.of(other), Role.Rfc6962Leaf)).asLeft
+    }
+
   /**
-   * The hashing, and how a leaf becomes bytes: the default profile commits any value by [[ValueCommitment]]; `"rfc6962"`
-   * hashes as RFC 6962 and takes a leaf as raw bytes, as external logs do, so its leaves must be bytes. Its hashing differs
-   * from the default's throughout, so no root verifies under both readings, whoever chooses the profile.
+   * The hashing, the leaf's kind, and how a leaf becomes bytes: the default profile commits any value by
+   * [[ValueCommitment]]; `"rfc6962"` hashes as RFC 6962 and takes a leaf as raw bytes, as external logs do, so its leaves
+   * must be bytes. Its hashing differs from the default's throughout, so no root verifies under both readings, whoever
+   * chooses the profile.
    */
   private def profile(
     op:   Op,
     rest: Vector[CanonicalValue]
-  ): Either[JlvmError, (MerkleHashing[H], CanonicalValue => Either[JlvmError, ByteSource])] =
+  ): Either[JlvmError, (MerkleHashing[H], CanonicalValue => Either[JlvmError, Unit], CanonicalValue => Either[JlvmError, ByteSource])] =
     rest match {
-      case Vector() => (MerkleHashing.tagged[H], committed(merkleTooLarge(op))).asRight
+      case Vector() => (MerkleHashing.tagged[H], (_: CanonicalValue) => ().asRight[JlvmError], committed(merkleTooLarge(op))).asRight
       case Vector(CText("rfc6962")) =>
-        (MerkleHashing.rfc6962[H], (v: CanonicalValue) => bytes(op, Role.Rfc6962Leaf)(v).map(ByteSource.bytes)).asRight
+        (
+          MerkleHashing.rfc6962[H],
+          leafKind(op),
+          (v: CanonicalValue) => bytes(op, Role.Rfc6962Leaf)(v).map(ByteSource.bytes)
+        ).asRight
       case _ => JlvmError.Domain(op, DomainReason.MerkleProfile).asLeft
     }
 
@@ -124,11 +136,13 @@ object ProofOps {
           head(op, Role.Head)(h),
           profile(op, rest)
         ).tupled.flatMap {
-          case (hd, pr) =>
-            // in order, each step only after the last succeeds: the proof is not decoded once the claim is refused
-            claims(merkleTooLarge(op))(List(leaf)) >> MerkleCodec.decodeInclusion[H](proof).bimap(merkleFailure(op), (hd, pr, _))
+          case (hd, pr @ (_, kindOk, _)) =>
+            // in order, each step only after the last succeeds (conformance.md, "Decoding order"): the leaf's kind, then
+            // its weight, and the proof is not decoded once the claim is refused
+            kindOk(leaf) >> claims(merkleTooLarge(op))(List(leaf)) >>
+            MerkleCodec.decodeInclusion[H](proof).bimap(merkleFailure(op), (hd, pr, _))
         }.flatMap {
-          case ((root, size), (m, leafBytes), p) =>
+          case ((root, size), (m, _, leafBytes), p) =>
             // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
             leafBytes(leaf).flatMap(d =>
               if (p.size != size) False.asRight else outcome(op)(MerkleVerifier.inclusion(root, m.leafOf(d), p)(using m))
@@ -146,7 +160,7 @@ object ProofOps {
           profile(op, rest),
           MerkleCodec.decodeConsistency[H](proof).leftMap(merkleFailure(op))
         ).tupled.flatMap {
-          case ((oldRoot, oldSize), (newRoot, newSize), (m, _), p) =>
+          case ((oldRoot, oldSize), (newRoot, newSize), (m, _, _), p) =>
             if (p.oldSize != oldSize || p.newSize != newSize) False.asRight
             else outcome(op)(MerkleVerifier.consistency(oldRoot, newRoot, p)(using m))
         }
@@ -176,16 +190,17 @@ object ProofOps {
   private def path(op: Op, m: KeyMode)(key: CanonicalValue): Either[JlvmError, BitVector] =
     bytes(op, Role.Key)(key).flatMap(m.path(_).leftMap(trieFailure(op)))
 
-  /** Checks the proof against the root: a mismatch is a well-formed proof of another trie, so `None`. */
-  private def verified(op: Op, m: KeyMode, root: CanonicalValue, proof: CanonicalValue): Either[JlvmError, Option[VerifiedProof[H]]] =
-    // the root first, and the proof decoded only once it is valid
-    digest(op, Role.Root)(root).flatMap(r => TrieProofs.decode[H](proof).bimap(trieFailure(op), r -> _)).flatMap {
-      case (r, p) =>
-        TrieProofs.verify(m, r, p)(using T) match {
-          case Right(v)                           => Option(v).asRight
-          case Left(TrieError.RootMismatch(_, _)) => scala.None.asRight
-          case Left(other)                        => trieFailure(op)(other).asLeft
-        }
+  /**
+   * Checks the proof against the root, whose width the caller's arguments' checks have already passed (conformance.md,
+   * "Decoding order"): a mismatch is a well-formed proof of another trie, so `None`.
+   */
+  private def verified(op: Op, m: KeyMode, r: Digest[H], proof: CanonicalValue): Either[JlvmError, Option[VerifiedProof[H]]] =
+    TrieProofs.decode[H](proof).leftMap(trieFailure(op)).flatMap { p =>
+      TrieProofs.verify(m, r, p)(using T) match {
+        case Right(v)                           => Option(v).asRight
+        case Left(TrieError.RootMismatch(_, _)) => scala.None.asRight
+        case Left(other)                        => trieFailure(op)(other).asLeft
+      }
     }
 
   private def trie(op: Op, args: Vector[CanonicalValue]): Result =
@@ -193,10 +208,12 @@ object ProofOps {
       case Vector(md, root, key, value, proof) =>
         mode(op)(md)
           .flatMap(m =>
+            // the caller's arguments in order (the root, the key, the claim's weight), then the proof
             for {
+              r <- digest(op, Role.Root)(root)
               p <- path(op, m)(key)
               _ <- claims(trieTooLarge(op))(List(value).filter(_ != CNull))
-              v <- verified(op, m, root, proof)
+              v <- verified(op, m, r, proof)
             } yield (p, v)
           )
           .flatMap {
@@ -230,9 +247,10 @@ object ProofOps {
       case Vector(md, root, prefix, es, proof) =>
         mode(op)(md).flatMap { m =>
           (for {
+            r       <- digest(op, Role.Root)(root)
             pre     <- bytes(op, Role.Prefix)(prefix)
             claimed <- entries(op, m)(es)
-            v       <- verified(op, m, root, proof)
+            v       <- verified(op, m, r, proof)
           } yield (pre, claimed, v)).flatMap {
             case (_, _, scala.None)            => False.asRight
             case (pre, claimed, scala.Some(v)) => listing(op)(v.listsPrefix(pre.bits, claimed))
@@ -250,10 +268,11 @@ object ProofOps {
         }
         mode(op)(md).flatMap { m =>
           (for {
+            r       <- digest(op, Role.Root)(root)
             lo      <- bytes(op, Role.From)(from)
             hi      <- upper
             claimed <- entries(op, m)(es)
-            v       <- verified(op, m, root, proof)
+            v       <- verified(op, m, r, proof)
           } yield (lo, hi, claimed, v)).flatMap {
             case (_, _, _, scala.None)            => False.asRight
             case (lo, hi, claimed, scala.Some(v)) => listing(op)(v.listsRange(lo.bits, hi, claimed))

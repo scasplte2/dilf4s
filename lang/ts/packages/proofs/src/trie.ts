@@ -292,7 +292,6 @@ export class TrieHashing {
       const count = 1 + (left === undefined ? 0 : 1) + (right === undefined ? 0 : 1) + (valueHash === undefined ? 0 : 1);
       return h.#branch.hash(concatBytes([cborHead(5, count), ...parts]));
     };
-    internals.rootText = rootText;
     internals.checkKey = checkKey;
     internals.defaultHashing = new TrieHashing(TOKEN, "SHA-256");
   }
@@ -605,12 +604,14 @@ function hashProof(hashing: TrieHashing, mode: KeyMode, top: ProofNode): Result<
 }
 
 /**
- * A trusted root as a `RootMismatch` names it: its hex when it has the digest's `width`, otherwise its length, so a
- * caller's root of any length is never hex-encoded whole (docs/specs/conformance.md section 8).
+ * A trusted root not of the hashing's size: the root's `Encoding`, named by its length (one past the size is never
+ * copied, so a root of any length is never hex-encoded whole), refused before the proof is decoded or hashed
+ * (docs/specs/conformance.md sections 5 and 8).
  */
-function rootText(root: Uint8Array, width: number): string {
-  return root.length === width ? toHexOf(root) : `a root of ${root.length.toString()} bytes`;
-}
+const rootWidth = (size: number, length: number): Result<never, TrieError> => encoding(`the root is ${size.toString()} bytes, got ${length.toString()}`);
+
+/** A caller's root as {@link rootArg} measured it, narrowed to a digest of the hashing's size, or {@link rootWidth}. */
+const rootDigest = (h: TrieHashing, root: Measured): Result<Uint8Array, TrieError> => (isSized(root, h.size) ? ok(root) : rootWidth(h.size, root.length));
 
 const NOT_A_HASHING = expected("a TrieHashing");
 const NOT_A_MODE = expected("a KeyMode");
@@ -618,26 +619,27 @@ const NOT_A_PROOF = expected("a TrieProof");
 
 /**
  * {@link verify} with a root mismatch as the error `RootMismatch` (as Scala's `TrieProofs.verify`), for composed checks.
- * What is not a `TrieHashing`, a `KeyMode`, a `Uint8Array` root or a `TrieProof` is a `TypeMismatch`.
+ * What is not a `TrieHashing`, a `KeyMode`, a `Uint8Array` root or a `TrieProof` is a `TypeMismatch`; a root not of the
+ * hashing's size is `Encoding`, before the proof is hashed (cheap checks first, conformance.md section 5).
  */
 export function check(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, proof: TrieProof): Result<VerifiedTrieProof, Refusal> {
   // each check allocates nothing but the root's plain view; a refusal is a shared constant
   if (!isHashing(hashing)) return err(NOT_A_HASHING);
   if (!isMode(mode)) return err(NOT_A_MODE);
-  // within the digest size: a longer root (which matches no proof) is measured, never copied
+  // within the digest size: a longer root is measured, never copied, and refused by its width
   const r = ownBytes(root, hashing.size);
   if (r === undefined) return err(NOT_BYTES);
-  return isProof(proof) ? checkOf(hashing, mode, r, proof) : err(NOT_A_PROOF);
+  if (!isProof(proof)) return err(NOT_A_PROOF);
+  return typeof r === "number" ? rootWidth(hashing.size, r) : checkOf(hashing, mode, r, proof);
 }
 
-/** A proof checked against a root: owned bytes, or the length of one longer than any digest of the hashing (no match). */
-function checkOf(hashing: TrieHashing, mode: KeyMode, root: Uint8Array | number, proof: TrieProof): Result<VerifiedTrieProof, TrieError> {
+/** A proof checked against owned root bytes: the root's width first, before the proof is hashed; then its root. */
+function checkOf(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, proof: TrieProof): Result<VerifiedTrieProof, TrieError> {
+  if (root.length !== hashing.size) return rootWidth(hashing.size, root.length);
   const top = topOf(proof);
   const computed = top === undefined ? ok(hashing.empty) : hashProof(hashing, mode, top);
   if (!computed.ok) return computed;
-  if (typeof root !== "number" && bytesEqual(computed.value, root)) return ok(createVerified(mode, top));
-  const expected = typeof root === "number" ? `a root of ${root.toString()} bytes` : rootText(root, computed.value.length);
-  return err({ kind: "RootMismatch", expected, computed: toHexOf(computed.value) });
+  return bytesEqual(computed.value, root) ? ok(createVerified(mode, top)) : err({ kind: "RootMismatch", expected: toHexOf(root), computed: toHexOf(computed.value) });
 }
 
 /**
@@ -685,8 +687,8 @@ function queryArg(mode: KeyMode, x: unknown): Result<Uint8Array, TypeMismatch> {
 
 /**
  * A trusted root, copied through core's boundary (caller code a later read runs cannot change it): one longer than the
- * hashing's digest is kept as its length (never copied), which the root's check refuses at its own stage, after the
- * key's and the claims' checks, as refusals_v1.json pins.
+ * hashing's digest is kept as its length (never copied). {@link rootDigest} refuses its width once every argument's
+ * type is checked, before the key's, the claims' and the proof's checks (cheap checks first, conformance.md section 5).
  */
 function rootArg(h: TrieHashing, root: unknown): Result<Measured, TypeMismatch> {
   const own = ownCopy(root, h.size);
@@ -851,12 +853,11 @@ function refuseOp(hashing: unknown, mode: unknown, proof: unknown): Err<TypeMism
   return isValue(proof) ? undefined : err(NOT_A_VALUE);
 }
 
-function verified(hashing: TrieHashing, mode: KeyMode, root: Measured, proof: Value): Result<VerifiedTrieProof | null, TrieError> {
-  const r = digestOf(hashing, root);
-  if (!r.ok) return r;
+/** The proof decoded and checked against a root already of the hashing's size: a root mismatch is `null`. */
+function verified(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, proof: Value): Result<VerifiedTrieProof | null, TrieError> {
   const p = decodeProof(hashing, proof);
   if (!p.ok) return p;
-  const v = checkOf(hashing, mode, r.value, p.value);
+  const v = checkOf(hashing, mode, root, p.value);
   return !v.ok && v.error.kind === "RootMismatch" ? ok(null) : v;
 }
 
@@ -870,6 +871,8 @@ const isAbsence = (v: Value | null): boolean => v === null || v.kind === "null";
  * well-formed proof of another trie is `false`; malformed input, and a proof that does not reach the key, are errors.
  * Every argument's type is checked first: the key is read by its internal length, and a value that is neither `null`
  * nor a canonical value (an object posing as a null value included) is a `TypeMismatch`, never a claim of absence.
+ * Then each argument's shape, in order (the root's width, the key's length, the claim's weight), before the proof is
+ * decoded (cheap checks first, conformance.md section 5).
  */
 export function trieVerify(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, key: Uint8Array, value: Value | null, proof: Value): Result<boolean, Refusal> {
   const refused = refuseOp(hashing, mode, proof);
@@ -886,13 +889,15 @@ export function trieVerify(hashing: TrieHashing, mode: KeyMode, root: Uint8Array
   const k = measured(own);
   const claim = claimArg(value);
   if (!claim.ok) return claim;
+  const rd = rootDigest(h, r.value);
+  if (!rd.ok) return rd;
   const valid = checkKeyLength(m, k.length);
   if (!valid.ok) return valid;
   // a key past the mode's bound never passes the length check above: this narrows it to bytes
   if (!isMeasuredBytes(k)) return err(NOT_BYTES);
   const c = claimsWithin(claim.value === null || claim.value.kind === "null" ? [] : [claim.value]);
   if (!c.ok) return c;
-  const v = verified(h, m, r.value, p);
+  const v = verified(h, m, rd.value, p);
   if (!v.ok || v.value === null) return v.ok ? ok(false) : v;
   const l = lookupOf(v.value, k);
   if (!l.ok) return l;
@@ -950,7 +955,8 @@ function claimedEntries(hashing: TrieHashing, mode: KeyMode, entries: readonly C
 
 /**
  * `trie_prefix_verify [mode, root, prefix, entries, proof]`: whether `entries`, in key order, are exactly the trie's
- * under `prefix`. Every argument's type is checked first; the entries are read by index, once each.
+ * under `prefix`. Every argument's type is checked first; the entries are read by index, once each. Then the root's
+ * width, then the entries (each null value, then each key, then their weight), before the proof is decoded.
  */
 export function triePrefixVerify(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, prefix: Uint8Array, entries: readonly ClaimedEntry[], proof: Value): Result<boolean, Refusal> {
   const refused = refuseOp(hashing, mode, proof);
@@ -967,9 +973,11 @@ export function triePrefixVerify(hashing: TrieHashing, mode: KeyMode, root: Uint
   if (!pre.ok) return pre;
   const given = entriesArg(m, entries);
   if (!given.ok) return given;
+  const rd = rootDigest(h, r);
+  if (!rd.ok) return rd;
   const claimed = claimedEntries(h, m, given.value);
   if (!claimed.ok) return claimed;
-  const v = verified(h, m, r, p);
+  const v = verified(h, m, rd.value, p);
   if (!v.ok || v.value === null) return v.ok ? ok(false) : v;
   return verdictOf(L.listsPrefix(verifiedTop(v.value), pre.value, claimed.value));
 }
@@ -1000,9 +1008,11 @@ export function trieRangeVerify(
   if (!u.ok) return u;
   const given = entriesArg(m, entries);
   if (!given.ok) return given;
+  const rd = rootDigest(h, r);
+  if (!rd.ok) return rd;
   const claimed = claimedEntries(h, m, given.value);
   if (!claimed.ok) return claimed;
-  const v = verified(h, m, r, p);
+  const v = verified(h, m, rd.value, p);
   if (!v.ok || v.value === null) return v.ok ? ok(false) : v;
   return verdictOf(L.listsRange(verifiedTop(v.value), f.value, u.value, claimed.value));
 }

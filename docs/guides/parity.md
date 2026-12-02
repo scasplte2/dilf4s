@@ -130,7 +130,7 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (66): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1048`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1057`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169`, row families at `:147` | gated, `rs/proofs/tests/refusals.rs:261`. Coverage: `:292` | gated, `ts/proofs/test/refusals.test.ts:171`. Coverage: `:200` |
+| `cases` (79): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1048`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1057`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169`, row families at `:147` | gated, `rs/proofs/tests/refusals.rs:261`. Coverage: `:292` | gated, `ts/proofs/test/refusals.test.ts:171`. Coverage: `:200` |
 
 The checks are those of `shared/schemas/refusal-vectors.cddl`. There is no `trie-range-verify` check and no
 boolean `merkle-consistency-verify` check, so no shared vector pins the native refusal order of those two entry points.

@@ -266,13 +266,6 @@ object Errors {
       case xyz.kd5ujc.accumulators.trie.TrieError.TooLarge(limit)   => new xyz.kd5ujc.dilf4s.error.TrieError.TooLarge(limit)
     }
 
-  /**
-   * A trusted trie root whose width is not the digest's, against a proof whose root is `computed`: it is named by its
-   * length, never rendered or copied (docs/specs/conformance.md §8).
-   */
-  def trieRootWidth[H](length: Int, computed: xyz.kd5ujc.core.hash.Digest[H]): xyz.kd5ujc.dilf4s.error.TrieError =
-    new xyz.kd5ujc.dilf4s.error.TrieError.RootMismatch(s"a root of $length bytes", computed.bytes.toHex)
-
   def stateKeyError(e: xyz.kd5ujc.models.codec_errors.StateKeyError): xyz.kd5ujc.dilf4s.error.StateKeyError =
     e match {
       case xyz.kd5ujc.models.codec_errors.StateKeyError.Empty          => new xyz.kd5ujc.dilf4s.error.StateKeyError.Empty()

@@ -136,6 +136,15 @@ fn digest<H: Hasher>(b: &[u8]) -> R<Digest<H>> {
     })
 }
 
+/// A caller's trusted root: a digest of `H`, or `Malformed` naming the root, parsed before the proof is decoded.
+fn root_digest<H: Hasher>(b: &[u8]) -> R<Digest<H>> {
+    Digest::<H>::from_slice(b).map_err(|_| {
+        VtFail::Vt(VersionedTrieError::Malformed {
+            reason: alloc::format!("root: a digest is {} bytes, got {}", H::OUTPUT_SIZE, b.len()),
+        })
+    })
+}
+
 fn state_key(text: &str) -> R<StateKey> {
     Ok(StateKey::parse(text)?)
 }
@@ -389,14 +398,17 @@ where
     }
 
     fn verify_head(&self, root: &[u8], proof: &Value) -> R<HeadN> {
+        // cheap checks first: the caller's root, then the proof
+        let r = root_digest::<H>(root)?;
         let p = self.0.decode_proof(proof)?;
-        Ok(head_n::<K, H>(&self.0.verify_head(&digest(root)?, &p)?))
+        Ok(head_n::<K, H>(&self.0.verify_head(&r, &p)?))
     }
 
     fn verify_state(&self, root: &[u8], proof: &Value, at: Option<&Ver>) -> R<Box<dyn State>> {
-        let p = self.0.decode_proof(proof)?;
-        let r = digest::<H>(root)?;
+        // cheap checks first: the caller's root and version, then the proof
+        let r = root_digest::<H>(root)?;
         let u = at.map(K::from_ver).transpose()?;
+        let p = self.0.decode_proof(proof)?;
         // checked now, so a refusal is the call's; the answers re-check it
         match &u {
             None => self.0.verify_state(&r, &p).map(drop)?,
@@ -406,8 +418,10 @@ where
     }
 
     fn verify_version(&self, root: &[u8], proof: &Value, u: &Ver) -> R<Option<Vec<u8>>> {
+        // cheap checks first: the caller's root and version, then the proof
+        let (r, u) = (root_digest::<H>(root)?, K::from_ver(u)?);
         let p = self.0.decode_proof(proof)?;
-        let found = self.0.verify_version(&digest(root)?, &p, &K::from_ver(u)?)?;
+        let found = self.0.verify_version(&r, &p, &u)?;
         Ok(found.map(|d| d.as_bytes().to_vec()))
     }
 
@@ -419,13 +433,14 @@ where
         until: Option<&Ver>,
         claimed: &[(Ver, &[u8])],
     ) -> R<bool> {
-        let p = self.0.decode_proof(proof)?;
+        // cheap checks first: the caller's root and bounds, then the proof
+        let r = root_digest::<H>(root)?;
         let (f, u) = (K::from_ver(from)?, until.map(K::from_ver).transpose()?);
-        // the claims checked in order (each version's kind, each state root's width) without owning a version, then the
-        // root; Rust then binds the proof and reads its history and range before it reads a claim, so those checks are
+        let p = self.0.decode_proof(proof)?;
+        // the claims checked in order (each version's kind, each state root's width) without owning a version; Rust then
+        // binds the proof and reads its history and range before it reads a claim, so those checks are
         // made first with no claims (refusing as Rust would), and the claims' versions are owned only past them
         let roots = claimed.iter().map(|(v, s)| K::kind_of(v).and_then(|()| digest::<H>(s))).collect::<R<Vec<_>>>()?;
-        let r = digest(root)?;
         self.0.verify_versions(&r, &p, &f, u.as_ref(), &[])?;
         // Rust next reads each claim's version key, in order, refusing the first that has none: each distinct version
         // (a shared one met again is the same version) is checked so first, owned one at a time, so a claim refused
@@ -445,8 +460,10 @@ where
     }
 
     fn verify_as_of(&self, root: &[u8], proof: &Value, t: &Ver) -> R<Option<(Ver, Vec<u8>)>> {
+        // cheap checks first: the caller's root and version, then the proof
+        let (r, t) = (root_digest::<H>(root)?, K::from_ver(t)?);
         let p = self.0.decode_proof(proof)?;
-        let found = self.0.verify_as_of(&digest(root)?, &p, &K::from_ver(t)?)?;
+        let found = self.0.verify_as_of(&r, &p, &t)?;
         Ok(found.map(|(v, s)| (K::to_ver(&v), s.as_bytes().to_vec())))
     }
 

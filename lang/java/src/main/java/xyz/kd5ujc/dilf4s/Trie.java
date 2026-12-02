@@ -233,8 +233,8 @@ public final class Trie {
 
   /**
    * The proof decoded and its root recomputed under {@code mode}, enforcing the branch invariant and the key bound: a
-   * proof of another root is {@code RootMismatch}. The proof is decoded and its structure checked first; a root of
-   * another width than the digest's is then {@code RootMismatch} too, its {@code expected} naming the root by its length.
+   * proof of another root is {@code RootMismatch}. The root is checked first: one of another width than the digest's is
+   * {@code Encoding}, naming the root, before the proof is decoded.
    *
    * @param algorithm the hash
    * @param mode the key mode

@@ -99,3 +99,12 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
     expect(checked, "cases rerun on machine-built arguments").toBe(384);
   });
 });
+
+describe("cheap checks first (conformance.md, decoding order)", () => {
+  it("refuses an rfc6962 leaf that is not bytes before the proof is decoded", () => {
+    const head = { object: { root: { unhex: `0x${"00".repeat(32)}` }, size: 1 } };
+    const p = expectOk(parse(JSON.stringify({ merkle_verify: [head, "a", 1, "rfc6962"] })), "program");
+    const o = expectOk(evaluate(p, expectOk(parseValue("null"), "data"), { gasLimit: MAX_GAS_LIMIT }), "evaluates");
+    expect(outcome(o)).toBe("error Type op merkle_verify cause none");
+  });
+});

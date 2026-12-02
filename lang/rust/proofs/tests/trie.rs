@@ -644,3 +644,73 @@ fn a_proof_over_max_proof_weight_is_never_emitted() {
     assert_eq!(leaf(usize::try_from(limit).unwrap()).to_value(), Err(TrieError::TooLarge { limit }));
     assert!(leaf(1024).to_value().is_ok_and(|v| v.weight() <= limit));
 }
+
+/// Cheap checks first (conformance.md, decoding order): each caller argument's own shape, in parameter order, before
+/// the proof is decoded or anything is hashed. A root of the wrong width is `Encoding` naming the root, with the
+/// hash's expected and actual widths, ahead of a key the mode refuses, a claim over the cap, or a proof that does not
+/// decode or is invalid for the mode.
+#[test]
+fn caller_arguments_are_checked_before_the_proof() {
+    let c = sample();
+    let t = TrieHashing::<H>::new();
+    let full = c.proof(&[]);
+    let short = &c.root[..31];
+    let root_refusal = TrieError::Encoding {
+        reason: String::from("root: InvalidLength (algorithm: SHA-256, expected: 32, actual: 31)"),
+    };
+    let heavy = Value::bytes(vec![0u8; usize::try_from(dilf4s_proofs::MAX_PROOF_WEIGHT).unwrap()]);
+    assert!(heavy.weight() > dilf4s_proofs::MAX_PROOF_WEIGHT);
+    assert_eq!(trie::root_of::<H>(short), Err(root_refusal.clone()), "the root parsed alone");
+    assert_eq!(trie_verify(&t, c.mode, short, b"a", &heavy, &full), Err(root_refusal.clone()), "root before claim");
+    assert_eq!(
+        trie_verify(&t, c.mode, short, b"abcde", &Value::Null, &full),
+        Err(root_refusal.clone()),
+        "root before key"
+    );
+    assert_eq!(
+        trie_verify(&t, c.mode, short, b"a", &Value::Null, &Value::int(1)),
+        Err(root_refusal.clone()),
+        "root before the proof's decoding"
+    );
+    // a fixed(2) mode the sample's proof is invalid for: the root first
+    let fixed = KeyMode::fixed(2).unwrap();
+    assert_eq!(
+        trie_verify(&t, fixed, short, b"ab", &Value::Null, &full),
+        Err(root_refusal.clone()),
+        "root before structure"
+    );
+    // then the key, then the claim
+    assert_eq!(
+        trie_verify(&t, c.mode, &c.root, b"abcde", &heavy, &full).unwrap_err().kind(),
+        TrieErrorKind::InvalidKey,
+        "key before claim"
+    );
+    assert_eq!(
+        trie_verify(&t, c.mode, &c.root, b"a", &heavy, &Value::int(1)),
+        Err(TrieError::TooLarge { limit: dilf4s_proofs::MAX_PROOF_WEIGHT }),
+        "claim before the proof's decoding"
+    );
+    // listings: the root before the entries
+    let null_entry: [(&[u8], &Value); 1] = [(b"a", &Value::Null)];
+    let heavy_entry: [(&[u8], &Value); 1] = [(b"a", &heavy)];
+    assert_eq!(
+        trie_prefix_verify(&t, c.mode, short, b"", &null_entry, &full),
+        Err(root_refusal.clone()),
+        "prefix: null"
+    );
+    assert_eq!(
+        trie_prefix_verify(&t, c.mode, short, b"", &heavy_entry, &full),
+        Err(root_refusal.clone()),
+        "prefix: weight"
+    );
+    assert_eq!(
+        trie_range_verify(&t, c.mode, short, b"", None, &null_entry, &full),
+        Err(root_refusal.clone()),
+        "range: null"
+    );
+    assert_eq!(
+        trie_range_verify(&t, c.mode, short, b"", None, &heavy_entry, &full),
+        Err(root_refusal),
+        "range: weight"
+    );
+}

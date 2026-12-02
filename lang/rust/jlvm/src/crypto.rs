@@ -544,11 +544,12 @@ fn merkle(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> 
     let fail = |e: CryptoFailure| JlvmError::crypto(op, e.cause, e.message);
     let (root, size) = head(op, "head", h)?;
     let p = profile(op, rest)?;
-    claims(op, merkle_too_large, [leaf])?;
-    let claimed = backend.merkle_inclusion_size(proof).map_err(fail)?;
+    // cheap checks first: the leaf's kind, then its weight, then the proof
     if p == MerkleProfile::Rfc6962 && !matches!(leaf, Value::Bytes(_)) {
         return Err(JlvmError::type_error(op, alloc::format!("an rfc6962 leaf is bytes, got {}", kind(leaf))));
     }
+    claims(op, merkle_too_large, [leaf])?;
+    let claimed = backend.merkle_inclusion_size(proof).map_err(fail)?;
     // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
     if claimed != size {
         return Ok(Value::Bool(false));
@@ -639,11 +640,12 @@ fn trie(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [md, root, key, value, proof] = args else {
         return Err(arity(op, String::from("takes [mode, root, key, value, proof]")));
     };
+    // cheap checks first: each argument in order (the mode, the root, the key, the claim), then the proof
     let m = mode(op, md)?;
+    let r = digest(op, "root", root)?;
     let k = key_path(op, m, key)?;
     let claimed = (*value != Value::Null).then_some(value);
     claims(op, trie_too_large, claimed)?;
-    let r = digest(op, "root", root)?;
     backend.trie_verify(m, r, k, claimed, proof).map(Value::Bool).map_err(|e| JlvmError::crypto(op, e.cause, e.message))
 }
 
@@ -651,7 +653,9 @@ fn trie_prefix(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Va
     let [md, root, prefix, es, proof] = args else {
         return Err(arity(op, String::from("takes [mode, root, prefix, entries, proof]")));
     };
+    // cheap checks first: each argument in order (the mode, the root, the prefix, the entries), then the proof
     let m = mode(op, md)?;
+    let r = digest(op, "root", root)?;
     let pre = match prefix {
         Value::Bytes(b) => &b[..],
         other => {
@@ -660,7 +664,6 @@ fn trie_prefix(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Va
     };
     let claimed = entries(op, m, es)?;
     claims(op, trie_too_large, claimed.iter().map(|(_, v)| *v))?;
-    let r = digest(op, "root", root)?;
     backend
         .trie_prefix_verify(m, r, pre, &claimed, proof)
         .map(Value::Bool)
@@ -671,7 +674,9 @@ fn trie_range(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Val
     let [md, root, from, until, es, proof] = args else {
         return Err(arity(op, String::from("takes [mode, root, from, until, entries, proof]")));
     };
+    // cheap checks first: each argument in order (the mode, the root, the bounds, the entries), then the proof
     let m = mode(op, md)?;
+    let r = digest(op, "root", root)?;
     let lo = match from {
         Value::Bytes(b) => &b[..],
         other => return Err(JlvmError::type_error(op, alloc::format!("from is bytes, got {}", kind(other)))),
@@ -683,7 +688,6 @@ fn trie_range(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Val
     };
     let claimed = entries(op, m, es)?;
     claims(op, trie_too_large, claimed.iter().map(|(_, v)| *v))?;
-    let r = digest(op, "root", root)?;
     backend
         .trie_range_verify(m, r, lo, hi, &claimed, proof)
         .map(Value::Bool)

@@ -1195,7 +1195,7 @@ describe("a fixed-width proof field is refused past its width uncopied, even in 
     const big = new Uint8Array(new SharedArrayBuffer(64 << 20));
     const rfc6962 = expectOk(merkle.Rfc6962MerkleHashing.of("SHA-256"), "rfc");
     const before = process.memoryUsage().arrayBuffers;
-    expect(expectErr(trie.check(T, variable, big, proof), "a 64 MiB root").kind).toBe("RootMismatch");
+    expect(expectErr(trie.check(T, variable, big, proof), "a 64 MiB root")).toEqual({ kind: "Encoding", reason: "the root is 32 bytes, got 67108864" });
     expect(expectErr(merkle.merkleVerify(rfc6962, { root: mroot, size: 3n }, big, inclusionValue), "a 64 MiB leaf").kind).toBe("TooLarge");
     expect(expectErr(trie.TrieProof.fromRecords(T, bad([{ s: { n: 0n, b: big }, v: v1 }])), "64 MiB for a zero-bit segment").kind).toBe("Encoding");
     expect(process.memoryUsage().arrayBuffers - before, "nothing was copied").toBeLessThan(1 << 20);

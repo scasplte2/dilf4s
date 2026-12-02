@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { fromHex, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { digestFromBytes, fromHex, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, versioned } from "../src/index.js";
 import { bytes, expectOk, loadVectors, valueOf } from "./vectors.js";
@@ -65,6 +65,12 @@ const modeOf = (m: models.refusalVectors.RefusalMode | undefined): trie.KeyMode 
   return expectOk("fixed" in x ? trie.KeyMode.fixed(Number(x.fixed)) : trie.KeyMode.variable(Number(x.variable)), "mode");
 };
 
+/**
+ * A caller's root as the SDK takes it, parsed before the proof is decoded (cheap checks first, conformance.md section
+ * 5): `undefined` when it is a SHA-256 digest, else the refusal of its family's malformed kind, `refused`.
+ */
+const unparsed = (root: Uint8Array, refused: Outcome): Outcome | undefined => (digestFromBytes("SHA-256", root).ok ? undefined : refused);
+
 /** The case's outcome, by its check (conformance.md section 6): the first refusal, or "accepted". */
 function run(c: Case, rootOverride?: Uint8Array): Outcome {
   const input = (): Value => built(c.input ?? { leaf: "" });
@@ -81,6 +87,8 @@ function run(c: Case, rootOverride?: Uint8Array): Outcome {
     case "vt-proof":
       return v(vt.decodeProof(input()));
     case "vt-state": {
+      const r = unparsed(root(), { versionedTrie: "Malformed" });
+      if (r !== undefined) return r;
       const p = vt.decodeProof(input());
       if (!p.ok) return v(p);
       const s = vt.verifyState(root(), p.value);
@@ -105,17 +113,23 @@ function run(c: Case, rootOverride?: Uint8Array): Outcome {
     }
     case "merkle-inclusion": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
+      const r = unparsed(root(), { merkle: "Encoding" });
+      if (r !== undefined) return r;
       const p = merkle.InclusionProof.decode(hashing, input());
       return of(merkleOutcome)(p.ok ? merkle.checkInclusion(hashing, root(), bytes(c.leafHash ?? ""), p.value) : p);
     }
     case "merkle-consistency": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
+      const r = unparsed(bytes(c.oldRoot ?? ""), { merkle: "Encoding" }) ?? unparsed(root(), { merkle: "Encoding" });
+      if (r !== undefined) return r;
       const p = merkle.ConsistencyProof.decode(hashing, input());
       return of(merkleOutcome)(p.ok ? merkle.checkConsistency(hashing, bytes(c.oldRoot ?? ""), root(), p.value) : p);
     }
     case "trie-lookup": {
       const mode = modeOf(c.mode);
       const hashing = expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of");
+      const r = unparsed(root(), { trie: "Encoding" });
+      if (r !== undefined) return r;
       const p = trie.TrieProof.decode(hashing, input());
       if (!p.ok) return trieOutcome(p.error);
       const verified = trie.check(hashing, mode, root(), p.value);
@@ -164,6 +178,7 @@ function run(c: Case, rootOverride?: Uint8Array): Outcome {
 
 describe("refusals_v1.json", { timeout: 120_000 }, () => {
   it("has a case for every check", () => {
+    expect(vectors.cases.length, "the corpus's cases").toBe(79);
     expect(new Set(vectors.cases.map((c) => c.check)).size).toBe(15);
   });
 
@@ -176,10 +191,12 @@ describe("refusals_v1.json", { timeout: 120_000 }, () => {
   }
 
   // the boundary refuses nothing past a bound: a root longer than the digest is refused where a shorter wrong-sized one
-  // is, so each precedence a short root pins holds for a long one too, even one too long to copy
+  // is (first, before the proof is decoded), so each precedence a short root pins holds for a long one too, even one
+  // too long to copy
   it("each precedence pinned with a 31-byte root holds with a 33-byte root and with a 64 MiB shared one, uncopied", () => {
-    const pinned = vectors.cases.filter((c) => c.name.includes("31-byte root") && (c.check === "trie-verify" || c.check === "merkle-verify"));
-    expect(pinned.length, "the cases pinning it").toBe(3);
+    const pinned = vectors.cases.filter((c) => c.name.includes("31-byte root"));
+    expect(new Set(pinned.map((c) => c.check)), "the checks pinning it").toEqual(new Set(["merkle-inclusion", "trie-lookup", "trie-verify", "trie-prefix-verify", "merkle-verify", "vt-state"]));
+    expect(pinned.length, "the cases pinning it").toBe(9);
     const huge = new Uint8Array(new SharedArrayBuffer(64 << 20));
     for (const c of pinned) {
       const long = Uint8Array.from([...bytes(c.root ?? ""), 0, 0]);
