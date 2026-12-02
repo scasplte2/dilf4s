@@ -45,7 +45,12 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
   test("every KES malformed reason and inconsistency is typed in Java, and rendered only by what() and message()") {
     import KesError.{Inconsistency, MalformedReason, Subject, TreeRole}
     val malformed: Vector[(MalformedReason, JKes.MalformedReason, String, String)] = Vector(
-      (MalformedReason.Width(Subject.Seed, 32, 31), new JKes.MalformedReason.Width(JKes.Subject.SEED, 32, 31), "KES seed", "expected 32 bytes, got 31"),
+      (
+        MalformedReason.Width(Subject.Seed, 32, 31),
+        new JKes.MalformedReason.Width(JKes.Subject.SEED, 32, 31),
+        "KES seed",
+        "expected 32 bytes, got 31"
+      ),
       (
         MalformedReason.Width(Subject.SigningKey, 1, 2),
         new JKes.MalformedReason.Width(JKes.Subject.SIGNING_KEY, 1, 2),

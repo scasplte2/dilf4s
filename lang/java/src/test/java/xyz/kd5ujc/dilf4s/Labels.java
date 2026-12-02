@@ -357,20 +357,16 @@ final class Labels {
       return wire;
     }
 
-    /** The name the binding's {@code CryptoError.InvalidEncoding} gives this scheme's {@code part} ({@code what}). */
-    String subject(Part part) {
-      final String keys = switch (this) {
-        case ED25519, ED25519_LIBSODIUM -> "Ed25519";
-        case P256 -> "P-256";
-        case RISTRETTO255 -> "ristretto255";
-        case SECP256K1 -> "secp256k1";
-        case BIP340 -> "BIP-340";
-        case TAGGED_SCHNORR -> "secp256k1-tagged-Schnorr";
-        case BLS_POP -> "BLS";
-      };
-      return switch (part) {
-        case VERIFYING_KEY -> this == BLS_POP ? "BLS public key" : keys + " verifying key";
-        case SIGNATURE -> keys + " signature";
+    /** The binding's typed scheme, which a {@code CryptoError.InvalidEncoding} subject names. */
+    xyz.kd5ujc.dilf4s.error.CryptoError.Scheme scheme() {
+      return switch (this) {
+        case ED25519, ED25519_LIBSODIUM -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.ED25519;
+        case P256 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.P256;
+        case RISTRETTO255 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.RISTRETTO255;
+        case SECP256K1 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.SECP256K1_ECDSA;
+        case BIP340 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.BIP340;
+        case TAGGED_SCHNORR -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.TAGGED_SCHNORR;
+        case BLS_POP -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.BLS;
       };
     }
   }

@@ -42,11 +42,24 @@ public sealed interface CryptoError
     }
   }
 
-  /** {@code InvalidKey}. */
-  record InvalidKey(String reason) implements CryptoError {
+  /**
+   * {@code InvalidKey}: a key its scheme does not accept, by a typed reason.
+   *
+   * @param reason why the key was refused
+   */
+  record InvalidKey(KeyReason reason) implements CryptoError {
     @Override
     public String kind() {
       return "InvalidKey";
+    }
+
+    /**
+     * Why the key was refused, for presentation.
+     *
+     * @return the message
+     */
+    public String message() {
+      return reason.message();
     }
   }
 
@@ -416,5 +429,117 @@ public sealed interface CryptoError
 
     /** The shape of a ristretto255 signature, for presentation. */
     String RISTRETTO = "expected R (non-identity element) || z (canonical scalar)";
+  }
+
+  /** Why a key is not one its scheme accepts. */
+  sealed interface KeyReason
+    permits
+      KeyReason.ScalarRange,
+      KeyReason.InvalidPoint,
+      KeyReason.CompressedPoint,
+      KeyReason.Decode,
+      KeyReason.ScalarDecode,
+      KeyReason.Ed25519Bip32Scalar,
+      KeyReason.BlsSubgroup,
+      KeyReason.Eip2333SeedLength,
+      KeyReason.Eip2333Index,
+      KeyReason.Recovery {
+
+    /**
+     * The refusal, for presentation.
+     *
+     * @return the message
+     */
+    String message();
+
+    /** A secret scalar outside the scheme's range. */
+    record ScalarRange(Scheme scheme) implements KeyReason {
+      @Override
+      public String message() {
+        return switch (scheme) {
+          case BLS -> "BLS secret key must be a scalar in [1, r)";
+          case RISTRETTO255 -> "ristretto255 secret key must be a canonical non-zero scalar";
+          default -> scheme.keyLabel() + " secret key must be a scalar in [1, n)";
+        };
+      }
+    }
+
+    /** A verifying key that is not a valid point. */
+    record InvalidPoint(Scheme scheme) implements KeyReason {
+      @Override
+      public String message() {
+        return scheme.keyLabel() + " verifying key is not a valid point";
+      }
+    }
+
+    /** A verifying key that is not a compressed point. */
+    record CompressedPoint(Scheme scheme) implements KeyReason {
+      @Override
+      public String message() {
+        return scheme.keyLabel() + " verifying key is not a compressed point";
+      }
+    }
+
+    /** A verifying key that does not decode, with the decoder's refusal. */
+    record Decode(Scheme scheme, DecodeFailure cause) implements KeyReason {
+      @Override
+      public String message() {
+        return switch (scheme) {
+          case RISTRETTO255 -> "ristretto255 verifying key is not a canonical non-identity element";
+          case BLS -> "BLS public key does not decode";
+          default -> scheme.keyLabel() + " verifying key is not a valid point";
+        };
+      }
+    }
+
+    /** A secret scalar that does not decode, with the decoder's refusal. */
+    record ScalarDecode(Scheme scheme, DecodeFailure cause) implements KeyReason {
+      @Override
+      public String message() {
+        return scheme == Scheme.RISTRETTO255
+          ? "ristretto255 secret key must be a canonical non-zero scalar"
+          : scheme.keyLabel() + " secret key must be a scalar in [1, n)";
+      }
+    }
+
+    /** An Ed25519-BIP32 kL that is not a multiple of 8 below 2^255. */
+    record Ed25519Bip32Scalar() implements KeyReason {
+      @Override
+      public String message() {
+        return "kL must be a multiple of 8 below 2^255";
+      }
+    }
+
+    /** A BLS public key that is the identity or outside G1. */
+    record BlsSubgroup() implements KeyReason {
+      @Override
+      public String message() {
+        return "BLS public key is the identity or outside G1";
+      }
+    }
+
+    /** An EIP-2333 seed shorter than 32 bytes. */
+    record Eip2333SeedLength(long actual) implements KeyReason {
+      @Override
+      public String message() {
+        return "EIP-2333 seeds are at least 32 bytes";
+      }
+    }
+
+    /** An EIP-2333 index wider than 32 bits. */
+    record Eip2333Index(long actual) implements KeyReason {
+      @Override
+      public String message() {
+        return "EIP-2333 indices are 32-bit";
+      }
+    }
+
+    /** An ecrecover public key refused. */
+    record Recovery(RecoveryError cause) implements KeyReason {
+      @Override
+      public String message() {
+        return cause.message();
+      }
+    }
   }
 }
