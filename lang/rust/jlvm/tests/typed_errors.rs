@@ -21,8 +21,9 @@ use dilf4s_jlvm::{
 };
 use syn::visit::{self, Visit};
 use syn::{
-    Expr, ExprCall, ExprMethodCall, Field, GenericArgument, Generics, Ident, ImplItem, Item, ItemImpl, ItemMod,
-    PathArguments, Stmt, Type, TypeImplTrait, TypeParamBound, TypePath, UseTree,
+    Expr, ExprCall, ExprMethodCall, Field, GenericArgument, GenericParam, Generics, Ident, ImplItem, ImplItemFn,
+    ImplItemType, Item, ItemEnum, ItemFn, ItemImpl, ItemMod, ItemStruct, ItemTrait, ItemType, ItemUnion, PathArguments,
+    Stmt, TraitItemFn, TraitItemType, Type, TypeImplTrait, TypeParamBound, TypePath, UseTree,
 };
 
 /// A path from its crate's name, as the guard resolves it: `["dilf4s_jlvm", "crypto", "Result"]`.
@@ -41,17 +42,33 @@ fn segments(path: &syn::Path) -> FullPath {
 
 /// The type arguments of a path's last segment.
 fn type_args(path: &syn::Path) -> Vec<&Type> {
+    generic_args(path)
+        .into_iter()
+        .filter_map(|arg| match arg {
+            GenericArgument::Type(ty) => Some(ty),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The type and const arguments of a path's last segment, in order: what binds a type's type and const parameters
+/// (`syn` reads a bare const name, `WIDTH`, as a type argument).
+fn generic_args(path: &syn::Path) -> Vec<&GenericArgument> {
     match path.segments.last().map(|segment| &segment.arguments) {
-        Some(PathArguments::AngleBracketed(args)) => args
-            .args
-            .iter()
-            .filter_map(|arg| match arg {
-                GenericArgument::Type(ty) => Some(ty),
-                _ => None,
-            })
-            .collect(),
+        Some(PathArguments::AngleBracketed(args)) => {
+            args.args.iter().filter(|arg| matches!(arg, GenericArgument::Type(_) | GenericArgument::Const(_))).collect()
+        }
         _ => Vec::new(),
     }
+}
+
+/// The names of a declaration's type and const parameters.
+fn parameters(generics: &Generics) -> impl Iterator<Item = String> + '_ {
+    generics.params.iter().filter_map(|param| match param {
+        GenericParam::Type(t) => Some(t.ident.to_string()),
+        GenericParam::Const(c) => Some(c.ident.to_string()),
+        GenericParam::Lifetime(_) => None,
+    })
 }
 
 /// How a type is text.
@@ -63,7 +80,7 @@ enum Text {
     Str,
     /// a type alias of text, by its full path
     Alias(FullPath),
-    /// an `impl`'s associated type of text (`Self::Error`), by its name
+    /// an impl's associated type of text (`Self::Error`, `<T as Trait>::Error`), by its name
     Associated(String),
 }
 
@@ -72,7 +89,7 @@ enum Text {
 enum Built {
     /// `format!`
     Format,
-    /// `String::from` or `String::new`
+    /// `from` or `new` of `String` or of an alias of text
     StringFn,
     /// `.to_string()`
     ToString,
@@ -104,11 +121,11 @@ enum StringError {
     RaisedText(Built),
     /// `map_err` to text built from the error
     MappedText(Built),
-    /// a `message` or `reason` field of text
+    /// an error type's `message` or `reason` field of text
     Field(TextField, Text),
     /// a parameter of `impl Into<..>` text
     IntoText(Text),
-    /// a tuple field of `&'static` text: `Variant(&'static str)`
+    /// an error type's tuple field of `&'static` text, written so or through an alias: `Variant(&'static str)`
     StaticPayload(Text),
 }
 
@@ -120,6 +137,7 @@ enum Known {
     Result,
     Err,
     Into,
+    ErrorTrait,
 }
 
 impl Known {
@@ -130,6 +148,7 @@ impl Known {
             ["core" | "std", "result", "Result"] => Some(Self::Result),
             ["core" | "std", "result", "Result", "Err"] => Some(Self::Err),
             ["core" | "std", "convert", "Into"] => Some(Self::Into),
+            ["core" | "std", "error", "Error"] => Some(Self::ErrorTrait),
             _ => None,
         }
     }
@@ -155,7 +174,9 @@ enum Def<'a> {
     Alias(&'a Generics, &'a Type),
     /// an import of `path`, read in its module (`global`: written `::path`)
     Import { global: bool, path: FullPath },
-    /// any other item: a struct, enum, union, trait, function, constant or static
+    /// a struct, enum or union
+    Nominal,
+    /// any other item: a trait, function, constant or static
     Item,
 }
 
@@ -166,10 +187,42 @@ struct Module<'a> {
     globs: Vec<(bool, FullPath)>,
 }
 
-/// The scanned modules, by full path.
+/// An impl and the module it is in.
+struct Impl<'a> {
+    item: &'a ItemImpl,
+    module: FullPath,
+}
+
+/// Where a type is read: its module, the type and const parameters in scope (each bound to its argument's text, or to
+/// `None`: a parameter is never an alias of the module's), and the impl it is in (an index into `Crates::impls`).
+#[derive(Clone)]
+struct Env {
+    module: FullPath,
+    params: BTreeMap<String, Option<Text>>,
+    imp: Option<usize>,
+}
+
+impl Env {
+    fn of(module: &[String], generics: &Generics, imp: Option<usize>) -> Self {
+        Self { module: module.to_vec(), params: parameters(generics).map(|name| (name, None)).collect(), imp }
+    }
+}
+
+/// What a type path names in an environment.
+enum Named<'a> {
+    /// a type or const parameter: its argument's text, if bound to text
+    Param(Option<Text>),
+    /// an impl's associated type: its name, and its type read in its impl
+    Associated { name: String, env: Env, ty: &'a Type },
+    /// anything else, by its full path
+    Path(FullPath),
+}
+
+/// The scanned modules, by full path, and their impls.
 #[derive(Default)]
 struct Crates<'a> {
     modules: BTreeMap<FullPath, Module<'a>>,
+    impls: Vec<Impl<'a>>,
 }
 
 impl<'a> Crates<'a> {
@@ -189,9 +242,9 @@ impl<'a> Crates<'a> {
                     (&m.ident, Def::Module(path))
                 }
                 Item::Type(t) => (&t.ident, Def::Alias(&t.generics, &t.ty)),
-                Item::Struct(s) => (&s.ident, Def::Item),
-                Item::Enum(e) => (&e.ident, Def::Item),
-                Item::Union(u) => (&u.ident, Def::Item),
+                Item::Struct(s) => (&s.ident, Def::Nominal),
+                Item::Enum(e) => (&e.ident, Def::Nominal),
+                Item::Union(u) => (&u.ident, Def::Nominal),
                 Item::Trait(t) => (&t.ident, Def::Item),
                 Item::Fn(f) => (&f.sig.ident, Def::Item),
                 Item::Const(c) => (&c.ident, Def::Item),
@@ -202,6 +255,10 @@ impl<'a> Crates<'a> {
                 }
                 Item::Use(u) => {
                     self.imports(module, u.leading_colon.is_some(), &[], &u.tree);
+                    continue;
+                }
+                Item::Impl(i) => {
+                    self.impls.push(Impl { item: i, module: module.to_vec() });
                     continue;
                 }
                 _ => continue,
@@ -260,7 +317,7 @@ impl<'a> Crates<'a> {
         match scope.names.get(name) {
             Some(Def::Import { global, path }) => self.resolve(module, *global, path, fuel),
             Some(Def::Module(path)) => Some(path.clone()),
-            Some(Def::Alias(..) | Def::Item) => Some(join(module, name)),
+            Some(Def::Alias(..) | Def::Nominal | Def::Item) => Some(join(module, name)),
             None => scope.globs.iter().find_map(|(global, path)| {
                 let from = self.resolve(module, *global, path, fuel)?;
                 self.name(&from, name, fuel)
@@ -268,108 +325,235 @@ impl<'a> Crates<'a> {
         }
     }
 
-    fn def<'p>(&'p self, path: &'p [String]) -> Option<(&'p [String], &'p Def<'a>)> {
+    fn def(&self, path: &[String]) -> Option<&Def<'a>> {
         let (name, module) = path.split_last()?;
-        Some((module, self.modules.get(module)?.names.get(name)?))
+        self.modules.get(module)?.names.get(name)
     }
 
-    /// How `ty`, read in `module` (and the impl whose associated types `associated` holds), is text.
-    fn text(&self, module: &[String], associated: Option<&Associated<'a>>, ty: &Type, fuel: u8) -> Option<Text> {
-        let fuel = fuel.checked_sub(1)?;
-        match ty {
-            Type::Paren(t) => self.text(module, associated, &t.elem, fuel),
-            Type::Group(t) => self.text(module, associated, &t.elem, fuel),
-            Type::Reference(t) => self.text(module, associated, &t.elem, fuel),
-            Type::Path(t) => self.path_text(module, associated, t, fuel),
+    /// A type alias's module, parameters and type.
+    fn alias<'p>(&self, path: &'p [String]) -> Option<(&'p [String], &'a Generics, &'a Type)> {
+        match self.def(path)? {
+            Def::Alias(generics, ty) => Some((path.split_last()?.1, *generics, *ty)),
             _ => None,
         }
     }
 
-    fn path_text(
+    fn resolve_path(&self, module: &[String], path: &syn::Path, fuel: u8) -> Option<FullPath> {
+        self.resolve(module, path.leading_colon.is_some(), &segments(path), fuel)
+    }
+
+    fn is(&self, env: &Env, path: &syn::Path, known: Known) -> bool {
+        self.resolve_path(&env.module, path, FUEL).and_then(|p| Known::of(&p)) == Some(known)
+    }
+
+    /// The full path of an impl's self type.
+    fn self_path(&self, imp: &Impl<'a>, fuel: u8) -> Option<FullPath> {
+        let Type::Path(p) = &*imp.item.self_ty else { return None };
+        self.resolve_path(&imp.module, &p.path, fuel)
+    }
+
+    /// The full path of the type an associated type is looked up on: `Self` (its impl's self type) or a type path.
+    fn owner(&self, env: &Env, ty: &Type, fuel: u8) -> Option<FullPath> {
+        let Type::Path(p) = ty else { return None };
+        if p.qself.is_none() && p.path.is_ident("Self") {
+            return self.self_path(self.impls.get(env.imp?)?, fuel);
+        }
+        match self.named(env, p, fuel)? {
+            Named::Path(path) => Some(path),
+            Named::Param(_) | Named::Associated { .. } => None,
+        }
+    }
+
+    /// The associated type `name` of an impl for `owner`, of the trait `of_trait` (of any trait when `None`), looked up
+    /// first in the impl `prefer`.
+    fn associated(
         &self,
-        module: &[String],
-        associated: Option<&Associated<'a>>,
-        ty: &TypePath,
+        owner: &[String],
+        of_trait: Option<&[String]>,
+        name: &str,
+        prefer: Option<usize>,
         fuel: u8,
-    ) -> Option<Text> {
-        if let Some(name) = associated_name(ty) {
-            let inner = associated?.get(&name)?;
-            return self.text(module, associated, inner, fuel).map(|_| Text::Associated(name));
-        }
-        if ty.qself.is_some() {
-            return None;
-        }
-        let path = self.resolve(module, ty.path.leading_colon.is_some(), &segments(&ty.path), fuel)?;
-        match Known::of(&path) {
-            Some(Known::String) => Some(Text::String),
-            Some(Known::Str) => Some(Text::Str),
-            Some(Known::Result | Known::Err | Known::Into) => None,
-            None => match self.def(&path)? {
-                (alias_module, Def::Alias(_, inner)) => {
-                    self.text(alias_module, None, inner, fuel).map(|_| Text::Alias(path.clone()))
-                }
+    ) -> Option<Named<'a>> {
+        prefer.into_iter().chain(0..self.impls.len()).find_map(|index| {
+            let imp = self.impls.get(index)?;
+            let ty = imp.item.items.iter().find_map(|item| match item {
+                ImplItem::Type(t) if t.ident == name => Some(&t.ty),
                 _ => None,
+            })?;
+            let implemented =
+                imp.item.trait_.as_ref().and_then(|(_, path, _)| self.resolve_path(&imp.module, path, fuel));
+            let matches = self.self_path(imp, fuel).as_deref() == Some(owner)
+                && of_trait.is_none_or(|of_trait| implemented.as_deref() == Some(of_trait));
+            matches.then(|| Named::Associated {
+                name: name.to_owned(),
+                env: Env::of(&imp.module, &imp.item.generics, Some(index)),
+                ty,
+            })
+        })
+    }
+
+    /// What a type path names in `env`: a parameter in scope, `Self::Name` or `<Type as Trait>::Name`, or a full path.
+    fn named(&self, env: &Env, ty: &TypePath, fuel: u8) -> Option<Named<'a>> {
+        let fuel = fuel.checked_sub(1)?;
+        let path = &ty.path;
+        let name = path.segments.last()?.ident.to_string();
+        match &ty.qself {
+            Some(q) => {
+                let owner = self.owner(env, &q.ty, fuel)?;
+                let trait_path: FullPath = segments(path).into_iter().take(q.position).collect();
+                let of_trait = match q.position {
+                    0 => None,
+                    _ => Some(self.resolve(&env.module, path.leading_colon.is_some(), &trait_path, fuel)?),
+                };
+                self.associated(&owner, of_trait.as_deref(), &name, env.imp, fuel)
+            }
+            None if path.segments.len() == 2 && path.segments.first()?.ident == "Self" => {
+                let owner = self.self_path(self.impls.get(env.imp?)?, fuel)?;
+                self.associated(&owner, None, &name, env.imp, fuel)
+            }
+            None => match path.get_ident().and_then(|ident| env.params.get(&ident.to_string())) {
+                Some(bound) => Some(Named::Param(bound.clone())),
+                None => self.resolve_path(&env.module, path, fuel).map(Named::Path),
             },
         }
     }
 
-    /// The error type of a `Result`, or of an alias of one whose error is one of the alias's parameters (its argument,
-    /// else its default), with the module it is read in.
-    fn error_type(&self, module: &[String], ty: &'a TypePath, fuel: u8) -> Option<(FullPath, &'a Type)> {
+    /// The environment a type alias's type is read in: its module, and its parameters bound to the text of the use's
+    /// arguments (read in `env`), else of their defaults.
+    fn bind(&self, env: &Env, module: &[String], generics: &Generics, path: &syn::Path, fuel: u8) -> Env {
+        let mut supplied = generic_args(path).into_iter();
+        let mut bound = Env { module: module.to_vec(), params: BTreeMap::new(), imp: None };
+        for param in &generics.params {
+            match param {
+                GenericParam::Type(t) => {
+                    let text = match supplied.next() {
+                        Some(GenericArgument::Type(arg)) => self.text(env, arg, fuel),
+                        Some(_) => None,
+                        None => t.default.as_ref().and_then(|default| self.text(&bound, default, fuel)),
+                    };
+                    bound.params.insert(t.ident.to_string(), text);
+                }
+                GenericParam::Const(c) => {
+                    supplied.next();
+                    bound.params.insert(c.ident.to_string(), None);
+                }
+                GenericParam::Lifetime(_) => {}
+            }
+        }
+        bound
+    }
+
+    /// How `ty`, read in `env`, is text.
+    fn text(&self, env: &Env, ty: &Type, fuel: u8) -> Option<Text> {
         let fuel = fuel.checked_sub(1)?;
-        if ty.qself.is_some() {
+        match ty {
+            Type::Paren(t) => self.text(env, &t.elem, fuel),
+            Type::Group(t) => self.text(env, &t.elem, fuel),
+            Type::Reference(t) => self.text(env, &t.elem, fuel),
+            Type::Path(t) => match self.named(env, t, fuel)? {
+                Named::Param(bound) => bound,
+                Named::Associated { name, env, ty } => self.text(&env, ty, fuel).map(|_| Text::Associated(name)),
+                Named::Path(path) => match Known::of(&path) {
+                    Some(Known::String) => Some(Text::String),
+                    Some(Known::Str) => Some(Text::Str),
+                    Some(Known::Result | Known::Err | Known::Into | Known::ErrorTrait) => None,
+                    None => {
+                        let (module, generics, aliased) = self.alias(&path)?;
+                        let bound = self.bind(env, module, generics, &t.path, fuel);
+                        self.text(&bound, aliased, fuel).map(|_| Text::Alias(path))
+                    }
+                },
+            },
+            _ => None,
+        }
+    }
+
+    /// A `&'static` reference to text, written so or through a type alias.
+    fn static_text(&self, env: &Env, ty: &Type, fuel: u8) -> Option<Text> {
+        let fuel = fuel.checked_sub(1)?;
+        match ty {
+            Type::Paren(t) => self.static_text(env, &t.elem, fuel),
+            Type::Group(t) => self.static_text(env, &t.elem, fuel),
+            Type::Reference(r) if r.lifetime.as_ref().is_some_and(|l| l.ident == "static") => {
+                self.text(env, &r.elem, fuel)
+            }
+            Type::Path(t) => match self.named(env, t, fuel)? {
+                Named::Path(path) => {
+                    let (module, generics, aliased) = self.alias(&path)?;
+                    let bound = self.bind(env, module, generics, &t.path, fuel);
+                    self.static_text(&bound, aliased, fuel).map(|_| Text::Alias(path))
+                }
+                Named::Param(_) | Named::Associated { .. } => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The text error of a `Result<T, E>`, or of an alias of a `Result`, decided where it is written: an alias whose
+    /// error is text whatever its arguments is refused at its definition, not at each use.
+    fn channel(&self, env: &Env, ty: &TypePath, fuel: u8) -> Option<Text> {
+        let fuel = fuel.checked_sub(1)?;
+        let Named::Path(path) = self.named(env, ty, fuel)? else { return None };
+        if Known::of(&path) == Some(Known::Result) {
+            return type_args(&ty.path).get(1).and_then(|error| self.text(env, error, fuel));
+        }
+        let (module, generics, Type::Path(aliased)) = self.alias(&path)? else { return None };
+        let text = self.channel(&self.bind(env, module, generics, &ty.path, fuel), aliased, fuel)?;
+        self.channel(&Env::of(module, generics, None), aliased, fuel).is_none().then_some(text)
+    }
+
+    /// The scanned struct, enum or union a `Result<T, E>` names as its error.
+    fn error_owner(&self, env: &Env, ty: &TypePath, fuel: u8) -> Option<FullPath> {
+        let Named::Path(path) = self.named(env, ty, fuel)? else { return None };
+        if Known::of(&path) != Some(Known::Result) {
             return None;
         }
-        let args = type_args(&ty.path);
-        let path = self.resolve(module, ty.path.leading_colon.is_some(), &segments(&ty.path), fuel)?;
-        if Known::of(&path) == Some(Known::Result) {
-            return args.get(1).map(|error| (module.to_vec(), *error));
-        }
-        let (alias_module, Def::Alias(generics, aliased)) = self.def(&path)? else { return None };
-        let (generics, aliased): (&'a Generics, &'a Type) = (generics, aliased);
-        let Type::Path(inner) = aliased else { return None };
-        let (at, error) = self.error_type(alias_module, inner, fuel)?;
-        let Type::Path(error) = error else { return None };
-        let name = error.path.get_ident().filter(|_| at == alias_module && error.qself.is_none())?;
-        let index = generics.type_params().position(|param| param.ident == *name)?;
-        match args.get(index) {
-            Some(arg) => Some((module.to_vec(), *arg)),
-            None => generics.type_params().nth(index)?.default.as_ref().map(|default| (alias_module.to_vec(), default)),
-        }
+        let Type::Path(error) = *type_args(&ty.path).get(1)? else { return None };
+        let Named::Path(owner) = self.named(env, error, fuel)? else { return None };
+        matches!(self.def(&owner), Some(Def::Nominal)).then_some(owner)
     }
 
-    fn is(&self, module: &[String], path: &syn::Path, known: Known) -> bool {
-        self.resolve(module, path.leading_colon.is_some(), &segments(path), FUEL).and_then(|p| Known::of(&p))
-            == Some(known)
+    /// Whether a function's owner, `String::from`'s `String`, is text: `String`, or an alias of text.
+    fn text_owner(&self, owner: &[String], fuel: u8) -> bool {
+        Known::of(owner) == Some(Known::String)
+            || self.alias(owner).is_some_and(|(module, generics, aliased)| {
+                self.text(&Env::of(module, generics, None), aliased, fuel).is_some()
+            })
     }
 }
 
-/// An impl's associated types, by name.
-type Associated<'a> = BTreeMap<String, &'a Type>;
-
-/// `Self::Name` or `<Self as Trait>::Name`: the associated type's name.
-fn associated_name(ty: &TypePath) -> Option<String> {
-    let last = ty.path.segments.last()?;
-    let is_self = |t: &Type| matches!(t, Type::Path(p) if p.qself.is_none() && p.path.is_ident("Self"));
-    match &ty.qself {
-        None => {
-            (ty.path.segments.len() == 2 && ty.path.segments.first()?.ident == "Self").then(|| last.ident.to_string())
-        }
-        Some(q) => is_self(&q.ty).then(|| last.ident.to_string()),
-    }
-}
-
-/// The visitor over one scanned file: its module (through inline modules) and the impls it is in.
+/// The visitor over one scanned file.
 struct Guard<'s, 'a> {
     crates: &'s Crates<'a>,
     module: FullPath,
-    associated: Vec<Associated<'a>>,
-    found: Vec<StringError>,
+    /// the type and const parameters in scope, by declaration, innermost last
+    generics: Vec<Vec<String>>,
+    /// the impl being visited (an index into `Crates::impls`)
+    imp: Option<usize>,
+    /// the struct, enum or union whose fields are being visited
+    owner: Option<FullPath>,
+    /// each finding, with the type it is about when it counts only if that type is an error type
+    found: Vec<(Option<FullPath>, StringError)>,
+    /// the scanned structs, enums and unions used as errors: a `Result`'s error type, or the type of an `Error` impl
+    errors: Vec<FullPath>,
 }
 
 impl Guard<'_, '_> {
-    fn text(&self, ty: &Type) -> Option<Text> {
-        self.crates.text(&self.module, self.associated.last(), ty, FUEL)
+    fn env(&self) -> Env {
+        let params = self.generics.iter().flatten().map(|name| (name.clone(), None)).collect();
+        Env { module: self.module.clone(), params, imp: self.imp }
+    }
+
+    fn scoped(&mut self, generics: &Generics, visit: impl FnOnce(&mut Self)) {
+        self.generics.push(parameters(generics).collect());
+        visit(self);
+        self.generics.pop();
+    }
+
+    fn owning(&mut self, name: &Ident, generics: &Generics, visit: impl FnOnce(&mut Self)) {
+        let outer = self.owner.replace(join(&self.module, &name.to_string()));
+        self.scoped(generics, visit);
+        self.owner = outer;
     }
 
     /// What builds text in `expr`, an error raised or mapped.
@@ -377,11 +561,10 @@ impl Guard<'_, '_> {
         match expr {
             Expr::Macro(m) => m.mac.path.segments.last().filter(|s| s.ident == "format").map(|_| Built::Format),
             Expr::Call(c) => match &*c.func {
-                Expr::Path(f) => {
-                    let path =
-                        self.crates.resolve(&self.module, f.path.leading_colon.is_some(), &segments(&f.path), FUEL)?;
+                Expr::Path(f) if f.qself.is_none() => {
+                    let path = self.crates.resolve_path(&self.module, &f.path, FUEL)?;
                     let (function, owner) = path.split_last()?;
-                    (Known::of(owner) == Some(Known::String) && (function == "from" || function == "new"))
+                    ((function == "from" || function == "new") && self.crates.text_owner(owner, FUEL))
                         .then_some(Built::StringFn)
                 }
                 _ => None,
@@ -406,61 +589,102 @@ impl<'a> Visit<'a> for Guard<'_, 'a> {
     }
 
     fn visit_item_impl(&mut self, node: &'a ItemImpl) {
-        let types = node.items.iter().filter_map(|item| match item {
-            ImplItem::Type(t) => Some((t.ident.to_string(), &t.ty)),
-            _ => None,
-        });
-        self.associated.push(types.collect());
-        visit::visit_item_impl(self, node);
-        self.associated.pop();
+        let index = self.crates.impls.iter().position(|imp| core::ptr::eq(imp.item, node));
+        let error_impl =
+            node.trait_.as_ref().is_some_and(|(_, path, _)| self.crates.is(&self.env(), path, Known::ErrorTrait));
+        if let Some(owner) = index.and_then(|i| self.crates.impls.get(i)).filter(|_| error_impl) {
+            self.errors.extend(self.crates.self_path(owner, FUEL));
+        }
+        let outer = core::mem::replace(&mut self.imp, index);
+        self.scoped(&node.generics, |guard| visit::visit_item_impl(guard, node));
+        self.imp = outer;
+    }
+
+    fn visit_item_struct(&mut self, node: &'a ItemStruct) {
+        self.owning(&node.ident, &node.generics, |guard| visit::visit_item_struct(guard, node));
+    }
+
+    fn visit_item_enum(&mut self, node: &'a ItemEnum) {
+        self.owning(&node.ident, &node.generics, |guard| visit::visit_item_enum(guard, node));
+    }
+
+    fn visit_item_union(&mut self, node: &'a ItemUnion) {
+        self.owning(&node.ident, &node.generics, |guard| visit::visit_item_union(guard, node));
+    }
+
+    fn visit_item_fn(&mut self, node: &'a ItemFn) {
+        self.scoped(&node.sig.generics, |guard| visit::visit_item_fn(guard, node));
+    }
+
+    fn visit_item_trait(&mut self, node: &'a ItemTrait) {
+        self.scoped(&node.generics, |guard| visit::visit_item_trait(guard, node));
+    }
+
+    fn visit_item_type(&mut self, node: &'a ItemType) {
+        self.scoped(&node.generics, |guard| visit::visit_item_type(guard, node));
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'a ImplItemFn) {
+        self.scoped(&node.sig.generics, |guard| visit::visit_impl_item_fn(guard, node));
+    }
+
+    fn visit_impl_item_type(&mut self, node: &'a ImplItemType) {
+        self.scoped(&node.generics, |guard| visit::visit_impl_item_type(guard, node));
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'a TraitItemFn) {
+        self.scoped(&node.sig.generics, |guard| visit::visit_trait_item_fn(guard, node));
+    }
+
+    fn visit_trait_item_type(&mut self, node: &'a TraitItemType) {
+        self.scoped(&node.generics, |guard| visit::visit_trait_item_type(guard, node));
     }
 
     fn visit_type_path(&mut self, node: &'a TypePath) {
-        let channel = self.crates.error_type(&self.module, node, FUEL).and_then(|(module, error)| {
-            let associated = (module == self.module).then(|| self.associated.last()).flatten();
-            self.crates.text(&module, associated, error, FUEL)
-        });
-        self.found.extend(channel.map(StringError::Channel));
+        let env = self.env();
+        self.found.extend(self.crates.channel(&env, node, FUEL).map(|text| (None, StringError::Channel(text))));
+        self.errors.extend(self.crates.error_owner(&env, node, FUEL));
         visit::visit_type_path(self, node);
     }
 
     fn visit_type_impl_trait(&mut self, node: &'a TypeImplTrait) {
-        let into: Vec<StringError> = node
+        let env = self.env();
+        let into: Vec<(Option<FullPath>, StringError)> = node
             .bounds
             .iter()
             .filter_map(|bound| match bound {
-                TypeParamBound::Trait(t) if self.crates.is(&self.module, &t.path, Known::Into) => Some(&t.path),
+                TypeParamBound::Trait(t) if self.crates.is(&env, &t.path, Known::Into) => Some(&t.path),
                 _ => None,
             })
-            .filter_map(|path| type_args(path).first().and_then(|arg| self.text(arg)))
-            .map(StringError::IntoText)
+            .filter_map(|path| type_args(path).first().and_then(|arg| self.crates.text(&env, arg, FUEL)))
+            .map(|text| (None, StringError::IntoText(text)))
             .collect();
         self.found.extend(into);
         visit::visit_type_impl_trait(self, node);
     }
 
     fn visit_field(&mut self, node: &'a Field) {
-        let found = match (&node.ident, &node.ty) {
-            (Some(name), ty) => {
-                TextField::of(name).zip(self.text(ty)).map(|(field, text)| StringError::Field(field, text))
-            }
-            (None, Type::Reference(r)) if r.lifetime.as_ref().is_some_and(|l| l.ident == "static") => {
-                self.text(&r.elem).map(StringError::StaticPayload)
-            }
-            (None, _) => None,
+        let env = self.env();
+        let found = match &node.ident {
+            Some(name) => TextField::of(name)
+                .zip(self.crates.text(&env, &node.ty, FUEL))
+                .map(|(field, text)| StringError::Field(field, text)),
+            None => self.crates.static_text(&env, &node.ty, FUEL).map(StringError::StaticPayload),
         };
-        self.found.extend(found);
+        if let Some(owner) = &self.owner {
+            self.found.extend(found.map(|error| (Some(owner.clone()), error)));
+        }
         visit::visit_field(self, node);
     }
 
     fn visit_expr_call(&mut self, node: &'a ExprCall) {
         let raised = match (&*node.func, node.args.first()) {
-            (Expr::Path(f), Some(arg)) if node.args.len() == 1 && self.crates.is(&self.module, &f.path, Known::Err) => {
+            (Expr::Path(f), Some(arg)) if node.args.len() == 1 && self.crates.is(&self.env(), &f.path, Known::Err) => {
                 self.built(arg)
             }
             _ => None,
         };
-        self.found.extend(raised.map(StringError::RaisedText));
+        self.found.extend(raised.map(|built| (None, StringError::RaisedText(built))));
         visit::visit_expr_call(self, node);
     }
 
@@ -469,7 +693,7 @@ impl<'a> Visit<'a> for Guard<'_, 'a> {
             Some(Expr::Closure(c)) if node.method == "map_err" && node.args.len() == 1 => self.built(&c.body),
             _ => None,
         };
-        self.found.extend(mapped.map(StringError::MappedText));
+        self.found.extend(mapped.map(|built| (None, StringError::MappedText(built))));
         visit::visit_expr_method_call(self, node);
     }
 }
@@ -480,7 +704,8 @@ struct Source<'t> {
     text: &'t str,
 }
 
-/// The guard over the sources of one or more crates, resolved together: each source's findings, in order.
+/// The guard over the sources of one or more crates, resolved together: each source's findings, in order. A field
+/// finding counts only when its type is an error type in any of the sources.
 fn guard(sources: &[Source<'_>]) -> Vec<Vec<StringError>> {
     let files: Vec<syn::File> =
         sources.iter().map(|s| syn::parse_file(s.text).unwrap_or_else(|e| panic!("{}: {e}", s.module))).collect();
@@ -489,13 +714,33 @@ fn guard(sources: &[Source<'_>]) -> Vec<Vec<StringError>> {
     for (module, file) in modules.iter().zip(&files) {
         crates.index(module, &file.items);
     }
-    modules
+    let visits: Vec<Guard<'_, '_>> = modules
         .into_iter()
         .zip(&files)
         .map(|(module, file)| {
-            let mut guard = Guard { crates: &crates, module, associated: Vec::new(), found: Vec::new() };
+            let mut guard = Guard {
+                crates: &crates,
+                module,
+                generics: Vec::new(),
+                imp: None,
+                owner: None,
+                found: Vec::new(),
+                errors: Vec::new(),
+            };
             guard.visit_file(file);
-            guard.found
+            guard
+        })
+        .collect();
+    let errors: Vec<FullPath> = visits.iter().flat_map(|visit| visit.errors.iter().cloned()).collect();
+    visits
+        .into_iter()
+        .map(|visit| {
+            visit
+                .found
+                .into_iter()
+                .filter(|(owner, _)| owner.as_ref().is_none_or(|owner| errors.contains(owner)))
+                .map(|(_, error)| error)
+                .collect()
         })
         .collect()
 }
@@ -564,9 +809,14 @@ fn the_guard_refuses_text_in_a_results_error_position() {
         ("use alloc::string::String as Message;\nfn f() -> Result<(), Message> {}", Text::String),
         ("fn f() -> Option<Result<u8, String>> {}", Text::String),
         ("fn f() {\n    let x = v.iter().collect::<Result<Vec<u8>, String>>();\n}", Text::String),
-        ("type Res<T> = Result<T, String>;", Text::String),
+        ("type Res<T> = Result<T, String>;\nfn f() -> Res<u8> {}", Text::String),
         ("type Res<T, E = String> = Result<T, E>;\nfn f() -> Res<u8> {}", Text::String),
         ("type Res<T, E> = Result<T, E>;\nfn f() -> Res<u8, &'static str> {}", Text::Str),
+        ("type Fallible<'a, T, E> = Result<T, &'a E>;\nfn f() -> Fallible<'static, (), str> {}", Text::Str),
+        ("type R<T, const N: usize, E> = Result<[T; N], E>;\nfn f() -> R<u8, WIDTH, String> {}", Text::String),
+        ("type R<T, const N: usize, E> = Result<[T; N], E>;\nfn f() -> R<u8, 4, String> {}", Text::String),
+        ("type A<T, E> = Result<T, E>;\ntype B<E> = A<u8, E>;\nfn f() -> B<String> {}", Text::String),
+        ("type Wrap<E> = E;\nfn f() -> Result<(), Wrap<String>> {}", alias("k::Wrap")),
         (
             "type Msg = std::string::String;\ntype Note<'a> = &'a Msg;\nfn f() -> Result<u8, Note<'static>> {}",
             alias("k::Note"),
@@ -578,6 +828,17 @@ fn the_guard_refuses_text_in_a_results_error_position() {
         (
             "impl TryFrom<u8> for X {\n    type Error = &'static str;\n    fn f() -> Result<Self, <Self as TryFrom<u8>>::Error> {}\n}",
             Text::Associated(String::from("Error")),
+        ),
+        // the qualified trait decides which associated type is meant
+        (
+            "trait Parse {\n    type Item;\n}\ntrait Codec {\n    type Item;\n}\nstruct Parser;\nstruct Typed;\n\
+             impl Parse for Parser {\n    type Item = Typed;\n    fn f() -> Result<(), <Self as Codec>::Item> {}\n}\n\
+             impl Codec for Parser {\n    type Item = String;\n}",
+            Text::Associated(String::from("Item")),
+        ),
+        (
+            "struct Parser;\nimpl Codec for Parser {\n    type Item = String;\n}\nfn f() -> Result<(), <Parser as Codec>::Item> {}",
+            Text::Associated(String::from("Item")),
         ),
     ] {
         assert_eq!(scan(source), [StringError::Channel(text)], "{source}");
@@ -592,15 +853,30 @@ fn the_guard_refuses_text_built_or_carried_as_an_error() {
         ("fn f() -> Result<u8, E> { Result::Err(format!(\"{x}\")) }", StringError::RaisedText(Built::Format)),
         ("fn f() -> Result<u8, E> { Err(String::from(\"x\")) }", StringError::RaisedText(Built::StringFn)),
         ("fn f() -> Result<u8, E> { Err(std::string::String::new()) }", StringError::RaisedText(Built::StringFn)),
+        (
+            "type Diagnostic = String;\nfn f() {\n    let _: Result<(), E> = Err(Diagnostic::from(\"invalid\"));\n}",
+            StringError::RaisedText(Built::StringFn),
+        ),
         ("fn f() -> Result<u8, E> { Err(e.to_string()) }", StringError::RaisedText(Built::ToString)),
         ("fn f() -> R { g().map_err(|e| format!(\"{e}\")) }", StringError::MappedText(Built::Format)),
         ("fn f() -> R { g().map_err(|_| alloc::format!(\"x\")) }", StringError::MappedText(Built::Format)),
         ("fn f() -> R { g().map_err(|e| e.to_string()) }", StringError::MappedText(Built::ToString)),
         ("fn f() -> R { g().map_err(|e| { e.to_string() }) }", StringError::MappedText(Built::ToString)),
-        ("struct E {\n    message: String,\n}", StringError::Field(TextField::Message, Text::String)),
-        ("enum E {\n    Bad { reason: &'static str },\n}", StringError::Field(TextField::Reason, Text::Str)),
-        ("enum E {\n    Bad(&'static str),\n}", StringError::StaticPayload(Text::Str)),
         ("fn bad(why: impl Into<String>) -> E {}", StringError::IntoText(Text::String)),
+        // an error type, by an `Error` impl or as a `Result`'s error, carries no message or fixed text
+        (
+            "struct E {\n    message: String,\n}\nimpl core::error::Error for E {}",
+            StringError::Field(TextField::Message, Text::String),
+        ),
+        (
+            "use std::error::Error;\nenum E {\n    Bad { reason: &'static str },\n}\nimpl Error for E {}",
+            StringError::Field(TextField::Reason, Text::Str),
+        ),
+        ("enum E {\n    Bad(&'static str),\n}\nimpl std::error::Error for E {}", StringError::StaticPayload(Text::Str)),
+        (
+            "type Detail = &'static str;\nenum ParseError {\n    Invalid(Detail),\n}\nfn f() -> Result<(), ParseError> {}",
+            StringError::StaticPayload(alias("k::Detail")),
+        ),
     ] {
         assert_eq!(scan(source), [error], "{source}");
     }
@@ -619,12 +895,24 @@ fn the_guard_accepts_text_as_data() {
         "fn f() -> std::io::Result<String> {}",
         "type Name = String;\nfn f() -> Result<Name, JlvmError> {}",
         "type Res<T, E> = Result<T, E>;\nfn f() -> Res<String, JlvmError> {}",
+        "type R<T, const N: usize, E> = Result<[T; N], E>;\nfn f() -> R<String, WIDTH, JlvmError> {}",
         "type Result<T> = core::result::Result<T, JlvmError>;\nfn f() -> Result<String> {}",
         "struct String;\nfn f() -> Result<(), String> {}",
+        // a type parameter is not the module's alias of the same name
+        "type Error = String;\nfn relay<Error>(e: Error) -> Result<(), Error> { Err(e) }",
+        "type Error = String;\nimpl<Error> Relay<Error> {\n    fn f(e: Error) -> Result<(), Error> { Err(e) }\n}",
         "fn f(e: E) -> Result<u8, E> { Err(e) }",
+        "trait Parse {\n    type Item;\n}\ntrait Codec {\n    type Item;\n}\nstruct Parser;\nstruct Typed;\n\
+         impl Parse for Parser {\n    type Item = String;\n    fn f() -> Result<(), <Self as Codec>::Item> {}\n}\n\
+         impl Codec for Parser {\n    type Item = Typed;\n}",
+        // text in a type that is not an error type is data
+        "struct LogEntry {\n    message: alloc::string::String,\n}",
+        "enum Token {\n    Keyword(&'static str),\n}",
         "struct S<'a> {\n    name: String,\n    view: &'a str,\n}",
         "struct Key<'a>(&'a str);",
+        "enum E {\n    Unbound { name: String },\n}\nfn f() -> Result<(), E> {}",
         "fn f() -> impl Into<u64> {}",
+        "type Diagnostic = Typed;\nfn f() -> Result<(), E> { Err(Diagnostic::from(x)) }",
         "/* fn f() -> Result<u8, String> {} */\nfn f() -> u8 {}",
         "/* outer /* inner */ Result<u8, String> */\nfn f() -> u8 {}",
         "const S: &str = \"Result<u8, String>\";",
@@ -656,12 +944,30 @@ fn a_name_resolves_by_its_full_path_through_imports_and_a_local_item_shadows_a_g
                    mod tests {\n    use super::*;\n    fn t() -> Result<(), Error> {}\n}\nstruct Error;",
         },
         Source { module: "other::m", text: "fn h() -> Result<(), k::Reexported> {}" },
+        // an error type declared in one module and named as an error in another
+        Source { module: "k::l", text: "pub enum Failure {\n    Bad(&'static str),\n}" },
+        Source { module: "k::n", text: "fn h() -> Result<(), crate::l::Failure> {}" },
     ];
     let a = || vec![StringError::Channel(alias("k::a::Error"))];
     assert_eq!(
         guard(&sources),
-        [vec![], a(), vec![], vec![], vec![], a(), a(), a(), vec![], a(), a(), a()],
-        "k, k::a .. k::j, other::m"
+        [
+            vec![],
+            a(),
+            vec![],
+            vec![],
+            vec![],
+            a(),
+            a(),
+            a(),
+            vec![],
+            a(),
+            a(),
+            a(),
+            vec![StringError::StaticPayload(Text::Str)],
+            vec![],
+        ],
+        "k, k::a .. k::j, other::m, k::l, k::n"
     );
 }
 
