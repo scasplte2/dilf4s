@@ -29,6 +29,8 @@ WIDTH: Final = 120
 
 RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
 FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
+# a line's code: what comes before its first `;` outside a text literal
+CODE = re.compile(r'(?:[^";]|"(?:[^"\\]|\\.)*")*')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
 INT_RANGE = re.compile(r"^-?[0-9]+\.\.-?[0-9]+$")
 KIND_KEY = re.compile(r'"kind"\s*:')
@@ -70,6 +72,45 @@ class UnreadFamily(Exception):  # noqa: N818 - named like the Scala generator's 
     Attributes:
         file: The schema file.
         name: The rule.
+    """
+
+    file: str
+    name: str
+
+
+@dataclass
+class UnknownRule(Exception):  # noqa: N818 - named like the Scala generator's refusals
+    """A field type naming no rule the schema files define.
+
+    Attributes:
+        file: The schema file.
+        expr: The field's type, as the schema writes it.
+    """
+
+    file: str
+    expr: str
+
+
+@dataclass
+class UntypedField(Exception):  # noqa: N818 - named like the Scala generator's refusals
+    """A field type naming a rule that is no type this generator gives a Python annotation (a choice of several types).
+
+    Attributes:
+        file: The schema file.
+        expr: The field's type, as the schema writes it.
+    """
+
+    file: str
+    expr: str
+
+
+@dataclass
+class KindsOutOfOrder(Exception):  # noqa: N818 - named like the Scala generator's refusals
+    """A family whose `-kind` rule is missing or does not list the family's kinds in their order.
+
+    Attributes:
+        file: The schema file.
+        name: The family.
     """
 
     file: str
@@ -200,6 +241,8 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
             if not carry:
                 pending.append(line)
             continue
+        code = CODE.match(line)
+        line = code.group(0).strip() if code else line
         line = f"{carry} {line}" if carry else line
         if line.count("[") > line.count("]") or line.endswith(":"):
             carry = line
@@ -219,6 +262,9 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
             if not matched:
                 return None
             optional, name, type_ = bool(matched.group(1)), matched.group(2), matched.group(3).strip()
+            # a field left without its type runs into the next field: unread, never typed as that field
+            if FIELD.match(type_):
+                return None
             if name == "kind":
                 kind, kind_doc, pending = type_.strip('"'), comment_text(pending), []
             else:
@@ -312,10 +358,11 @@ class Schemas:
         matched = re.fullmatch(r"\s*&\((.*)\)\s*", code)
         if not matched:
             return None
-        # the profile's integers (decimal, 0x, 0b, signed) and a trailing comma
-        cases = [case for case in matched.group(1).split(",") if case.strip()]
+        # the profile's integers (decimal, 0x, 0b, signed), and one trailing comma at most
+        cases = matched.group(1).split(",")
+        cases = cases[:-1] if len(cases) > 1 and not cases[-1].strip() else cases
         labels = [ENUM_CASE.fullmatch(case) for case in cases]
-        return tuple(m.group(1) for m in labels if m) if labels and all(labels) else None
+        return tuple(m.group(1) for m in labels if m) if all(labels) else None
 
     def texts_of(self, file: str, name: str) -> tuple[str, ...]:
         """A closed type's members as Python names them: a choice's texts, or an enumeration's labels."""
@@ -352,8 +399,7 @@ class Schemas:
             return "bytes", set()
         target = self.resolve(file, head)
         if target is None:
-            msg = f"{file}: no rule {expr!r}"
-            raise SystemExit(msg)
+            raise UnknownRule(file, expr)
         if target[1] == "preview":
             return "Preview", {"preview"}
         if target in self.families:
@@ -367,8 +413,7 @@ class Schemas:
         alternatives = choices(self.rules[target[0]][target[1]])
         if len(alternatives) == 1:
             return self.python_type(target[0], alternatives[0], home)
-        msg = f"{file}: cannot type {expr!r}"
-        raise SystemExit(msg)
+        raise UntypedField(file, expr)
 
 
 def docstring(text: str, indent: str, attributes: list[tuple[str, str]] | None = None) -> list[str]:
@@ -422,8 +467,7 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
     kind_rule = schemas.rules[file].get(f"{name}-kind")
     kinds = tuple(v.kind for v in found)
     if kind_rule is None or schemas.literals(file, kind_rule.name) != kinds:
-        msg = f"{file}: {name}-kind does not list {name}'s kinds in order"
-        raise SystemExit(msg)
+        raise KindsOutOfOrder(file, name)
     needed: set[str] = set()
     classes: list[str] = []
     for variant in found:

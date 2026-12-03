@@ -199,7 +199,7 @@ def test_the_generator_reads_a_field_over_lines_and_an_enumeration_behind_an_arr
     with pytest.raises(gen.UnreadFamily) as unread:
         gen.outputs()
     assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a family it cannot read is refused, never dropped"
-    spaced = schema.replace('"kind": "A"', '"kind" : "A"').replace('"modes": [', '"modes" [')
+    spaced = schema.replace('"kind": ', '"kind" : ').replace('"modes": [', '"modes" [')
     (tmp_path / "x-errors.cddl").write_text(spaced + tail, encoding="utf-8")
     with pytest.raises(gen.UnreadFamily) as unread:
         gen.outputs()
@@ -209,12 +209,49 @@ def test_the_generator_reads_a_field_over_lines_and_an_enumeration_behind_an_arr
     with pytest.raises(gen.UnreadFamily) as unread:
         gen.outputs()
     assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a last field left unfinished, never dropped"
-    after_colon = schema.replace('"modes": [', '"modes":\n    [')
-    hexed = 'x-error-kind = "A" / "B"\n\nmode = &(left: 0x1, right: 0b10,)\n'
+    run_on = 'x-error = {\n  "kind": "A", "n":\n  "m": uint //\n  "kind": "B"\n}\n\n'
+    (tmp_path / "x-errors.cddl").write_text(run_on + tail, encoding="utf-8")
+    with pytest.raises(gen.UnreadFamily) as unread:
+        gen.outputs()
+    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a field without its type, never typed as the next"
+    doubled = 'x-error-kind = "A" / "B"\n\nmode = &(left: 1,, right: 2)\n'
+    (tmp_path / "x-errors.cddl").write_text(schema + doubled, encoding="utf-8")
+    with pytest.raises(gen.UnknownRule) as unknown:
+        gen.outputs()
+    assert unknown.value == gen.UnknownRule("x-errors", "&(left: 1,, right: 2)"), "an empty case is no enumeration"
+    after_colon = schema.replace('"modes": [', '"modes": ; the modes, on the next line\n    [')
+    hexed = 'x-error-kind = "A" / "B"\n\nmode = &(left: -1, right: 0x2, up: 0b10, down: -0x3, back: -0b1,)\n'
     (tmp_path / "x-errors.cddl").write_text(after_colon + hexed, encoding="utf-8")
     module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
-    assert 'Mode: TypeAlias = Literal["left", "right"]' in module, "an enumeration in the profile's integer syntax"
+    assert 'Mode: TypeAlias = Literal["left", "right", "up", "down", "back"]' in module, "the profile's integer syntax"
     assert "    modes: tuple[Mode, ...]\n" in module, "a type on the line after its colon"
+
+
+def test_the_generator_refuses_what_it_cannot_type_with_typed_refusals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+
+    def refused(field: str, rest: str) -> Exception:
+        family = f'x-error = {{\n  "kind": "A", "n": {field} //\n  "kind": "B"\n}}\n\n'
+        (tmp_path / "x-errors.cddl").write_text(family + rest, encoding="utf-8")
+        with pytest.raises(Exception) as caught:  # noqa: PT011 - each case's exact type and fields are asserted below
+            gen.outputs()
+        return caught.value
+
+    kinds = 'x-error-kind = "A" / "B"\n'
+    assert refused("nothing", kinds) == gen.UnknownRule("x-errors", "nothing"), "a field naming no rule"
+    assert refused("pair", kinds + "pair = uint / bool\n") == gen.UntypedField("x-errors", "pair"), "a choice of types"
+    swapped = 'x-error-kind = "B" / "A"\n'
+    assert refused("uint", swapped) == gen.KindsOutOfOrder("x-errors", "x-error"), "kinds listed out of order"
+    assert refused("uint", "") == gen.KindsOutOfOrder("x-errors", "x-error"), "no kind rule"
 
 
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:
