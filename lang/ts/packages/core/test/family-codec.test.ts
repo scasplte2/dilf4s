@@ -391,6 +391,27 @@ describe("decode failures carry typed reasons", () => {
     );
     const passed = codec.vector(passing, 0, null).decode(expectOk(Value.array([text("a")]), "an array"));
     expect(passed.ok ? undefined : passed.error.cause, "passed on").toBe(err);
+    // a foreign failure's own `cause` property is never read: a getter there neither runs nor overrides the reason's
+    let outer = 0;
+    const foreign = codec.leaf<string>(
+      (s) => codec.text.encode(s),
+      () =>
+        ({
+          ok: false,
+          error: {
+            path: [],
+            reason: { kind: "Canonical", cause: err },
+            get cause(): unknown {
+              outer++;
+              throw new Error("the outer cause is read");
+            },
+          },
+        }) as unknown as Result<string, DecodeFailure>,
+    );
+    const guarded = codec.vector(foreign, 0, null).decode(expectOk(Value.array([text("a")]), "an array"));
+    expect(guarded.ok ? undefined : guarded.error.cause, "the reason's cause, as given").toBe(err);
+    expect(guarded.ok ? undefined : guarded.error.reason).toEqual({ kind: "Canonical", cause: { kind: "UnpairedSurrogate" } });
+    expect(outer, "the outer getter never read").toBe(0);
     // only a Canonical reason keeps a cause
     const other = codec.leaf<string>(
       (s) => codec.text.encode(s),
@@ -451,6 +472,10 @@ describe("decode failures carry typed reasons", () => {
     expect(family.encode(undefined as never)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's family has no cases" } });
     expect(enumeration.encode(undefined as never)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's enumeration has no cases" } });
     expect(codec.union<never>("U", [], []).decode(int(1n)), "a choice of nothing").toEqual(refusal([], { kind: "Misuse", misuse: "schemaNames" }));
+    // refused before the value's kind is read: the same for a map, a text and anything else
+    for (const v of [map([["a", int(1n)]]), text("a"), int(1n), Value.null]) {
+      expect(codec.selectAlternative(v, [], []), "a choice of nothing").toEqual(refusal([], { kind: "Misuse", misuse: "schemaNames" }));
+    }
   });
 
   it("a hand-made codec's preview must be one a codec writes: Preview.notText is none", () => {

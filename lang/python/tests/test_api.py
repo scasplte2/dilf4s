@@ -199,6 +199,22 @@ def test_the_generator_reads_a_field_over_lines_and_an_enumeration_behind_an_arr
     with pytest.raises(gen.UnreadFamily) as unread:
         gen.outputs()
     assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a family it cannot read is refused, never dropped"
+    spaced = schema.replace('"kind": "A"', '"kind" : "A"').replace('"modes": [', '"modes" [')
+    (tmp_path / "x-errors.cddl").write_text(spaced + tail, encoding="utf-8")
+    with pytest.raises(gen.UnreadFamily) as unread:
+        gen.outputs()
+    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "whatever the space before the kind's colon"
+    last = 'x-error = {\n  "kind": "B" //\n  "kind": "A", "modes": [\n    0*2 mode\n}\n\nx-error-kind = "B" / "A"\n\n'
+    (tmp_path / "x-errors.cddl").write_text(last + "mode = &(left: 1, right: 2)\n", encoding="utf-8")
+    with pytest.raises(gen.UnreadFamily) as unread:
+        gen.outputs()
+    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a last field left unfinished, never dropped"
+    after_colon = schema.replace('"modes": [', '"modes":\n    [')
+    hexed = 'x-error-kind = "A" / "B"\n\nmode = &(left: 0x1, right: 0b10,)\n'
+    (tmp_path / "x-errors.cddl").write_text(after_colon + hexed, encoding="utf-8")
+    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
+    assert 'Mode: TypeAlias = Literal["left", "right"]' in module, "an enumeration in the profile's integer syntax"
+    assert "    modes: tuple[Mode, ...]\n" in module, "a type on the line after its colon"
 
 
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:

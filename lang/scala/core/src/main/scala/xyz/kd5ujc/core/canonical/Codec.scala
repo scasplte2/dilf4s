@@ -192,24 +192,25 @@ object Codec {
     val expected = Vector(ValueKind.Map).filter(_ => alternatives.nonEmpty) ++ Vector(ValueKind.Text).filter(_ => texts.nonEmpty)
     def wrongKind[B](other: CanonicalValue): Either[DecodeFailure, B] =
       DecodeFailure(Nil, DecodeReason.ExpectedType(expected, ValueKind.of(other))).asLeft
-    CanonicalDecoder.keysOf(value) match {
-      // a choice of nothing is the codec's own fault, refused before the value is read
-      case _ if expected.isEmpty           => DecodeFailure(Nil, DecodeReason.Misuse(CodecMisuse.SchemaNames)).asLeft
-      case Some(_) if alternatives.isEmpty => wrongKind(value)
-      case None =>
-        value match {
-          case CText(t) if texts.nonEmpty =>
-            texts.collectFirst { case (`t`, a) => a }.toRight(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of(t))))
-          case other => wrongKind(other)
-        }
-      case Some(keys) =>
-        // the schema's names are looked up in the value's keys, and the value's keys in the alternative's names (a key
-        // set in the same order, where a name listed twice counts once): no caller key is hashed
-        alternatives.collectFirst {
-          case (required, all, d) if required.forall(k => keys.contains(k)) && keys.iterator.forall(CanonicalKeys.within(keys, all)) => d
-        }
-          .toRight(DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size)))
-          .flatMap(_.decode(value))
-    }
+    // a choice of nothing is the codec's own fault, refused before the value is read
+    if (expected.isEmpty) DecodeFailure(Nil, DecodeReason.Misuse(CodecMisuse.SchemaNames)).asLeft
+    else
+      CanonicalDecoder.keysOf(value) match {
+        case Some(_) if alternatives.isEmpty => wrongKind(value)
+        case None =>
+          value match {
+            case CText(t) if texts.nonEmpty =>
+              texts.collectFirst { case (`t`, a) => a }.toRight(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of(t))))
+            case other => wrongKind(other)
+          }
+        case Some(keys) =>
+          // the schema's names are looked up in the value's keys, and the value's keys in the alternative's names (a key
+          // set in the same order, where a name listed twice counts once): no caller key is hashed
+          alternatives.collectFirst {
+            case (required, all, d) if required.forall(k => keys.contains(k)) && keys.iterator.forall(CanonicalKeys.within(keys, all)) => d
+          }
+            .toRight(DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size)))
+            .flatMap(_.decode(value))
+      }
   }
 }

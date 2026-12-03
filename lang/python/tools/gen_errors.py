@@ -31,6 +31,8 @@ RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
 FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
 INT_RANGE = re.compile(r"^-?[0-9]+\.\.-?[0-9]+$")
+KIND_KEY = re.compile(r'"kind"\s*:')
+ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
 ARRAY = re.compile(
     r"^\[\s*(?:(?P<optional>\?)|(?P<plus>\+)|(?P<least>[0-9]*)\s*(?P<star>\*)\s*(?P<most>[0-9]*))?\s*(?P<element>.+?)\s*\]$"
 )
@@ -189,7 +191,8 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
     kind: str | None = None
     kind_doc = ""
     fields: list[Field] = []
-    # a field's type may run over lines (an array opened on one, closed on another): read it as one
+    # a field may run over lines (its type on the line after its colon, an array opened on one and closed on another):
+    # read it as one, and a field still unfinished at the end leaves the rule unread, never silently shortened
     carry = ""
     for raw in body[1:-1].splitlines():
         line = raw.strip()
@@ -198,7 +201,7 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
                 pending.append(line)
             continue
         line = f"{carry} {line}" if carry else line
-        if line.count("[") > line.count("]"):
+        if line.count("[") > line.count("]") or line.endswith(":"):
             carry = line
             continue
         carry = ""
@@ -221,7 +224,7 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
             else:
                 fields.append(Field(name, type_, optional, comment_text(pending)))
                 pending = []
-    if kind is None:
+    if kind is None or carry:
         return None
     found.append(Variant(kind, kind_doc, tuple(fields)))
     return tuple(found)
@@ -275,7 +278,7 @@ class Schemas:
                 found = variants(rule)
                 if found is not None:
                     self.families[(file, name)] = found
-                elif rule.body.strip().startswith("{") and '"kind":' in rule.body:
+                elif rule.body.strip().startswith("{") and KIND_KEY.search(rule.body):
                     raise UnreadFamily(file, name)
         # each text alias's home: the module of the first family that names it
         self.aliases: dict[tuple[str, str], str] = {}
@@ -309,8 +312,10 @@ class Schemas:
         matched = re.fullmatch(r"\s*&\((.*)\)\s*", code)
         if not matched:
             return None
-        labels = [re.fullmatch(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?[0-9]+\s*", case) for case in matched.group(1).split(",")]
-        return tuple(m.group(1) for m in labels if m) if all(labels) else None
+        # the profile's integers (decimal, 0x, 0b, signed) and a trailing comma
+        cases = [case for case in matched.group(1).split(",") if case.strip()]
+        labels = [ENUM_CASE.fullmatch(case) for case in cases]
+        return tuple(m.group(1) for m in labels if m) if labels and all(labels) else None
 
     def texts_of(self, file: str, name: str) -> tuple[str, ...]:
         """A closed type's members as Python names them: a choice's texts, or an enumeration's labels."""

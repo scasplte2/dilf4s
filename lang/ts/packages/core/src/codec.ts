@@ -11,7 +11,7 @@
 import { bitLengthOf } from "./bigint.js";
 import { plainBytes } from "./bytes.js";
 import { decode as decodeCbor, encode as encodeCbor } from "./cbor.js";
-import { decodeFailure as failure, placed, readReasonGiven, type CanonicalError, type CodecMisuse, type DecodeFailure, type DecodeReason, type IntegerBound, type TooLarge, type ValueKind } from "./error.js";
+import { decodeFailure as failure, placed, readReasonGiven, retainedCause, withCause, type CanonicalError, type CodecMisuse, type DecodeFailure, type DecodeReason, type IntegerBound, type TooLarge, type ValueKind } from "./error.js";
 import { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
 import { close as closeIterator, isArrayLength, isResult, NOT_A_RESULT, NOT_ITERABLE, open, readStep, type Reader } from "./iterator.js";
 import { parse as parseJson } from "./json.js";
@@ -916,6 +916,8 @@ export function selectAlternative(v: Value, records: readonly (readonly [readonl
 
 /** {@link selectAlternative} of a value and schema this package holds, unchecked. */
 function selectAlternativeOf(v: Value, alternatives: readonly (readonly [readonly string[], readonly string[]])[], names: readonly string[]): Result<number, DecodeFailure> {
+  // a choice of no alternatives at all is no schema's: refused before anything of the value is read
+  if (alternatives.length === 0 && names.length === 0) return misuse("schemaNames");
   if (v.kind === "map" && alternatives.length > 0) {
     const keys = v.keys();
     const i = alternatives.findIndex(([required, allowed]) => required.every((k) => keys.includes(k)) && keys.every((k) => allowed.includes(k)));
@@ -927,8 +929,7 @@ function selectAlternativeOf(v: Value, alternatives: readonly (readonly [readonl
   }
   // the kinds the choice takes: a map when it has records, a text when it has texts, as every SDK names them
   const kinds: ValueKind[] = [...(alternatives.length > 0 ? (["map"] as const) : []), ...(names.length > 0 ? (["text"] as const) : [])];
-  // a choice of no alternatives at all is no schema's: its names are not of their type
-  return kinds.length === 0 ? misuse("schemaNames") : expected(kinds, v);
+  return expected(kinds, v);
 }
 
 /** The nesting limit was reached before encoding a container. */
@@ -1027,8 +1028,8 @@ function encodedBy(r: unknown): Result<Value, CanonicalError> {
  * open: its `reason` a decode reason and its `path` an array of previews, read as `describeFailure` reads one (the
  * length once, each segment once, by index; the reason as `readReason` reads it) into a copy, so what the walk reads is
  * what was checked. Anything else is a decode failure of its own, `Misuse` `notAResult`. A `Canonical` reason's cause as
- * the codec gave it is kept beside the snapshot, as the failure's `cause`: the failure's own `cause` when it has one
- * (read once, last), else the reason's.
+ * the codec gave it is kept beside the snapshot, as the failure's `cause`: the cause this package retained when the
+ * failure is one it built (a codec passing one on), else the reason's own, read once with it.
  */
 function decodedBy(r: unknown): Result<unknown, DecodeFailure> {
   const read = readResult(r);
@@ -1048,9 +1049,10 @@ function decodedBy(r: unknown): Result<unknown, DecodeFailure> {
     segments.push(p);
   }
   if (given.reason.kind !== "Canonical") return err({ path: segments, reason: given.reason });
-  const own: unknown = readGuarded(e, "cause");
-  const cause = own === undefined || own === REVOKED ? given.cause : own;
-  return err({ path: segments, reason: given.reason, cause });
+  // a failure this package built carries its retained cause forward, found by its identity; any other's is the reason's
+  // cause as given, read once with it. No `cause` property of the failure is ever read.
+  const kept = retainedCause(e);
+  return err(withCause(segments, given.reason, kept === undefined ? given.cause : kept.cause));
 }
 
 /** `r`'s `ok`, then its `value` or `error`, each read once, in a fresh result; `undefined` when `r` is no result. */

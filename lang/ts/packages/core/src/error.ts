@@ -77,9 +77,32 @@ export function at(failure: DecodeFailure, segment: string): DecodeFailure {
   return placed(failure, [Preview.of(segment), ...failure.path]);
 }
 
-/** `failure` at `path`: its reason, and its retained cause when it has one. Internal to this package. */
+/**
+ * The retained cause of each failure this package built with one, by the failure object: a failure's own `cause`
+ * property is never read to find it, so a foreign object's getter can neither run nor forge one. Its keys are compared
+ * by identity, which runs no caller code, a revoked Proxy's included.
+ */
+const retained = new WeakMap<object, unknown>();
+
+/** A failure at `path` for `reason`, keeping `cause` beside it (and in {@link retained}). Internal to this package. */
+export function withCause(path: readonly Preview[], reason: DecodeReason, cause: unknown): DecodeFailure {
+  const failure: DecodeFailure = { path, reason, cause };
+  retained.set(failure, cause);
+  return failure;
+}
+
+/**
+ * Whether `failure` is one this package built with a retained cause, and the cause, by its identity alone (no property
+ * of it is read). Internal to this package.
+ */
+export function retainedCause(failure: object): { readonly cause: unknown } | undefined {
+  return retained.has(failure) ? { cause: retained.get(failure) } : undefined;
+}
+
+/** `failure` at `path`: its reason, and its retained cause when this package retained one. Internal to this package. */
 export function placed(failure: DecodeFailure, path: readonly Preview[]): DecodeFailure {
-  return failure.cause === undefined ? { path, reason: failure.reason } : { path, reason: failure.reason, cause: failure.cause };
+  const kept = retainedCause(failure);
+  return kept === undefined ? { path, reason: failure.reason } : withCause(path, failure.reason, kept.cause);
 }
 
 /** What {@link describeFailure} gives for something that is not a {@link DecodeFailure}. */
