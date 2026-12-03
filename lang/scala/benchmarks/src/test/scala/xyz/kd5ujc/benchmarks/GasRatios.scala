@@ -257,9 +257,9 @@ object GasRatios extends IOApp {
    * its content and its position can reach a batch's sum ([[loop]], which folds runs in order), and swapping two
    * different elements changes the runs that read them. A map, whose entries are in its keys' canonical order, is read
    * by its size and weight: reading an entry descends its tree, which a baseline returning a large map (the million-key
-   * `get`'s) would pay and its program would not. Each node on the path is read in constant time (an array's or a byte
-   * string's element in O(log32 size)), so a program's result and its baseline's cost about the same to read, whatever
-   * their sizes.
+   * `get`'s) would pay and its program would not. Each node on the path is read in bounded time (a constant, or
+   * O(log32 size) for an array's or a byte string's element), so a run's read is bounded by its path's depth, whatever
+   * the value's size.
    */
   private[benchmarks] def digest(v: CanonicalValue, run: Long): Long = node(v.weight, v, run)
 
@@ -309,7 +309,8 @@ object GasRatios extends IOApp {
   /**
    * A compiled program's digest in run `run`: its expressions along one path the run's index chooses, as [[digest]]
    * chooses one through a value, each by its kind and size (a literal by its value's [[node]]; an object expression by
-   * its size, as a map is read), so every expression the parser built can reach a batch's sum.
+   * its field count only, never its fields), so every expression the parser built but an object's fields can reach a
+   * batch's sum.
    */
   private[benchmarks] def program(c: Compiled, run: Long): Long = expression(0L, c.program.expr, run)
 
