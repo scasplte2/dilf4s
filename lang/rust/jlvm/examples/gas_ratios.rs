@@ -183,7 +183,8 @@ enum UsageError {
     Case(usize, Box<CaseError>),
     MissingUnits,
     UnexpectedDedup(Box<Mismatch>),
-    Refused(String, Refusal),
+    // boxed: a canonical refusal holding a typed decode path is large
+    Refused(String, Box<Refusal>),
     ChargeRange(String),
     Native(CryptoFailure),
 }
@@ -469,7 +470,7 @@ impl Bench {
         self.perform(c, &c.program)
             .and_then(|_| self.perform(c, &c.baseline))
             .map(|_| ())
-            .map_err(|e| UsageError::Refused(c.name.clone(), e))
+            .map_err(|e| UsageError::Refused(c.name.clone(), Box::new(e)))
     }
 
     /// An evaluation's charge is its gas used net of its baseline's, plus the adjustment; any other work's is the
@@ -494,7 +495,7 @@ impl Bench {
         let ns = start.elapsed().as_nanos() as f64;
         match sink {
             Ok(sink) => self.sinks.set(self.sinks.get().wrapping_add(core::hint::black_box(sink))),
-            Err(e) => panic!("{:?}", UsageError::Refused(c.name.clone(), e)),
+            Err(e) => panic!("{:?}", UsageError::Refused(c.name.clone(), Box::new(e))),
         }
         Batch { per_eval: ns / n as f64, settle: settle() }
     }
@@ -817,18 +818,13 @@ mod tests {
     fn check_and_the_preflight_refuse_work_that_does_not_complete() {
         let b = bench();
         let c = prepared(&b, &io("dataByte", "decode-data", "80", "0000", "null"));
-        assert!(matches!(
-            b.preflight(&c),
-            Err(UsageError::Refused(name, Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 }))) if name == "io"
-        ));
-        assert!(matches!(
-            checked(&b, &c),
-            Err(UsageError::Refused(name, Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 }))) if name == "io"
-        ));
+        let trailing = Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 });
+        assert!(matches!(b.preflight(&c), Err(UsageError::Refused(name, r)) if name == "io" && *r == trailing));
+        assert!(matches!(checked(&b, &c), Err(UsageError::Refused(name, r)) if name == "io" && *r == trailing));
         let big = format!("[{}]", vec!["1"; 200_000].join(","));
         let c = prepared(&b, &io("programByte", "parse-program", &big, "1", "null"));
         assert!(
-            matches!(b.preflight(&c), Err(UsageError::Refused(_, Refusal::Jlvm(e))) if e.kind() == JlvmErrorKind::Limit)
+            matches!(b.preflight(&c), Err(UsageError::Refused(_, r)) if matches!(*r, Refusal::Jlvm(ref e) if e.kind() == JlvmErrorKind::Limit))
         );
         let c = prepared(&b, &io("dataByte", "decode-data", "820102", "80", "null"));
         assert!(matches!(checked(&b, &c), Ok(Shown::Ok)));
@@ -995,12 +991,11 @@ mod tests {
                 let charge = b.charged(&c).ok()?;
                 match checked(b, &c) {
                     Ok(shown) => Some(Expected::Checked(shown, charge)),
-                    Err(UsageError::Refused(name, Refusal::Jlvm(e))) => {
-                        Some(Expected::RefusedJlvm(name, e.kind(), charge))
-                    }
-                    Err(UsageError::Refused(name, Refusal::Canonical(e))) => {
-                        Some(Expected::RefusedCanonical(name, e, charge))
-                    }
+                    Err(UsageError::Refused(name, r)) => match *r {
+                        Refusal::Jlvm(e) => Some(Expected::RefusedJlvm(name, e.kind(), charge)),
+                        Refusal::Canonical(e) => Some(Expected::RefusedCanonical(name, e, charge)),
+                        Refusal::TooLarge(_) => None,
+                    },
                     Err(_) => None,
                 }
             }
