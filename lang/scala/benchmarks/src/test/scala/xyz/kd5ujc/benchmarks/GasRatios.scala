@@ -477,8 +477,9 @@ object GasRatios extends IOApp {
 
   /**
    * `n` runs (`run`, given each run's number), folding what each returns in order (`sink * 31 + value`, wrapping), or
-   * the first refusal (none after the preflight: the work is fixed). The fold weighs each run by its place, so two runs'
-   * changes cannot cancel as they would in a sum: swapping two elements raises one run's digest and lowers another's.
+   * the first refusal (none after the preflight: the work is fixed). The fold weighs each run by its place, so the order
+   * of the runs' values reaches the result: a swap that raises one run's digest and lowers another's by as much, which a
+   * sum would cancel, changes it, unless the weighted difference wraps to zero in 64 bits.
    */
   private[benchmarks] def loop(n: Int)(run: Int => Either[Refusal, Long]): Either[Refusal, Long] = {
     @tailrec def go(i: Int, sink: Long): Either[Refusal, Long] =
@@ -524,20 +525,23 @@ object GasRatios extends IOApp {
     def columns: String = f"$perEval%.1f\t0.0\t$collections"
   }
 
+  /** A batch of `n` runs of `p` ([[runs]]), each run [[perform]]ed with its number. */
+  private[benchmarks] def batch(b: Bench, c: Prepared, p: Task, n: Int): IO[Batch] = runs(b, c, n)(perform(b.jlvm, p, _))
+
   /**
-   * A batch of `n`: nanoseconds per evaluation, and the collections inside it. The counts are read inside the timed
-   * window, so every collection counted against a batch is in its time; one timed but not counted shows in the round's
-   * own count as a collection between batches.
+   * A batch of `n` runs of `run`, numbered on from the process's last ([[Sink.runs]]): nanoseconds per run, and the
+   * collections inside it. The counts are read inside the timed window, so every collection counted against a batch is
+   * in its time; one timed but not counted shows in the round's own count as a collection between batches.
    */
-  private[benchmarks] def batch(b: Bench, c: Prepared, p: Task, n: Int): IO[Batch] =
+  private[benchmarks] def runs(b: Bench, c: Prepared, n: Int)(run: Long => Either[Refusal, Long]): IO[Batch] =
     for {
       first  <- b.sink.modify(s => (s.copy(runs = s.runs + n), s.runs))
       start  <- IO.monotonic
       before <- b.collectors.count
-      run    <- IO(loop(n)(i => perform(b.jlvm, p, first + i)))
+      result <- IO(loop(n)(i => run(first + i)))
       after  <- b.collectors.count
       end    <- IO.monotonic
-      sink   <- run.leftMap(e => Failure(Error.Refused(c.c.name, e))).liftTo[IO]
+      sink   <- result.leftMap(e => Failure(Error.Refused(c.c.name, e))).liftTo[IO]
       _      <- b.sink.update(s => s.copy(total = s.total * 31L + sink))
     } yield Batch((end - start).toNanos.toDouble / n, after - before, sink)
 

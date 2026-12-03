@@ -38,13 +38,16 @@ digest, an encoding's length and last byte, a compiled program's digest), and co
 its identity hash, which needs the object itself; Rust passes it through `black_box`). On the JVM a value's or program's
 digest reads one path down it that the run's number chooses in mixed radix (an array's element at the number modulo
 its size, then the quotient's, down to a text's character, a byte or a number's bit), and a process numbers its runs
-across its batches, so nothing compiled can know which nodes a run reads: every element, its content and its order can
-reach the total. A map is read by its size and weight: reading an entry descends its tree, which a baseline returning a
-large map (the million-key `get`'s) would pay and its program would not. Each node on the path is read in constant time
-(an array's or byte string's element in O(log32 size)), so a program's result and its baseline's cost about the same to
-read, whatever their sizes. A batch folds its runs in order (`sum * 31 + value`) and the JVM folds its batches the same
-way, so changes in two runs cannot cancel; Rust adds its batches' sums. Both harnesses print the total (`# sink`) when
-they are done, so no run's work, nor its result, is dead. `harness-cases.tsv` holds case
+across its batches, so nothing compiled can know which nodes a run reads: every array element, its content and its
+order can reach the total. A map, and an object expression, is read by its size and weight only, never its entries:
+reading an entry descends a tree, which a baseline returning a large map (the million-key `get`'s) would pay and its
+program would not. Each node on a path is read in constant time (an array's or byte string's element in O(log32
+size)), so a run's read costs one step per level of its path: a program's result and its baseline's differ in that
+cost only by their paths' depths (at most 256 levels), whatever their sizes. A batch folds its runs in order
+(`sum * 31 + value`, wrapping) and the JVM folds its batches the same way, so the runs' order reaches the total and a
+swap that a sum would cancel changes it (unless the weighted difference wraps to zero in 64 bits); Rust adds its
+batches' sums. Both harnesses print the total (`# sink`) when they are done, so no run's work, nor its result, is
+dead. `harness-cases.tsv` holds case
 lines with their exact outcomes and charges, which both harnesses' tests read (`GasRatiosReferenceSuite`,
 `cargo test -p dilf4s-jlvm --example gas_ratios`).
 

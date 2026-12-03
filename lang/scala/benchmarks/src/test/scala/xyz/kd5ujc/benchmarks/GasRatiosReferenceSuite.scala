@@ -372,7 +372,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         bench = GasRatios.Bench(jlvm, GasRatios.Collectors(Nil), sink)
         p      <- prepare(io(Work.DecodeData, "820102", "80")).leftMap(GasRatios.Failure(_)).liftTo[IO]
         first  <- GasRatios.batch(bench, p, p.program, 3)
-        second <- GasRatios.batch(bench, p, p.baseline, 2)
+        second <- GasRatios.runs(bench, p, 2)(r => Right(r))
         total  <- sink.get
       } yield
         expect
@@ -457,7 +457,9 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               GasRatios.loop(4)(i => if (i < 2) Right(1L) else Left(CanonicalError.TrailingBytes(i.toLong - 1L)))
             )
           )
-          .and(expect.same(GasRatios.Sink(3L + 2L, first.sink * 31L + second.sink), total))
+          // the second batch's runs are numbers 3 and 4, after the first's three: the process does not restart them
+          .and(expect.same(3L * 31L + 4L, second.sink))
+          .and(expect.same(GasRatios.Sink(3L + 2L, first.sink * 31L + 3L * 31L + 4L), total))
     }
   }
 
