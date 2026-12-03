@@ -97,10 +97,13 @@ trait VersionedTrieStore[F[_], V, H] {
    * version (§4): every version stays attestable, states before the head are not retained, and commits continue from
    * the head. A store that is not empty is a `VersionConflict` against no head.
    */
-  def restore(trusted: Head[V, H], snapshot: Snapshot[V, H]): F[Head[V, H]]
+  def restore(trusted: Head[V, H], budget: SnapshotBudget, snapshot: Snapshot[V, H]): F[Head[V, H]]
 
-  /** [[restore]] from a chunk stream, refused at the first chunk that the incremental reader rejects. */
-  def restoreFrom(trusted: Head[V, H], chunks: Stream[F, SnapshotChunk[V, H]]): F[Head[V, H]]
+  /**
+   * [[restore]] from a chunk stream, refused at the first chunk that the incremental reader rejects, within `budget`,
+   * pulling no chunk after it; nothing is staged before both roots are rebuilt.
+   */
+  def restoreFrom(trusted: Head[V, H], budget: SnapshotBudget, chunks: Stream[F, SnapshotChunk[V, H]]): F[Head[V, H]]
 
   /** Discards every version after `to`. */
   def rollback(to: V): F[Unit]
@@ -596,30 +599,32 @@ object VersionedTrieStore {
 
     // ---- restore
 
-    def restore(trusted: Head[V, H], snapshot: Snapshot[V, H]): F[Head[V, H]] =
-      lift(Replica.fromSnapshot(trusted, snapshot)).flatMap { replica =>
-        mutation { rev =>
-          for {
-            now <- headKey
-            _   <- now.traverse_(k => fail[Unit](VersionedTrieError.VersionConflict(None, Some(versionHex(k)))))
-            // the base gets the sequence it would have had: one per committed version, so the index is dense and real
-            at = version(snapshot.history.size.toLong)
-            s     <- state.stageRestore(replica.state, at)
-            h     <- history.stageRestore(replica.history, at)
-            v     <- values.stageRestore(snapshot.entries, at)
-            index <- snapshot.history.zipWithIndex.traverse { case ((u, root), i) => vkey(u).map(indexWrites(i.toLong + 1L, _, root)) }
-            _     <- guardedWrite(Revision(rev.guards :+ (seqKey(1L) -> None)), s.batch ++ h.batch ++ v.batch ++ index.combineAll, None)
-          } yield trusted
-        }
+    def restore(trusted: Head[V, H], budget: SnapshotBudget, snapshot: Snapshot[V, H]): F[Head[V, H]] =
+      lift(Replica.fromSnapshot(trusted, budget, snapshot)).flatMap(install(trusted, _, snapshot))
+
+    /** Stages a replica whose roots are rebuilt, and the snapshot it was rebuilt from, into an empty store. */
+    private def install(trusted: Head[V, H], replica: Replica[V, H], snapshot: Snapshot[V, H]): F[Head[V, H]] =
+      mutation { rev =>
+        for {
+          now <- headKey
+          _   <- now.traverse_(k => fail[Unit](VersionedTrieError.VersionConflict(None, Some(versionHex(k)))))
+          // the base gets the sequence it would have had: one per committed version, so the index is dense and real
+          at = version(snapshot.history.size.toLong)
+          s     <- state.stageRestore(replica.state, at)
+          h     <- history.stageRestore(replica.history, at)
+          v     <- values.stageRestore(snapshot.entries, at)
+          index <- snapshot.history.zipWithIndex.traverse { case ((u, root), i) => vkey(u).map(indexWrites(i.toLong + 1L, _, root)) }
+          _     <- guardedWrite(Revision(rev.guards :+ (seqKey(1L) -> None)), s.batch ++ h.batch ++ v.batch ++ index.combineAll, None)
+        } yield trusted
       }
 
-    def restoreFrom(trusted: Head[V, H], chunks: Stream[F, SnapshotChunk[V, H]]): F[Head[V, H]] =
+    def restoreFrom(trusted: Head[V, H], budget: SnapshotBudget, chunks: Stream[F, SnapshotChunk[V, H]]): F[Head[V, H]] =
       chunks
-        .evalScan(SnapshotReader.start(trusted))((r, c) => lift(r.feed(c)))
+        .evalScan(SnapshotReader.start(trusted, budget))((r, c) => lift(r.feed(c)))
         .compile
         .last
-        .flatMap(r => lift(r.getOrElse(SnapshotReader.start(trusted)).finish))
-        .flatMap(restore(trusted, _))
+        .flatMap(r => lift(r.getOrElse(SnapshotReader.start(trusted, budget)).verified))
+        .flatMap { case (replica, snapshot) => install(trusted, replica, snapshot) }
 
     // ---- retention
 

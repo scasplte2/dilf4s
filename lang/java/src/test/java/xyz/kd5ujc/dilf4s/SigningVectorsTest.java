@@ -26,13 +26,7 @@ import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
 import xyz.kd5ujc.dilf4s.error.PathRefusal;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
-import xyz.kd5ujc.dilf4s.error.TypeMismatch;
 import xyz.kd5ujc.dilf4s.error.VrfError;
-import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind;
-import xyz.kd5ujc.models.crypto_errors.KesErrorKind;
-import xyz.kd5ujc.models.crypto_errors.KeyErrorKind;
-import xyz.kd5ujc.models.crypto_errors.SigmaErrorKind;
-import xyz.kd5ujc.models.crypto_errors.VrfErrorKind;
 
 /**
  * The signing, VRF, KES and sigma vectors through the Java API: every row of every scheme this layer has. The
@@ -84,8 +78,8 @@ public class SigningVectorsTest {
         final Value.Map expected = map(result);
         final CryptoError e = err(got, what);
         assertEquals(
-          new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), kind(CryptoErrorKind::fromWire, str(expected, "kind"))),
-          new Refusal(part(scheme(r), e), kind(CryptoErrorKind::fromWire, e.kind())),
+          new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), kind(CRYPTO_KINDS, str(expected, "kind"))),
+          new Refusal(part(scheme(r), e), e.kind()),
           what
         );
       }
@@ -120,13 +114,13 @@ public class SigningVectorsTest {
         case CryptoError.InvalidEncoding x -> Optional.of(Labels.KeyDecoding.INVALID_ENCODING);
         case CryptoError.InvalidKey x -> Optional.of(Labels.KeyDecoding.INVALID_KEY);
         case CryptoError.BackendFailure x -> Optional.of(Labels.KeyDecoding.BACKEND_FAILURE);
-        case TypeMismatch x -> Optional.empty();
+        case CryptoError.TypeMismatch x -> Optional.empty();
       };
     };
   }
 
   /** A verification refusal: the input it names (none for one that names no input), and its kind. */
-  private record Refusal(Optional<Labels.Part> part, CryptoErrorKind kind) {}
+  private record Refusal(Optional<Labels.Part> part, CryptoError.Kind kind) {}
 
   /**
    * The input a refusal names: an encoding refusal's subject, read as this scheme's verifying key or signature (none
@@ -144,7 +138,7 @@ public class SigningVectorsTest {
       };
       case CryptoError.InvalidKey x -> Optional.of(Labels.Part.VERIFYING_KEY);
       case CryptoError.BackendFailure x -> Optional.empty();
-      case TypeMismatch x -> Optional.empty();
+      case CryptoError.TypeMismatch x -> Optional.empty();
     };
   }
 
@@ -234,8 +228,8 @@ public class SigningVectorsTest {
     );
     // the binding has no Icarus public-child derivation: the one such row, by name and the refusal it records
     assertEquals(
-      List.of(Map.entry("hardened", kind(KeyErrorKind::fromWire, "InvalidDerivation"))),
-      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), kind(KeyErrorKind::fromWire, str(r, "kind")))).toList(),
+      List.of(Map.entry("hardened", KeyError.Kind.INVALID_DERIVATION)),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), kind(KEY_KINDS, str(r, "kind")))).toList(),
       "the rows left out"
     );
     // the word-list rows are exactly the named refusals, checked before any row runs and looks its refusal up by name
@@ -259,8 +253,8 @@ public class SigningVectorsTest {
         case ICARUS_PUBLIC -> throw new MisplacedLabel("the rows the binding calls", check(r));
       };
       assertEquals(
-        Optional.of(kind(KeyErrorKind::fromWire, str(r, "kind"))),
-        got.failure().map(e -> kind(KeyErrorKind::fromWire, e.kind())),
+        Optional.of(kind(KEY_KINDS, str(r, "kind"))),
+        got.failure().map(e -> e.kind()),
         str(r, "check") + " " + str(r, "name")
       );
       if (check(r) == Labels.KeyCheck.WORD_LIST) {
@@ -270,8 +264,8 @@ public class SigningVectorsTest {
     // a lone surrogate, which JSON vectors cannot carry
     final Bip39.Mnemonic m = ok(Bip39.toMnemonic(new byte[16], words), "mnemonic");
     assertEquals(
-      Optional.of(kind(KeyErrorKind::fromWire, "InvalidPassphrase")),
-      Bip39.seed(m, "dilf4s\ud800").failure().map(e -> kind(KeyErrorKind::fromWire, e.kind())),
+      Optional.of(KeyError.Kind.INVALID_PASSPHRASE),
+      Bip39.seed(m, "dilf4s\ud800").failure().map(e -> e.kind()),
       "a lone surrogate"
     );
   }
@@ -372,8 +366,8 @@ public class SigningVectorsTest {
       rejections.stream().map(r -> (Executable) () -> {
         final Result<byte[], VrfError> got = Vrf.verify(suite(str(r, "suite")), hexAt(r, "verifyingKey"), hexAt(r, "alpha"), hexAt(r, "pi"));
         assertEquals(
-          outcome(str(r, "result"), "valid", VrfErrorKind::fromWire),
-          outcome(got, VrfError::kind, VrfErrorKind::fromWire),
+          outcome(str(r, "result"), "valid", VRF_KINDS),
+          outcome(got, VrfError::kind),
           str(r, "suite") + " " + str(r, "name")
         );
       })
@@ -416,7 +410,7 @@ public class SigningVectorsTest {
       final String what = str(r, "check") + " " + str(r, "name");
       assertEquals(
         Labels.KesOutcome.of(str(r, "outcome")),
-        got.fold(e -> new Labels.KesOutcome.Refused(kind(KesErrorKind::fromWire, e.kind())), Labels.KesOutcome.Verdict::new),
+        got.fold(e -> new Labels.KesOutcome.Refused(e.kind()), Labels.KesOutcome.Verdict::new),
         what
       );
       // a refusal whose payload is typed, exactly: the row's period, and the construction's periods
@@ -427,7 +421,7 @@ public class SigningVectorsTest {
           // the binding gives these reasons only as text
           case KesError.Malformed x -> {}
           case KesError.InconsistentKey x -> {}
-          case TypeMismatch x -> {}
+          case KesError.TypeMismatch x -> {}
         }
       });
     }));
@@ -458,7 +452,7 @@ public class SigningVectorsTest {
     assertAll(rows.stream().map(r -> () -> {
       final Result<Boolean, SigmaError> got = Sigma.verify(cbor(str(r, "proposition")), hexAt(r, "proof"), hexAt(r, "message"));
       final Labels.SigmaOutcome actual = got.fold(
-        e -> new Labels.SigmaOutcome.Refused(kind(SigmaErrorKind::fromWire, e.kind())),
+        e -> new Labels.SigmaOutcome.Refused(e.kind()),
         Labels.SigmaOutcome.Verdict::new
       );
       assertEquals(Labels.SigmaOutcome.of(str(r, "outcome")), actual, str(r, "name"));

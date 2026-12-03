@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
-use super::snapshot::{Snapshot, SnapshotChunk};
+use super::snapshot::{Snapshot, SnapshotBudget, SnapshotChunk, SnapshotError};
 use super::trie_map::TrieMap;
 use super::wire::Delta;
 use super::{
@@ -39,19 +39,33 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         Self { vt, head: None, state, history }
     }
 
-    /// A replica of `snapshot`, which must pass every check of the snapshot reader against `trusted` and rebuild
-    /// its state root and history root. The snapshot's own head is only a claim.
+    /// A replica of `snapshot`, which must pass every check of the snapshot reader against `trusted` within `budget`
+    /// and rebuild its state root and history root. The snapshot's own head is only a claim. Each chunk is copied
+    /// only once the one before it is checked, so a snapshot over the budget is refused before it is all copied.
     pub fn from_snapshot(
+        vt: &VersionedTrie<K, H>,
+        trusted: Head<K::Version, H>,
+        budget: SnapshotBudget,
+        snapshot: &Snapshot<K::Version, H>,
+    ) -> Result<Self, SnapshotError>
+    where
+        K: Clone,
+    {
+        let chunks = core::iter::once(SnapshotChunk::Head(trusted.clone()))
+            .chain(snapshot.entries.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::State(c.to_vec())))
+            .chain(snapshot.history.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::History(c.to_vec())));
+        vt.read_snapshot(trusted, budget, chunks)
+    }
+
+    /// The replica of entries and versions the snapshot reader has checked (keys and versions strictly increase,
+    /// which the builder requires), once they rebuild `trusted`'s state root and history root.
+    pub(super) fn rebuild(
         vt: VersionedTrie<K, H>,
         trusted: Head<K::Version, H>,
-        snapshot: &Snapshot<K::Version, H>,
+        entries: Vec<(StateKey, Value)>,
+        history: &[(K::Version, Digest<H>)],
     ) -> Result<Self, VersionedTrieError> {
-        let mut chunks = alloc::vec![SnapshotChunk::Head(trusted.clone())];
-        chunks.extend(snapshot.entries.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::State(c.to_vec())));
-        chunks.extend(snapshot.history.chunks(MAX_CHUNK_ENTRIES).map(|c| SnapshotChunk::History(c.to_vec())));
-        let checked = vt.read_snapshot(trusted.clone(), chunks)?;
-        // the reader has checked that keys and versions strictly increase, which the builder requires
-        let entries = checked.entries.into_iter().map(|(k, v)| {
+        let entries = entries.into_iter().map(|(k, v)| {
             let hash = vt.value_hash(&v);
             (k.as_bytes().to_vec(), (k, v), hash)
         });
@@ -60,8 +74,8 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         if state_root != trusted.state_root {
             return Err(mismatch(VtRootComponent::State, &trusted.state_root, &state_root));
         }
-        let mut versions = Vec::with_capacity(checked.history.len());
-        for (u, s) in &checked.history {
+        let mut versions = Vec::with_capacity(history.len());
+        for (u, s) in history {
             versions.push((vt.vkey(u)?, (), vt.bytes_hash(s.as_bytes())));
         }
         let history = TrieMap::from_sorted(vt.hashing(), vt.history_mode(), versions)?;

@@ -10,48 +10,95 @@ public sealed interface HashError
     HashError.InvalidDomainTag,
     HashError.InvalidExpansion,
     HashError.UnknownAlgorithm,
-    TypeMismatch {
+    HashError.TypeMismatch {
 
-  /** The kind, as the schema and the vectors name it. */
-  String kind();
+  /**
+   * The kind.
+   *
+   * @return the kind, whose {@link Kind#wire()} is the name the schema and the vectors give it
+   */
+  Kind kind();
 
   /** {@code InvalidLength}. */
   record InvalidLength(Hashing.Algorithm algorithm, long expected, long actual) implements HashError {
     @Override
-    public String kind() {
-      return "InvalidLength";
+    public Kind kind() {
+      return Kind.INVALID_LENGTH;
     }
   }
 
   /** {@code InvalidHex}. */
   record InvalidHex(long offset) implements HashError {
     @Override
-    public String kind() {
-      return "InvalidHex";
+    public Kind kind() {
+      return Kind.INVALID_HEX;
     }
   }
 
   /** {@code InvalidDomainTag}. */
   record InvalidDomainTag(Preview tag) implements HashError {
     @Override
-    public String kind() {
-      return "InvalidDomainTag";
+    public Kind kind() {
+      return Kind.INVALID_DOMAIN_TAG;
     }
   }
 
   /** {@code InvalidExpansion}. */
   record InvalidExpansion(ExpansionRefusal refusal, Hashing.Algorithm algorithm, long limit) implements HashError {
     @Override
-    public String kind() {
-      return "InvalidExpansion";
+    public Kind kind() {
+      return Kind.INVALID_EXPANSION;
     }
   }
 
   /** {@code UnknownAlgorithm}. */
   record UnknownAlgorithm(Preview name) implements HashError {
     @Override
-    public String kind() {
-      return "UnknownAlgorithm";
+    public Kind kind() {
+      return Kind.UNKNOWN_ALGORITHM;
+    }
+  }
+
+  /**
+   * {@code TypeMismatch}: a null argument.
+   *
+   * @param argument the argument that was null
+   */
+  record TypeMismatch(Argument argument) implements HashError {
+    @Override
+    public Kind kind() {
+      return Kind.TYPE_MISMATCH;
+    }
+  }
+
+  /** The kinds of {@code HashError}, in the order the schema lists them. */
+  enum Kind {
+    /** {@code InvalidLength}. */
+    INVALID_LENGTH("InvalidLength"),
+    /** {@code InvalidHex}. */
+    INVALID_HEX("InvalidHex"),
+    /** {@code InvalidDomainTag}. */
+    INVALID_DOMAIN_TAG("InvalidDomainTag"),
+    /** {@code InvalidExpansion}. */
+    INVALID_EXPANSION("InvalidExpansion"),
+    /** {@code UnknownAlgorithm}. */
+    UNKNOWN_ALGORITHM("UnknownAlgorithm"),
+    /** {@code TypeMismatch}: a null argument. */
+    TYPE_MISMATCH("TypeMismatch");
+
+    private final String wire;
+
+    Kind(String wire) {
+      this.wire = wire;
+    }
+
+    /**
+     * The kind's name as the schema and the vectors write it: for presentation and the wire, never to branch on.
+     *
+     * @return the wire name
+     */
+    public String wire() {
+      return wire;
     }
   }
 }

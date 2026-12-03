@@ -4,10 +4,13 @@
 //! C API (never an attribute, method or protocol a caller's subclass could override, so no caller code runs): an
 //! argument of the wrong type is a `TypeMismatch` refusal, never a Python exception. Mutable buffers (`bytearray`,
 //! `memoryview`) are copied once, and `bytes` are borrowed, being immutable. What a call gives back is an `Ok` or
-//! an `Err` of `dilf4s._result`, its refusal one of the package's frozen error dataclasses.
+//! an `Err` of `dilf4s._result`, its refusal one of the package's frozen error dataclasses. The one exception is a
+//! stream: `Replica.restore` also takes an iterator of chunks, whose `__next__` is the caller's code and runs
+//! ([`items_lazily`]).
 //!
-//! A Python exception leaves a call only for what is no refusal: the package's own modules failing to import, or the
-//! interpreter failing (memory exhausted, an interrupt).
+//! A Python exception leaves a call only for what is no refusal: the package's own modules failing to import, the
+//! interpreter failing (memory exhausted, an interrupt), or a caller's iterator raising, which is raised unchanged
+//! (except `StopIteration` or a subclass, which the iterator protocol reads as the end of the items).
 
 use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
@@ -19,7 +22,9 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyUnicodeEncodeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyInt, PyList, PyMemoryView, PyString, PyTuple, PyType};
+use pyo3::types::{
+    PyBool, PyByteArray, PyBytes, PyDict, PyInt, PyIterator, PyList, PyMemoryView, PyString, PyTuple, PyType,
+};
 
 use crate::value::PyValue;
 
@@ -525,6 +530,29 @@ pub(crate) fn items<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Vec<Boun
         return Ok(t.iter().collect());
     }
     obj.cast::<PyList>().map(|l| l.iter().collect()).map_err(|_| not_items(obj.py(), what))
+}
+
+/// A stream argument's items, each taken when it is wanted, or what taking it raised.
+pub(crate) type Items<'py> = Box<dyn Iterator<Item = Result<Bound<'py, PyAny>, Fail<'py>>> + 'py>;
+
+/// The items of a stream argument, one at a time, none collected: a list's items as it holds them when each is
+/// reached, a tuple's, or an iterator's (a generator's, say) as it yields them. A list or tuple is read as
+/// [`not_items`] says, running no caller code. An iterator is the one argument whose code runs: a stream (as
+/// TypeScript's `Replica.restore` takes an `Iterable`), so a caller need not hold a whole snapshot to have it read
+/// within a budget. Its `__next__` runs when the next item is wanted and never after a refusal, while the call holds
+/// nothing of an earlier item; what it raises is raised unchanged, except `StopIteration` (or a subclass), which ends
+/// the items as the iterator protocol says. Anything else is a `TypeMismatch`.
+pub(crate) fn items_lazily<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Items<'py>, Fail<'py>> {
+    if let Ok(t) = obj.cast::<PyTuple>() {
+        return Ok(Box::new(t.clone().into_iter().map(Ok)));
+    }
+    if let Ok(l) = obj.cast::<PyList>() {
+        return Ok(Box::new(l.clone().into_iter().map(Ok)));
+    }
+    let stream = obj
+        .cast::<PyIterator>()
+        .map_err(|_| mismatch(obj.py(), &alloc::format!("expected {what}: a list, a tuple or an iterator")))?;
+    Ok(Box::new(stream.clone().map(|item| item.map_err(Fail::Internal))))
 }
 
 /// The items of a sequence argument holding at most `max`, or the count of one holding more, which is refused by its

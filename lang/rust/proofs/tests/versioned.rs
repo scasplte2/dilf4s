@@ -30,11 +30,12 @@ use dilf4s_core::generated::versioned_trie_vectors::{
 use dilf4s_core::hash::{Digest, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::trie::{TrieErrorKind, TrieProof};
-use dilf4s_proofs::versioned::VersionedTrieErrorKind;
 use dilf4s_proofs::versioned::{
-    BytesKey, Head, Replica, SnapshotChunk, StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionedTrie,
-    VersionedTrieError, VersionedTrieProof,
+    BytesKey, Head, Replica, Snapshot, SnapshotBudget, SnapshotBudgetOutOfRange, SnapshotChunk, SnapshotError,
+    SnapshotResource, StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionedTrie, VersionedTrieError,
+    VersionedTrieProof,
 };
+use dilf4s_proofs::versioned::{VersionedTrieErrorKind, VtRootComponent};
 
 type H = Sha256;
 type Vt = VersionedTrie<U64Key, H>;
@@ -210,6 +211,50 @@ fn kat_head(v: &VersionedTrieVectors) -> Head<u64, H> {
     Head { version: v.head.version, state_root: d(&v.head.state_root), history_root: d(&v.head.history_root) }
 }
 
+/// A budget no snapshot here reaches.
+fn any() -> SnapshotBudget {
+    SnapshotBudget::new(SnapshotBudget::MAX_LIMIT, SnapshotBudget::MAX_LIMIT).unwrap()
+}
+
+/// The refusal of a read that must fail (a replica has no `Debug`).
+fn refusal(r: Result<Replica<U64Key, H>, SnapshotError>) -> SnapshotError {
+    match r {
+        Ok(_) => panic!("the snapshot was accepted"),
+        Err(e) => e,
+    }
+}
+
+/// The kind a refused read reports in the shared family.
+fn refused_kind(r: Result<Replica<U64Key, H>, SnapshotError>) -> VersionedTrieErrorKind {
+    refusal(r).into_wire().kind()
+}
+
+/// The entries and versions a chunk sequence carries, as a whole snapshot of `trusted`.
+fn whole(trusted: &Head<u64, H>, chunks: &[SnapshotChunk<u64, H>]) -> Snapshot<u64, H> {
+    let mut snapshot = Snapshot { head: trusted.clone(), entries: Vec::new(), history: Vec::new() };
+    for c in chunks {
+        match c {
+            SnapshotChunk::Head(_) => {}
+            SnapshotChunk::State(es) => snapshot.entries.extend(es.iter().cloned()),
+            SnapshotChunk::History(vs) => snapshot.history.extend(vs.iter().cloned()),
+        }
+    }
+    snapshot
+}
+
+/// A chunk's items and bytes as the reader budget counts them (versioned-trie.md section 7).
+fn charge(vt: &Vt, chunk: &SnapshotChunk<u64, H>) -> (u64, u64) {
+    match chunk {
+        SnapshotChunk::Head(_) => (0, 0),
+        SnapshotChunk::State(es) => {
+            (es.len() as u64, es.iter().map(|(k, v)| (k.as_bytes().len() + cbor::encode(v).len()) as u64).sum())
+        }
+        SnapshotChunk::History(vs) => {
+            (vs.len() as u64, vs.iter().map(|(u, s)| (vt.vkey(u).unwrap().len() + s.as_bytes().len()) as u64).sum())
+        }
+    }
+}
+
 #[test]
 fn snapshot_restores_the_root() {
     let (v, vt) = setup();
@@ -217,9 +262,11 @@ fn snapshot_restores_the_root() {
     let chunks: Vec<SnapshotChunk<u64, H>> =
         v.snapshot.chunks.iter().map(|c| vt.decode_chunk(&bytes(c)).unwrap()).collect();
     assert!(chunks.len() > 3);
-    let snapshot = vt.read_snapshot(trusted.clone(), chunks.clone()).unwrap();
-    let replica = Replica::from_snapshot(vt.clone(), trusted.clone(), &snapshot).unwrap();
+    let snapshot = whole(&trusted, &chunks);
+    let replica = vt.read_snapshot(trusted.clone(), any(), chunks.clone()).unwrap();
     assert_eq!(replica.root().unwrap(), Some(d(&v.root)));
+    let again = Replica::from_snapshot(&vt, trusted.clone(), any(), &snapshot).unwrap();
+    assert_eq!(again.root().unwrap(), Some(d(&v.root)));
 
     // the same state as following every delta
     let mut followed = Replica::empty(vt.clone());
@@ -236,38 +283,142 @@ fn snapshot_restores_the_root() {
 
     // refusals: another trusted head, reordered, truncated, a second head, state after history
     let other = Head { version: trusted.version + 1, ..trusted.clone() };
-    assert_eq!(vt.read_snapshot(other, chunks.clone()).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refused_kind(vt.read_snapshot(other, any(), chunks.clone())), VersionedTrieErrorKind::Malformed);
     let mut swapped = chunks.clone();
     swapped.swap(1, 2);
-    assert_eq!(vt.read_snapshot(trusted.clone(), swapped).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), swapped)), VersionedTrieErrorKind::Malformed);
     let truncated = chunks[..chunks.len() - 1].to_vec();
-    assert_eq!(vt.read_snapshot(trusted.clone(), truncated).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), truncated)), VersionedTrieErrorKind::Malformed);
     let mut extra = chunks.clone();
     extra.push(chunks[0].clone());
-    assert_eq!(vt.read_snapshot(trusted.clone(), extra).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), extra)), VersionedTrieErrorKind::Malformed);
     let first_state = chunks.iter().position(|c| matches!(c, SnapshotChunk::State(_))).unwrap();
     let mut late = chunks[..chunks.len() - 1].to_vec();
     late.push(chunks[first_state].clone());
-    assert_eq!(vt.read_snapshot(trusted.clone(), late).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), late)), VersionedTrieErrorKind::Malformed);
     // a null value, an empty chunk
-    let mut reader = vt.snapshot_reader(trusted.clone());
+    let mut reader = vt.snapshot_reader(trusted.clone(), any());
     reader.feed(chunks[0].clone()).unwrap();
     assert_eq!(
-        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])).unwrap_err().kind(),
+        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])).unwrap_err().into_wire().kind(),
         VersionedTrieErrorKind::Malformed
     );
-    assert_eq!(reader.feed(SnapshotChunk::State(vec![])).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
-    // a self-consistent snapshot of another state does not rebuild the trusted roots
+    assert_eq!(
+        reader.feed(SnapshotChunk::State(vec![])).unwrap_err().into_wire().kind(),
+        VersionedTrieErrorKind::Malformed
+    );
+    // a self-consistent snapshot of another state does not rebuild the trusted roots, whole or as a stream: the
+    // reader ends only in a replica, so no entry of it is ever handed out
     let mut forged = snapshot.clone();
     forged.entries[0].1 = Value::int(12345);
-    assert_eq!(
-        Replica::from_snapshot(vt.clone(), trusted.clone(), &forged).err().unwrap().kind(),
-        VersionedTrieErrorKind::RootMismatch
-    );
+    let forged_state = |e: SnapshotError| match e.into_wire() {
+        VersionedTrieError::RootMismatch { component, expected, computed } => {
+            assert_eq!(component, VtRootComponent::State, "the state root is rebuilt first");
+            assert_eq!(expected, dilf4s_core::hex::encode(trusted.state_root.as_bytes()), "the trusted root");
+            assert_ne!(computed, expected, "the forged entries rebuild another root");
+            computed
+        }
+        other => panic!("expected a state RootMismatch, got {other:?}"),
+    };
+    let whole_computed = forged_state(refusal(Replica::from_snapshot(&vt, trusted.clone(), any(), &forged)));
+    let mut forged_chunks = chunks.clone();
+    if let SnapshotChunk::State(es) = &mut forged_chunks[first_state] {
+        es[0].1 = Value::int(12345);
+    }
+    let mut reader = vt.snapshot_reader(trusted.clone(), any());
+    for c in forged_chunks {
+        reader.feed(c).unwrap();
+    }
+    assert_eq!(forged_state(refusal(reader.finish())), whole_computed, "streamed or whole, the same forged root");
     // a chunk over 4 MiB is refused before decoding
     assert_eq!(vt.decode_chunk(&vec![0u8; (1 << 22) + 1]).unwrap_err().kind(), VersionedTrieErrorKind::TooLarge);
     assert_eq!(vt.decode_chunk(&[0xff]).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
     eprintln!("versioned trie: snapshot of {} chunks restored", chunks.len());
+}
+
+#[test]
+fn snapshot_budget() {
+    let (v, vt) = setup();
+    let trusted = kat_head(&v);
+    let chunks: Vec<SnapshotChunk<u64, H>> =
+        v.snapshot.chunks.iter().map(|c| vt.decode_chunk(&bytes(c)).unwrap()).collect();
+    let charges: Vec<(u64, u64)> = chunks.iter().map(|c| charge(&vt, c)).collect();
+    let (items, bytes): (u64, u64) = charges.iter().fold((0, 0), |(i, b), (ci, cb)| (i + ci, b + cb));
+    let budget = |i, b| SnapshotBudget::new(i, b).unwrap();
+    let read = |b| vt.read_snapshot(trusted.clone(), b, chunks.clone());
+    let whole_read = |b| Replica::from_snapshot(&vt, trusted.clone(), b, &whole(&trusted, &chunks));
+
+    // exactly at the budget: accepted, whether streamed or whole
+    assert_eq!(read(budget(items, bytes)).unwrap().root().unwrap(), Some(d(&v.root)));
+    assert_eq!(whole_read(budget(items, bytes)).unwrap().root().unwrap(), Some(d(&v.root)));
+    // one past it: refused by the last chunk, with the limit and the total it would reach
+    let over_items = SnapshotError::OverBudget { resource: SnapshotResource::Items, limit: items - 1, reached: items };
+    assert_eq!(refusal(read(budget(items - 1, bytes))), over_items);
+    let over_bytes = SnapshotError::OverBudget { resource: SnapshotResource::Bytes, limit: bytes - 1, reached: bytes };
+    assert_eq!(refusal(read(budget(items, bytes - 1))), over_bytes);
+    // the last chunk is history, so is the whole read's last; its chunks differ, but its totals are the same
+    assert_eq!(refusal(whole_read(budget(items - 1, bytes))), over_items);
+    assert_eq!(refusal(whole_read(budget(items, bytes - 1))), over_bytes);
+    // in the wire family, over budget is TooLarge with the budget's limit
+    assert_eq!(
+        refusal(read(budget(items - 1, bytes))).into_wire(),
+        VersionedTrieError::TooLarge { what: "a snapshot's items".into(), limit: items - 1 }
+    );
+
+    // a budget the state fills exactly: the first history chunk is refused, and the reader keeps what it had
+    let first_history = chunks.iter().position(|c| matches!(c, SnapshotChunk::History(_))).unwrap();
+    let state_items: u64 = charges[..first_history].iter().map(|c| c.0).sum();
+    let mut reader = vt.snapshot_reader(trusted.clone(), budget(state_items, bytes));
+    for c in &chunks[..first_history] {
+        reader.feed(c.clone()).unwrap();
+    }
+    assert_eq!(
+        reader.feed(chunks[first_history].clone()).unwrap_err(),
+        SnapshotError::OverBudget {
+            resource: SnapshotResource::Items,
+            limit: state_items,
+            reached: state_items + charges[first_history].0,
+        }
+    );
+    assert_eq!(
+        refusal(reader.finish()).into_wire(),
+        VersionedTrieError::Malformed { reason: "snapshot: it ends before the head version".into() },
+        "the refused chunk was not kept"
+    );
+    // a zero budget refuses the first state chunk, with nothing kept
+    assert_eq!(
+        refusal(read(budget(0, bytes))),
+        SnapshotError::OverBudget { resource: SnapshotResource::Items, limit: 0, reached: charges[1].0 }
+    );
+
+    // order within a chunk: the item total before its other rules, and they before the byte total
+    let mut reader = vt.snapshot_reader(trusted.clone(), budget(0, 0));
+    reader.feed(chunks[0].clone()).unwrap();
+    assert_eq!(
+        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])).unwrap_err(),
+        SnapshotError::OverBudget { resource: SnapshotResource::Items, limit: 0, reached: 1 }
+    );
+    let mut reader = vt.snapshot_reader(trusted.clone(), budget(items, 0));
+    reader.feed(chunks[0].clone()).unwrap();
+    assert_eq!(
+        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])).unwrap_err().into_wire().kind(),
+        VersionedTrieErrorKind::Malformed
+    );
+    assert_eq!(
+        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::int(1))])).unwrap_err(),
+        SnapshotError::OverBudget { resource: SnapshotResource::Bytes, limit: 0, reached: 1 + 1 }
+    );
+
+    // limits past 2^53 - 1 are refused when the budget is made
+    assert_eq!(
+        SnapshotBudget::new(SnapshotBudget::MAX_LIMIT + 1, 0),
+        Err(SnapshotBudgetOutOfRange { resource: SnapshotResource::Items, requested: SnapshotBudget::MAX_LIMIT + 1 })
+    );
+    assert_eq!(
+        SnapshotBudget::new(0, u64::MAX),
+        Err(SnapshotBudgetOutOfRange { resource: SnapshotResource::Bytes, requested: u64::MAX })
+    );
+    eprintln!("versioned trie: snapshot budget of {items} items and {bytes} bytes");
 }
 
 #[test]
@@ -561,7 +712,7 @@ fn snapshot_ordering_names_full_version_keys() {
         b[usize::from(w) - 1] = 2;
         let root = vt.hashing().empty();
         let head = Head { version: b.clone(), state_root: root.clone(), history_root: root.clone() };
-        let mut reader = vt.snapshot_reader(head.clone());
+        let mut reader = vt.snapshot_reader(head.clone(), any());
         reader.feed(SnapshotChunk::Head(head)).unwrap();
         let e = reader.feed(SnapshotChunk::History(vec![(b.clone(), root.clone()), (a.clone(), root)])).unwrap_err();
         let expected =

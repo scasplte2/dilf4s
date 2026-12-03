@@ -1,6 +1,10 @@
 """`versioned_trie_v1.json` and `refusals_v1.json` through the Python API."""
 
+import tracemalloc
+from collections.abc import Iterator, Sequence
 from typing import Final, get_args
+
+import pytest
 
 from dilf4s import Err, Ok, Value
 from dilf4s.core import Data, cbor_decode, cbor_encode
@@ -9,6 +13,7 @@ from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import state_key as state_key_errors
 from dilf4s.errors import trie as trie_errors
 from dilf4s.errors import versioned_trie as vt_errors
+from dilf4s.errors.canonical import TypeMismatch
 from dilf4s.proofs import (
     MAX_PROOF_WEIGHT,
     VERSIONED_MAX_VALUE_BYTES,
@@ -29,6 +34,7 @@ from dilf4s.proofs import (
     VersionKey,
     merkle_check_consistency,
     merkle_check_inclusion,
+    merkle_head,
     merkle_verify,
     state_key_from_bytes,
     state_key_parse,
@@ -53,6 +59,8 @@ def head_of(h: Json) -> VersionedHead:
 
 
 FINAL: Final = head_of(VECTORS["head"])
+# a reader budget no snapshot here reaches
+ANY: Final = 2**53 - 1
 
 
 def key_outcome(r: Ok[str] | Err[object]) -> Json:
@@ -103,7 +111,7 @@ def test_the_snapshot_restores_chunk_by_chunk_to_the_root() -> None:
                 assert len(vs) <= VECTORS["snapshot"]["chunkEntries"]
             case HeadChunk(head=h):
                 assert h == FINAL
-    replica = ok(Replica.restore(VT, FINAL, chunks), "restores")
+    replica = ok(Replica.restore(VT, FINAL, chunks, ANY, ANY), "restores")
     assert ok(replica.root(), "root") == ROOT
     assert ok(replica.get("oracle/a/b"), "get") == ok(Value.text("a"), "a")
     assert len(replica) == len(replica.entries())
@@ -114,9 +122,126 @@ def test_restore_refuses_at_the_first_chunk_that_fails_reading_none_after_it() -
     chunk that does not decode is read (and a list of many references to one chunk costs it once)."""
     chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
     state = next(c for c in chunks if isinstance(ok(VT.decode_chunk(c), "chunk"), StateChunk))
-    refusal = err(Replica.restore(VT, FINAL, [state] * 3 + [b"\xff"]), "out of order")
+    refusal = err(Replica.restore(VT, FINAL, [state] * 3 + [b"\xff"], ANY, ANY), "out of order")
     assert kind_of(refusal) == "Malformed"
     assert getattr(refusal, "reason", None) == "snapshot: it starts with its head"
+
+
+def snapshot_totals(chunks: list[bytes]) -> tuple[int, int]:
+    """The items and bytes the reader budget counts (versioned-trie.md section 7): a state entry's key and canonical
+    CBOR value, a history entry's version key and state root."""
+    items, size = 0, 0
+    for c in chunks:
+        match ok(VT.decode_chunk(c), "chunk"):
+            case StateChunk(entries=es):
+                items += len(es)
+                size += sum(len(k.encode()) + len(ok(cbor_encode(v), "encode")) for k, v in es)
+            case HistoryChunk(versions=vs):
+                items += len(vs)
+                size += sum(VECTORS["width"] + len(s) for _, s in vs)
+            case HeadChunk():
+                pass
+    return items, size
+
+
+def test_restore_is_bounded_by_the_callers_budget() -> None:
+    """Exactly at the budget a snapshot restores; one under either limit it is refused, by the last chunk, as the
+    family's TooLarge with the budget's limit."""
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    items, size = snapshot_totals(chunks)
+    replica = ok(Replica.restore(VT, FINAL, chunks, items, size), "at the budget")
+    assert ok(replica.root(), "root") == ROOT
+    over_items = err(Replica.restore(VT, FINAL, chunks, items - 1, size), "one item over")
+    assert over_items == vt_errors.TooLarge(what="a snapshot's items", limit=items - 1)
+    over_bytes = err(Replica.restore(VT, FINAL, chunks, items, size - 1), "one byte over")
+    assert over_bytes == vt_errors.TooLarge(what="a snapshot's bytes", limit=size - 1)
+    # the first state chunk over a zero budget is refused before a later chunk that does not decode is read
+    nothing = err(Replica.restore(VT, FINAL, [*chunks[:2], b"\xff"], 0, 0), "zero budget")
+    assert nothing == vt_errors.TooLarge(what="a snapshot's items", limit=0)
+
+
+def test_a_budget_limit_is_an_int_up_to_2_53_minus_1() -> None:
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    over_items = TypeMismatch(reason="expected max_items: an int from 0 to 2**53 - 1")
+    over_bytes = TypeMismatch(reason="expected max_bytes: an int from 0 to 2**53 - 1")
+    for items, size, expected in [
+        (2**53, ANY, over_items),
+        (ANY, 2**53, over_bytes),
+        (-1, ANY, over_items),
+        (ANY, "1", over_bytes),
+    ]:
+        refusal = err(Replica.restore(VT, FINAL, chunks, items, size), "out of range")  # type: ignore[arg-type]
+        assert refusal == expected, (items, size)
+
+
+class Pulls[T](Iterator[T]):
+    """Chunks as a stream: an iterator that records the index of each chunk the reader takes from it."""
+
+    def __init__(self, chunks: Sequence[T]) -> None:
+        self.taken: list[int] = []
+        self._chunks = chunks
+
+    def __next__(self) -> T:
+        at = len(self.taken)
+        if at == len(self._chunks):
+            raise StopIteration
+        self.taken.append(at)
+        return self._chunks[at]
+
+
+def test_restore_streams_its_chunks_taking_none_after_a_refusal() -> None:
+    """From an iterator, a snapshot restores as from a list; a refusal at a chunk takes no chunk after it, so a stream
+    over the budget is read only as far as the chunk that passes it."""
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    whole = Pulls(chunks)
+    replica = ok(Replica.restore(VT, FINAL, whole, ANY, ANY), "streamed")
+    assert ok(replica.root(), "root") == ROOT
+    assert whole.taken == list(range(len(chunks)))
+    # the head, then the first state chunk, which passes a zero item budget
+    over = Pulls(chunks)
+    refusal = err(Replica.restore(VT, FINAL, over, 0, ANY), "zero items")
+    assert refusal == vt_errors.TooLarge(what="a snapshot's items", limit=0)
+    assert len(chunks) == 6, "the snapshot's six chunks: four follow the refused one"
+    assert over.taken == [0, 1], "no chunk after the refused one is taken"
+
+
+def test_restore_measures_a_chunk_before_copying_it_and_takes_no_item_after_a_refusal() -> None:
+    """A memoryview or bytearray over the 4 MiB chunk limit is refused by its length, before it is copied: no copy of
+    the view's bytes is ever allocated. The item after it, which is not bytes, is never taken."""
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    limit = 4 * 1024 * 1024
+    too_large = vt_errors.TooLarge(what="a snapshot chunk", limit=limit)
+    for huge in [memoryview(bytearray(limit + 1)), bytearray(limit + 1)]:
+        stream = Pulls([chunks[0], huge, "not bytes"])
+        tracemalloc.start()
+        try:
+            refusal = err(Replica.restore(VT, FINAL, stream, ANY, ANY), "too large")  # type: ignore[type-var]
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert refusal == too_large, type(huge)
+        assert stream.taken == [0, 1], type(huge)
+        assert peak < limit // 4, f"{type(huge).__name__}: {peak} bytes allocated, as if the chunk were copied"
+
+
+def test_restore_takes_a_list_a_tuple_or_an_iterator_and_raises_what_the_iterator_raises() -> None:
+    chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
+    shapes: list[tuple[bytes, ...] | Iterator[bytes]] = [tuple(chunks), iter(chunks), (c for c in chunks)]
+    for shape in shapes:
+        assert ok(ok(Replica.restore(VT, FINAL, shape, ANY, ANY), "restores").root(), "root") == ROOT
+    mismatch = TypeMismatch(reason="expected the chunks: a list, a tuple or an iterator")
+    for not_a_stream in [set(chunks), {c: c for c in chunks}, chunks[0], range(3)]:
+        refusal = err(Replica.restore(VT, FINAL, not_a_stream, ANY, ANY), "not a stream")  # type: ignore[arg-type]
+        assert refusal == mismatch, type(not_a_stream)
+    closed = ConnectionResetError("the stream closed")
+
+    def broken() -> Iterator[bytes]:
+        yield chunks[0]
+        raise closed
+
+    with pytest.raises(ConnectionResetError) as raised:
+        Replica.restore(VT, FINAL, broken(), ANY, ANY)
+    assert raised.value is closed
 
 
 def test_state_keys_namespaces_and_their_bytes() -> None:
@@ -317,10 +442,8 @@ def run(c: Json) -> Json:
         case "vt-proof":
             return refused(VT.decode_proof(built(c["input"])))
         case "vt-state" | "vt-historical":
+            # the binding parses the caller's root first, then decodes the proof
             proof, root = built(c["input"]), bytes.fromhex(c["root"])
-            decoded = VT.decode_proof(proof)
-            if isinstance(decoded, Err):
-                return outcome_of(decoded.error)
             state = (
                 VT.verify_state(root, proof)
                 if c["check"] == "vt-state"
@@ -336,7 +459,12 @@ def run(c: Json) -> Json:
                     case Ok(next_replica):
                         replica = next_replica
             return "accepted"
+        # cheap checks first: the caller's digests are parsed before the proof is decoded
         case "merkle-inclusion":
+            for d in (c["root"], c["leafHash"]):
+                parsed = merkle_head(TAGGED, ok(Value.of({"root": bytes.fromhex(d), "size": 0}), "head"))
+                if isinstance(parsed, Err):
+                    return outcome_of(parsed.error)
             p = InclusionProof.decode(TAGGED, built(c["input"]))
             if isinstance(p, Err):
                 return outcome_of(p.error)
@@ -344,6 +472,10 @@ def run(c: Json) -> Json:
                 merkle_check_inclusion(TAGGED, bytes.fromhex(c["root"]), bytes.fromhex(c["leafHash"]), p.value)
             )
         case "merkle-consistency":
+            for d in (c["oldRoot"], c["root"]):
+                parsed = merkle_head(TAGGED, ok(Value.of({"root": bytes.fromhex(d), "size": 0}), "head"))
+                if isinstance(parsed, Err):
+                    return outcome_of(parsed.error)
             q = ConsistencyProof.decode(TAGGED, built(c["input"]))
             if isinstance(q, Err):
                 return outcome_of(q.error)
@@ -399,6 +531,7 @@ def normalised(o: Json) -> Json:
 
 
 def test_every_refusal_case_gives_its_kind_and_normative_fields() -> None:
+    assert len(REFUSALS["cases"]) == 80, "refusal cases"
     assert len({c["check"] for c in REFUSALS["cases"]}) == 15, "a case for every check"
     failed = [
         f"{c['name']}: expected {c['outcome']}, got {run(c)}"

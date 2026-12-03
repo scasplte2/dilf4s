@@ -330,22 +330,29 @@ object TrieProofs {
     }
 
   // ---- the JLVM's trie operations over caller values (docs/specs/jlvm.md §6), as the SDKs' trie_verify and
-  // trie_prefix_verify: claims are capped by weight before any is hashed and before the proof is decoded
+  // trie_prefix_verify: the caller's arguments in order (the root's width, the key or entries, the claims' weight cap)
+  // before the proof is decoded, and no claim hashed before every claim is within the cap
 
   private def claimHash[H](v: CanonicalValue)(implicit T: TrieHashing[H]): Either[TrieError, Digest[H]] =
     ValueCommitment.source(v).bimap(e => TrieError.TooLarge(e.limit), T.valueOf)
 
-  /** A verified proof, or `None` for one of another trie (`false`); a root of the wrong length is `Encoding`. */
-  private def verifiedOrNone[H](mode: KeyMode, root: ByteVector, proof: CanonicalValue)(
+  /**
+   * The caller's trusted root as a digest: a root of the wrong length is `Encoding`, naming the root, and is refused
+   * before any other argument's check and before the proof is decoded (docs/specs/conformance.md, "Decoding order").
+   */
+  def trustedRoot[H](root: ByteVector)(implicit H: Hasher[H]): Either[TrieError, Digest[H]] =
+    Digest
+      .fromBytes[H](root)
+      .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, e)))
+
+  /** A verified proof, or `None` for one of another trie (`false`). */
+  private def verifiedOrNone[H](mode: KeyMode, root: Digest[H], proof: CanonicalValue)(
     implicit H: Hasher[H],
     T:          TrieHashing[H]
   ): Either[TrieError, Option[VerifiedProof[H]]] =
     for {
-      r <- Digest
-        .fromBytes[H](root)
-        .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, e)))
       p <- decode[H](proof)
-      v <- verify(mode, r, p) match {
+      v <- verify(mode, root, p) match {
         case Right(v)                           => Option(v).asRight
         case Left(TrieError.RootMismatch(_, _)) => None.asRight
         case Left(other)                        => other.asLeft
@@ -358,10 +365,11 @@ object TrieProofs {
     T:          TrieHashing[H]
   ): Either[TrieError, Boolean] =
     for {
+      r    <- trustedRoot[H](root)
       path <- mode.path(key)
       present = claim.filterNot(_ == CanonicalValue.CNull)
       _        <- ProofInput.claimed(present.toList)(TrieError.TooLarge(_))
-      verified <- verifiedOrNone(mode, root, proof)
+      verified <- verifiedOrNone(mode, r, proof)
       held     <- verified.fold(false.asRight[TrieError])(v => present.traverse(claimHash[H]).flatMap(v.holds(path, _)))
     } yield held
 
@@ -377,6 +385,7 @@ object TrieProofs {
     T:          TrieHashing[H]
   ): Either[TrieError, Boolean] =
     for {
+      r <- trustedRoot[H](root)
       paths <- entries.traverse {
         case (k, v) =>
           if (v == CanonicalValue.CNull) TrieError.Encoding(TrieError.EncodingReason.NullEntryValue).asLeft
@@ -384,7 +393,7 @@ object TrieProofs {
       }
       _        <- ProofInput.claimed(entries.map(_._2))(TrieError.TooLarge(_))
       claimed  <- paths.traverse { case (p, v) => claimHash[H](v).map(p -> _) }
-      verified <- verifiedOrNone(mode, root, proof)
+      verified <- verifiedOrNone(mode, r, proof)
       listed   <- verified.fold(false.asRight[TrieError])(_.listsPrefix(prefix.bits, claimed))
     } yield listed
 

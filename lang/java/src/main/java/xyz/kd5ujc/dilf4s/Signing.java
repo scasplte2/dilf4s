@@ -1,9 +1,10 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
 
 import xyz.kd5ujc.dilf4s.error.KeyError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
@@ -155,7 +156,8 @@ public final class Signing {
    * @return the indices, or the refusal
    */
   public static Result<List<ChildIndex>, KeyError> path(String path) {
-    return path == null ? Result.err(Wrap.nullArgument("a path")) : Signatures.parsePath(path).map(List::copyOf);
+    return Args.of(PATH, path)
+      .then(KeyError.TypeMismatch::new, () -> Signatures.parsePath(path).map(List::copyOf));
   }
 
   /**
@@ -166,8 +168,7 @@ public final class Signing {
    * @return the key, or the refusal
    */
   public static Result<ExtendedKey, KeyError> slip10Ed25519(byte[] seed, List<ChildIndex> path) {
-    return seed == null || path == null || path.stream().anyMatch(Objects::isNull)
-      ? Result.err(Wrap.nullArgument("a seed and a path"))
-      : Signatures.slip10Derive(seed, List.copyOf(path));
+    return Args.of(SEED, seed).and(PATH, path).each(PATH, path)
+      .then(KeyError.TypeMismatch::new, () -> Signatures.slip10Derive(seed, List.copyOf(path)));
   }
 }

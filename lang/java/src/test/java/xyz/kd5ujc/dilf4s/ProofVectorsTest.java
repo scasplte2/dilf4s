@@ -17,17 +17,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import xyz.kd5ujc.dilf4s.error.Groth16Error;
+import xyz.kd5ujc.dilf4s.error.MerkleError;
 import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
 import xyz.kd5ujc.dilf4s.error.StateKeyError;
+import xyz.kd5ujc.dilf4s.error.TrieError;
 import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
-import xyz.kd5ujc.models.codec_errors.StateKeyErrorKind;
-import xyz.kd5ujc.models.crypto_errors.Groth16ErrorKind;
-import xyz.kd5ujc.models.crypto_errors.ZkErrorKind;
-import xyz.kd5ujc.models.proofs_errors.MerkleErrorKind;
-import xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind;
-import xyz.kd5ujc.models.proofs_errors.TrieErrorKind;
-import xyz.kd5ujc.models.proofs_errors.VersionedTrieErrorKind;
+import xyz.kd5ujc.dilf4s.error.ZkError;
 
 /** The proof vectors (Merkle, trie, versioned trie, Poseidon, BN254 and SP1) through the Java API. */
 public class ProofVectorsTest {
@@ -66,11 +63,11 @@ public class ProofVectorsTest {
       }),
       rows(m, "malformed").stream().map(x -> (Executable) () -> {
         final Value v = cbor(str(x, "cbor"));
-        final String kind = switch (label(Labels.MerkleProof.values(), str(x, "kind"))) {
+        final MerkleError.Kind kind = switch (label(Labels.MerkleProof.values(), str(x, "kind"))) {
           case INCLUSION -> err(Merkle.decodeInclusion(SHA256, v), str(x, "name")).kind();
           case CONSISTENCY -> err(Merkle.decodeConsistency(SHA256, v), str(x, "name")).kind();
         };
-        assertEquals(kind(MerkleErrorKind::fromWire, str(x, "error")), kind(MerkleErrorKind::fromWire, kind), str(x, "name"));
+        assertEquals(kind(MERKLE_KINDS, str(x, "error")), kind, str(x, "name"));
       })
     ).flatMap(s -> s));
   }
@@ -147,8 +144,8 @@ public class ProofVectorsTest {
       }),
       rows(t, "malformed").stream().map(x -> (Executable) () ->
         assertEquals(
-          kind(TrieErrorKind::fromWire, str(x, "error")),
-          kind(TrieErrorKind::fromWire, err(Trie.check(SHA256, mode(map(get(x, "mode"))), hexAt(x, "root"), cbor(str(x, "cbor"))), str(x, "name")).kind()),
+          kind(TRIE_KINDS, str(x, "error")),
+          err(Trie.check(SHA256, mode(map(get(x, "mode"))), hexAt(x, "root"), cbor(str(x, "cbor"))), str(x, "name")).kind(),
           str(x, "name")
         ))
     ));
@@ -208,26 +205,26 @@ public class ProofVectorsTest {
       }),
       rows(v, "stateKeys").stream().map(k -> (Executable) () -> {
         final Result<String, StateKeyError> got = VersionedTrie.stateKey(str(k, "key"));
-        assertEquals(outcome(kindOf(get(k, "outcome")), "accepted", StateKeyErrorKind::fromWire), outcome(got, StateKeyError::kind, StateKeyErrorKind::fromWire), str(k, "key"));
+        assertEquals(outcome(kindOf(get(k, "outcome")), "accepted", STATE_KEY_KINDS), outcome(got, StateKeyError::kind), str(k, "key"));
       }),
       rows(v, "namespaces").stream().map(n -> (Executable) () -> {
         final Result<String, StateKeyError> got = VersionedTrie.namespace(str(n, "namespace"));
         assertEquals(
-          outcome(kindOf(get(n, "outcome")), "accepted", StateKeyErrorKind::fromWire),
-          outcome(got, StateKeyError::kind, StateKeyErrorKind::fromWire),
+          outcome(kindOf(get(n, "outcome")), "accepted", STATE_KEY_KINDS),
+          outcome(got, StateKeyError::kind),
           str(n, "namespace")
         );
       }),
       rows(v, "versionKeys").stream().map(k -> (Executable) () -> {
         final BigInteger version = big(get(k, "version"));
         final Result<byte[], VersionedTrieError> got = VersionedTrie.version(width, hexAt(k, "key")).flatMap(x -> VersionedTrie.versionKey(width, x));
-        final Outcome<VersionedTrieErrorKind> expected = outcome(kindOf(get(k, "outcome")), "accepted", VersionedTrieErrorKind::fromWire);
+        final Outcome<VersionedTrieError.Kind> expected = outcome(kindOf(get(k, "outcome")), "accepted", VERSIONED_TRIE_KINDS);
         switch (expected) {
-          case Outcome.Success<VersionedTrieErrorKind> s -> {
+          case Outcome.Success<VersionedTrieError.Kind> s -> {
             assertEquals(str(k, "key"), hex(ok(VersionedTrie.versionKey(width, version.longValueExact()), "key")), "the key of " + version);
             assertEquals(version.longValueExact(), ok(VersionedTrie.version(width, hexAt(k, "key")), "version"), "the version of " + str(k, "key"));
           }
-          case Outcome.Refused<VersionedTrieErrorKind> r -> assertEquals(expected, outcome(got, VersionedTrieError::kind, VersionedTrieErrorKind::fromWire), str(k, "key"));
+          case Outcome.Refused<VersionedTrieError.Kind> r -> assertEquals(expected, outcome(got, VersionedTrieError::kind), str(k, "key"));
         }
       })
     ).flatMap(s -> s));
@@ -254,11 +251,11 @@ public class ProofVectorsTest {
         final BigInteger leaf = leaves.stream().filter(e -> e.getKey().equals(position)).map(Map.Entry::getValue).findFirst().orElse(BigInteger.ZERO);
         assertEquals(true, ok(Poseidon.verifyInclusion(leaf, proof, root, depth), "verify"), "the proof of " + position + " verifies");
         // a root, like a leaf, is a field element: one outside the field is refused, never a mismatch
-        final PoseidonMerkleErrorKind encoding = kind(PoseidonMerkleErrorKind::fromWire, "Encoding");
+        final PoseidonMerkleError.Kind encoding = PoseidonMerkleError.Kind.ENCODING;
         assertAll(Stream.of(Poseidon.MODULUS, BigInteger.ONE.negate()).flatMap(bad -> Stream.of(
-          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(leaf, proof, bad, depth), "a bad root").kind()), "inclusion under root " + bad),
-          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyAbsence(proof, bad, depth), "a bad root").kind()), "absence under root " + bad),
-          () -> assertEquals(encoding, kind(PoseidonMerkleErrorKind::fromWire, err(Poseidon.verifyInclusion(bad, proof, root, depth), "a bad leaf").kind()), "inclusion of leaf " + bad)
+          () -> assertEquals(encoding, err(Poseidon.verifyInclusion(leaf, proof, bad, depth), "a bad root").kind(), "inclusion under root " + bad),
+          () -> assertEquals(encoding, err(Poseidon.verifyAbsence(proof, bad, depth), "a bad root").kind(), "absence under root " + bad),
+          () -> assertEquals(encoding, err(Poseidon.verifyInclusion(bad, proof, root, depth), "a bad leaf").kind(), "inclusion of leaf " + bad)
         )));
         // the depth is the verifier's: a path of another length is refused, and a depth out of range before it
         final Poseidon.MerkleProof shorter = new Poseidon.MerkleProof(BigInteger.ZERO, proof.siblings().subList(1, depth));
@@ -293,12 +290,12 @@ public class ProofVectorsTest {
         if (result.get("value").isPresent()) {
           assertEquals(bool(result, "value"), ok(got, str(r, "name")), str(r, "name"));
         } else {
-          assertEquals(kind(ZkErrorKind::fromWire, str(result, "error")), kind(ZkErrorKind::fromWire, err(got, str(r, "name")).kind()), str(r, "name"));
+          assertEquals(kind(ZK_KINDS, str(result, "error")), err(got, str(r, "name")).kind(), str(r, "name"));
         }
       }),
       rows(z, "sp1Groth16").stream().map(r -> (Executable) () -> {
         final var got = Zk.sp1Verify(hexAt(r, "programVKey"), hexAt(r, "publicValues"), hexAt(r, "proofBytes"));
-        assertEquals(outcome(str(r, "result"), "verified", Groth16ErrorKind::fromWire), outcome(got, xyz.kd5ujc.dilf4s.error.Groth16Error::kind, Groth16ErrorKind::fromWire), str(r, "name"));
+        assertEquals(outcome(str(r, "result"), "verified", GROTH16_KINDS), outcome(got, Groth16Error::kind), str(r, "name"));
       })
     ).flatMap(s -> s));
   }
@@ -308,7 +305,7 @@ public class ProofVectorsTest {
     if (result.get("point").isPresent()) {
       assertEquals(str(result, "point"), hex(ok(got, str(r, "name"))), str(r, "name"));
     } else {
-      assertEquals(kind(ZkErrorKind::fromWire, str(result, "error")), kind(ZkErrorKind::fromWire, err(got, str(r, "name")).kind()), str(r, "name"));
+      assertEquals(kind(ZK_KINDS, str(result, "error")), err(got, str(r, "name")).kind(), str(r, "name"));
     }
   }
 

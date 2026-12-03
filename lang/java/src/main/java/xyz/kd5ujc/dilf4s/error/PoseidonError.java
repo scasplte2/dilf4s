@@ -5,24 +5,65 @@ public sealed interface PoseidonError
   permits
     PoseidonError.InputCount,
     PoseidonError.NonCanonical,
-    TypeMismatch {
+    PoseidonError.TypeMismatch {
 
-  /** The kind, as the schema and the vectors name it. */
-  String kind();
+  /**
+   * The kind.
+   *
+   * @return the kind, whose {@link Kind#wire()} is the name the schema and the vectors give it
+   */
+  Kind kind();
 
   /** {@code InputCount}. */
   record InputCount(long count, long max) implements PoseidonError {
     @Override
-    public String kind() {
-      return "InputCount";
+    public Kind kind() {
+      return Kind.INPUT_COUNT;
     }
   }
 
   /** {@code NonCanonical}. */
   record NonCanonical(long bits) implements PoseidonError {
     @Override
-    public String kind() {
-      return "NonCanonical";
+    public Kind kind() {
+      return Kind.NON_CANONICAL;
+    }
+  }
+
+  /**
+   * {@code TypeMismatch}: a null argument.
+   *
+   * @param argument the argument that was null
+   */
+  record TypeMismatch(Argument argument) implements PoseidonError {
+    @Override
+    public Kind kind() {
+      return Kind.TYPE_MISMATCH;
+    }
+  }
+
+  /** The kinds of {@code PoseidonError}, in the order the schema lists them. */
+  enum Kind {
+    /** {@code InputCount}. */
+    INPUT_COUNT("InputCount"),
+    /** {@code NonCanonical}. */
+    NON_CANONICAL("NonCanonical"),
+    /** {@code TypeMismatch}: a null argument. */
+    TYPE_MISMATCH("TypeMismatch");
+
+    private final String wire;
+
+    Kind(String wire) {
+      this.wire = wire;
+    }
+
+    /**
+     * The kind's name as the schema and the vectors write it: for presentation and the wire, never to branch on.
+     *
+     * @return the wire name
+     */
+    public String wire() {
+      return wire;
     }
   }
 }

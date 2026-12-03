@@ -459,8 +459,8 @@ function merkleVerdict(op: CryptoOp, r: { readonly ok: true; readonly value: boo
 }
 
 /**
- * `merkle_verify [head, leaf, proof]` or with `"rfc6962"`: the head, the profile, the leaf's weight, the proof's
- * decoding, then an RFC 6962 leaf's kind, in that order. A proof of another size than the trusted head's is false.
+ * `merkle_verify [head, leaf, proof]` or with `"rfc6962"`: the head, the profile, an RFC 6962 leaf's kind, the leaf's
+ * weight, then the proof's decoding, in that order. A proof of another size than the trusted head's is false.
  */
 const merkleVerify: CryptoHandler = (args) => {
   const op = "merkle_verify";
@@ -470,13 +470,13 @@ const merkleVerify: CryptoHandler = (args) => {
   if (!hd.ok) return hd;
   const p = profile(op, args.slice(3));
   if (!p.ok) return p;
+  if (p.value === "rfc6962" && leaf.kind !== "bytes") return bad(expectedKind(op, "bytes", leaf, "rfc6962Leaf"));
   if (!claims([leaf])) return bad(merkleTooLarge(op));
   if (!TAGGED.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: TAGGED.error }));
   if (!RFC6962.ok) return bad(crypto(op, { kind: "Unavailable", facility: "MerkleHashing", cause: RFC6962.error }));
   const hashing = p.value === "tagged" ? TAGGED.value : RFC6962.value;
   const proof = from(op, "Merkle", merkle.InclusionProof.decode(hashing, proofV));
   if (!proof.ok) return proof;
-  if (p.value === "rfc6962" && leaf.kind !== "bytes") return bad(expectedKind(op, "bytes", leaf, "rfc6962Leaf"));
   // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
   if (proof.value.size !== hd.value.size) return good(FALSE);
   const leafHash = leafHashOf(op, p.value, leaf);
@@ -539,7 +539,7 @@ function trieVerdict(op: CryptoOp, r: { readonly ok: true; readonly value: boole
   return r.ok ? good(bool(r.value)) : bad(refused(op, "Trie", r.error));
 }
 
-/** `trie_verify [mode, root, key, value, proof]`: the mode, the key, the claim's weight, the root, then the proof. */
+/** `trie_verify [mode, root, key, value, proof]`: the mode, the root, the key, the claim's weight, then the proof (cheap checks first). */
 const trieVerify: CryptoHandler = (args) => {
   const op = "trie_verify";
   const [md, rootV, keyV, claimed, proofV] = args;
@@ -548,12 +548,12 @@ const trieVerify: CryptoHandler = (args) => {
   }
   const m = mode(op, md);
   if (!m.ok) return m;
+  const root = digest(op, "root", rootV);
+  if (!root.ok) return root;
   const k = key(op, m.value, keyV);
   if (!k.ok) return k;
   const absent = claimed.kind === "null";
   if (!claims(absent ? [] : [claimed])) return bad(trieTooLarge(op));
-  const root = digest(op, "root", rootV);
-  if (!root.ok) return root;
   if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.trieVerify(TRIE_HASHING.value, m.value, root.value, k.value, absent ? null : claimed, proofV));
 };
@@ -576,7 +576,7 @@ function entries(op: CryptoOp, m: trie.KeyMode, v: Value): Out<readonly trie.Cla
 /** Bytes named `what` for a query bound: another kind is `Type`. */
 const query = (op: CryptoOp, role: Role, v: Value): Out<Uint8Array> => (v.kind === "bytes" ? good(bytesView(v)) : bad(expectedKind(op, "bytes", v, role)));
 
-/** `trie_prefix_verify [mode, root, prefix, entries, proof]`: the mode, the prefix, the entries, the root, then the proof. */
+/** `trie_prefix_verify [mode, root, prefix, entries, proof]`: the mode, the root, the prefix, the entries, then the proof (cheap checks first). */
 const triePrefixVerify: CryptoHandler = (args) => {
   const op = "trie_prefix_verify";
   const [md, rootV, prefixV, es, proofV] = args;
@@ -585,12 +585,12 @@ const triePrefixVerify: CryptoHandler = (args) => {
   }
   const m = mode(op, md);
   if (!m.ok) return m;
+  const root = digest(op, "root", rootV);
+  if (!root.ok) return root;
   const prefix = query(op, "prefix", prefixV);
   if (!prefix.ok) return prefix;
   const claimed = entries(op, m.value, es);
   if (!claimed.ok) return claimed;
-  const root = digest(op, "root", rootV);
-  if (!root.ok) return root;
   if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.triePrefixVerify(TRIE_HASHING.value, m.value, root.value, prefix.value, claimed.value, proofV));
 };
@@ -604,14 +604,14 @@ const trieRangeVerify: CryptoHandler = (args) => {
   }
   const m = mode(op, md);
   if (!m.ok) return m;
+  const root = digest(op, "root", rootV);
+  if (!root.ok) return root;
   const lo = query(op, "from", fromV);
   if (!lo.ok) return lo;
   const hi = untilV.kind === "null" ? good(null) : query(op, "until", untilV);
   if (!hi.ok) return hi;
   const claimed = entries(op, m.value, es);
   if (!claimed.ok) return claimed;
-  const root = digest(op, "root", rootV);
-  if (!root.ok) return root;
   if (!TRIE_HASHING.ok) return bad(crypto(op, { kind: "Unavailable", facility: "TrieHashing", cause: TRIE_HASHING.error }));
   return trieVerdict(op, trie.trieRangeVerify(TRIE_HASHING.value, m.value, root.value, lo.value, hi.value, claimed.value, proofV));
 };
