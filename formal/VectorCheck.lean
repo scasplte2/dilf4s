@@ -2,8 +2,9 @@ import Jlvm
 
 /-
 Runs the Lean model against the pinned vectors:
-- shared/vectors/canonical_encoding_v1.json: every `json` row (strict parsing, then canonical CBOR, or the refusal's
-  kind), every `cborRejections` row through the decoder, and each accepted encoding decoded back;
+- shared/vectors/canonical_encoding_v1.json: every `json` row (strict parsing, then canonical CBOR, or the kind of
+  the refusal the row holds whole), every `cborRejections` row through the decoder (the refusal's kind), and each
+  accepted encoding decoded back;
 - shared/vectors/jlvm_v1.json: every case in scope (below), comparing the outcome (the value's canonical CBOR, or the
   error's kind and `op`), the gas used and the warning kinds and preview contents in order.
 
@@ -195,7 +196,8 @@ def checkEncoding (path : String) : IO Bool := do
     let got := match Json.parse input with
       | .ok j => "cbor:" ++ toHex (Cbor.encode (Json.toCanonical j))
       | .error e => "error:" ++ e.name
-    let want := match str? (field r "cbor"), str? (field r "error") with
+    -- a refusal row holds the whole error; the model names the refusal by its kind
+    let want := match str? (field r "cbor"), str? ((field r "error").bind (field · "kind")) with
       | some h, _ => "cbor:" ++ h
       | none, some e => "error:" ++ e
       | none, none => "?"
@@ -207,7 +209,7 @@ def checkEncoding (path : String) : IO Bool := do
     | none => pure ()
   for r in rows "cborRejections" do
     let h := (str? (field r "cbor")).getD ""
-    let want := (str? (field r "error")).getD "?"
+    let want := (str? ((field r "error").bind (field · "kind"))).getD "?"
     let got := match fromHex h with
       | some bs => match Cbor.decode bs with
         | .ok _ => "accepted"
