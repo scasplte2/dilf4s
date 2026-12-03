@@ -63,7 +63,8 @@ public sealed interface KeyError
   }
 
   /**
-   * {@code InvalidPassphrase}: a passphrase holding a code point Unicode 15.0 does not assign.
+   * {@code InvalidPassphrase}: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, or an Icarus one
+   * holding a lone surrogate.
    *
    * @param reason why
    */
@@ -166,7 +167,9 @@ public sealed interface KeyError
   /** Why a passphrase is refused. */
   enum PassphraseReason {
     /** {@code unassignedCodePoint}: a code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate. */
-    UNASSIGNED_CODE_POINT("unassignedCodePoint");
+    UNASSIGNED_CODE_POINT("unassignedCodePoint"),
+    /** {@code loneSurrogate}: an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding. */
+    LONE_SURROGATE("loneSurrogate");
 
     private final String wire;
 

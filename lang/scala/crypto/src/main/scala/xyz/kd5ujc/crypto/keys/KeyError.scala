@@ -64,8 +64,12 @@ object KeyError {
 
   enum PassphraseReason {
     case UnassignedCodePoint
+
+    /** An Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding. */
+    case LoneSurrogate
     def message: String = this match {
       case UnassignedCodePoint => "the passphrase holds a code point Unicode 15.0 does not assign"
+      case LoneSurrogate       => "the passphrase holds a lone surrogate, which has no UTF-8 encoding"
     }
   }
 
@@ -144,6 +148,7 @@ object KeyError {
 
   given WireProjection[PassphraseReason, wire.PassphraseReason] = {
     case PassphraseReason.UnassignedCodePoint => wire.PassphraseReason.UnassignedCodePoint
+    case PassphraseReason.LoneSurrogate       => wire.PassphraseReason.LoneSurrogate
   }
 
   /** Why a derivation is refused, in the spec's terms: a decoder's refusal stays native, a scheme's is nested whole. */

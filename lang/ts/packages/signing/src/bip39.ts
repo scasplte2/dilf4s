@@ -21,6 +21,17 @@ export const wellFormed = (s: string): boolean => !LONE_SURROGATE.test(s);
 /** The separators of a phrase: ASCII whitespace (as Java's `\s`) and the ideographic space U+3000. */
 const SEPARATORS = /[ \t\n\v\f\r\u3000]+/;
 
+/**
+ * Whether `s` is one code point, by its length and at most its two units: one unit that is not a lone surrogate, or a
+ * high surrogate then a low one. A lone surrogate is no character, so it is not one.
+ */
+function oneCodePoint(s: string): boolean {
+  if (s.length === 1) return !LONE_SURROGATE.test(s);
+  if (s.length !== 2) return false;
+  const [hi, lo] = [s.charCodeAt(0), s.charCodeAt(1)];
+  return hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff;
+}
+
 /** A BIP-39 refusal, or an argument of the wrong type. */
 export type Bip39Refusal = KeyError | TypeMismatch;
 
@@ -77,8 +88,8 @@ export class WordList {
     // the separator joins generated phrases, so it must be one that parsing splits on
     // a JavaScript caller's separator that is not a string is refused by its type, unread
     if (typeof (separator as unknown) !== "string") return err(NOT_A_STRING);
-    // a separator is one UTF-16 unit: a longer one is refused by its length, before it is read or previewed
-    if (separator.length !== 1) return err(invalidWordList({ kind: "Separator", length: separator.length }));
+    // a separator is one code point: any other text is refused by its length, before it is read, and named by no preview
+    if (!oneCodePoint(separator)) return err(invalidWordList({ kind: "Separator" }));
     if (!SEPARATORS.test(separator)) return err({ kind: "InvalidWordList", reason: { kind: "Separator" }, separator: Preview.of(separator) });
     // a JavaScript caller's words that are not an array are refused by their type, in O(1) and unread
     if (!isArrayGuarded(words)) return err(expected("an array of strings"));

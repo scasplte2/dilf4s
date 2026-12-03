@@ -380,17 +380,11 @@ fn bip39_typed_errors() {
     // the caller's separator is held as a preview (conformance.md section 8), never as reason text; it is checked first
     assert_eq!(
         bip39::WordList::new(plain.clone(), ','),
-        Err(KeyError::InvalidWordList {
-            reason: WordListReason::Separator { length: None },
-            separator: Some(Preview::of(",")),
-        })
+        Err(KeyError::InvalidWordList { reason: WordListReason::Separator, separator: Some(Preview::of(",")) })
     );
     assert_eq!(
         bip39::WordList::new(Vec::new(), ','),
-        Err(KeyError::InvalidWordList {
-            reason: WordListReason::Separator { length: None },
-            separator: Some(Preview::of(",")),
-        })
+        Err(KeyError::InvalidWordList { reason: WordListReason::Separator, separator: Some(Preview::of(",")) })
     );
     let custom = bip39::WordList::new(plain, '\u{3000}').unwrap();
     let generated = bip39::to_mnemonic(&[0; 16], &custom).unwrap();

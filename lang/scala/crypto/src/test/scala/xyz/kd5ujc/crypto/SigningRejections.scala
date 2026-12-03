@@ -290,6 +290,9 @@ object SigningRejections {
       val scheme = "BLS12-381-PoP"
       val identityKey = ByteVector(0xc0) ++ ByteVector.low(47)
       val identitySig = ByteVector(0xc0) ++ ByteVector.low(95)
+      // on the curves but outside the order-r subgroups (ethereum/bls12-381-tests' not_in_G1, not_in_G2)
+      val keyNotInG1 = BlsOffSubgroup.g1
+      val sigNotInG2 = BlsOffSubgroup.g2
       List(
         row[BlsPop](scheme, "valid", vk, abc, sig, Valid),
         row[BlsPop](scheme, "wrong-message", vk, abd, sig, Invalid),
@@ -300,7 +303,9 @@ object SigningRejections {
         row[BlsPop](scheme, "uncompressed-flag-key", vk.update(0, (vk(0) & 0x7f).toByte), abc, sig, MalformedKey),
         row[BlsPop](scheme, "uncompressed-flag-signature", vk, abc, sig.update(0, (sig(0) & 0x7f).toByte), MalformedSignature),
         row[BlsPop](scheme, "key-off-curve", offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48), abc, sig, MalformedKey),
-        row[BlsPop](scheme, "short-signature", vk, abc, sig.take(95), MalformedSignature)
+        row[BlsPop](scheme, "short-signature", vk, abc, sig.take(95), MalformedSignature),
+        row[BlsPop](scheme, "key-not-in-G1", keyNotInG1, abc, sig, MalformedKey),
+        row[BlsPop](scheme, "signature-not-in-G2", vk, abc, sigNotInG2, MalformedSignature)
       )
     }
 
@@ -438,7 +443,10 @@ object SigningRejections {
       List(
         "identity"          -> (ByteVector(0xc0) ++ ByteVector.low(47)),
         "uncompressed-flag" -> blsKp.verifying.bytes.update(0, (blsKp.verifying.bytes(0) & 0x7f).toByte),
-        "off-curve"         -> offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48)
+        "off-curve"         -> offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48),
+        "not-in-G1"         -> BlsOffSubgroup.g1,
+        // (0, 2): on the curve, of order 3
+        "x-zero" -> (ByteVector(0x80) ++ ByteVector.low(47))
       )
     )(using bls.codec)
   }
@@ -538,4 +546,15 @@ object SigningRejections {
     vrfKeys[EcVrfTai](Vrf.Suite.Tai) ++ vrfKeys[EcVrfEll2](Vrf.Suite.Ell2) ++ vrfKeys[EcVrfDraft03](Vrf.Suite.Draft03) :+
     vrfKeyRow[EcVrfDraft03]("other-public-key", sk.take(32) ++ other.drop(32), Some(VrfError.KeyMismatch))
   }
+}
+
+/**
+ * BLS12-381 points on the curves but outside the order-r subgroups, from ethereum/bls12-381-tests v0.1.2
+ * (`deserialization_fails_not_in_G1`, `deserialization_fails_not_in_G2`): each SDK's decoder refuses them as it refuses a
+ * non-point (`NotInGroup`).
+ */
+private[crypto] object BlsOffSubgroup {
+  val g1: ByteVector = hex"8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  val g2: ByteVector =
+    hex"8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }

@@ -55,21 +55,23 @@ export const R: bigint = bls12_381.fields.Fr.ORDER;
 /** The compressed identity of G2: flags `c0`, then zeros. */
 const G2_INFINITY = concat(Uint8Array.of(0xc0), new Uint8Array(95));
 
-/** KeyValidate, in its order: a compressed G1 point, not the identity, in the subgroup. */
+/**
+ * KeyValidate: a compressed point of G1's subgroup (`NotInGroup`: noble checks the subgroup while decoding, so a point
+ * outside it is one coarse reason with a non-point), then not the identity.
+ */
 function g1(bytes: Uint8Array): Result<G1Point, CryptoError> {
   if (bytes.length !== 48) return err(lengthError(verifyingKeySubject(NAME), 48, bytes.length));
   const p = attempt(() => G1.fromBytes(bytes));
-  if (p === undefined) return err(invalidKey({ kind: "NotAPoint", scheme: NAME }));
-  if (p.is0()) return err(invalidKey({ kind: "Identity", scheme: NAME }));
-  return attempt(() => p.isTorsionFree()) === true ? ok(p) : err(invalidKey({ kind: "OutsideSubgroup", scheme: NAME }));
+  if (p === undefined || attempt(() => p.isTorsionFree()) !== true) return err(invalidKey({ kind: "NotInGroup", scheme: NAME }));
+  return p.is0() ? err(invalidKey({ kind: "Identity", scheme: NAME })) : ok(p);
 }
 
 /** A compressed G2 point in the subgroup; the identity decodes (and never verifies). */
 function g2(bytes: Uint8Array): Result<G2Point, CryptoError> {
   if (bytes.length !== 96) return err(lengthError(signatureSubject(NAME), 96, bytes.length));
   const p = attempt(() => sigs.Signature.fromBytes(bytes));
-  if (p === undefined) return err(invalidEncoding(signatureSubject(NAME), { kind: "NotAPoint" }));
-  return p.is0() || attempt(() => p.isTorsionFree()) === true ? ok(p) : err(invalidEncoding(signatureSubject(NAME), { kind: "OutsideSubgroup" }));
+  // noble checks the subgroup while decoding: a point outside it is one coarse reason with a non-point
+  return p !== undefined && (p.is0() || attempt(() => p.isTorsionFree()) === true) ? ok(p) : err(invalidEncoding(signatureSubject(NAME), { kind: "NotInGroup" }));
 }
 
 const encodeG2 = (p: G2Point): Uint8Array => (p.is0() ? G2_INFINITY.slice() : sigs.Signature.toBytes(p));

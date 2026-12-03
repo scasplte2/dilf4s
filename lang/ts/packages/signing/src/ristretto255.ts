@@ -40,18 +40,21 @@ const HN = utf8ToBytes(`${CONTEXT}hedged-nonce-v1`);
 const hashToScalar = (label: Uint8Array, ...parts: readonly Uint8Array[]): bigint => mod(leToBig(sha512(concat(label, ...parts))), L);
 
 /** Why bytes are no element `DeserializeElement` accepts: not a canonical encoding (checked first), or the identity. */
-type ElementFault = "NotAPoint" | "Identity";
+type ElementFault = { readonly kind: "NotAPoint" } | { readonly kind: "Identity" };
+
+const NOT_A_POINT: Err<ElementFault> = Object.freeze(err(Object.freeze({ kind: "NotAPoint" as const })));
+const IDENTITY: Err<ElementFault> = Object.freeze(err(Object.freeze({ kind: "Identity" as const })));
 
 /** RFC 9591 `DeserializeElement`: the element, or why the bytes are none. */
-function decodeElement(b: Uint8Array): RistrettoPoint | ElementFault {
+function decodeElement(b: Uint8Array): Result<RistrettoPoint, ElementFault> {
   const e = b.length === 32 ? attempt(() => RPoint.fromBytes(b)) : undefined;
-  return e === undefined ? "NotAPoint" : e.is0() ? "Identity" : e;
+  return e === undefined ? NOT_A_POINT : e.is0() ? IDENTITY : ok(e);
 }
 
 /** RFC 9591 `DeserializeElement`: a canonical encoding of a non-identity element. */
 function element(b: Uint8Array): RistrettoPoint | undefined {
   const e = decodeElement(b);
-  return typeof e === "string" ? undefined : e;
+  return e.ok ? e.value : undefined;
 }
 
 function canonicalScalar(b: Uint8Array): bigint | undefined {
@@ -73,14 +76,14 @@ const codec = Object.freeze<SchemeCodec<typeof NAME>>({
     const b = sized(verifyingKeySubject(NAME), 32, bytes);
     if (!b.ok) return b;
     const e = decodeElement(b.value);
-    return typeof e === "string" ? err(invalidKey({ kind: e, scheme: NAME })) : ok(verifyingKeyOf(NAME, b.value));
+    return e.ok ? ok(verifyingKeyOf(NAME, b.value)) : err(invalidKey({ kind: e.error.kind, scheme: NAME }));
   },
   // R's encoding, then R the identity, then z
   signature: (bytes) => {
     const b = sized(signatureSubject(NAME), 64, bytes);
     if (!b.ok) return b;
     const r = decodeElement(b.value.subarray(0, 32));
-    if (typeof r === "string") return err(invalidEncoding(signatureSubject(NAME), { kind: r }));
+    if (!r.ok) return err(invalidEncoding(signatureSubject(NAME), r.error));
     return canonicalScalar(b.value.subarray(32)) !== undefined ? ok(signatureOf(NAME, b.value)) : err(invalidEncoding(signatureSubject(NAME), { kind: "ScalarRange" }));
   },
   publicKey: checkedPublicKey(NAME, (sk) => publicOf(sk)),

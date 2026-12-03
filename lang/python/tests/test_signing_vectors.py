@@ -4,7 +4,16 @@ and refusal, key decoding, BIP-39, SLIP-10, BIP-32, Icarus and path strictness."
 from typing import Final, get_args
 
 from dilf4s import Err, Ok
-from dilf4s.errors import crypto, key, mnemonic_reason, word_list_reason
+from dilf4s.errors import (
+    crypto,
+    crypto_encoding_reason,
+    crypto_key_reason,
+    crypto_subject,
+    derivation_reason,
+    key,
+    mnemonic_reason,
+    word_list_reason,
+)
 from dilf4s.signing import (
     SCHEMES,
     SIGNERS,
@@ -94,11 +103,11 @@ def verdict(c: Json) -> Json:
 def test_verification_verdicts() -> None:
     rows = VECTORS["verification"]
     failures(rows, lambda c: None if verdict(c) == c["result"] else f"{c['scheme']} {c['name']}: {verdict(c)}")
-    assert len(rows) == 676, f"{len(rows)} verification cases"
+    assert len(rows) == 678, f"{len(rows)} verification cases"
 
 
 def test_verifying_key_decoding() -> None:
-    assert len(VECTORS["keyDecoding"]) == 103, "every keyDecoding row is a signing key's or a verifying key's"
+    assert len(VECTORS["keyDecoding"]) == 105, "every keyDecoding row is a signing key's or a verifying key's"
     rows = [c for c in VECTORS["keyDecoding"] if c["part"] == "verifyingKey"]
 
     def check(c: Json) -> str | None:
@@ -106,7 +115,7 @@ def test_verifying_key_decoding() -> None:
         got = "accepted" if isinstance(r, Ok) else {"error": wire(r.error)}
         return None if got == c["result"] else f"{c['scheme']} {c['name']}: expected {c['result']}, got {got}"
 
-    assert failures(rows, check) == 55
+    assert failures(rows, check) == 57
 
 
 def test_signing_key_decoding() -> None:
@@ -285,4 +294,62 @@ def test_a_mnemonic_holding_a_surrogate_is_refused_never_repaired() -> None:
     assert kind_of(err(mnemonic_to_seed(phrase, 7, words), "a passphrase that is not a str")) == "TypeMismatch"  # type: ignore[arg-type]
     assert err(WordList.of(["abandon\ud800", *[f"w{i}" for i in range(2047)]], " "), "a spoiled word") == (
         key.InvalidWordList(word_list_reason.UnassignedCodePoint(0), None)
+    )
+
+
+def test_correctly_typed_arguments_that_break_a_rule_are_typed_refusals() -> None:
+    """A bytes, int or str argument of the right type is refused by the rule it breaks, as every SDK refuses it."""
+    seed = bytes(range(32))
+    tagged = ok(SigningKey.from_seed("secp256k1-tagged-Schnorr", seed), "tagged")
+    ristretto = ok(SigningKey.from_seed("ristretto255-Schnorr", seed), "ristretto")
+    bls_key = ok(SigningKey.from_seed("BLS12-381-PoP", seed), "bls")
+    assert err(tagged.sign(b"m", bytes(31)), "31 bytes of auxiliary randomness") == crypto.InvalidEncoding(
+        crypto_subject.Bip340AuxiliaryRandomness(), crypto_encoding_reason.Width(32, 31)
+    )
+    assert err(ristretto.sign(b"m", bytes(33)), "33 bytes of nonce randomness") == crypto.InvalidEncoding(
+        crypto_subject.NonceRandomness(), crypto_encoding_reason.Width(32, 33)
+    )
+    assert err(bls_key.bls_derive_child(2**32), "an index past 32 bits") == crypto.InvalidKey(
+        crypto_key_reason.Eip2333Index()
+    )
+    assert err(bls_key.bls_derive_child(-1), "a negative index") == crypto.InvalidKey(crypto_key_reason.Eip2333Index())
+    no_separator = key.InvalidWordList(word_list_reason.Separator(), None)
+    english = [f"w{i}" for i in range(2048)]
+    assert err(WordList.of(english, "ab"), "two code points") == no_separator
+    assert err(WordList.of(english, ""), "none") == no_separator
+    assert err(WordList.of(english, "\ud800"), "a lone surrogate is no character") == no_separator
+    astral = err(WordList.of(english, "\U0001f600"), "one code point that is not a separator")
+    assert isinstance(astral, key.InvalidWordList)
+    assert astral.reason == word_list_reason.Separator()
+    assert astral.separator is not None
+    assert astral.separator.head == "\U0001f600"
+    assert err(ExtendedKey.icarus_from_entropy(bytes(16), "x\udc00"), "a lone surrogate") == key.InvalidPassphrase(
+        "loneSurrogate"
+    )
+
+
+def test_public_derivation_checks_its_arguments_in_order() -> None:
+    """The key's width, the chain code's, the index's hardening, then the key's point (conformance.md section 5)."""
+    v = VECTORS["bip32Secp256k1"]["publicDerivation"]
+    vk, cc = bytes.fromhex(v["parentVerifyingKey"]), bytes.fromhex(v["parentChainCode"])
+    hardened = 2**31
+    derivation = key.InvalidDerivation
+    assert err(bip32_public_child(vk[:32], b"", hardened), "a short key first") == derivation(
+        derivation_reason.Crypto(
+            crypto.InvalidEncoding(crypto_subject.VerifyingKey("secp256k1-ECDSA"), crypto_encoding_reason.Width(33, 32))
+        )
+    )
+    assert err(bip32_public_child(vk, b"", hardened), "then the chain code") == derivation(
+        derivation_reason.ChainCodeLength(0)
+    )
+    assert err(bip32_public_child(vk, cc, hardened), "then the hardening") == derivation(
+        derivation_reason.PrivateKeyRequired()
+    )
+    off_curve = b"\x02" + bytes(31) + b"\x05"
+    assert err(bip32_public_child(off_curve, cc, 0), "then the key's point") == derivation(
+        derivation_reason.Crypto(crypto.InvalidKey(crypto_key_reason.NotAPoint("secp256k1-ECDSA")))
+    )
+    icarus_vk = bytes.fromhex(VECTORS["ed25519Bip32"]["accountVerifyingKey"])
+    assert err(icarus_public_child(icarus_vk, cc[:31], hardened), "the chain code before the hardening") == derivation(
+        derivation_reason.ChainCodeLength(31)
     )

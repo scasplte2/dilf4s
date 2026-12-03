@@ -46,23 +46,22 @@ object ChildIndex {
    * Nothing is trimmed, and an empty segment (`m/`, `m//1`), a leading zero, a sign, a non-ASCII digit or any other
    * character is `InvalidPath`, typed by the first rule broken (a [[PathRefusal]]; docs/specs/signing.md §3). A segment
    * of more than [[MaxSegmentDigits]] digits is refused before any conversion, and the scan stops at segment
-   * [[MaxDepth]], so parsing is linear in the path and never holds more than [[MaxDepth]] indices. The message names a
-   * segment by its position (0 is the first after `m`) and, past the digit bound, its length; never by its text.
+   * [[MaxDepth]], before the next segment's text is looked at, so parsing is linear in the path and never holds more
+   * than [[MaxDepth]] indices. The error names a segment by its position (0 is the first after `m`) and, past the digit
+   * bound, its number of digits; never by its text.
    */
   def path(p: String): Either[KeyError.InvalidPath, List[ChildIndex]] = {
     @tailrec
-    def scan(from: Int, at: Int, acc: List[ChildIndex]): Either[KeyError.InvalidPath, List[ChildIndex]] = {
-      val slash = p.indexOf('/', from)
-      val end = if (slash < 0) p.length else slash
-      val parsed =
-        if (at < MaxDepth) segment(p.substring(from, end), at)
-        else KeyError.InvalidPath(KeyError.PathReason.TooDeep).asLeft
-      parsed match {
-        case Left(e)               => e.asLeft
-        case Right(c) if slash < 0 => (c :: acc).reverse.asRight
-        case Right(c)              => scan(slash + 1, at + 1, c :: acc)
+    def scan(from: Int, at: Int, acc: List[ChildIndex]): Either[KeyError.InvalidPath, List[ChildIndex]] =
+      if (at >= MaxDepth) KeyError.InvalidPath(KeyError.PathReason.TooDeep).asLeft
+      else {
+        val slash = p.indexOf('/', from)
+        segment(p.substring(from, if (slash < 0) p.length else slash), at) match {
+          case Left(e)               => e.asLeft
+          case Right(c) if slash < 0 => (c :: acc).reverse.asRight
+          case Right(c)              => scan(slash + 1, at + 1, c :: acc)
+        }
       }
-    }
     if (p == "m") Nil.asRight
     else if (p.startsWith("m/")) scan(2, 0, Nil)
     else KeyError.InvalidPath(KeyError.PathReason.MissingMaster).asLeft
@@ -108,7 +107,8 @@ final case class ExtendedKey[S] private[keys] (key: SigningKey[S], chainCode: By
 object ExtendedKey {
   private[keys] val ChainCodeLength: Long = 32
 
-  private[keys] def chainCode(cc: ByteVector): Either[KeyError, ByteVector] =
+  /** A chain code: exactly 32 bytes (`ChainCodeLength`). */
+  def chainCode(cc: ByteVector): Either[KeyError, ByteVector] =
     Either.cond(cc.size == ChainCodeLength, cc, KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(cc.size)))
 
   /** An extended key from its parts; the chain code must be 32 bytes. */
@@ -149,11 +149,21 @@ final class Bip32Secp256k1(backend: Secp256k1) {
 
   private val n = Secp256k1.Order
 
+  private val params = org.bouncycastle.crypto.ec.CustomNamedCurves.getByName("secp256k1")
+
+  /**
+   * A refusal met deriving a key: `ZeroKey` when it is confirmed (the key is zero, or the public child the identity),
+   * else the failure itself (`Crypto`). The check runs only once the backend has refused, on what its failure already
+   * reveals, so it adds no secret-dependent work to a derivation that succeeds.
+   */
+  private def zeroOr(e: CryptoError, zero: => Boolean): KeyError =
+    KeyError.InvalidDerivation(if (zero) KeyError.DerivationReason.ZeroKey(e) else KeyError.DerivationReason.Crypto(e))
+
+  private def int(b: ByteVector): BigInt = BigInt(1, b.toArray)
+
   /** A key below `n` as a signing key: only zero is refused (`ZeroKey`, the scheme's refusal its cause). */
   private def keyOf(b: ByteVector): Either[KeyError, SigningKey[Secp256k1Ecdsa]] =
-    backend.ecdsaCodec
-      .signingKey(b)
-      .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(e)))
+    backend.ecdsaCodec.signingKey(b).leftMap(e => zeroOr(e, int(b) == 0))
 
   /** A child's tweak `I_L`: an index with `I_L >= n` is skipped (BIP32, signing.md §2.3); `I_L = 0` is a valid tweak. */
   private def tweakOf(iL: ByteVector): Either[KeyError, ByteVector] =
@@ -179,35 +189,49 @@ final class Bip32Secp256k1(backend: Secp256k1) {
   }
 
   /**
-   * CKDpriv from `I = HMAC-SHA512(...)`: `k' = I_L + k mod n`, chain code `I_R`. With `I_L < n` and a valid parent,
-   * libsecp256k1's addition fails only on a zero sum (`ZeroKey`, its failure the cause).
+   * CKDpriv from `I = HMAC-SHA512(...)`: `k' = I_L + k mod n`, chain code `I_R`. A zero sum is `ZeroKey`, with
+   * libsecp256k1's failure as its cause; any other failure of the addition is that failure (`Crypto`).
    */
   private[keys] def childOf(parent: ExtendedKey[Secp256k1Ecdsa], i: ByteVector): Either[KeyError, ExtendedKey[Secp256k1Ecdsa]] =
     for {
       tweak <- tweakOf(i.take(32))
-      sum   <- backend.tweakAdd(parent.key.bytes, tweak).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(e)))
+      sum   <- backend.tweakAdd(parent.key.bytes, tweak).leftMap(e => zeroOr(e, (int(tweak) + int(parent.key.bytes)).mod(n) == 0))
       key   <- keyOf(sum)
     } yield ExtendedKey(key, i.drop(32))
 
-  /** CKDpub: `K' = K + [I_L]G` from the parent verifying key and chain code; soft indices only. */
+  /**
+   * CKDpub: `K' = K + [I_L]G` from the parent verifying key and chain code; soft indices only. Its arguments are checked
+   * in their order (conformance.md section 5): the chain code's length, then the index's hardening.
+   */
   def publicChild(
     key:       VerifyingKey[Secp256k1Ecdsa],
     chainCode: ByteVector,
     index:     ChildIndex
   ): Either[KeyError, (VerifyingKey[Secp256k1Ecdsa], ByteVector)] =
-    if (index.hardened) KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired).asLeft
-    else ExtendedKey.chainCode(chainCode).flatMap(cc => publicChildOf(key, Hmac.sha512(cc, key.bytes ++ ChildIndex.be32(index))))
+    ExtendedKey
+      .chainCode(chainCode)
+      .flatMap(cc => Either.cond(!index.hardened, cc, KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired)))
+      .flatMap(cc => publicChildOf(key, Hmac.sha512(cc, key.bytes ++ ChildIndex.be32(index))))
 
-  /** CKDpub from `I`: `K' = K + [I_L]G`, chain code `I_R`; libsecp256k1's addition fails only on the identity (`ZeroKey`). */
+  /**
+   * CKDpub from `I`: `K' = K + [I_L]G`, chain code `I_R`. An identity `K'` is `ZeroKey`, with libsecp256k1's failure as
+   * its cause; any other failure of the addition is that failure (`Crypto`).
+   */
   private[keys] def publicChildOf(
     key: VerifyingKey[Secp256k1Ecdsa],
     i:   ByteVector
   ): Either[KeyError, (VerifyingKey[Secp256k1Ecdsa], ByteVector)] =
     for {
       tweak <- tweakOf(i.take(32))
-      child <- backend.pubTweakAdd(key.bytes, tweak).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(e)))
+      child <- backend.pubTweakAdd(key.bytes, tweak).leftMap(e => zeroOr(e, identitySum(key.bytes, tweak)))
       vk    <- backend.ecdsaCodec.verifyingKey(child).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)))
     } yield (vk, i.drop(32))
+
+  /** Whether `P + [t]G` is the identity, for a compressed `P` (public data): read once libsecp256k1 has refused the sum. */
+  private def identitySum(point33: ByteVector, tweak: ByteVector): Boolean =
+    Either
+      .catchNonFatal(params.getCurve.decodePoint(point33.toArray).add(params.getG.multiply(int(tweak).bigInteger)).normalize().isInfinity)
+      .getOrElse(false)
 
   def derive(seed: Secret, path: List[ChildIndex]): Either[KeyError, ExtendedKey[Secp256k1Ecdsa]] =
     master(seed).flatMap(m => path.foldM(m)(child))

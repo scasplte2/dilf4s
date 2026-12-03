@@ -21,9 +21,27 @@ object SigningWireViewSuite extends FunSuite {
   private def roundTrips[W](codec: Codec[W], views: Vector[W]): Expectations =
     views.foldLeft(success)((acc, v) => acc.and(expect.same(Right(Right(v)), codec.canonical.canonical(v).map(codec.decoder.decode))))
 
-  test("every scheme, subject and backend operation projects onto the schema's names") {
+  test("every scheme, subject and backend operation projects onto the schema's names, one by one") {
     val schemes = Scheme.values.toVector.map(WireProjection[Scheme, wire.SigningScheme].wire)
     val operations = Operation.values.toVector.map(WireProjection[Operation, wire.CryptoBackendOperation].wire)
+    val subjects: Vector[(Subject, wire.CryptoSubject)] =
+      Scheme.values.toVector.zip(schemes).flatMap {
+        case (s, w) =>
+          Vector(
+            Subject.SigningKey(s)   -> wire.CryptoSubject.SigningKey(w),
+            Subject.VerifyingKey(s) -> wire.CryptoSubject.VerifyingKey(w),
+            Subject.Signature(s)    -> wire.CryptoSubject.Signature(w)
+          )
+      } ++ Vector(
+        Subject.Bip340Message             -> wire.CryptoSubject.Bip340Message,
+        Subject.Bip340AuxiliaryRandomness -> wire.CryptoSubject.Bip340AuxiliaryRandomness,
+        Subject.NonceRandomness           -> wire.CryptoSubject.NonceRandomness,
+        Subject.RistrettoSeed             -> wire.CryptoSubject.RistrettoSeed,
+        Subject.BlsAggregate              -> wire.CryptoSubject.BlsAggregate,
+        Subject.HashToCurveDst            -> wire.CryptoSubject.HashToCurveDst,
+        Subject.EcrecoverDigest           -> wire.CryptoSubject.EcrecoverDigest,
+        Subject.EcrecoverSignature        -> wire.CryptoSubject.EcrecoverSignature
+      )
     expect
       .same(
         Vector(
@@ -39,19 +57,35 @@ object SigningWireViewSuite extends FunSuite {
         schemes.map(_.wire)
       )
       .and(expect.same(wire.SigningScheme.values.toSet, schemes.toSet))
-      // the reference's own calls: the Rust SDK's HKDF and ECDSA signing are the schema's rest
+      // each of the reference's calls, in its order; the Rust SDK's HKDF and ECDSA signing are the schema's rest
       .and(
         expect.same(
-          wire.CryptoBackendOperation.values.toSet -- Set(wire.CryptoBackendOperation.HkdfExpand, wire.CryptoBackendOperation.EcdsaSign),
-          operations.toSet
+          Vector(
+            "secp256k1SecKeyVerify",
+            "secp256k1PubkeyParse",
+            "secp256k1Verify",
+            "secp256k1PrivKeyTweakAdd",
+            "secp256k1PubKeyTweakAdd",
+            "secp256k1SignSchnorr",
+            "secp256k1VerifySchnorr",
+            "blsSecretKey",
+            "blsG1Decode",
+            "blsG2Decode",
+            "blsPublicKey",
+            "blsSign",
+            "blsVerify",
+            "blsAggregate",
+            "blsPairing",
+            "blsHashToCurve",
+            "blsMasterKey",
+            "blsChildKey"
+          ),
+          operations.map(_.wire)
         )
       )
-      .and(
-        expect.same(
-          Vector[wire.CryptoSubject](wire.CryptoSubject.Signature(wire.SigningScheme.Bls12381Pop), wire.CryptoSubject.EcrecoverDigest),
-          Vector(Subject.Signature(Scheme.Bls), Subject.EcrecoverDigest).map(WireProjection[Subject, wire.CryptoSubject].wire)
-        )
-      )
+      // every subject: each scheme's three, and the eight other inputs
+      .and(expect.same(3 * Scheme.values.length + 8, subjects.size))
+      .and(expect.same(subjects.map(_._2), subjects.map(s => WireProjection[Subject, wire.CryptoSubject].wire(s._1))))
   }
 
   test("each encoding and key reason gives its view, a decoder's or backend's own refusal staying native") {
@@ -66,8 +100,8 @@ object SigningWireViewSuite extends FunSuite {
       EncodingReason.RistrettoElement(DecodeFailure.Foreign(foreign)) -> wire.CryptoEncodingReason.NotAPoint,
       EncodingReason.RistrettoElement(DecodeFailure.Identity)         -> wire.CryptoEncodingReason.Identity,
       EncodingReason.RistrettoScalar(DecodeFailure.Foreign(foreign))  -> wire.CryptoEncodingReason.ScalarRange,
-      EncodingReason.BlsDecode(backend)                               -> wire.CryptoEncodingReason.NotAPoint,
-      EncodingReason.OutsideG2                                        -> wire.CryptoEncodingReason.OutsideSubgroup,
+      EncodingReason.BlsDecode(backend)                               -> wire.CryptoEncodingReason.NotInGroup,
+      EncodingReason.OutsideG2                                        -> wire.CryptoEncodingReason.NotInGroup,
       EncodingReason.EmptyAggregate                                   -> wire.CryptoEncodingReason.EmptyAggregate,
       EncodingReason.InvalidDst                                       -> wire.CryptoEncodingReason.InvalidDst,
       EncodingReason.Recovery(recovery) -> wire.CryptoEncodingReason.Recovery(wire.EcrecoverError.InvalidRecoveryId(2))
@@ -78,10 +112,12 @@ object SigningWireViewSuite extends FunSuite {
       KeyReason.CompressedPoint(Scheme.P256)                                -> wire.CryptoKeyReason.NotCompressed(p256),
       KeyReason.Decode(Scheme.Ristretto255, DecodeFailure.Foreign(foreign)) -> wire.CryptoKeyReason.NotAPoint(ristretto),
       KeyReason.Decode(Scheme.Ristretto255, DecodeFailure.Identity)         -> wire.CryptoKeyReason.Identity(ristretto),
-      KeyReason.Decode(Scheme.Bls, DecodeFailure.Backend(backend)) -> wire.CryptoKeyReason.NotAPoint(wire.SigningScheme.Bls12381Pop),
+      KeyReason.Decode(Scheme.Bls, DecodeFailure.Backend(backend)) -> wire.CryptoKeyReason.NotInGroup(wire.SigningScheme.Bls12381Pop),
+      KeyReason.Decode(Scheme.Bls, DecodeFailure.Identity)         -> wire.CryptoKeyReason.Identity(wire.SigningScheme.Bls12381Pop),
+      KeyReason.InvalidPoint(Scheme.Bls)                           -> wire.CryptoKeyReason.NotInGroup(wire.SigningScheme.Bls12381Pop),
       KeyReason.ScalarDecode(Scheme.Ristretto255, DecodeFailure.ZeroScalar) -> wire.CryptoKeyReason.ScalarRange(ristretto),
       KeyReason.Ed25519Bip32Scalar                                          -> wire.CryptoKeyReason.Ed25519Bip32Scalar,
-      KeyReason.BlsSubgroup            -> wire.CryptoKeyReason.OutsideSubgroup(wire.SigningScheme.Bls12381Pop),
+      KeyReason.BlsSubgroup            -> wire.CryptoKeyReason.NotInGroup(wire.SigningScheme.Bls12381Pop),
       KeyReason.Eip2333SeedLength(31)  -> wire.CryptoKeyReason.Eip2333SeedLength(31),
       KeyReason.Eip2333Index(1L << 32) -> wire.CryptoKeyReason.Eip2333Index,
       KeyReason.Recovery(Ecrecover.Error.InvalidPublicKey(Ecrecover.KeyFault.NotOnCurve(foreign))) ->
@@ -91,7 +127,7 @@ object SigningWireViewSuite extends FunSuite {
       CryptoError.InvalidEncoding(Subject.Signature(Scheme.P256), EncodingReason.HighS) ->
       wire.CryptoError.InvalidEncoding(wire.CryptoSubject.Signature(p256), wire.CryptoEncodingReason.HighS),
       CryptoError.InvalidKey(KeyReason.BlsSubgroup) ->
-      wire.CryptoError.InvalidKey(wire.CryptoKeyReason.OutsideSubgroup(wire.SigningScheme.Bls12381Pop)),
+      wire.CryptoError.InvalidKey(wire.CryptoKeyReason.NotInGroup(wire.SigningScheme.Bls12381Pop)),
       backend -> wire.CryptoError.BackendFailure(wire.CryptoBackendOperation.BlsG2Decode)
     )
     expect

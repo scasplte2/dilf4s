@@ -76,10 +76,7 @@ object CryptoEncodingReason {
     def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.HighS
   }
 
-  /**
-   * A signature's point that is no point's encoding: a BLS signature that is not a compressed G2 point, a ristretto255
-   * `R` that is not a canonical encoding.
-   */
+  /** A ristretto255 signature's `R` that is not a canonical encoding. */
   case object NotAPoint extends CryptoEncodingReason {
     def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.NotAPoint
   }
@@ -89,9 +86,12 @@ object CryptoEncodingReason {
     def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.Identity
   }
 
-  /** A BLS signature outside G2's order-r subgroup. */
-  case object OutsideSubgroup extends CryptoEncodingReason {
-    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.OutsideSubgroup
+  /**
+   * Coarse: a BLS signature that is no compressed G2 point, or a point outside G2's order-r subgroup. The BLS libraries
+   * (blst, noble) check the subgroup while decoding, so no SDK tells the two apart.
+   */
+  case object NotInGroup extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.NotInGroup
   }
 
   /** A BLS aggregate of no signatures. */
@@ -140,9 +140,9 @@ object CryptoEncodingReason {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Identity")
         ))
-      case CryptoEncodingReason.OutsideSubgroup =>
+      case CryptoEncodingReason.NotInGroup =>
         Codec.record(List(
-          Codec.field("kind", Codec.text, "OutsideSubgroup")
+          Codec.field("kind", Codec.text, "NotInGroup")
         ))
       case CryptoEncodingReason.EmptyAggregate =>
         Codec.record(List(
@@ -169,7 +169,7 @@ object CryptoEncodingReason {
       "HighS" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.HighS) },
       "NotAPoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.NotAPoint) },
       "Identity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.Identity) },
-      "OutsideSubgroup" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.OutsideSubgroup) },
+      "NotInGroup" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.NotInGroup) },
       "EmptyAggregate" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.EmptyAggregate) },
       "InvalidDst" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.InvalidDst) },
       "Recovery" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind", "error")) { fields$ =>
@@ -189,7 +189,7 @@ enum CryptoEncodingReasonKind(val wire: String) {
   case HighS extends CryptoEncodingReasonKind("HighS")
   case NotAPoint extends CryptoEncodingReasonKind("NotAPoint")
   case Identity extends CryptoEncodingReasonKind("Identity")
-  case OutsideSubgroup extends CryptoEncodingReasonKind("OutsideSubgroup")
+  case NotInGroup extends CryptoEncodingReasonKind("NotInGroup")
   case EmptyAggregate extends CryptoEncodingReasonKind("EmptyAggregate")
   case InvalidDst extends CryptoEncodingReasonKind("InvalidDst")
   case Recovery extends CryptoEncodingReasonKind("Recovery")
@@ -204,7 +204,7 @@ object CryptoEncodingReasonKind {
 
   lazy val codec: Codec[CryptoEncodingReasonKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[CryptoEncodingReasonKind](v, List(), List(("Width", CryptoEncodingReasonKind.Width), ("ScalarRange", CryptoEncodingReasonKind.ScalarRange), ("HighS", CryptoEncodingReasonKind.HighS), ("NotAPoint", CryptoEncodingReasonKind.NotAPoint), ("Identity", CryptoEncodingReasonKind.Identity), ("OutsideSubgroup", CryptoEncodingReasonKind.OutsideSubgroup), ("EmptyAggregate", CryptoEncodingReasonKind.EmptyAggregate), ("InvalidDst", CryptoEncodingReasonKind.InvalidDst), ("Recovery", CryptoEncodingReasonKind.Recovery)))
+    (v: CanonicalValue) => Codec.selectAlternative[CryptoEncodingReasonKind](v, List(), List(("Width", CryptoEncodingReasonKind.Width), ("ScalarRange", CryptoEncodingReasonKind.ScalarRange), ("HighS", CryptoEncodingReasonKind.HighS), ("NotAPoint", CryptoEncodingReasonKind.NotAPoint), ("Identity", CryptoEncodingReasonKind.Identity), ("NotInGroup", CryptoEncodingReasonKind.NotInGroup), ("EmptyAggregate", CryptoEncodingReasonKind.EmptyAggregate), ("InvalidDst", CryptoEncodingReasonKind.InvalidDst), ("Recovery", CryptoEncodingReasonKind.Recovery)))
   )
 }
 
@@ -320,7 +320,7 @@ object CryptoErrorKind {
  * `crypto-key-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[CryptoKeyReasonKind]]).
  *
  * Why a key of the right length is not a key (signing.md section 1), checked in this order: an ECDSA key's tag, the
- * point's encoding, the identity, the subgroup.
+ * point's encoding (with BLS's subgroup), the identity.
  */
 sealed trait CryptoKeyReason extends Product with Serializable {
 
@@ -355,12 +355,22 @@ object CryptoKeyReason {
 
   /**
    * A verifying key that is no point's encoding: an x with no curve point (ECDSA, BIP-340), a y with no point
-   * (Ed25519), a non-canonical ristretto255 encoding, or bytes that are not a compressed G1 point (BLS).
+   * (Ed25519), a non-canonical ristretto255 encoding.
    *
    * @param scheme The scheme.
    */
   final case class NotAPoint(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
     def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.NotAPoint
+  }
+
+  /**
+   * Coarse: a BLS verifying key that is no compressed G1 point, or a point outside G1's order-r subgroup. The BLS
+   * libraries (blst, noble) check the subgroup while decoding, so no SDK tells the two apart.
+   *
+   * @param scheme The scheme.
+   */
+  final case class NotInGroup(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.NotInGroup
   }
 
   /**
@@ -370,15 +380,6 @@ object CryptoKeyReason {
    */
   final case class Identity(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
     def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.Identity
-  }
-
-  /**
-   * A BLS verifying key outside G1's order-r subgroup.
-   *
-   * @param scheme The scheme.
-   */
-  final case class OutsideSubgroup(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
-    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.OutsideSubgroup
   }
 
   /**
@@ -433,14 +434,14 @@ object CryptoKeyReason {
           Codec.field("kind", Codec.text, "NotAPoint"),
           Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
         ))
+      case a: CryptoKeyReason.NotInGroup =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotInGroup"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
       case a: CryptoKeyReason.Identity =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Identity"),
-          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
-        ))
-      case a: CryptoKeyReason.OutsideSubgroup =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "OutsideSubgroup"),
           Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
         ))
       case a: CryptoKeyReason.Eip2333SeedLength =>
@@ -479,15 +480,15 @@ object CryptoKeyReason {
             scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
           } yield CryptoKeyReason.NotAPoint(scheme)
         },
+      "NotInGroup" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoKeyReason.NotInGroup(scheme)
+        },
       "Identity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
           for {
             scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
           } yield CryptoKeyReason.Identity(scheme)
-        },
-      "OutsideSubgroup" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
-          for {
-            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
-          } yield CryptoKeyReason.OutsideSubgroup(scheme)
         },
       "Eip2333SeedLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "actual")) { fields$ =>
           for {
@@ -512,8 +513,8 @@ enum CryptoKeyReasonKind(val wire: String) {
   case Ed25519Bip32Scalar extends CryptoKeyReasonKind("Ed25519Bip32Scalar")
   case NotCompressed extends CryptoKeyReasonKind("NotCompressed")
   case NotAPoint extends CryptoKeyReasonKind("NotAPoint")
+  case NotInGroup extends CryptoKeyReasonKind("NotInGroup")
   case Identity extends CryptoKeyReasonKind("Identity")
-  case OutsideSubgroup extends CryptoKeyReasonKind("OutsideSubgroup")
   case Eip2333SeedLength extends CryptoKeyReasonKind("Eip2333SeedLength")
   case Eip2333Index extends CryptoKeyReasonKind("Eip2333Index")
   case ZeroNonce extends CryptoKeyReasonKind("ZeroNonce")
@@ -529,7 +530,7 @@ object CryptoKeyReasonKind {
 
   lazy val codec: Codec[CryptoKeyReasonKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[CryptoKeyReasonKind](v, List(), List(("ScalarRange", CryptoKeyReasonKind.ScalarRange), ("Ed25519Bip32Scalar", CryptoKeyReasonKind.Ed25519Bip32Scalar), ("NotCompressed", CryptoKeyReasonKind.NotCompressed), ("NotAPoint", CryptoKeyReasonKind.NotAPoint), ("Identity", CryptoKeyReasonKind.Identity), ("OutsideSubgroup", CryptoKeyReasonKind.OutsideSubgroup), ("Eip2333SeedLength", CryptoKeyReasonKind.Eip2333SeedLength), ("Eip2333Index", CryptoKeyReasonKind.Eip2333Index), ("ZeroNonce", CryptoKeyReasonKind.ZeroNonce), ("Recovery", CryptoKeyReasonKind.Recovery)))
+    (v: CanonicalValue) => Codec.selectAlternative[CryptoKeyReasonKind](v, List(), List(("ScalarRange", CryptoKeyReasonKind.ScalarRange), ("Ed25519Bip32Scalar", CryptoKeyReasonKind.Ed25519Bip32Scalar), ("NotCompressed", CryptoKeyReasonKind.NotCompressed), ("NotAPoint", CryptoKeyReasonKind.NotAPoint), ("NotInGroup", CryptoKeyReasonKind.NotInGroup), ("Identity", CryptoKeyReasonKind.Identity), ("Eip2333SeedLength", CryptoKeyReasonKind.Eip2333SeedLength), ("Eip2333Index", CryptoKeyReasonKind.Eip2333Index), ("ZeroNonce", CryptoKeyReasonKind.ZeroNonce), ("Recovery", CryptoKeyReasonKind.Recovery)))
   )
 }
 
@@ -723,7 +724,8 @@ object CryptoSubjectKind {
  * `derivation-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[DerivationReasonKind]]).
  *
  * Why an HD derivation is refused (signing.md sections 2.2 to 2.4 and 3), its arguments checked before any key is
- * derived: the index, the seed, root or chain code, the index's hardening, then the derivation itself.
+ * derived, in argument order (conformance.md section 5): a seed's or root's length; for public derivation the chain
+ * code's length, then the index's hardening, then the key's point; then the derivation itself.
  */
 sealed trait DerivationReason extends Product with Serializable {
 
@@ -1453,8 +1455,8 @@ object MnemonicReasonKind {
 /**
  * Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
  * a lone surrogate (signing.md section 2.1); text other than ASCII on a runtime whose NFKD is older than Unicode 15.0
- * (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; only
- * TypeScript and Python can be given one).
+ * (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; a host
+ * whose text can hold one: the reference's, TypeScript's, Python's).
  */
 enum PassphraseReason(val wire: String) {
   case UnassignedCodePoint extends PassphraseReason("unassignedCodePoint")
@@ -1593,11 +1595,10 @@ sealed trait WordListReason extends Product with Serializable {
 
 object WordListReason {
   /**
-   * A phrase separator parsing does not split on (one ASCII whitespace character or U+3000).
-   *
-   * @param length Its length in UTF-16 code units when it is more than one character, refused by its length before it is read (only TypeScript takes a separator as text of any length).
+   * A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. One that is not one code point
+   * is refused by its length, before it is read, and InvalidWordList names it only when it is one code point.
    */
-  final case class Separator(length: Option[Long]) extends WordListReason {
+  case object Separator extends WordListReason {
     def kind: WordListReasonKind = WordListReasonKind.Separator
   }
 
@@ -1640,10 +1641,9 @@ object WordListReason {
 
   lazy val codec: Codec[WordListReason] = Codec(
     {
-      case a: WordListReason.Separator =>
+      case WordListReason.Separator =>
         Codec.record(List(
-          Codec.field("kind", Codec.text, "Separator"),
-          Codec.optionalField("length", Codec.longIn(0L, 9223372036854775807L), a.length)
+          Codec.field("kind", Codec.text, "Separator")
         ))
       case a: WordListReason.Count =>
         Codec.record(List(
@@ -1670,11 +1670,7 @@ object WordListReason {
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[WordListReason](
-      "Separator" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "length")) { fields$ =>
-          for {
-            length <- fields$.optional("length")(using Codec.longIn(0L, 9223372036854775807L).decoder)
-          } yield WordListReason.Separator(length)
-        },
+      "Separator" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind")) { _ => scala.util.Right(WordListReason.Separator) },
       "Count" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "actual")) { fields$ =>
           for {
             actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)

@@ -34,18 +34,15 @@ pub struct VerifyingKey {
 }
 
 impl VerifyingKey {
-    /// `KeyValidate` over 48 bytes: a wrong length is `InvalidEncoding`; then, in `KeyValidate`'s order, bytes that are
-    /// no compressed point (`NotAPoint`), the identity (`Identity`) or a point outside G1 (`OutsideSubgroup`) are
-    /// `InvalidKey`.
+    /// `KeyValidate` over 48 bytes: a wrong length is `InvalidEncoding`; bytes that are no compressed point of G1's
+    /// subgroup (`NotInGroup`, one coarse reason, as the other SDKs' decoders check the subgroup while decoding), then
+    /// the identity (`Identity`), are `InvalidKey`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
         let bytes: [u8; 48] = exact(CryptoSubject::VerifyingKey { scheme: SCHEME }, bytes)?;
-        let point: Option<G1Affine> = G1Affine::from_compressed_unchecked(&bytes).into();
-        let point = point.ok_or_else(|| invalid_key(CryptoKeyReason::NotAPoint { scheme: SCHEME }))?;
+        let point: Option<G1Affine> = G1Affine::from_compressed(&bytes).into();
+        let point = point.ok_or_else(|| invalid_key(CryptoKeyReason::NotInGroup { scheme: SCHEME }))?;
         if bool::from(point.is_identity()) {
             return Err(invalid_key(CryptoKeyReason::Identity { scheme: SCHEME }));
-        }
-        if !bool::from(point.is_torsion_free()) {
-            return Err(invalid_key(CryptoKeyReason::OutsideSubgroup { scheme: SCHEME }));
         }
         Ok(Self { bytes, point })
     }
@@ -64,17 +61,13 @@ pub struct Signature {
 }
 
 impl Signature {
-    /// Decodes 96 bytes; a wrong length, bytes that are no compressed point (`NotAPoint`) or a point outside G2
-    /// (`OutsideSubgroup`), in that order, is `InvalidEncoding`.
+    /// Decodes 96 bytes; a wrong length, or bytes that are no compressed point of G2's subgroup (`NotInGroup`, one
+    /// coarse reason), is `InvalidEncoding`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
         const SUBJECT: CryptoSubject = CryptoSubject::Signature { scheme: SCHEME };
         let bytes: [u8; 96] = exact(SUBJECT, bytes)?;
-        let point: Option<G2Affine> = G2Affine::from_compressed_unchecked(&bytes).into();
-        let point = point.ok_or_else(|| malformed(SUBJECT, CryptoEncodingReason::NotAPoint))?;
-        if !bool::from(point.is_torsion_free()) {
-            return Err(malformed(SUBJECT, CryptoEncodingReason::OutsideSubgroup));
-        }
-        Ok(Self { bytes, point })
+        let point: Option<G2Affine> = G2Affine::from_compressed(&bytes).into();
+        point.map(|point| Self { bytes, point }).ok_or_else(|| malformed(SUBJECT, CryptoEncodingReason::NotInGroup))
     }
 
     /// The compressed encoding.

@@ -152,13 +152,13 @@ pub enum CryptoEncodingReason {
     ScalarRange,
     /// An ECDSA signature's `s` above n/2 (only low-S is valid).
     HighS,
-    /// A signature's point that is no point's encoding: a BLS signature that is not a compressed G2 point, a ristretto255
-    /// `R` that is not a canonical encoding.
+    /// A ristretto255 signature's `R` that is not a canonical encoding.
     NotAPoint,
     /// A ristretto255 signature's `R` that is the identity.
     Identity,
-    /// A BLS signature outside G2's order-r subgroup.
-    OutsideSubgroup,
+    /// Coarse: a BLS signature that is no compressed G2 point, or a point outside G2's order-r subgroup. The BLS libraries
+    /// (blst, noble) check the subgroup while decoding, so no SDK tells the two apart.
+    NotInGroup,
     /// A BLS aggregate of no signatures.
     EmptyAggregate,
     /// A hash-to-curve domain separation tag that is not 1 to 255 bytes (the reference, which takes it as text, also
@@ -180,7 +180,7 @@ impl CryptoEncodingReason {
             Self::HighS => CryptoEncodingReasonKind::HighS,
             Self::NotAPoint => CryptoEncodingReasonKind::NotAPoint,
             Self::Identity => CryptoEncodingReasonKind::Identity,
-            Self::OutsideSubgroup => CryptoEncodingReasonKind::OutsideSubgroup,
+            Self::NotInGroup => CryptoEncodingReasonKind::NotInGroup,
             Self::EmptyAggregate => CryptoEncodingReasonKind::EmptyAggregate,
             Self::InvalidDst => CryptoEncodingReasonKind::InvalidDst,
             Self::Recovery { .. } => CryptoEncodingReasonKind::Recovery,
@@ -196,7 +196,7 @@ impl core::fmt::Display for CryptoEncodingReason {
             Self::HighS => f.write_str("HighS"),
             Self::NotAPoint => f.write_str("NotAPoint"),
             Self::Identity => f.write_str("Identity"),
-            Self::OutsideSubgroup => f.write_str("OutsideSubgroup"),
+            Self::NotInGroup => f.write_str("NotInGroup"),
             Self::EmptyAggregate => f.write_str("EmptyAggregate"),
             Self::InvalidDst => f.write_str("InvalidDst"),
             Self::Recovery { error: a0 } => write!(f, "Recovery (error: {a0:?})"),
@@ -227,8 +227,8 @@ impl c::Model for CryptoEncodingReason {
             Self::Identity => c::record([
                 c::field("kind", &c::LiteralText("Identity"), &(), inner)?,
             ]),
-            Self::OutsideSubgroup => c::record([
-                c::field("kind", &c::LiteralText("OutsideSubgroup"), &(), inner)?,
+            Self::NotInGroup => c::record([
+                c::field("kind", &c::LiteralText("NotInGroup"), &(), inner)?,
             ]),
             Self::EmptyAggregate => c::record([
                 c::field("kind", &c::LiteralText("EmptyAggregate"), &(), inner)?,
@@ -244,7 +244,7 @@ impl c::Model for CryptoEncodingReason {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["Width", "ScalarRange", "HighS", "NotAPoint", "Identity", "OutsideSubgroup", "EmptyAggregate", "InvalidDst", "Recovery"])? {
+        match c::kind_of(value, &["Width", "ScalarRange", "HighS", "NotAPoint", "Identity", "NotInGroup", "EmptyAggregate", "InvalidDst", "Recovery"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
                 let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
@@ -255,7 +255,7 @@ impl c::Model for CryptoEncodingReason {
             2 => c::Fields::of(value, &["kind"]).map(|_| Self::HighS),
             3 => c::Fields::of(value, &["kind"]).map(|_| Self::NotAPoint),
             4 => c::Fields::of(value, &["kind"]).map(|_| Self::Identity),
-            5 => c::Fields::of(value, &["kind"]).map(|_| Self::OutsideSubgroup),
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::NotInGroup),
             6 => c::Fields::of(value, &["kind"]).map(|_| Self::EmptyAggregate),
             7 => c::Fields::of(value, &["kind"]).map(|_| Self::InvalidDst),
             _ => {
@@ -286,8 +286,8 @@ pub enum CryptoEncodingReasonKind {
     NotAPoint,
     /// The text `Identity`.
     Identity,
-    /// The text `OutsideSubgroup`.
-    OutsideSubgroup,
+    /// The text `NotInGroup`.
+    NotInGroup,
     /// The text `EmptyAggregate`.
     EmptyAggregate,
     /// The text `InvalidDst`.
@@ -304,7 +304,7 @@ impl c::Model for CryptoEncodingReasonKind {
             Self::HighS => Ok(c::Value::text("HighS")),
             Self::NotAPoint => Ok(c::Value::text("NotAPoint")),
             Self::Identity => Ok(c::Value::text("Identity")),
-            Self::OutsideSubgroup => Ok(c::Value::text("OutsideSubgroup")),
+            Self::NotInGroup => Ok(c::Value::text("NotInGroup")),
             Self::EmptyAggregate => Ok(c::Value::text("EmptyAggregate")),
             Self::InvalidDst => Ok(c::Value::text("InvalidDst")),
             Self::Recovery => Ok(c::Value::text("Recovery")),
@@ -312,13 +312,13 @@ impl c::Model for CryptoEncodingReasonKind {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Width", "ScalarRange", "HighS", "NotAPoint", "Identity", "OutsideSubgroup", "EmptyAggregate", "InvalidDst", "Recovery"])? {
+        match c::select_alternative(value, &[], &["Width", "ScalarRange", "HighS", "NotAPoint", "Identity", "NotInGroup", "EmptyAggregate", "InvalidDst", "Recovery"])? {
             0 => Ok(Self::Width),
             1 => Ok(Self::ScalarRange),
             2 => Ok(Self::HighS),
             3 => Ok(Self::NotAPoint),
             4 => Ok(Self::Identity),
-            5 => Ok(Self::OutsideSubgroup),
+            5 => Ok(Self::NotInGroup),
             6 => Ok(Self::EmptyAggregate),
             7 => Ok(Self::InvalidDst),
             _ => Ok(Self::Recovery),
@@ -328,7 +328,7 @@ impl c::Model for CryptoEncodingReasonKind {
 
 impl CryptoEncodingReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 9] = [Self::Width, Self::ScalarRange, Self::HighS, Self::NotAPoint, Self::Identity, Self::OutsideSubgroup, Self::EmptyAggregate, Self::InvalidDst, Self::Recovery];
+    pub const ALL: [Self; 9] = [Self::Width, Self::ScalarRange, Self::HighS, Self::NotAPoint, Self::Identity, Self::NotInGroup, Self::EmptyAggregate, Self::InvalidDst, Self::Recovery];
 }
 
 impl core::fmt::Display for CryptoEncodingReasonKind {
@@ -339,7 +339,7 @@ impl core::fmt::Display for CryptoEncodingReasonKind {
             Self::HighS => f.write_str("HighS"),
             Self::NotAPoint => f.write_str("NotAPoint"),
             Self::Identity => f.write_str("Identity"),
-            Self::OutsideSubgroup => f.write_str("OutsideSubgroup"),
+            Self::NotInGroup => f.write_str("NotInGroup"),
             Self::EmptyAggregate => f.write_str("EmptyAggregate"),
             Self::InvalidDst => f.write_str("InvalidDst"),
             Self::Recovery => f.write_str("Recovery"),
@@ -493,7 +493,7 @@ impl core::fmt::Display for CryptoErrorKind {
 /// `crypto-key-reason` (`shared/schemas/crypto-errors.cddl`). An error family: its kinds are [`CryptoKeyReasonKind`].
 ///
 /// Why a key of the right length is not a key (signing.md section 1), checked in this order: an ECDSA key's tag, the
-/// point's encoding, the identity, the subgroup.
+/// point's encoding (with BLS's subgroup), the identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CryptoKeyReason {
     /// A secret key's scalar outside its scheme's range: \[1, n) for ECDSA and BIP-340, \[1, r) for BLS, a canonical
@@ -510,18 +510,19 @@ pub enum CryptoKeyReason {
         scheme: SigningScheme,
     },
     /// A verifying key that is no point's encoding: an x with no curve point (ECDSA, BIP-340), a y with no point
-    /// (Ed25519), a non-canonical ristretto255 encoding, or bytes that are not a compressed G1 point (BLS).
+    /// (Ed25519), a non-canonical ristretto255 encoding.
     NotAPoint {
+        /// The scheme.
+        scheme: SigningScheme,
+    },
+    /// Coarse: a BLS verifying key that is no compressed G1 point, or a point outside G1's order-r subgroup. The BLS
+    /// libraries (blst, noble) check the subgroup while decoding, so no SDK tells the two apart.
+    NotInGroup {
         /// The scheme.
         scheme: SigningScheme,
     },
     /// A verifying key that is the identity (ristretto255, BLS).
     Identity {
-        /// The scheme.
-        scheme: SigningScheme,
-    },
-    /// A BLS verifying key outside G1's order-r subgroup.
-    OutsideSubgroup {
         /// The scheme.
         scheme: SigningScheme,
     },
@@ -550,8 +551,8 @@ impl CryptoKeyReason {
             Self::Ed25519Bip32Scalar => CryptoKeyReasonKind::Ed25519Bip32Scalar,
             Self::NotCompressed { .. } => CryptoKeyReasonKind::NotCompressed,
             Self::NotAPoint { .. } => CryptoKeyReasonKind::NotAPoint,
+            Self::NotInGroup { .. } => CryptoKeyReasonKind::NotInGroup,
             Self::Identity { .. } => CryptoKeyReasonKind::Identity,
-            Self::OutsideSubgroup { .. } => CryptoKeyReasonKind::OutsideSubgroup,
             Self::Eip2333SeedLength { .. } => CryptoKeyReasonKind::Eip2333SeedLength,
             Self::Eip2333Index => CryptoKeyReasonKind::Eip2333Index,
             Self::ZeroNonce => CryptoKeyReasonKind::ZeroNonce,
@@ -567,8 +568,8 @@ impl core::fmt::Display for CryptoKeyReason {
             Self::Ed25519Bip32Scalar => f.write_str("Ed25519Bip32Scalar"),
             Self::NotCompressed { scheme: a0 } => write!(f, "NotCompressed (scheme: {a0:?})"),
             Self::NotAPoint { scheme: a0 } => write!(f, "NotAPoint (scheme: {a0:?})"),
+            Self::NotInGroup { scheme: a0 } => write!(f, "NotInGroup (scheme: {a0:?})"),
             Self::Identity { scheme: a0 } => write!(f, "Identity (scheme: {a0:?})"),
-            Self::OutsideSubgroup { scheme: a0 } => write!(f, "OutsideSubgroup (scheme: {a0:?})"),
             Self::Eip2333SeedLength { actual: a0 } => write!(f, "Eip2333SeedLength (actual: {a0})"),
             Self::Eip2333Index => f.write_str("Eip2333Index"),
             Self::ZeroNonce => f.write_str("ZeroNonce"),
@@ -598,12 +599,12 @@ impl c::Model for CryptoKeyReason {
                 c::field("kind", &c::LiteralText("NotAPoint"), &(), inner)?,
                 c::field("scheme", &c::ModelOf::<SigningScheme>::NEW, a0, inner)?,
             ]),
-            Self::Identity { scheme: a0 } => c::record([
-                c::field("kind", &c::LiteralText("Identity"), &(), inner)?,
+            Self::NotInGroup { scheme: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NotInGroup"), &(), inner)?,
                 c::field("scheme", &c::ModelOf::<SigningScheme>::NEW, a0, inner)?,
             ]),
-            Self::OutsideSubgroup { scheme: a0 } => c::record([
-                c::field("kind", &c::LiteralText("OutsideSubgroup"), &(), inner)?,
+            Self::Identity { scheme: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Identity"), &(), inner)?,
                 c::field("scheme", &c::ModelOf::<SigningScheme>::NEW, a0, inner)?,
             ]),
             Self::Eip2333SeedLength { actual: a0 } => c::record([
@@ -624,7 +625,7 @@ impl c::Model for CryptoKeyReason {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["ScalarRange", "Ed25519Bip32Scalar", "NotCompressed", "NotAPoint", "Identity", "OutsideSubgroup", "Eip2333SeedLength", "Eip2333Index", "ZeroNonce", "Recovery"])? {
+        match c::kind_of(value, &["ScalarRange", "Ed25519Bip32Scalar", "NotCompressed", "NotAPoint", "NotInGroup", "Identity", "Eip2333SeedLength", "Eip2333Index", "ZeroNonce", "Recovery"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "scheme"])?;
                 let f0 = fields.required("scheme", &c::ModelOf::<SigningScheme>::NEW)?;
@@ -644,12 +645,12 @@ impl c::Model for CryptoKeyReason {
             4 => {
                 let fields = c::Fields::of(value, &["kind", "scheme"])?;
                 let f0 = fields.required("scheme", &c::ModelOf::<SigningScheme>::NEW)?;
-                Ok(Self::Identity { scheme: f0 })
+                Ok(Self::NotInGroup { scheme: f0 })
             },
             5 => {
                 let fields = c::Fields::of(value, &["kind", "scheme"])?;
                 let f0 = fields.required("scheme", &c::ModelOf::<SigningScheme>::NEW)?;
-                Ok(Self::OutsideSubgroup { scheme: f0 })
+                Ok(Self::Identity { scheme: f0 })
             },
             6 => {
                 let fields = c::Fields::of(value, &["kind", "actual"])?;
@@ -684,10 +685,10 @@ pub enum CryptoKeyReasonKind {
     NotCompressed,
     /// The text `NotAPoint`.
     NotAPoint,
+    /// The text `NotInGroup`.
+    NotInGroup,
     /// The text `Identity`.
     Identity,
-    /// The text `OutsideSubgroup`.
-    OutsideSubgroup,
     /// The text `Eip2333SeedLength`.
     Eip2333SeedLength,
     /// The text `Eip2333Index`.
@@ -705,8 +706,8 @@ impl c::Model for CryptoKeyReasonKind {
             Self::Ed25519Bip32Scalar => Ok(c::Value::text("Ed25519Bip32Scalar")),
             Self::NotCompressed => Ok(c::Value::text("NotCompressed")),
             Self::NotAPoint => Ok(c::Value::text("NotAPoint")),
+            Self::NotInGroup => Ok(c::Value::text("NotInGroup")),
             Self::Identity => Ok(c::Value::text("Identity")),
-            Self::OutsideSubgroup => Ok(c::Value::text("OutsideSubgroup")),
             Self::Eip2333SeedLength => Ok(c::Value::text("Eip2333SeedLength")),
             Self::Eip2333Index => Ok(c::Value::text("Eip2333Index")),
             Self::ZeroNonce => Ok(c::Value::text("ZeroNonce")),
@@ -715,13 +716,13 @@ impl c::Model for CryptoKeyReasonKind {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["ScalarRange", "Ed25519Bip32Scalar", "NotCompressed", "NotAPoint", "Identity", "OutsideSubgroup", "Eip2333SeedLength", "Eip2333Index", "ZeroNonce", "Recovery"])? {
+        match c::select_alternative(value, &[], &["ScalarRange", "Ed25519Bip32Scalar", "NotCompressed", "NotAPoint", "NotInGroup", "Identity", "Eip2333SeedLength", "Eip2333Index", "ZeroNonce", "Recovery"])? {
             0 => Ok(Self::ScalarRange),
             1 => Ok(Self::Ed25519Bip32Scalar),
             2 => Ok(Self::NotCompressed),
             3 => Ok(Self::NotAPoint),
-            4 => Ok(Self::Identity),
-            5 => Ok(Self::OutsideSubgroup),
+            4 => Ok(Self::NotInGroup),
+            5 => Ok(Self::Identity),
             6 => Ok(Self::Eip2333SeedLength),
             7 => Ok(Self::Eip2333Index),
             8 => Ok(Self::ZeroNonce),
@@ -732,7 +733,7 @@ impl c::Model for CryptoKeyReasonKind {
 
 impl CryptoKeyReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 10] = [Self::ScalarRange, Self::Ed25519Bip32Scalar, Self::NotCompressed, Self::NotAPoint, Self::Identity, Self::OutsideSubgroup, Self::Eip2333SeedLength, Self::Eip2333Index, Self::ZeroNonce, Self::Recovery];
+    pub const ALL: [Self; 10] = [Self::ScalarRange, Self::Ed25519Bip32Scalar, Self::NotCompressed, Self::NotAPoint, Self::NotInGroup, Self::Identity, Self::Eip2333SeedLength, Self::Eip2333Index, Self::ZeroNonce, Self::Recovery];
 }
 
 impl core::fmt::Display for CryptoKeyReasonKind {
@@ -742,8 +743,8 @@ impl core::fmt::Display for CryptoKeyReasonKind {
             Self::Ed25519Bip32Scalar => f.write_str("Ed25519Bip32Scalar"),
             Self::NotCompressed => f.write_str("NotCompressed"),
             Self::NotAPoint => f.write_str("NotAPoint"),
+            Self::NotInGroup => f.write_str("NotInGroup"),
             Self::Identity => f.write_str("Identity"),
-            Self::OutsideSubgroup => f.write_str("OutsideSubgroup"),
             Self::Eip2333SeedLength => f.write_str("Eip2333SeedLength"),
             Self::Eip2333Index => f.write_str("Eip2333Index"),
             Self::ZeroNonce => f.write_str("ZeroNonce"),
@@ -988,7 +989,8 @@ impl core::fmt::Display for CryptoSubjectKind {
 /// `derivation-reason` (`shared/schemas/crypto-errors.cddl`). An error family: its kinds are [`DerivationReasonKind`].
 ///
 /// Why an HD derivation is refused (signing.md sections 2.2 to 2.4 and 3), its arguments checked before any key is
-/// derived: the index, the seed, root or chain code, the index's hardening, then the derivation itself.
+/// derived, in argument order (conformance.md section 5): a seed's or root's length; for public derivation the chain
+/// code's length, then the index's hardening, then the key's point; then the derivation itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DerivationReason {
     /// A child index of 2^31 or more (in TypeScript, also a number that is not an integer in \[0, 2^31)).
@@ -2176,8 +2178,8 @@ impl core::fmt::Display for MnemonicReasonKind {
 ///
 /// Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
 /// a lone surrogate (signing.md section 2.1); text other than ASCII on a runtime whose NFKD is older than Unicode 15.0
-/// (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; only
-/// TypeScript and Python can be given one).
+/// (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; a host
+/// whose text can hold one: the reference's, TypeScript's, Python's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PassphraseReason {
     /// The text `unassignedCodePoint`.
@@ -2713,12 +2715,9 @@ impl core::fmt::Display for VrfErrorKind {
 /// each word's code points in order, then (normalised) the words together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WordListReason {
-    /// A phrase separator parsing does not split on (one ASCII whitespace character or U+3000).
-    Separator {
-        /// Its length in UTF-16 code units when it is more than one character, refused by its length before it is read (only
-        /// TypeScript takes a separator as text of any length).
-        length: Option<u64>,
-    },
+    /// A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. One that is not one code point
+    /// is refused by its length, before it is read, and InvalidWordList names it only when it is one code point.
+    Separator,
     /// Not 2048 words.
     Count {
         /// The number of words.
@@ -2744,7 +2743,7 @@ impl WordListReason {
     /// This error's kind.
     pub const fn kind(&self) -> WordListReasonKind {
         match self {
-            Self::Separator { .. } => WordListReasonKind::Separator,
+            Self::Separator => WordListReasonKind::Separator,
             Self::Count { .. } => WordListReasonKind::Count,
             Self::UnassignedCodePoint { .. } => WordListReasonKind::UnassignedCodePoint,
             Self::RuntimeUnicode { .. } => WordListReasonKind::RuntimeUnicode,
@@ -2757,7 +2756,7 @@ impl WordListReason {
 impl core::fmt::Display for WordListReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Separator { length: a0 } => write!(f, "Separator (length: {a0:?})"),
+            Self::Separator => f.write_str("Separator"),
             Self::Count { actual: a0 } => write!(f, "Count (actual: {a0})"),
             Self::UnassignedCodePoint { word: a0 } => write!(f, "UnassignedCodePoint (word: {a0})"),
             Self::RuntimeUnicode { word: a0 } => write!(f, "RuntimeUnicode (word: {a0})"),
@@ -2773,9 +2772,8 @@ impl c::Model for WordListReason {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         let inner = c::nested(depth)?;
         match self {
-            Self::Separator { length: a0 } => c::record([
+            Self::Separator => c::record([
                 c::field("kind", &c::LiteralText("Separator"), &(), inner)?,
-                c::optional_field("length", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0.as_ref(), inner)?,
             ]),
             Self::Count { actual: a0 } => c::record([
                 c::field("kind", &c::LiteralText("Count"), &(), inner)?,
@@ -2800,11 +2798,7 @@ impl c::Model for WordListReason {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::kind_of(value, &["Separator", "Count", "UnassignedCodePoint", "RuntimeUnicode", "InvalidWords", "MissingResource"])? {
-            0 => {
-                let fields = c::Fields::of(value, &["kind", "length"])?;
-                let f0 = fields.optional("length", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::Separator { length: f0 })
-            },
+            0 => c::Fields::of(value, &["kind"]).map(|_| Self::Separator),
             1 => {
                 let fields = c::Fields::of(value, &["kind", "actual"])?;
                 let f0 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;

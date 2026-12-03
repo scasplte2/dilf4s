@@ -66,7 +66,7 @@ public class SigningVectorsTest {
   @Test
   void verification() {
     final List<Value.Map> rows = rows(signing, "verification");
-    assertEquals(676, rows.size());
+    assertEquals(678, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
       final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
@@ -93,7 +93,7 @@ public class SigningVectorsTest {
   @Test
   void p256VerifyingKeyDecoding() {
     final List<Value.Map> all = rows(signing, "keyDecoding");
-    assertEquals(103, all.size());
+    assertEquals(105, all.size());
     final List<Value.Map> rows = all.stream()
       .filter(r -> label(Labels.KeyPart.values(), str(r, "part")) == Labels.KeyPart.VERIFYING_KEY)
       .filter(r -> find(Labels.Scheme.values(), str(r, "scheme")).filter(s -> s == Labels.Scheme.P256).isPresent())
@@ -221,10 +221,10 @@ public class SigningVectorsTest {
       all.stream().collect(Collectors.groupingBy(SigningVectorsTest::check, Collectors.counting())),
       "the rows of each check"
     );
-    // the binding has no Icarus public-child derivation: the one such row, by name and the refusal it records
+    // the binding has no Icarus public-child derivation: the one such row, by name and the whole refusal it records
     assertEquals(
-      List.of(Map.entry("hardened", KeyError.Kind.INVALID_DERIVATION)),
-      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), kind(KEY_KINDS, str(map(get(r, "error")), "kind")))).toList(),
+      List.of(Map.entry("hardened", WireViews.of(new KeyError.InvalidDerivation(new KeyError.DerivationReason.PrivateKeyRequired())))),
+      all.stream().filter(r -> check(r) == Labels.KeyCheck.ICARUS_PUBLIC).map(r -> Map.entry(str(r, "name"), get(r, "error"))).toList(),
       "the rows left out"
     );
     // the word-list rows are exactly the named refusals, checked before any row runs and looks its refusal up by name

@@ -75,27 +75,44 @@ final class WireViews {
       case CryptoError.EncodingReason.EcdsaScalarRange x -> family("ScalarRange");
       case CryptoError.EncodingReason.HighS x -> family("HighS");
       case CryptoError.EncodingReason.RistrettoLength x -> family("Width", "expected", integer(64), "actual", integer(x.actual()));
-      case CryptoError.EncodingReason.RistrettoElement x ->
-        x.cause() instanceof CryptoError.DecodeFailure.Identity ? family("Identity") : family("NotAPoint");
+      case CryptoError.EncodingReason.RistrettoElement x -> identity(x.cause()) ? family("Identity") : family("NotAPoint");
       case CryptoError.EncodingReason.RistrettoScalar x -> family("ScalarRange");
-      case CryptoError.EncodingReason.BlsDecode x -> family("NotAPoint");
-      case CryptoError.EncodingReason.OutsideG2 x -> family("OutsideSubgroup");
+      // a BLS signature's subgroup is checked while it decodes: one coarse reason
+      case CryptoError.EncodingReason.BlsDecode x -> family("NotInGroup");
+      case CryptoError.EncodingReason.OutsideG2 x -> family("NotInGroup");
       case CryptoError.EncodingReason.EmptyAggregate x -> family("EmptyAggregate");
       case CryptoError.EncodingReason.InvalidDst x -> family("InvalidDst");
       case CryptoError.EncodingReason.Recovery x -> family("Recovery", "error", recovery(x.cause()));
     };
   }
 
+  /** Whether a decoder refused the identity: every other decode failure is a non-point. */
+  private static boolean identity(CryptoError.DecodeFailure f) {
+    return switch (f) {
+      case CryptoError.DecodeFailure.Identity x -> true;
+      case CryptoError.DecodeFailure.Foreign x -> false;
+      case CryptoError.DecodeFailure.Backend x -> false;
+      case CryptoError.DecodeFailure.ZeroScalar x -> false;
+    };
+  }
+
+  /** A verifying key that is no point; for BLS, one coarse reason with a point outside G1's subgroup. */
+  private static Value.Map notAPoint(CryptoError.Scheme s) {
+    return switch (s) {
+      case BLS -> family("NotInGroup", "scheme", scheme(s));
+      case ED25519, ED25519_BIP32, SECP256K1_ECDSA, BIP340, TAGGED_SCHNORR, P256, RISTRETTO255 -> family("NotAPoint", "scheme", scheme(s));
+    };
+  }
+
   static Value.Map keyReason(CryptoError.KeyReason r) {
     return switch (r) {
       case CryptoError.KeyReason.ScalarRange x -> family("ScalarRange", "scheme", scheme(x.scheme()));
-      case CryptoError.KeyReason.InvalidPoint x -> family("NotAPoint", "scheme", scheme(x.scheme()));
+      case CryptoError.KeyReason.InvalidPoint x -> notAPoint(x.scheme());
       case CryptoError.KeyReason.CompressedPoint x -> family("NotCompressed", "scheme", scheme(x.scheme()));
-      case CryptoError.KeyReason.Decode x ->
-        family(x.cause() instanceof CryptoError.DecodeFailure.Identity ? "Identity" : "NotAPoint", "scheme", scheme(x.scheme()));
+      case CryptoError.KeyReason.Decode x -> identity(x.cause()) ? family("Identity", "scheme", scheme(x.scheme())) : notAPoint(x.scheme());
       case CryptoError.KeyReason.ScalarDecode x -> family("ScalarRange", "scheme", scheme(x.scheme()));
       case CryptoError.KeyReason.Ed25519Bip32Scalar x -> family("Ed25519Bip32Scalar");
-      case CryptoError.KeyReason.BlsSubgroup x -> family("OutsideSubgroup", "scheme", scheme(CryptoError.Scheme.BLS));
+      case CryptoError.KeyReason.BlsSubgroup x -> notAPoint(CryptoError.Scheme.BLS);
       case CryptoError.KeyReason.Eip2333SeedLength x -> family("Eip2333SeedLength", "actual", integer(x.actual()));
       case CryptoError.KeyReason.Eip2333Index x -> family("Eip2333Index");
       case CryptoError.KeyReason.Recovery x -> family("Recovery", "error", recovery(x.cause()));

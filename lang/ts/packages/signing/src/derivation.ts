@@ -342,8 +342,9 @@ function publicChildArgs(scheme: SchemeName, key: unknown, chainCode: unknown, i
   if (view === undefined) return err(expected("a Uint8Array chain code"));
   const i = indexArg(index);
   if (!i.ok) return i;
-  if (i.value.hardened) return err(invalid({ kind: "PrivateKeyRequired" }));
-  return typeof view !== "number" && view.length === 32 ? ok([k.value, Uint8Array.from(view), i.value]) : err(chainCodeLength(typeof view === "number" ? view : view.length));
+  // in argument order (conformance.md section 5): the chain code's length, then the index's hardening
+  if (typeof view === "number" || view.length !== 32) return err(chainCodeLength(typeof view === "number" ? view : view.length));
+  return i.value.hardened ? err(invalid({ kind: "PrivateKeyRequired" })) : ok([k.value, Uint8Array.from(view), i.value]);
 }
 
 /** BIP32 for secp256k1 (private CKDpriv and public CKDpub). */

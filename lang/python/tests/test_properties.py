@@ -491,8 +491,8 @@ def test_a_word_list_of_another_count_is_refused_by_rust_from_its_count_alone() 
     assert isinstance(signing.WordList.of(untyped([1] * 2048)), Err), "2048 are read"
     assert signing.WordList.of(untyped([1] * 2048)) == Err(canonical.TypeMismatch(reason="expected a str"))
     assert signing.WordList.of(["x"] * 5, untyped("ab")) == Err(
-        canonical.TypeMismatch(reason="expected one separator character")
-    ), "the separator first, as Rust checks it first"
+        key_errors.InvalidWordList(reason=word_list_reason.Separator(), separator=None)
+    ), "the separator first, by its length, as Rust checks it first"
 
 
 def test_a_connective_is_refused_as_rust_refuses_it() -> None:
@@ -617,7 +617,7 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
         repr(word_list_reason.Count(actual=2_000_000)),
         "expected 5 public inputs, got 2000000",
         "a connective has at most 255 children",
-        repr(word_list_reason.Separator(length=None)),
+        repr(word_list_reason.Separator()),
         repr(word_list_reason.InvalidWords()),
         "a digest is 32 bytes, got 1000000",
         "a G1 point must be 64 bytes, got 1000000",

@@ -63,7 +63,8 @@ switch (backends) {
   value: `LoadError.Failed`. A native library that does not link raises a `LinkageError` (`UnsatisfiedLinkError`,
   `ExceptionInInitializerError`), which the effect runtime treats as fatal and rethrows. The one `catch` in the library,
   around that one call, turns it into `LoadError.Unlinked`. Nothing broader is caught: a `VirtualMachineError` is the
-  JVM's own. Either refusal names the backend, and the throwable's class and message, bounded to 256 code points.
+  JVM's own. Either refusal names the backend and keeps the throwable whole as its `cause()`; `message()` renders
+  both, for presentation only.
 - **Once per process.** The outcome, success or refusal, is kept in a lazy holder (the JVM initialises it once,
   thread-safely, on the first call), and every call returns it. A failed native class initialiser cannot be run
   again: a second attempt would throw `NoClassDefFoundError`, so a refusal is never retried.

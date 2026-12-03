@@ -166,8 +166,8 @@ coverage: `lang/scala/crypto/t/CryptoRefusalCoverageSuite.scala:195`.
 | `bip32Secp256k1`, with `publicDerivation` | gated | gated, `rs/signing/tests/signing_vectors.rs:153` | gated, `ts/signing/test/derivation.test.ts:288` |
 | `ed25519Bip32` (Icarus) | gated | gated, `rs/signing/tests/signing_vectors.rs:153`; `rs/signing/tests/verification_vectors.rs:71` | gated, `ts/signing/test/derivation.test.ts:332` |
 | `blsPop` (3) | gated | gated, `rs/signing/tests/signing_vectors.rs:123`; `rs/signing/tests/verification_vectors.rs:100`. Guest: verification | gated, `ts/signing/test/signing-conformance.test.ts:301` |
-| `verification` (676): verdicts, or the part refused and its whole `CryptoError` (subject and typed reason) | gated | gated, `rs/signing/tests/verification_vectors.rs:44`. Coverage: `:115`. Guest: verdicts, and a refusal's kind but not the part refused (it verifies the pair in one call; `rs/zk/cases/src/vectors.rs:153`) | gated, `ts/signing/test/signing-conformance.test.ts:144`. Coverage: `:221` |
-| `keyDecoding` (103): `accepted`, or the whole `CryptoError` | gated | gated, `rs/signing/tests/signing_vectors.rs:236` (signing keys), `rs/signing/tests/verification_vectors.rs:136` (verifying keys) | gated, `ts/signing/test/signing-conformance.test.ts:257` |
+| `verification` (678): verdicts, or the part refused and its whole `CryptoError` (subject and typed reason) | gated | gated, `rs/signing/tests/verification_vectors.rs:44`. Coverage: `:115`. Guest: verdicts, and a refusal's kind but not the part refused (it verifies the pair in one call; `rs/zk/cases/src/vectors.rs:153`) | gated, `ts/signing/test/signing-conformance.test.ts:144`. Coverage: `:221` |
+| `keyDecoding` (105): `accepted`, or the whole `CryptoError` | gated | gated, `rs/signing/tests/signing_vectors.rs:236` (signing keys), `rs/signing/tests/verification_vectors.rs:136` (verifying keys) | gated, `ts/signing/test/signing-conformance.test.ts:257` |
 | `paths` (54): the whole `InvalidPath` (refusal, segment, digits) | gated | gated, `rs/signing/tests/verification_vectors.rs:157`. Coverage: `:176` | gated, `ts/signing/test/signing-conformance.test.ts:274` |
 | `keyRefusals` (23): each whole `KeyError` (typed reason, positions and sizes) | gated | gated, `rs/signing/tests/signing_vectors.rs:288`. Coverage: `:302` | gated, `ts/signing/test/signing-conformance.test.ts:211` |
 
@@ -294,9 +294,10 @@ precompile example and an invalid recovery ID (`rs/zk/cases/src/vectors.rs:189`,
 `key-error`), and every SDK gives it exactly. Reconciling the SDKs to the reference's check order changed these:
 
 - Rust split its ECDSA signature refusal into `ScalarRange` and `HighS`, as TypeScript and the reference (which merged
-  them) now do; and its BLS verifying key into `NotAPoint`, `Identity` and `OutsideSubgroup`, in `KeyValidate`'s order
-  (it refused a point outside G1 as one that does not decode). TypeScript and the reference had merged the identity
-  with the subgroup check.
+  them) now do. A BLS verifying key or signature that is no point or a point outside its subgroup is one `Coarse:`
+  reason, `NotInGroup`: noble checks the subgroup while decoding, and blst refuses the order-3 point with `x = 0` while
+  decoding, so neither can tell the two apart; the identity key is `Identity` everywhere (the reference and TypeScript
+  had merged it with the subgroup check). Rows pin a point outside G1 (two) and one outside G2.
 - The ristretto255 decoders of Rust and TypeScript tell a non-canonical encoding (`NotAPoint`) from the identity
   (`Identity`), then `z` (`ScalarRange`), as the reference does.
 - BIP32's master key is checked for `I[0:32] < n` (`TweakRange`) before zero (`ZeroKey`) in every SDK; the reference
@@ -307,10 +308,18 @@ precompile example and an invalid recovery ID (`rs/zk/cases/src/vectors.rs:189`,
   `BackendFailure` (`hkdfExpand`, `ecdsaSign`); BIP-340's zero nonce is `InvalidKey` `ZeroNonce`. No input is known to
   reach any of them.
 - TypeScript refuses a word-list separator, word array or word of the wrong type as `TypeMismatch`, as every other
-  argument, not as `InvalidWordList`; an Icarus passphrase holding a lone surrogate is `InvalidPassphrase`
-  `loneSurrogate` in TypeScript and Python (it was `InvalidDerivation` and a `TypeMismatch`).
+  argument, not as `InvalidWordList`; a separator is one code point in TypeScript and Python alike (TypeScript counted
+  UTF-16 units), and any other text is `Separator` without a preview. An Icarus passphrase holding a lone surrogate is
+  `InvalidPassphrase` `loneSurrogate` in the reference, TypeScript and Python (the reference substituted `?`,
+  TypeScript gave `InvalidDerivation`, Python a `TypeMismatch`).
 - Python's own refusals (a phrase or passphrase holding a surrogate, a word list's count, code points and distinct
-  words) give the Rust SDK's typed reasons.
+  words, a separator, randomness of another width, an EIP-2333 index past 32 bits) give the Rust SDK's typed reasons,
+  not `TypeMismatch`.
+- Public derivation checks its arguments in their order (conformance.md section 5): the chain code's width, then the
+  index's hardening (the reference and TypeScript checked the hardening first), then the parent key's point; the raw
+  bindings (Java, Python) check the key's width first and decode it last, and report its refusal as
+  `InvalidDerivation` `Crypto` (Python gave the bare `CryptoError`). A BIP32 zero sum or identity child is `ZeroKey` in
+  the reference only when confirmed; another libsecp256k1 failure is `Crypto`.
 
 TypeScript alone gives `RuntimeUnicode` (text other than ASCII on a runtime whose NFKD predates Unicode 15.0), and the
 reference alone `MissingResource`; no row holds either.

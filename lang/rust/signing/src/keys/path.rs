@@ -76,21 +76,26 @@ pub const MAX_DEPTH: usize = dilf4s_core::generated::limits::as_usize::PATH_MAX_
 /// path and never holds more than [`MAX_DEPTH`] indices. The error names a segment by its position (0 is the first
 /// after `m`) and, past the digit bound, its number of digits; never by its text.
 pub fn parse(path: &str) -> Result<Vec<ChildIndex>, PathError> {
-    let mut segments = path.split('/');
-    if segments.next() != Some("m") {
-        return Err(PathError { refusal: PathRefusal::MissingMaster, segment: None, digits: None });
+    if path == "m" {
+        return Ok(Vec::new());
     }
-    // collecting into a Result stops at the first error, so a long path is never split past segment MAX_DEPTH
-    segments
-        .enumerate()
-        .map(|(at, segment)| {
-            if at < MAX_DEPTH {
-                parse_segment(segment, at)
-            } else {
-                Err(PathError { refusal: PathRefusal::TooDeep, segment: None, digits: None })
-            }
-        })
-        .collect()
+    let Some(mut rest) = path.strip_prefix("m/") else {
+        return Err(PathError { refusal: PathRefusal::MissingMaster, segment: None, digits: None });
+    };
+    let mut out = Vec::new();
+    loop {
+        // segment MAX_DEPTH is refused before its text is looked at, so a long path is never scanned past it
+        let at = out.len();
+        if at >= MAX_DEPTH {
+            return Err(PathError { refusal: PathRefusal::TooDeep, segment: None, digits: None });
+        }
+        let (segment, next) = rest.split_once('/').map_or((rest, None), |(s, n)| (s, Some(n)));
+        out.push(parse_segment(segment, at)?);
+        match next {
+            Some(n) => rest = n,
+            None => return Ok(out),
+        }
+    }
 }
 
 fn parse_segment(segment: &str, at: usize) -> Result<ChildIndex, PathError> {

@@ -70,6 +70,8 @@ them. Every other field is informative. The normative fields are:
 | JLVM | `Crypto` | `cause`, when it has one: the cryptographic family whose refusal it wraps and that family's kind (`Sigma.InvalidPoint`, §1), never the inner error's fields (`jlvm.md` §3) |
 | hash | `InvalidHex` | `offset`: the position of the first character that is not an ASCII hex digit, or the text's length when its digits are odd in number (`canonical-encoding.md` §4); every character before it is ASCII, so it is the same in UTF-8 bytes, UTF-16 units and code points |
 | hash | `InvalidExpansion` | `refusal`: `emptyDst` or `outputLength`, checked in that order (`canonical-encoding.md` §4) |
+| signatures and their keys | every `CryptoError` kind | the whole error (`subject` and `reason`, `crypto-errors.cddl`): `signing_v1.json` records it (§2) |
+| key derivation | every `KeyError` kind | the whole error (its typed reason; `InvalidPath`'s `refusal`, `segment` and `digits`): `signing_v1.json` records it (§2) |
 | every other kind | | none: the kind alone |
 
 A field is normative only when every implementation can produce it exactly at no more cost than the refusal itself:

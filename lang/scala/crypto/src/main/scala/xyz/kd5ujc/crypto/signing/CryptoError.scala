@@ -165,6 +165,23 @@ object CryptoError {
 
   private def scheme(s: Scheme): wire.SigningScheme = WireProjection[Scheme, wire.SigningScheme].wire(s)
 
+  /** Whether a decoder refused the identity: every other decode failure is a non-point. */
+  private def identity(f: DecodeFailure): Boolean = f match {
+    case DecodeFailure.Identity                                                         => true
+    case DecodeFailure.Foreign(_) | DecodeFailure.Backend(_) | DecodeFailure.ZeroScalar => false
+  }
+
+  /**
+   * A verifying key that is no point: for BLS, one coarse reason with a point outside G1's subgroup, which blst and noble
+   * check while decoding.
+   */
+  private def notAPoint(s: Scheme): wire.CryptoKeyReason = s match {
+    case Scheme.Bls => wire.CryptoKeyReason.NotInGroup(scheme(s))
+    case Scheme.Ed25519 | Scheme.Ed25519Bip32 | Scheme.Secp256k1Ecdsa | Scheme.Bip340 | Scheme.TaggedSchnorr | Scheme.P256 |
+        Scheme.Ristretto255 =>
+      wire.CryptoKeyReason.NotAPoint(scheme(s))
+  }
+
   /** What refused bytes were read as. */
   given WireProjection[Subject, wire.CryptoSubject] = {
     case Subject.SigningKey(s)             => wire.CryptoSubject.SigningKey(scheme(s))
@@ -207,33 +224,32 @@ object CryptoError {
    * native, and a ristretto255 signature of the wrong length is a width like any other.
    */
   given WireProjection[EncodingReason, wire.CryptoEncodingReason] = {
-    case EncodingReason.Length(expected, actual)                 => wire.CryptoEncodingReason.Width(expected, actual)
-    case EncodingReason.EcdsaScalarRange                         => wire.CryptoEncodingReason.ScalarRange
-    case EncodingReason.HighS                                    => wire.CryptoEncodingReason.HighS
-    case EncodingReason.RistrettoLength(actual)                  => wire.CryptoEncodingReason.Width(64, actual)
-    case EncodingReason.RistrettoElement(DecodeFailure.Identity) => wire.CryptoEncodingReason.Identity
-    case EncodingReason.RistrettoElement(_)                      => wire.CryptoEncodingReason.NotAPoint
-    case EncodingReason.RistrettoScalar(_)                       => wire.CryptoEncodingReason.ScalarRange
-    case EncodingReason.BlsDecode(_)                             => wire.CryptoEncodingReason.NotAPoint
-    case EncodingReason.OutsideG2                                => wire.CryptoEncodingReason.OutsideSubgroup
-    case EncodingReason.EmptyAggregate                           => wire.CryptoEncodingReason.EmptyAggregate
-    case EncodingReason.InvalidDst                               => wire.CryptoEncodingReason.InvalidDst
-    case EncodingReason.Recovery(cause)                          => wire.CryptoEncodingReason.Recovery(Ecrecover.Error.view(cause))
+    case EncodingReason.Length(expected, actual) => wire.CryptoEncodingReason.Width(expected, actual)
+    case EncodingReason.EcdsaScalarRange         => wire.CryptoEncodingReason.ScalarRange
+    case EncodingReason.HighS                    => wire.CryptoEncodingReason.HighS
+    case EncodingReason.RistrettoLength(actual)  => wire.CryptoEncodingReason.Width(64, actual)
+    case EncodingReason.RistrettoElement(cause) =>
+      if (identity(cause)) wire.CryptoEncodingReason.Identity else wire.CryptoEncodingReason.NotAPoint
+    case EncodingReason.RistrettoScalar(_) => wire.CryptoEncodingReason.ScalarRange
+    // a BLS signature's subgroup is checked while it decodes: one coarse reason
+    case EncodingReason.BlsDecode(_) | EncodingReason.OutsideG2 => wire.CryptoEncodingReason.NotInGroup
+    case EncodingReason.EmptyAggregate                          => wire.CryptoEncodingReason.EmptyAggregate
+    case EncodingReason.InvalidDst                              => wire.CryptoEncodingReason.InvalidDst
+    case EncodingReason.Recovery(cause)                         => wire.CryptoEncodingReason.Recovery(Ecrecover.Error.view(cause))
   }
 
   /** Why a key is not a key, in the spec's terms: a decoder's own refusal stays native. */
   given WireProjection[KeyReason, wire.CryptoKeyReason] = {
-    case KeyReason.ScalarRange(s)                    => wire.CryptoKeyReason.ScalarRange(scheme(s))
-    case KeyReason.InvalidPoint(s)                   => wire.CryptoKeyReason.NotAPoint(scheme(s))
-    case KeyReason.CompressedPoint(s)                => wire.CryptoKeyReason.NotCompressed(scheme(s))
-    case KeyReason.Decode(s, DecodeFailure.Identity) => wire.CryptoKeyReason.Identity(scheme(s))
-    case KeyReason.Decode(s, _)                      => wire.CryptoKeyReason.NotAPoint(scheme(s))
-    case KeyReason.ScalarDecode(s, _)                => wire.CryptoKeyReason.ScalarRange(scheme(s))
-    case KeyReason.Ed25519Bip32Scalar                => wire.CryptoKeyReason.Ed25519Bip32Scalar
-    case KeyReason.BlsSubgroup                       => wire.CryptoKeyReason.OutsideSubgroup(wire.SigningScheme.Bls12381Pop)
-    case KeyReason.Eip2333SeedLength(actual)         => wire.CryptoKeyReason.Eip2333SeedLength(actual)
-    case KeyReason.Eip2333Index(_)                   => wire.CryptoKeyReason.Eip2333Index
-    case KeyReason.Recovery(cause)                   => wire.CryptoKeyReason.Recovery(Ecrecover.Error.view(cause))
+    case KeyReason.ScalarRange(s)            => wire.CryptoKeyReason.ScalarRange(scheme(s))
+    case KeyReason.InvalidPoint(s)           => notAPoint(s)
+    case KeyReason.CompressedPoint(s)        => wire.CryptoKeyReason.NotCompressed(scheme(s))
+    case KeyReason.Decode(s, cause)          => if (identity(cause)) wire.CryptoKeyReason.Identity(scheme(s)) else notAPoint(s)
+    case KeyReason.ScalarDecode(s, _)        => wire.CryptoKeyReason.ScalarRange(scheme(s))
+    case KeyReason.Ed25519Bip32Scalar        => wire.CryptoKeyReason.Ed25519Bip32Scalar
+    case KeyReason.BlsSubgroup               => notAPoint(Scheme.Bls)
+    case KeyReason.Eip2333SeedLength(actual) => wire.CryptoKeyReason.Eip2333SeedLength(actual)
+    case KeyReason.Eip2333Index(_)           => wire.CryptoKeyReason.Eip2333Index
+    case KeyReason.Recovery(cause)           => wire.CryptoKeyReason.Recovery(Ecrecover.Error.view(cause))
   }
 
   /** The error as the schema writes it: what a vector pins (conformance.md section 2). */

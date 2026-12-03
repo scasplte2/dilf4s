@@ -178,7 +178,11 @@ describe("BIP-39", { timeout: 60_000 }, () => {
     const notText = WordList.of(ENGLISH, 32 as unknown as string);
     expect(refusalOf(notText), "a separator that is not a string, by its type").toStrictEqual(mismatch("expected a string"));
     const two = WordList.of(ENGLISH, "  ");
-    expect(refusalOf(two), "a longer one by its length alone").toStrictEqual(wordList({ kind: "Separator", length: 2 }));
+    expect(refusalOf(two), "a longer one by its length alone").toStrictEqual(wordList({ kind: "Separator" }));
+    // one code point is one character, a supplementary one included: refused as no separator, previewed
+    const astral = WordList.of(ENGLISH, "\u{1F600}");
+    expect(refusalOf(astral)).toEqual({ kind: "InvalidWordList", reason: { kind: "Separator" }, separator: Preview.of("\u{1F600}") });
+    expect(refusalOf(WordList.of(ENGLISH, "\uD800")), "a lone surrogate is no character").toStrictEqual(wordList({ kind: "Separator" }));
     // conformance.md section 8: a long separator is refused by its length, unread and never echoed
     const reads = vi.spyOn(String.prototype, "codePointAt");
     const long = WordList.of(ENGLISH, " ".repeat(1 << 20));

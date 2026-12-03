@@ -222,14 +222,21 @@ object Signatures {
     key:       Array[Byte],
     chainCode: Array[Byte],
     i:         Signing.ChildIndex
-  ): Result[Signing.PublicChild, JKeyError] =
+  ): Result[Signing.PublicChild, JKeyError] = {
+    val crypto = (e: CryptoError) => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)): KeyError
+    // in argument order (conformance.md section 5): the key's width, the chain code's, the index's range and hardening,
+    // and only then the key's point
     keys(
-      b.ecdsaCodec
-        .verifyingKey(bv(key))
-        .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)): KeyError)
-        .flatMap(vk => index(i).flatMap(new Bip32Secp256k1(b).publicChild(vk, bv(chainCode), _)))
-        .map { case (vk, cc) => new Signing.PublicChild(vk.bytes.toArray, cc.toArray) }
+      for {
+        _   <- SchemeCodec.sized(CryptoError.Subject.VerifyingKey(CryptoError.Scheme.Secp256k1Ecdsa), 33, bv(key)).leftMap(crypto)
+        _   <- ExtendedKey.chainCode(bv(chainCode))
+        idx <- index(i)
+        _   <- Either.cond(!idx.hardened, (), KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired): KeyError)
+        vk  <- b.ecdsaCodec.verifyingKey(bv(key)).leftMap(crypto)
+        out <- new Bip32Secp256k1(b).publicChild(vk, bv(chainCode), idx)
+      } yield new Signing.PublicChild(out._1.bytes.toArray, out._2.toArray)
     )
+  }
 
   // ---- BLS12-381, Ethereum's proof-of-possession profile (blst, loaded by the caller)
 

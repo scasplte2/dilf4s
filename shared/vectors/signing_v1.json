@@ -6341,7 +6341,7 @@
         "error" : {
           "kind" : "InvalidKey",
           "reason" : {
-            "kind" : "NotAPoint",
+            "kind" : "NotInGroup",
             "scheme" : "BLS12-381-PoP"
           }
         }
@@ -6358,7 +6358,7 @@
         "error" : {
           "kind" : "InvalidEncoding",
           "reason" : {
-            "kind" : "NotAPoint"
+            "kind" : "NotInGroup"
           },
           "subject" : {
             "kind" : "Signature",
@@ -6378,7 +6378,7 @@
         "error" : {
           "kind" : "InvalidKey",
           "reason" : {
-            "kind" : "NotAPoint",
+            "kind" : "NotInGroup",
             "scheme" : "BLS12-381-PoP"
           }
         }
@@ -6398,6 +6398,43 @@
             "actual" : 95,
             "expected" : 96,
             "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
+    },
+    {
+      "scheme" : "BLS12-381-PoP",
+      "name" : "key-not-in-G1",
+      "verifyingKey" : "8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "message" : "616263",
+      "signature" : "8aa7045c01536c9a17aeb42fcebb2e77c64317a930d180ac501c12587c8229fd0ba5cf392328f0fe0fd347e6013da7480457006f3ba2f8988dacad37493cb527658e5d0ca11f4cf5fc610b177df2eafda790aefa8c435726a960a0c7f56cab4b",
+      "result" : {
+        "part" : "verifyingKey",
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotInGroup",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
+    },
+    {
+      "scheme" : "BLS12-381-PoP",
+      "name" : "signature-not-in-G2",
+      "verifyingKey" : "9112a0386a2340714ba0c6d2df235377a8679c3899d03e6ef04dba7a50ef49e5a1dc93105e9374e93ed301b63487e17c",
+      "message" : "616263",
+      "signature" : "8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "result" : {
+        "part" : "signature",
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "NotInGroup"
           },
           "subject" : {
             "kind" : "Signature",
@@ -7994,7 +8031,7 @@
         "error" : {
           "kind" : "InvalidKey",
           "reason" : {
-            "kind" : "NotAPoint",
+            "kind" : "NotInGroup",
             "scheme" : "BLS12-381-PoP"
           }
         }
@@ -8009,7 +8046,37 @@
         "error" : {
           "kind" : "InvalidKey",
           "reason" : {
-            "kind" : "NotAPoint",
+            "kind" : "NotInGroup",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
+    },
+    {
+      "scheme" : "BLS12-381-PoP",
+      "name" : "not-in-G1",
+      "part" : "verifyingKey",
+      "bytes" : "8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotInGroup",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
+    },
+    {
+      "scheme" : "BLS12-381-PoP",
+      "name" : "x-zero",
+      "part" : "verifyingKey",
+      "bytes" : "800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotInGroup",
             "scheme" : "BLS12-381-PoP"
           }
         }

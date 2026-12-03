@@ -376,6 +376,7 @@ object Errors {
   private def passphraseReason(r: SK.PassphraseReason): JK.PassphraseReason =
     r match {
       case SK.PassphraseReason.UnassignedCodePoint => JK.PassphraseReason.UNASSIGNED_CODE_POINT
+      case SK.PassphraseReason.LoneSurrogate       => JK.PassphraseReason.LONE_SURROGATE
     }
 
   private def derivationReason(r: SK.DerivationReason): JK.DerivationReason =

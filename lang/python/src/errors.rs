@@ -249,7 +249,7 @@ impl Refusal for CryptoEncodingReason {
             | Self::HighS
             | Self::NotAPoint
             | Self::Identity
-            | Self::OutsideSubgroup
+            | Self::NotInGroup
             | Self::EmptyAggregate
             | Self::InvalidDst => kind!(py, m, &k),
             Self::Recovery { error } => kind!(py, m, &k, error),
@@ -265,8 +265,8 @@ impl Refusal for CryptoKeyReason {
             Self::ScalarRange { scheme }
             | Self::NotCompressed { scheme }
             | Self::NotAPoint { scheme }
-            | Self::Identity { scheme }
-            | Self::OutsideSubgroup { scheme } => kind!(py, m, &k, scheme),
+            | Self::NotInGroup { scheme }
+            | Self::Identity { scheme } => kind!(py, m, &k, scheme),
             Self::Ed25519Bip32Scalar | Self::Eip2333Index | Self::ZeroNonce => kind!(py, m, &k),
             Self::Eip2333SeedLength { actual } => kind!(py, m, &k, actual),
             Self::Recovery { error } => kind!(py, m, &k, error),
@@ -330,10 +330,9 @@ impl Refusal for WordListReason {
         let k = self.kind().to_string();
         let m = Module::WordListReason;
         match self {
-            Self::Separator { length } => kind!(py, m, &k, length),
             Self::Count { actual } => kind!(py, m, &k, actual),
             Self::UnassignedCodePoint { word } | Self::RuntimeUnicode { word } => kind!(py, m, &k, word),
-            Self::InvalidWords | Self::MissingResource => kind!(py, m, &k),
+            Self::Separator | Self::InvalidWords | Self::MissingResource => kind!(py, m, &k),
         }
     }
 }

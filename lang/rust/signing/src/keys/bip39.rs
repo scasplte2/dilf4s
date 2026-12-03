@@ -55,7 +55,7 @@ impl WordList {
         if !is_separator(separator) {
             let mut buf = [0u8; 4];
             return Err(KeyError::InvalidWordList {
-                reason: WordListReason::Separator { length: None },
+                reason: WordListReason::Separator,
                 separator: Some(Preview::of(separator.encode_utf8(&mut buf))),
             });
         }

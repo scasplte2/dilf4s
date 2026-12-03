@@ -18,8 +18,9 @@ use dilf4s_signing::keys::{ExtendedKey, bip32, bip39, icarus, path, slip10};
 use dilf4s_signing::sigma::{self, Proposition};
 use dilf4s_signing::vrf::{self, SuiteId};
 use dilf4s_signing::{
-    CryptoEncodingReason, CryptoError, CryptoSubject, KesError, KeyError, MnemonicReason, PassphraseReason, SchemeId,
-    SigmaError, VrfError, WordListReason, bls, ecdsa, ecrecover, ed25519, ed25519_bip32, ristretto255, schnorr,
+    CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, DerivationReason, KesError, KeyError,
+    MnemonicReason, PassphraseReason, SchemeId, SigmaError, SigningScheme, VrfError, WordListReason, bls, ecdsa,
+    ecrecover, ed25519, ed25519_bip32, ristretto255, schnorr,
 };
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -40,12 +41,6 @@ fn crypto<'py>(py: Python<'py>) -> impl Fn(CryptoError) -> Fail<'py> {
 
 fn key_error<'py>(py: Python<'py>) -> impl Fn(KeyError) -> Fail<'py> {
     move |e| e.refuse(py)
-}
-
-/// Exactly `N` bytes, else a `TypeMismatch` (the argument's static type is a fixed width).
-fn exact<'py, const N: usize>(obj: &Bound<'py, PyAny>, what: &str) -> Result<[u8; N], Fail<'py>> {
-    let py = obj.py();
-    <[u8; N]>::try_from(bytes(obj)?.as_ref()).map_err(|_| mismatch(py, &alloc::format!("expected {what}: {N} bytes")))
 }
 
 // ------------------------------------------------------------------------------------------------ verification
@@ -340,34 +335,67 @@ impl Secret {
     }
 }
 
+/// A signer's name (`signing.SIGNERS`), parsed once into the schema's closed type.
+fn signer<'py>(obj: &Bound<'py, PyAny>) -> Result<SigningScheme, Fail<'py>> {
+    let py = obj.py();
+    let n = name(obj)?;
+    SigningScheme::ALL
+        .into_iter()
+        .find(|s| s.wire() == n.as_ref())
+        .ok_or_else(|| mismatch(py, "expected a signing scheme's name (signing.SIGNERS)"))
+}
+
 fn secret_of<'py>(scheme_name: &Bound<'py, PyAny>, key: &[u8], from_seed: bool) -> Result<Secret, Fail<'py>> {
     let py = scheme_name.py();
-    let n = name(scheme_name)?;
     let e = crypto(py);
-    Ok(match (n.as_ref(), from_seed) {
-        ("Ed25519", true) => Secret::Ed25519(ed25519::from_seed(key).map_err(e)?.0),
-        ("Ed25519", false) => Secret::Ed25519(ed25519::SigningKey::from_bytes(key).map_err(e)?),
-        ("Ed25519-BIP32", _) => Secret::Ed25519Bip32(ed25519_bip32::SigningKey::from_bytes(key).map_err(e)?),
-        ("P-256-ECDSA", true) => Secret::P256(ecdsa::p256::from_seed(key).map_err(e)?.0),
-        ("P-256-ECDSA", false) => Secret::P256(ecdsa::p256::SigningKey::from_bytes(key).map_err(e)?),
-        ("secp256k1-ECDSA", true) => Secret::Secp256k1(ecdsa::secp256k1::from_seed(key).map_err(e)?.0),
-        ("secp256k1-ECDSA", false) => Secret::Secp256k1(ecdsa::secp256k1::SigningKey::from_bytes(key).map_err(e)?),
-        ("BIP-340", true) => Secret::Bip340(schnorr::bip340::from_seed(key).map_err(e)?.0),
-        ("BIP-340", false) => Secret::Bip340(schnorr::bip340::SigningKey::from_bytes(key).map_err(e)?),
-        ("secp256k1-tagged-Schnorr", true) => Secret::Tagged(schnorr::tagged::from_seed(key).map_err(e)?.0),
-        ("secp256k1-tagged-Schnorr", false) => Secret::Tagged(schnorr::tagged::SigningKey::from_bytes(key).map_err(e)?),
-        ("ristretto255-Schnorr", true) => Secret::Ristretto(ristretto255::from_seed(key).map_err(e)?.0),
-        ("ristretto255-Schnorr", false) => Secret::Ristretto(ristretto255::SigningKey::from_bytes(key).map_err(e)?),
-        ("BLS12-381-PoP", true) => Secret::Bls(bls::from_seed(key).map_err(e)?.0),
-        ("BLS12-381-PoP", false) => Secret::Bls(bls::SigningKey::from_bytes(key).map_err(e)?),
-        _ => {
-            return Err(mismatch(py, "expected a signing scheme's name (signing.SIGNERS)"));
+    Ok(match (signer(scheme_name)?, from_seed) {
+        (SigningScheme::Ed25519, true) => Secret::Ed25519(ed25519::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Ed25519, false) => Secret::Ed25519(ed25519::SigningKey::from_bytes(key).map_err(e)?),
+        (SigningScheme::Ed25519Bip32, _) => {
+            Secret::Ed25519Bip32(ed25519_bip32::SigningKey::from_bytes(key).map_err(e)?)
         }
+        (SigningScheme::P256Ecdsa, true) => Secret::P256(ecdsa::p256::from_seed(key).map_err(e)?.0),
+        (SigningScheme::P256Ecdsa, false) => Secret::P256(ecdsa::p256::SigningKey::from_bytes(key).map_err(e)?),
+        (SigningScheme::Secp256k1Ecdsa, true) => Secret::Secp256k1(ecdsa::secp256k1::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Secp256k1Ecdsa, false) => {
+            Secret::Secp256k1(ecdsa::secp256k1::SigningKey::from_bytes(key).map_err(e)?)
+        }
+        (SigningScheme::Bip340, true) => Secret::Bip340(schnorr::bip340::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Bip340, false) => Secret::Bip340(schnorr::bip340::SigningKey::from_bytes(key).map_err(e)?),
+        (SigningScheme::Secp256k1TaggedSchnorr, true) => Secret::Tagged(schnorr::tagged::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Secp256k1TaggedSchnorr, false) => {
+            Secret::Tagged(schnorr::tagged::SigningKey::from_bytes(key).map_err(e)?)
+        }
+        (SigningScheme::Ristretto255Schnorr, true) => Secret::Ristretto(ristretto255::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Ristretto255Schnorr, false) => {
+            Secret::Ristretto(ristretto255::SigningKey::from_bytes(key).map_err(e)?)
+        }
+        (SigningScheme::Bls12381Pop, true) => Secret::Bls(bls::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Bls12381Pop, false) => Secret::Bls(bls::SigningKey::from_bytes(key).map_err(e)?),
     })
 }
 
 fn py_signing_key(py: Python<'_>, s: Secret) -> PyResult<Bound<'_, PyAny>> {
     Bound::new(py, PySigningKey(s)).map(Bound::into_any)
+}
+
+/// A randomised scheme's 32 bytes of randomness, refused as the scheme refuses another length: BIP-340's auxiliary
+/// randomness, or ristretto255's nonce randomness.
+fn randomness_of(secret: &Secret, r: &[u8]) -> Result<[u8; 32], CryptoError> {
+    let subject = match secret {
+        Secret::Ristretto(_) => CryptoSubject::NonceRandomness,
+        Secret::Bip340(_)
+        | Secret::Tagged(_)
+        | Secret::Ed25519(_)
+        | Secret::Ed25519Bip32(_)
+        | Secret::P256(_)
+        | Secret::Secp256k1(_)
+        | Secret::Bls(_) => CryptoSubject::Bip340AuxiliaryRandomness,
+    };
+    <[u8; 32]>::try_from(r).map_err(|_| CryptoError::InvalidEncoding {
+        subject,
+        reason: CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(r.len()).unwrap_or(u64::MAX) },
+    })
 }
 
 /// A BIP-340 message: exactly 32 bytes, refused as the scheme's message decoding refuses it.
@@ -439,7 +467,8 @@ impl PySigningKey {
         call(py, || {
             let m = bytes(message)?;
             let aux: Option<[u8; 32]> = match (self.0.randomised(), randomness.filter(|r| !r.is_none())) {
-                (true, Some(r)) => Some(exact::<32>(r, "the randomness")?),
+                // bytes of another length are the scheme's typed refusal, as every SDK gives it
+                (true, Some(r)) => Some(randomness_of(&self.0, &bytes(r)?).map_err(crypto(py))?),
                 (true, None) => {
                     return Err(mismatch(py, "expected 32 bytes of randomness for this scheme"));
                 }
@@ -476,7 +505,13 @@ impl PySigningKey {
     fn bls_derive_child(&self, index: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = index.py();
         call(py, || {
-            let i = u32_arg(index, "the index")?;
+            // an int that is no 32-bit index is the scheme's typed refusal, as every SDK gives it
+            if !crate::boundary::is_int(index) {
+                return Err(mismatch(py, "expected the index: an int"));
+            }
+            let i = index
+                .extract::<u32>()
+                .map_err(|_| crypto(py)(CryptoError::InvalidKey { reason: CryptoKeyReason::Eip2333Index }))?;
             match &self.0 {
                 Secret::Bls(k) => Ok(py_signing_key(py, Secret::Bls(bls::derive_child_sk(k, i).map_err(crypto(py))?))?),
                 _ => Err(mismatch(py, "expected a BLS12-381-PoP key")),
@@ -568,11 +603,27 @@ impl PyWordList {
             let sep = match separator.filter(|s| !s.is_none()) {
                 None => ' ',
                 Some(s) => {
-                    let t = crate::boundary::text(s)?.unwrap_or_default();
-                    let mut chars = t.chars();
-                    match (chars.next(), chars.next()) {
-                        (Some(c), None) => c,
-                        _ => return Err(mismatch(py, "expected one separator character")),
+                    // one code point, read by its length before its text (a str's length is its code points, held by
+                    // the object); any other is refused by its length, unread, and named by no preview
+                    if !s.is_instance_of::<PyString>() {
+                        return Err(mismatch(py, "expected a separator: a str"));
+                    }
+                    if s.len()? != 1 {
+                        return Err(
+                            KeyError::InvalidWordList { reason: WordListReason::Separator, separator: None }.refuse(py)
+                        );
+                    }
+                    let t = crate::boundary::text(s)?;
+                    match t.map(str::chars).and_then(|mut cs| cs.next()) {
+                        Some(c) => c,
+                        // a lone surrogate is one code point and no character: not a separator, and not previewed
+                        None => {
+                            return Err(KeyError::InvalidWordList {
+                                reason: WordListReason::Separator,
+                                separator: None,
+                            }
+                            .refuse(py));
+                        }
                     }
                 }
             };
@@ -832,6 +883,41 @@ impl PyExtendedKey {
     }
 }
 
+/// A derivation's refusal of its parent key: the scheme's refusal, nested whole.
+fn derivation_crypto(py: Python<'_>, error: CryptoError) -> Fail<'_> {
+    KeyError::InvalidDerivation { reason: DerivationReason::Crypto { error } }.refuse(py)
+}
+
+/// A public child's arguments, checked in their order (conformance.md section 5): the parent key's width, the chain
+/// code's, the index's range, then its hardening; the key's point is decoded only after all of them pass.
+fn public_child_args<'py>(
+    key: &Bound<'py, PyAny>,
+    chain_code: &Bound<'py, PyAny>,
+    index: &Bound<'py, PyAny>,
+    scheme: SigningScheme,
+    width: usize,
+) -> Result<(Vec<u8>, [u8; 32], ChildIndex), Fail<'py>> {
+    let py = key.py();
+    let size = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    let k = bytes(key)?;
+    let c = bytes(chain_code)?;
+    if k.len() != width {
+        let reason = CryptoEncodingReason::Width { expected: size(width), actual: size(k.len()) };
+        return Err(derivation_crypto(
+            py,
+            CryptoError::InvalidEncoding { subject: CryptoSubject::VerifyingKey { scheme }, reason },
+        ));
+    }
+    let cc = <[u8; 32]>::try_from(c.as_ref()).map_err(|_| {
+        KeyError::InvalidDerivation { reason: DerivationReason::ChainCodeLength { actual: size(c.len()) } }.refuse(py)
+    })?;
+    let i = child_index(index)?;
+    if i.is_hardened() {
+        return Err(KeyError::InvalidDerivation { reason: DerivationReason::PrivateKeyRequired }.refuse(py));
+    }
+    Ok((k.to_vec(), cc, i))
+}
+
 /// BIP-32 `CKDpub`: the child verifying key and chain code at a soft index, from a parent's (33-byte compressed key).
 #[pyfunction]
 fn bip32_public_child(
@@ -841,9 +927,9 @@ fn bip32_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&bytes(key)?).map_err(crypto(py))?;
-        let cc = exact::<32>(chain_code, "the chain code")?;
-        let (child, code) = bip32::public_child(&vk, &cc, child_index(index)?).map_err(key_error(py))?;
+        let (k, cc, i) = public_child_args(key, chain_code, index, SigningScheme::Secp256k1Ecdsa, 33)?;
+        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&k).map_err(|e| derivation_crypto(py, e))?;
+        let (child, code) = bip32::public_child(&vk, &cc, i).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }
@@ -857,9 +943,9 @@ fn icarus_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let vk = ed25519::VerifyingKey::from_bytes(&bytes(key)?).map_err(crypto(py))?;
-        let cc = exact::<32>(chain_code, "the chain code")?;
-        let (child, code) = icarus::public_child(&vk, &cc, child_index(index)?).map_err(key_error(py))?;
+        let (k, cc, i) = public_child_args(key, chain_code, index, SigningScheme::Ed25519, 32)?;
+        let vk = ed25519::VerifyingKey::from_bytes(&k).map_err(|e| derivation_crypto(py, e))?;
+        let (child, code) = icarus::public_child(&vk, &cc, i).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }

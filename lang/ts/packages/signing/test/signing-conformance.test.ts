@@ -143,7 +143,7 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   }
 
   test("verification verdicts: valid, invalid, or the part refused and its whole error", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(676);
+    expect(vectors.verification.length).toBe(678);
     const mismatches: string[] = [];
     const outcomes: { readonly name: string; readonly result: unknown }[] = [];
     for (const c of vectors.verification) {
@@ -257,7 +257,7 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   };
 
   test("key decoding: a wrong length is InvalidEncoding, a well-sized non-key InvalidKey, each whole", () => {
-    expect(vectors.keyDecoding.length).toBe(103);
+    expect(vectors.keyDecoding.length).toBe(105);
     const mismatches: string[] = [];
     const outcomes: { readonly name: string; readonly result: unknown }[] = [];
     for (const c of vectors.keyDecoding) {

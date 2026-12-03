@@ -15,7 +15,7 @@ CryptoEncodingReasonKind: TypeAlias = Literal[
     "HighS",
     "NotAPoint",
     "Identity",
-    "OutsideSubgroup",
+    "NotInGroup",
     "EmptyAggregate",
     "InvalidDst",
     "Recovery",
@@ -56,9 +56,7 @@ class HighS:
 @final
 @dataclass(frozen=True, slots=True)
 class NotAPoint:
-    """A signature's point that is no point's encoding: a BLS signature that is not a compressed G2 point, a
-    ristretto255 `R` that is not a canonical encoding.
-    """
+    """A ristretto255 signature's `R` that is not a canonical encoding."""
 
     kind: Literal["NotAPoint"] = field(default="NotAPoint", init=False)
 
@@ -73,10 +71,12 @@ class Identity:
 
 @final
 @dataclass(frozen=True, slots=True)
-class OutsideSubgroup:
-    """A BLS signature outside G2's order-r subgroup."""
+class NotInGroup:
+    """Coarse: a BLS signature that is no compressed G2 point, or a point outside G2's order-r subgroup. The BLS
+    libraries (blst, noble) check the subgroup while decoding, so no SDK tells the two apart.
+    """
 
-    kind: Literal["OutsideSubgroup"] = field(default="OutsideSubgroup", init=False)
+    kind: Literal["NotInGroup"] = field(default="NotInGroup", init=False)
 
 
 @final
@@ -111,5 +111,5 @@ class Recovery:
 
 
 CryptoEncodingReason: TypeAlias = (
-    Width | ScalarRange | HighS | NotAPoint | Identity | OutsideSubgroup | EmptyAggregate | InvalidDst | Recovery
+    Width | ScalarRange | HighS | NotAPoint | Identity | NotInGroup | EmptyAggregate | InvalidDst | Recovery
 )
