@@ -11,10 +11,12 @@ use alloc::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use dilf4s_core::BigInt;
+use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
     Compiled, Config, Construct, CryptoCause, CryptoReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, LimitReason,
-    MAX_WEIGHT, Native, Op, Outcome, Role, Site, Value, Warning, parse, parse_value,
+    MAX_DEDUP_ELEMENTS, MAX_WEIGHT, Native, Op, Outcome, Role, Site, TypeReason, Value, ValueKind, Warning, parse,
+    parse_value,
 };
 
 const S: GasSchedule = GasSchedule::V1;
@@ -178,6 +180,52 @@ fn unique_keeps_first_occurrences_and_intersect_is_a_subset_test() {
     assert_eq!(run(r#"{"unique": [[1, 2.5, 1, 2.5]]}"#), ok("[1, 2.5]"));
     assert_eq!(run(r#"{"intersect": [[2, [1], "x"], [[1], 1, 2, "x"]]}"#), ok("true"));
     assert_eq!(run(r#"{"intersect": [[2, [1, 2]], [[1], 1, 2]]}"#), ok("false"));
+}
+
+#[test]
+fn an_array_past_the_dedup_bound_is_refused_from_its_length_before_any_key() {
+    assert_eq!(MAX_DEDUP_ELEMENTS, 1 << 22);
+    let bound = usize::try_from(MAX_DEDUP_ELEMENTS).unwrap();
+    // an element whose key is refused from its weight (its encoding would pass the ceiling): keyed first, it would be
+    // ValueEncoding, so DedupElements shows that no element was keyed
+    let heavy = arr(vec![arr(vec![Value::Null; 1 << 20]); 1 << 12]);
+    let over = arr(core::iter::once(heavy.clone()).chain(core::iter::repeat_n(int(0), bound)).collect());
+    let one = arr(vec![int(0)]);
+    // nulls, whose keys hold no bytes: an array at the bound keyed whole, as no shared vector does
+    let nothing = arr(vec![Value::Null]);
+    let at_bound = arr(vec![Value::Null; bound]);
+    let run = |p: &str, data: Vec<(&str, Value)>| eval_limit(p, &obj(data), 1 << 40).result;
+    let refused = |op| Err(JlvmError::Limit(LimitReason::DedupElements { op, max: MAX_DEDUP_ELEMENTS }));
+    let unique = r#"{"unique": {"var": "a"}}"#;
+    let intersect = r#"{"intersect": [{"var": "a"}, {"var": "b"}]}"#;
+    assert_eq!(run(unique, vec![("a", over.clone())]), refused(Op::Unique));
+    // the second array holds a key that is refused: keyed before the first array's length, it would show
+    assert_eq!(run(intersect, vec![("a", over.clone()), ("b", arr(vec![heavy.clone()]))]), refused(Op::Intersect));
+    assert_eq!(run(intersect, vec![("a", one.clone()), ("b", over.clone())]), refused(Op::Intersect));
+    assert_eq!(run(intersect, vec![("a", over.clone()), ("b", over.clone())]), refused(Op::Intersect));
+    // the kinds come first, and null is the empty set
+    assert_eq!(
+        run(r#"{"intersect": [{"var": "a"}, "x"]}"#, vec![("a", over.clone())]),
+        Err(JlvmError::Type {
+            op: Site::JlvmOp(Op::Intersect),
+            reason: TypeReason::Expected {
+                expected: &[ValueKind::Array],
+                actual: ValueKind::Text,
+                role: Role::Argument
+            },
+        })
+    );
+    assert_eq!(run(r#"{"intersect": [{"var": "a"}, null]}"#, vec![("a", over.clone())]), Ok(Value::Bool(false)));
+    assert_eq!(run(r#"{"intersect": [null, {"var": "b"}]}"#, vec![("b", over)]), Ok(Value::Bool(true)));
+    // within the bound the heavy element is keyed, and refused
+    let ceiling = usize::try_from((1u64 << 31) - 9).unwrap();
+    assert_eq!(
+        run(unique, vec![("a", arr(vec![heavy]))]),
+        Err(JlvmError::Limit(LimitReason::ValueEncoding { op: Op::Unique, cause: TooLarge { limit: ceiling } }))
+    );
+    // at the bound, unique's array and intersect's second are keyed whole
+    assert_eq!(run(unique, vec![("a", at_bound.clone())]), Ok(nothing.clone()));
+    assert_eq!(run(intersect, vec![("a", nothing), ("b", at_bound)]), Ok(Value::Bool(true)));
 }
 
 // ---- 4. missing and missing_some

@@ -127,7 +127,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3435
+    assert n == len(VECTORS["cases"]) == 3441
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -197,7 +197,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
 def test_every_program_round_trips_through_its_canonical_form() -> None:
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v1.tsv").read_text().splitlines())
     assert len(expected) == 67, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3435
+    assert len(VECTORS["cases"]) == 3441
     assert len(VECTORS["aliases"]) == 4
     parsed_cases = [(c["name"], parse(c["program"])) for c in VECTORS["cases"]]
     refused = {name: r.error.kind for name, r in parsed_cases if isinstance(r, Err)}
@@ -214,7 +214,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3376, f"{programs} programs round-trip"
+    assert programs == 3382, f"{programs} programs round-trip"
 
 
 def test_compiled_programs_evaluate_alike() -> None:

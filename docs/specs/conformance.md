@@ -129,6 +129,15 @@ A refusal costs no more than the spec says, whatever the input:
   Values that large are far past every limit these specs set (§5 caps every claim at 2^24), so no vector depends on a
   ceiling; `canonical_encoding_v1.json`'s `limits` pin the budgets below them (`canonical-encoding.md` §2, §3).
 - **Verifier inputs** are bounded by weight before they are decoded (§5).
+- **Deduplication.** `unique`'s array and each of `intersect`'s hold at most 2^22 elements (`jlvm.md` §2). One more is
+  `Limit`, read from the array's length after the operation's size charge and kind checks and before any element is
+  keyed, so the refusal costs the size charge and nothing more. `jlvm_v1.json` pins the bound with host-built arrays of
+  zeros: 2^22 + 1 is `Limit` in `unique` and in either array of `intersect`; a first array of 2^22 is accepted
+  (`intersect` keys its first array only up to its first element missing from the second); and `intersect`'s null
+  operands answer before the bound. Keying a whole array at the bound takes seconds and gigabytes on some backends,
+  once for every driver that runs the file, so no row does: each implementation's metering tests accept `unique` of
+  2^22 elements and `intersect` with a second array of 2^22, and pin the kind checks before the bound and the exact
+  refusal.
 - **Listing checks.** `trie_prefix_verify` and `trie_range_verify` do work linear in the proof's weight plus the
   lengths of the prefix or bounds and of the claimed keys (`trie.md` §4). They never rebuild each key from the top, never
   compare it with a bound from bit 0, and never build the listing to compare it. So their answer and their refusal

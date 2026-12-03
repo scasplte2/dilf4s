@@ -164,7 +164,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3435, rows.size(), "the cases");
+    assertEquals(3441, rows.size(), "the cases");
     assertEquals(
       OMITTED.keySet(),
       rows.stream()
@@ -216,9 +216,9 @@ public class JlvmVectorsTest {
     final long causes = rows.stream().filter(c -> map(get(c, "outcome")).get("cause").isPresent()).count();
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
-      () -> assertEquals(1156L, values, "the cases with a value"),
+      () -> assertEquals(1159L, values, "the cases with a value"),
       () -> assertEquals(106L, causes, "the cases with a Crypto cause"),
-      () -> assertEquals(21L, built, "the cases with built bindings"),
+      () -> assertEquals(27L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))
         .anyMatch(v -> v.weight() > (1L << 20)), "a built binding is far heavier than its description")
     );

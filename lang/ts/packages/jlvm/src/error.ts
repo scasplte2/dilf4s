@@ -194,6 +194,7 @@ export type LimitReason =
   | { readonly kind: "NotBytes"; readonly where: Construct; readonly cause: CanonicalError }
   | { readonly kind: "Canonical"; readonly where: Construct; readonly cause: CanonicalError }
   | { readonly kind: "KeyBytes"; readonly op: JlvmOp; readonly max: number }
+  | { readonly kind: "DedupElements"; readonly op: JlvmOp; readonly max: number }
   | { readonly kind: "KeyEncoding"; readonly op: JlvmOp; readonly max: number; readonly cause: cbor.EncodeError }
   | { readonly kind: "SurfaceDepth"; readonly actual: number; readonly max: number }
   | { readonly kind: "ProgramSize"; readonly max: number }
@@ -572,6 +573,8 @@ export function limitMessage(r: LimitReason): string {
       return r.cause.kind === "DepthExceeded" ? `${r.where}: nests deeper than ${r.cause.limit.toString()}` : `${r.where}: ${r.cause.kind}`;
     case "KeyBytes":
       return `${r.op}: a byte string past ${r.max.toString()} bytes`;
+    case "DedupElements":
+      return `${r.op}: an array has more than ${r.max.toString()} elements`;
     case "KeyEncoding":
       return `${r.op}: the encoding exceeds ${r.max.toString()} bytes (${r.cause.kind})`;
     case "SurfaceDepth":
