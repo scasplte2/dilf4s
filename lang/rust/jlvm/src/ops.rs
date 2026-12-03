@@ -77,11 +77,10 @@ pub(crate) fn apply(op: Op, args: Vec<Value>) -> Result<Value> {
         Op::Merge => merge(op, args),
         Op::In => binary(op, args, |n, h| contains(op, &n, &h)),
         Op::Intersect => binary(op, args, |a, b| subset(op, &a, &b)),
+        // the bound is read from the borrowed array: taking its items copies a shared one
         Op::Unique => unary(op, args, |v| {
-            arr(op, v).and_then(|vs| {
-                values::dedup_bounded(op, &vs)?;
-                values::array(op, distinct(op, vs)?)
-            })
+            values::dedup_bounded(op, arr_ref(op, &v)?)?;
+            arr(op, v).and_then(|vs| values::array(op, distinct(op, vs)?))
         }),
         Op::Reverse => unary(op, args, |v| {
             arr(op, v).and_then(|mut vs| {

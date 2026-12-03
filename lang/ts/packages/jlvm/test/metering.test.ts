@@ -139,7 +139,8 @@ describe("metering", { timeout: 120_000 }, () => {
     const unique = '{"unique": {"var": "a"}}';
     const intersect = '{"intersect": [{"var": "a"}, {"var": "b"}]}';
     refused(failed(unique, [["a", over]]), "unique");
-    refused(failed(intersect, [["a", over], ["b", one]]), "intersect");
+    // the second array holds a key that is refused: keyed before the first array's length, it would show
+    refused(failed(intersect, [["a", over], ["b", arr([heavy])]]), "intersect");
     refused(failed(intersect, [["a", one], ["b", over]]), "intersect");
     refused(failed(intersect, [["a", over], ["b", over]]), "intersect");
     // the kinds come first, and null is the empty set

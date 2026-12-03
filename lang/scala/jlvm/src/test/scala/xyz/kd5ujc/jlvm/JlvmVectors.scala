@@ -307,7 +307,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3435, in.cases.size))
+        }.and(expect.same(3441, in.cases.size))
       }
   }
 

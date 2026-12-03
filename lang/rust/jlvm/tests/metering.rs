@@ -199,7 +199,8 @@ fn an_array_past_the_dedup_bound_is_refused_from_its_length_before_any_key() {
     let unique = r#"{"unique": {"var": "a"}}"#;
     let intersect = r#"{"intersect": [{"var": "a"}, {"var": "b"}]}"#;
     assert_eq!(run(unique, vec![("a", over.clone())]), refused(Op::Unique));
-    assert_eq!(run(intersect, vec![("a", over.clone()), ("b", one.clone())]), refused(Op::Intersect));
+    // the second array holds a key that is refused: keyed before the first array's length, it would show
+    assert_eq!(run(intersect, vec![("a", over.clone()), ("b", arr(vec![heavy.clone()]))]), refused(Op::Intersect));
     assert_eq!(run(intersect, vec![("a", one.clone()), ("b", over.clone())]), refused(Op::Intersect));
     assert_eq!(run(intersect, vec![("a", over.clone()), ("b", over.clone())]), refused(Op::Intersect));
     // the kinds come first, and null is the empty set
