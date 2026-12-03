@@ -81,6 +81,8 @@ past the ceiling is a digest where the reference refuses.
 - `diagnostics_v1.json`.
 - `merkle_v1.json` `valueCommitments`.
 - `versioned_trie_v1.json` `stateKeys`, through the generated state-key codec's `schema` outcome.
+- Every refusal row of these files holds the whole typed error: compare it whole to the SDK's own refusal, with each
+  section's exact row count (`conformance.md` §2 and §6).
 - Every vector file round-trips through its generated type (`rs/core/tests/vector_schemas.rs:67`).
 - Kind coverage: `CanonicalError`, `HashError` and the expansion refusals.
 
