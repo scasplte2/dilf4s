@@ -174,6 +174,33 @@ def test_the_generator_follows_aliases_and_arrays_to_a_choice_of_texts(
     assert "    flags: tuple[Flag, ...]\n" in module, "the field, a tuple of the choice"
 
 
+def test_the_generator_reads_a_field_over_lines_and_an_enumeration_behind_an_array(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+    schema = 'x-error = {\n  "kind": "A", "modes": [\n    0*2 mode\n  ] //\n  "kind": "B"\n}\n\n'
+    tail = 'x-error-kind = "A" / "B"\n\nmode = &(left: 1, right: 2)\n'
+    (tmp_path / "x-errors.cddl").write_text(schema + tail, encoding="utf-8")
+    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
+    assert 'Mode: TypeAlias = Literal["left", "right"]' in module, "an enumeration by its labels"
+    assert "    modes: tuple[Mode, ...]\n" in module, "a field read over three lines"
+    (tmp_path / "x-errors.cddl").write_text(schema.replace("0*2", "1*") + tail, encoding="utf-8")
+    with pytest.raises(gen.UnboundedErrorArray) as refused:
+        gen.outputs()
+    assert refused.value == gen.UnboundedErrorArray("[ 1* mode ]"), "an unbounded array over lines"
+    (tmp_path / "x-errors.cddl").write_text(schema.replace('"modes": [', '"modes" [') + tail, encoding="utf-8")
+    with pytest.raises(gen.UnreadFamily) as unread:
+        gen.outputs()
+    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a family it cannot read is refused, never dropped"
+
+
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:
     """Every crate both lockfiles hold resolves to the same version and source in each."""
 

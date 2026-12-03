@@ -409,3 +409,15 @@ describe("decode failures carry typed reasons", () => {
     expect(codec.selectAlternative(text("c"), [], ["a"])).toEqual(refusal([], { kind: "UnknownTextAlternative", actual: Preview.of("c") }));
   });
 });
+
+describe("the public overWeight", () => {
+  it("names the limit in force, as decodeWithin applies a budget, so its refusal is always one the wire holds", () => {
+    const below = codec.overWeight(-1n);
+    expect(below).toEqual({ path: [], reason: { kind: "OverWeight", limit: 0n } });
+    roundTrips(DecodeReason, below.reason);
+    expect(codec.overWeight(2n ** 70n).reason).toEqual({ kind: "OverWeight", limit: 2n ** 63n - 1n });
+    expect(codec.overWeight(5n)).toEqual({ path: [], reason: { kind: "OverWeight", limit: 5n } });
+    expect(codec.overWeight(1 as unknown as bigint)).toEqual({ path: [], reason: { kind: "Misuse", misuse: "weightBudget" } });
+    expect(describeFailure(below)).toBe("<root>: the value weighs over 0");
+  });
+});

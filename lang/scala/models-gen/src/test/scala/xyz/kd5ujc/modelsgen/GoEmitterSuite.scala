@@ -312,6 +312,13 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("\t\tmodel(\"t:e\", t.DecodeE, t.EncodeE),")), "a family"))
   }
 
+  pureTest("a family's codec functions are declarations too: a rule named like one is a name clash") {
+    expect.same(
+      Left(GenError.NameClash("t", "EncodeSampleError", Vector("encode-sample-error", "sample-error"))),
+      go("sample-error-kind = \"A\" / \"B\"\nsample-error = { \"kind\": \"A\" // \"kind\": \"B\" }\nencode-sample-error = uint\n")
+    )
+  }
+
   pureTest("a choice decodes by the selector's index, its last alternative the default: no unknown index") {
     val out = go("u = r / \"x\"\nr = { \"n\": uint }\n")
     expect(

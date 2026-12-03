@@ -182,6 +182,9 @@ const REVOKED_FUNCTION = "the schema's function is a revoked Proxy";
 /** Why bytes or text are not a model: not canonical, or not the model's shape. */
 export type ModelError = { readonly kind: "Canonical"; readonly error: CanonicalError } | { readonly kind: "Decode"; readonly error: DecodeFailure };
 
+/** A caller's weight budget as the decoder applies it: below 0 is 0, past {@link MAX_WEIGHT} is that ceiling. */
+const weightBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWeight > MAX_WEIGHT ? MAX_WEIGHT : maxWeight);
+
 /**
  * `codec.decode(value)`, if `value` weighs at most `maxWeight`: a heavier value is refused in O(1), from its cached
  * weight, before any of it is read or copied. Decode a caller's value with this, never with `decode` alone. The budget
@@ -191,15 +194,18 @@ export type ModelError = { readonly kind: "Canonical"; readonly error: Canonical
 export function decodeWithin<T>(codec: Codec<T>, value: Value, maxWeight: bigint): Result<T, DecodeFailure> {
   if (!isValue(value)) return notAValue();
   if (!isBigint(maxWeight)) return misuse("weightBudget");
-  const budget = maxWeight < 0n ? 0n : maxWeight > MAX_WEIGHT ? MAX_WEIGHT : maxWeight;
+  const budget = weightBudget(maxWeight);
   return value.weight > budget ? err(overWeight(budget)) : decodeAny(codec, value);
 }
 
 /**
  * {@link decodeWithin}'s refusal of a value heavier than `maxWeight`: a constructor that takes a model's typed parts, and
- * bounds them by the weight of the value they encode, refuses them with the same failure.
+ * bounds them by the weight of the value they encode, refuses them with the same failure. The budget is applied as
+ * {@link decodeWithin} applies it, so the refusal names the limit in force; a budget that is no bigint is the codec's
+ * misuse, as there.
  */
-export const overWeight = (maxWeight: bigint): DecodeFailure => failure({ kind: "OverWeight", limit: maxWeight });
+export const overWeight = (maxWeight: bigint): DecodeFailure =>
+  isBigint(maxWeight) ? failure({ kind: "OverWeight", limit: weightBudget(maxWeight) }) : failure({ kind: "Misuse", misuse: "weightBudget" });
 
 // The entry points walk `codec` themselves, never through its own methods: one of this module's is walked as its
 // `encode` and `decode` walk it (the value and depth already checked), at no extra cost, and a codec made otherwise is

@@ -694,7 +694,7 @@ final class GoEmitter(
           case ModelRule.Enumeration(cs) =>
             ((t -> q.name) +: codecs) ++ Vector(s"All$t" -> q.name) ++ cs.map { case (l, _) => (t + CanonicalEmitter.pascal(l)) -> q.name }
           case ModelRule.NamedTexts(ms) => ((t -> q.name) +: codecs) ++ Vector(s"All$t" -> q.name) ++ ms.map(m => (t + m.name) -> q.name)
-          case ModelRule.ErrorFamily(_, cs) => (t -> q.name) +: cs.map(c => (t + c.kind) -> q.name)
+          case ModelRule.ErrorFamily(_, cs) => ((t -> q.name) +: codecs) ++ cs.map(c => (t + c.kind) -> q.name)
           case ModelRule.Constant(_)        => Vector(t -> q.name)
           case _                            => Vector.empty
         }
