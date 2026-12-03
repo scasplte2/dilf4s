@@ -250,8 +250,10 @@ object TypedCryptoErrorSuite extends FunSuite {
     )
     // no view takes text where the native's typed reason is
     val textual = List(
-      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.CryptoError.InvalidEncoding(\"key\", \"short\")"),
-      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.KeyError.InvalidPath(\"tooDeep\", \"short\")"),
+      typeCheckErrors(
+        "xyz.kd5ujc.models.crypto_errors.CryptoError.InvalidEncoding(xyz.kd5ujc.models.crypto_errors.CryptoSubject.Bip340Message, \"short\")"
+      ),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.KeyError.InvalidPath(\"tooDeep\", None, None)"),
       typeCheckErrors("xyz.kd5ujc.models.crypto_errors.VrfError.Malformed(\"key\", \"short\")"),
       typeCheckErrors("xyz.kd5ujc.models.crypto_errors.KesError.InconsistentKey(\"short leaf\")"),
       typeCheckErrors("xyz.kd5ujc.models.crypto_errors.ZkError.Malformed(\"short\")"),

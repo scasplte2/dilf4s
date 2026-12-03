@@ -71,7 +71,8 @@ them. Every other field is informative. The normative fields are:
 | hash | `InvalidExpansion` | `refusal`: `emptyDst` or `outputLength`, checked in that order (`canonical-encoding.md` §4) |
 | signatures and their keys | every `CryptoError` kind | the whole error (`subject` and `reason`, `crypto-errors.cddl`): `signing_v1.json` records it (§2) |
 | key derivation | every `KeyError` kind | the whole error (its typed reason; `InvalidPath`'s `refusal`, `segment` and `digits`): `signing_v1.json` records it (§2) |
-| every other kind | | none: the kind alone |
+| VRF, KES, sigma, zk, Groth16 | every `VrfError`, `KesError`, `SigmaError`, `ZkError` and `Groth16Error` kind | the whole error: `vrf_v1.json`, `kes_v1.json`, `sigma_refusals_v1.json` and `zk_v1.json` record it (§2) |
+| every other kind | | none: the kind alone, unless a vector records the whole error (§2) |
 
 A field is normative only when every implementation can produce it exactly at no more cost than the refusal itself:
 a spec constant, a cached property of the input, or an enumerated name. A measured size never is (§4), but for a
@@ -298,8 +299,8 @@ are native:
   in its package (`xyz.kd5ujc.crypto.kes.KesError`) whose `kind` is the generated one. Its cases hold structured
   reasons in place of the schema's text fields: closed enums for what was refused, sizes, positions and bounds, the
   BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause. Every family
-  holds no text (`crypto-error`, `key-error`, ecrecover's `ecrecover-error`, `vrf-error`, `kes-error`,
-  `sigma-error`, `sigma-prover-error`, `zk-error`, `groth16-error`), so each has its generated wire view
+  holds no text (`crypto-error`, `key-error`, ecrecover's `ecrecover-error` and `ecrecover-key-fault`, `vrf-error`,
+  `kes-error`, `sigma-error`, `sigma-prover-error`, `zk-error`, `groth16-error`), so each has its generated wire view
   (`xyz.kd5ujc.models.crypto_errors.KesError`), onto which the native type projects through its `given
   WireProjection`; the vectors are written from that view. The Java binding gives their reasons as typed records;
 - Rust: an enum with a variant per kind, `kind()` returning the kind enum, `Display` and `core::error::Error`
@@ -336,10 +337,9 @@ beside the reference's typed one; its kinds are always written. TypeScript decod
 `IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
 a family in a wire type (§2), as a record field, an array element or a map value, never as a choice alternative (a
 choice is told apart by its keys: `{ "merkle": errors.merkle-error }`), and only a family with no free text at any
-depth. `crypto-error` and `key-error` hold no text: their rows hold the whole error, so every field is normative
-(`subject` and `reason`; positions, sizes and bounds). No other crypto kind has a normative field, and no crypto `what`
-or `reason` holds caller text: the one caller text a crypto family names, a BIP-39 phrase separator parsing does not
-split on, is `InvalidWordList`'s `separator`, a preview.
+depth. Every crypto family holds no text: its rows hold the whole error (§2), so every field is normative (subjects
+and reasons; positions, sizes and bounds), and the one caller text a crypto family names, a BIP-39 phrase separator
+parsing does not split on, is `InvalidWordList`'s `separator`, a preview.
 
 **The hash family.** `shared/schemas/hash-errors.cddl` defines `hash-error` the same way, in every language the hash
 API's one error type (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core::hash::HashError`, TypeScript
