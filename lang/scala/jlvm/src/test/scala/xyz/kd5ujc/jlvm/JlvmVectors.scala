@@ -99,7 +99,7 @@ object JlvmVectors {
         }
       )
 
-  private def outcome(o: Outcome): Json =
+  private[jlvm] def outcome(o: Outcome): Json =
     o.result.fold(
       e => Json.obj("error" -> wire(e)),
       v =>
@@ -382,9 +382,11 @@ object JlvmVectorsSuite extends IOSuite {
       val name = "metakit zk_opcode vector 289"
       val backend = ZkError.InvalidPoint(ZkError.PointReason.Backend(ZkError.Operation.Pairing, 4, 192L))
       Jlvm.load[IO].map { gnark =>
+        // compared as rows: each evaluation allocates its own foreign causes, which no row records
+        val row = (o: Outcome) => (JlvmVectors.outcome(o), o.gasUsed, o.warnings)
         val differing = in.cases.flatMap { c =>
           val (reference, production) = (JlvmVectors.run(jlvm, c), JlvmVectors.run(gnark, c))
-          Option.when(reference != production)(c.name -> (reference, production))
+          Option.when(row(reference) != row(production))(c.name -> (reference, production))
         }.toMap
         val expected = differing.get(name).map {
           case (reference, _) =>
@@ -685,7 +687,12 @@ object JlvmVectorsSuite extends IOSuite {
             ),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.VarPath(JlvmError.PathRefusal.EmptyPathSegment(Preview.of("a..b"))))),
             Left(JlvmError.Limit(JlvmError.LimitReason.ProgramSize(Program.MaxSize))),
-            Right(())
+            Right(()),
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadUnsupported(Op.Not))),
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadArgumentList(Op.Add))),
+            Right(()),
+            // 254 arrays, the default's quoting array and the var's map: the surface is 257 deep
+            Left(JlvmError.Limit(JlvmError.LimitReason.SurfaceDepth(257, Program.MaxSurfaceDepth)))
           ),
           kinds.map(_._2)
         )
