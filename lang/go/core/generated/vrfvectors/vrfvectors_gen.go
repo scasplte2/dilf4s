@@ -208,10 +208,9 @@ func DecodeVrfKeyResult(v core.Value) (VrfKeyResult, error) {
 		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindChallengeMismatch}, nil
 	case 7:
 		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindKeyMismatch}, nil
-	case 8:
+	default:
 		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindHashToCurveFailed}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VrfProof is `vrf-proof` (shared/schemas/vrf-vectors.cddl).
@@ -411,10 +410,9 @@ func DecodeVrfResult(v core.Value) (VrfResult, error) {
 		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindChallengeMismatch}, nil
 	case 7:
 		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindKeyMismatch}, nil
-	case 8:
+	default:
 		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindHashToCurveFailed}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VrfSuite is `vrf-suite` (shared/schemas/vrf-vectors.cddl).

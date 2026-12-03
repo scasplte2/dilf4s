@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.canonical
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.models.codec_errors.CodecMisuse
 
 import scodec.bits.ByteVector
 
@@ -113,6 +114,27 @@ object CanonicalDecoder {
         val first = entries.keysIterator.filterNot(k => known.contains(k)).minOption(using CanonicalKeyOrder).getOrElse("")
         fail(DecodeReason.UnknownKeys(unknown, Preview.of(first)))
       } else f(new Fields(entries))
+    case other => expected(ValueKind.Map, other)
+  }
+
+  /**
+   * An error family's decoder: a map whose `"kind"` is one of `kinds`, read by that kind's decoder. The kind is checked
+   * first, cheapest first (a map, the key present, a text, one of the kinds), as the allowed keys depend on it; the
+   * kinds are compared, never hashed. A family of no kinds is the codec's own misuse (no cases, the same tag in every
+   * SDK), refused before the value is read.
+   */
+  def family[A](kinds: (String, CanonicalDecoder[A])*): CanonicalDecoder[A] = {
+    case _ if kinds.isEmpty => fail(DecodeReason.Misuse(CodecMisuse.SchemaCases))
+    case v @ CMap(entries) =>
+      entries.get("kind") match {
+        case None => fail(DecodeReason.MissingKey(Preview.of("kind")))
+        case Some(CText(k)) =>
+          kinds.collectFirst { case (`k`, d) => d }
+            .toRight(DecodeFailure(List(Preview.of("kind")), DecodeReason.UnknownTextAlternative(Preview.of(k))))
+            .flatMap(_.decode(v))
+        case Some(other) =>
+          DecodeFailure(List(Preview.of("kind")), DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))).asLeft
+      }
     case other => expected(ValueKind.Map, other)
   }
 

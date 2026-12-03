@@ -1,0 +1,384 @@
+//! Error families have the generated codec every model has (docs/specs/conformance.md section 6): a map of the kind's
+//! `"kind"` and fields, decoded by its kind first. A preview decodes only as `Preview::of` could have built it, and a
+//! decode failure's reason is typed.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
+
+use dilf4s_core::codec::{Codec, Model, Previewed, enum_case, kind_of, select, select_alternative};
+use dilf4s_core::error::{CanonicalErrorKind, CodecMisuse, ProfilePattern};
+use dilf4s_core::error::{
+    DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, PreviewRefusal, ValueKind,
+};
+use dilf4s_core::generated::refusal_vectors::{RefusalMode, RefusalOutcome};
+use dilf4s_core::generated::trie::TrieChildren;
+use dilf4s_core::preview::MAX_DECODED_LENGTH;
+use dilf4s_core::{BigInt, CanonicalError, DecodeFailure, Preview, Value, json};
+
+/// The canonical value of canonical JSON text.
+fn value(text: &str) -> Value {
+    json::parse(text).unwrap()
+}
+
+/// `x` encodes to the canonical value of `text`, and reads back from it, from its CBOR and from its JSON.
+fn round_trips<T: Model + PartialEq + core::fmt::Debug>(x: &T, text: &str) {
+    let v = x.to_value().unwrap();
+    assert_eq!(v, value(text), "{x:?} encodes as {text}");
+    assert_eq!(&T::from_value(&v).unwrap(), x, "{text} decodes back");
+    assert_eq!(&T::from_cbor(&x.to_cbor().unwrap()).unwrap(), x, "{text} through CBOR");
+    assert_eq!(&T::from_json(&json::render_within(&v, 1 << 16).unwrap()).unwrap(), x, "{text} through JSON");
+}
+
+/// The failure at `path` (each a key) for `reason`.
+fn failure(reason: DecodeReason, path: &[&str]) -> DecodeFailure {
+    DecodeFailure { path: path.iter().map(|k| Preview::of(k)).collect(), reason }
+}
+
+#[test]
+fn a_family_encodes_as_its_kind_and_fields_and_reads_back() {
+    round_trips(&CanonicalError::UnpairedSurrogate, r#"{"kind":"UnpairedSurrogate"}"#);
+    round_trips(
+        &CanonicalError::DuplicateKey { key: Preview::of(&"k".repeat(40)) },
+        &format!(r#"{{"kind":"DuplicateKey","key":{{"head":"{}","length":40}}}}"#, "k".repeat(32)),
+    );
+    round_trips(
+        &CanonicalError::InvalidNumber {
+            length: Some(5),
+            offset: None,
+            bound: Some(NumberBound::Digits { digits: 1001, limit: 1000 }),
+        },
+        r#"{"kind":"InvalidNumber","length":5,"bound":{"kind":"Digits","digits":1001,"limit":1000}}"#,
+    );
+    round_trips(
+        &IntegerBound::Exact { value: -(BigInt::from(1u8) << 128u32) },
+        &format!(r#"{{"kind":"Exact","value":{}}}"#, -(BigInt::from(1u8) << 128u32)),
+    );
+    round_trips(&IntegerBound::Wide { negative: true, bits: 33219 }, r#"{"kind":"Wide","negative":true,"bits":33219}"#);
+    round_trips(
+        &DecodeReason::ExpectedType { expected: vec![ValueKind::Map, ValueKind::Text], actual: ValueKind::Int },
+        r#"{"kind":"ExpectedType","expected":["map","text"],"actual":"int"}"#,
+    );
+    round_trips(
+        &DecodeRefusal::Decode {
+            reason: DecodeReason::MissingKey { key: Preview::of("root") },
+            path: vec![PathSegment::Key { key: Preview::of("a") }, PathSegment::Index { index: 3 }],
+            depth: 2,
+        },
+        r#"{"kind":"Decode","reason":{"kind":"MissingKey","key":{"head":"root","length":4}},
+            "path":[{"kind":"Key","key":{"head":"a","length":1}},{"kind":"Index","index":3}],"depth":2}"#,
+    );
+    round_trips(
+        &DecodeRefusal::Canonical { cause: CanonicalError::DepthExceeded { limit: 256 } },
+        r#"{"kind":"Canonical","cause":{"kind":"DepthExceeded","limit":256}}"#,
+    );
+}
+
+#[test]
+fn a_bounded_array_is_held_within_its_bounds() {
+    let empty = value(r#"{"kind":"ExpectedType","expected":[],"actual":"int"}"#);
+    assert_eq!(
+        DecodeReason::from_value(&empty).unwrap_err(),
+        failure(DecodeReason::ArrayLength { actual: 0, lower: 1, upper: Some(8) }, &["expected"])
+    );
+    let nine = value(&format!(r#"{{"kind":"ExpectedType","expected":[{}],"actual":"int"}}"#, ["\"map\""; 9].join(",")));
+    assert_eq!(
+        DecodeReason::from_value(&nine).unwrap_err(),
+        failure(DecodeReason::ArrayLength { actual: 9, lower: 1, upper: Some(8) }, &["expected"])
+    );
+    let too_many = DecodeReason::ExpectedType { expected: vec![ValueKind::Map; 9], actual: ValueKind::Int };
+    assert!(matches!(too_many.to_value(), Err(CanonicalError::TypeMismatch { .. })), "the encoder refuses it too");
+}
+
+#[test]
+fn a_family_is_read_by_its_kind_first_cheapest_first() {
+    let kinds = ["A", "B"];
+    assert_eq!(
+        kind_of(&Value::int(1), &kinds).unwrap_err(),
+        failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int }, &[])
+    );
+    assert_eq!(
+        kind_of(&value(r#"{"other":1}"#), &kinds).unwrap_err(),
+        failure(DecodeReason::MissingKey { key: Preview::of("kind") }, &[])
+    );
+    assert_eq!(
+        kind_of(&value(r#"{"kind":1}"#), &kinds).unwrap_err(),
+        failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Text], actual: ValueKind::Int }, &["kind"])
+    );
+    assert_eq!(
+        kind_of(&value(r#"{"kind":"C","extra":1}"#), &kinds).unwrap_err(),
+        failure(DecodeReason::UnknownTextAlternative { actual: Preview::of("C") }, &["kind"]),
+        "an unknown kind before the keys it would allow"
+    );
+    assert_eq!(kind_of(&value(r#"{"kind":"B","extra":1}"#), &kinds), Ok(1), "the kind alone");
+    assert_eq!(
+        CanonicalError::from_value(&value(r#"{"kind":"Nope","extra":1}"#)).unwrap_err(),
+        failure(DecodeReason::UnknownTextAlternative { actual: Preview::of("Nope") }, &["kind"])
+    );
+    assert_eq!(
+        CanonicalError::from_value(&value(r#"{"kind":"UnpairedSurrogate","extra":1}"#)).unwrap_err(),
+        failure(DecodeReason::UnknownKeys { count: 1, first: Preview::of("extra") }, &[]),
+        "then the keys the kind allows"
+    );
+    assert_eq!(
+        CanonicalError::from_value(&value(r#"{"kind":"DuplicateKey"}"#)).unwrap_err(),
+        failure(DecodeReason::MissingKey { key: Preview::of("key") }, &[])
+    );
+    assert_eq!(
+        CanonicalError::from_value(&value(r#"{"kind":"RationalTooWide","limit":"x"}"#)).unwrap_err(),
+        failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Int], actual: ValueKind::Text }, &["limit"])
+    );
+}
+
+#[test]
+fn a_preview_decodes_only_as_of_could_have_built_it() {
+    let a = |n: usize| "a".repeat(n);
+    let decoded = |head: &str, length: u64| {
+        let v = Value::map([(String::from("head"), Value::text(head)), (String::from("length"), Value::int(length))]);
+        Previewed.decode(&v.unwrap())
+    };
+    let refused = |refusal| Err(failure(DecodeReason::InvalidPreview { refusal }, &[]));
+    assert_eq!(decoded(&a(33), 33), refused(PreviewRefusal::HeadTooLong));
+    assert_eq!(decoded(&a(33), 1), refused(PreviewRefusal::HeadTooLong), "the head first");
+    assert_eq!(decoded("abc", 2), refused(PreviewRefusal::LengthBelowHead));
+    assert_eq!(decoded("é", 1), refused(PreviewRefusal::LengthBelowHead), "its UTF-8 length");
+    assert_eq!(decoded("abc", 4), refused(PreviewRefusal::HeadNotFull));
+    assert_eq!(decoded(&a(31), 40), refused(PreviewRefusal::HeadNotFull));
+    assert_eq!(decoded(&a(32), 40), Ok(Preview::of(&a(40))), "a truncated head");
+    assert_eq!(decoded(&a(32), 32), Ok(Preview::of(&a(32))));
+    assert_eq!(decoded(&a(31), 31), Ok(Preview::of(&a(31))));
+    assert_eq!(decoded("", 0), Ok(Preview::of("")));
+    let emoji = "\u{1F600}".repeat(32);
+    assert_eq!(decoded(&emoji, 200), Ok(Preview::of(&"\u{1F600}".repeat(50))), "code points, not bytes");
+}
+
+#[test]
+fn the_preview_codec_holds_its_normative_fields() {
+    for text in ["", "abc", &"a".repeat(40), &"é".repeat(40), &"\u{1F600}".repeat(33), "\"\\\u{0}"] {
+        let p = Preview::of(text);
+        let v = Previewed.encode(&p).unwrap();
+        let length = u64::try_from(text.len()).unwrap();
+        assert_eq!(
+            v,
+            Value::map([(String::from("head"), Value::text(p.head())), (String::from("length"), Value::int(length))])
+                .unwrap()
+        );
+        assert_eq!(Previewed.decode(&v), Ok(p), "{text:?}");
+    }
+    assert_eq!(
+        Previewed.decode(&value(r#"{"head":"abc","length":4}"#)).unwrap_err(),
+        failure(DecodeReason::InvalidPreview { refusal: PreviewRefusal::HeadNotFull }, &[])
+    );
+    let past = value(&format!(r#"{{"head":"abc","length":{}}}"#, MAX_DECODED_LENGTH + 1));
+    assert_eq!(
+        Previewed.decode(&past).unwrap_err(),
+        failure(
+            DecodeReason::IntegerRange {
+                bits: 54,
+                lower: Some(IntegerBound::Exact { value: BigInt::from(0u8) }),
+                upper: Some(IntegerBound::Exact { value: BigInt::from(MAX_DECODED_LENGTH) }),
+            },
+            &["length"]
+        ),
+        "every SDK holds a length up to 2^53 - 1"
+    );
+    assert_eq!(
+        Previewed.decode(&value(r#"{"head":"abc"}"#)).unwrap_err(),
+        failure(DecodeReason::MissingKey { key: Preview::of("length") }, &[])
+    );
+}
+
+#[test]
+fn an_unknown_enumeration_integer_is_named_by_its_type_and_bit_length() {
+    let unknown = |bits: u64| {
+        failure(DecodeReason::UnknownEnumInteger { enum_name: Preview::of("TrieChildren"), actual_bits: bits }, &[])
+    };
+    assert_eq!(TrieChildren::from_value(&Value::int(3)), Ok(TrieChildren::Both), "the last case");
+    assert_eq!(TrieChildren::from_value(&Value::int(4)).unwrap_err(), unknown(3));
+    assert_eq!(TrieChildren::from_value(&Value::int(7)).unwrap_err(), unknown(3));
+    assert_eq!(TrieChildren::from_value(&Value::int(0)).unwrap_err(), unknown(0));
+    assert_eq!(TrieChildren::from_value(&Value::int(-1)).unwrap_err(), unknown(0));
+    let wide = Value::integer(BigInt::from(1u8) << 64u32).unwrap();
+    assert_eq!(
+        TrieChildren::from_value(&wide).unwrap_err(),
+        unknown(65),
+        "past 64 bits, compared, never range-checked"
+    );
+    let wider = Value::integer(-(BigInt::from(1u8) << 200u32)).unwrap();
+    assert_eq!(TrieChildren::from_value(&wider).unwrap_err(), unknown(200), "Java's bitLength of -2^200");
+    assert_eq!(
+        TrieChildren::from_value(&Value::text("both")).unwrap_err(),
+        failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Int], actual: ValueKind::Text }, &[])
+    );
+    let f = TrieChildren::from_value(&Value::int(1_000_000)).unwrap_err();
+    assert_eq!(f, unknown(20));
+    assert_eq!(f.to_string(), "<root>: an integer of 20 bits is not a TrieChildren");
+    assert_eq!(enum_case(&Value::int(-5), &[7, -5], "E"), Ok(1), "any wire, by its index");
+}
+
+#[test]
+fn a_choice_selects_its_alternative_by_tag_with_the_selector_refusals() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Tag {
+        A,
+        B,
+        Text,
+    }
+    let records: [(&[&str], &[&str], Tag); 2] = [(&["a"], &["a", "x"], Tag::A), (&["b"], &["b"], Tag::B)];
+    let texts = [("t", Tag::Text)];
+    assert_eq!(select(&value(r#"{"a":1,"x":2}"#), &records, &texts), Ok(Tag::A));
+    assert_eq!(select(&value(r#"{"b":1}"#), &records, &texts), Ok(Tag::B));
+    assert_eq!(select(&Value::text("t"), &records, &texts), Ok(Tag::Text));
+    for v in [value(r#"{"a":1,"b":2}"#), Value::text("u"), Value::Null] {
+        let tagged = select(&v, &records, &texts).unwrap_err();
+        let indexed = select_alternative(&v, &[(&["a"], &["a", "x"]), (&["b"], &["b"])], &["t"]).unwrap_err();
+        assert_eq!(tagged, indexed, "the same refusal as select_alternative for {v:?}");
+    }
+    assert_eq!(
+        select(&value(r#"{"a":1,"b":2}"#), &records, &texts).unwrap_err(),
+        failure(DecodeReason::NoMapAlternative { keys: 2 }, &[])
+    );
+    assert_eq!(
+        select(&Value::Null, &records, &texts).unwrap_err(),
+        failure(
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Map, ValueKind::Text], actual: ValueKind::Null },
+            &[]
+        )
+    );
+}
+
+#[test]
+fn a_choice_expects_the_kinds_of_the_alternatives_it_has() {
+    let expected =
+        |kinds: &[ValueKind], actual| failure(DecodeReason::ExpectedType { expected: kinds.to_vec(), actual }, &[]);
+    // text alternatives alone: a kind enum, named texts, a choice of texts
+    assert_eq!(CanonicalErrorKind::from_value(&Value::Bool(true)), Err(expected(&[ValueKind::Text], ValueKind::Bool)));
+    assert_eq!(
+        CanonicalErrorKind::from_value(&value(r#"{"a":1}"#)),
+        Err(expected(&[ValueKind::Text], ValueKind::Map)),
+        "a map, with no record to fit"
+    );
+    assert_eq!(ProfilePattern::from_value(&Value::int(1)), Err(expected(&[ValueKind::Text], ValueKind::Int)));
+    assert_eq!(
+        PreviewRefusal::from_value(&Value::text("nope")),
+        Err(failure(DecodeReason::UnknownTextAlternative { actual: Preview::of("nope") }, &[]))
+    );
+    // record alternatives alone
+    assert_eq!(
+        RefusalMode::from_value(&Value::text("fixed")),
+        Err(expected(&[ValueKind::Map], ValueKind::Text)),
+        "a text, with no text to be"
+    );
+    assert_eq!(
+        RefusalMode::from_value(&value(r#"{"other":1}"#)),
+        Err(failure(DecodeReason::NoMapAlternative { keys: 1 }, &[]))
+    );
+    // both
+    assert_eq!(
+        RefusalOutcome::from_value(&Value::int(1)),
+        Err(expected(&[ValueKind::Map, ValueKind::Text], ValueKind::Int))
+    );
+    // a family's text-choice field, under its key
+    assert_eq!(
+        DecodeReason::from_value(&value(r#"{"kind":"InvalidPreview","refusal":true}"#)),
+        Err(failure(
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Text], actual: ValueKind::Bool },
+            &["refusal"]
+        ))
+    );
+    // the selectors alike
+    let records: [(&[&str], &[&str]); 1] = [(&["a"], &["a"])];
+    assert_eq!(select_alternative(&Value::text("a"), &records, &[]), Err(expected(&[ValueKind::Map], ValueKind::Text)));
+    assert_eq!(
+        select_alternative(&value(r#"{"a":1}"#), &[], &["a"]),
+        Err(expected(&[ValueKind::Text], ValueKind::Map))
+    );
+    assert_eq!(select(&value(r#"{"a":1}"#), &[], &[("a", 0u8)]), Err(expected(&[ValueKind::Text], ValueKind::Map)));
+    assert_eq!(
+        select(&Value::text("a"), &[(&["a"][..], &["a"][..], 0u8)], &[]),
+        Err(expected(&[ValueKind::Map], ValueKind::Text))
+    );
+}
+
+#[test]
+fn a_choice_or_family_of_no_alternatives_is_the_codecs_misuse() {
+    // the same tags in every SDK: a choice of no alternatives names no names, a family or enumeration has no cases
+    let names = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaNames }, &[]);
+    let cases = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaCases }, &[]);
+    for v in [Value::Null, Value::Bool(true), Value::text("a"), Value::int(1), value(r#"{"kind":"A"}"#)] {
+        assert_eq!(select_alternative(&v, &[], &[]), Err(names.clone()), "before {v:?} is read");
+        assert_eq!(select::<u8>(&v, &[], &[]), Err(names.clone()), "before {v:?} is read");
+        assert_eq!(kind_of(&v, &[]), Err(cases.clone()), "before {v:?} is read");
+        assert_eq!(enum_case(&v, &[], "Empty"), Err(cases.clone()), "before {v:?} is read");
+    }
+}
+
+#[test]
+fn a_wide_bound_is_wider_than_any_exact_one() {
+    let wide = |bits: u64| value(&format!(r#"{{"kind":"Wide","negative":false,"bits":{bits}}}"#));
+    assert_eq!(IntegerBound::from_value(&wide(129)), Ok(IntegerBound::Wide { negative: false, bits: 129 }));
+    assert_eq!(
+        IntegerBound::from_value(&wide(128)),
+        Err(failure(
+            DecodeReason::IntegerRange {
+                bits: 8,
+                lower: Some(IntegerBound::Exact { value: BigInt::from(129u8) }),
+                upper: Some(IntegerBound::Exact { value: BigInt::from(i64::MAX) }),
+            },
+            &["bits"]
+        )),
+        "an end of 128 bits is held exactly"
+    );
+    assert!(
+        matches!(IntegerBound::Wide { negative: true, bits: 128 }.to_value(), Err(CanonicalError::TypeMismatch { .. })),
+        "nor is one encoded"
+    );
+}
+
+#[test]
+fn a_long_head_is_refused_before_it_is_copied_and_a_preview_length_is_a_u64() {
+    let long = value(&format!(r#"{{"head":"{}","length":1}}"#, "h".repeat(1 << 20)));
+    assert_eq!(
+        Previewed.decode(&long).unwrap_err(),
+        failure(DecodeReason::InvalidPreview { refusal: PreviewRefusal::HeadTooLong }, &[])
+    );
+    assert_eq!(
+        Previewed.decode(&value(r#"{"head":1,"length":1}"#)).unwrap_err(),
+        failure(DecodeReason::ExpectedType { expected: vec![ValueKind::Text], actual: ValueKind::Int }, &["head"])
+    );
+    assert_eq!(
+        Previewed.decode(&value(r#"{"head":"a","length":1,"x":0}"#)).unwrap_err(),
+        failure(DecodeReason::UnknownKeys { count: 1, first: Preview::of("x") }, &[])
+    );
+    let at_most = format!(r#"{{"head":"{}","length":{MAX_DECODED_LENGTH}}}"#, "a".repeat(32));
+    let p = Previewed.decode(&value(&at_most)).unwrap();
+    assert_eq!((p.head(), p.length(), p.is_truncated()), ("a".repeat(32).as_str(), MAX_DECODED_LENGTH, true));
+    assert_eq!(Previewed.encode(&p), Ok(value(&at_most)), "the largest length round trips");
+}
+
+#[test]
+fn a_decode_failure_renders_its_typed_reason() {
+    let cases = [
+        (
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Text },
+            "expected map, got text",
+        ),
+        (
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Map, ValueKind::Text], actual: ValueKind::Null },
+            "expected map or text, got null",
+        ),
+        (DecodeReason::ByteLength { actual: 3, lower: 32, upper: Some(32) }, "byte string of 3 bytes, expected 32"),
+        (DecodeReason::ByteLength { actual: 3, lower: 4, upper: None }, "byte string of 3 bytes, expected 4.."),
+        (DecodeReason::TextLength { actual: 9, lower: 0, upper: Some(8) }, "text of 9 UTF-8 bytes, expected 0..8"),
+        (DecodeReason::ArrayLength { actual: 0, lower: 1, upper: Some(8) }, "array of 0 elements, expected 1..8"),
+        (DecodeReason::MissingKey { key: Preview::of("x") }, "missing required key \"x\""),
+        (
+            DecodeReason::UnknownKeys { count: 1, first: Preview::of("a") },
+            "1 unknown key, the first \"a\" (UTF-8 length 1)",
+        ),
+        (DecodeReason::OverWeight { limit: 7 }, "the value weighs over 7"),
+        (DecodeReason::InvalidPreview { refusal: PreviewRefusal::HeadNotFull }, "not a preview: headNotFull"),
+        (DecodeReason::NoMapAlternative { keys: 2 }, "no alternative fits a map of 2 keys"),
+    ];
+    for (reason, text) in cases {
+        assert_eq!(DecodeFailure::new(reason).at("k").to_string(), format!("k: {text}"));
+    }
+}

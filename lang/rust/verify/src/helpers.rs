@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 
-use dilf4s_core::codec::{Alternative, select_alternative};
+use dilf4s_core::codec::select_alternative;
 use dilf4s_core::value::canonical_key_order;
 use dilf4s_core::{Int, Preview, Value, cbor, hex};
 use dilf4s_jlvm::{Op, OpClass};
@@ -61,7 +61,10 @@ pub fn preview(text: &str) -> Result<(), Broken> {
     let max = dilf4s_core::preview::MAX_CODE_POINTS;
     let head_end = text.char_indices().nth(max).map_or(text.len(), |(i, _)| i);
     holds(Some(p.head()) == text.get(..head_end), Broken::Preview)?;
-    holds(p.is_truncated() == (text.chars().count() > max) && p.length() == text.len(), Broken::Preview)
+    holds(
+        p.is_truncated() == (text.chars().count() > max) && Ok(p.length()) == u64::try_from(text.len()),
+        Broken::Preview,
+    )
 }
 
 /// `canonical_key_order(a, b)` is the order of the keys' canonical encodings, bytewise (RFC 8949 section 4.2.1), which
@@ -88,13 +91,13 @@ fn fits(value: &Value, required: &[&str], allowed: &[&str]) -> bool {
     }
 }
 
-/// `select_alternative(value, records, texts)`: a map is the first record whose required keys it has and which allows
-/// every key it has; a text is the first text alternative it equals; anything else, or a value no alternative fits, is
-/// refused.
+/// `select_alternative(value, records, texts)`: a map is the index of the first record whose required keys it has and
+/// which allows every key it has; a text is the index, after the records, of the first text alternative it equals;
+/// anything else, or a value no alternative fits, is refused.
 pub fn alternative(value: &Value, records: &[(&[&str], &[&str])], texts: &[&str]) -> Result<(), Broken> {
     let expected = match value {
-        Value::Map(_) => records.iter().position(|(r, a)| fits(value, r, a)).map(Alternative::Record),
-        Value::Text(t) => texts.iter().position(|x| *x == t.as_str()).map(Alternative::Text),
+        Value::Map(_) => records.iter().position(|(r, a)| fits(value, r, a)),
+        Value::Text(t) => texts.iter().position(|x| *x == t.as_str()).map(|i| records.len().saturating_add(i)),
         _ => None,
     };
     holds(select_alternative(value, records, texts).ok() == expected, Broken::Alternative)

@@ -45,9 +45,8 @@ impl c::Model for BuiltStep {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["template", "times"], &["template", "times"]), (&["copies"], &["copies"])], &[])? {
-            c::Alternative::Record(0) => <BuiltWrap as c::Model>::from_value(value).map(Self::BuiltWrap),
-            c::Alternative::Record(1) => <BuiltCopies as c::Model>::from_value(value).map(Self::BuiltCopies),
-            other => Err(c::unknown_alternative(other)),
+            0 => <BuiltWrap as c::Model>::from_value(value).map(Self::BuiltWrap),
+            _ => <BuiltCopies as c::Model>::from_value(value).map(Self::BuiltCopies),
         }
     }
 }
@@ -326,22 +325,21 @@ impl c::Model for RefusalCheck {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["vt-value", "vt-chunk", "vt-delta", "vt-proof", "vt-state", "vt-historical", "vt-replica", "merkle-inclusion", "merkle-consistency", "trie-lookup", "poseidon-proof", "merkle-verify", "trie-verify", "trie-prefix-verify", "vt-commit"])? {
-            c::Alternative::Text(0) => Ok(Self::VtValue),
-            c::Alternative::Text(1) => Ok(Self::VtChunk),
-            c::Alternative::Text(2) => Ok(Self::VtDelta),
-            c::Alternative::Text(3) => Ok(Self::VtProof),
-            c::Alternative::Text(4) => Ok(Self::VtState),
-            c::Alternative::Text(5) => Ok(Self::VtHistorical),
-            c::Alternative::Text(6) => Ok(Self::VtReplica),
-            c::Alternative::Text(7) => Ok(Self::MerkleInclusion),
-            c::Alternative::Text(8) => Ok(Self::MerkleConsistency),
-            c::Alternative::Text(9) => Ok(Self::TrieLookup),
-            c::Alternative::Text(10) => Ok(Self::PoseidonProof),
-            c::Alternative::Text(11) => Ok(Self::MerkleVerify),
-            c::Alternative::Text(12) => Ok(Self::TrieVerify),
-            c::Alternative::Text(13) => Ok(Self::TriePrefixVerify),
-            c::Alternative::Text(14) => Ok(Self::VtCommit),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::VtValue),
+            1 => Ok(Self::VtChunk),
+            2 => Ok(Self::VtDelta),
+            3 => Ok(Self::VtProof),
+            4 => Ok(Self::VtState),
+            5 => Ok(Self::VtHistorical),
+            6 => Ok(Self::VtReplica),
+            7 => Ok(Self::MerkleInclusion),
+            8 => Ok(Self::MerkleConsistency),
+            9 => Ok(Self::TrieLookup),
+            10 => Ok(Self::PoseidonProof),
+            11 => Ok(Self::MerkleVerify),
+            12 => Ok(Self::TrieVerify),
+            13 => Ok(Self::TriePrefixVerify),
+            _ => Ok(Self::VtCommit),
         }
     }
 }
@@ -440,9 +438,8 @@ impl c::Model for RefusalMode {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["fixed"], &["fixed"]), (&["variable"], &["variable"])], &[])? {
-            c::Alternative::Record(0) => <RefusalFixedMode as c::Model>::from_value(value).map(Self::RefusalFixedMode),
-            c::Alternative::Record(1) => <RefusalVariableMode as c::Model>::from_value(value).map(Self::RefusalVariableMode),
-            other => Err(c::unknown_alternative(other)),
+            0 => <RefusalFixedMode as c::Model>::from_value(value).map(Self::RefusalFixedMode),
+            _ => <RefusalVariableMode as c::Model>::from_value(value).map(Self::RefusalVariableMode),
         }
     }
 }
@@ -483,12 +480,11 @@ impl c::Model for RefusalOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["versionedTrie"], &["cause", "component", "depth", "limit", "versionedTrie"]), (&["merkle"], &["limit", "merkle"]), (&["trie"], &["limit", "trie"]), (&["poseidonMerkle"], &["depth", "poseidonMerkle"])], &["accepted"])? {
-            c::Alternative::Record(0) => <VtRefusal as c::Model>::from_value(value).map(Self::VtRefusal),
-            c::Alternative::Record(1) => <MerkleRefusal as c::Model>::from_value(value).map(Self::MerkleRefusal),
-            c::Alternative::Record(2) => <TrieRefusal as c::Model>::from_value(value).map(Self::TrieRefusal),
-            c::Alternative::Record(3) => <PoseidonRefusal as c::Model>::from_value(value).map(Self::PoseidonRefusal),
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VtRefusal as c::Model>::from_value(value).map(Self::VtRefusal),
+            1 => <MerkleRefusal as c::Model>::from_value(value).map(Self::MerkleRefusal),
+            2 => <TrieRefusal as c::Model>::from_value(value).map(Self::TrieRefusal),
+            3 => <PoseidonRefusal as c::Model>::from_value(value).map(Self::PoseidonRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
@@ -625,9 +621,8 @@ impl c::Model for VtCause {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["trie"], &["trie"]), (&["stateKey"], &["segment", "stateKey"])], &[])? {
-            c::Alternative::Record(0) => <VtTrieCause as c::Model>::from_value(value).map(Self::VtTrieCause),
-            c::Alternative::Record(1) => <VtKeyCause as c::Model>::from_value(value).map(Self::VtKeyCause),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VtTrieCause as c::Model>::from_value(value).map(Self::VtTrieCause),
+            _ => <VtKeyCause as c::Model>::from_value(value).map(Self::VtKeyCause),
         }
     }
 }

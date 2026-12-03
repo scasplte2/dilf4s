@@ -1,15 +1,17 @@
-//! Typed errors of the canonical data model, its CBOR and JSON forms, and typed decoding. `CanonicalError` and its
-//! reasons are generated from `shared/schemas/codec-errors.cddl`.
+//! Typed errors of the canonical data model, its CBOR and JSON forms, and typed decoding. `CanonicalError`, a decode
+//! failure's [`DecodeReason`] and their parts are generated from `shared/schemas/codec-errors.cddl`.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+
+use num_bigint::BigInt;
 
 use crate::preview::Preview;
 
 pub use crate::generated::codec_errors::{
-    CanonicalError, CanonicalErrorKind, JsonSyntaxReason, NonCanonicalReason, NotJson, NumberBound, NumberBoundKind,
-    UnsupportedItem, UnsupportedItemKind,
+    CanonicalError, CanonicalErrorKind, CodecMisuse, DecodeReason, DecodeReasonKind, DecodeRefusal, DecodeRefusalKind,
+    IntegerBound, IntegerBoundKind, JsonSyntaxReason, NonCanonicalReason, NotJson, NumberBound, NumberBoundKind,
+    PathSegment, PathSegmentKind, PreviewRefusal, ProfilePattern, UnsupportedItem, UnsupportedItemKind, ValueKind,
 };
 
 /// A size or offset as an error holds it: `usize` is at most 64 bits on every supported target.
@@ -17,21 +19,34 @@ pub(crate) fn size(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
+/// The widest end of a range a refusal holds exactly (conformance.md section 8).
+const MAX_EXACT_BITS: u64 = 128;
+
+/// An end of a range as a refusal holds it: exactly within [`MAX_EXACT_BITS`], a wider one by its sign and bit length.
+pub(crate) fn bound(end: BigInt) -> IntegerBound {
+    let bits = crate::value::bit_length(&end);
+    if bits <= MAX_EXACT_BITS {
+        IntegerBound::Exact { value: end }
+    } else {
+        IntegerBound::Wide { negative: end.sign() == num_bigint::Sign::Minus, bits }
+    }
+}
+
 /// Why a canonical value is not the expected type, and where: `path` runs from the root (map keys and `[i]`). A key
-/// may be the caller's, so each segment is a [`Preview`]; `reason` quotes caller input only through one
+/// may be the caller's, so each segment is a [`Preview`]; `reason` holds caller input only through one
 /// (docs/specs/conformance.md section 8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodeFailure {
     /// Map keys and `[i]` array indices from the root to the failing value.
     pub path: Vec<Preview>,
     /// What is wrong there.
-    pub reason: String,
+    pub reason: DecodeReason,
 }
 
 impl DecodeFailure {
     /// A failure at the value itself.
-    pub fn new(reason: impl Into<String>) -> Self {
-        Self { path: Vec::new(), reason: reason.into() }
+    pub const fn new(reason: DecodeReason) -> Self {
+        Self { path: Vec::new(), reason }
     }
 
     /// This failure, one level further down: `segment` is prepended to the path.
@@ -53,8 +68,96 @@ impl fmt::Display for DecodeFailure {
             }
             write!(f, "{}", p.short())
         })?;
-        write!(f, ": {}", self.reason)
+        f.write_str(": ")?;
+        message(&self.reason, f)
     }
 }
 
 impl core::error::Error for DecodeFailure {}
+
+/// A value kind as a message names it.
+const fn kind_name(kind: ValueKind) -> &'static str {
+    match kind {
+        ValueKind::Null => "null",
+        ValueKind::Bool => "bool",
+        ValueKind::Int => "int",
+        ValueKind::Rational => "rational",
+        ValueKind::Text => "text",
+        ValueKind::Bytes => "bytes",
+        ValueKind::Array => "array",
+        ValueKind::Map => "map",
+    }
+}
+
+/// A range's end as a message names it: its digits (a schema constant), or a wider one by its sign and bit length.
+struct End<'a>(Option<&'a IntegerBound>);
+
+impl fmt::Display for End<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            None => Ok(()),
+            Some(IntegerBound::Exact { value }) => write!(f, "{value}"),
+            Some(IntegerBound::Wide { negative, bits }) => {
+                write!(f, "{}<{bits}-bit integer>", if *negative { "-" } else { "" })
+            }
+        }
+    }
+}
+
+/// A size's upper end as a message names it, or nothing when unbounded.
+struct Upper(Option<u64>);
+
+impl fmt::Display for Upper {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.map_or(Ok(()), |u| write!(f, "{u}"))
+    }
+}
+
+/// A decode reason's message: presentation only, rendered from the typed reason and never read back.
+fn message(reason: &DecodeReason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match reason {
+        DecodeReason::ExpectedType { expected, actual } => {
+            f.write_str("expected ")?;
+            expected.iter().enumerate().try_for_each(|(i, k)| {
+                if i > 0 {
+                    f.write_str(" or ")?;
+                }
+                f.write_str(kind_name(*k))
+            })?;
+            write!(f, ", got {}", kind_name(*actual))
+        }
+        DecodeReason::IntegerRange { bits, lower, upper } => {
+            write!(f, "integer of {bits} bits outside {}..{}", End(lower.as_ref()), End(upper.as_ref()))
+        }
+        DecodeReason::ByteLength { actual, lower, upper } if *upper == Some(*lower) => {
+            write!(f, "byte string of {actual} bytes, expected {lower}")
+        }
+        DecodeReason::ByteLength { actual, lower, upper } => {
+            write!(f, "byte string of {actual} bytes, expected {lower}..{}", Upper(*upper))
+        }
+        DecodeReason::TextLength { actual, lower, upper } => {
+            write!(f, "text of {actual} UTF-8 bytes, expected {lower}..{}", Upper(*upper))
+        }
+        DecodeReason::ArrayLength { actual, lower, upper } => {
+            write!(f, "array of {actual} elements, expected {lower}..{}", Upper(*upper))
+        }
+        DecodeReason::MissingKey { key } => write!(f, "missing required key {:?}", key.head()),
+        DecodeReason::UnknownKeys { count, first } => {
+            write!(f, "{count} unknown {}, the first {first}", if *count == 1 { "key" } else { "keys" })
+        }
+        DecodeReason::IntegerLiteral { expected, actual_bits } => {
+            write!(f, "expected {}, got an integer of {actual_bits} bits", End(Some(expected)))
+        }
+        DecodeReason::TextLiteral { expected, actual } => write!(f, "expected {:?}, got {actual}", expected.head()),
+        DecodeReason::PatternMismatch { pattern, actual } => write!(f, "{actual} does not match {}", pattern.wire()),
+        DecodeReason::UnknownTextAlternative { actual } => write!(f, "{actual} is not an alternative"),
+        DecodeReason::NoMapAlternative { keys } => write!(f, "no alternative fits a map of {keys} keys"),
+        DecodeReason::UnknownEnumInteger { enum_name, actual_bits } => {
+            write!(f, "an integer of {actual_bits} bits is not a {}", enum_name.short())
+        }
+        DecodeReason::InvalidPreview { refusal } => write!(f, "not a preview: {refusal}"),
+        DecodeReason::OverWeight { limit } => write!(f, "the value weighs over {limit}"),
+        DecodeReason::Canonical { cause } => write!(f, "{cause}"),
+        DecodeReason::Misuse { misuse } => write!(f, "the codec misused: {misuse}"),
+    }
+}

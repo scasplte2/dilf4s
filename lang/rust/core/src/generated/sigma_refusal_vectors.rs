@@ -35,13 +35,12 @@ impl c::Model for SigmaOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["accepted", "rejected", "InvalidProposition", "InvalidPoint", "ProofLength", "ResponseOutOfRange"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::Rejected),
-            c::Alternative::Text(2) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidProposition)),
-            c::Alternative::Text(3) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidPoint)),
-            c::Alternative::Text(4) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ProofLength)),
-            c::Alternative::Text(5) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ResponseOutOfRange)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Accepted),
+            1 => Ok(Self::Rejected),
+            2 => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidProposition)),
+            3 => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidPoint)),
+            4 => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ProofLength)),
+            _ => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ResponseOutOfRange)),
         }
     }
 }

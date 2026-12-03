@@ -13,6 +13,12 @@ export type CryptoError =
   | { readonly kind: "InvalidKey"; readonly reason: string }
   | { readonly kind: "BackendFailure"; readonly operation: string; readonly reason: string };
 
+export const CryptoError: c.Codec<CryptoError> = c.family<CryptoError>("CryptoError", {
+  InvalidEncoding: c.record<Extract<CryptoError, { readonly kind: "InvalidEncoding" }>>({ kind: c.required("kind", c.literalText("InvalidEncoding")), what: c.required("what", c.text), reason: c.required("reason", c.text) }),
+  InvalidKey: c.record<Extract<CryptoError, { readonly kind: "InvalidKey" }>>({ kind: c.required("kind", c.literalText("InvalidKey")), reason: c.required("reason", c.text) }),
+  BackendFailure: c.record<Extract<CryptoError, { readonly kind: "BackendFailure" }>>({ kind: c.required("kind", c.literalText("BackendFailure")), operation: c.required("operation", c.text), reason: c.required("reason", c.text) }),
+});
+
 /** `crypto-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type CryptoErrorKind = "InvalidEncoding" | "InvalidKey" | "BackendFailure";
 
@@ -30,6 +36,13 @@ export type Groth16Error =
   | { readonly kind: "PairingCheckFailed" }
   | { readonly kind: "Rejected"; readonly reason: string };
 
+export const Groth16Error: c.Codec<Groth16Error> = c.family<Groth16Error>("Groth16Error", {
+  Malformed: c.record<Extract<Groth16Error, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), reason: c.required("reason", c.text) }),
+  InvalidProof: c.record<Extract<Groth16Error, { readonly kind: "InvalidProof" }>>({ kind: c.required("kind", c.literalText("InvalidProof")), reason: c.required("reason", c.text) }),
+  PairingCheckFailed: c.record<Extract<Groth16Error, { readonly kind: "PairingCheckFailed" }>>({ kind: c.required("kind", c.literalText("PairingCheckFailed")) }),
+  Rejected: c.record<Extract<Groth16Error, { readonly kind: "Rejected" }>>({ kind: c.required("kind", c.literalText("Rejected")), reason: c.required("reason", c.text) }),
+});
+
 /** `groth16-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type Groth16ErrorKind = "Malformed" | "InvalidProof" | "PairingCheckFailed" | "Rejected";
 
@@ -46,6 +59,13 @@ export type KesError =
   | { readonly kind: "PeriodOutOfRange"; readonly period: number; readonly total: number }
   | { readonly kind: "Exhausted"; readonly period: number }
   | { readonly kind: "InconsistentKey"; readonly reason: string };
+
+export const KesError: c.Codec<KesError> = c.family<KesError>("KesError", {
+  Malformed: c.record<Extract<KesError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), what: c.required("what", c.text), reason: c.required("reason", c.text) }),
+  PeriodOutOfRange: c.record<Extract<KesError, { readonly kind: "PeriodOutOfRange" }>>({ kind: c.required("kind", c.literalText("PeriodOutOfRange")), period: c.required("period", c.safeInteger(0n, 9223372036854775807n)), total: c.required("total", c.safeInteger(0n, 9223372036854775807n)) }),
+  Exhausted: c.record<Extract<KesError, { readonly kind: "Exhausted" }>>({ kind: c.required("kind", c.literalText("Exhausted")), period: c.required("period", c.safeInteger(0n, 9223372036854775807n)) }),
+  InconsistentKey: c.record<Extract<KesError, { readonly kind: "InconsistentKey" }>>({ kind: c.required("kind", c.literalText("InconsistentKey")), reason: c.required("reason", c.text) }),
+});
 
 /** `kes-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type KesErrorKind = "Malformed" | "PeriodOutOfRange" | "Exhausted" | "InconsistentKey";
@@ -68,6 +88,15 @@ export type KeyError =
   | { readonly kind: "InvalidPassphrase"; readonly reason: string }
   | { readonly kind: "InvalidDerivation"; readonly reason: string }
   | { readonly kind: "InvalidPath"; readonly refusal: PathRefusal; readonly reason: string };
+
+export const KeyError: c.Codec<KeyError> = c.family<KeyError>("KeyError", {
+  InvalidEntropy: c.record<Extract<KeyError, { readonly kind: "InvalidEntropy" }>>({ kind: c.required("kind", c.literalText("InvalidEntropy")), reason: c.required("reason", c.text) }),
+  InvalidMnemonic: c.record<Extract<KeyError, { readonly kind: "InvalidMnemonic" }>>({ kind: c.required("kind", c.literalText("InvalidMnemonic")), reason: c.required("reason", c.text) }),
+  InvalidWordList: c.record<Extract<KeyError, { readonly kind: "InvalidWordList" }>>({ kind: c.required("kind", c.literalText("InvalidWordList")), reason: c.required("reason", c.text), separator: c.optional("separator", c.preview) }),
+  InvalidPassphrase: c.record<Extract<KeyError, { readonly kind: "InvalidPassphrase" }>>({ kind: c.required("kind", c.literalText("InvalidPassphrase")), reason: c.required("reason", c.text) }),
+  InvalidDerivation: c.record<Extract<KeyError, { readonly kind: "InvalidDerivation" }>>({ kind: c.required("kind", c.literalText("InvalidDerivation")), reason: c.required("reason", c.text) }),
+  InvalidPath: c.record<Extract<KeyError, { readonly kind: "InvalidPath" }>>({ kind: c.required("kind", c.literalText("InvalidPath")), refusal: c.required("refusal", c.defer(() => PathRefusal)), reason: c.required("reason", c.text) }),
+});
 
 /** `key-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type KeyErrorKind = "InvalidEntropy" | "InvalidMnemonic" | "InvalidWordList" | "InvalidPassphrase" | "InvalidDerivation" | "InvalidPath";
@@ -96,6 +125,13 @@ export type SigmaError =
   | { readonly kind: "ProofLength"; readonly expected: number; readonly actual: number }
   | { readonly kind: "ResponseOutOfRange" };
 
+export const SigmaError: c.Codec<SigmaError> = c.family<SigmaError>("SigmaError", {
+  InvalidProposition: c.record<Extract<SigmaError, { readonly kind: "InvalidProposition" }>>({ kind: c.required("kind", c.literalText("InvalidProposition")), reason: c.required("reason", c.text) }),
+  InvalidPoint: c.record<Extract<SigmaError, { readonly kind: "InvalidPoint" }>>({ kind: c.required("kind", c.literalText("InvalidPoint")), what: c.required("what", c.text), reason: c.required("reason", c.text) }),
+  ProofLength: c.record<Extract<SigmaError, { readonly kind: "ProofLength" }>>({ kind: c.required("kind", c.literalText("ProofLength")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  ResponseOutOfRange: c.record<Extract<SigmaError, { readonly kind: "ResponseOutOfRange" }>>({ kind: c.required("kind", c.literalText("ResponseOutOfRange")) }),
+});
+
 /** `sigma-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type SigmaErrorKind = "InvalidProposition" | "InvalidPoint" | "ProofLength" | "ResponseOutOfRange";
 
@@ -117,6 +153,17 @@ export type VrfError =
   | { readonly kind: "KeyMismatch" }
   | { readonly kind: "HashToCurveFailed"; readonly reason: string };
 
+export const VrfError: c.Codec<VrfError> = c.family<VrfError>("VrfError", {
+  Malformed: c.record<Extract<VrfError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), what: c.required("what", c.text), reason: c.required("reason", c.text) }),
+  InvalidPublicKey: c.record<Extract<VrfError, { readonly kind: "InvalidPublicKey" }>>({ kind: c.required("kind", c.literalText("InvalidPublicKey")) }),
+  SmallOrderPublicKey: c.record<Extract<VrfError, { readonly kind: "SmallOrderPublicKey" }>>({ kind: c.required("kind", c.literalText("SmallOrderPublicKey")) }),
+  InvalidGamma: c.record<Extract<VrfError, { readonly kind: "InvalidGamma" }>>({ kind: c.required("kind", c.literalText("InvalidGamma")) }),
+  NonCanonicalScalar: c.record<Extract<VrfError, { readonly kind: "NonCanonicalScalar" }>>({ kind: c.required("kind", c.literalText("NonCanonicalScalar")) }),
+  ChallengeMismatch: c.record<Extract<VrfError, { readonly kind: "ChallengeMismatch" }>>({ kind: c.required("kind", c.literalText("ChallengeMismatch")) }),
+  KeyMismatch: c.record<Extract<VrfError, { readonly kind: "KeyMismatch" }>>({ kind: c.required("kind", c.literalText("KeyMismatch")) }),
+  HashToCurveFailed: c.record<Extract<VrfError, { readonly kind: "HashToCurveFailed" }>>({ kind: c.required("kind", c.literalText("HashToCurveFailed")), reason: c.required("reason", c.text) }),
+});
+
 /** `vrf-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type VrfErrorKind = "Malformed" | "InvalidPublicKey" | "SmallOrderPublicKey" | "InvalidGamma" | "NonCanonicalScalar" | "ChallengeMismatch" | "KeyMismatch" | "HashToCurveFailed";
 
@@ -131,6 +178,11 @@ export const VrfErrorKind: c.Codec<VrfErrorKind> = c.union<VrfErrorKind>("VrfErr
 export type ZkError =
   | { readonly kind: "Malformed"; readonly reason: string }
   | { readonly kind: "InvalidPoint"; readonly reason: string };
+
+export const ZkError: c.Codec<ZkError> = c.family<ZkError>("ZkError", {
+  Malformed: c.record<Extract<ZkError, { readonly kind: "Malformed" }>>({ kind: c.required("kind", c.literalText("Malformed")), reason: c.required("reason", c.text) }),
+  InvalidPoint: c.record<Extract<ZkError, { readonly kind: "InvalidPoint" }>>({ kind: c.required("kind", c.literalText("InvalidPoint")), reason: c.required("reason", c.text) }),
+});
 
 /** `zk-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type ZkErrorKind = "Malformed" | "InvalidPoint";

@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.canonical
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.models.codec_errors.CodecMisuse
 
 import scodec.bits.ByteVector
 
@@ -129,6 +130,22 @@ object Codec {
     )
 
   /**
+   * A preview by its normative fields, `{"head": text, "length": uint}` (conformance.md section 8): decoded only as
+   * [[Preview.of]] could have built it ([[Preview.decoded]]), its length at most [[Preview.MaxDecodedLength]].
+   */
+  val preview: Codec[Preview] =
+    Codec(
+      p => record(List(field("head", text, p.head), field("length", longIn(0L, Preview.MaxDecodedLength), p.length))),
+      CanonicalDecoder.record(Set("head", "length")) { f =>
+        for {
+          head   <- f.required("head")(using CanonicalDecoder.text)
+          length <- f.required("length")(using CanonicalDecoder.longIn(0L, Preview.MaxDecodedLength))
+          p      <- Preview.decoded(head, length).leftMap(r => DecodeFailure(Nil, DecodeReason.InvalidPreview(r)))
+        } yield p
+      }
+    )
+
+  /**
    * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`). Its keys are the caller's, so it is
    * ordered, never hashed: decoded, in the order of the map it is read from; to encode, in any order (the encoding sorts them).
    */
@@ -163,27 +180,37 @@ object Codec {
 
   /**
    * The alternative of a record choice whose key set fits `value`: every required key present and no key outside the
-   * alternative. The generator only accepts choices where at most one alternative can fit.
+   * alternative. The generator only accepts choices where at most one alternative can fit. A value of a kind the choice
+   * has no alternative of is `ExpectedType` with the kinds it has (a map when it has records, a text when it has texts),
+   * the same in every SDK.
    */
   def selectAlternative[A](
     value:        CanonicalValue,
     alternatives: List[(Iterable[String], Iterable[String], CanonicalDecoder[A])],
     texts:        List[(String, A)] = Nil
-  ): Either[DecodeFailure, A] =
-    CanonicalDecoder.keysOf(value) match {
-      case None =>
-        value match {
-          case CText(t) =>
-            texts.collectFirst { case (`t`, a) => a }.toRight(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of(t))))
-          case other => DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map, ValueKind.Text), ValueKind.of(other))).asLeft
-        }
-      case Some(keys) =>
-        // the schema's names are looked up in the value's keys, and the value's keys in the alternative's names (a key
-        // set in the same order, where a name listed twice counts once): no caller key is hashed
-        alternatives.collectFirst {
-          case (required, all, d) if required.forall(k => keys.contains(k)) && keys.iterator.forall(CanonicalKeys.within(keys, all)) => d
-        }
-          .toRight(DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size)))
-          .flatMap(_.decode(value))
-    }
+  ): Either[DecodeFailure, A] = {
+    val expected = Vector(ValueKind.Map).filter(_ => alternatives.nonEmpty) ++ Vector(ValueKind.Text).filter(_ => texts.nonEmpty)
+    def wrongKind[B](other: CanonicalValue): Either[DecodeFailure, B] =
+      DecodeFailure(Nil, DecodeReason.ExpectedType(expected, ValueKind.of(other))).asLeft
+    // a choice of nothing is the codec's own fault, refused before the value is read
+    if (expected.isEmpty) DecodeFailure(Nil, DecodeReason.Misuse(CodecMisuse.SchemaNames)).asLeft
+    else
+      CanonicalDecoder.keysOf(value) match {
+        case Some(_) if alternatives.isEmpty => wrongKind(value)
+        case None =>
+          value match {
+            case CText(t) if texts.nonEmpty =>
+              texts.collectFirst { case (`t`, a) => a }.toRight(DecodeFailure(Nil, DecodeReason.UnknownTextAlternative(Preview.of(t))))
+            case other => wrongKind(other)
+          }
+        case Some(keys) =>
+          // the schema's names are looked up in the value's keys, and the value's keys in the alternative's names (a key
+          // set in the same order, where a name listed twice counts once): no caller key is hashed
+          alternatives.collectFirst {
+            case (required, all, d) if required.forall(k => keys.contains(k)) && keys.iterator.forall(CanonicalKeys.within(keys, all)) => d
+          }
+            .toRight(DecodeFailure(Nil, DecodeReason.NoMapAlternative(keys.size)))
+            .flatMap(_.decode(value))
+      }
+  }
 }

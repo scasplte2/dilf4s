@@ -277,14 +277,13 @@ func DecodeTrieRecord(v core.Value) (TrieRecord, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 2:
+	default:
 		rec, err := DecodeTrieBranch(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // TrieSegment is `trie-segment` (shared/schemas/trie.cddl).

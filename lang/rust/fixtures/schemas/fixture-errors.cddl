@@ -15,4 +15,4 @@ why = "early" / "late"
 outcome = "fine" / failure-kind
 
 ; The SDK's Preview (conformance.md section 8): not generated, but an error's field may hold one.
-preview = { "head": text, "length": uint }
+preview = { "head": text, "length": uint .le 9007199254740991 }

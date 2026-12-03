@@ -61,13 +61,12 @@ impl c::Model for TrieChildren {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let n = c::Codec::decode(&c::INT, value)?;
-        match n {
-            1 => Ok(Self::Left),
-            2 => Ok(Self::Right),
-            3 => Ok(Self::Both),
-            _ => Err(c::DecodeFailure::new(alloc::format!("{n} is not a TrieChildren"))),
-        }
+        // G3: an integer, of any width, that is no case is refused as UnknownEnumInteger, by its bit length
+        Ok(match c::enum_case(value, &[1, 2, 3], "TrieChildren")? {
+            0 => Self::Left,
+            1 => Self::Right,
+            _ => Self::Both,
+        })
     }
 }
 
@@ -163,10 +162,9 @@ impl c::Model for TrieRecord {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["h"], &["h"]), (&["s", "v"], &["s", "v"]), (&["c", "s"], &["c", "s", "v"])], &[])? {
-            c::Alternative::Record(0) => <TrieStub as c::Model>::from_value(value).map(Self::TrieStub),
-            c::Alternative::Record(1) => <TrieLeaf as c::Model>::from_value(value).map(Self::TrieLeaf),
-            c::Alternative::Record(2) => <TrieBranch as c::Model>::from_value(value).map(Self::TrieBranch),
-            other => Err(c::unknown_alternative(other)),
+            0 => <TrieStub as c::Model>::from_value(value).map(Self::TrieStub),
+            1 => <TrieLeaf as c::Model>::from_value(value).map(Self::TrieLeaf),
+            _ => <TrieBranch as c::Model>::from_value(value).map(Self::TrieBranch),
         }
     }
 }

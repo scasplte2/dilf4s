@@ -6,7 +6,7 @@
 ; defines the crypto families: `jlvm-error` is a choice of maps, each led by a distinct "kind" literal, and
 ; `jlvm-error-kind` lists the same kinds in the same order. The reference and the Rust SDK evaluate programs with it as
 ; their error type (Scala `xyz.kd5ujc.jlvm.JlvmError`, Rust `dilf4s_jlvm::JlvmError`); the TypeScript SDK, which has no
-; evaluator, gets the type and its kinds. No codec is generated for a family.
+; evaluator, gets the type and its kinds. Each family has the generated codec every model has.
 
 ; A parse or evaluation failure, reported with the gas it used. The kind, the `op` of the operation-level kinds and a
 ; Crypto error's `cause` (its family and that family's kind) are normative (jlvm.md section 3); messages, the cause's

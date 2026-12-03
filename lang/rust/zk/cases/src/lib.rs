@@ -280,7 +280,7 @@ impl From<dilf4s_jlvm::Warning> for Warning {
         match warning {
             dilf4s_jlvm::Warning::AmbiguousPath(path) => Self::AmbiguousPath {
                 head: path.head().to_string(),
-                length: u64::try_from(path.length()).unwrap_or(u64::MAX),
+                length: path.length(),
                 truncated: path.is_truncated(),
             },
         }

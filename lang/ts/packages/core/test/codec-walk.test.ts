@@ -18,7 +18,7 @@ function probe(seen: number[]): Codec<bigint> {
     },
     (v) => {
       seen.push(stackDepth());
-      return v.kind === "int" ? codec.ok(v.value) : codec.decodeFailure("expected int");
+      return v.kind === "int" ? codec.ok(v.value) : codec.decodeFailure({ kind: "ExpectedType", expected: ["int"], actual: v.kind });
     },
   );
 }
@@ -178,7 +178,8 @@ describe("what the walks read and refuse", () => {
     expect(U.encode({ a: 1n, b: 2n })).toMatchObject({ ok: false, error: { reason: "no alternative of U fits" } });
     // a text where no text alternative exists (outside the type): a refusal, never a TypeError
     expect(NoText.encode("a" as unknown as A)).toMatchObject({ ok: false, error: { reason: "no alternative of NoText fits" } });
-    expect(decoded(U.decode(boolValue(true)))).toBe("<root>: expected a map or one of the text alternatives");
+    expect(U.decode(boolValue(true))).toEqual({ ok: false, error: { path: [], reason: { kind: "ExpectedType", expected: ["map", "text"], actual: "bool" } } });
+    expect(decoded(U.decode(boolValue(true)))).toBe("<root>: expected map or text, got bool");
   });
 
   it("a union reads the fields of every alternative in UTF-16 order, once per alternative it tries", () => {
@@ -246,14 +247,14 @@ describe("what the walks read and refuse", () => {
     const nonZero: Codec<bigint> = {
       ...uint,
       encode: (n, depth) => (n === 0n ? codec.typeMismatch("zero") : uint.encode(n, depth)),
-      decode: (v) => (v.kind === "int" && v.value === 0n ? codec.decodeFailure("zero") : uint.decode(v)),
+      decode: (v) => (v.kind === "int" && v.value === 0n ? codec.decodeFailure({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 1n } }) : uint.decode(v)),
     };
     const many = vector(nonZero, 0, null);
     expect(many.encode([1n, 0n])).toMatchObject({ ok: false, error: { reason: "zero" } });
-    expect(decoded(many.decode(array([int(1n), int(0n)])))).toBe("[1]: zero");
+    expect(decoded(many.decode(array([int(1n), int(0n)])))).toBe("[1]: integer of 0 bits outside 1..");
     const inRecord = record<{ readonly n: bigint }>({ n: required("n", nonZero) });
     expect(inRecord.encode({ n: 0n })).toMatchObject({ ok: false, error: { reason: "zero" } });
-    expect(decoded(defer(() => nonZero).decode(int(0n)))).toBe("<root>: zero");
+    expect(decoded(defer(() => nonZero).decode(int(0n)))).toBe("<root>: integer of 0 bits outside 1..");
   });
 
   it("an iterator's next is read once, when the container is opened", () => {
@@ -357,12 +358,12 @@ describe("what the walks read and refuse", () => {
     expect(codec.hasFields(bad(null), [], [], ["a"])).toBe(false);
     // decoding something that is not a canonical value
     for (const x of [null, undefined, 5, { kind: "map" }]) {
-      expect(r.decode(bad(x)), typeof x).toEqual({ ok: false, error: { path: [], reason: "expected a canonical value" } });
+      expect(r.decode(bad(x)), typeof x).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "notAValue" } } });
       expect(codec.decodeWithin(r, bad(x), 10n).ok).toBe(false);
       expect(codec.fields(bad(x), ["a"]).ok).toBe(false);
       expect(codec.selectAlternative(bad(x), [], []).ok).toBe(false);
     }
-    expect(codec.decodeWithin(r, Value.null, bad(10))).toEqual({ ok: false, error: { path: [], reason: "the weight budget is not a bigint" } });
+    expect(codec.decodeWithin(r, Value.null, bad(10))).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "weightBudget" } } });
     // rendering
     expect(json.renderWithin(bad(null), 100)).toEqual(mismatch("expected a canonical value"));
     expect(json.renderWithin(Value.null, bad("100"))).toEqual(mismatch("the byte limit is not a number"));

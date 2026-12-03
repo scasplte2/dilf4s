@@ -21,7 +21,8 @@ import cats.syntax.all._
  *   - a choice of texts alone, and named texts, are a string type with a constant per member; an enumeration an
  *     `int64` type with a constant per case (its wire integer). Go has no closed enums, so `Valid` checks membership,
  *     every encoder refuses a non-member as `TypeMismatch`, and decoders give members only
- *   - an error family is a sealed interface embedding `error`, with `Kind()`, and one struct per kind; no codec
+ *   - an error family is a sealed interface embedding `error`, with `Kind()`, and one struct per kind, held by value;
+ *     its codec is a map of its `"kind"` and that kind's fields, decoded by its kind first (`KindOf`)
  *   - an alias is a Go type alias, with the codec functions of its target
  *   - integer ranges use the smallest of `uint32`, `uint64`, `int32`, `int64` that holds them (as Rust's), otherwise
  *     `core.Int`; a byte string of one fixed size is an array `[N]byte`
@@ -160,13 +161,12 @@ final class GoEmitter(
       case FieldType.SizedText(lo, hi)                => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
       case FieldType.Matching(p)                      => codec("string", s"${c("Matching")}{Pattern: ${c(patternName(p))}}").asRight
       case FieldType.LitInt(_) | FieldType.LitText(_) => Go("", "", "", Storage.Literal).asRight
-      // an error's field only (Profile refuses it in a wire type): the core's Preview
-      case FieldType.Preview => Go(c("Preview"), "", "").asRight
+      // an error's field: the core's Preview, decoded only as PreviewOf could have built it
+      case FieldType.Preview => Go(c("Preview"), c("EncodePreview"), c("DecodePreview")).asRight
       case FieldType.Ref(q) =>
         models.get(q).toRight(GenError.UnresolvedName(rule.module, q.name)).flatMap {
           case ModelRule.Alias(_) if resolving(q) => outside(rule, ProfileRefusal.AliasCycle(q)).asLeft
           case ModelRule.Alias(target)            => go(q, target, resolving + q, from).flatMap(element(rule, _)).as(named(from, q))
-          case ModelRule.ErrorFamily(_, _)        => Go(qualify(from, q, typeName(q)), "", "").asRight
           case _                                  => named(from, q).asRight
         }
       case FieldType.TextMap(value) =>
@@ -467,19 +467,19 @@ final class GoEmitter(
         val recordKeys = alts.map(a => s"{Required: ${keys(a.required)}, Allowed: ${keys(a.allowed)}}").mkString(", ")
         val choiceTexts = choices.flatMap(ch => ch.texts.map(t => (ch, t)))
         val textList = (own ++ choiceTexts.map(_._2)).map(string).mkString(", ")
-        val recordDecodes = records.zip(alts).zipWithIndex.map {
-          case ((a, alt), i) =>
+        val recordDecodes = records.zip(alts).map {
+          case (a, alt) =>
             val dec = named(from, alt.rule).dec
             val wrap = if (a.own) "rec" else s"${a.tpe}{Value: rec}"
-            s"\tcase $i:\n\t\trec, err := $dec(v)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn $wrap, nil"
+            s"\t\trec, err := $dec(v)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn $wrap, nil"
         }
-        val textDecodes = textAlts.zipWithIndex.map { case (a, i) => s"\tcase ${records.size + i}:\n\t\treturn ${a.tpe}{}, nil" }
-        val choiceDecodes = choiceTexts.zipWithIndex.map {
-          case ((ch, t), i) =>
+        val textDecodes = textAlts.map(a => s"\t\treturn ${a.tpe}{}, nil")
+        val choiceDecodes = choiceTexts.map {
+          case (ch, t) =>
             val constant = textConstant(from, ch.rule, t)
             val a = choiceAlts(choices.indexOf(ch))
             val made = if (a.own) constant else s"${a.tpe}{Value: $constant}"
-            s"\tcase ${records.size + own.size + i}:\n\t\treturn $made, nil"
+            s"\t\treturn $made, nil"
         }
         val names = all.map(_.tpe)
         val listed = names.splitAt(names.size - 1) match {
@@ -508,9 +508,8 @@ final class GoEmitter(
            |\t\treturn nil, err
            |\t}
            |\tswitch i {
-           |${(recordDecodes ++ textDecodes ++ choiceDecodes).mkString("\n")}
+           |${switchCases(recordDecodes ++ textDecodes ++ choiceDecodes)}
            |\t}
-           |\treturn nil, ${rt(from, "UnknownAlternative")}(i)
            |}
            |""".stripMargin
       }
@@ -561,6 +560,65 @@ final class GoEmitter(
                |$rendered
                |}$unwrap""".stripMargin
         }
+        val value = rt(from, "Value")
+        val encodeCases = withFields.map {
+          case (c, fs) =>
+            val bind = if (fs.isEmpty) "" else "e"
+            val fail = s"return $value{}, err"
+            val kind = s"\t\tf0, err := ${rt(from, "EncodeLiteralText")}(${string(c.kind)}, inner)\n\t\tif err != nil {\n\t\t\t$fail\n\t\t}"
+            val encodes = fs.zipWithIndex.map {
+              case (f, i) =>
+                val call =
+                  if (f.optional) s"${rt(from, "EncodeOptional")}(e.${f.name}, inner, ${f.go.enc})" else s"${f.go.enc}(e.${f.name}, inner)"
+                s"\t\tf${i + 1}, err := $call\n\t\tif err != nil {\n\t\t\t$fail\n\t\t}"
+            }
+            val entries = s"${rt(from, "Req")}(\"kind\", f0)" +: fs.zipWithIndex.map {
+              case (f, i) => s"${rt(from, if (f.optional) "Opt" else "Req")}(${string(f.key)}, f${i + 1})"
+            }
+            (bind, s"\tcase $n${c.kind}:\n${(kind +: encodes).mkString("\n")}\n\t\treturn inner.Record(${entries.mkString(", ")})")
+        }
+        val switchHead = if (encodeCases.exists(_._1 == "e")) "\tswitch e := x.(type) {" else "\tswitch x.(type) {"
+        val decodeCases = withFields.map {
+          case (c, fs) =>
+            val keys = ("kind" +: fs.map(_.key)).map(string).mkString(", ")
+            if (fs.isEmpty)
+              s"\t\tif _, err := ${rt(from, "RecordFields")}(v, $keys); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn $n${c.kind}{}, nil"
+            else {
+              val reads = fs.zipWithIndex.map {
+                case (f, i) =>
+                  val call = if (f.optional) "OptionalField" else "Required"
+                  s"\t\tf$i, err := ${rt(from, call)}(f, ${string(f.key)}, ${f.go.dec})\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}"
+              }
+              val build = fs.zipWithIndex.map { case (f, i) => s"${f.name}: f$i" }.mkString(", ")
+              s"\t\tf, err := ${rt(from, "RecordFields")}(v, $keys)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n${reads.mkString("\n")}\n\t\treturn $n${c.kind}{$build}, nil"
+            }
+        }
+        val codec =
+          s"""
+             |
+             |// Encode$n is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+             |// type that is not a kind of $n held by value, is a TypeMismatch.
+             |func Encode$n(x $n, at ${rt(from, "Encoding")}) ($value, error) {
+             |\tinner, err := at.Nested()
+             |\tif err != nil {
+             |\t\treturn $value{}, err
+             |\t}
+             |$switchHead
+             |${encodeCases.map(_._2).mkString("\n")}
+             |\t}
+             |\treturn $value{}, ${rt(from, "NoAlternative")}(${string(n)})
+             |}
+             |
+             |// Decode$n is the $n that v is, by its "kind" first.
+             |func Decode$n(v $value) ($n, error) {
+             |\ti, err := ${rt(from, "KindOf")}(v, ${cases.map(c => string(c.kind)).mkString("[]string{", ", ", "}")})
+             |\tif err != nil {
+             |\t\treturn nil, err
+             |\t}
+             |\tswitch i {
+             |${switchCases(decodeCases)}
+             |\t}
+             |}""".stripMargin
         s"""${doc(rule, n, s": an error family, by kind ($k)")}
            |type $n interface {
            |\terror
@@ -569,10 +627,14 @@ final class GoEmitter(
            |\tis$n()
            |}
            |
-           |${kindsDoc.mkString("\n\n")}
+           |${kindsDoc.mkString("\n\n")}$codec
            |""".stripMargin
       }
   }
+
+  /** `switch` cases for alternatives `0..n`, each its body: the last is `default`, every index past the others. */
+  private def switchCases(bodies: Vector[String]): String =
+    bodies.zipWithIndex.map { case (b, i) => s"\t${if (i == bodies.size - 1) "default" else s"case $i"}:\n$b" }.mkString("\n")
 
   private def alias(rule: QName, t: FieldType): Either[GenError, String] =
     go(rule, t, Set(rule), rule.module).flatMap(element(rule, _)).map { g =>
@@ -632,7 +694,7 @@ final class GoEmitter(
           case ModelRule.Enumeration(cs) =>
             ((t -> q.name) +: codecs) ++ Vector(s"All$t" -> q.name) ++ cs.map { case (l, _) => (t + CanonicalEmitter.pascal(l)) -> q.name }
           case ModelRule.NamedTexts(ms) => ((t -> q.name) +: codecs) ++ Vector(s"All$t" -> q.name) ++ ms.map(m => (t + m.name) -> q.name)
-          case ModelRule.ErrorFamily(_, cs) => (t -> q.name) +: cs.map(c => (t + c.kind) -> q.name)
+          case ModelRule.ErrorFamily(_, cs) => ((t -> q.name) +: codecs) ++ cs.map(c => (t + c.kind) -> q.name)
           case ModelRule.Constant(_)        => Vector(t -> q.name)
           case _                            => Vector.empty
         }
@@ -797,14 +859,15 @@ final class GoEmitter(
       m -> models.toVector.collect { case (q, rule) if q.module == m => q -> rule }.sortBy(_._1.name).collect {
         case (
               q,
-              ModelRule.Record(_) | ModelRule.Union(_, _, _) | ModelRule.Alias(_) | ModelRule.Enumeration(_) | ModelRule.NamedTexts(_)
+              ModelRule.Record(_) | ModelRule.Union(_, _, _) |
+              ModelRule.Alias(_) | ModelRule.Enumeration(_) | ModelRule.NamedTexts(_) | ModelRule.ErrorFamily(_, _)
             ) =>
           val p = if (isCore(m)) "core" else packageOf(m)
           s"\t\tmodel(${string(s"$m:${q.name}")}, $p.Decode${typeName(q)}, $p.Encode${typeName(q)}),"
       }
     }
     val entries = listed.flatMap(_._2)
-    // a package with nothing to list (error families alone) is not imported, as Go refuses an unused import
+    // a package with nothing to list (constants alone) is not imported, as Go refuses an unused import
     // core only when a core module lists a model: a package of fixtures alone does not use it
     val usesCore = listed.exists { case (m, es) => es.nonEmpty && isCore(m) }
     val imports = (Option.when(usesCore)(s"$ModulePath/core").toVector ++ listed.collect {

@@ -67,6 +67,37 @@ object PoseidonError {
   final case class NonCanonical(bits: Long) extends PoseidonError {
     def kind: PoseidonErrorKind = PoseidonErrorKind.NonCanonical
   }
+
+  lazy val codec: Codec[PoseidonError] = Codec(
+    {
+      case a: PoseidonError.InputCount =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InputCount"),
+          Codec.field("count", Codec.longIn(0L, 9223372036854775807L), a.count),
+          Codec.field("max", Codec.longIn(0L, 9223372036854775807L), a.max)
+        ))
+      case a: PoseidonError.NonCanonical =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NonCanonical"),
+          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonError](
+      "InputCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonError](Set("kind", "count", "max")) { fields$ =>
+          for {
+            count <- fields$.required("count")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            max <- fields$.required("max")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonError.InputCount(count, max)
+        },
+      "NonCanonical" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonError](Set("kind", "bits")) { fields$ =>
+          for {
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonError.NonCanonical(bits)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[PoseidonError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[PoseidonError] = codec.decoder
 }
 
 /** Every kind of PoseidonError, in the family's order. */

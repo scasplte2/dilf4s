@@ -477,10 +477,9 @@ func DecodeTrieLookupResult(v core.Value) (TrieLookupResult, error) {
 		return rec, nil
 	case 1:
 		return TrieLookupResultAbsent{}, nil
-	case 2:
+	default:
 		return TrieLookupResultNotCovered{}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // TrieMalformed is `trie-malformed` (shared/schemas/trie-vectors.cddl).
@@ -600,14 +599,13 @@ func DecodeTrieMode(v core.Value) (TrieMode, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeTrieVariableMode(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // TrieNodeHashes is `trie-node-hashes` (shared/schemas/trie-vectors.cddl).
@@ -998,10 +996,9 @@ func DecodeTrieRangeResult(v core.Value) (TrieRangeResult, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		return TrieRangeResultNotCovered{}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // TrieVariableMode is `trie-variable-mode` (shared/schemas/trie-vectors.cddl).

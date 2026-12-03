@@ -8,6 +8,7 @@ mod common;
 use dilf4s_core::codec::{
     Codec, Fields, LiteralText, Matching, Model, ModelError, TextMapOf, TextPattern, UINT, select_alternative,
 };
+use dilf4s_core::error::DecodeReason;
 use dilf4s_core::generated::diagnostic_vectors::DiagnosticVectors;
 use dilf4s_core::generated::merkle_vectors::MerkleVectors;
 use dilf4s_core::hash::{DomainTag, HashAlgorithm, HashError, HashErrorKind};
@@ -46,7 +47,7 @@ fn a_preview_keeps_the_first_32_code_points_and_the_utf8_length() {
             panic!("{}: expected a duplicate key", c.json)
         };
         assert_eq!(p.head(), c.head, "{}", c.json);
-        assert_eq!(u64::try_from(p.length()).unwrap(), c.length, "{}", c.json);
+        assert_eq!(p.length(), c.length, "{}", c.json);
         assert_eq!(p.is_truncated(), c.truncated, "{}", c.json);
     }
 }
@@ -56,8 +57,8 @@ fn a_preview_renders_the_head_escaped_a_mark_and_the_length() {
     assert_eq!(Preview::of("abc").to_string(), "\"abc\" (UTF-8 length 3)");
     assert_eq!(Preview::of(&"a".repeat(40)).to_string(), format!("\"{}\"… (UTF-8 length 40)", "a".repeat(32)));
     assert_eq!(Preview::of("\"\\\u{0}").to_string(), "\"\\\"\\\\\\u0000\" (UTF-8 length 3)");
-    let failure = DecodeFailure::new("r").at("b".repeat(33)).at("a");
-    assert_eq!(failure.to_string(), format!("a.{}…: r", "b".repeat(32)));
+    let failure = DecodeFailure::new(DecodeReason::NoMapAlternative { keys: 2 }).at("b".repeat(33)).at("a");
+    assert_eq!(failure.to_string(), format!("a.{}…: no alternative fits a map of 2 keys", "b".repeat(32)));
 }
 
 #[test]
@@ -66,7 +67,7 @@ fn a_repeated_1_mib_json_member_name_is_a_preview() {
     let e = json::parse(&format!("{{\"{key}\":1,\"{key}\":2}}")).unwrap_err();
     let CanonicalError::DuplicateKey { key: p } = &e else { panic!("a duplicate key, got {e}") };
     kept(p);
-    assert_eq!(p.length(), HUGE);
+    assert_eq!(p.length(), u64::try_from(HUGE).unwrap());
     bounded("DuplicateKey", &rendered(&e));
     let m = Value::map([(key.clone(), Value::int(1)), (key, Value::int(2))]).unwrap_err();
     bounded("DuplicateKey", &rendered(&m));
@@ -92,7 +93,9 @@ fn unknown_keys_are_counted_and_the_first_in_canonical_order_previewed() {
     assert_eq!(f.to_string(), "<root>: 4 unknown keys, the first \"b\" (UTF-8 length 1)");
     let many = Value::map((0..4096).map(|i| (format!("{}{i}", "u".repeat(256)), Value::int(i)))).unwrap();
     let Err(f) = Fields::of(&many, &["a"]) else { panic!("unknown keys accepted") };
-    assert!(f.reason.starts_with("4096 unknown keys"), "{f}");
+    let DecodeReason::UnknownKeys { count, first } = &f.reason else { panic!("unknown keys, got {f}") };
+    assert_eq!(*count, 4096, "{f}");
+    assert_eq!(first, &Preview::of(&format!("{}0", "u".repeat(256))), "the first in canonical order");
     bounded("unknown keys", &rendered(&f));
     let record: (&[&str], &[&str]) = (&["a"], &["a"]);
     let none = select_alternative(&many, &[record], &[]).unwrap_err();

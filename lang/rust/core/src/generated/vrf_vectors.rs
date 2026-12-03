@@ -101,16 +101,15 @@ impl c::Model for VrfKeyResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["accepted", "Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed)),
-            c::Alternative::Text(2) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey)),
-            c::Alternative::Text(3) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey)),
-            c::Alternative::Text(4) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma)),
-            c::Alternative::Text(5) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar)),
-            c::Alternative::Text(6) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch)),
-            c::Alternative::Text(7) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch)),
-            c::Alternative::Text(8) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Accepted),
+            1 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed)),
+            2 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey)),
+            3 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey)),
+            4 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma)),
+            5 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar)),
+            6 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch)),
+            7 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch)),
+            _ => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)),
         }
     }
 }
@@ -223,16 +222,15 @@ impl c::Model for VrfResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["valid", "Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"])? {
-            c::Alternative::Text(0) => Ok(Self::Valid),
-            c::Alternative::Text(1) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed)),
-            c::Alternative::Text(2) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey)),
-            c::Alternative::Text(3) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey)),
-            c::Alternative::Text(4) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma)),
-            c::Alternative::Text(5) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar)),
-            c::Alternative::Text(6) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch)),
-            c::Alternative::Text(7) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch)),
-            c::Alternative::Text(8) => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Valid),
+            1 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::Malformed)),
+            2 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidPublicKey)),
+            3 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::SmallOrderPublicKey)),
+            4 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::InvalidGamma)),
+            5 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::NonCanonicalScalar)),
+            6 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::ChallengeMismatch)),
+            7 => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::KeyMismatch)),
+            _ => Ok(Self::VrfErrorKind(super::crypto_errors::VrfErrorKind::HashToCurveFailed)),
         }
     }
 }

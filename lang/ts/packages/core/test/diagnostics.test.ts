@@ -50,7 +50,7 @@ describe("bounded refusals", () => {
     expect(Preview.of("abc").toString()).toBe('"abc" (UTF-8 length 3)');
     expect(Preview.of("a".repeat(40)).toString()).toBe(`"${"a".repeat(32)}"… (UTF-8 length 40)`);
     expect(Preview.of('"\\\u0000').toString()).toBe('"\\"\\\\\\u0000" (UTF-8 length 3)');
-    expect(describeFailure(at(at(decodeFailure("r"), "b".repeat(33)), "a"))).toBe(`a.${"b".repeat(32)}…: r`);
+    expect(describeFailure(at(at(decodeFailure({ kind: "OverWeight", limit: 1n }), "b".repeat(33)), "a"))).toBe(`a.${"b".repeat(32)}…: the value weighs over 1`);
   });
 
   it("a repeated 1 MiB JSON member name or map key is a preview", () => {
@@ -86,7 +86,7 @@ describe("bounded refusals", () => {
     expect(f.ok ? "accepted" : describeFailure(f.error)).toBe('<root>: 4 unknown keys, the first "b" (UTF-8 length 1)');
     const many = expectOk(MapValue.of(Array.from({ length: 4096 }, (_, i) => [`${"u".repeat(256)}${i.toString()}`, int(BigInt(i))] as const)), "a map");
     const g = codec.fields(many, ["a"]);
-    expect(g.ok ? "accepted" : g.error.reason).toMatch(/^4096 unknown keys/);
+    expect(g.ok ? "accepted" : g.error.reason).toEqual({ kind: "UnknownKeys", count: 4096, first: Preview.of(`${"u".repeat(256)}0`) });
     if (!g.ok) bounded("unknown keys", describeFailure(g.error));
     const none = codec.selectAlternative(many, [[["a"], ["a"]]], []);
     expect(none.ok ? "accepted" : describeFailure(none.error)).toBe("<root>: no alternative fits a map of 4096 keys");

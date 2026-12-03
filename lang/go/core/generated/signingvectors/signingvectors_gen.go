@@ -667,10 +667,9 @@ func DecodeKeyDecodingResult(v core.Value) (KeyDecodingResult, error) {
 		return KeyDecodingResultCryptoErrorKind{Value: cryptoerrors.CryptoErrorKindInvalidEncoding}, nil
 	case 2:
 		return KeyDecodingResultCryptoErrorKind{Value: cryptoerrors.CryptoErrorKindInvalidKey}, nil
-	case 3:
+	default:
 		return KeyDecodingResultCryptoErrorKind{Value: cryptoerrors.CryptoErrorKindBackendFailure}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // KeyPart is `key-part` (shared/schemas/signing-vectors.cddl).
@@ -984,10 +983,9 @@ func DecodePathResult(v core.Value) (PathResult, error) {
 		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalTooManyDigits}, nil
 	case 5:
 		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalOutOfRange}, nil
-	case 6:
+	default:
 		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalTooDeep}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // SignedMessage is `signed-message` (shared/schemas/signing-vectors.cddl).
@@ -1576,8 +1574,7 @@ func DecodeVerificationResult(v core.Value) (VerificationResult, error) {
 		return rec, nil
 	case 1:
 		return VerificationResultValid{}, nil
-	case 2:
+	default:
 		return VerificationResultInvalid{}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }

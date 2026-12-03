@@ -265,13 +265,12 @@ impl c::Model for VtKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["state", "historical", "version", "asOf", "head", "versions"])? {
-            c::Alternative::Text(0) => Ok(Self::State),
-            c::Alternative::Text(1) => Ok(Self::Historical),
-            c::Alternative::Text(2) => Ok(Self::Version),
-            c::Alternative::Text(3) => Ok(Self::AsOf),
-            c::Alternative::Text(4) => Ok(Self::Head),
-            c::Alternative::Text(5) => Ok(Self::Versions),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::State),
+            1 => Ok(Self::Historical),
+            2 => Ok(Self::Version),
+            3 => Ok(Self::AsOf),
+            4 => Ok(Self::Head),
+            _ => Ok(Self::Versions),
         }
     }
 }
@@ -424,9 +423,8 @@ impl c::Model for VtSchemaOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["accepted", "TypeMismatch"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::TypeMismatch),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Accepted),
+            _ => Ok(Self::TypeMismatch),
         }
     }
 }
@@ -558,9 +556,8 @@ impl c::Model for VtStateKeyOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["kind"], &["kind", "segment"])], &["accepted"])? {
-            c::Alternative::Record(0) => <VtStateKeyRefusal as c::Model>::from_value(value).map(Self::VtStateKeyRefusal),
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VtStateKeyRefusal as c::Model>::from_value(value).map(Self::VtStateKeyRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
@@ -669,9 +666,8 @@ impl c::Model for VtVersionCheck {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["replica", "historical"])? {
-            c::Alternative::Text(0) => Ok(Self::Replica),
-            c::Alternative::Text(1) => Ok(Self::Historical),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Replica),
+            _ => Ok(Self::Historical),
         }
     }
 }
@@ -709,9 +705,8 @@ impl c::Model for VtVersionError {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["head", "kind", "next"], &["head", "kind", "next"]), (&["kind", "version"], &["kind", "version"])], &[])? {
-            c::Alternative::Record(0) => <VtVersionNotIncreasing as c::Model>::from_value(value).map(Self::VtVersionNotIncreasing),
-            c::Alternative::Record(1) => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VtVersionNotIncreasing as c::Model>::from_value(value).map(Self::VtVersionNotIncreasing),
+            _ => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
         }
     }
 }
@@ -828,9 +823,8 @@ impl c::Model for VtVersionKeyOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["kind"], &["kind"])], &["accepted"])? {
-            c::Alternative::Record(0) => <VtVersionKeyRefusal as c::Model>::from_value(value).map(Self::VtVersionKeyRefusal),
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VtVersionKeyRefusal as c::Model>::from_value(value).map(Self::VtVersionKeyRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }

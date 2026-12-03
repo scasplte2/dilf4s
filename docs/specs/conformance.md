@@ -23,12 +23,28 @@ a refusal is compared across implementations, and how much work may come before 
   something else is a result (`false`), never a refusal. Where a verifier has both a checking form (which reports why)
   and a boolean form, the spec says which kinds the boolean form answers `false` (§7).
 
-## 2. Free text
+## 2. Free text and typed reasons
 
-Messages, `reason`, `what` and every other text field are **not normative**. They are never compared across
-languages, and vectors never record them. An implementation may word them as it likes, but it must not render
+Messages, and every free-text field a schema still holds (`reason`, `what` and the like), are **not normative**. They
+are never compared across languages, and vectors never record them: the generator refuses a vector schema holding an
+error family with a `text` field at any depth (§6). An implementation may word them as it likes, but it must not render
 unbounded caller input or decimal digits of caller numbers into them (bit lengths are fine): caller text appears only
 as a preview (§8).
+
+A **typed reason** is normative wherever a vector records it. A vector row records a refusal as the whole error, its
+family's canonical encoding (§6): the kind and every field, nested families included. Every implementation must give
+that value exactly, so every field of a family a vector holds is normative. A normative reason describes the input's
+fault in the spec's terms: which check failed, in the order the spec checks them (cheapest first, §5), which part of
+the input, and the sizes or bounds involved; never a library's internal path. Where an implementation cannot tell two
+faults apart, the schema gives one coarser tag by design: its comment in the schema begins `Coarse:` and names the
+faults it merges and why they cannot be told apart, and the finer cause stays an implementation's own retained cause,
+which no vector records. A family whose rows still record its kind alone is pinned by the kind and §3's normative
+fields until its rows record the whole error.
+
+Reasons are normative in vectors and conformance, never in consensus commitments. The SP1 statement (`zk-jlvm.md` §2)
+commits a refusal's kind, `op` and `cause` only, so refining a reason is a conformance or vector version change, never
+a change to what a proof commits. Only a vector schema (`*-vectors.cddl`) may hold an error family, and the generator
+refuses any other schema that reaches one through another's rules, so no statement or proof format can hold a reason.
 
 ## 3. Normative fields
 
@@ -275,15 +291,36 @@ are native:
 - TypeScript: a union of readonly object types on `kind` (`models.cryptoErrors`, re-exported by the signing package).
 
 Every SDK names a family as the reference does (`CryptoError`, not `SigningError`), and a kind added to the schema is a
-new case in every language. An error is a value, not a wire format: no codec is generated for a family, and no wire
-type may hold one. **Fields** are informative (§2, §3) unless §3 names them: a field holds text (`what`, `reason`,
-which the implementation writes, naming caller input only by size or position, or by a preview, §8), an integer (a size,
-offset or period, `uint .le 2^63 - 1`: Scala `Long`, Rust `u64`, TypeScript `number`, the type of the SDK's own sizes
-and periods), a boolean, a kind, or a **preview**; the generator refuses bytes, collections and records in an error. A
-field naming the rule `preview` (`{ "head": text, "length": uint }`, the preview's normative fields, §8) holds the
-SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, TypeScript `Preview`):
-caller text in an error is typed as a preview, never as text. The rule itself is not generated, and no wire type may
-hold a preview. No crypto kind has a normative field, and no crypto `what` or `reason` holds caller text: the one caller
+new case in every language. **Fields** are informative (§2, §3) unless §3 names them or a vector records the whole
+error (§2): a field holds text (`what`, `reason`, which the implementation writes, naming caller input only by size or
+position, or by a preview, §8), an integer (a size, offset or period, `uint .le 2^63 - 1`: Scala `Long`, Rust `u64`,
+Go `uint64`, TypeScript `number`, the type of the SDK's own sizes and periods), a boolean, a kind, another family, a
+**preview**, or an array of these with a finite maximum (`[0*16 path-segment]`: Scala `Vector`, Rust `Vec`, Go a
+slice, TypeScript a readonly array); the generator refuses bytes, maps, records and unbounded arrays in an error. A
+field naming the rule `preview` (`{ "head": text, "length": uint .le 9007199254740991 }`, the preview's normative fields, §8) holds the
+SDK's own `Preview` (Scala `xyz.kd5ujc.core.canonical.Preview`, Rust `dilf4s_core::Preview`, Go `core.Preview`,
+TypeScript `Preview`): caller text in an error is typed as a preview, never as text. The rule itself is not generated,
+and no wire type holds a preview but through an error.
+
+**Codecs.** Every family has the generated canonical codec every model has, in CBOR and canonical JSON: a map of its
+`"kind"` (the kind's text) and that kind's fields under their keys, an absent optional field left out, a nested family
+as its own map, a preview as `{"head", "length"}`. A decoder checks, cheapest first and in every SDK alike: a map
+(`ExpectedType`); `"kind"` present (`MissingKey`); a text (`ExpectedType`, under `kind`); one of the family's kinds
+(`UnknownTextAlternative`, under `kind`); no key outside `"kind"` and that kind's fields (`UnknownKeys`); then the
+fields in schema order. Any choice given a value of a kind it has no alternative of refuses it as `ExpectedType` with
+the kinds it has (`map` when it has record alternatives, `text` when it has text ones): a choice of texts given `true`
+is `ExpectedType{[text], bool}` in every SDK. A choice of no alternatives is the codec's own misuse
+(`Misuse{schemaNames}`), and a family or an enumeration of no cases `Misuse{schemaCases}`, each refused before the
+value is read, in every SDK whose API can be given one (Scala's enumerations are generated, so never empty). Scala's emitter writes a native family's body too, as its **wire view** (the view of
+`xyz.kd5ujc.crypto.kes.KesError` is `xyz.kd5ujc.models.crypto_errors.KesError`), and each native type projects onto its
+view through a `given xyz.kd5ujc.core.canonical.WireProjection[Native, View]`, one exhaustive match, so a native case
+added without its projection does not compile. Scala writes a family's body (a view or a family of its own) only once
+the family holds no free text at any depth: before, no vector can hold it, and it would be a text-holding error type
+beside the reference's typed one; its kinds are always written. TypeScript decodes an error's `number` only up to 2^53 - 1 (beyond,
+`IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
+a family in a wire type (§2), as a record field, an array element or a map value, never as a choice alternative (a
+choice is told apart by its keys: `{ "merkle": errors.merkle-error }`), and only a family with no free text at any
+depth. No crypto kind has a normative field, and no crypto `what` or `reason` holds caller text: the one caller
 text a crypto family names, a BIP-39 phrase separator parsing does not split on, is `InvalidWordList`'s `separator`, a
 preview.
 
@@ -465,9 +502,17 @@ JSON's escapes for `"`, `\` and the control characters U+0000 to U+001F and U+00
 length: `"abc" (UTF-8 length 3)`. A path segment renders as the escaped head and `…`, unquoted, without its length;
 Scala renders a pattern, an enumeration's name and a circe decoder's expected type name the same way.
 
-The preview type admits no other construction: Scala's `Preview` is a sealed abstract case class built only by
-`Preview.of`, Rust's has private fields and `Preview::of`, TypeScript's a private constructor and `Preview.of`. Its head
-is a fresh copy, never a view of the caller's text (an engine may keep a slice's whole parent alive).
+The preview type admits one other construction, its codec's checked decoder (§6), which builds exactly the previews
+`Preview.of` can produce: Scala's `Preview` is a sealed abstract case class built only by `Preview.of` and
+`Preview.decoded`, Rust's has private fields, `Preview::of` and `Preview::decoded`, Go's unexported fields, `PreviewOf`
+and `DecodePreview`, TypeScript's a private constructor, `Preview.of` and the core's `preview` codec. The decoder
+refuses, as `decode-reason`'s `InvalidPreview`, in this order: a head of more than 32 code points (`headTooLong`,
+counted only that far, before the head is measured or copied); a length below the head's UTF-8 length
+(`lengthBelowHead`); a head of fewer than 32 code points whose length says the text was longer (`headNotFull`). A
+preview's length is at most 2^53 - 1, as the rule `preview` states (`IntegerRange` beyond). In Go, whose strings may
+hold ill-formed UTF-8, each ill-formed byte counts 3 in the length, as its replacement U+FFFD does, so every preview an
+SDK builds from text is one the decoder accepts; TypeScript's `Preview.notText` (the preview of an argument that is no
+string) has none, and its encoder refuses it as every preview encoder refuses what its decoder would. Its head is a fresh copy, never a view of the caller's text (an engine may keep a slice's whole parent alive).
 
 **Where caller text appears.**
 
@@ -527,10 +572,10 @@ checked wrapper of a caller's key) before a refusal names it.
 
 **Exemptions.** Three things are outside the guarantee, each for a stated reason.
 
-- *Free text and raw-string fields.* Messages are not normative (§2). Generated decoders pass their own messages as
-  text, so `DecodeFailure.reason` and `TypeMismatch.reason` (in every SDK but Scala, whose reasons are typed:
-  `DecodeReason` and `SchemaReason`; Java's `TypeMismatch` is typed too, its `SchemaReason` and its null argument's
-  `Argument`) and the other free-text fields, and raw-string fields such as
+- *Free text and raw-string fields.* Messages are not normative (§2). `DecodeFailure.reason` is typed in every SDK
+  (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and its message is rendered from it. `TypeMismatch.reason`
+  (in every SDK but Scala, whose reason is typed: `SchemaReason`; Java's `TypeMismatch` is typed too, its `SchemaReason`
+  and its null argument's `Argument`) and the other free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (the trusted root's hex; Scala's Merkle and trie families hold roots as bytes, in the
   table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
