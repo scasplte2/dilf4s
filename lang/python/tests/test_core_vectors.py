@@ -1,5 +1,6 @@
 """`canonical_encoding_v1.json` and `diagnostics_v1.json` through the Python API."""
 
+import re
 from typing import Final, get_args
 
 from dilf4s import Err, Ok, Result
@@ -21,7 +22,7 @@ from dilf4s.core import (
     preview,
     tagged_hash,
 )
-from dilf4s.errors import canonical, encode, render
+from dilf4s.errors import canonical, decode_reason, encode, render, schema_reason
 from dilf4s.errors import hash as hash_errors
 from tests.support import Json, err, failures, kind_of, load, ok, wire
 
@@ -55,6 +56,7 @@ def test_json_cases() -> None:
         return "; ".join(bad) or None
 
     assert failures(V["json"], check) == 138
+    assert sum("error" in c for c in V["json"]) == 67, "the refusals among them"
 
 
 def test_model_cases() -> None:
@@ -72,7 +74,7 @@ def test_render_rejections() -> None:
         r = json_render(ok(cbor_decode(bytes.fromhex(c["cbor"])), c["cbor"][:40]), 2**64 - 1)
         return refused(c["cbor"][:40], r, Err(wire(render.RenderError, c["error"])))
 
-    failures(V["renderRejections"], check)
+    assert failures(V["renderRejections"], check) == 3
 
 
 def limited(c: Json) -> Ok[object] | Err[object]:
@@ -117,16 +119,49 @@ def test_cbor_rejections() -> None:
         r = cbor_decode(bytes.fromhex(c["cbor"]))
         return refused(c["cbor"][:40], r, Err(wire(canonical.CanonicalError, c["error"])))
 
-    failures(V["cborRejections"], check)
+    assert failures(V["cborRejections"], check) == 62
+
+
+EXEMPT: Final = {"TypeMismatch"}
+"""The kinds no canonical row this harness executes reaches. TypeMismatch is a typed encoder's refusal: its rows are
+`versioned_trie_v1.json`'s state-key "schema" outcomes, whose producer is the generated STATE_KEY codec (run by
+lang/rust/core/tests/conformance.rs). Python binds no generated model codec, so it accounts for those rows as an
+exclusion (`test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome`), never as coverage."""
 
 
 def test_every_canonical_error_kind_has_a_row() -> None:
-    vt = load("versioned_trie_v1.json")
-    pinned = {c["error"]["kind"] for c in V["json"] if "error" in c}
-    pinned |= {c["error"]["cause"]["kind"] for c in V["renderRejections"] if c["error"]["kind"] == "Canonical"}
-    pinned |= {c["error"]["kind"] for c in V["cborRejections"]}
-    pinned |= {c["schema"]["error"]["kind"] for c in vt["stateKeys"] if c["schema"] != "accepted"}
-    assert pinned == set(get_args(canonical.CanonicalErrorKind))
+    """Every kind is reached by a row this harness executes (the JSON, render and CBOR tests above), but the exempt."""
+    executed = {c["error"]["kind"] for c in V["json"] if "error" in c}
+    executed |= {c["error"]["cause"]["kind"] for c in V["renderRejections"] if c["error"]["kind"] == "Canonical"}
+    executed |= {c["error"]["kind"] for c in V["cborRejections"]}
+    assert executed.isdisjoint(EXEMPT), "an exempt kind a row reaches is covered by it, never exempt"
+    assert executed | EXEMPT == set(get_args(canonical.CanonicalErrorKind))
+
+
+STATE_KEY_PATTERN: Final = "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+
+
+def test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome() -> None:
+    """Harness exclusion: the 33 state-key "schema" outcomes are the generated STATE_KEY codec's (Rust's, run by
+    lang/rust/core/tests/conformance.rs), which Python does not bind. Each row's outcome is still asserted whole:
+    "accepted" for a key the pattern matches, else the TypeMismatch of that pattern and the key's preview."""
+    assert STATE_KEY_PATTERN in get_args(decode_reason.ProfilePattern)
+    rows = load("versioned_trie_v1.json")["stateKeys"]
+    assert len(rows) == 33, "excluded: every state-key row's schema outcome"
+    assert sum(c["schema"] != "accepted" for c in rows) == 21, "of which refused"
+
+    def check(c: Json) -> str | None:
+        key = c["key"]
+        if re.fullmatch(STATE_KEY_PATTERN, key):
+            return None if c["schema"] == "accepted" else f"{key!r}: the pattern matches, refused {c['schema']!r}"
+        reason = schema_reason.PatternMismatch(pattern=STATE_KEY_PATTERN, actual=ok(preview(key), "preview"))
+        expected = canonical.TypeMismatch(reason=reason)
+        if c["schema"] == "accepted":
+            return f"{key!r}: the pattern does not match, accepted"
+        got = wire(canonical.CanonicalError, c["schema"]["error"])
+        return None if got == expected else f"{key!r}: expected {expected!r}, got {got!r}"
+
+    assert failures(rows, check) == 33
 
 
 def test_tagged_hashes_and_digests() -> None:

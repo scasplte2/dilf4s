@@ -55,8 +55,13 @@ fn an_encoder_refuses_by_the_decoders_reason_and_payload() {
     ] {
         assert_eq!(
             Matching(pattern).encode(&String::from("Z")),
-            Err(mismatch(SchemaReason::PatternMismatch { pattern: profile })),
+            Err(mismatch(SchemaReason::PatternMismatch { pattern: profile, actual: Preview::of("Z") })),
             "{pattern:?}"
+        );
+        assert_eq!(
+            Matching(pattern).decode(&Value::text("Z")).unwrap_err().reason,
+            DecodeReason::PatternMismatch { pattern: profile, actual: Preview::of("Z") },
+            "the decoder's payload for the same text"
         );
     }
 }

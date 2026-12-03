@@ -407,7 +407,7 @@ func encodeMatching(s string, p TextPattern) (Value, error) {
 		if !valid {
 			return Value{}, typeMismatch(SchemaReasonMisuse{Misuse: CodecMisuseSchemaPattern})
 		}
-		return Value{}, typeMismatch(SchemaReasonPatternMismatch{Pattern: pattern})
+		return Value{}, typeMismatch(SchemaReasonPatternMismatch{Pattern: pattern, Actual: PreviewOf(s)})
 	}
 	return Text(s)
 }

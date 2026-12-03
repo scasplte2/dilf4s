@@ -641,7 +641,18 @@ func TestAnEncoderRefusesWithTheDecodersPayload(t *testing.T) {
 				_, err := core.Matching{Pattern: core.PatternHex}.Decode(mustJSON(t, `"0A"`))
 				return err
 			}(),
-			core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternHex}, core.DecodeReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("0A")}},
+			core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("0A")}, core.DecodeReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("0A")}},
+		{"a long text outside its pattern",
+			encode(core.Matching{Pattern: core.PatternStateKey}.Encode(strings.Repeat("A", 40), core.Encoding{})),
+			func() error {
+				_, err := core.Matching{Pattern: core.PatternStateKey}.Decode(mustJSON(t, `"`+strings.Repeat("A", 40)+`"`))
+				return err
+			}(),
+			core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternStateKey, Actual: core.PreviewOf(strings.Repeat("A", 40))},
+			core.DecodeReasonPatternMismatch{Pattern: core.ProfilePatternStateKey, Actual: core.PreviewOf(strings.Repeat("A", 40))}},
+		{"an ill-formed text outside its pattern",
+			encode(core.Matching{Pattern: core.PatternHex}.Encode("\xff", core.Encoding{})), nil,
+			core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("\xff")}, nil},
 		{"a codec built without a pattern",
 			encode(core.Matching{}.Encode("", core.Encoding{})), func() error { _, err := core.Matching{}.Decode(mustJSON(t, `""`)); return err }(),
 			core.SchemaReasonMisuse{Misuse: core.CodecMisuseSchemaPattern}, core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaPattern}},

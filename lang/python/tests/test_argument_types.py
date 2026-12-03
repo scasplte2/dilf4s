@@ -164,6 +164,9 @@ CASES: Final[list[tuple[str, Call, object]]] = [
             [("copies", 1, 2, 3)],
             [("copies", 1), ("x", 1)],
             [("copies", 1), (1, 1)],
+            [()],
+            [("wrap",)],
+            [("copies", 1, 2)],
         )
     ),
     # Value
@@ -250,6 +253,8 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("sign randomness absent", lambda: BIP340.sign(R32), arg("randomness", 1)),
     ("sign randomness short", lambda: BIP340.sign(R32, b"short"), arg("randomness", 1)),
     ("sign randomness not bytes", lambda: BIP340.sign(R32, untyped(1)), arg("randomness", 1)),
+    ("sign randomness long view", lambda: BIP340.sign(R32, memoryview(bytes(33))), arg("randomness", 1)),
+    ("sign randomness released", lambda: BIP340.sign(R32, RELEASED), arg("randomness", 1)),
     ("pop_prove receiver", ED25519.pop_prove, mismatch(schema_reason.ReceiverType(expected="blsSigningKey"))),
     (
         "bls_derive_child receiver",
@@ -549,7 +554,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 258
+    assert len(CASES) == 263
 
 
 def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:

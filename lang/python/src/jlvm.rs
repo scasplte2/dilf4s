@@ -216,7 +216,7 @@ fn jlvm_evaluate(
             let not_bindings = || at(2).refused(HostType::Bindings);
             for (k, v) in entries(b, HostType::Bindings, at(2))? {
                 let name = text(&k, HostType::Bindings, at(2))?.ok_or_else(not_bindings)?;
-                env.insert(String::from(name), value(&v, at(2)).map_err(|_| not_bindings())?);
+                env.insert(String::from(name), value(&v, at(2)).map_err(|f| f.refused_as(at(2), HostType::Bindings))?);
             }
         }
         let limit = match gas_limit.filter(|g| !g.is_none()).map(|g| gas_limit_arg(g, at(3))).transpose()? {

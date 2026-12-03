@@ -46,10 +46,11 @@ object CanonicalWireSuite extends SimpleIOSuite {
       wire.SchemaReason.JsonDecoderRefusal(wire.JsonDecoderReason.MissingField, wire.JsonDecoderPath.Unnamed),
       SchemaReason.IntegerRange(65, Some(IntegerBound.of(0)), Some(IntegerBound.of(-(BigInt(1) << 200)))) ->
       wire.SchemaReason.IntegerRange(65, Some(wire.IntegerBound.Exact(0)), Some(wire.IntegerBound.Wide(true, 200))),
-      SchemaReason.ByteLength(0, 1, Some(8))          -> wire.SchemaReason.ByteLength(0, 1, Some(8)),
-      SchemaReason.TextLength(7, 2, None)             -> wire.SchemaReason.TextLength(7, 2, None),
-      SchemaReason.ArrayLength(9, 1, Some(4))         -> wire.SchemaReason.ArrayLength(9, 1, Some(4)),
-      SchemaReason.PatternMismatch(TextPattern.Hex0x) -> wire.SchemaReason.PatternMismatch(wire.ProfilePattern.Hex0x)
+      SchemaReason.ByteLength(0, 1, Some(8))  -> wire.SchemaReason.ByteLength(0, 1, Some(8)),
+      SchemaReason.TextLength(7, 2, None)     -> wire.SchemaReason.TextLength(7, 2, None),
+      SchemaReason.ArrayLength(9, 1, Some(4)) -> wire.SchemaReason.ArrayLength(9, 1, Some(4)),
+      SchemaReason.PatternMismatch(TextPattern.Hex0x, Preview.of("Z")) -> wire.SchemaReason
+        .PatternMismatch(wire.ProfilePattern.Hex0x, Preview.of("Z"))
     )
     cases.foldLeft(expect.same(8, cases.size)) { case (acc, (native, view)) => acc.and(expect.same(view, project(native))) }
   }

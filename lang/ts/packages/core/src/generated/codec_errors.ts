@@ -821,6 +821,8 @@ export type SchemaReason =
       readonly kind: "PatternMismatch";
       /** The pattern. */
       readonly pattern: ProfilePattern;
+      /** The text. */
+      readonly actual: Preview;
     }
   /** An integer other than the schema's literal. */
   | {
@@ -898,7 +900,7 @@ export const SchemaReason: c.Codec<SchemaReason> = c.family<SchemaReason>("Schem
   ByteLength: c.record<Extract<SchemaReason, { readonly kind: "ByteLength" }>>({ kind: c.required("kind", c.literalText("ByteLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   TextLength: c.record<Extract<SchemaReason, { readonly kind: "TextLength" }>>({ kind: c.required("kind", c.literalText("TextLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
   ArrayLength: c.record<Extract<SchemaReason, { readonly kind: "ArrayLength" }>>({ kind: c.required("kind", c.literalText("ArrayLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)), lower: c.required("lower", c.safeInteger(0n, 9223372036854775807n)), upper: c.optional("upper", c.safeInteger(0n, 9223372036854775807n)) }),
-  PatternMismatch: c.record<Extract<SchemaReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)) }),
+  PatternMismatch: c.record<Extract<SchemaReason, { readonly kind: "PatternMismatch" }>>({ kind: c.required("kind", c.literalText("PatternMismatch")), pattern: c.required("pattern", c.defer(() => ProfilePattern)), actual: c.required("actual", c.preview) }),
   IntegerLiteral: c.record<Extract<SchemaReason, { readonly kind: "IntegerLiteral" }>>({ kind: c.required("kind", c.literalText("IntegerLiteral")), expected: c.required("expected", c.defer(() => IntegerBound)), actualBits: c.required("actualBits", c.safeInteger(0n, 9223372036854775807n)) }),
   TextLiteral: c.record<Extract<SchemaReason, { readonly kind: "TextLiteral" }>>({ kind: c.required("kind", c.literalText("TextLiteral")), expected: c.required("expected", c.preview), actual: c.required("actual", c.preview) }),
   UnknownTextAlternative: c.record<Extract<SchemaReason, { readonly kind: "UnknownTextAlternative" }>>({ kind: c.required("kind", c.literalText("UnknownTextAlternative")), actual: c.required("actual", c.preview) }),

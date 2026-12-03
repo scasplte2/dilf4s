@@ -109,7 +109,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
       Codec.sizedBytes(2, Some(4)).encode(ByteVector.empty)     -> SchemaReason.ByteLength(0, 2, Some(4)),
       Codec.sizedText(2, Some(4)).encode("éé€")                 -> SchemaReason.TextLength(7, 2, Some(4)),
       Codec.vector(Codec.bool, 1, Some(2)).encode(Vector.empty) -> SchemaReason.ArrayLength(0, 1, Some(2)),
-      Codec.matching(TextPattern.Hex).encode("123")             -> SchemaReason.PatternMismatch(TextPattern.Hex)
+      Codec.matching(TextPattern.Hex).encode("123")             -> SchemaReason.PatternMismatch(TextPattern.Hex, Preview.of("123"))
     )
     cases.foldLeft(expect.same(7, cases.size)) {
       case (acc, (actual, expected)) =>
@@ -209,7 +209,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
     refusals.foldLeft(expect.same(4, refusals.size)) {
       case (acc, (encoded, decoded, pattern)) =>
         acc
-          .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(pattern))), encoded))
+          .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(pattern, Preview.of("Z")))), encoded))
           .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(pattern, Preview.of("Z")))), decoded))
     }
   }
@@ -258,7 +258,7 @@ object TypedCanonicalErrorSuite extends FunSuite {
       .and(expect.same(Left(CanonicalError.UnpairedSurrogate), Codec.sizedText(2, Some(4)).encode("\ud800")))
       .and(
         expect.same(
-          Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.Hex))),
+          Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.Hex, Preview.of("\ud800")))),
           Codec.matching(TextPattern.Hex).encode("\ud800")
         )
       )

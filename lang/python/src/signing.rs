@@ -45,17 +45,27 @@ fn key_error<'py>(py: Python<'py>) -> impl Fn(KeyError) -> Fail<'py> {
 
 /// A chain code: 32 bytes, else a `TypeMismatch` (`bytes`, or the `ByteLength` of bytes of another length).
 fn chain_code_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<[u8; 32], Fail<'py>> {
-    let b = bytes(obj, place)?;
-    <[u8; 32]>::try_from(b.as_ref()).map_err(|_| {
-        let actual = u64::try_from(b.len()).unwrap_or(u64::MAX);
+    // measured first: bytes of another length are refused by it, never copied
+    let n = bytes_len(obj, place)?;
+    let other_length = || {
+        let actual = u64::try_from(n).unwrap_or(u64::MAX);
         Fail::Mismatch(SchemaReason::ByteLength { actual, lower: 32, upper: Some(32) })
-    })
+    };
+    if n != 32 {
+        return Err(other_length());
+    }
+    <[u8; 32]>::try_from(bytes(obj, place)?.as_ref()).map_err(|_| other_length())
 }
 
-/// A randomised scheme's randomness: 32 bytes, else a `TypeMismatch` (`randomness`).
+/// A randomised scheme's randomness: 32 bytes (measured before they are copied), else a `TypeMismatch`
+/// (`randomness`); what reading them raises passes through.
 fn randomness_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<[u8; 32], Fail<'py>> {
-    let refused = || place.refused(HostType::Randomness);
-    <[u8; 32]>::try_from(bytes(obj, place).map_err(|_| refused())?.as_ref()).map_err(|_| refused())
+    let as_randomness = |f: Fail<'py>| f.refused_as(place, HostType::Randomness);
+    if bytes_len(obj, place).map_err(as_randomness)? != 32 {
+        return Err(place.refused(HostType::Randomness));
+    }
+    <[u8; 32]>::try_from(bytes(obj, place).map_err(as_randomness)?.as_ref())
+        .map_err(|_| place.refused(HostType::Randomness))
 }
 
 // ------------------------------------------------------------------------------------------------ verification
@@ -536,7 +546,7 @@ impl PySigningKey {
 /// `TypeMismatch` (`childIndex`).
 fn child_index<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<ChildIndex, Fail<'py>> {
     let py = obj.py();
-    let i = u32_arg(obj, place).map_err(|_| place.refused(HostType::ChildIndex))?;
+    let i = u32_arg(obj, place).map_err(|f| f.refused_as(place, HostType::ChildIndex))?;
     let made = match i.checked_sub(HARDENED_OFFSET) {
         Some(h) => ChildIndex::hardened(h),
         None => ChildIndex::soft(i),

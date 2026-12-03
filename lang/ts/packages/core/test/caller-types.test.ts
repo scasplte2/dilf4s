@@ -68,7 +68,8 @@ describe("what a caller passes past the types is refused, never thrown on or mis
     const foreignCbor = runInNewContext(`new Uint8Array([${cbor.join(",")}])`) as Uint8Array;
     expect(expectOk(codec.fromCbor(record, foreignCbor), "another realm's CBOR")).toEqual({ a: 1n });
     for (const x of [null, "a1", [161, 97, 97, 1]]) {
-      expect(codec.fromCbor(record, bad(x)), JSON.stringify(x)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 0 } } } });
+      // the bytes are fromCbor's argument 1, as the refusal names them, never cbor.decode's argument 0
+      expect(codec.fromCbor(record, bad(x)), JSON.stringify(x)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 1 } } } });
     }
   });
 
@@ -171,7 +172,8 @@ describe("what a caller passes past the types is refused, never thrown on or mis
     expect(expectOk(json.parse("1.5", 1), "within the bound").kind).toBe("rational");
     expect(json.parse("1.5", json.DEFAULT_MAX_SCALE).ok, "the spec's bound itself is a bound").toBe(true);
     const record = codec.record<{ readonly a: bigint }>({ a: codec.required("a", codec.uint) });
-    expect(codec.fromJson(record, bad(5))).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "text", position: 0 } } } });
+    // the text is fromJson's argument 1, as the refusal names it, never json.parse's argument 0
+    expect(codec.fromJson(record, bad(5))).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "text", position: 1 } } } });
   });
 });
 
@@ -228,6 +230,21 @@ describe("a Proxy of an array reporting a length no array has is refused, never 
       const entries = new Proxy([["a", one]], { get: (t, name) => (name === "length" ? length : (Reflect.get(t, name) as unknown)) });
       expect(Value.map(bad(entries)), String(length)).toStrictEqual(argument("iterable", 0));
     }
+  });
+
+  it("hashCommitment's prefix is told from its refusal by the Result's tag, never by a property an array may inherit", () => {
+    const one = int(1n);
+    const expected = expectOk(hashCommitment("SHA-256", [], one), "an empty prefix");
+    const proto = Array.prototype as unknown as { kind?: unknown };
+    proto.kind = "TypeMismatch";
+    try {
+      expect(hashCommitment("SHA-256", [], one), "an empty prefix, Array.prototype.kind set").toStrictEqual({ ok: true, value: expected });
+      expect(hashCommitment("SHA-256", [Uint8Array.of(1)], one).ok, "a prefix of one part").toBe(true);
+      expect(hashCommitment("SHA-256", [Uint8Array.of(1), bad("x")], one), "a part that is no bytes").toStrictEqual(argument("bytes", 1, 1));
+    } finally {
+      delete proto.kind;
+    }
+    expect("kind" in [], "restored").toBe(false);
   });
 });
 

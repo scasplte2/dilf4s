@@ -331,6 +331,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "",
+              "length" : 0
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -346,6 +350,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "/",
+              "length" : 1
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -362,6 +370,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "a/",
+              "length" : 2
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -378,6 +390,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "/a",
+              "length" : 2
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -394,6 +410,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "a//b",
+              "length" : 4
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -410,6 +430,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "A",
+              "length" : 1
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -426,6 +450,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "a/B",
+              "length" : 3
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -442,6 +470,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : ".a",
+              "length" : 2
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -458,6 +490,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "-a",
+              "length" : 2
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -474,6 +510,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "_a",
+              "length" : 2
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -490,6 +530,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "a/.b",
+              "length" : 4
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -506,6 +550,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "a b",
+              "length" : 3
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -522,6 +570,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "é",
+              "length" : 2
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -538,6 +590,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "a\n",
+              "length" : 2
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -554,6 +610,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "éééééééééééééééééééééééééééééééé",
+              "length" : 258
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -569,6 +629,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "éééééééééééééééééééééééééééééééé",
+              "length" : 256
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -585,6 +649,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/",
+              "length" : 33
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -600,6 +668,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "éééééééééééééééééééééééééééééééé",
+              "length" : 80
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -616,6 +688,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "Axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "length" : 71
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -632,6 +708,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "length" : 72
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }
@@ -656,6 +736,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
+            "actual" : {
+              "head" : "a/b/C/xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "length" : 71
+            },
             "kind" : "PatternMismatch",
             "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
           }

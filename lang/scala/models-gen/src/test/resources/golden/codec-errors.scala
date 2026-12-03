@@ -2103,8 +2103,9 @@ object SchemaReason {
    * A text that does not match the schema's pattern.
    *
    * @param pattern The pattern.
+   * @param actual The text.
    */
-  final case class PatternMismatch(pattern: xyz.kd5ujc.models.codec_errors.ProfilePattern) extends SchemaReason {
+  final case class PatternMismatch(pattern: xyz.kd5ujc.models.codec_errors.ProfilePattern, actual: xyz.kd5ujc.core.canonical.Preview) extends SchemaReason {
     def kind: SchemaReasonKind = SchemaReasonKind.PatternMismatch
   }
 
@@ -2247,7 +2248,8 @@ object SchemaReason {
       case a: SchemaReason.PatternMismatch =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "PatternMismatch"),
-          Codec.field("pattern", Codec.defer(xyz.kd5ujc.models.codec_errors.ProfilePattern.codec), a.pattern)
+          Codec.field("pattern", Codec.defer(xyz.kd5ujc.models.codec_errors.ProfilePattern.codec), a.pattern),
+          Codec.field("actual", Codec.preview, a.actual)
         ))
       case a: SchemaReason.IntegerLiteral =>
         Codec.record(List(
@@ -2345,10 +2347,11 @@ object SchemaReason {
             upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield SchemaReason.ArrayLength(actual, lower, upper)
         },
-      "PatternMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "pattern")) { fields$ =>
+      "PatternMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "pattern", "actual")) { fields$ =>
           for {
             pattern <- fields$.required("pattern")(using Codec.defer(xyz.kd5ujc.models.codec_errors.ProfilePattern.codec).decoder)
-          } yield SchemaReason.PatternMismatch(pattern)
+            actual <- fields$.required("actual")(using Codec.preview.decoder)
+          } yield SchemaReason.PatternMismatch(pattern, actual)
         },
       "IntegerLiteral" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "expected", "actualBits")) { fields$ =>
           for {

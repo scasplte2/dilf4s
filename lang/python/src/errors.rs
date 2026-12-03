@@ -218,7 +218,7 @@ impl Refusal for SchemaReason {
             Self::ByteLength { actual, lower, upper }
             | Self::TextLength { actual, lower, upper }
             | Self::ArrayLength { actual, lower, upper } => kind!(py, m, &k, actual, lower, upper),
-            Self::PatternMismatch { pattern } => kind!(py, m, &k, pattern),
+            Self::PatternMismatch { pattern, actual } => kind!(py, m, &k, pattern, actual),
             Self::IntegerLiteral { expected, actual_bits } => kind!(py, m, &k, expected, actual_bits),
             Self::TextLiteral { expected, actual } => kind!(py, m, &k, expected, actual),
             Self::UnknownTextAlternative { actual } => kind!(py, m, &k, actual),

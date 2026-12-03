@@ -871,7 +871,7 @@ fn hash_entries<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<[Bound<'p
         .map(|(i, e)| {
             let entry = place.element(i);
             let [k, v] = tuple_of::<2>(e, HostType::KeyValueHash, entry)?;
-            let not_entry = |_| entry.refused(HostType::KeyValueHash);
+            let not_entry = |f| Fail::refused_as(f, entry, HostType::KeyValueHash);
             bytes_len(&k, entry).map_err(not_entry)?;
             bytes_len(&v, entry).map_err(not_entry)?;
             Ok([k, v])
@@ -889,7 +889,7 @@ fn claims<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<(Bound<'py, PyA
         .map(|(i, e)| {
             let entry = place.element(i);
             let [k, v] = tuple_of::<2>(e, HostType::KeyValue, entry)?;
-            let not_entry = |_| entry.refused(HostType::KeyValue);
+            let not_entry = |f| Fail::refused_as(f, entry, HostType::KeyValue);
             bytes_len(&k, entry).map_err(not_entry)?;
             Ok((k, value(&v, entry).map_err(not_entry)?))
         })
@@ -1532,7 +1532,7 @@ fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
             .map(|(i, p)| {
                 let pair = at(0).element(i);
                 let [a, b] = tuple_of::<2>(p, HostType::PointPair, pair)?;
-                let not_pair = |_| pair.refused(HostType::PointPair);
+                let not_pair = |f| Fail::refused_as(f, pair, HostType::PointPair);
                 bytes_len(&a, pair).map_err(not_pair)?;
                 bytes_len(&b, pair).map_err(not_pair)?;
                 Ok([a, b])

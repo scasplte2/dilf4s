@@ -30,7 +30,7 @@ impl PathError {
 impl fmt::Display for PathError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // as `KeyError::InvalidPath` renders it
-        write!(f, "InvalidPath (refusal: {:?}, reason: {})", self.refusal, self.reason)
+        write!(f, "InvalidPath (refusal: {}, reason: {})", self.refusal, self.reason)
     }
 }
 

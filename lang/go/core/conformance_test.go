@@ -116,8 +116,8 @@ func TestCanonicalJSONCases(t *testing.T) {
 			}
 		}
 	}
-	if accepted == 0 || rejected == 0 {
-		t.Fatalf("%d accepted and %d rejected cases", accepted, rejected)
+	if accepted != 71 || rejected != 67 {
+		t.Fatalf("%d accepted and %d rejected cases, want exactly 71 and 67", accepted, rejected)
 	}
 }
 
@@ -208,6 +208,9 @@ func TestCanonicalLimitCases(t *testing.T) {
 
 func TestCanonicalRenderAndCBORRejections(t *testing.T) {
 	vectors := canonical(t)
+	if len(vectors.RenderRejections) != 3 || len(vectors.CborRejections) != 62 {
+		t.Fatalf("%d render and %d CBOR rejections, want exactly 3 and 62", len(vectors.RenderRejections), len(vectors.CborRejections))
+	}
 	for _, c := range vectors.RenderRejections {
 		value, err := core.Decode(fromHex(t, c.Cbor))
 		if err != nil {
@@ -414,6 +417,7 @@ func TestEveryHashErrorKindHasARow(t *testing.T) {
 // whole CanonicalError (a TypeMismatch).
 func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
 	vectors := load(t, "versioned_trie_v1.json", versionedtrievectors.DecodeVersionedTrieVectors)
+	refused := 0
 	for _, c := range vectors.StateKeys {
 		text, err := core.Text(c.Key)
 		if err != nil {
@@ -422,6 +426,17 @@ func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
 		_, derr := versionedtrie.DecodeStateKey(text)
 		if _, accepted := c.Schema.(versionedtrievectors.VtSchemaOutcomeAccepted); (derr == nil) != accepted {
 			t.Errorf("%.40q decodes: %v, want %#v", c.Key, derr, c.Schema)
+		}
+		// the decoder refuses a refused row's text with the encoder's pattern and preview
+		if r, ok := c.Schema.(versionedtrievectors.VtSchemaRefusal); ok {
+			refused++
+			var f core.DecodeFailure
+			mismatch, isMismatch := r.Error.(core.CanonicalErrorTypeMismatch)
+			pattern, isPattern := mismatch.Reason.(core.SchemaReasonPatternMismatch)
+			want := core.DecodeReason(core.DecodeReasonPatternMismatch(pattern))
+			if !isMismatch || !isPattern || !errors.As(derr, &f) || len(f.Path()) != 0 || f.Reason() != want {
+				t.Errorf("%.40q decodes: %#v, want the row's %#v", c.Key, derr, r.Error)
+			}
 		}
 		_, eerr := versionedtrie.EncodeStateKey(c.Key, core.Encoding{})
 		var got versionedtrievectors.VtSchemaOutcome = versionedtrievectors.VtSchemaOutcomeAccepted{}
@@ -436,6 +451,9 @@ func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
 		if !same(got, c.Schema, versionedtrievectors.EncodeVtSchemaOutcome) {
 			t.Errorf("%.40q encodes: %#v, want %#v", c.Key, got, c.Schema)
 		}
+	}
+	if len(vectors.StateKeys) != 33 || refused != 21 {
+		t.Errorf("%d state-key rows, %d refused by the schema; want exactly 33 and 21", len(vectors.StateKeys), refused)
 	}
 }
 

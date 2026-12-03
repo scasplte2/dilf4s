@@ -294,6 +294,26 @@ fn preview_of(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     call(py, || Ok(preview(py, &Preview::of(&name(text, HostType::Text, at(0))?))?))
 }
 
+/// The kind of a `built-value` recipe step, by its label (the first item of its tuple).
+#[derive(Clone, Copy)]
+enum StepKind {
+    /// `("wrap", template, times)`.
+    Wrap,
+    /// `("copies", n)`.
+    Copies,
+}
+
+impl StepKind {
+    /// The kind a label names, if it names one.
+    fn of(label: &str) -> Option<Self> {
+        match label {
+            "wrap" => Some(Self::Wrap),
+            "copies" => Some(Self::Copies),
+            _ => None,
+        }
+    }
+}
+
 /// A `built-value` recipe of the vector schemas: the leaf (canonical CBOR), then each step, a tuple `("wrap",
 /// template, times)` (every text `"$"` in the template's value replaced by the value so far, `times` times over) or
 /// `("copies", n)` (an array of `n` of it). Every occurrence is the one shared value. Refused as the `build` family: a
@@ -302,35 +322,43 @@ fn preview_of(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 #[pyfunction]
 fn build_value(leaf: &Bound<'_, PyAny>, steps: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = leaf.py();
-    // a step that is not one: the steps' element `i`
-    let step = |i: usize| at(1).element(i).refused(HostType::BuildStep);
     let body = || -> Answer<'_> {
         let leaf = bytes(leaf, at(0))?;
         let parts = items(steps, at(1))?;
-        let mut templates: Vec<(Option<&Bound<'_, PyAny>>, u64)> = Vec::new();
+        // each step: its template (a wrap's) and count, by its place among the steps
+        let mut templates: Vec<(At, Option<&Bound<'_, PyAny>>, u64)> = Vec::new();
         // a step is two or three items: one holding more is refused by its count, unread
-        let read: Vec<Vec<Bound<'_, PyAny>>> = parts
+        let read: Vec<(At, Vec<Bound<'_, PyAny>>)> = parts
             .iter()
             .enumerate()
-            .map(|(i, s)| Ok(items_within(s, at(1).element(i), 3).map_err(|_| step(i))?.unwrap_or_default()))
+            .map(|(i, s)| {
+                let place = at(1).element(i);
+                let held = items_within(s, place, 3).map_err(|f| f.refused_as(place, HostType::BuildStep))?;
+                Ok((place, held.unwrap_or_default()))
+            })
             .collect::<Result<_, Fail<'_>>>()?;
-        for (i, recipe) in read.iter().enumerate() {
-            let label = |k| name(k, HostType::BuildStep, at(1).element(i));
-            match recipe.as_slice() {
-                [k, t, n] if label(k).is_ok_and(|k| k == "wrap") => {
+        for (place, recipe) in &read {
+            let place = *place;
+            let not_step = |f| Fail::refused_as(f, place, HostType::BuildStep);
+            let [label, rest @ ..] = recipe.as_slice() else {
+                return Err(place.refused(HostType::BuildStep));
+            };
+            let kind = StepKind::of(&name(label, HostType::BuildStep, place)?);
+            match (kind, rest) {
+                (Some(StepKind::Wrap), [t, n]) => {
                     // a template holding "$" in an array or map nests the value one level deeper each time, so
                     // past MAX_DEPTH + 1 times it is refused as too deep; any other template gives the same value
                     // from its first time on: the same result as the count asked for, in bounded work
-                    let times = u64_arg(n, at(1).element(i)).map_err(|_| step(i))?.min(WRAP_BOUND);
-                    bytes_len(t, at(1).element(i)).map_err(|_| step(i))?;
-                    templates.push((Some(t), times));
+                    let times = u64_arg(n, place).map_err(not_step)?.min(WRAP_BOUND);
+                    bytes_len(t, place).map_err(not_step)?;
+                    templates.push((place, Some(t), times));
                 }
-                [k, n] if label(k).is_ok_and(|k| k == "copies") => {
+                (Some(StepKind::Copies), [n]) => {
                     // Rust refuses more copies than MAX_COPIES before it allocates their array
-                    let copies = u64_arg(n, at(1).element(i)).map_err(|_| step(i))?;
-                    templates.push((None, copies));
+                    let copies = u64_arg(n, place).map_err(not_step)?;
+                    templates.push((place, None, copies));
                 }
-                _ => return Err(step(i)),
+                _ => return Err(place.refused(HostType::BuildStep)),
             }
         }
         // every step checked, the templates are read once each (a shared buffer once in all), each one measured as
@@ -338,7 +366,10 @@ fn build_value(leaf: &Bound<'_, PyAny>, steps: &Bound<'_, PyAny>) -> PyResult<Py
         let mut reads = Reads::default();
         let held = templates
             .iter()
-            .map(|(t, n)| Ok((t.map(|t| reads.read(t, at(1))).transpose()?, *n)))
+            .map(|(place, t, n)| {
+                let template = t.map(|t| reads.read(t, *place)).transpose();
+                Ok((template.map_err(|f| f.refused_as(*place, HostType::BuildStep))?, *n))
+            })
             .collect::<Result<Vec<_>, Fail<'_>>>()?;
         let steps: Vec<Step<'_>> = held
             .iter()

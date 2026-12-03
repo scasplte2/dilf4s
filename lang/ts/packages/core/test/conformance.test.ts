@@ -16,6 +16,14 @@ describe("canonical_encoding_v1.json", () => {
   const accepted = vectors.json.flatMap((c) => ("cbor" in c ? [c] : []));
   const rejected = vectors.json.flatMap((c) => ("error" in c ? [c] : []));
 
+  test("the refusal corpus has exactly the rows each table below runs: none dropped, none added unseen", () => {
+    expect(rejected, "JSON refusals").toHaveLength(67);
+    expect(accepted, "JSON accepted").toHaveLength(71);
+    expect(vectors.cborRejections, "CBOR refusals").toHaveLength(62);
+    expect(vectors.renderRejections, "render refusals").toHaveLength(3);
+    expect(vectors.limits, "limit rows").toHaveLength(19);
+  });
+
   it.each(accepted.map((c) => [c.json.slice(0, 60), c] as const))("JSON %s encodes, hashes and renders as the reference does", (_, c) => {
     const value = expectOk(json.parse(c.json), "parses");
     expect(hexOf(expectOk(cbor.encode(value), "encodes")), "canonical CBOR").toBe(c.cbor);
@@ -166,6 +174,10 @@ function known(name: string): HashAlgorithm {
 
 describe("versioned_trie_v1.json state keys", () => {
   const { StateKey } = models.versionedTrie;
+  test("exactly 33 state-key rows, 21 of them refused by the schema", () => {
+    expect(stateKeys.stateKeys).toHaveLength(33);
+    expect(stateKeys.stateKeys.filter((c) => c.schema !== "accepted")).toHaveLength(21);
+  });
   it.each(stateKeys.stateKeys.map((c) => [JSON.stringify(c.key).slice(0, 40), c] as const))("state key %s matches the schema pattern as the reference does", (_, c) => {
     const decoded = StateKey.decode(expectOk(Value.text(c.key), "text"));
     expect(decoded.ok).toBe(c.schema === "accepted");

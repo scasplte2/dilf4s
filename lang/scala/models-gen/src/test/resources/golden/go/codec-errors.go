@@ -4102,6 +4102,9 @@ func (e SchemaReasonArrayLength) Error() string {
 type SchemaReasonPatternMismatch struct {
 	// The pattern.
 	Pattern ProfilePattern
+
+	// The text.
+	Actual Preview
 }
 
 // Kind is SchemaReasonKindPatternMismatch.
@@ -4113,7 +4116,7 @@ func (SchemaReasonPatternMismatch) isSchemaReason() {}
 
 // Error is the kind and its fields.
 func (e SchemaReasonPatternMismatch) Error() string {
-	return fmt.Sprintf("PatternMismatch (pattern: %v)", e.Pattern)
+	return fmt.Sprintf("PatternMismatch (pattern: %v, actual: %v)", e.Pattern, e.Actual)
 }
 
 // An integer other than the schema's literal.
@@ -4425,7 +4428,11 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		return inner.Record(Req("kind", f0), Req("pattern", f1))
+		f2, err := EncodePreview(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("pattern", f1), Req("actual", f2))
 	case SchemaReasonIntegerLiteral:
 		f0, err := EncodeLiteralText("IntegerLiteral", inner)
 		if err != nil {
@@ -4654,7 +4661,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		}
 		return SchemaReasonArrayLength{Actual: f0, Lower: f1, Upper: f2}, nil
 	case 6:
-		f, err := RecordFields(v, "kind", "pattern")
+		f, err := RecordFields(v, "kind", "pattern", "actual")
 		if err != nil {
 			return nil, err
 		}
@@ -4662,7 +4669,11 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		return SchemaReasonPatternMismatch{Pattern: f0}, nil
+		f1, err := Required(f, "actual", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonPatternMismatch{Pattern: f0, Actual: f1}, nil
 	case 7:
 		f, err := RecordFields(v, "kind", "expected", "actualBits")
 		if err != nil {

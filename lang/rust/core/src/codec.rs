@@ -514,7 +514,7 @@ impl Codec for Matching {
         if self.0.matches(value) {
             Ok(Value::text(value.as_str()))
         } else {
-            Err(mismatch(SchemaReason::PatternMismatch { pattern: self.0.profile() }))
+            Err(mismatch(SchemaReason::PatternMismatch { pattern: self.0.profile(), actual: Preview::of(value) }))
         }
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {

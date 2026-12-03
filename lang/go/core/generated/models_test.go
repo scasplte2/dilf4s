@@ -195,7 +195,7 @@ func TestAnEncoderRefusesWhatItsDecoderWouldReject(t *testing.T) {
 		t.Fatalf("tree indices stop at 2^63 - 1: %#v", err)
 	}
 	digest := canonicalvectors.CanonicalDigest{Algorithm: "SHA-256", Message: "0A"}
-	if _, err := canonicalvectors.EncodeCanonicalDigest(digest, core.Encoding{}); err != mismatch(core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternHex}) {
+	if _, err := canonicalvectors.EncodeCanonicalDigest(digest, core.Encoding{}); err != mismatch(core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("0A")}) {
 		t.Fatalf("hex is lowercase: %#v", err)
 	}
 	if _, err := crypto.DecodeEd25519Signature(core.Bytes(make([]byte, 63))); err == nil {

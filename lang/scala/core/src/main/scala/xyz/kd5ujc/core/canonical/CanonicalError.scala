@@ -96,7 +96,7 @@ enum SchemaReason {
   case ByteLength(actual: Long, lower: Long, upper: Option[Long])
   case TextLength(actual: Long, lower: Long, upper: Option[Long])
   case ArrayLength(actual: Long, lower: Long, upper: Option[Long])
-  case PatternMismatch(pattern: TextPattern)
+  case PatternMismatch(pattern: TextPattern, actual: Preview)
 
   def message: String = this match {
     case ScaleBound(_, maximum)           => s"the scale bound is not an integer from 0 to $maximum"
@@ -105,7 +105,7 @@ enum SchemaReason {
     case ByteLength(actual, _, _)         => s"byte string of $actual bytes outside the schema size"
     case TextLength(actual, _, _)         => s"text of $actual UTF-8 bytes outside the schema size"
     case ArrayLength(actual, _, _)        => s"array of $actual elements outside the schema size"
-    case PatternMismatch(pattern)         => s"text does not match ${pattern.regex.regex}"
+    case PatternMismatch(pattern, actual) => s"$actual does not match ${pattern.regex.regex}"
   }
 }
 

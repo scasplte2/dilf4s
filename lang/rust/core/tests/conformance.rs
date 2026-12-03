@@ -29,15 +29,49 @@ use dilf4s_core::hash::{
 };
 use dilf4s_core::{cbor, hex, json};
 
+/// A case that does not hold: the case, the check, and what was expected and found, kept as values until the run's
+/// report renders them.
+struct Miss {
+    /// The row, by its input.
+    case: String,
+    /// What was compared.
+    check: &'static str,
+    /// What the row says.
+    expected: Box<dyn core::fmt::Debug>,
+    /// What the SDK gave.
+    actual: Box<dyn core::fmt::Debug>,
+}
+
+/// The report's rendering of a miss: presentation only.
+impl core::fmt::Display for Miss {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{}: {}: expected {:?}, got {:?}", self.case, self.check, self.expected, self.actual)
+    }
+}
+
+fn miss(
+    case: impl Into<String>,
+    check: &'static str,
+    expected: impl core::fmt::Debug + 'static,
+    actual: impl core::fmt::Debug + 'static,
+) -> Miss {
+    Miss { case: case.into(), check, expected: Box::new(expected), actual: Box::new(actual) }
+}
+
 /// A refusal as a row records it: the whole error (conformance.md section 2), the same value in every SDK.
-fn refused<E: PartialEq + core::fmt::Debug>(case: &str, expected: &E, actual: Option<&E>) -> Result<(), String> {
-    if actual == Some(expected) { Ok(()) } else { Err(format!("{case}: expected {expected:?}, got {actual:?}")) }
+fn refused<E: PartialEq + Clone + core::fmt::Debug + 'static>(
+    case: &str,
+    expected: &E,
+    actual: Option<&E>,
+) -> Result<(), Miss> {
+    if actual == Some(expected) { Ok(()) } else { Err(miss(case, "refusal", expected.clone(), actual.cloned())) }
 }
 
 /// Checks every case, collecting failures so one run reports all of them; returns the number of cases.
-fn run<T>(cases: &[T], check: impl Fn(&T) -> Result<(), String>) -> usize {
-    let failures: Vec<String> = cases.iter().filter_map(|c| check(c).err()).collect();
-    assert!(failures.is_empty(), "{} of {} cases failed:\n{}", failures.len(), cases.len(), failures.join("\n"));
+fn run<T>(cases: &[T], check: impl Fn(&T) -> Result<(), Miss>) -> usize {
+    let failures: Vec<Miss> = cases.iter().filter_map(|c| check(c).err()).collect();
+    let report: Vec<String> = failures.iter().map(ToString::to_string).collect();
+    assert!(failures.is_empty(), "{} of {} cases failed:\n{}", failures.len(), cases.len(), report.join("\n"));
     cases.len()
 }
 
@@ -46,8 +80,8 @@ fn buffered(algorithm: HashAlgorithm, tag: &DomainTag, value: &dilf4s_core::Valu
     algorithm.tagged_hash(tag, &cbor::encode(value))
 }
 
-fn same(what: &str, case: &str, expected: &str, actual: &str) -> Result<(), String> {
-    if expected == actual { Ok(()) } else { Err(format!("{case}: {what} expected {expected}, got {actual}")) }
+fn same(what: &'static str, case: &str, expected: &str, actual: &str) -> Result<(), Miss> {
+    if expected == actual { Ok(()) } else { Err(miss(case, what, String::from(expected), String::from(actual))) }
 }
 
 fn vectors() -> (CanonicalVectors, DomainTag, HashAlgorithm) {
@@ -62,16 +96,23 @@ fn json_cases() {
     let (v, tag, algorithm) = vectors();
     let n = run(&v.json, |case| match case {
         CanonicalJsonCase::CanonicalJsonAccepted(c) => {
-            let value = json::parse(&c.json).map_err(|e| format!("{}: rejected with {e}", c.json))?;
+            let value = json::parse(&c.json).map_err(|e| miss(&c.json, "parses", "a value", e))?;
             same("cbor", &c.json, &c.cbor, &hex::encode(&cbor::encode(&value)))?;
             same("content hash", &c.json, &c.content_hash, &hex::encode(&algorithm.content_hash(&tag, &value)))?;
             same("buffered content hash", &c.json, &c.content_hash, &hex::encode(&buffered(algorithm, &tag, &value)))?;
-            same("render", &c.json, &c.render, &json::render_within(&value, usize::MAX).map_err(|e| e.to_string())?)?;
-            let decoded = cbor::decode(&bytes(&c.cbor)).map_err(|e| format!("{}: cbor rejected with {e}", c.json))?;
+            same(
+                "render",
+                &c.json,
+                &c.render,
+                &json::render_within(&value, usize::MAX).map_err(|e| miss(&c.json, "renders", "a rendering", e))?,
+            )?;
+            let decoded = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.json, "CBOR decodes", "a value", e))?;
             same("decode then encode", &c.json, &c.cbor, &hex::encode(&cbor::encode(&decoded)))
         }
         CanonicalJsonCase::CanonicalJsonRejected(c) => refused(&c.json, &c.error, json::parse(&c.json).err().as_ref()),
     });
+    let rejected = v.json.iter().filter(|c| matches!(c, CanonicalJsonCase::CanonicalJsonRejected(_))).count();
+    assert_eq!((n, rejected), (138, 67), "JSON rows, and the refused ones");
     eprintln!("json: {n} cases");
 }
 
@@ -79,7 +120,7 @@ fn json_cases() {
 fn model_cases() {
     let (v, tag, algorithm) = vectors();
     let n = run(&v.model, |c| {
-        let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| format!("{}: {e}", c.value))?;
+        let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.value, "CBOR decodes", "a value", e))?;
         same("cbor", &c.value, &c.cbor, &hex::encode(&cbor::encode(&value)))?;
         same("content hash", &c.value, &c.content_hash, &hex::encode(&algorithm.content_hash(&tag, &value)))?;
         same("buffered content hash", &c.value, &c.content_hash, &hex::encode(&buffered(algorithm, &tag, &value)))
@@ -91,9 +132,10 @@ fn model_cases() {
 fn render_rejections() {
     let (v, _, _) = vectors();
     let n = run(&v.render_rejections, |c| {
-        let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| format!("{}: {e}", c.cbor))?;
+        let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.cbor, "CBOR decodes", "a value", e))?;
         refused(&c.cbor, &c.error, json::render_within(&value, usize::MAX).err().as_ref())
     });
+    assert_eq!(n, 3, "render refusals");
     eprintln!("renderRejections: {n} cases");
 }
 
@@ -109,15 +151,15 @@ fn limits() {
         "CBOR measurement rows"
     );
     let n = run(&v.limits, |c| {
-        let value = cbor::decode(&bytes(&c.value)).map_err(|e| format!("{}: {e}", c.name))?;
-        let max = usize::try_from(c.max_bytes).map_err(|e| format!("{}: {e}", c.name))?;
+        let value = cbor::decode(&bytes(&c.value)).map_err(|e| miss(&c.name, "CBOR decodes", "a value", e))?;
+        let max = usize::try_from(c.max_bytes).map_err(|e| miss(&c.name, "maxBytes", c.max_bytes, e))?;
         let (outcome, output) = match c.encoding {
             CanonicalLimitEncoding::Cbor => {
                 let encoded = cbor::encode_within(&value, max);
                 let measured = cbor::encoded_len_within(&value, max);
                 let expected = encoded.as_ref().map(Vec::len).map_err(|e| *e);
                 if measured != expected {
-                    return Err(format!("{}: measured length expected {expected:?}, got {measured:?}", c.name));
+                    return Err(miss(&c.name, "measured length", expected, measured));
                 }
                 match encoded {
                     Ok(b) => (CanonicalLimitOutcome::Accepted, Some(hex::encode(&b))),
@@ -140,7 +182,7 @@ fn limits() {
         if outcome == c.outcome && output == c.output {
             Ok(())
         } else {
-            Err(format!("{}: expected {:?} {:?}, got {outcome:?} {output:?}", c.name, c.outcome, c.output))
+            Err(miss(&c.name, "outcome and output", (c.outcome.clone(), c.output.clone()), (outcome, output)))
         }
     });
     assert_eq!(n, 19, "limits cases");
@@ -151,6 +193,7 @@ fn limits() {
 fn cbor_rejections() {
     let (v, _, _) = vectors();
     let n = run(&v.cbor_rejections, |c| refused(&c.cbor, &c.error, cbor::decode(&bytes(&c.cbor)).err().as_ref()));
+    assert_eq!(n, 62, "CBOR refusals");
     eprintln!("cborRejections: {n} cases");
 }
 
@@ -183,9 +226,11 @@ fn every_canonical_error_kind_has_a_row() {
 fn tagged_hashes() {
     let (v, _, _) = vectors();
     let n = run(&v.tagged_hash, |c| {
-        let algorithm = HashAlgorithm::from_name(&c.algorithm).map_err(|e| e.to_string())?;
-        let tag = DomainTag::new(&c.tag).map_err(|e| e.to_string())?;
-        same(&c.algorithm, &c.message, &c.digest, &hex::encode(&algorithm.tagged_hash(&tag, &bytes(&c.message))))
+        let algorithm =
+            HashAlgorithm::from_name(&c.algorithm).map_err(|e| miss(&c.algorithm, "algorithm", "a name", e))?;
+        let tag = DomainTag::new(&c.tag).map_err(|e| miss(&c.tag, "domain tag", "a tag", e))?;
+        let case = format!("{} {}", c.algorithm, c.message);
+        same("tagged hash", &case, &c.digest, &hex::encode(&algorithm.tagged_hash(&tag, &bytes(&c.message))))
     });
     eprintln!("taggedHash: {n} cases");
 }
@@ -194,8 +239,14 @@ fn tagged_hashes() {
 fn digests() {
     let (v, _, _) = vectors();
     let n = run(&v.digests, |c| {
-        let algorithm = HashAlgorithm::from_name(&c.algorithm).map_err(|e| e.to_string())?;
-        same(&c.algorithm, &c.message, &c.digest, &hex::encode(&algorithm.digest(&bytes(&c.message))))
+        let algorithm =
+            HashAlgorithm::from_name(&c.algorithm).map_err(|e| miss(&c.algorithm, "algorithm", "a name", e))?;
+        same(
+            "digest",
+            &format!("{} {}", c.algorithm, c.message),
+            &c.digest,
+            &hex::encode(&algorithm.digest(&bytes(&c.message))),
+        )
     });
     eprintln!("digests: {n} cases");
 }
@@ -223,12 +274,12 @@ fn same_outcome<T>(
     case: &str,
     expected: (&HashOutcome, Option<u64>, Option<&ExpansionRefusal>),
     actual: &Result<T, HashError>,
-) -> Result<(), String> {
+) -> Result<(), Miss> {
     let (kind, offset, refusal) = hash_outcome(actual);
     if (&kind, offset, refusal.as_ref()) == expected {
         Ok(())
     } else {
-        Err(format!("{case}: expected {expected:?}, got {:?}", (kind, offset, refusal)))
+        Err(miss(case, "outcome", (*expected.0, expected.1, expected.2.copied()), (kind, offset, refusal)))
     }
 }
 
@@ -256,7 +307,8 @@ fn algorithms() {
 fn digest_hex() {
     let (v, _, _) = vectors();
     let n = run(&v.digest_hex, |c| {
-        let algorithm = HashAlgorithm::from_name(&c.algorithm).map_err(|e| e.to_string())?;
+        let algorithm =
+            HashAlgorithm::from_name(&c.algorithm).map_err(|e| miss(&c.algorithm, "algorithm", "a name", e))?;
         let case = format!("{} {:?}", c.algorithm, c.hex);
         let r = algorithm.digest_from_hex(&c.hex);
         same_outcome(&case, (&c.outcome, c.offset, None), &r)?;
@@ -276,7 +328,7 @@ fn typed_digest_hex() {
     let n = run(&rows, |c| {
         let typed = Digest::<Sha256>::from_hex(&c.hex).map(|d| d.as_bytes().to_vec());
         let dynamic = HashAlgorithm::Sha256.digest_from_hex(&c.hex);
-        if typed == dynamic { Ok(()) } else { Err(format!("{:?}: {typed:?} and {dynamic:?}", c.hex)) }
+        if typed == dynamic { Ok(()) } else { Err(miss(&c.hex, "typed and run-time digests", dynamic, typed)) }
     });
     assert_eq!(n, 33, "SHA-256 rows");
 }
@@ -285,7 +337,8 @@ fn typed_digest_hex() {
 fn expansions() {
     let (v, _, _) = vectors();
     let n = run(&v.expansions, |c| {
-        let algorithm = HashAlgorithm::from_name(&c.algorithm).map_err(|e| e.to_string())?;
+        let algorithm =
+            HashAlgorithm::from_name(&c.algorithm).map_err(|e| miss(&c.algorithm, "algorithm", "a name", e))?;
         let case = format!("{} dst {} length {}", c.algorithm, c.dst, c.length);
         // a length past usize is past every limit, so it is refused as such
         let length = usize::try_from(c.length).unwrap_or(usize::MAX);
@@ -294,7 +347,7 @@ fn expansions() {
         match (&r, &c.output) {
             (Ok(out), Some(expected)) => same("output", &case, expected, &hex::encode(out)),
             (Err(_), None) => Ok(()),
-            _ => Err(format!("{case}: an output exactly when accepted")),
+            _ => Err(miss(&case, "an output exactly when accepted", c.output.clone(), r.clone())),
         }
     });
     eprintln!("expansions: {n} cases");
@@ -333,9 +386,11 @@ fn state_keys() {
         if decoded == (c.schema == VtSchemaOutcome::Accepted) && encoded == c.schema {
             Ok(())
         } else {
-            Err(format!("{:?}: expected schema {:?}, decoded {decoded}, encoded {encoded:?}", c.key, c.schema))
+            Err(miss(&c.key, "schema outcome, and whether it decodes", c.schema.clone(), (decoded, encoded)))
         }
     });
+    let refused = vt.state_keys.iter().filter(|c| c.schema != VtSchemaOutcome::Accepted).count();
+    assert_eq!((n, refused), (33, 21), "state keys, and the schema's refusals");
     eprintln!("stateKeys: {n} cases");
 }
 
@@ -344,7 +399,7 @@ fn value_commitments() {
     let m: MerkleVectors = load("merkle_v1.json");
     let leaf = DomainTag::new("dilf4s/merkle/leaf/v1").expect("leaf tag");
     let n = run(&m.value_commitments, |c| {
-        let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| format!("{}: {e}", c.cbor))?;
+        let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| miss(&c.cbor, "CBOR decodes", "a value", e))?;
         let commitment = value_commitment(&value);
         same("commitment", &c.cbor, &c.commitment, &hex::encode(&commitment))?;
         same("leaf hash", &c.cbor, &c.leaf_hash, &hex::encode(&HashAlgorithm::Sha256.tagged_hash(&leaf, &commitment)))?;

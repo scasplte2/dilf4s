@@ -96,6 +96,14 @@ export const valueType = (expected: HostType): TypeMismatch => typeMismatch({ ki
 /** The encode side of a codec used against its contract (`Misuse`): the decode side's `Misuse` of the same member. */
 export const misused = (misuse: CodecMisuse): TypeMismatch => typeMismatch({ kind: "Misuse", misuse });
 
+/**
+ * `e`, the refusal of a call made on the caller's behalf whose one argument a refusal can name is the caller's argument
+ * `position`: an `ArgumentType` of it names `position` (its expected type and element kept), any other refusal is `e`.
+ * Read by its typed kind alone.
+ */
+export const rebased = (e: CanonicalError, position: number): CanonicalError =>
+  e.kind === "TypeMismatch" && e.reason.kind === "ArgumentType" ? argumentType(e.reason.expected, position, e.reason.element) : e;
+
 /** A path step to the value at map key `key`, previewed (it may be the caller's). */
 export const keySegment = (key: string): PathSegment => ({ kind: "Key", key: Preview.of(key) });
 
@@ -158,6 +166,34 @@ export function withCause(path: readonly PathSegment[], reason: DecodeReason, ca
 export function retainedCause(failure: object): { readonly cause: unknown } | undefined {
   return retained.has(failure) ? { cause: retained.get(failure) } : undefined;
 }
+
+/**
+ * The refusal each hand-made encoder gave, by the validated snapshot this package made of it (see {@link givenRefusal}):
+ * keyed by identity, as {@link retained} is, so no property of either is read to find it.
+ */
+const givenRefusals = new WeakMap<object, object>();
+
+/**
+ * A hand-made encoder's refusal `given`, read once as a canonical refusal ({@link readCanonicalError}) into a frozen
+ * snapshot that keeps `given` beside it, or `undefined` when it is none. A snapshot this package made carries the
+ * refusal it kept forward, so the one kept is the first hand-made encoder's. Internal to this package.
+ */
+export function snapshotRefusal(given: unknown): CanonicalError | undefined {
+  const snapshot = readCanonicalError(given);
+  if (snapshot === undefined) return undefined;
+  const frozen = Object.freeze(snapshot);
+  const kept = typeof given === "object" && given !== null ? (givenRefusals.get(given) ?? given) : undefined;
+  if (kept !== undefined) givenRefusals.set(frozen, kept);
+  return frozen;
+}
+
+/**
+ * The object a hand-made encoder (a `leaf`'s function, a codec made otherwise) gave for refusal `e`, as it gave it (an
+ * `Error` keeps its identity, stack and chain), when `e` is the validated snapshot this package made of it; `undefined`
+ * for every other refusal (anything else, a JavaScript caller's primitive included). Found by `e`'s identity: no
+ * property of it is read. Nothing reads it but the caller.
+ */
+export const givenRefusal = (e: CanonicalError): object | undefined => givenRefusals.get(e);
 
 /** `failure` at `path`: its reason, and its retained cause when this package retained one. Internal to this package. */
 export function placed(failure: DecodeFailure, path: readonly PathSegment[]): DecodeFailure {
@@ -295,7 +331,7 @@ export function describeSchemaReason(reason: SchemaReason): string {
     case "ArrayLength":
       return `array of ${reason.actual.toString()} elements, expected ${reason.lower.toString()}..${upTo(reason.upper)}`;
     case "PatternMismatch":
-      return `text does not match ${reason.pattern}`;
+      return `${reason.actual.toString()} does not match ${reason.pattern}`;
     case "IntegerLiteral":
       return `expected ${bound(reason.expected)}, got an integer of ${reason.actualBits.toString()} bits`;
     case "TextLiteral":
@@ -706,7 +742,9 @@ const SCHEMA_REASON: Readonly<Record<SchemaReasonKind, (x: object) => SchemaReas
   },
   PatternMismatch: (x: object) => {
     const pattern = field(x, "pattern");
-    return member(pattern, PATTERNS) ? { kind: "PatternMismatch", pattern: pattern as ProfilePattern } : undefined;
+    if (!member(pattern, PATTERNS)) return undefined;
+    const actual = field(x, "actual");
+    return isWirePreview(actual) ? { kind: "PatternMismatch", pattern: pattern as ProfilePattern, actual } : undefined;
   },
   IntegerLiteral: (x: object) => {
     const expected = readBound(field(x, "expected"));
@@ -764,6 +802,13 @@ const SCHEMA_REASON: Readonly<Record<SchemaReasonKind, (x: object) => SchemaReas
  * Internal to this package: a caller codec's `TypeMismatch` is read through it.
  */
 export const readSchemaReason = (x: unknown): SchemaReason | undefined => readFamily(x, SCHEMA_REASON);
+
+/**
+ * `x` as a canonical refusal (`canonical-error`), a fresh copy of what was read, or `undefined` when it is not one: its
+ * kind one of the family's, each of that kind's fields of its type (see {@link CANONICAL_ERROR}). Internal to this
+ * package: a hand-made encoder's refusal is read through it.
+ */
+export const readCanonicalError = (x: unknown): CanonicalError | undefined => readFamily(x, CANONICAL_ERROR);
 
 /**
  * A canonical refusal (`canonical-error`): each kind with its fields, read into a snapshot in the schema's order and

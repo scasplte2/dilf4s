@@ -493,7 +493,9 @@ schema-reason = {
   ; A text that does not match the schema's pattern.
   "kind": "PatternMismatch",
   ; The pattern.
-  "pattern": profile-pattern //
+  "pattern": profile-pattern,
+  ; The text.
+  "actual": hash.preview //
   ; An integer other than the schema's literal.
   "kind": "IntegerLiteral",
   ; The literal.

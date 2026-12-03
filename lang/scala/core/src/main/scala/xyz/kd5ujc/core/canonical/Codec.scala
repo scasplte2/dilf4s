@@ -119,7 +119,7 @@ object Codec {
   /** Text matching the whole of `pattern` (CDDL `.regexp`), one of the profile's patterns. */
   def matching(pattern: TextPattern): Codec[String] =
     Codec(
-      t => Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(pattern))).flatMap(CanonicalValue.text),
+      t => Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(pattern, Preview.of(t)))).flatMap(CanonicalValue.text),
       CanonicalDecoder.text.emap(t => Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(pattern, Preview.of(t))))
     )
 

@@ -544,27 +544,50 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
     }
   });
 
-  it("an encode refusal that is no refusal (no string kind, or a TypeMismatch of no schema reason), and one that is, passed on", () => {
+  it("an encode refusal is a canonical refusal, read into a snapshot, the refusal as given kept beside it", () => {
     const textReason = { kind: "TypeMismatch", reason: "expected a string" };
     const unknownHost = { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "anything", position: 0 } };
-    for (const error of [null, 1, "TypeMismatch", {}, { kind: 1 }, textReason, unknownHost, { kind: "TypeMismatch" }]) {
+    const unknownKind = { kind: "NotAKind" };
+    const textField = { kind: "DuplicateKey", key: "a" };
+    const textLimit = { kind: "DepthExceeded", limit: "1" };
+    for (const error of [null, 1, "TypeMismatch", {}, { kind: 1 }, textReason, unknownHost, { kind: "TypeMismatch" }, unknownKind, textField, textLimit]) {
       const items = codec.vector(codec.leaf<string>(() => bad({ ok: false, error }), (v) => codec.text.decode(v)), 0, null);
-      expect(items.encode(["a"]), JSON.stringify(error)).toEqual(encodeRefusal);
+      expect(items.encode(["a"]), JSON.stringify(error)).toStrictEqual(encodeRefusal);
     }
-    // a TypeMismatch is copied, its schema reason read once into a snapshot: later changes to the caller's reach nothing
-    const reason = { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" };
+    // a valid refusal is copied, field by field, into a frozen snapshot: later changes to the caller's reach nothing
+    const reason = { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("x") };
     const own = { kind: "TypeMismatch", reason };
     const L = codec.leaf<string>(() => bad({ ok: false, error: own }), (v) => codec.text.decode(v));
     const given = codec.vector(L, 0, null).encode(["a"]);
-    expect(given, "the leaf's own refusal, copied").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" } } });
-    expect(given.ok ? undefined : given.error, "a copy").not.toBe(own);
-    reason.pattern = "changed";
-    expect(given.ok ? undefined : given.error, "unchanged by the caller").toStrictEqual({ kind: "TypeMismatch", reason: { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" } });
-    // any other refusal is passed on as given
+    const snapshot = { kind: "TypeMismatch", reason: { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("x") } };
+    expect(given, "the leaf's own refusal, copied").toStrictEqual({ ok: false, error: snapshot });
+    const e = given.ok ? expect.unreachable("refused") : given.error;
+    expect(e, "a copy").not.toBe(own);
+    expect(Object.isFrozen(e), "frozen").toBe(true);
+    (reason as { pattern: string }).pattern = "changed";
+    expect(e, "unchanged by the caller").toStrictEqual(snapshot);
+    // the refusal as given is kept beside the snapshot, by identity: an Error keeps its stack and chain
+    expect(codec.givenRefusal(e), "the leaf's own object").toBe(own);
+    const thrown = Object.assign(new Error("a foreign refusal", { cause: "underneath" }), { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "text" } });
+    const F = codec.leaf<string>(() => bad({ ok: false, error: thrown }), (v) => codec.text.decode(v));
+    const foreign = codec.vector(F, 0, null).encode(["a"]);
+    expect(foreign, "an Error's fields, read into the snapshot").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "text" } } });
+    const kept = codec.givenRefusal(foreign.ok ? expect.unreachable("refused") : foreign.error);
+    expect(kept, "the Error itself").toBe(thrown);
+    expect(kept instanceof Error ? [kept.message, kept.cause, typeof kept.stack] : undefined).toStrictEqual(["a foreign refusal", "underneath", "string"]);
+    // any other kind is read the same way, each field of its type
     const depth = { kind: "DepthExceeded", limit: 1 };
     const D = codec.leaf<string>(() => bad({ ok: false, error: depth }), (v) => codec.text.decode(v));
     const passed = codec.vector(D, 0, null).encode(["a"]);
-    expect(passed.ok ? undefined : passed.error, "the leaf's own refusal").toBe(depth);
+    expect(passed, "a DepthExceeded, copied").toStrictEqual({ ok: false, error: { kind: "DepthExceeded", limit: 1 } });
+    expect(codec.givenRefusal(passed.ok ? expect.unreachable("refused") : passed.error)).toBe(depth);
+    // a hand-made codec passing a snapshot on keeps the first refusal as given
+    const outer = codec.leaf<string>((s) => codec.vector(D, 0, null).encode([s]), (v) => codec.text.decode(v));
+    const twice = codec.vector(outer, 0, null).encode(["a"]);
+    expect(codec.givenRefusal(twice.ok ? expect.unreachable("refused") : twice.error), "the first refusal as given").toBe(depth);
+    // a refusal this package made itself, not through a hand-made codec, has none
+    const negative = codec.uint.encode(-1n);
+    expect(codec.givenRefusal(negative.ok ? expect.unreachable("refused") : negative.error), "core's own refusal").toBeUndefined();
   });
 
   it("a Result is read once, its tag then its value or error, and passed on as given", () => {

@@ -234,9 +234,11 @@ class PatternMismatch:
 
     Attributes:
         pattern: The pattern.
+        actual: The text.
     """
 
     pattern: decode_reason.ProfilePattern
+    actual: Preview
     kind: Literal["PatternMismatch"] = field(default="PatternMismatch", init=False)
 
 

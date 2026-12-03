@@ -599,14 +599,6 @@ fn vt_of<'a, 'py>(obj: &'a Bound<'py, PyAny>, place: At) -> Result<&'a PyVersion
     obj.cast::<PyVersionedTrie>().map(Bound::get).map_err(|_| place.refused(HostType::VersionedTrie))
 }
 
-/// A `TypeMismatch` of a part of an argument as one of the whole argument, `expected` at `place`.
-fn whole(f: Fail<'_>, expected: HostType, place: At) -> Fail<'_> {
-    match f {
-        Fail::Mismatch(_) => place.refused(expected),
-        other => other,
-    }
-}
-
 impl PyVersionedTrie {
     /// A version argument of this trie's key type: an int from 0 to 2**64 - 1, or bytes.
     fn ver<'py>(&self, obj: &Bound<'py, PyAny>, place: At) -> Result<Ver, Fail<'py>> {
@@ -649,7 +641,7 @@ impl PyVersionedTrie {
         if !obj.get_type().is(&class) {
             return Err(place.refused(HostType::VersionedHead));
         }
-        let head = |f| whole(f, HostType::VersionedHead, place);
+        let head = |f: Fail<'py>| f.refused_as(place, HostType::VersionedHead);
         Ok(HeadN {
             version: self.ver(&obj.getattr("version")?, place).map_err(head)?,
             state_root: bytes(&obj.getattr("state_root")?, place).map_err(head)?.into_owned(),
@@ -920,7 +912,7 @@ impl PyVersionedTrie {
                 .map(|(i, c)| {
                     let claim = at(4).element(i);
                     let [v, s] = tuple_of::<2>(c, HostType::VersionRoot, claim)?;
-                    let not_claim = |f| whole(f, HostType::VersionRoot, claim);
+                    let not_claim = |f| Fail::refused_as(f, claim, HostType::VersionRoot);
                     let ver = self.claimed_ver(&v, &mut claims, claim).map_err(not_claim)?;
                     bytes_len(&s, claim).map_err(not_claim)?;
                     Ok((ver, s))
@@ -1016,8 +1008,8 @@ fn budget_arg<'py>(
         SnapshotResource::Items => items_at.refused(HostType::SafeSize),
         SnapshotResource::Bytes => bytes_at.refused(HostType::SafeSize),
     };
-    let items = u64_arg(max_items, items_at).map_err(|_| out_of_range(SnapshotResource::Items))?;
-    let bytes = u64_arg(max_bytes, bytes_at).map_err(|_| out_of_range(SnapshotResource::Bytes))?;
+    let items = u64_arg(max_items, items_at).map_err(|f| f.refused_as(items_at, HostType::SafeSize))?;
+    let bytes = u64_arg(max_bytes, bytes_at).map_err(|f| f.refused_as(bytes_at, HostType::SafeSize))?;
     SnapshotBudget::new(items, bytes).map_err(|e| out_of_range(e.resource))
 }
 

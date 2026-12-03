@@ -19,10 +19,11 @@ import {
   misused,
   placed,
   readReasonGiven,
-  readSchemaReason,
   readSegments,
+  rebased,
   refusalOf,
   retainedCause,
+  snapshotRefusal,
   typeMismatch as mismatch,
   valueType,
   withCause,
@@ -49,6 +50,7 @@ import { arrayOfValues, BoolValue, BytesValue, canonicalKeyOrder, entriesView, I
 
 export type { Value } from "./value.js";
 export { ok } from "./result.js";
+export { givenRefusal } from "./error.js";
 
 /**
  * Encodes `T` to a canonical value and decodes it back. `depth` is the nesting level of the value being encoded (0 at
@@ -255,17 +257,19 @@ export function toCbor<T>(codec: Codec<T>, value: T): Result<Uint8Array, Canonic
 
 /** The typed value of canonical CBOR. */
 export function fromCbor<T>(codec: Codec<T>, bytes: Uint8Array): Result<T, ModelError> {
-  // cbor.decode refuses what is not bytes, and reads them through their own slots (plainBytes)
+  // cbor.decode refuses what is not bytes, and reads them through their own slots (plainBytes): its argument is this
+  // call's argument 1, so a refusal of it names that
   const v = decodeCbor(bytes);
-  if (!v.ok) return err({ kind: "Canonical", cause: v.error });
+  if (!v.ok) return err({ kind: "Canonical", cause: rebased(v.error, 1) });
   const d = decodeAny(codec, v.value);
   return d.ok ? d : err({ kind: "Decode", failure: d.error });
 }
 
 /** The typed value of JSON text (canonical-encoding.md section 3). */
 export function fromJson<T>(codec: Codec<T>, text: string): Result<T, ModelError> {
+  // json.parse's text is this call's argument 1 (its scale bound, the default, is never refused)
   const v = parseJson(text);
-  if (!v.ok) return err({ kind: "Canonical", cause: v.error });
+  if (!v.ok) return err({ kind: "Canonical", cause: rebased(v.error, 1) });
   const d = decodeAny(codec, v.value);
   return d.ok ? d : err({ kind: "Decode", failure: d.error });
 }
@@ -324,7 +328,8 @@ export const any: Codec<Value> = leafOf(
 );
 
 export const bool: Codec<boolean> = leafOf(
-  (b) => BoolValue.of(b),
+  // checked here, as every leaf checks its part: BoolValue.of would name its own argument
+  (b) => (typeof (b as unknown) === "boolean" ? BoolValue.of(b) : notA("boolean")),
   (v) => (v.kind === "bool" ? ok(v.value) : expected("bool", v)),
 );
 
@@ -441,7 +446,7 @@ export function matching(pattern: TextPattern): Codec<string> {
   return leafOf(
     (s) => {
       if (!isString(s)) return notA("text");
-      return matches(pattern, s) ? TextValue.of(s) : typeMismatch({ kind: "PatternMismatch", pattern });
+      return matches(pattern, s) ? TextValue.of(s) : typeMismatch({ kind: "PatternMismatch", pattern, actual: Preview.of(s) });
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
@@ -1045,24 +1050,19 @@ function decodeForeign(c: unknown, value: Value): Result<unknown, DecodeFailure>
 /**
  * What a hand-made part (a {@link leaf}'s function, a codec made otherwise) gave from `encode`, as a result of this
  * module's own: an object (not a revoked Proxy) whose `ok`, read once, is `true` or `false`, then its `value` or
- * `error`, read once; a refusal must be an object with a string `kind`. A `TypeMismatch` is copied, its reason read
- * once as a schema reason (`readSchemaReason`: never text); any other refusal is passed on as given. Anything else
- * (`undefined`, a number, `{ ok: "yes" }`, a `TypeMismatch` whose reason is no schema reason), which the walk would
- * throw on or pass on untyped, is a `TypeMismatch` of the misused codec (`notAResult`). O(1) but for the reason's copy;
- * the value is checked where it is placed, as every part's is.
+ * `error`, read once. A refusal must be a canonical refusal: its kind one of the family's and each of that kind's
+ * fields of its type, read once into a frozen snapshot (a `TypeMismatch`'s reason a schema reason, never text), which
+ * the walk passes on, the refusal as given kept beside it ({@link givenRefusal}), as a decode failure keeps its cause.
+ * Anything else (`undefined`, a number, `{ ok: "yes" }`, an unknown kind, a field not of its type), which the walk
+ * would throw on or pass on untyped, is a `TypeMismatch` of the misused codec (`notAResult`). O(1) but for the
+ * refusal's copy; the value is checked where it is placed, as every part's is.
  */
 function encodedBy(r: unknown): Result<Value, CanonicalError> {
   const read = readResult(r);
   if (read === undefined) return encodeMisuse("notAResult");
   if (read.ok) return read as Result<Value, CanonicalError>;
-  // a refusal must be one at least: an object with a kind (read once)
-  const e = read.error;
-  if (!isObject(e) || isRevokedProxy(e)) return encodeMisuse("notAResult");
-  const kind: unknown = readGuarded(e, "kind");
-  if (!isString(kind)) return encodeMisuse("notAResult");
-  if (kind !== "TypeMismatch") return read as Result<Value, CanonicalError>;
-  const reason = readSchemaReason(readGuarded(e, "reason"));
-  return reason === undefined ? encodeMisuse("notAResult") : typeMismatch(reason);
+  const snapshot = snapshotRefusal(read.error);
+  return snapshot === undefined ? encodeMisuse("notAResult") : err(snapshot);
 }
 
 /**
@@ -1166,7 +1166,8 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
         // the kind read once, and the case chosen by it: its record writes this kind, never the value's again
         const kind: unknown = typeof v === "object" && v !== null && !isRevokedProxy(v) ? readGuarded(v, "kind") : undefined;
         const fit = s.cases.find(([k]) => k === kind);
-        if (fit === undefined) return { done: typeMismatch({ kind: "NoAlternative", choiceName: Preview.of(s.name) }) };
+        // a text kind that is none of the family's is refused as its decoder refuses it; anything else fits no case
+        if (fit === undefined) return { done: typeMismatch(isString(kind) ? { kind: "UnknownTextAlternative", actual: Preview.of(kind) } : { kind: "NoAlternative", choiceName: Preview.of(s.name) }) };
         chosen = fit[0];
         return { to: fit[1] };
       }

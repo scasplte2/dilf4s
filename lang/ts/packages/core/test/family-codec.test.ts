@@ -92,7 +92,13 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
   it("encoding takes the case of a value's kind, and refuses a value of no kind", () => {
     const bad = (x: unknown): models.codecErrors.IntegerBound => x as models.codecErrors.IntegerBound;
     const none = mismatched({ kind: "NoAlternative", choiceName: Preview.of("IntegerBound") });
-    expect(IntegerBound.encode(bad({ kind: "Huge" }))).toStrictEqual(none);
+    // a text kind that is no kind of the family is refused as the decoder refuses it, the kind previewed
+    expect(IntegerBound.encode(bad({ kind: "Huge" }))).toStrictEqual(mismatched({ kind: "UnknownTextAlternative", actual: Preview.of("Huge") }));
+    const decodedKind = IntegerBound.decode(map([["kind", text("Huge")]]));
+    expect(decodedKind.ok ? undefined : decodedKind.error.reason, "the decoder's reason").toStrictEqual({ kind: "UnknownTextAlternative", actual: Preview.of("Huge") });
+    // a kind that is no text, or a value with no kind, fits no case
+    expect(IntegerBound.encode(bad({ kind: 1 }))).toStrictEqual(none);
+    expect(IntegerBound.encode(bad({}))).toStrictEqual(none);
     expect(IntegerBound.encode(bad(null))).toStrictEqual(none);
     expect(IntegerBound.encode(bad("Exact"))).toStrictEqual(none);
     expect(IntegerBound.encode(bad({ kind: "Exact", value: 1 })), "a field of the wrong type").toStrictEqual(mismatched({ kind: "ValueType", expected: "integer" }));
@@ -527,7 +533,9 @@ describe("decode failures carry typed reasons", () => {
       ["a position that is no size", { kind: "ArgumentType", expected: "bytes", position: -1 }],
       ["an element that is no size", { kind: "ArgumentType", expected: "bytes", position: 0, element: "0" }],
       ["a range end that is not a bound", { kind: "IntegerRange", bits: 3, lower: 0n }],
-      ["a pattern outside the profile", { kind: "PatternMismatch", pattern: ".*" }],
+      ["a pattern outside the profile", { kind: "PatternMismatch", pattern: ".*", actual: Preview.of("a") }],
+      ["a pattern mismatch without its text", { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" }],
+      ["a pattern mismatch whose text is no preview", { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: "01" }],
       ["a misuse outside the list", { kind: "Misuse", misuse: "nope" }],
       ["a scale bound past 32 bits", { kind: "ScaleBound", actual: 2 ** 31, maximum: 10000 }],
       ["a JSON decoder path of 17 steps", { kind: "JsonDecoderRefusal", reason: { kind: "MissingField" }, path: { kind: "Path", segments: Array.from({ length: 17 }, (_, i) => ({ kind: "Index", index: i })), depth: 17 } }],
@@ -541,6 +549,7 @@ describe("decode failures carry typed reasons", () => {
       { kind: "ValueType", expected: "integer" },
       { kind: "IntegerRange", bits: 300, lower: { kind: "Wide", negative: true, bits: 200 }, upper: { kind: "Exact", value: 5n } },
       { kind: "ByteLength", actual: 1, lower: 2 },
+      { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") },
       { kind: "TextLiteral", expected: Preview.of("x"), actual: Preview.of("y") },
       { kind: "NoAlternative", choiceName: Preview.of("U") },
       { kind: "UnknownEnumCase", enumName: Preview.of("E") },
@@ -636,7 +645,8 @@ describe("a model's refusal as the wire holds it (decode-refusal)", () => {
     expect(fromCbor).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NonCanonical", offset: 0, reason: "nonShortestArgument" } } });
     if (!fromCbor.ok) expect(codec.refusalOfModel(fromCbor.error)).toStrictEqual({ kind: "Canonical", cause: { kind: "NonCanonical", offset: 0, reason: "nonShortestArgument" } });
     const notText = codec.fromJson(codec.uint, 5 as never);
-    const cause = { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "text", position: 0 } } as const;
+    // the text is fromJson's argument 1
+    const cause = { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "text", position: 1 } } as const;
     expect(notText.ok ? undefined : codec.refusalOfModel(notText.error)).toStrictEqual({ kind: "Canonical", cause });
     roundTrips(DecodeRefusal, { kind: "Canonical", cause });
   });

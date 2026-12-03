@@ -349,8 +349,10 @@ describe("what the walks read and refuse", () => {
 
   it("a value that does not match its static type is refused, never thrown on (a JavaScript caller, a cast)", () => {
     const bad = (x: unknown): never => x as never;
-    // leaves: a part of the value not of the host type the codec takes (BoolValue.of's own refusal for a boolean)
-    expect(codec.bool.encode(bad(1))).toStrictEqual(mismatched({ kind: "ArgumentType", expected: "boolean", position: 0 }));
+    // leaves: a part of the value not of the host type the codec takes, at the root or nested: never an argument
+    expect(codec.bool.encode(bad(1))).toStrictEqual(notA("boolean"));
+    expect(codec.vector(codec.bool, 0, null).encode(bad([true, "yes"]))).toStrictEqual(notA("boolean"));
+    expect(codec.record<{ readonly b: boolean }>({ b: codec.required("b", codec.bool) }).encode(bad({ b: null }))).toStrictEqual(notA("boolean"));
     expect(uint.encode(bad(5))).toStrictEqual(notA("integer"));
     expect(codec.bytes.encode(bad("00ff"))).toStrictEqual(notA("bytes"));
     expect(codec.text.encode(bad(7))).toStrictEqual(notA("text"));
@@ -368,7 +370,10 @@ describe("what the walks read and refuse", () => {
     expect(codec.preview.encode(bad("a"))).toStrictEqual(notA("preview"));
     expect(codec.sizedBytes(2, 3).encode(Uint8Array.of(1))).toStrictEqual(mismatched({ kind: "ByteLength", actual: 1, lower: 2, upper: 3 }));
     expect(codec.sizedText(0, 1).encode("é")).toStrictEqual(mismatched({ kind: "TextLength", actual: 2, lower: 0, upper: 1 }));
-    expect(codec.matching("0|[1-9][0-9]*").encode("01")).toStrictEqual(mismatched({ kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" }));
+    expect(codec.matching("0|[1-9][0-9]*").encode("01")).toStrictEqual(mismatched({ kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") }));
+    // the encoder's payload is the decoder's for the same text, the text previewed
+    const decodedPattern = codec.matching("0|[1-9][0-9]*").decode(expectOk(Value.text("01"), "text"));
+    expect(decodedPattern.ok ? undefined : decodedPattern.error.reason).toStrictEqual({ kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") });
     // containers and records
     expect(vector(uint, 0, null).encode(bad("ab"))).toStrictEqual(notA("array"));
     expect(textMap(uint).encode(bad(5))).toStrictEqual(notA("map"));

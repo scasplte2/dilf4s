@@ -24,16 +24,28 @@ object CanonicalErrorAdapterSuite extends FunSuite {
       new JReason.IntegerRange(0, exact(1), Optional.of(new JReason.IntegerBound.Wide(true, 1000))),
       SchemaReason.IntegerRange(65, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of((BigInt(1) << 64) - 1))) ->
       new JReason.IntegerRange(65, exact(0), exact((BigInt(1) << 64) - 1)),
-      SchemaReason.ByteLength(0, 1, Some(8))             -> new JReason.ByteLength(0, 1, OptionalLong.of(8)),
-      SchemaReason.TextLength(7, 2, Some(4))             -> new JReason.TextLength(7, 2, OptionalLong.of(4)),
-      SchemaReason.TextLength(7, 2, None)                -> new JReason.TextLength(7, 2, OptionalLong.empty()),
-      SchemaReason.ArrayLength(0, 1, None)               -> new JReason.ArrayLength(0, 1, OptionalLong.empty()),
-      SchemaReason.ArrayLength(9, 1, Some(4))            -> new JReason.ArrayLength(9, 1, OptionalLong.of(4)),
-      SchemaReason.ScaleBound(-1, 10000)                 -> new JReason.ScaleBound(-1, 10000),
-      SchemaReason.PatternMismatch(TextPattern.Hex)      -> new JReason.PatternMismatch(JReason.ProfilePattern.HEX),
-      SchemaReason.PatternMismatch(TextPattern.Hex0x)    -> new JReason.PatternMismatch(JReason.ProfilePattern.HEX0X),
-      SchemaReason.PatternMismatch(TextPattern.Decimal)  -> new JReason.PatternMismatch(JReason.ProfilePattern.DECIMAL),
-      SchemaReason.PatternMismatch(TextPattern.StateKey) -> new JReason.PatternMismatch(JReason.ProfilePattern.STATE_KEY),
+      SchemaReason.ByteLength(0, 1, Some(8))  -> new JReason.ByteLength(0, 1, OptionalLong.of(8)),
+      SchemaReason.TextLength(7, 2, Some(4))  -> new JReason.TextLength(7, 2, OptionalLong.of(4)),
+      SchemaReason.TextLength(7, 2, None)     -> new JReason.TextLength(7, 2, OptionalLong.empty()),
+      SchemaReason.ArrayLength(0, 1, None)    -> new JReason.ArrayLength(0, 1, OptionalLong.empty()),
+      SchemaReason.ArrayLength(9, 1, Some(4)) -> new JReason.ArrayLength(9, 1, OptionalLong.of(4)),
+      SchemaReason.ScaleBound(-1, 10000)      -> new JReason.ScaleBound(-1, 10000),
+      SchemaReason.PatternMismatch(TextPattern.Hex, Preview.of("Z")) -> new JReason.PatternMismatch(
+        JReason.ProfilePattern.HEX,
+        new JPreview("Z", 1, false)
+      ),
+      SchemaReason.PatternMismatch(TextPattern.Hex0x, Preview.of("Z")) -> new JReason.PatternMismatch(
+        JReason.ProfilePattern.HEX0X,
+        new JPreview("Z", 1, false)
+      ),
+      SchemaReason.PatternMismatch(TextPattern.Decimal, Preview.of("Z")) -> new JReason.PatternMismatch(
+        JReason.ProfilePattern.DECIMAL,
+        new JPreview("Z", 1, false)
+      ),
+      SchemaReason.PatternMismatch(TextPattern.StateKey, Preview.of("Z")) -> new JReason.PatternMismatch(
+        JReason.ProfilePattern.STATE_KEY,
+        new JPreview("Z", 1, false)
+      ),
       SchemaReason.JsonDecoderRefusal(
         JsonDecoderReason.WrongType(Preview.of("Int"), JsonKind.String),
         Some(JsonDecoderPath.of(Vector(JsonPathSegment.Key(Preview.of("n")), JsonPathSegment.Index(2))))

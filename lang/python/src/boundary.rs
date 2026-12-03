@@ -79,6 +79,15 @@ impl<'py> Fail<'py> {
             other => other,
         }
     }
+
+    /// This failure, a `TypeMismatch` of a part of the argument at `place` given as one of that argument (`expected`):
+    /// anything that is no `TypeMismatch` passes through, as itself.
+    pub(crate) fn refused_as(self, place: At, expected: HostType) -> Self {
+        match self {
+            Self::Mismatch(_) => place.refused(expected),
+            other => other,
+        }
+    }
 }
 
 impl Fault {
@@ -610,8 +619,8 @@ pub(crate) fn tuple_of<'py, const N: usize>(
     expected: HostType,
     at: At,
 ) -> Result<[Bound<'py, PyAny>; N], Fail<'py>> {
-    let refused = || at.refused(expected);
-    items_within(obj, at, N).map_err(|_| refused())?.ok().and_then(|v| <[_; N]>::try_from(v).ok()).ok_or_else(refused)
+    let held = items_within(obj, at, N).map_err(|f| f.refused_as(at, expected))?;
+    held.ok().and_then(|v| <[_; N]>::try_from(v).ok()).ok_or_else(|| at.refused(expected))
 }
 
 /// A `dict` entry.

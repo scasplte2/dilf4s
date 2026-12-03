@@ -3180,6 +3180,8 @@ pub enum SchemaReason {
     PatternMismatch {
         /// The pattern.
         pattern: ProfilePattern,
+        /// The text.
+        actual: c::Preview,
     },
     /// An integer other than the schema's literal.
     IntegerLiteral {
@@ -3275,7 +3277,7 @@ impl core::fmt::Display for SchemaReason {
             Self::ByteLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ByteLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::TextLength { actual: a0, lower: a1, upper: a2 } => write!(f, "TextLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
             Self::ArrayLength { actual: a0, lower: a1, upper: a2 } => write!(f, "ArrayLength (actual: {a0}, lower: {a1}, upper: {a2:?})"),
-            Self::PatternMismatch { pattern: a0 } => write!(f, "PatternMismatch (pattern: {a0})"),
+            Self::PatternMismatch { pattern: a0, actual: a1 } => write!(f, "PatternMismatch (pattern: {a0}, actual: {a1})"),
             Self::IntegerLiteral { expected: a0, actual_bits: a1 } => write!(f, "IntegerLiteral (expected: {a0}, actualBits: {a1})"),
             Self::TextLiteral { expected: a0, actual: a1 } => write!(f, "TextLiteral (expected: {a0}, actual: {a1})"),
             Self::UnknownTextAlternative { actual: a0 } => write!(f, "UnknownTextAlternative (actual: {a0})"),
@@ -3330,9 +3332,10 @@ impl c::Model for SchemaReason {
                 c::field("lower", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
                 c::optional_field("upper", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2.as_ref(), inner)?,
             ]),
-            Self::PatternMismatch { pattern: a0 } => c::record([
+            Self::PatternMismatch { pattern: a0, actual: a1 } => c::record([
                 c::field("kind", &c::LiteralText("PatternMismatch"), &(), inner)?,
                 c::field("pattern", &c::ModelOf::<ProfilePattern>::NEW, a0, inner)?,
+                c::field("actual", &c::Previewed, a1, inner)?,
             ]),
             Self::IntegerLiteral { expected: a0, actual_bits: a1 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerLiteral"), &(), inner)?,
@@ -3424,9 +3427,10 @@ impl c::Model for SchemaReason {
                 Ok(Self::ArrayLength { actual: f0, lower: f1, upper: f2 })
             },
             6 => {
-                let fields = c::Fields::of(value, &["kind", "pattern"])?;
+                let fields = c::Fields::of(value, &["kind", "pattern", "actual"])?;
                 let f0 = fields.required("pattern", &c::ModelOf::<ProfilePattern>::NEW)?;
-                Ok(Self::PatternMismatch { pattern: f0 })
+                let f1 = fields.required("actual", &c::Previewed)?;
+                Ok(Self::PatternMismatch { pattern: f0, actual: f1 })
             },
             7 => {
                 let fields = c::Fields::of(value, &["kind", "expected", "actualBits"])?;

@@ -392,7 +392,7 @@ impl PyValue {
             // a dict of other keys or values is not the dict of str keys to values the call takes
             for (k, v) in entries(fields, HostType::Map, at(0))? {
                 let key = text(&k, HostType::Map, at(0))?;
-                let v = crate::boundary::value(&v, at(0)).map_err(|_| at(0).refused(HostType::Map))?;
+                let v = crate::boundary::value(&v, at(0)).map_err(|f| f.refused_as(at(0), HostType::Map))?;
                 named.push((String::from(key.ok_or_else(|| surrogate(py))?), v));
             }
             Ok(py_value(py, Value::map(named).map_err(|e| refuse(py, &e))?)?)

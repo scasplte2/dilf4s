@@ -75,8 +75,9 @@ public sealed interface SchemaReason
    * Text that does not match its schema's pattern.
    *
    * @param pattern the pattern
+   * @param actual the text, previewed
    */
-  record PatternMismatch(ProfilePattern pattern) implements SchemaReason {}
+  record PatternMismatch(ProfilePattern pattern, Preview actual) implements SchemaReason {}
 
   /**
    * A null argument: Java's host case, where the schema's dynamically typed SDKs name an argument of the wrong host

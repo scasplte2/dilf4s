@@ -55,18 +55,18 @@ export function valueCommitmentWithin(value: Value, maxBytes: number): Result<Ui
  * refusal of the prefix (argument 1 of {@link hashCommitment}), or of its first part, that is not of its type. A
  * prefix is a few tags, so copying them costs nothing that matters.
  */
-function prefixParts(prefix: unknown): readonly Uint8Array[] | TypeMismatch {
+function prefixParts(prefix: unknown): Result<readonly Uint8Array[], TypeMismatch> {
   const length: unknown = isArrayGuarded(prefix) ? prefix.length : undefined;
-  if (!isArrayLength(length) || !isArrayGuarded(prefix)) return argumentType("array", 1);
+  if (!isArrayLength(length) || !isArrayGuarded(prefix)) return err(argumentType("array", 1));
   const parts: Uint8Array[] = [];
   for (let i = 0; i < length; i++) {
     // guarded: an earlier part's read (a Proxy's trap) may have revoked the array
     // a prefix part is the caller's own bytes, hashed: it has no bound of its own
     const part = ownCopy(readGuarded(prefix, i), UNBOUNDED);
-    if (part === undefined || typeof part === "number") return argumentType("bytes", 1, i);
+    if (part === undefined || typeof part === "number") return err(argumentType("bytes", 1, i));
     parts.push(part);
   }
-  return parts;
+  return ok(parts);
 }
 
 /**
@@ -79,11 +79,11 @@ function prefixParts(prefix: unknown): readonly Uint8Array[] | TypeMismatch {
 export function hashCommitment(algorithm: HashAlgorithm, prefix: readonly Uint8Array[], value: Value): Result<Uint8Array, EncodeError> {
   if (!isAlgorithm(algorithm)) return err(argumentType("hashAlgorithm", 0));
   const parts = prefixParts(prefix);
-  if ("kind" in parts) return err(parts);
+  if (!parts.ok) return parts;
   const checked = checkedLimit(value, MAX_ENCODED_BYTES, 2);
   if (!checked.ok) return checked;
   const h = startHashOf(algorithm);
-  for (const p of parts) h.update(p);
+  for (const p of parts.value) h.update(p);
   const c = valueCommitmentInto(h, value);
   return c.ok ? ok(h.digest()) : c;
 }
