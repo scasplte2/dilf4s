@@ -250,97 +250,123 @@ object GasRatios extends IOApp {
   type Refusal = JlvmError | CanonicalError | Cbor.TooLarge
 
   /**
-   * A value's digest: its weight, then each of its nodes in order ([[node]]). So which elements a result holds, and in
-   * what order, reach a batch's sum, as well as its scalars' content: an evaluation that selects, orders or compares
-   * cannot drop that work. One pass over the value, each node read in O(1); values nest at most
-   * `CanonicalValue.MaxDepth` deep.
+   * A value's digest in run `run`: its weight, then one path down the value that the run's index chooses ([[node]]): an
+   * array's element at each level, then a character of a text, a byte of a byte string or a bit of a number. The
+   * positions are the index in mixed radix (the first level's is the index modulo its size, the next level's the
+   * quotient's modulo its own, and so on), so nothing that compiles a run can know which nodes it reads: every element,
+   * its content and its position can reach a batch's sum, and swapping two different elements changes the runs that
+   * read them. A map, whose entries are in its keys' canonical order, is read by its size and its first entry: a
+   * positional read of a tree map allocates a path (`drop`), which would skew the subtraction. A run reads one node per
+   * level, each in O(log size) at most and allocating nothing but a map's iterator, so a program's result and its
+   * baseline's cost about the same to read.
    */
-  private[benchmarks] def digest(v: CanonicalValue): Long = node(v.weight, v)
+  private[benchmarks] def digest(v: CanonicalValue, run: Int): Long = node(v.weight, v, run.toLong)
 
   /**
-   * `v`'s nodes folded into `h` in pre-order, each read in O(1): its kind and size, or its scalar's own content (a
-   * boolean's truth; an integer's width, sign and low 64 bits; a rational's widths and its numerator's low 64 bits; a
-   * text's length and last character; bytes' size and last byte). A map's keys are read as texts.
+   * `v`'s node folded into `h`, then its chosen child's ([[digest]]): a node's kind and size, the position it reads, and
+   * a scalar's content there (a boolean's truth; a number's widths, sign, low 64 bits and one bit; a text's character;
+   * a byte). A map's first key is read as a text, then its value.
    */
-  private def node(h: Long, v: CanonicalValue): Long = {
+  @tailrec
+  private def node(h: Long, v: CanonicalValue, r: Long): Long = {
     val at = h * 31L
     v match {
-      case CanonicalValue.CNull        => at + 1L
-      case CanonicalValue.CBool(b)     => at + (if (b) 3L else 2L)
-      case CanonicalValue.CInt(n)      => at + 5L + n.bitLength + (if (n.signum < 0) 1L else 0L) + n.toLong
-      case CanonicalValue.CRational(r) => at + 7L + r.numerator.bitLength + r.denominator.bitLength + r.numerator.toLong
-      case CanonicalValue.CText(t)     => text(at, t)
-      case CanonicalValue.CBytes(b)    => at + 13L + b.size + b.lastOption.fold(0L)(_.toLong)
-      case CanonicalValue.CArray(vs)   => vs.foldLeft(at + 17L + vs.size)(node)
+      case CanonicalValue.CNull                    => at + 1L
+      case CanonicalValue.CBool(b)                 => at + (if (b) 3L else 2L)
+      case CanonicalValue.CInt(n)                  => at + 5L + number(n, r)
+      case CanonicalValue.CRational(q)             => at + 7L + number(q.numerator, r) + number(q.denominator, r)
+      case CanonicalValue.CText(t)                 => text(at, t, r)
+      case CanonicalValue.CBytes(b) if b.isEmpty   => at + 13L
+      case CanonicalValue.CBytes(b)                => at + 13L + b.size + r % b.size + b(r % b.size)
+      case CanonicalValue.CArray(vs) if vs.isEmpty => at + 17L
+      case CanonicalValue.CArray(vs) =>
+        val k = r % vs.size
+        node(at + 17L + vs.size + k, vs(k.toInt), r / vs.size)
       case m: CanonicalValue.CMap =>
-        m.entries.foldLeft(at + 19L + m.entries.size) { case (acc, (k, x)) => node(text(acc * 31L, k), x) }
+        m.entries.iterator.nextOption() match {
+          case Some((key, x)) => node(text(at + 19L + m.entries.size, key, r), x, r)
+          case None           => at + 19L
+        }
     }
   }
 
-  /** A text's node, at `at`: its length and last character. */
-  private def text(at: Long, t: String): Long = at + 11L + t.length + t.lastOption.fold(0L)(_.toLong)
+  /** A number's widths and sign, its low 64 bits, and its bit at the run's position among its bit length. */
+  private def number(n: BigInt, r: Long): Long =
+    n.bitLength + (if (n.signum < 0) 1L else 0L) + n.toLong + (if (n.bitLength > 0 && n.testBit((r % n.bitLength).toInt)) 1L else 0L)
 
-  /** An evaluation's outcome, digested: its value's [[digest]], or its error's kind. */
-  private[benchmarks] def outcome(result: Either[JlvmError, CanonicalValue]): Long =
-    result.fold(e => 23L + e.kind.ordinal, digest)
+  /** A text's node, at `at`: its length, and its character at the run's position among its length. */
+  private def text(at: Long, t: String, r: Long): Long =
+    if (t.isEmpty) at + 11L else at + 11L + t.length + r % t.length + t.charAt((r % t.length).toInt)
+
+  /** An evaluation's outcome in run `run`: its value's [[digest]], or its error's kind. */
+  private[benchmarks] def outcome(result: Either[JlvmError, CanonicalValue], run: Int): Long =
+    result.fold(e => 23L + e.kind.ordinal, digest(_, run))
 
   /**
    * `artifact` consumed whole: its identity hash, which needs the object itself, so it cannot be left unbuilt (the JVM
-   * cannot scalar-replace an object whose identity is read). [[digest]] and [[program]] read each of its nodes in order,
-   * so what it holds reaches the batches' sum too.
+   * cannot scalar-replace an object whose identity is read). [[digest]] and [[program]] read a path the run chooses, so
+   * what it holds, in order, reaches the batches' sum too.
    */
   private def consumed(artifact: AnyRef): Long = System.identityHashCode(artifact).toLong
 
   /**
-   * A compiled program's digest: its expressions folded in pre-order, each by its kind and size (a literal by its value's
-   * nodes, an object's keys as texts), so every expression the parser built reaches a batch's sum. Programs nest at most
-   * `Program.MaxDepth` deep.
+   * A compiled program's digest in run `run`: its expressions along one path the run's index chooses, as [[digest]]
+   * chooses one through a value, each by its kind and size (a literal by its value's [[node]]; an object by its first
+   * key, as a text, and that field), so every expression the parser built can reach a batch's sum.
    */
-  private[benchmarks] def program(c: Compiled): Long = expression(0L, c.program.expr)
+  private[benchmarks] def program(c: Compiled, run: Int): Long = expression(0L, c.program.expr, run.toLong)
 
-  private def expression(h: Long, e: Expr): Long = {
+  @tailrec
+  private def expression(h: Long, e: Expr, r: Long): Long = {
     val at = h * 31L
     e match {
-      case Expr.Lit(v)          => node(at + 29L, v)
-      case Expr.Var(_, d)       => at + 31L + d.size
-      case Expr.VarAt(path, d)  => expression(at + 37L + d.size, path)
-      case Expr.Apply(op, args) => args.foldLeft(at + 41L + op.ordinal + args.size)(expression)
-      case Expr.Spread(op, arg) => expression(at + 43L + op.ordinal, arg)
-      case Expr.Arr(items)      => items.foldLeft(at + 47L + items.size)(expression)
-      case Expr.Obj(fields)     => fields.foldLeft(at + 53L + fields.size) { case (acc, (k, x)) => expression(text(acc * 31L, k), x) }
+      case Expr.Lit(v)                          => node(at + 29L, v, r)
+      case Expr.Var(_, None)                    => at + 31L
+      case Expr.Var(_, Some(d))                 => node(at + 32L, d, r)
+      case Expr.VarAt(path, d)                  => expression(at + 37L + d.size, path, r)
+      case Expr.Apply(op, args) if args.isEmpty => at + 41L + op.ordinal
+      case Expr.Apply(op, args) => expression(at + 41L + op.ordinal + args.size + r % args.size, args((r % args.size).toInt), r / args.size)
+      case Expr.Spread(op, arg) => expression(at + 43L + op.ordinal, arg, r)
+      case Expr.Arr(items) if items.isEmpty => at + 47L
+      case Expr.Arr(items) => expression(at + 47L + items.size + r % items.size, items((r % items.size).toInt), r / items.size)
+      case Expr.Obj(fields) =>
+        fields.headOption match {
+          case Some((key, x)) => expression(text(at + 53L + fields.size, key, r), x, r)
+          case None           => at + 53L
+        }
     }
   }
 
   /**
-   * What `task` does once, as a number read from what the work built, so every artifact is built in full and its content
-   * reaches the batches' sum: the whole artifact, [[consumed]], plus a number read from it ([[once]]): an evaluation's
-   * gas used plus its outcome's digest ([[outcome]]); a compiled program's digest ([[program]]); a decoded value's
-   * [[digest]]; an encoding's length and last byte. An
-   * input is decoded or parsed (a program also compiled), as a node reads it; a result's encoded length is measured as
-   * the result charge measures it, and then it is encoded, as a node returns it.
+   * What `task` does in run `run`, as a number read from what the work built, so every artifact is built in full and its
+   * content reaches the batches' sum: the whole artifact, [[consumed]], plus a number read from it ([[once]]): an
+   * evaluation's gas used plus its outcome's digest ([[outcome]]); a compiled program's digest ([[program]]); a decoded
+   * value's [[digest]]; an encoding's length and its byte at the run's position. An input is decoded or parsed (a
+   * program also compiled), as a node reads it; a result's encoded length is measured as the result charge measures it,
+   * and then it is encoded, as a node returns it.
    */
-  private[benchmarks] def perform(jlvm: Jlvm, task: Task): Either[Refusal, Long] =
-    once(jlvm, task).map { case (artifact, read) => consumed(artifact) + read }
+  private[benchmarks] def perform(jlvm: Jlvm, task: Task, run: Int): Either[Refusal, Long] =
+    once(jlvm, task, run).map { case (artifact, read) => consumed(artifact) + read }
 
-  /** One run of `task`: what it built, which [[perform]] consumes whole, and the number [[perform]] reads from it. */
-  private[benchmarks] def once(jlvm: Jlvm, task: Task): Either[Refusal, (AnyRef, Long)] =
+  /** Run `run` of `task`: what it built, which [[perform]] consumes whole, and the number [[perform]] reads from it. */
+  private[benchmarks] def once(jlvm: Jlvm, task: Task, run: Int): Either[Refusal, (AnyRef, Long)] =
     task match {
       case Task.Evaluation(p, data) =>
         val o = jlvm.evaluate(p, data, Map.empty, unlimited)
-        Right((o.result.fold(identity[AnyRef], identity[AnyRef]), o.gasUsed.value + outcome(o.result)))
-      case Task.ProgramText(text)   => Parser.parse(text).flatMap(Compiled(_)).map(c => (c, program(c)))
-      case Task.ProgramForm(bytes)  => Parser.decode(bytes).flatMap(Compiled(_)).map(c => (c, program(c)))
-      case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(v => (v, digest(v)))
-      case Task.DataText(text)      => JsonSurface.parse(text).map(v => (v, digest(v)))
+        Right((o.result.fold(identity[AnyRef], identity[AnyRef]), o.gasUsed.value + outcome(o.result, run)))
+      case Task.ProgramText(text)   => Parser.parse(text).flatMap(Compiled(_)).map(c => (c, program(c, run)))
+      case Task.ProgramForm(bytes)  => Parser.decode(bytes).flatMap(Compiled(_)).map(c => (c, program(c, run)))
+      case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(v => (v, digest(v, run)))
+      case Task.DataText(text)      => JsonSurface.parse(text).map(v => (v, digest(v, run)))
       case Task.Result(v) =>
         Cbor
           .encodedLengthWithin(v, Cbor.MaxEncodedBytes)
-          .flatMap(n => Cbor.encode(v).map(b => (b, n + b.size + b.lastOption.fold(0L)(_.toLong))))
+          .flatMap(n => Cbor.encode(v).map(b => (b, n + b.size + (if (b.isEmpty) 0L else run.toLong % b.size + b(run.toLong % b.size)))))
     }
 
   /** Both of a case's tasks completed once, before any is timed: a refused task would time its refusal. */
   private[benchmarks] def preflight(jlvm: Jlvm, c: Prepared): Either[Error, Unit] =
-    perform(jlvm, c.program).flatMap(_ => perform(jlvm, c.baseline)).bimap(Error.Refused(c.c.name, _), _ => ())
+    perform(jlvm, c.program, 0).flatMap(_ => perform(jlvm, c.baseline, 0)).bimap(Error.Refused(c.c.name, _), _ => ())
 
   final case class Prepared(c: GasCase, program: Task, baseline: Task, dedup: Option[Expectation]) {
 
@@ -504,7 +530,7 @@ object GasRatios extends IOApp {
     for {
       start  <- IO.monotonic
       before <- b.collectors.count
-      run    <- IO(loop(n)(_ => perform(b.jlvm, p)))
+      run    <- IO(loop(n)(perform(b.jlvm, p, _)))
       after  <- b.collectors.count
       end    <- IO.monotonic
       sink   <- run.leftMap(e => Failure(Error.Refused(c.c.name, e))).liftTo[IO]

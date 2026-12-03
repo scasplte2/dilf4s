@@ -36,10 +36,12 @@ is run once before anything is timed, and refused with its typed cause if it doe
 number read from what it built (an evaluation's gas plus a digest of its value or its error's kind, a decoded value's
 digest, an encoding's length and last byte, a compiled program's digest), and consumes the artifact whole (the JVM reads
 its identity hash, which needs the object itself; Rust passes it through `black_box`). On the JVM a value's or program's
-digest reads every node in order, each in O(1) (its kind and size, or a scalar's own content), so which elements a result
-holds and their order reach the total; that pass is timed with the work, a small and conservative addition. Every
-batch's sum is added into one total, and both harnesses print it (`# sink`) when they are done, so no run's work, nor
-its result, is dead. `harness-cases.tsv` holds case
+digest reads one path down it that the run's index chooses in mixed radix (an array's element at the index modulo its
+size, then the quotient's, down to a text's character, a byte or a number's bit; a map's first entry), so nothing
+compiled can know which nodes a run reads: every element, its content and its order can reach the total. A run reads
+one node per level, each in O(log size) at most, so a program's result and its baseline's cost about the same to read,
+and the subtraction is not skewed. Every batch's sum is added into one total, and both harnesses print it (`# sink`) when they are done, so no
+run's work, nor its result, is dead. `harness-cases.tsv` holds case
 lines with their exact outcomes and charges, which both harnesses' tests read (`GasRatiosReferenceSuite`,
 `cargo test -p dilf4s-jlvm --example gas_ratios`).
 

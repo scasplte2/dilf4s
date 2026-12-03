@@ -9,7 +9,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, JsonSyntaxReason, Preview}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
-import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, Op, Parser, Program}
+import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 
 import scodec.bits.ByteVector
@@ -123,8 +123,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         .and(expect.same(Right(Right(17L)), prepare(io(Work.EncodeResult, "[1]", "null", "{}")).map(_.charged(jlvm))))
         .and(
           expect.same(
-            Right(Right(((3L * 31L + 17L + 2L) * 31L + 7L) * 31L + 9L)),
-            prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.once(jlvm, p.program).map(_._2))
+            Right(Right((3L * 31L + 17L + 2L + 0L) * 31L + 5L + 3L)),
+            prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.once(jlvm, p.program, 0).map(_._2))
           )
         )
         .and(
@@ -319,16 +319,16 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     }
   }
 
-  test("every run's whole result is consumed and its content read, and every batch's sum reaches the sink") {
+  test("every run's whole result is consumed and a path through it read, and every batch's sum reaches the sink") {
     def eq(a1:   String) = GasCase("eq", "==", "{\"==\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}", "1", s"{\"a0\":\"abcd\",\"a1\":\"$a1\"}", 0L)
     def io(work: Work, program: String, baseline: String) = GasCase("io", rate(work), program, baseline, "null", 17L, work)
     def result(program: String) = GasCase("r", "resultByte", program, "null", "{}", 17L, Work.EncodeResult)
     val divide = GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L)
     Jlvm.load[IO].flatMap { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
-      // what one run built, and the number read from it
+      // what run 0 built, and the number read from it
       def once(c: GasCase): Either[GasRatios.Error, (AnyRef, Long)] =
-        prepare(c).flatMap(p => GasRatios.once(jlvm, p.program).leftMap(GasRatios.Error.Refused(c.name, _)))
+        prepare(c).flatMap(p => GasRatios.once(jlvm, p.program, 0).leftMap(GasRatios.Error.Refused(c.name, _)))
       def gas(c: GasCase): Either[GasRatios.Error, Long] =
         prepare(c).map(p =>
           p.program match {
@@ -336,8 +336,25 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
             case _                     => -1L
           }
         )
-      def compiled(text: String) = Parser.parse(text).flatMap(xyz.kd5ujc.jlvm.Compiled(_)).map(GasRatios.program)
-      def v(json:        String) = xyz.kd5ujc.jlvm.JsonSurface.parse(json).map(GasRatios.digest)
+      def compiled(text: String) = Parser.parse(text).flatMap(xyz.kd5ujc.jlvm.Compiled(_)).map(GasRatios.program(_, 0))
+      def runs(json:     String, n: Int) = JsonSurface.parse(json).map(x => List.tabulate(n)(GasRatios.digest(x, _)))
+      def v(json:        String) = JsonSurface.parse(json).map(GasRatios.digest(_, 0))
+      // the runs, of the first `n`, whose digests of an array and of it with its first two elements swapped differ
+      def swapped(a: CanonicalValue, n: Int): Option[Set[Int]] =
+        a match {
+          case CanonicalValue.CArray(vs) if vs.sizeIs >= 2 =>
+            CanonicalValue
+              .array(vs.updated(0, vs(1)).updated(1, vs(0)))
+              .toOption
+              .map(b => (0 until n).filter(r => GasRatios.digest(a, r) != GasRatios.digest(b, r)).toSet)
+          case _ => None
+        }
+      // a deduplication recipe's array, as the harness generates it
+      def generated(recipe: String): Option[CanonicalValue] =
+        DedupInputs.read(recipe).toOption.flatMap {
+          case m: CanonicalValue.CMap => m.entries.get("a0")
+          case _                      => None
+        }
       val truths: List[Either[GasRatios.Error, (AnyRef, Long)]] =
         List(Right((CanonicalValue.True, 31L + 3L)), Right((CanonicalValue.False, 31L + 2L)))
       val decodedTruths = List("f5", "f4").map(h => once(io(Work.DecodeData, h, "80")))
@@ -366,33 +383,58 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               once(divide)
             )
           )
-          // each value's digest: its weight, then every node in order, by its kind and its size or content
+          // run 0's digest of each value: its weight, then its first node's kind, size, position and content
           .and(
             expect.same(
-              Right(List(31L + 1L, 31L + 3L, 31L + 2L, 31L + 5L + 1L + 1L, 62L + 5L + 64L + 1L + 0L, 62L + 7L + 1L + 2L + 1L)),
+              Right(
+                List(
+                  31L + 1L,
+                  31L + 3L,
+                  31L + 2L,
+                  31L + 5L + (1L + 1L + 1L),
+                  62L + 5L + (64L + 1L + 0L + 0L),
+                  62L + 7L + (1L + 1L + 1L) + (2L + 2L + 0L)
+                )
+              ),
               List("null", "true", "false", "1", "-18446744073709551616", "0.5").traverse(v)
             )
           )
           .and(
             expect.same(
-              Right(List(124L + 11L + 3L + 'c'.toLong, 93L + 13L + 2L + 2L, ((93L + 17L + 2L) * 31L + 7L) * 31L + 7L)),
+              Right(List(124L + 11L + 3L + 0L + 'a'.toLong, 93L + 13L + 2L + 0L + 1L, (93L + 17L + 2L + 0L) * 31L + 5L + 3L)),
               List("\"abc\"", "\"0x0102\"", "[1,1]").traverse(v)
             )
           )
-          .and(expect.same(Right(((124L + 19L + 1L) * 31L + 11L + 1L + 'k'.toLong) * 31L + 7L), v("{\"k\":1}")))
-          // the elements' order reaches the digest
+          .and(expect.same(Right((124L + 19L + 1L + 11L + 1L + 0L + 'k'.toLong) * 31L + 5L + 3L), v("{\"k\":1}")))
+          // a run reads the element at its index modulo the size, then a number's bit at the quotient: order reaches it
           .and(
             expect.same(
-              Right(List(((93L + 17L + 2L) * 31L + 7L) * 31L + 9L, ((93L + 17L + 2L) * 31L + 9L) * 31L + 7L)),
-              List("[1,2]", "[2,1]").traverse(v)
+              Right(
+                List(
+                  List(112L * 31L + 5L + 3L, 113L * 31L + 5L + 4L, 112L * 31L + 5L + 3L, 113L * 31L + 5L + 5L),
+                  List(112L * 31L + 5L + 4L, 113L * 31L + 5L + 3L, 112L * 31L + 5L + 5L, 113L * 31L + 5L + 3L)
+                )
+              ),
+              List("[1,2]", "[2,1]").traverse(runs(_, 4))
             )
           )
+          // swapping two texts that differ at one character changes exactly the runs that read it: element r mod n,
+          // character (r / n) mod length; so for the harness's own short and common-prefix texts too
+          .and(expect.same(Some(Set(12, 13)), JsonSurface.parse("[\"00000000\",\"00000010\"]").toOption.flatMap(swapped(_, 16))))
+          .and(
+            expect.same(
+              Vector("00000000", "00000001", "00000002", "00000003").traverse(CanonicalValue.text).toOption,
+              generated("dedup:short:4:permuted").collect { case CanonicalValue.CArray(vs) => vs }
+            )
+          )
+          .and(expect.same(Some(Set(28, 29)), generated("dedup:short:4:permuted").flatMap(swapped(_, 4 * 8))))
+          .and(expect.same(Some(Set(4124, 4125)), generated("dedup:prefix:4:permuted").flatMap(swapped(_, 4 * 1032))))
           // a decoded, a parsed and an encoded value, and a compiled program, each kept whole and read from its content
           .and(expect.same(truths, decodedTruths))
           .and(expect.same(truths, parsedTruths))
           .and(
             expect.same(
-              List(Right(29L * 31L + 3L), Right(29L * 31L + 2L), Right((((47L + 2L) * 31L + 29L) * 31L + 7L) * 31L * 31L + 29L * 31L + 9L)),
+              List(Right(29L * 31L + 3L), Right(29L * 31L + 2L), Right(((47L + 2L + 0L) * 31L + 29L) * 31L + 5L + 3L)),
               List("true", "false", "[1,2]").map(compiled)
             )
           )
