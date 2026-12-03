@@ -17,16 +17,21 @@
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use common::{bytes, load};
+use dilf4s_core::Preview;
 use dilf4s_core::cbor;
+use dilf4s_core::codec::{BigInt, DecodeReason, ValueKind};
 use dilf4s_core::commitment::value_commitment;
+use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound};
 use dilf4s_core::generated::merkle_vectors::{MerkleProofKind, MerkleVectors};
-use dilf4s_core::hash::{Digest, DomainTag, Sha256, TaggedHash};
+use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
 use dilf4s_core::value::Value;
-use dilf4s_proofs::merkle::MerkleErrorKind;
 use dilf4s_proofs::merkle::{
-    self, ConsistencyProof, InclusionProof, MerkleError, MerkleHashing, Rfc6962, Tagged, TreeHead,
-    merkle_consistency_verify, merkle_verify, verify_consistency, verify_inclusion,
+    self, ConsistencyProof, InclusionProof, MerkleDigestSubject, MerkleEncodingReason, MerkleError, MerkleHashing,
+    MerkleHead, MerkleProofForm, MerkleProofReason, Rfc6962, Tagged, TreeHead, merkle_consistency_verify,
+    merkle_verify, verify_consistency, verify_inclusion,
 };
 
 type H = Sha256;
@@ -35,8 +40,40 @@ fn d(hex: &str) -> Digest<H> {
     Digest::from_slice(&bytes(hex)).unwrap()
 }
 
-fn value(hex: &str) -> Value {
-    cbor::decode(&bytes(hex)).unwrap()
+fn value(text: &str) -> Value {
+    cbor::decode(&bytes(text)).unwrap()
+}
+
+/// `Encoding`, of the reason.
+fn encoding(reason: MerkleEncodingReason) -> MerkleError {
+    MerkleError::Encoding { reason }
+}
+
+/// A digest of `actual` bytes for `subject`, where SHA-256's 32 are expected.
+fn digest_width(subject: MerkleDigestSubject, actual: u64) -> MerkleError {
+    let error = HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual };
+    encoding(MerkleEncodingReason::InvalidDigest { subject, error })
+}
+
+/// A proof that does not decode, by the decoder's reason, at `depth` steps from the root.
+fn undecodable(reason: DecodeReason, depth: u64) -> MerkleError {
+    encoding(MerkleEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path: Vec::new(), depth } })
+}
+
+/// The error with its decode cause's path cleared, so the reason and the outer kinds are compared: the decode path is
+/// pinned after `DecodeFailure`'s path is typed (lane L1).
+fn pathless(mut e: MerkleError) -> MerkleError {
+    if let MerkleError::Encoding { reason: MerkleEncodingReason::Value { cause: DecodeRefusal::Decode { path, .. } } } =
+        &mut e
+    {
+        path.clear();
+    }
+    e
+}
+
+/// A head's size past the tree-index range, `2^63` or more: 64 bits.
+fn head_size(head: MerkleHead) -> MerkleError {
+    encoding(MerkleEncodingReason::HeadSize { head, negative: false, bits: 64 })
 }
 
 /// The tagged profile's leaf hash of raw bytes, as the vectors' opaque leaves use it (`MerkleHashing.leaf`). The
@@ -192,11 +229,18 @@ fn tampered_and_malformed_proofs() {
     assert!(!verify_inclusion(&tagged, &root, &leaf, &flipped).unwrap());
     assert!(matches!(merkle::check_inclusion(&tagged, &root, &leaf, &flipped), Err(MerkleError::RootMismatch { .. })));
     let short = InclusionProof::new(3, 7, good.path()[1..].to_vec()).unwrap();
-    assert!(matches!(merkle::check_inclusion(&tagged, &root, &leaf, &short), Err(MerkleError::InvalidProof { .. })));
+    assert_eq!(
+        merkle::check_inclusion(&tagged, &root, &leaf, &short),
+        Err(MerkleProofReason::PathTooShort { proof: MerkleProofForm::Inclusion }.into())
+    );
     assert!(!verify_inclusion(&tagged, &root, &leaf, &short).unwrap());
     let mut longer = good.path().to_vec();
     longer.push(leaf.clone());
     let long = InclusionProof::new(3, 7, longer).unwrap();
+    assert_eq!(
+        merkle::check_inclusion(&tagged, &root, &leaf, &long),
+        Err(MerkleProofReason::PathTooLong { proof: MerkleProofForm::Inclusion }.into())
+    );
     assert!(!verify_inclusion(&tagged, &root, &leaf, &long).unwrap());
 
     // malformed: index outside the tree, a digest of the wrong length, the wrong shape
@@ -210,13 +254,10 @@ fn tampered_and_malformed_proofs() {
         }
     }
     let out_of_range = Value::map(m.clone()).unwrap();
-    let e = InclusionProof::<H>::from_value(&out_of_range).unwrap_err();
-    assert_eq!(e.kind(), MerkleErrorKind::IndexOutOfRange);
+    let outside = MerkleError::IndexOutOfRange { index: 7, size: 7 };
+    assert_eq!(InclusionProof::<H>::from_value(&out_of_range).map(drop), Err(outside.clone()));
     let head = TreeHead { root: root.clone(), size: 7 };
-    assert_eq!(
-        merkle_verify(&Rfc6962::<H>::new(), &head, &[][..], &out_of_range).unwrap_err().kind(),
-        MerkleErrorKind::IndexOutOfRange
-    );
+    assert_eq!(merkle_verify(&Rfc6962::<H>::new(), &head, &[][..], &out_of_range), Err(outside));
     for (k, x) in &mut m {
         if k == "index" {
             *x = Value::int(3);
@@ -225,9 +266,32 @@ fn tampered_and_malformed_proofs() {
             *x = Value::array(vec![Value::bytes(vec![0; 31])]).unwrap();
         }
     }
-    assert_eq!(InclusionProof::<H>::from_value(&Value::map(m).unwrap()).unwrap_err().kind(), MerkleErrorKind::Encoding);
-    assert_eq!(InclusionProof::<H>::from_value(&Value::int(1)).unwrap_err().kind(), MerkleErrorKind::Encoding);
-    assert_eq!(InclusionProof::<H>::new(0, 0, vec![]).unwrap_err().kind(), MerkleErrorKind::IndexOutOfRange);
+    assert_eq!(
+        InclusionProof::<H>::from_value(&Value::map(m).unwrap()),
+        Err(digest_width(MerkleDigestSubject::Path { index: 0 }, 31))
+    );
+    assert_eq!(
+        InclusionProof::<H>::from_value(&Value::int(1)),
+        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int }, 0))
+    );
+    assert_eq!(InclusionProof::<H>::new(0, 0, vec![]), Err(MerkleError::IndexOutOfRange { index: 0, size: 0 }));
+    // the first path digest of the wrong width, by its index
+    let mut widths = good.path().iter().map(|p| Value::bytes(p.as_bytes().to_vec())).collect::<Vec<_>>();
+    widths[1] = Value::bytes(vec![0; 33]);
+    widths[2] = Value::bytes(vec![0; 31]);
+    let wide = Value::map([
+        ("index".into(), Value::int(3)),
+        ("size".into(), Value::int(7)),
+        ("path".into(), Value::array(widths).unwrap()),
+    ])
+    .unwrap();
+    assert_eq!(InclusionProof::<H>::from_value(&wide), Err(digest_width(MerkleDigestSubject::Path { index: 1 }, 33)));
+    // the caller's digests, each named
+    assert_eq!(
+        merkle::digest_of::<H>(&[0; 31], MerkleDigestSubject::Root),
+        Err(digest_width(MerkleDigestSubject::Root, 31))
+    );
+    assert_eq!(merkle::digest_of::<H>(root.as_bytes(), MerkleDigestSubject::LeafHash), Ok(root.clone()));
 
     // consistency: old > new is InvalidSizes at decode (as Scala); the empty-tree rules; a wrong-size head is false
     let c = value(&t.consistency[3]);
@@ -241,8 +305,8 @@ fn tampered_and_malformed_proofs() {
         }
     }
     assert_eq!(
-        ConsistencyProof::<H>::from_value(&Value::map(cm).unwrap()).unwrap_err().kind(),
-        MerkleErrorKind::InvalidSizes
+        ConsistencyProof::<H>::from_value(&Value::map(cm).unwrap()),
+        Err(MerkleError::InvalidSizes { old_size: 8, new_size: 7 })
     );
     let zero = ConsistencyProof::<H>::new(0, 7, vec![]).unwrap();
     assert!(verify_consistency(&tagged, &tagged.empty_hash(), &root, &zero).unwrap());
@@ -254,34 +318,85 @@ fn tampered_and_malformed_proofs() {
     assert!(!merkle_consistency_verify(&tagged, &old_head, &wrong_new, &c).unwrap());
 }
 
+/// The rules of RFC 9162 section 2.1.4.2, each by its reason.
 #[test]
-fn heads_decode_from_values() {
-    let root = vec![7u8; 32];
-    let ok = Value::map([("root".into(), Value::bytes(root.clone())), ("size".into(), Value::int(5))]).unwrap();
-    let head = TreeHead::<H>::from_value(&ok).unwrap();
-    assert_eq!((head.root.as_bytes(), head.size), (root.as_slice(), 5));
-    let negative = Value::map([("root".into(), Value::bytes(root.clone())), ("size".into(), Value::int(-1))]).unwrap();
-    assert_eq!(TreeHead::<H>::from_value(&negative).unwrap_err().kind(), MerkleErrorKind::Encoding);
-    let extra =
-        Value::map([("root".into(), Value::bytes(root)), ("size".into(), Value::int(1)), ("x".into(), Value::int(1))])
-            .unwrap();
-    assert_eq!(TreeHead::<H>::from_value(&extra).unwrap_err().kind(), MerkleErrorKind::Encoding);
+fn consistency_rules_each_have_their_reason() {
+    let v: MerkleVectors = load("merkle_v1.json");
+    let tagged = Tagged::<H>::new();
+    let t = first_tree_with_size(&v, 7);
+    let root = d(&t.root);
+    let zero = ConsistencyProof::<H>::new(0, 7, vec![]).unwrap();
+    let check =
+        |old: &Digest<H>, new: &Digest<H>, p: &ConsistencyProof<H>| merkle::check_consistency(&tagged, old, new, p);
+    let refused = |reason: MerkleProofReason| Err(MerkleError::InvalidProof { reason });
+    assert_eq!(check(&root, &root, &zero), refused(MerkleProofReason::EmptyOldTree), "size 0, another old root");
+    let from_zero = ConsistencyProof::<H>::new(0, 7, vec![root.clone()]).unwrap();
+    assert_eq!(check(&tagged.empty_hash(), &root, &from_zero), refused(MerkleProofReason::EmptyOldTree), "with a path");
+    let equal = ConsistencyProof::<H>::new(7, 7, vec![]).unwrap();
+    assert_eq!(check(&root, &root, &equal), Ok(()));
+    assert_eq!(check(&root, &tagged.empty_hash(), &equal), refused(MerkleProofReason::EqualSizes), "other roots");
+    let equal_path = ConsistencyProof::<H>::new(7, 7, vec![root.clone()]).unwrap();
+    assert_eq!(check(&root, &root, &equal_path), refused(MerkleProofReason::EqualSizes), "with a path");
+    let old = first_tree_with_size(&v, 3);
+    let no_path = ConsistencyProof::<H>::new(3, 7, vec![]).unwrap();
+    assert_eq!(check(&d(&old.root), &root, &no_path), refused(MerkleProofReason::EmptyPath));
+    let good_c = ConsistencyProof::<H>::from_value(&value(&t.consistency[3])).unwrap();
+    assert_eq!(check(&d(&old.root), &root, &good_c), Ok(()));
+    let short_c = ConsistencyProof::<H>::new(3, 7, good_c.path()[..good_c.path().len() - 1].to_vec()).unwrap();
+    assert_eq!(
+        check(&d(&old.root), &root, &short_c),
+        refused(MerkleProofReason::PathTooShort { proof: MerkleProofForm::Consistency })
+    );
+    let mut long_path = good_c.path().to_vec();
+    long_path.push(root.clone());
+    let long_c = ConsistencyProof::<H>::new(3, 7, long_path).unwrap();
+    assert_eq!(
+        check(&d(&old.root), &root, &long_c),
+        refused(MerkleProofReason::PathTooLong { proof: MerkleProofForm::Consistency })
+    );
 }
 
-/// Every `malformed` row: the decoder refuses it with the kind the vectors record.
+/// Every `malformed` row: the decoder refuses it exactly as the reference does (`MerkleVectors.scala`), with the kind
+/// the vectors record.
 #[test]
 fn malformed_vectors() {
     let v: MerkleVectors = load("merkle_v1.json");
-    assert_eq!(v.malformed.len(), 12, "malformed rows");
+    // a tree index or size outside 0..2^63 - 1 is the schema's refusal at its field, by the integer's bit length; the
+    // decode path is pinned after DecodeFailure's path is typed (lane L1)
+    let tree_index = |bits| {
+        let bound = |n: i64| Some(IntegerBound::Exact { value: BigInt::from(n) });
+        undecodable(DecodeReason::IntegerRange { bits, lower: bound(0), upper: bound(i64::MAX) }, 1)
+    };
+    let path_digest = |actual| digest_width(MerkleDigestSubject::Path { index: 0 }, actual);
+    let expected: BTreeMap<&str, MerkleError> = BTreeMap::from([
+        ("index-equals-size", MerkleError::IndexOutOfRange { index: 3, size: 3 }),
+        ("index-above-size", MerkleError::IndexOutOfRange { index: 9, size: 3 }),
+        ("empty-tree", MerkleError::IndexOutOfRange { index: 0, size: 0 }),
+        ("short-digest", path_digest(31)),
+        ("negative-index", tree_index(0)),
+        ("index-2-63", tree_index(64)),
+        ("missing-size", undecodable(DecodeReason::MissingKey { key: Preview::of("size") }, 0)),
+        ("old-above-new", MerkleError::InvalidSizes { old_size: 5, new_size: 3 }),
+        ("old-above-empty", MerkleError::InvalidSizes { old_size: 1, new_size: 0 }),
+        ("long-digest", path_digest(33)),
+        ("negative-old", tree_index(0)),
+        ("extra-field", undecodable(DecodeReason::UnknownKeys { count: 1, first: Preview::of("x") }, 0)),
+    ]);
+    assert_eq!(
+        v.malformed.iter().map(|c| c.name.as_str()).collect::<BTreeSet<_>>(),
+        expected.keys().copied().collect(),
+        "every malformed row has its refusal, and no other"
+    );
+    assert_eq!(v.malformed.len(), expected.len(), "no row repeats a name");
     for c in &v.malformed {
         let proof = value(&c.cbor);
-        let kind = match c.kind {
+        let refused = match c.kind {
             MerkleProofKind::Inclusion => InclusionProof::<H>::from_value(&proof).map(|_| ()),
             MerkleProofKind::Consistency => ConsistencyProof::<H>::from_value(&proof).map(|_| ()),
         }
-        .err()
-        .map(|e| e.kind());
-        assert_eq!(kind, Some(c.error), "{}", c.name);
+        .map_err(pathless);
+        assert_eq!(refused, Err(expected[c.name.as_str()].clone()), "{}", c.name);
+        assert_eq!(refused.map_err(|e| e.kind()), Err(c.error), "{}: the row's kind", c.name);
     }
 }
 
@@ -293,15 +408,14 @@ fn merkle_verify_checks_the_head_before_the_claim() {
     let small = Value::int(1);
     let heavy = (0..30).fold(Value::Null, |v, _| Value::array(vec![v.clone(), v]).unwrap());
     for leaf in [&small, &heavy] {
-        assert_eq!(
-            merkle::merkle_verify(&tagged, &head, leaf, &Value::Null).map_err(|e| e.kind()),
-            Err(MerkleErrorKind::Encoding)
-        );
+        assert_eq!(merkle::merkle_verify(&tagged, &head, leaf, &Value::Null), Err(head_size(MerkleHead::Head)));
     }
+    let widest = TreeHead::<H> { root: tagged.empty_hash(), size: u64::MAX };
+    assert_eq!(merkle::merkle_verify(&tagged, &widest, &small, &Value::Null), Err(head_size(MerkleHead::Head)));
     let ok_head = TreeHead::<H> { root: tagged.empty_hash(), size: 0 };
     assert_eq!(
-        merkle::merkle_verify(&tagged, &ok_head, &heavy, &Value::Null).map_err(|e| e.kind()),
-        Err(MerkleErrorKind::TooLarge)
+        merkle::merkle_verify(&tagged, &ok_head, &heavy, &Value::Null),
+        Err(MerkleError::TooLarge { limit: dilf4s_proofs::MAX_PROOF_WEIGHT })
     );
 }
 
@@ -310,15 +424,17 @@ fn merkle_verify_checks_the_head_before_the_claim() {
 #[test]
 fn constructors_refuse_sizes_past_2_63_minus_1() {
     let max = (1u64 << 63) - 1;
-    let inclusion = |index, size| InclusionProof::<H>::new(index, size, Vec::new()).map_err(|e| e.kind());
-    let consistency = |old, new| ConsistencyProof::<H>::new(old, new, Vec::new()).map_err(|e| e.kind());
+    let inclusion = |index, size| InclusionProof::<H>::new(index, size, Vec::new()).map(drop);
+    let consistency = |old, new| ConsistencyProof::<H>::new(old, new, Vec::new()).map(drop);
+    let outside = |index: u64, size: u64| Err(MerkleError::IndexOutOfRange { index: index.into(), size: size.into() });
+    let sizes = |old: u64, new: u64| Err(MerkleError::InvalidSizes { old_size: old.into(), new_size: new.into() });
     assert!(inclusion(max - 1, max).is_ok());
-    assert_eq!(inclusion(max, 1 << 63).err(), Some(MerkleErrorKind::IndexOutOfRange));
-    assert_eq!(inclusion(0, u64::MAX).err(), Some(MerkleErrorKind::IndexOutOfRange));
+    assert_eq!(inclusion(max, 1 << 63), outside(max, 1 << 63));
+    assert_eq!(inclusion(0, u64::MAX), outside(0, u64::MAX));
     assert!(consistency(max, max).is_ok());
     assert!(consistency(0, max).is_ok());
-    assert_eq!(consistency(0, 1 << 63).err(), Some(MerkleErrorKind::InvalidSizes));
-    assert_eq!(consistency(1 << 63, u64::MAX).err(), Some(MerkleErrorKind::InvalidSizes));
+    assert_eq!(consistency(0, 1 << 63), sizes(0, 1 << 63));
+    assert_eq!(consistency(1 << 63, u64::MAX), sizes(1 << 63, u64::MAX));
     // every proof a constructor accepts encodes
     assert!(InclusionProof::<H>::new(max - 1, max, Vec::new()).unwrap().to_value().is_ok());
     assert!(ConsistencyProof::<H>::new(max, max, Vec::new()).unwrap().to_value().is_ok());
@@ -346,9 +462,12 @@ fn consistency_heads_are_checked_before_the_proof() {
         "the backwards proof, with heads in range"
     );
     for proof in [&p, &backwards, &Value::int(1)] {
-        let old = merkle_consistency_verify(&tagged, &wide, &empty, proof).unwrap_err();
-        assert_eq!(old.kind(), MerkleErrorKind::Encoding, "the old head: {old:?}");
-        let new = merkle_consistency_verify(&tagged, &empty, &wide, proof).unwrap_err();
-        assert_eq!(new.kind(), MerkleErrorKind::Encoding, "the new head: {new:?}");
+        assert_eq!(merkle_consistency_verify(&tagged, &wide, &empty, proof), Err(head_size(MerkleHead::OldHead)));
+        assert_eq!(merkle_consistency_verify(&tagged, &empty, &wide, proof), Err(head_size(MerkleHead::NewHead)));
+        assert_eq!(
+            merkle_consistency_verify(&tagged, &wide, &wide, proof),
+            Err(head_size(MerkleHead::OldHead)),
+            "the old head first"
+        );
     }
 }

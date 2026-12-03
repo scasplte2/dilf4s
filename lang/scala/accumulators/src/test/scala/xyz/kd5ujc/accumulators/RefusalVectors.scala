@@ -264,7 +264,7 @@ object RefusalVectors {
           merkleHolds(
             Digest
               .fromBytes[H](rb)
-              .leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.HeadRoot, e)))
+              .leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.Root, e)))
               .flatMap(r => MerkleCodec.verifyLeaf[H](r, n, leaf, v)(using summon[xyz.kd5ujc.core.hash.Hasher[H]], M))
           )
         }
@@ -937,7 +937,7 @@ object RefusalVectors {
     def headWidth(actual: Long) = refused(
       ProofRefusal.Merkle(
         MerkleError.Encoding(
-          MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.HeadRoot, HashError.InvalidLength(sha256, 32L, actual))
+          MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.Root, HashError.InvalidLength(sha256, 32L, actual))
         )
       )
     )

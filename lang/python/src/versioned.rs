@@ -12,13 +12,11 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use dilf4s_core::Value;
-use dilf4s_core::codec::Model as _;
-use dilf4s_core::generated::versioned_trie as w;
 use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher};
 use dilf4s_proofs::versioned::{
     BytesKey, Delta, Head, Replica, SnapshotBudget, SnapshotChunk, SnapshotError, SnapshotReader, SnapshotResource,
     StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionedTrie, VersionedTrieError, VersionedTrieProof,
-    check_value,
+    VtDigestSubject, VtMalformedReason, check_value,
 };
 use pyo3::prelude::*;
 
@@ -136,21 +134,14 @@ impl Versions for BytesKey {
     }
 }
 
-fn digest<H: Hasher>(b: &[u8]) -> R<Digest<H>> {
-    Digest::<H>::from_slice(b).map_err(|_| {
-        VtFail::Vt(VersionedTrieError::Malformed {
-            reason: alloc::format!("a digest is {} bytes, got {}", H::OUTPUT_SIZE, b.len()),
-        })
-    })
+/// A caller's digest of `H`, or `Malformed` naming it (`subject`), with the hash's refusal of its width.
+fn digest<H: Hasher>(b: &[u8], subject: VtDigestSubject) -> R<Digest<H>> {
+    Digest::<H>::from_slice(b).map_err(|error| VtFail::Vt(VtMalformedReason::InvalidDigest { subject, error }.into()))
 }
 
 /// A caller's trusted root: a digest of `H`, or `Malformed` naming the root, parsed before the proof is decoded.
 fn root_digest<H: Hasher>(b: &[u8]) -> R<Digest<H>> {
-    Digest::<H>::from_slice(b).map_err(|_| {
-        VtFail::Vt(VersionedTrieError::Malformed {
-            reason: alloc::format!("root: a digest is {} bytes, got {}", H::OUTPUT_SIZE, b.len()),
-        })
-    })
+    digest::<H>(b, VtDigestSubject::Root)
 }
 
 fn state_key(text: &str) -> R<StateKey> {
@@ -275,8 +266,8 @@ where
 {
     Ok(Head {
         version: K::from_ver(&h.version)?,
-        state_root: digest(&h.state_root)?,
-        history_root: digest(&h.history_root)?,
+        state_root: digest(&h.state_root, VtDigestSubject::StateRoot)?,
+        history_root: digest(&h.history_root, VtDigestSubject::HistoryRoot)?,
     })
 }
 
@@ -400,14 +391,11 @@ where
     }
 
     fn decode_head(&self, v: &Value) -> R<HeadN> {
-        let wire = w::VersionedTrieHead::from_value(v)
-            .map_err(|e| VersionedTrieError::Malformed { reason: alloc::format!("{e}") })?;
-        Ok(head_n::<K, H>(&self.0.head_from_wire(&wire)?))
+        Ok(head_n::<K, H>(&self.0.decode_head(v)?))
     }
 
     fn encode_head(&self, h: &HeadN) -> R<Value> {
-        let wire = self.0.head_to_wire(&head_t::<K, H>(h)?)?;
-        Ok(wire.to_value().map_err(|e| VersionedTrieError::Malformed { reason: alloc::format!("{e}") })?)
+        Ok(self.0.encode_head(&head_t::<K, H>(h)?)?)
     }
 
     fn root(&self, h: &HeadN) -> R<Vec<u8>> {
@@ -448,9 +436,10 @@ where
     }
 
     fn verify_state(&self, root: &[u8], proof: &Value, at: Option<&Ver>) -> R<Box<dyn State>> {
-        // cheap checks first: the caller's root and version, then the proof
+        // cheap checks first: the caller's root and version (its kind, then its key), then the proof
         let r = root_digest::<H>(root)?;
         let u = at.map(K::from_ver).transpose()?;
+        u.as_ref().map(|u| self.0.vkey(u)).transpose()?;
         let p = self.0.decode_proof(proof)?;
         // checked now, so a refusal is the call's; the answers re-check it
         match &u {
@@ -461,8 +450,9 @@ where
     }
 
     fn verify_version(&self, root: &[u8], proof: &Value, u: &Ver) -> R<Option<Vec<u8>>> {
-        // cheap checks first: the caller's root and version, then the proof
+        // cheap checks first: the caller's root and version (its kind, then its key), then the proof
         let (r, u) = (root_digest::<H>(root)?, K::from_ver(u)?);
+        self.0.vkey(&u)?;
         let p = self.0.decode_proof(proof)?;
         let found = self.0.verify_version(&r, &p, &u)?;
         Ok(found.map(|d| d.as_bytes().to_vec()))
@@ -476,35 +466,39 @@ where
         until: Option<&Ver>,
         claimed: &[(Ver, &[u8])],
     ) -> R<bool> {
-        // cheap checks first: the caller's root and bounds, then the proof
+        // cheap checks first (conformance.md section 5, stage 1): the caller's root, the bounds (each its kind, then
+        // its key), then each claim in order, before the proof is decoded or bound
         let r = root_digest::<H>(root)?;
         let (f, u) = (K::from_ver(from)?, until.map(K::from_ver).transpose()?);
-        let p = self.0.decode_proof(proof)?;
-        // the claims checked in order (each version's kind, each state root's width) without owning a version; Rust then
-        // binds the proof and reads its history and range before it reads a claim, so those checks are
-        // made first with no claims (refusing as Rust would), and the claims' versions are owned only past them
-        let roots = claimed.iter().map(|(v, s)| K::kind_of(v).and_then(|()| digest::<H>(s))).collect::<R<Vec<_>>>()?;
-        self.0.verify_versions(&r, &p, &f, u.as_ref(), &[])?;
-        // Rust next reads each claim's version key, in order, refusing the first that has none: each distinct version
-        // (a shared one met again is the same version) is checked so first, owned one at a time, so a claim refused
-        // there costs no copy of the others; only claims that all pass are owned together
+        self.0.vkey(&f)?;
+        u.as_ref().map(|u| self.0.vkey(u)).transpose()?;
+        // each claim: its version's kind, then its key, then its state root's width. Each distinct version (a shared
+        // one met again is the same version) has its key checked once, owned only while it is checked, so a claim
+        // refused there costs no copy of the others; only claims that all pass are owned together
         let (mut ints, mut shared) = (alloc::collections::BTreeSet::new(), alloc::collections::BTreeSet::new());
-        for (v, _) in claimed {
-            let fresh = match v {
-                Ver::Int(n) => ints.insert(*n),
-                Ver::Bytes(b) => shared.insert(Arc::as_ptr(b).cast::<u8>().addr()),
-            };
-            if fresh {
-                self.0.vkey(&K::from_ver(v)?)?;
-            }
-        }
+        let roots = claimed
+            .iter()
+            .map(|(v, s)| {
+                K::kind_of(v)?;
+                let fresh = match v {
+                    Ver::Int(n) => ints.insert(*n),
+                    Ver::Bytes(b) => shared.insert(Arc::as_ptr(b).cast::<u8>().addr()),
+                };
+                if fresh {
+                    self.0.vkey(&K::from_ver(v)?)?;
+                }
+                digest::<H>(s, VtDigestSubject::StateRoot)
+            })
+            .collect::<R<Vec<_>>>()?;
+        let p = self.0.decode_proof(proof)?;
         let cs = claimed.iter().zip(roots).map(|((v, _), s)| Ok((K::from_ver(v)?, s))).collect::<R<Vec<_>>>()?;
         Ok(self.0.verify_versions(&r, &p, &f, u.as_ref(), &cs)?)
     }
 
     fn verify_as_of(&self, root: &[u8], proof: &Value, t: &Ver) -> R<Option<(Ver, Vec<u8>)>> {
-        // cheap checks first: the caller's root and version, then the proof
+        // cheap checks first: the caller's root and version (its kind, then its key), then the proof
         let (r, t) = (root_digest::<H>(root)?, K::from_ver(t)?);
+        self.0.vkey(&t)?;
         let p = self.0.decode_proof(proof)?;
         let found = self.0.verify_as_of(&r, &p, &t)?;
         Ok(found.map(|(v, s)| (K::to_ver(&v), s.as_bytes().to_vec())))

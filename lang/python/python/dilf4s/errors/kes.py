@@ -4,6 +4,8 @@ A KES refusal (kes.md section 5): a wrong size, a period outside [0, total), a k
 or a key whose parts disagree.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

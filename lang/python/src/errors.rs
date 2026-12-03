@@ -5,22 +5,29 @@
 //! own identifiers (`stringify!`), which the Rust emitter and `tools/gen_errors.py` both derive from the schema's
 //! camelCase names.
 
+use alloc::vec::Vec;
+
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::codec_errors::{CanonicalError, NumberBound, StateKeyError, UnsupportedItem};
+use dilf4s_core::generated::codec_errors::{
+    CanonicalError, DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, StateKeyError, UnsupportedItem,
+};
 use dilf4s_core::generated::crypto_errors::{
     CryptoError, Groth16Error, KesError, KeyError, SigmaError, VrfError, ZkError,
 };
 use dilf4s_core::generated::hash_errors::HashError;
 use dilf4s_core::generated::jlvm_errors::{JlvmCryptoCause, JlvmError};
 use dilf4s_core::generated::proofs_errors::{
-    MerkleError, PoseidonError, PoseidonMerkleError, TrieError, VersionedTrieError,
+    MerkleDigestSubject, MerkleEncodingReason, MerkleError, MerkleProofReason, PoseidonElementSubject,
+    PoseidonEncodingReason, PoseidonError, PoseidonMerkleError, TrieDigestSubject, TrieEncodingReason, TrieError,
+    TrieKeyMode, TrieKeyReason, TrieProofReason, TrustedRoot, VersionRefusal, VersionedTrieError, VtLimitSubject,
+    VtMalformedReason, VtProofQuery, VtSnapshotRefusal,
 };
-use dilf4s_core::generated::store_errors::StoreError;
+use dilf4s_core::generated::store_errors::{StoreConfigReason, StoreCorruptionReason, StoreEncodingReason, StoreError};
 use dilf4s_core::{NumberError, Preview};
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 
-use crate::boundary::{Fail, Module, instance, py_int, py_none, py_str};
+use crate::boundary::{Fail, Module, instance, py_bool, py_int, py_none, py_str, py_tuple};
 
 /// A Rust value as the Python one an error field holds.
 pub(crate) trait Field {
@@ -44,6 +51,26 @@ macro_rules! int_field {
 }
 
 int_field!(u64, i64, u32, i32);
+
+impl Field for bool {
+    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        Ok(py_bool(py, *self))
+    }
+}
+
+impl Field for dilf4s_core::BigInt {
+    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        py_int(py, self)
+    }
+}
+
+/// A bounded array of a schema: a tuple.
+impl<T: Field> Field for Vec<T> {
+    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let items = self.iter().map(|x| x.field(py)).collect::<PyResult<Vec<_>>>()?;
+        py_tuple(py, items)
+    }
+}
 
 impl Field for i128 {
     fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -83,7 +110,25 @@ text_field!(
     dilf4s_core::generated::hash_errors::ExpansionRefusal,
     dilf4s_core::generated::hash_errors::HashAlgorithm,
     dilf4s_core::generated::proofs_errors::VtRootComponent,
-    dilf4s_core::generated::jlvm_errors::JlvmSite
+    dilf4s_core::generated::jlvm_errors::JlvmSite,
+    dilf4s_core::generated::codec_errors::ValueKind,
+    dilf4s_core::generated::codec_errors::ProfilePattern,
+    dilf4s_core::generated::codec_errors::PreviewRefusal,
+    dilf4s_core::generated::codec_errors::CodecMisuse,
+    dilf4s_core::generated::proofs_errors::MerkleProofForm,
+    dilf4s_core::generated::proofs_errors::MerkleHead,
+    dilf4s_core::generated::proofs_errors::TrieNodeReason,
+    dilf4s_core::generated::proofs_errors::TrieQuery,
+    dilf4s_core::generated::proofs_errors::TrieRecordField,
+    dilf4s_core::generated::proofs_errors::VersionKeyFormat,
+    dilf4s_core::generated::proofs_errors::VtDigestSubject,
+    dilf4s_core::generated::proofs_errors::VtProofPart,
+    dilf4s_core::generated::proofs_errors::VtTopSlot,
+    dilf4s_core::generated::proofs_errors::VtSnapshotPart,
+    dilf4s_core::generated::proofs_errors::VtSnapshotResource,
+    dilf4s_core::generated::store_errors::StoreContext,
+    dilf4s_core::generated::store_errors::StoreBackendOperation,
+    dilf4s_core::generated::store_errors::StoreRecord
 );
 
 /// The SDK's `Preview`.
@@ -170,6 +215,67 @@ impl Refusal for UnsupportedItem {
             Self::SimpleValue { value } => kind!(py, m, &k, value),
             Self::IndefiniteLength | Self::NonTextKey => kind!(py, m, &k),
             Self::Tag { tag } => kind!(py, m, &k, tag),
+        }
+    }
+}
+
+// ---- a decoder's refusal, which every proof family's `Value` cause and the store's hold (codec-errors.cddl)
+
+impl Refusal for IntegerBound {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::IntegerBound;
+        match self {
+            Self::Exact { value } => kind!(py, m, &k, value),
+            Self::Wide { negative, bits } => kind!(py, m, &k, negative, bits),
+        }
+    }
+}
+
+impl Refusal for PathSegment {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::PathSegment;
+        match self {
+            Self::Key { key } => kind!(py, m, &k, key),
+            Self::Index { index } => kind!(py, m, &k, index),
+        }
+    }
+}
+
+impl Refusal for DecodeReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::DecodeReason;
+        match self {
+            Self::ExpectedType { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::IntegerRange { bits, lower, upper } => kind!(py, m, &k, bits, lower, upper),
+            Self::ByteLength { actual, lower, upper }
+            | Self::TextLength { actual, lower, upper }
+            | Self::ArrayLength { actual, lower, upper } => kind!(py, m, &k, actual, lower, upper),
+            Self::MissingKey { key } => kind!(py, m, &k, key),
+            Self::UnknownKeys { count, first } => kind!(py, m, &k, count, first),
+            Self::IntegerLiteral { expected, actual_bits } => kind!(py, m, &k, expected, actual_bits),
+            Self::TextLiteral { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::PatternMismatch { pattern, actual } => kind!(py, m, &k, pattern, actual),
+            Self::UnknownTextAlternative { actual } => kind!(py, m, &k, actual),
+            Self::NoMapAlternative { keys } => kind!(py, m, &k, keys),
+            Self::UnknownEnumInteger { enum_name, actual_bits } => kind!(py, m, &k, enum_name, actual_bits),
+            Self::InvalidPreview { refusal } => kind!(py, m, &k, refusal),
+            Self::OverWeight { limit } => kind!(py, m, &k, limit),
+            Self::Canonical { cause } => kind!(py, m, &k, cause),
+            Self::Misuse { misuse } => kind!(py, m, &k, misuse),
+        }
+    }
+}
+
+impl Refusal for DecodeRefusal {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::DecodeRefusal;
+        match self {
+            Self::Canonical { cause } => kind!(py, m, &k, cause),
+            Self::Decode { reason, path, depth } => kind!(py, m, &k, reason, path, depth),
         }
     }
 }
@@ -299,6 +405,40 @@ impl Refusal for Groth16Error {
     }
 }
 
+impl Refusal for MerkleProofReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::MerkleProofReason;
+        match self {
+            Self::PathTooShort { proof } | Self::PathTooLong { proof } => kind!(py, m, &k, proof),
+            Self::EmptyOldTree | Self::EqualSizes | Self::EmptyPath => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for MerkleDigestSubject {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::MerkleDigestSubject;
+        match self {
+            Self::Path { index } | Self::LeafHashes { index } => kind!(py, m, &k, index),
+            Self::LeafHash | Self::Root | Self::OldRoot | Self::NewRoot => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for MerkleEncodingReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::MerkleEncodingReason;
+        match self {
+            Self::Value { cause } => kind!(py, m, &k, cause),
+            Self::InvalidDigest { subject, error } => kind!(py, m, &k, subject, error),
+            Self::HeadSize { head, negative, bits } => kind!(py, m, &k, head, negative, bits),
+        }
+    }
+}
+
 impl Refusal for MerkleError {
     fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let k = self.kind().to_string();
@@ -306,9 +446,78 @@ impl Refusal for MerkleError {
         match self {
             Self::IndexOutOfRange { index, size } => kind!(py, m, &k, index, size),
             Self::InvalidSizes { old_size, new_size } => kind!(py, m, &k, old_size, new_size),
-            Self::InvalidProof { reason } | Self::Encoding { reason } => kind!(py, m, &k, reason),
+            Self::InvalidProof { reason } => kind!(py, m, &k, reason),
             Self::RootMismatch { expected, computed } => kind!(py, m, &k, expected, computed),
+            Self::Encoding { reason } => kind!(py, m, &k, reason),
             Self::TooLarge { limit } => kind!(py, m, &k, limit),
+        }
+    }
+}
+
+impl Refusal for TrieKeyMode {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::TrieKeyMode;
+        match self {
+            Self::Fixed { bytes } => kind!(py, m, &k, bytes),
+            Self::Variable { max_bytes } => kind!(py, m, &k, max_bytes),
+        }
+    }
+}
+
+impl Refusal for TrieKeyReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::TrieKeyReason;
+        match self {
+            Self::FixedLength { bytes, actual } => kind!(py, m, &k, bytes, actual),
+            Self::VariableLength { max_bytes, actual } => kind!(py, m, &k, max_bytes, actual),
+            Self::FixedWidth { maximum } | Self::VariableWidth { maximum } => kind!(py, m, &k, maximum),
+            Self::StoreMode { store, trie } => kind!(py, m, &k, store, trie),
+            Self::KeyOrder => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for TrieProofReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::TrieProofReason;
+        match self {
+            Self::LeafEnd { bit, mode } | Self::BranchValue { bit, mode } | Self::BranchDepth { bit, mode } => {
+                kind!(py, m, &k, bit, mode)
+            }
+            Self::BranchChildren | Self::IncompleteListing => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for TrieDigestSubject {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::TrieDigestSubject;
+        match self {
+            Self::Root => kind!(py, m, &k),
+            Self::Record { index, field } => kind!(py, m, &k, index, field),
+            Self::ValueHash { index } => kind!(py, m, &k, index),
+        }
+    }
+}
+
+impl Refusal for TrieEncodingReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::TrieEncodingReason;
+        match self {
+            Self::Value { cause } => kind!(py, m, &k, cause),
+            Self::InvalidDigest { subject, error } => kind!(py, m, &k, subject, error),
+            Self::SegmentLength { bits, bytes } => kind!(py, m, &k, bits, bytes),
+            Self::SegmentPadding
+            | Self::BranchChildren
+            | Self::UnfinishedBranches
+            | Self::TrailingRecords
+            | Self::NullEntryValue
+            | Self::ModeShape => kind!(py, m, &k),
         }
     }
 }
@@ -318,13 +527,13 @@ impl Refusal for TrieError {
         let k = self.kind().to_string();
         let m = Module::Trie;
         match self {
-            Self::InvalidKey { reason }
-            | Self::InvalidNode { reason }
-            | Self::InvalidProof { reason }
-            | Self::Encoding { reason } => kind!(py, m, &k, reason),
+            Self::InvalidKey { reason } => kind!(py, m, &k, reason),
             Self::MissingNode { hash } => kind!(py, m, &k, hash),
+            Self::InvalidNode { reason } => kind!(py, m, &k, reason),
+            Self::InvalidProof { reason } => kind!(py, m, &k, reason),
             Self::RootMismatch { expected, computed } => kind!(py, m, &k, expected, computed),
-            Self::NotCovered { what } => kind!(py, m, &k, what),
+            Self::Encoding { reason } => kind!(py, m, &k, reason),
+            Self::NotCovered { query } => kind!(py, m, &k, query),
             Self::TooLarge { limit } => kind!(py, m, &k, limit),
         }
     }
@@ -337,6 +546,28 @@ impl Refusal for PoseidonError {
         match self {
             Self::InputCount { count, max } => kind!(py, m, &k, count, max),
             Self::NonCanonical { bits } => kind!(py, m, &k, bits),
+        }
+    }
+}
+
+impl Refusal for PoseidonElementSubject {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::PoseidonElementSubject;
+        match self {
+            Self::Sibling { index } | Self::Entry { index } => kind!(py, m, &k, index),
+            Self::Leaf | Self::Root => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for PoseidonEncodingReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::PoseidonEncodingReason;
+        match self {
+            Self::Value { cause } => kind!(py, m, &k, cause),
+            Self::Element { subject, error } => kind!(py, m, &k, subject, error),
         }
     }
 }
@@ -355,6 +586,119 @@ impl Refusal for PoseidonMerkleError {
     }
 }
 
+impl Refusal for TrustedRoot {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::TrustedRoot;
+        match self {
+            Self::Digest { hex } => kind!(py, m, &k, hex),
+            Self::Width { bytes } => kind!(py, m, &k, bytes),
+        }
+    }
+}
+
+impl Refusal for VersionRefusal {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::VersionRefusal;
+        match self {
+            Self::Width { format, maximum } => kind!(py, m, &k, format, maximum),
+            Self::EncodedWidth { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::ValueRange { negative, bits, maximum } => kind!(py, m, &k, negative, bits, maximum),
+            Self::EncodedRange { bits, maximum } => kind!(py, m, &k, bits, maximum),
+            Self::CallerKey => kind!(py, m, &k),
+        }
+    }
+}
+
+/// A range's kind, `from` as the dataclass's `from_` (a Python keyword, escaped as `tools/gen_errors.py` escapes it).
+fn range<'py>(
+    py: Python<'py>,
+    m: Module,
+    k: &str,
+    from: &impl Field,
+    until: &impl Field,
+) -> PyResult<Bound<'py, PyAny>> {
+    instance(py, m, k, &[("from_", from.field(py)?), ("until", until.field(py)?)])
+}
+
+impl Refusal for VtProofQuery {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::VtProofQuery;
+        match self {
+            Self::Key { key } => kind!(py, m, &k, key),
+            Self::Namespace { namespace } => kind!(py, m, &k, namespace),
+            // `from` is a Python keyword: the dataclass's attribute is `from_`
+            Self::StateRange { from, until } => range(py, m, &k, from, until),
+            Self::TopSlot { slot } => kind!(py, m, &k, slot),
+            Self::Version { version } | Self::HistoryThrough { version } => kind!(py, m, &k, version),
+            Self::HistoryFromHead => kind!(py, m, &k),
+            Self::Versions { from, until } => range(py, m, &k, from, until),
+        }
+    }
+}
+
+impl Refusal for VtSnapshotRefusal {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::VtSnapshotRefusal;
+        match self {
+            Self::UntrustedHead
+            | Self::MissingInitialHead
+            | Self::RepeatedHead
+            | Self::AfterHeadVersion
+            | Self::StateAfterHistory
+            | Self::WrongHeadStateRoot
+            | Self::IncompleteHistory => kind!(py, m, &k),
+            Self::ChunkSize { part, actual, maximum } => kind!(py, m, &k, part, actual, maximum),
+            Self::NullValue { key } => kind!(py, m, &k, key),
+            Self::KeysOutOfOrder { previous, next } => kind!(py, m, &k, previous, next),
+            Self::VersionsOutOfOrder { previous, next } => kind!(py, m, &k, previous, next),
+            Self::VersionAfterHead { version } => kind!(py, m, &k, version),
+        }
+    }
+}
+
+impl Refusal for VtMalformedReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::VtMalformedReason;
+        match self {
+            Self::Value { cause } => kind!(py, m, &k, cause),
+            Self::InvalidDigest { subject, error } => kind!(py, m, &k, subject, error),
+            Self::MissingProof { part } => kind!(py, m, &k, part),
+            Self::WrongTopSlot { slot } => kind!(py, m, &k, slot),
+            Self::MissingVersion
+            | Self::InvalidHeadHistory
+            | Self::HistoricalProofForCurrent
+            | Self::MissingAsOfStateRoot
+            | Self::WriteRemoveOverlap
+            | Self::DuplicateWrite => kind!(py, m, &k),
+            Self::VersionMismatch { actual, expected } => kind!(py, m, &k, actual, expected),
+            Self::WrongHistoricalStateRoot { version }
+            | Self::CommittedVersionClaimedAbsent { version }
+            | Self::AbsentVersionClaimedPresent { version } => kind!(py, m, &k, version),
+            Self::AnswerAfterTarget { answer, target } => kind!(py, m, &k, answer, target),
+            Self::WrongAsOfHistory { target } => kind!(py, m, &k, target),
+            Self::NullUpsert { key } => kind!(py, m, &k, key),
+            Self::Snapshot { refusal } => kind!(py, m, &k, refusal),
+        }
+    }
+}
+
+impl Refusal for VtLimitSubject {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::VtLimitSubject;
+        match self {
+            Self::Proof | Self::Delta | Self::SnapshotChunk | Self::ValueCommitment => kind!(py, m, &k),
+            Self::StateValue { key } => kind!(py, m, &k, key),
+            Self::SnapshotTotal { resource } => kind!(py, m, &k, resource),
+        }
+    }
+}
+
 impl Refusal for VersionedTrieError {
     fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let k = self.kind().to_string();
@@ -363,9 +707,8 @@ impl Refusal for VersionedTrieError {
             Self::Key { error } => kind!(py, m, &k, error),
             Self::Store { error } => kind!(py, m, &k, error),
             Self::Trie { error } => kind!(py, m, &k, error),
-            Self::InvalidVersion { reason } | Self::Malformed { reason } => {
-                kind!(py, m, &k, reason)
-            }
+            Self::InvalidVersion { reason } => kind!(py, m, &k, reason),
+            Self::Malformed { reason } => kind!(py, m, &k, reason),
             Self::Empty => kind!(py, m, &k),
             Self::VersionNotIncreasing { head, next } => kind!(py, m, &k, head, next),
             Self::VersionConflict { expected, actual } => kind!(py, m, &k, expected, actual),
@@ -373,9 +716,59 @@ impl Refusal for VersionedTrieError {
                 kind!(py, m, &k, version)
             }
             Self::RootMismatch { component, expected, computed } => kind!(py, m, &k, component, expected, computed),
-            Self::NotCovered { what } => kind!(py, m, &k, what),
-            Self::TooLarge { what, limit } => kind!(py, m, &k, what, limit),
-            Self::TooDeep { what, depth, limit } => kind!(py, m, &k, what, depth, limit),
+            Self::NotCovered { query } => kind!(py, m, &k, query),
+            Self::TooLarge { subject, limit } => kind!(py, m, &k, subject, limit),
+            Self::TooDeep { subject, depth, limit } => kind!(py, m, &k, subject, depth, limit),
+        }
+    }
+}
+
+impl Refusal for StoreEncodingReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::StoreEncodingReason;
+        match self {
+            Self::FixedWidth { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::InvalidUtf8 | Self::UnterminatedComponent | Self::InvalidEscape => kind!(py, m, &k),
+            Self::Value { cause } => kind!(py, m, &k, cause),
+            Self::Hash { error } => kind!(py, m, &k, error),
+            Self::EncodedSize { limit } => kind!(py, m, &k, limit),
+            Self::StateKey { error } => kind!(py, m, &k, error),
+            Self::NamespaceCharacters { actual, maximum } => kind!(py, m, &k, actual, maximum),
+            Self::NamespaceBytes { name, minimum, maximum } => kind!(py, m, &k, name, minimum, maximum),
+        }
+    }
+}
+
+impl Refusal for StoreCorruptionReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::StoreCorruptionReason;
+        match self {
+            Self::Width { record, actual, expected } => kind!(py, m, &k, record, actual, expected),
+            Self::VersionRecordCount { actual, expected } => kind!(py, m, &k, actual, expected),
+            Self::Value { context, cause } => kind!(py, m, &k, context, cause),
+            Self::Hash { error } => kind!(py, m, &k, error),
+            Self::TrieBranchInvariant => kind!(py, m, &k),
+            Self::NodeHashMismatch { expected, computed } => kind!(py, m, &k, expected, computed),
+            Self::MissingPerfectNode { level, index } => kind!(py, m, &k, level, index),
+            Self::SequenceRecordTooShort { actual, minimum } => kind!(py, m, &k, actual, minimum),
+            Self::MissingSequenceEntry { sequence } | Self::MissingHead { sequence } => kind!(py, m, &k, sequence),
+            Self::StoresOutOfStep { state, history, values } => kind!(py, m, &k, state, history, values),
+            Self::IndexOutOfStep { sequence, current_present, next_present } => {
+                kind!(py, m, &k, sequence, current_present, next_present)
+            }
+        }
+    }
+}
+
+impl Refusal for StoreConfigReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::StoreConfigReason;
+        match self {
+            Self::ScanChunkSize { actual, minimum } => kind!(py, m, &k, actual, minimum),
+            Self::BlockCacheBytes { actual, minimum } => kind!(py, m, &k, actual, minimum),
         }
     }
 }
@@ -390,8 +783,9 @@ impl Refusal for StoreError {
             Self::VersionConflict { expected, actual } => kind!(py, m, &k, expected, actual),
             Self::UnknownVersion { requested, latest } => kind!(py, m, &k, requested, latest),
             Self::Pruned { requested, floor } => kind!(py, m, &k, requested, floor),
-            Self::Backend { operation, reason } => kind!(py, m, &k, operation, reason),
+            Self::Backend { operation } => kind!(py, m, &k, operation),
             Self::Corrupt { reason } => kind!(py, m, &k, reason),
+            Self::InvalidConfig { reason } => kind!(py, m, &k, reason),
         }
     }
 }

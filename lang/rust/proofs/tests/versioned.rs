@@ -19,23 +19,29 @@
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
 
+use std::collections::BTreeMap;
+
 use common::{bytes, load};
 use dilf4s_core::cbor;
-use dilf4s_core::codec::{Model, TextPattern};
+use dilf4s_core::codec::{DecodeReason, Model, TextPattern, ValueKind};
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::trie::TrieRecord;
 use dilf4s_core::generated::versioned_trie_vectors::{
-    StateKeyErrorKind, VersionedTrieVectors, VtKind, VtProof, VtSchemaOutcome, VtStateKeyOutcome, VtStateKeyRefusal,
-    VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase, VtVersionKeyOutcome, VtVersionNotIncreasing,
+    StateKeyErrorKind, VersionedTrieVectors, VtInvalidVersion, VtKind, VtProof, VtSchemaOutcome, VtStateKeyOutcome,
+    VtStateKeyRefusal, VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase, VtVersionKeyOutcome,
+    VtVersionNotIncreasing,
 };
 use dilf4s_core::hash::{Digest, Sha256};
 use dilf4s_core::value::Value;
-use dilf4s_proofs::trie::{TrieErrorKind, TrieProof};
+use dilf4s_core::{Preview, hex};
+use dilf4s_proofs::trie::{TrieError, TrieProof};
 use dilf4s_proofs::versioned::{
-    BytesKey, Head, Replica, Snapshot, SnapshotBudget, SnapshotBudgetOutOfRange, SnapshotChunk, SnapshotError,
-    SnapshotResource, StateKey, StateKeyError, StateNamespace, U64Key, VersionKey, VersionedTrie, VersionedTrieError,
-    VersionedTrieProof,
+    BytesKey, Head, MAX_CHUNK_BYTES, MAX_CHUNK_ENTRIES, Replica, Snapshot, SnapshotBudget, SnapshotBudgetOutOfRange,
+    SnapshotChunk, SnapshotError, SnapshotResource, StateKey, StateKeyError, StateNamespace, TrustedRoot, U64Key,
+    VersionKey, VersionKeyFormat, VersionRefusal, VersionedTrie, VersionedTrieError, VersionedTrieProof,
+    VtLimitSubject, VtMalformedReason, VtProofPart, VtProofQuery, VtRootComponent, VtSnapshotPart, VtSnapshotRefusal,
+    version_hex,
 };
-use dilf4s_proofs::versioned::{VersionedTrieErrorKind, VtRootComponent};
 
 type H = Sha256;
 type Vt = VersionedTrie<U64Key, H>;
@@ -51,12 +57,40 @@ fn key_outcome<T>(r: &Result<T, StateKeyError>) -> VtStateKeyOutcome {
     VtStateKeyOutcome::VtStateKeyRefusal(VtStateKeyRefusal { kind: e.kind(), segment })
 }
 
-fn d(hex: &str) -> Digest<H> {
-    Digest::from_slice(&bytes(hex)).unwrap()
+fn d(text: &str) -> Digest<H> {
+    Digest::from_slice(&bytes(text)).unwrap()
 }
 
-fn value(hex: &str) -> Value {
-    cbor::decode(&bytes(hex)).unwrap()
+/// `Malformed`, of the reason.
+fn malformed(reason: VtMalformedReason) -> VersionedTrieError {
+    VersionedTrieError::Malformed { reason }
+}
+
+/// A snapshot's refusal, as the reader gives it.
+fn snapshot(refusal: VtSnapshotRefusal) -> SnapshotError {
+    SnapshotError::Refused(malformed(VtMalformedReason::Snapshot { refusal }))
+}
+
+/// `InvalidVersion`, of the reason.
+fn invalid(reason: VersionRefusal) -> VersionedTrieError {
+    VersionedTrieError::InvalidVersion { reason }
+}
+
+/// A trusted root as a refusal names it.
+fn trusted_root(root: &Digest<H>) -> TrustedRoot {
+    TrustedRoot::Digest { hex: hex::encode(root.as_bytes()) }
+}
+
+/// A recomputed root as a refusal names it.
+fn computed_root(root: &Digest<H>) -> String {
+    hex::encode(root.as_bytes())
+}
+
+/// The default key's largest version, `2^63 - 1`.
+const MAX_VERSION: u64 = (1 << 63) - 1;
+
+fn value(text: &str) -> Value {
+    cbor::decode(&bytes(text)).unwrap()
 }
 
 fn key(s: &str) -> StateKey {
@@ -116,7 +150,7 @@ fn proofs() {
                     assert_eq!(state.namespace(&ns).unwrap(), expected, "{}: {}", p.name, l.namespace);
                 }
                 // a state proof is not a head proof, nor about a version
-                assert!(vt.verify_version(&root, &pr, &1).is_err());
+                assert_eq!(vt.verify_version(&root, &pr, &1), Err(malformed(VtMalformedReason::MissingVersion)));
                 "state"
             }
             VtKind::Historical => {
@@ -124,7 +158,10 @@ fn proofs() {
                 for (k, x) in &claims {
                     assert!(state.holds(k, x.as_ref()).unwrap(), "{}: {k}", p.name);
                 }
-                assert_eq!(vt.verify_state(&root, &pr).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+                assert_eq!(
+                    vt.verify_state(&root, &pr).map(drop),
+                    Err(malformed(VtMalformedReason::HistoricalProofForCurrent))
+                );
                 "historical"
             }
             VtKind::Version => {
@@ -135,14 +172,18 @@ fn proofs() {
                     "{}",
                     p.name
                 );
+                let key_hex = |u: u64| version_hex(&vt.vkey(&u).unwrap());
                 assert_eq!(
-                    vt.verify_version(&root, &pr, &(at + 1)).unwrap_err().kind(),
-                    VersionedTrieErrorKind::Malformed
+                    vt.verify_version(&root, &pr, &(at + 1)),
+                    Err(malformed(VtMalformedReason::VersionMismatch {
+                        actual: key_hex(at),
+                        expected: key_hex(at + 1)
+                    }))
                 );
                 if answer.unwrap().is_none() {
                     assert_eq!(
-                        vt.verify_historical_key(&root, &pr, &at).unwrap_err().kind(),
-                        VersionedTrieErrorKind::UnknownVersion
+                        vt.verify_historical_key(&root, &pr, &at).map(drop),
+                        Err(VersionedTrieError::UnknownVersion { version: key_hex(at) })
                     );
                 }
                 "version"
@@ -175,7 +216,16 @@ fn proofs() {
         *counts.entry(kind).or_default() += 1;
         // against another root, every check is a root mismatch
         let other = vt.hashing().empty();
-        assert_eq!(vt.verify_head(&other, &pr).unwrap_err().kind(), VersionedTrieErrorKind::RootMismatch, "{}", p.name);
+        assert_eq!(
+            vt.verify_head(&other, &pr),
+            Err(VersionedTrieError::RootMismatch {
+                component: VtRootComponent::Root,
+                expected: Some(trusted_root(&other)),
+                computed: Some(computed_root(&root)),
+            }),
+            "{}",
+            p.name
+        );
     }
     eprintln!("versioned trie: {} proofs {counts:?}", v.proofs.len());
     assert!(counts.contains_key("versions"), "the vectors carry versions proofs");
@@ -200,7 +250,15 @@ fn deltas_replay_through_a_replica() {
         assert_eq!((&head.state_root, &head.history_root), (&d(&c.state_root), &d(&c.history_root)));
         assert_eq!(replica.root().unwrap(), Some(d(&c.root)));
         let again = replica.apply_delta(&delta).unwrap_err();
-        assert_eq!(again.kind(), VersionedTrieErrorKind::RootMismatch, "a replayed delta");
+        assert_eq!(
+            again,
+            VersionedTrieError::RootMismatch {
+                component: VtRootComponent::Parent,
+                expected: Some(trusted_root(&d(&c.root))),
+                computed: before.as_ref().map(computed_root),
+            },
+            "a replayed delta: the replica's root, and the parent the delta claims"
+        );
         assert_ne!(before, replica.root().unwrap());
     }
     assert_eq!(replica.root().unwrap(), Some(d(&v.root)));
@@ -222,11 +280,6 @@ fn refusal(r: Result<Replica<U64Key, H>, SnapshotError>) -> SnapshotError {
         Ok(_) => panic!("the snapshot was accepted"),
         Err(e) => e,
     }
-}
-
-/// The kind a refused read reports in the shared family.
-fn refused_kind(r: Result<Replica<U64Key, H>, SnapshotError>) -> VersionedTrieErrorKind {
-    refusal(r).into_wire().kind()
 }
 
 /// The entries and versions a chunk sequence carries, as a whole snapshot of `trusted`.
@@ -262,10 +315,10 @@ fn snapshot_restores_the_root() {
     let chunks: Vec<SnapshotChunk<u64, H>> =
         v.snapshot.chunks.iter().map(|c| vt.decode_chunk(&bytes(c)).unwrap()).collect();
     assert!(chunks.len() > 3);
-    let snapshot = whole(&trusted, &chunks);
+    let whole_snapshot = whole(&trusted, &chunks);
     let replica = vt.read_snapshot(trusted.clone(), any(), chunks.clone()).unwrap();
     assert_eq!(replica.root().unwrap(), Some(d(&v.root)));
-    let again = Replica::from_snapshot(&vt, trusted.clone(), any(), &snapshot).unwrap();
+    let again = Replica::from_snapshot(&vt, trusted.clone(), any(), &whole_snapshot).unwrap();
     assert_eq!(again.root().unwrap(), Some(d(&v.root)));
 
     // the same state as following every delta
@@ -276,47 +329,72 @@ fn snapshot_restores_the_root() {
     assert_eq!(followed.entries().collect::<Vec<_>>(), replica.entries().collect::<Vec<_>>());
     assert_eq!(
         replica.entries().map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>(),
-        snapshot.entries,
+        whole_snapshot.entries,
         "the replica holds the snapshot's entries, in key order"
     );
-    assert!(snapshot.entries.iter().all(|(k, v)| replica.get(k) == Some(v)));
+    assert!(whole_snapshot.entries.iter().all(|(k, v)| replica.get(k) == Some(v)));
 
     // refusals: another trusted head, reordered, truncated, a second head, state after history
     let other = Head { version: trusted.version + 1, ..trusted.clone() };
-    assert_eq!(refused_kind(vt.read_snapshot(other, any(), chunks.clone())), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refusal(vt.read_snapshot(other, any(), chunks.clone())), snapshot(VtSnapshotRefusal::UntrustedHead));
+    let (SnapshotChunk::State(first), SnapshotChunk::State(second)) = (&chunks[1], &chunks[2]) else {
+        panic!("the first two chunks after the head are state chunks")
+    };
     let mut swapped = chunks.clone();
     swapped.swap(1, 2);
-    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), swapped)), VersionedTrieErrorKind::Malformed);
+    let show = |k: &StateKey| Preview::of(&hex::encode(k.as_bytes()));
+    assert_eq!(
+        refusal(vt.read_snapshot(trusted.clone(), any(), swapped)),
+        snapshot(VtSnapshotRefusal::KeysOutOfOrder {
+            previous: show(&second.last().unwrap().0),
+            next: show(&first[0].0),
+        }),
+        "the second state chunk's last key, then the first's first, each by a preview of its hex"
+    );
     let truncated = chunks[..chunks.len() - 1].to_vec();
-    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), truncated)), VersionedTrieErrorKind::Malformed);
+    assert_eq!(
+        refusal(vt.read_snapshot(trusted.clone(), any(), truncated)),
+        snapshot(VtSnapshotRefusal::IncompleteHistory)
+    );
     let mut extra = chunks.clone();
     extra.push(chunks[0].clone());
-    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), extra)), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refusal(vt.read_snapshot(trusted.clone(), any(), extra)), snapshot(VtSnapshotRefusal::RepeatedHead));
+    let mut after = chunks.clone();
+    after.push(chunks[1].clone());
+    assert_eq!(refusal(vt.read_snapshot(trusted.clone(), any(), after)), snapshot(VtSnapshotRefusal::AfterHeadVersion));
     let first_state = chunks.iter().position(|c| matches!(c, SnapshotChunk::State(_))).unwrap();
     let mut late = chunks[..chunks.len() - 1].to_vec();
     late.push(chunks[first_state].clone());
-    assert_eq!(refused_kind(vt.read_snapshot(trusted.clone(), any(), late)), VersionedTrieErrorKind::Malformed);
+    assert_eq!(refusal(vt.read_snapshot(trusted.clone(), any(), late)), snapshot(VtSnapshotRefusal::StateAfterHistory));
+    assert_eq!(
+        refusal(vt.read_snapshot(trusted.clone(), any(), chunks[1..].to_vec())),
+        snapshot(VtSnapshotRefusal::MissingInitialHead)
+    );
     // a null value, an empty chunk
     let mut reader = vt.snapshot_reader(trusted.clone(), any());
     reader.feed(chunks[0].clone()).unwrap();
     assert_eq!(
-        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])).unwrap_err().into_wire().kind(),
-        VersionedTrieErrorKind::Malformed
+        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])),
+        Err(snapshot(VtSnapshotRefusal::NullValue { key: Preview::of("a") }))
     );
     assert_eq!(
-        reader.feed(SnapshotChunk::State(vec![])).unwrap_err().into_wire().kind(),
-        VersionedTrieErrorKind::Malformed
+        reader.feed(SnapshotChunk::State(vec![])),
+        Err(snapshot(VtSnapshotRefusal::ChunkSize {
+            part: VtSnapshotPart::State,
+            actual: 0,
+            maximum: MAX_CHUNK_ENTRIES as u64
+        }))
     );
     // a self-consistent snapshot of another state does not rebuild the trusted roots, whole or as a stream: the
     // reader ends only in a replica, so no entry of it is ever handed out
-    let mut forged = snapshot.clone();
+    let mut forged = whole_snapshot.clone();
     forged.entries[0].1 = Value::int(12345);
     let forged_state = |e: SnapshotError| match e.into_wire() {
-        VersionedTrieError::RootMismatch { component, expected, computed } => {
+        VersionedTrieError::RootMismatch { component, expected, computed: rebuilt } => {
             assert_eq!(component, VtRootComponent::State, "the state root is rebuilt first");
-            assert_eq!(expected, dilf4s_core::hex::encode(trusted.state_root.as_bytes()), "the trusted root");
-            assert_ne!(computed, expected, "the forged entries rebuild another root");
-            computed
+            assert_eq!(expected, Some(trusted_root(&trusted.state_root)), "the trusted root");
+            assert_ne!(rebuilt, Some(computed_root(&trusted.state_root)), "the forged entries rebuild another root");
+            rebuilt
         }
         other => panic!("expected a state RootMismatch, got {other:?}"),
     };
@@ -331,8 +409,27 @@ fn snapshot_restores_the_root() {
     }
     assert_eq!(forged_state(refusal(reader.finish())), whole_computed, "streamed or whole, the same forged root");
     // a chunk over 4 MiB is refused before decoding
-    assert_eq!(vt.decode_chunk(&vec![0u8; (1 << 22) + 1]).unwrap_err().kind(), VersionedTrieErrorKind::TooLarge);
-    assert_eq!(vt.decode_chunk(&[0xff]).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(
+        vt.decode_chunk(&vec![0u8; (1 << 22) + 1]),
+        Err(VersionedTrieError::TooLarge { subject: VtLimitSubject::SnapshotChunk, limit: MAX_CHUNK_BYTES })
+    );
+    // bytes that are not canonical CBOR, and a value that is not a chunk, keep the codec's refusal
+    assert_eq!(
+        vt.decode_chunk(&[0xff]),
+        Err(malformed(VtMalformedReason::Value {
+            cause: DecodeRefusal::Canonical { cause: cbor::decode(&[0xff]).unwrap_err() },
+        }))
+    );
+    assert_eq!(
+        vt.decode_chunk(&[0x01]),
+        Err(malformed(VtMalformedReason::Value {
+            cause: DecodeRefusal::Decode {
+                reason: DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int },
+                path: Vec::new(),
+                depth: 0,
+            },
+        }))
+    );
     eprintln!("versioned trie: snapshot of {} chunks restored", chunks.len());
 }
 
@@ -359,10 +456,20 @@ fn snapshot_budget() {
     // the last chunk is history, so is the whole read's last; its chunks differ, but its totals are the same
     assert_eq!(refusal(whole_read(budget(items - 1, bytes))), over_items);
     assert_eq!(refusal(whole_read(budget(items, bytes - 1))), over_bytes);
-    // in the wire family, over budget is TooLarge with the budget's limit
+    // in the wire family, over budget is TooLarge of the snapshot's total, with the budget's limit
     assert_eq!(
         refusal(read(budget(items - 1, bytes))).into_wire(),
-        VersionedTrieError::TooLarge { what: "a snapshot's items".into(), limit: items - 1 }
+        VersionedTrieError::TooLarge {
+            subject: VtLimitSubject::SnapshotTotal { resource: SnapshotResource::Items },
+            limit: items - 1
+        }
+    );
+    assert_eq!(
+        refusal(read(budget(items, bytes - 1))).into_wire(),
+        VersionedTrieError::TooLarge {
+            subject: VtLimitSubject::SnapshotTotal { resource: SnapshotResource::Bytes },
+            limit: bytes - 1
+        }
     );
 
     // a budget the state fills exactly: the first history chunk is refused, and the reader keeps what it had
@@ -381,8 +488,8 @@ fn snapshot_budget() {
         }
     );
     assert_eq!(
-        refusal(reader.finish()).into_wire(),
-        VersionedTrieError::Malformed { reason: "snapshot: it ends before the head version".into() },
+        refusal(reader.finish()),
+        snapshot(VtSnapshotRefusal::IncompleteHistory),
         "the refused chunk was not kept"
     );
     // a zero budget refuses the first state chunk, with nothing kept
@@ -401,8 +508,8 @@ fn snapshot_budget() {
     let mut reader = vt.snapshot_reader(trusted.clone(), budget(items, 0));
     reader.feed(chunks[0].clone()).unwrap();
     assert_eq!(
-        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])).unwrap_err().into_wire().kind(),
-        VersionedTrieErrorKind::Malformed
+        reader.feed(SnapshotChunk::State(vec![(key("a"), Value::Null)])),
+        Err(snapshot(VtSnapshotRefusal::NullValue { key: Preview::of("a") }))
     );
     assert_eq!(
         reader.feed(SnapshotChunk::State(vec![(key("a"), Value::int(1))])).unwrap_err(),
@@ -496,17 +603,27 @@ fn version_keys() {
     let k = U64Key::default();
     assert_eq!(k.encode(&258).unwrap(), vec![0, 0, 0, 0, 0, 0, 1, 2]);
     assert_eq!(k.decode(&[0, 0, 0, 0, 0, 0, 1, 2]).unwrap(), 258);
-    assert_eq!(k.encode(&u64::MAX).unwrap_err().kind(), VersionedTrieErrorKind::InvalidVersion);
-    assert_eq!(k.decode(&[0xff; 8]).unwrap_err().kind(), VersionedTrieErrorKind::InvalidVersion);
-    assert_eq!(k.decode(&[0; 7]).unwrap_err().kind(), VersionedTrieErrorKind::InvalidVersion);
+    assert_eq!(
+        k.encode(&u64::MAX),
+        Err(invalid(VersionRefusal::ValueRange { negative: false, bits: 64, maximum: MAX_VERSION }))
+    );
+    assert_eq!(k.decode(&[0xff; 8]), Err(invalid(VersionRefusal::EncodedRange { bits: 64, maximum: MAX_VERSION })));
+    assert_eq!(k.decode(&[0; 7]), Err(invalid(VersionRefusal::EncodedWidth { expected: 8, actual: 7 })));
     let two = U64Key::new(2).unwrap();
     assert_eq!(two.encode(&0xffff).unwrap(), vec![0xff, 0xff]);
-    assert!(two.encode(&0x1_0000).is_err());
-    assert!(U64Key::new(0).is_err() && U64Key::new(9).is_err());
+    assert_eq!(
+        two.encode(&0x1_0000),
+        Err(invalid(VersionRefusal::ValueRange { negative: false, bits: 17, maximum: 0xffff }))
+    );
+    let long_width = Err(invalid(VersionRefusal::Width { format: VersionKeyFormat::UnsignedLong, maximum: 8 }));
+    assert_eq!(U64Key::new(0), long_width);
+    assert_eq!(U64Key::new(9), long_width);
     let b = BytesKey::new(16).unwrap();
     assert_eq!(b.encode(&vec![1; 16]).unwrap(), vec![1; 16]);
-    assert!(b.encode(&vec![1; 15]).is_err());
-    assert!(BytesKey::new(0).is_err() && BytesKey::new(1025).is_err());
+    assert_eq!(b.encode(&vec![1; 15]), Err(invalid(VersionRefusal::EncodedWidth { expected: 16, actual: 15 })));
+    let bytes_width = Err(invalid(VersionRefusal::Width { format: VersionKeyFormat::Bytes, maximum: 1024 }));
+    assert_eq!(BytesKey::new(0), bytes_width);
+    assert_eq!(BytesKey::new(1025), bytes_width);
     assert!(VersionedTrie::<BytesKey, H>::new(b).is_ok());
 }
 
@@ -528,37 +645,58 @@ fn refusals() {
     let find = |kind: VtKind| v.proofs.iter().find(|p| p.kind == kind).unwrap();
     let state = proof(&vt, find(VtKind::State));
     // a tampered top trie no longer hashes to the root: a trie root mismatch, an error here
-    let e = vt.verify_state(&root, &tamper_top(&state)).err().unwrap();
-    assert!(
-        matches!(e, VersionedTrieError::Trie { ref error } if error.kind() == TrieErrorKind::RootMismatch),
-        "{e:?}"
+    let tampered = tamper_top(&state);
+    let tampered_root = tampered.top.compute_root(vt.hashing(), vt.top_mode()).unwrap();
+    assert_eq!(
+        vt.verify_state(&root, &tampered).map(drop),
+        Err(VersionedTrieError::Trie {
+            error: TrieError::RootMismatch {
+                expected: hex::encode(root.as_bytes()),
+                computed: hex::encode(tampered_root.as_bytes()),
+            },
+        })
     );
     // a head claiming another state root does not bind
     let mut forged = state.clone();
     forged.head.state_root = forged.head.history_root.clone();
-    assert_eq!(vt.verify_state(&root, &forged).err().unwrap().kind(), VersionedTrieErrorKind::RootMismatch);
+    assert_eq!(
+        vt.verify_state(&root, &forged).map(drop),
+        Err(VersionedTrieError::RootMismatch {
+            component: VtRootComponent::Root,
+            expected: Some(trusted_root(&root)),
+            computed: Some(computed_root(&vt.root(&forged.head).unwrap())),
+        })
+    );
     // no state part
     let none = VersionedTrieProof { state: None, ..state.clone() };
-    assert_eq!(vt.verify_state(&root, &none).err().unwrap().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(
+        vt.verify_state(&root, &none).map(drop),
+        Err(malformed(VtMalformedReason::MissingProof { part: VtProofPart::State }))
+    );
     // a key the state proof does not reach
     let s = vt.verify_state(&root, &state).unwrap();
     let far = key("zzz/never/proven");
+    let uncovered = VersionedTrieError::NotCovered { query: VtProofQuery::Key { key: far.preview() } };
     match s.lookup(&far) {
-        Ok(None) | Err(VersionedTrieError::NotCovered { .. }) => {}
+        Ok(None) => {}
+        Err(e) => assert_eq!(e, uncovered),
         other => panic!("{other:?}"),
     }
     // the lookup decides first, so a vast claim on such a key fails the same way, without being committed
     let shared = (0..60).fold(Value::text("a"), |v, _| Value::array(vec![v.clone(), v]).unwrap());
     match (s.lookup(&far), s.holds(&far, Some(&shared))) {
-        (Ok(None), Ok(false))
-        | (Err(VersionedTrieError::NotCovered { .. }), Err(VersionedTrieError::NotCovered { .. })) => {}
+        (Ok(None), Ok(false)) => {}
+        (Err(a), Err(b)) => assert_eq!((a, b), (uncovered.clone(), uncovered)),
         other => panic!("{other:?}"),
     }
     // the head proof's history without its tail, against the version check: the as-of proof answers the version
     let head = proof(&vt, find(VtKind::Head));
     assert!(vt.verify_head(&root, &head).is_ok());
     let no_history = VersionedTrieProof { history: None, ..head.clone() };
-    assert_eq!(vt.verify_head(&root, &no_history).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(
+        vt.verify_head(&root, &no_history),
+        Err(malformed(VtMalformedReason::MissingProof { part: VtProofPart::History }))
+    );
     // an as-of answer of another version, or after t
     let as_of = v
         .proofs
@@ -567,40 +705,68 @@ fn refusals() {
         .unwrap();
     let mut pr = proof(&vt, as_of);
     let t = as_of.at.unwrap();
+    let key_hex = |u: u64| version_hex(&vt.vkey(&u).unwrap());
     pr.at.as_mut().unwrap().version = t + 1;
-    assert_eq!(vt.verify_as_of(&root, &pr, &t).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(
+        vt.verify_as_of(&root, &pr, &t),
+        Err(malformed(VtMalformedReason::AnswerAfterTarget { answer: key_hex(t + 1), target: key_hex(t) }))
+    );
     pr.at.as_mut().unwrap().version = 1;
     assert_eq!(
-        vt.verify_as_of(&root, &pr, &t).unwrap_err().kind(),
-        VersionedTrieErrorKind::NotCovered,
+        vt.verify_as_of(&root, &pr, &t),
+        Err(VersionedTrieError::NotCovered { query: VtProofQuery::HistoryThrough { version: key_hex(t) } }),
         "an earlier answer needs history the proof does not reach"
     );
     // a malformed proof value
-    assert_eq!(vt.decode_proof(&Value::int(1)).unwrap_err().kind(), VersionedTrieErrorKind::Malformed);
+    assert_eq!(
+        vt.decode_proof(&Value::int(1)).map(drop),
+        Err(malformed(VtMalformedReason::Value {
+            cause: DecodeRefusal::Decode {
+                reason: DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int },
+                path: Vec::new(),
+                depth: 0,
+            },
+        }))
+    );
 }
 
 /// The default version key stops at `2^63 - 1`: `key` is `int_to_bytes [version, 8]`, and the codec's outcome, both
-/// ways, is the row's: the key, or a refusal of its kind.
+/// ways, is the row's: the key, or a refusal of its kind. Each refused row's refusals are exact, keyed by the row's
+/// version: encoding the version is `ValueRange`, decoding its key `EncodedRange`, each by the version's bit length.
 #[test]
 fn version_key_vectors() {
     let (v, _) = setup();
     let k = U64Key::default();
-    let kind = |o: &VtVersionKeyOutcome| match o {
-        VtVersionKeyOutcome::Accepted => None,
-        VtVersionKeyOutcome::VtVersionKeyRefusal(_) => Some(VersionedTrieErrorKind::InvalidVersion),
+    let past = |bits| {
+        (
+            invalid(VersionRefusal::ValueRange { negative: false, bits, maximum: MAX_VERSION }),
+            invalid(VersionRefusal::EncodedRange { bits, maximum: MAX_VERSION }),
+        )
     };
-    assert!(v.version_keys.iter().any(|c| kind(&c.outcome).is_some()));
-    assert!(v.version_keys.iter().any(|c| kind(&c.outcome).is_none()));
+    let refused: std::collections::BTreeMap<u64, (VersionedTrieError, VersionedTrieError)> =
+        std::collections::BTreeMap::from([(1 << 63, past(64)), ((1 << 63) + 1, past(64)), (u64::MAX, past(64))]);
+    let rows: std::collections::BTreeSet<u64> = v
+        .version_keys
+        .iter()
+        .filter(|c| matches!(c.outcome, VtVersionKeyOutcome::VtVersionKeyRefusal(_)))
+        .map(|c| c.version)
+        .collect();
+    assert_eq!(rows, refused.keys().copied().collect(), "every refused row has its refusals, and no other");
+    assert!(v.version_keys.iter().any(|c| c.outcome == VtVersionKeyOutcome::Accepted));
     for c in &v.version_keys {
         let key = bytes(&c.key);
-        let expected = kind(&c.outcome);
         assert_eq!(key, c.version.to_be_bytes().to_vec(), "version {}: int_to_bytes [v, 8]", c.version);
-        let encoded = k.encode(&c.version);
-        assert_eq!(encoded.as_ref().err().map(VersionedTrieError::kind), expected, "encode {}", c.version);
-        assert!(encoded.is_err() || encoded.ok() == Some(key.clone()), "encode {}: the key", c.version);
-        let decoded = k.decode(&key);
-        assert_eq!(decoded.as_ref().err().map(VersionedTrieError::kind), expected, "decode {}", c.version);
-        assert!(decoded.is_err() || decoded.ok() == Some(c.version), "decode {}: the version", c.version);
+        let (encoded, decoded) = (k.encode(&c.version), k.decode(&key));
+        match refused.get(&c.version) {
+            None => {
+                assert_eq!(encoded, Ok(key.clone()), "encode {}: the key", c.version);
+                assert_eq!(decoded, Ok(c.version), "decode {}: the version", c.version);
+            }
+            Some((on_encode, on_decode)) => {
+                assert_eq!(encoded, Err(on_encode.clone()), "encode {}", c.version);
+                assert_eq!(decoded, Err(on_decode.clone()), "decode {}", c.version);
+            }
+        }
     }
 }
 
@@ -613,7 +779,10 @@ fn check_value_refuses_a_shared_expansion_without_expanding_it() {
     let doubled = |leaf: Value, n: usize| (0..n).fold(leaf, |v, _| Value::array(vec![v.clone(), v]).unwrap());
     let start = std::time::Instant::now();
     // 2^60 leaves in 60 allocations
-    let refused = Err(VersionedTrieError::TooLarge { what: "the value of big".into(), limit: MAX_VALUE_BYTES });
+    let refused = Err(VersionedTrieError::TooLarge {
+        subject: VtLimitSubject::StateValue { key: Preview::of("big") },
+        limit: MAX_VALUE_BYTES,
+    });
     assert_eq!(check_value(&k, &doubled(Value::text("a"), 60)), refused, "the limit, nothing measured");
     // light by weight, over in bytes: each u64::MAX weighs 2 and encodes in 9
     let ints = doubled(Value::int(u64::MAX), 17);
@@ -624,8 +793,26 @@ fn check_value_refuses_a_shared_expansion_without_expanding_it() {
     assert_eq!(check_value(&k, &Value::bytes(vec![0u8; max - 4])), refused, "one over");
 }
 
+/// How the harness gives a `versionErrors` row's "at" to the verifier: the default key decodes it; a bytes key takes it
+/// as the version itself, as it is, so a version of another width reaches the verifier.
+trait At: VersionKey + Clone {
+    fn at(&self, bytes: &[u8]) -> Self::Version;
+}
+
+impl At for U64Key {
+    fn at(&self, bytes: &[u8]) -> u64 {
+        self.decode(bytes).unwrap()
+    }
+}
+
+impl At for BytesKey {
+    fn at(&self, bytes: &[u8]) -> Vec<u8> {
+        bytes.to_vec()
+    }
+}
+
 /// A `versionErrors` case under version key `key`: the refusal its check gives.
-fn version_error<K: VersionKey + Clone>(key: K, c: &VtVersionErrorCase) -> VersionedTrieError {
+fn version_error<K: At>(key: K, c: &VtVersionErrorCase) -> VersionedTrieError {
     let vt = VersionedTrie::<K, H>::new(key).unwrap();
     match c.check {
         VtVersionCheck::Replica => {
@@ -638,26 +825,67 @@ fn version_error<K: VersionKey + Clone>(key: K, c: &VtVersionErrorCase) -> Versi
         }
         VtVersionCheck::Historical => {
             let proof = vt.decode_proof(&value(c.proof.as_ref().unwrap())).unwrap();
-            let at = vt.version_key().decode(&bytes(c.at.as_ref().unwrap())).unwrap();
+            let at = vt.version_key().at(&bytes(c.at.as_ref().unwrap()));
             vt.verify_historical_key(&d(c.root.as_ref().unwrap()), &proof, &at).err().unwrap()
         }
     }
 }
 
+/// The key of version `first` of `width` bytes, as the reference builds the rows' versions a < b < c
+/// (`VersionedTrieVectors.scala`): its first byte, then `0x30 + i % 0x4f` at each later byte `i`, so a truncated key
+/// could not pass for the full one.
+fn version_key(first: u8, width: usize) -> Vec<u8> {
+    std::iter::once(first).chain((1..width).map(|i| 0x30 + (i % 0x4f) as u8)).collect()
+}
+
+/// The reference's refusal of every `versionErrors` row, by its name: the versions a and c committed, b never; at the
+/// bytes key's widths, a version one byte short of b refused before the proof is bound.
+fn expected_version_errors() -> BTreeMap<String, VersionedTrieError> {
+    let mut rows = BTreeMap::new();
+    for width in [8, 32, 1024] {
+        let key = |first| hex::encode(&version_key(first, width));
+        rows.insert(
+            format!("replica: version a after c, width {width}"),
+            VersionedTrieError::VersionNotIncreasing { head: key(3), next: key(1) },
+        );
+        rows.insert(
+            format!("historical: version b was never committed, width {width}"),
+            VersionedTrieError::UnknownVersion { version: key(2) },
+        );
+        if width != 8 {
+            let w = width as u64;
+            rows.insert(
+                format!("historical precedence: a version one byte short, against another root: the version first, width {width}"),
+                invalid(VersionRefusal::EncodedWidth { expected: w, actual: w - 1 }),
+            );
+        }
+    }
+    rows
+}
+
 /// The versions a refusal names are their keys' full lowercase hex, at the default width and at wide ones up to 1024
-/// bytes (conformance.md section 3): each case gives exactly its recorded refusal and keys.
+/// bytes (conformance.md section 3), and a version of another width is refused before the proof is bound: each case
+/// gives exactly the reference's refusal, by its name, and the outcome it records.
 #[test]
 fn version_errors_name_full_keys() {
     let (v, _) = setup();
     let mut widths: Vec<u64> = v.version_errors.iter().map(|c| c.width).collect();
     widths.dedup();
     assert_eq!(widths, vec![8, 32, 1024]);
+    let expected = expected_version_errors();
+    assert_eq!(
+        v.version_errors.iter().map(|c| c.name.clone()).collect::<std::collections::BTreeSet<_>>(),
+        expected.keys().cloned().collect(),
+        "every row has its refusal, and no other"
+    );
+    assert_eq!(v.version_errors.len(), expected.len(), "no row repeats a name");
     for c in &v.version_errors {
         let e = if c.width == 8 {
             version_error(U64Key::default(), c)
         } else {
             version_error(BytesKey::new(u16::try_from(c.width).unwrap()).unwrap(), c)
         };
+        assert_eq!(e, expected[&c.name], "{}", c.name);
         let got = match e {
             VersionedTrieError::VersionNotIncreasing { head, next } => {
                 VtVersionError::VtVersionNotIncreasing(VtVersionNotIncreasing { head, next })
@@ -665,15 +893,59 @@ fn version_errors_name_full_keys() {
             VersionedTrieError::UnknownVersion { version } => {
                 VtVersionError::VtUnknownVersion(VtUnknownVersion { version })
             }
+            VersionedTrieError::InvalidVersion { reason } => {
+                VtVersionError::VtInvalidVersion(VtInvalidVersion { reason })
+            }
             other => panic!("{}: {other:?}", c.name),
         };
-        assert_eq!(got, c.outcome, "{}", c.name);
+        assert_eq!(got, c.outcome, "{}: the row's outcome", c.name);
         let keys = match &got {
             VtVersionError::VtVersionNotIncreasing(r) => vec![r.head.clone(), r.next.clone()],
             VtVersionError::VtUnknownVersion(r) => vec![r.version.clone()],
+            VtVersionError::VtInvalidVersion(_) => vec![],
         };
         assert!(keys.iter().all(|k| k.len() as u64 == 2 * c.width), "{}: keys in full", c.name);
     }
+}
+
+/// Cheapest first (conformance.md section 5, stage 1): the versions a caller asks about are its arguments, so a key
+/// of another width is refused before the proof is bound, never as the binding's `RootMismatch`: a requested version,
+/// either bound of a range, and every claimed version, in that order.
+#[test]
+fn requested_versions_are_checked_before_the_proof_is_bound() {
+    let (v, _) = setup();
+    let c = v
+        .version_errors
+        .iter()
+        .find(|c| c.name == "historical: version b was never committed, width 32")
+        .expect("the width-32 historical row");
+    let vt = VersionedTrie::<BytesKey, H>::new(BytesKey::new(32).unwrap()).unwrap();
+    let proof = vt.decode_proof(&value(c.proof.as_ref().unwrap())).unwrap();
+    let good = vt.version_key().decode(&bytes(c.at.as_ref().unwrap())).unwrap();
+    let short = vec![0x31; 31];
+    // a root the proof does not bind to: well-formed versions reach the binding, which refuses it
+    let other = vt.hashing().empty();
+    let unbound = VersionedTrieError::RootMismatch {
+        component: VtRootComponent::Root,
+        expected: Some(trusted_root(&other)),
+        computed: Some(c.root.clone().unwrap()),
+    };
+    assert_eq!(vt.verify_version(&other, &proof, &good), Err(unbound.clone()), "a well-formed version");
+    assert_eq!(vt.verify_versions(&other, &proof, &good, None, &[]), Err(unbound));
+    let refused = Err(invalid(VersionRefusal::EncodedWidth { expected: 32, actual: 31 }));
+    assert_eq!(vt.verify_version(&other, &proof, &short).map(drop), refused, "verify_version");
+    assert_eq!(vt.verify_historical_key(&other, &proof, &short).map(drop), refused, "historical");
+    assert_eq!(vt.verify_as_of(&other, &proof, &short).map(drop), refused, "as of");
+    assert_eq!(vt.verify_versions(&other, &proof, &short, None, &[]).map(drop), refused, "from");
+    assert_eq!(vt.verify_versions(&other, &proof, &good, Some(&short), &[]).map(drop), refused, "until");
+    let claim = [(short.clone(), other.clone())];
+    assert_eq!(vt.verify_versions(&other, &proof, &good, None, &claim).map(drop), refused, "a claim");
+    let long = [(vec![0x32; 33], other.clone())];
+    assert_eq!(
+        vt.verify_versions(&other, &proof, &good, Some(&short), &long).map(drop),
+        refused,
+        "the bounds before the claims"
+    );
 }
 
 /// A caller's version key whose encoding ignores its width.
@@ -696,9 +968,16 @@ impl VersionKey for Lying {
 #[test]
 fn a_version_key_of_another_width_is_refused_before_a_refusal_names_it() {
     let lying = VersionedTrie::<Lying, H>::new(Lying(8, 1 << 20)).unwrap();
-    assert_eq!(lying.vkey(&1).unwrap_err().kind(), VersionedTrieErrorKind::InvalidVersion);
+    assert_eq!(lying.vkey(&1), Err(invalid(VersionRefusal::EncodedWidth { expected: 8, actual: 1 << 20 })));
     assert_eq!(VersionedTrie::<Lying, H>::new(Lying(8, 8)).unwrap().vkey(&1).unwrap(), vec![0xab; 8]);
-    assert!(VersionedTrie::<Lying, H>::new(Lying(1025, 1025)).is_err(), "a width past 1024");
+    let configured = invalid(VersionRefusal::Width { format: VersionKeyFormat::Configured, maximum: 1024 });
+    for width in [0, 1025] {
+        assert_eq!(
+            VersionedTrie::<Lying, H>::new(Lying(width, 8)).map(drop),
+            Err(configured.clone()),
+            "a configured width of {width}"
+        );
+    }
 }
 
 /// A snapshot's out-of-order versions are named by their full keys: keys differing only in their last byte, at 32 and
@@ -715,8 +994,10 @@ fn snapshot_ordering_names_full_version_keys() {
         let mut reader = vt.snapshot_reader(head.clone(), any());
         reader.feed(SnapshotChunk::Head(head)).unwrap();
         let e = reader.feed(SnapshotChunk::History(vec![(b.clone(), root.clone()), (a.clone(), root)])).unwrap_err();
-        let expected =
-            format!("version {} does not follow {}", dilf4s_core::hex::encode(&a), dilf4s_core::hex::encode(&b));
-        assert!(e.to_string().contains(&expected), "{w}: {e}");
+        assert_eq!(
+            e,
+            snapshot(VtSnapshotRefusal::VersionsOutOfOrder { previous: hex::encode(&b), next: hex::encode(&a) }),
+            "{w}"
+        );
     }
 }

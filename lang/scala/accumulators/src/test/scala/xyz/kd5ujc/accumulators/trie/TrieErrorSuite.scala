@@ -139,17 +139,17 @@ object TrieErrorSuite extends FunSuite {
       )
   }
 
-  test("a branch past the mode's keys and a lazy segment are refused by their own reasons") {
+  test("a branch past the mode's keys and a leaf past them are refused by where they end") {
     val branch = ProofNode.PBranch[Sha256](BitVector.low(16), None, Some(ProofNode.Stub(value(1))), Some(ProofNode.Stub(value(2))))
     val leaf = ProofNode.PLeaf[Sha256](BitVector.low(40), value(1))
     expect
       .same(
-        Left(TrieError.InvalidProof(ProofReason.BranchSegment(16L, fixed2))),
+        Left(TrieError.InvalidProof(ProofReason.BranchDepth(16L, fixed2))),
         TrieProofs.verify(fixed2, value(0), TrieProof(Some(branch)))
       )
       .and(
         expect.same(
-          Left(TrieError.InvalidProof(ProofReason.LeafSegment(40L, variable4))),
+          Left(TrieError.InvalidProof(ProofReason.LeafEnd(40L, variable4))),
           TrieProofs.verify(variable4, value(0), TrieProof(Some(leaf)))
         )
       )

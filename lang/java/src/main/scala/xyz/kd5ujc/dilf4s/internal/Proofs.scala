@@ -348,7 +348,7 @@ object Proofs {
   private def verifyLeafOf[H](h: Hasher[H], root: Array[Byte], size: Long, leaf: CanonicalValue, proof: CanonicalValue) = {
     given Hasher[H] = h
     merkle(
-      digest[H](root, MerkleError.DigestSubject.HeadRoot)
+      digest[H](root, MerkleError.DigestSubject.Root)
         .flatMap(r => MerkleCodec.verifyLeaf[H](r, size, leaf, proof)(using h, MerkleHashing.tagged[H]))
         .map(java.lang.Boolean.valueOf)
     )

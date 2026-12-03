@@ -10,15 +10,18 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher};
+use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher};
 use dilf4s_core::{BigInt, Value};
 use dilf4s_proofs::Bits;
 use dilf4s_proofs::merkle::{
-    self, ConsistencyProof, InclusionProof, MerkleError, MerkleHashing as _, Rfc6962, Tagged, TreeHead,
+    self, ConsistencyProof, InclusionProof, MerkleDigestSubject, MerkleEncodingReason, MerkleError, MerkleHashing as _,
+    MerkleHead, Rfc6962, Tagged, TreeHead,
 };
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof};
 use dilf4s_proofs::poseidon::{self, Fr, PoseidonError};
-use dilf4s_proofs::trie::{self, KeyMode, Lookup, TrieError, TrieHashing, TrieProof, VerifiedProof};
+use dilf4s_proofs::trie::{
+    self, KeyMode, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieProof, VerifiedProof,
+};
 use dilf4s_proofs::zk::groth16::{self, Groth16Error};
 use dilf4s_proofs::zk::{self, ZkError};
 use pyo3::prelude::*;
@@ -26,8 +29,7 @@ use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
     Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, i64_saturating_arg, instance, is_int,
-    items, items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg,
-    value,
+    items, items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, tuple_of, u64_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -76,9 +78,20 @@ fn algorithm_or_sha256<'py>(obj: Option<&Bound<'py, PyAny>>) -> Result<HashAlgor
     obj.filter(|o| !o.is_none()).map_or(Ok(HashAlgorithm::Sha256), as_algorithm)
 }
 
-/// A digest of `H` from bytes, or the family's refusal of one of the wrong length.
-pub(crate) fn digest_of<H: Hasher, E>(b: &[u8], refuse: impl FnOnce(usize) -> E) -> Result<Digest<H>, E> {
-    Digest::<H>::from_slice(b).map_err(|_| refuse(b.len()))
+/// A digest of `H` from bytes, or the hash family's refusal of its width, which the caller's family names the digest by.
+pub(crate) fn digest_of<H: Hasher, E>(b: &[u8], refuse: impl FnOnce(HashError) -> E) -> Result<Digest<H>, E> {
+    Digest::<H>::from_slice(b).map_err(refuse)
+}
+
+/// An index as a refusal names it.
+fn index64(i: usize) -> u64 {
+    u64::try_from(i).unwrap_or(u64::MAX)
+}
+
+/// A digest argument of a hashing function (a node's children, a leaf's or branch's value hash), which no proof
+/// family names: one of the wrong width is the hash family's own refusal of it.
+fn hashed<H: Hasher>(b: &[u8]) -> Result<Digest<H>, HashError> {
+    Digest::<H>::from_slice(b)
 }
 
 /// A list or tuple of digests of `width` bytes, each measured before it is copied. Rust converts them in order and
@@ -116,42 +129,28 @@ pub(crate) struct PyMerkleHashing {
     alg: HashAlgorithm,
 }
 
-fn merkle_encoding(reason: String) -> MerkleError {
-    MerkleError::Encoding { reason }
+/// A caller's Merkle digest argument: a wrong width is refused naming it, before the proof is read.
+fn merkle_argument<H: Hasher>(b: &[u8], subject: MerkleDigestSubject) -> Result<Digest<H>, MerkleError> {
+    merkle::digest_of::<H>(b, subject)
 }
 
-fn merkle_digest<H: Hasher>(b: &[u8]) -> Result<Digest<H>, MerkleError> {
-    digest_of::<H, _>(b, |n| merkle_encoding(alloc::format!("a digest is {} bytes, got {n}", H::OUTPUT_SIZE)))
+/// A list of Merkle digests (a proof's path, or the leaf hashes of a root), the first of the wrong width refused by
+/// its index, as `subject` names it.
+fn merkle_digests<H: Hasher>(
+    digests: &[Vec<u8>],
+    subject: fn(u64) -> MerkleDigestSubject,
+) -> Result<Vec<Digest<H>>, MerkleError> {
+    digests.iter().enumerate().map(|(i, b)| merkle::digest_of::<H>(b, subject(index64(i)))).collect()
 }
 
-/// A caller's Merkle digest argument, by which it is: a wrong width is refused naming it, before the proof is read.
-#[derive(Clone, Copy)]
-enum MerkleArgument {
-    Root,
-    LeafHash,
-    OldRoot,
-    NewRoot,
+/// A proof path's element, by its index.
+const fn path_element(index: u64) -> MerkleDigestSubject {
+    MerkleDigestSubject::Path { index }
 }
 
-impl core::fmt::Display for MerkleArgument {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Self::Root => "root",
-            Self::LeafHash => "leaf hash",
-            Self::OldRoot => "old root",
-            Self::NewRoot => "new root",
-        })
-    }
-}
-
-fn merkle_argument<H: Hasher>(b: &[u8], argument: MerkleArgument) -> Result<Digest<H>, MerkleError> {
-    digest_of::<H, _>(b, |n| {
-        merkle_encoding(alloc::format!("{argument}: a digest is {} bytes, got {n}", H::OUTPUT_SIZE))
-    })
-}
-
-fn merkle_digests<H: Hasher>(path: &[Vec<u8>]) -> Result<Vec<Digest<H>>, MerkleError> {
-    path.iter().map(|b| merkle_digest::<H>(b)).collect()
+/// A caller's leaf hash, by its index in the list of leaves.
+const fn leaf_hash_at(index: u64) -> MerkleDigestSubject {
+    MerkleDigestSubject::LeafHashes { index }
 }
 
 fn hashing_of<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a PyMerkleHashing, Fail<'py>> {
@@ -162,6 +161,11 @@ fn hashing_of<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a PyMerkleHashing
 
 /// The Merkle family's refusal.
 fn merkle_err<'py>(py: Python<'py>) -> impl Fn(MerkleError) -> Fail<'py> {
+    move |e| e.refuse(py)
+}
+
+/// The hash family's refusal.
+fn hash_err<'py>(py: Python<'py>) -> impl Fn(HashError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
@@ -240,7 +244,7 @@ impl PyMerkleHashing {
         call(py, || {
             let (l, r) = (bytes(left)?, bytes(right)?);
             let h = with_hasher!(self.alg, H => {
-                let (l, r) = (merkle_digest::<H>(&l).map_err(merkle_err(py))?, merkle_digest::<H>(&r).map_err(merkle_err(py))?);
+                let (l, r) = (hashed::<H>(&l).map_err(hash_err(py))?, hashed::<H>(&r).map_err(hash_err(py))?);
                 match self.profile {
                     Profile::Tagged => Tagged::<H>::new().node_hash(&l, &r).as_bytes().to_vec(),
                     Profile::Rfc6962 => Rfc6962::<H>::new().node_hash(&l, &r).as_bytes().to_vec(),
@@ -280,7 +284,7 @@ fn merkle_root(hashing: &Bound<'_, PyAny>, leaf_hashes: &Bound<'_, PyAny>) -> Py
         let m = hashing_of(hashing)?;
         let leaves = digest_list(leaf_hashes, "the leaf hashes", with_hasher!(m.alg, H => H::OUTPUT_SIZE))?;
         let root = with_hasher!(m.alg, H => {
-            let ds = merkle_digests::<H>(&leaves).map_err(merkle_err(py))?;
+            let ds = merkle_digests::<H>(&leaves, leaf_hash_at).map_err(merkle_err(py))?;
             py.detach(|| match m.profile {
                 Profile::Tagged => merkle::root(&Tagged::<H>::new(), &ds).as_bytes().to_vec(),
                 Profile::Rfc6962 => merkle::root(&Rfc6962::<H>::new(), &ds).as_bytes().to_vec(),
@@ -314,13 +318,13 @@ fn path_tuple<'py>(py: Python<'py>, path: &[Vec<u8>]) -> PyResult<Bound<'py, PyA
 
 impl PyInclusionProof {
     fn typed<H: Hasher>(&self) -> Result<InclusionProof<H>, MerkleError> {
-        InclusionProof::new(self.index, self.size, merkle_digests::<H>(&self.path)?)
+        InclusionProof::new(self.index, self.size, merkle_digests::<H>(&self.path, path_element)?)
     }
 }
 
 impl PyConsistencyProof {
     fn typed<H: Hasher>(&self) -> Result<ConsistencyProof<H>, MerkleError> {
-        ConsistencyProof::new(self.old_size, self.new_size, merkle_digests::<H>(&self.path)?)
+        ConsistencyProof::new(self.old_size, self.new_size, merkle_digests::<H>(&self.path, path_element)?)
     }
 }
 
@@ -507,7 +511,7 @@ fn inclusion(
         let p = inclusion_of(proof, m.alg)?;
         let e = merkle_err(py);
         with_hasher!(m.alg, H => {
-            let (r, l, p) = (merkle_argument::<H>(&r, MerkleArgument::Root).map_err(&e)?, merkle_argument::<H>(&l, MerkleArgument::LeafHash).map_err(&e)?, p.typed::<H>().map_err(&e)?);
+            let (r, l, p) = (merkle_argument::<H>(&r, MerkleDigestSubject::Root).map_err(&e)?, merkle_argument::<H>(&l, MerkleDigestSubject::LeafHash).map_err(&e)?, p.typed::<H>().map_err(&e)?);
             let out = match (m.profile, verdict) {
                 (Profile::Tagged, false) => merkle::check_inclusion(&Tagged::<H>::new(), &r, &l, &p).map(|()| None),
                 (Profile::Rfc6962, false) => merkle::check_inclusion(&Rfc6962::<H>::new(), &r, &l, &p).map(|()| None),
@@ -555,7 +559,7 @@ fn consistency(
         let p = consistency_of(proof, m.alg)?;
         let e = merkle_err(py);
         with_hasher!(m.alg, H => {
-            let (o, n, p) = (merkle_argument::<H>(&o, MerkleArgument::OldRoot).map_err(&e)?, merkle_argument::<H>(&n, MerkleArgument::NewRoot).map_err(&e)?, p.typed::<H>().map_err(&e)?);
+            let (o, n, p) = (merkle_argument::<H>(&o, MerkleDigestSubject::OldRoot).map_err(&e)?, merkle_argument::<H>(&n, MerkleDigestSubject::NewRoot).map_err(&e)?, p.typed::<H>().map_err(&e)?);
             let out = match (m.profile, verdict) {
                 (Profile::Tagged, false) => merkle::check_consistency(&Tagged::<H>::new(), &o, &n, &p).map(|()| None),
                 (Profile::Rfc6962, false) => merkle::check_consistency(&Rfc6962::<H>::new(), &o, &n, &p).map(|()| None),
@@ -567,13 +571,42 @@ fn consistency(
     })
 }
 
+/// Which head a Merkle call takes: `merkle_verify`'s, or `merkle_consistency_verify`'s old or new one, each with the
+/// subject its root is refused as.
+#[derive(Clone, Copy)]
+enum HeadArgument {
+    Head,
+    OldHead,
+    NewHead,
+}
+
+impl HeadArgument {
+    const fn head(self) -> MerkleHead {
+        match self {
+            Self::Head => MerkleHead::Head,
+            Self::OldHead => MerkleHead::OldHead,
+            Self::NewHead => MerkleHead::NewHead,
+        }
+    }
+
+    const fn root(self) -> MerkleDigestSubject {
+        match self {
+            Self::Head => MerkleDigestSubject::Root,
+            Self::OldHead => MerkleDigestSubject::OldRoot,
+            Self::NewHead => MerkleDigestSubject::NewRoot,
+        }
+    }
+}
+
 /// A trusted head's root and size: the root a digest of the profile's (`Encoding` otherwise, checked first, as the
-/// caller of the JLVM's `merkle_verify` parses its head), the size below 2**63.
-fn head<H: Hasher>(root: &[u8], size: u64, argument: MerkleArgument) -> Result<TreeHead<H>, MerkleError> {
-    let root = merkle_argument::<H>(root, argument)?;
+/// caller of the JLVM's `merkle_verify` parses its head), the size below 2**63 (`HeadSize` otherwise, by its bit
+/// length).
+fn head<H: Hasher>(root: &[u8], size: u64, argument: HeadArgument) -> Result<TreeHead<H>, MerkleError> {
+    let root = merkle_argument::<H>(root, argument.root())?;
     // the head's size right after its root, before the next argument (cheap checks first, conformance.md)
     if i64::try_from(size).is_err() {
-        return Err(merkle_encoding(alloc::format!("{argument}: a tree size is below 2**63")));
+        let bits = u64::from(u64::BITS.saturating_sub(size.leading_zeros()));
+        return Err(MerkleEncodingReason::HeadSize { head: argument.head(), negative: false, bits }.into());
     }
     Ok(TreeHead { root, size })
 }
@@ -598,14 +631,14 @@ fn merkle_verify(
             Profile::Tagged => {
                 let (l, p) = (value(leaf)?, value(proof)?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s, MerkleArgument::Root).map_err(&e)?;
+                    let h = head::<H>(&r, s, HeadArgument::Head).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Tagged::<H>::new(), &h, &l, &p))
                 })
             }
             Profile::Rfc6962 => {
                 let (l, p) = (bytes(leaf)?, value(proof)?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s, MerkleArgument::Root).map_err(&e)?;
+                    let h = head::<H>(&r, s, HeadArgument::Head).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Rfc6962::<H>::new(), &h, &l, &p))
                 })
             }
@@ -633,28 +666,13 @@ fn merkle_consistency_verify(
         let p = value(proof)?;
         let e = merkle_err(py);
         let verdict = with_hasher!(m.alg, H => {
-            let (o, n) = (head::<H>(&or, os, MerkleArgument::OldRoot).map_err(&e)?, head::<H>(&nr, ns, MerkleArgument::NewRoot).map_err(&e)?);
+            let (o, n) = (head::<H>(&or, os, HeadArgument::OldHead).map_err(&e)?, head::<H>(&nr, ns, HeadArgument::NewHead).map_err(&e)?);
             match m.profile {
                 Profile::Tagged => merkle::merkle_consistency_verify(&Tagged::<H>::new(), &o, &n, &p),
                 Profile::Rfc6962 => merkle::merkle_consistency_verify(&Rfc6962::<H>::new(), &o, &n, &p),
             }
         });
         Ok(py_bool(py, verdict.map_err(e)?))
-    })
-}
-
-/// A tree head from its JLVM form `{"root": bytes, "size": n}`, as `(root, size)`.
-#[pyfunction]
-fn merkle_head(hashing: &Bound<'_, PyAny>, form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let py = hashing.py();
-    call(py, || {
-        let m = hashing_of(hashing)?;
-        let v = value(form)?;
-        let (root, size) = with_hasher!(m.alg, H => {
-            let h = TreeHead::<H>::from_value(&v).map_err(merkle_err(py))?;
-            (h.root.as_bytes().to_vec(), h.size)
-        });
-        Ok(py_tuple(py, vec![py_bytes(py, &root), py_u64(py, size)?])?)
     })
 }
 
@@ -674,12 +692,12 @@ fn trie_err<'py>(py: Python<'py>) -> impl Fn(TrieError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-fn trie_encoding(reason: String) -> TrieError {
-    TrieError::Encoding { reason }
-}
-
-fn trie_digest<H: Hasher>(b: &[u8]) -> Result<Digest<H>, TrieError> {
-    digest_of::<H, _>(b, |n| trie_encoding(alloc::format!("a digest is {} bytes, got {n}", H::OUTPUT_SIZE)))
+/// A caller's value hash, by its entry's index: one of the wrong width is `Encoding` naming it.
+fn value_hash<H: Hasher>(b: &[u8], index: usize) -> Result<Digest<H>, TrieError> {
+    digest_of::<H, _>(b, |error| {
+        let subject = TrieDigestSubject::ValueHash { index: index64(index) };
+        TrieEncodingReason::InvalidDigest { subject, error }.into()
+    })
 }
 
 fn trie_hashing_of<'py>(obj: &Bound<'py, PyAny>) -> Result<HashAlgorithm, Fail<'py>> {
@@ -750,7 +768,7 @@ impl PyTrieHashing {
         call(py, || {
             let s = segment(bits, data)?;
             let v = bytes(value_hash)?;
-            let h = with_hasher!(self.alg, H => TrieHashing::<H>::new().leaf(&s, &trie_digest::<H>(&v).map_err(trie_err(py))?).as_bytes().to_vec());
+            let h = with_hasher!(self.alg, H => TrieHashing::<H>::new().leaf(&s, &hashed::<H>(&v).map_err(hash_err(py))?).as_bytes().to_vec());
             Ok(py_bytes(py, &h))
         })
     }
@@ -772,7 +790,7 @@ impl PyTrieHashing {
             let mut reads = Reads::default();
             let (v, l, r) = (reads.optional(value_hash)?, reads.optional(left)?, reads.optional(right)?);
             let h = with_hasher!(self.alg, H => {
-                let d = |b: &Option<Held<'_>>| b.as_ref().map(|b| trie_digest::<H>(reads.get(b))).transpose().map_err(trie_err(py));
+                let d = |b: &Option<Held<'_>>| b.as_ref().map(|b| hashed::<H>(reads.get(b))).transpose().map_err(hash_err(py));
                 let (v, l, r) = (d(&v)?, d(&l)?, d(&r)?);
                 TrieHashing::<H>::new().branch(&s, v.as_ref(), l.as_ref(), r.as_ref()).as_bytes().to_vec()
             });
@@ -906,7 +924,7 @@ fn trie_root(hashing: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>, entries: &Boun
             es.iter().map(|[k, v]| Ok((reads.read(k)?, reads.read(v)?))).collect::<Result<Vec<_>, Fail<'_>>>()?;
         let e = trie_err(py);
         let root = with_hasher!(alg, H => {
-            let typed = held.iter().map(|(k, v)| Ok((reads.get(k), trie_digest::<H>(reads.get(v))?))).collect::<Result<Vec<_>, TrieError>>().map_err(&e)?;
+            let typed = held.iter().enumerate().map(|(i, (k, v))| Ok((reads.get(k), value_hash::<H>(reads.get(v), i)?))).collect::<Result<Vec<_>, TrieError>>().map_err(&e)?;
             py.detach(|| trie::root_from_entries(&TrieHashing::<H>::new(), m, typed)).map_err(e)?.as_bytes().to_vec()
         });
         Ok(py_bytes(py, &root))
@@ -1681,7 +1699,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(merkle_verify_consistency, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_verify, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_consistency_verify, m)?)?;
-    m.add_function(wrap_pyfunction!(merkle_head, m)?)?;
     m.add_function(wrap_pyfunction!(trie_root, m)?)?;
     m.add_function(wrap_pyfunction!(trie_verify, m)?)?;
     m.add_function(wrap_pyfunction!(trie_prefix_verify, m)?)?;
@@ -1721,7 +1738,7 @@ mod tests {
 
     use dilf4s_core::generated::trie::{TrieLeaf, TrieRecord, TrieSegment};
     use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
-    use dilf4s_proofs::trie::{KeyMode, TrieError, TrieHashing, TrieProof, VerifiedProof};
+    use dilf4s_proofs::trie::{KeyMode, TrieError, TrieHashing, TrieKeyReason, TrieProof, VerifiedProof};
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyList};
 
@@ -1809,7 +1826,11 @@ mod tests {
             assert_eq!(said(checked.lookup(&[0x00])), Ok(Said::Absent));
             let long = said(checked.lookup(&[0xa5, 0x00])).err();
             assert_eq!(long, mode.path(&[0xa5, 0x00]).err(), "a key the mode refuses");
-            assert!(matches!(long, Some(TrieError::InvalidKey { .. })), "a key the mode refuses: {long:?}");
+            assert_eq!(
+                long,
+                Some(TrieError::InvalidKey { reason: TrieKeyReason::FixedLength { bytes: 1, actual: 2 } }),
+                "a key the mode refuses"
+            );
             assert_eq!(checked.prefix(&[]), Ok(Some(entry.clone())));
             assert_eq!(checked.prefix(&[0x00]), Ok(Some(alloc::vec![])));
             assert_eq!(checked.range(&[0x00], None), Ok(Some(entry.clone())));

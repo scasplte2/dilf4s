@@ -1,7 +1,8 @@
 package xyz.kd5ujc.accumulators.trie
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
+import xyz.kd5ujc.models.{proofs_errors => wire}
 
 import scodec.bits.ByteVector
 
@@ -58,6 +59,56 @@ object TrieError {
   /** A missing node, by a detached copy of its hash's bytes. */
   def missingNode(hash: ByteVector): TrieError = MissingNode(hash.copy)
 
+  /**
+   * The wire views of the typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native case added here
+   * does not compile until it projects. The family's own view, whose `Encoding` holds a decoder's refusal, follows once
+   * `decode-refusal` holds no free text.
+   */
+  given WireProjection[KeyMode, wire.TrieKeyMode] = {
+    case f: KeyMode.Fixed    => wire.TrieKeyMode.Fixed(f.bytes.toLong)
+    case v: KeyMode.Variable => wire.TrieKeyMode.Variable(v.maxBytes.toLong)
+  }
+
+  private def mode(m: KeyMode): wire.TrieKeyMode = WireProjection[KeyMode, wire.TrieKeyMode].wire(m)
+
+  /** A width's own value stays native: the wire names the bound it breaks, never the caller's number. */
+  given WireProjection[KeyReason, wire.TrieKeyReason] = {
+    case KeyReason.FixedLength(bytes, actual)       => wire.TrieKeyReason.FixedLength(bytes.toLong, actual)
+    case KeyReason.VariableLength(maxBytes, actual) => wire.TrieKeyReason.VariableLength(maxBytes.toLong, actual)
+    case KeyReason.FixedWidth(_, maximum)           => wire.TrieKeyReason.FixedWidth(maximum.toLong)
+    case KeyReason.VariableWidth(_, maximum)        => wire.TrieKeyReason.VariableWidth(maximum.toLong)
+    case KeyReason.StoreMode(store, trie)           => wire.TrieKeyReason.StoreMode(mode(store), mode(trie))
+  }
+
+  given WireProjection[NodeReason, wire.TrieNodeReason] = { case NodeReason.BranchChildren => wire.TrieNodeReason.BranchChildren }
+
+  given WireProjection[ProofReason, wire.TrieProofReason] = {
+    case ProofReason.LeafEnd(bit, m)     => wire.TrieProofReason.LeafEnd(bit, mode(m))
+    case ProofReason.BranchChildren      => wire.TrieProofReason.BranchChildren
+    case ProofReason.BranchValue(bit, m) => wire.TrieProofReason.BranchValue(bit, mode(m))
+    case ProofReason.BranchDepth(bit, m) => wire.TrieProofReason.BranchDepth(bit, mode(m))
+    case ProofReason.IncompleteListing   => wire.TrieProofReason.IncompleteListing
+  }
+
+  given WireProjection[RecordField, wire.TrieRecordField] = {
+    case RecordField.StubHash    => wire.TrieRecordField.StubHash
+    case RecordField.LeafValue   => wire.TrieRecordField.LeafValue
+    case RecordField.BranchValue => wire.TrieRecordField.BranchValue
+  }
+
+  given WireProjection[DigestSubject, wire.TrieDigestSubject] = {
+    case DigestSubject.Root => wire.TrieDigestSubject.Root
+    case DigestSubject.Record(index, field) =>
+      wire.TrieDigestSubject.Record(index.toLong, WireProjection[RecordField, wire.TrieRecordField].wire(field))
+    case DigestSubject.ValueHash(index) => wire.TrieDigestSubject.ValueHash(index.toLong)
+  }
+
+  given WireProjection[Query, wire.TrieQuery] = {
+    case Query.Key    => wire.TrieQuery.Key
+    case Query.Prefix => wire.TrieQuery.Prefix
+    case Query.Range  => wire.TrieQuery.Range
+  }
+
   /** A key, or a key mode, invalid for the mode's limits. */
   enum KeyReason {
 
@@ -97,35 +148,27 @@ object TrieError {
   /** A partial trie that breaks the mode's structural rules (docs/specs/trie.md §4 step 2). */
   enum ProofReason {
 
-    /** A leaf segment of `bits` bits that passes the mode's longest key from where it starts. */
-    case LeafSegment(bits: Long, mode: KeyMode)
-
-    /** A branch segment of `bits` bits that leaves no bit for a child under the mode. */
-    case BranchSegment(bits: Long, mode: KeyMode)
-
-    /** A leaf ending at `bit`, which is no key length of the mode. */
+    /** A leaf ending at `bit` (saturated at `Long.MaxValue`), which is no key length of the mode. */
     case LeafEnd(bit: Long, mode: KeyMode)
 
     /** A branch with fewer than two children and no value, or no child at all. */
     case BranchChildren
 
-    /** A branch value at `bit`, where the mode holds none. */
+    /** A branch value at `bit` (where its segment ends, saturated), where the mode holds none. */
     case BranchValue(bit: Long, mode: KeyMode)
 
-    /** A branch at `bit`, where the mode's keys have ended. */
+    /** A branch at `bit` (where its segment ends, saturated), where the mode's keys have ended: no bit is left for a child. */
     case BranchDepth(bit: Long, mode: KeyMode)
 
     /** A trie's own full listing that reaches a stub: its nodes are inconsistent. */
     case IncompleteListing
 
     def message: String = this match {
-      case LeafSegment(bits, mode)   => s"a leaf segment of $bits bits passes $mode"
-      case BranchSegment(bits, mode) => s"a branch segment of $bits bits passes $mode"
-      case LeafEnd(bit, mode)        => s"leaf ends at bit $bit, invalid for $mode"
-      case BranchChildren            => "branch needs two children, or one child and a value"
-      case BranchValue(bit, mode)    => s"branch value at bit $bit is invalid for $mode"
-      case BranchDepth(bit, mode)    => s"branch at bit $bit exceeds $mode"
-      case IncompleteListing         => "full listing must cover the trie"
+      case LeafEnd(bit, mode)     => s"leaf ends at bit $bit, invalid for $mode"
+      case BranchChildren         => "branch needs two children, or one child and a value"
+      case BranchValue(bit, mode) => s"branch value at bit $bit is invalid for $mode"
+      case BranchDepth(bit, mode) => s"branch at bit $bit exceeds $mode"
+      case IncompleteListing      => "full listing must cover the trie"
     }
   }
 

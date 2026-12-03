@@ -543,9 +543,9 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         Err(JlvmError::Crypto {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
-                cause: CryptoCause::PoseidonMerkle {
+                cause: Box::new(CryptoCause::PoseidonMerkle {
                     error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
-                },
+                }),
                 role: Role::Index,
             },
         })
@@ -560,7 +560,7 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         Err(JlvmError::Crypto {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
-                cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } },
+                cause: Box::new(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } }),
                 role: Role::Depth,
             },
         })

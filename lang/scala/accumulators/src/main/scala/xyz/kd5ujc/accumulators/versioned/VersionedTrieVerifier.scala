@@ -79,12 +79,12 @@ object VersionedTrieVerifier {
       top     <- verified(VersionedTrie.topMode, root, ProofPart.Top)(Some(proof.top))
       vkey    <- VersionKey[V].keyOf(proof.head.version)
       _ <- List(
-        VersionedTrie.VersionSlot -> vkey,
-        VersionedTrie.StateSlot   -> proof.head.stateRoot.bytes,
-        VersionedTrie.HistorySlot -> proof.head.historyRoot.bytes
+        (VtTopSlot.Version, VersionedTrie.VersionSlot, vkey),
+        (VtTopSlot.StateRoot, VersionedTrie.StateSlot, proof.head.stateRoot.bytes),
+        (VtTopSlot.HistoryRoot, VersionedTrie.HistorySlot, proof.head.historyRoot.bytes)
       ).traverse_ {
-        case (slot, value) =>
-          top.lookup(slot.bits) match {
+        case (slot, key, value) =>
+          top.lookup(key.bits) match {
             case Lookup.Present(h) if h == VersionedTrie.bytesHash[H](value) => ().asRight[VersionedTrieError]
             case Lookup.NotCovered => VersionedTrieError.NotCovered(ProofQuery.TopSlot(slot)).asLeft[Unit]
             case _                 => VersionedTrieError.Malformed(MalformedReason.WrongTopSlot(slot)).asLeft[Unit]
@@ -161,13 +161,16 @@ object VersionedTrieVerifier {
       state <- verified(VersionedTrie.stateMode, head.stateRoot, ProofPart.State)(proof.state)
     } yield new VerifiedState[H](state)
 
-  /** Whether version `u` was committed by the head: its state root, or `None` if it provably never was. */
+  /**
+   * Whether version `u` was committed by the head: its state root, or `None` if it provably never was. The version asked
+   * is a caller's argument, so its key is checked before the proof is bound (conformance.md section 5, stage 1).
+   */
   def verifyVersion[V: VersionKey, H: TrieHashing](
     root:  Digest[H],
     proof: VersionedTrieProof[V, H],
     u:     V
   ): Either[VersionedTrieError, Option[Digest[H]]] =
-    bind(root, proof).flatMap(versionRoot(_, proof, u))
+    VersionKey[V].keyOf(u) >> bind(root, proof).flatMap(versionRoot(_, proof, u))
 
   /** The state of a past version `u`: the history trie gives its state root, which the state part is checked against. */
   def verifyHistoricalKey[V: VersionKey, H: TrieHashing](
@@ -176,8 +179,9 @@ object VersionedTrieVerifier {
     u:     V
   ): Either[VersionedTrieError, VerifiedState[H]] =
     for {
-      head  <- bind(root, proof)
+      // the version asked before the proof is bound: a caller's argument (stage 1)
       uk    <- VersionKey[V].keyOf(u)
+      head  <- bind(root, proof)
       s     <- versionRoot(head, proof, u).flatMap(_.toRight(VersionedTrieError.UnknownVersion(versionHex(uk))))
       state <- verified(VersionedTrie.stateMode, s, ProofPart.State)(proof.state)
     } yield new VerifiedState[H](state)
@@ -191,14 +195,15 @@ object VersionedTrieVerifier {
     T:          TrieHashing[H]
   ): Either[VersionedTrieError, Boolean] =
     for {
-      head <- bind(root, proof)
-      hist <- history(head, proof)
-      fk   <- V.keyOf(from)
-      uk   <- until.traverse(V.keyOf)
+      // the query's versions and the claims' before the proof is bound: a caller's arguments (stage 1)
+      fk       <- V.keyOf(from)
+      uk       <- until.traverse(V.keyOf)
+      expected <- claimed.traverse { case (v, s) => V.keyOf(v).map(k => k.bits -> VersionedTrie.bytesHash[H](s.bytes)) }
+      head     <- bind(root, proof)
+      hist     <- history(head, proof)
       listing <- hist
         .range(fk.bits, uk.map(_.bits))
         .toRight(VersionedTrieError.NotCovered(ProofQuery.Versions(fk, uk)))
-      expected <- claimed.traverse { case (v, s) => V.keyOf(v).map(k => k.bits -> VersionedTrie.bytesHash[H](s.bytes)) }
     } yield listing == expected
 
   /**
@@ -211,9 +216,10 @@ object VersionedTrieVerifier {
     T:          TrieHashing[H]
   ): Either[VersionedTrieError, Option[(V, Digest[H])]] =
     for {
+      // the version asked before the proof is bound: a caller's argument (stage 1)
+      tkey <- V.keyOf(t)
       head <- bind(root, proof)
       hist <- history(head, proof)
-      tkey <- V.keyOf(t)
       bound = (tkey :+ 0x00.toByte).bits
       found <- proof.at.traverse { at =>
         (V.keyOf(at.version), at.stateRoot.toRight(VersionedTrieError.Malformed(MalformedReason.MissingAsOfStateRoot))).tupled.flatMap {

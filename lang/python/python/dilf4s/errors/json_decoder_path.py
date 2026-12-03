@@ -3,6 +3,8 @@
 Where a JSON decoder refused, from the root.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

@@ -3,6 +3,8 @@
 Malformed sigma input (sigma.md section 6). A well-formed proof that fails is a result (false), never one of these.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

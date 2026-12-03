@@ -72,7 +72,7 @@ reference store's `CommitRewrite`, `NotRetained` and `VersionConflict`) is its v
 with no `0x`, never truncated and never the bytes (`proofs-errors.cddl`, `version-key-hex`). It is bounded: every
 implementation checks each key it encodes is exactly `w` bytes, `w` at most 1024 (the history trie is `fixed(w)`,
 `trie.md` §1), a version key of the caller's own included, before a refusal names it, so the text is at most 2048
-characters and no caller can lengthen it. The fields of `VersionNotIncreasing` and `UnknownVersion` are normative
+characters and no caller can lengthen it; the schema states the bound, so a decoded refusal holds no longer one. The fields of `VersionNotIncreasing` and `UnknownVersion` are normative
 (`conformance.md` §3); the `versionErrors` vectors pin them at widths 8, 32 and 1024. Besides the default key, every
 implementation has the **bytes key** of a width `w` from 1 to 1024, whose version is its own key (Scala
 `VersionKey.bytes`, Rust `BytesKey`, TypeScript `VersionKey.bytes`), which those vectors use at the wide widths.

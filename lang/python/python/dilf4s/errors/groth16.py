@@ -4,6 +4,8 @@ A Groth16 refusal (zk.md section 2): a wrong shape; a point off the curve, outsi
 input not in Fr; the pairing equation failing; or a wrapper's framing (SP1's selector, exit code or VK root).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

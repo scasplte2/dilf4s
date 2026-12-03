@@ -4,16 +4,18 @@
 //! is a forward pass for depths and structure, and a backward pass for hashes; queries walk with explicit stacks.
 //! Nothing recurses on the proof's depth.
 
-use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use dilf4s_core::codec::{Codec, over_weight};
+use dilf4s_core::codec::{Codec, ModelError, over_weight};
 use dilf4s_core::generated::trie::{TRIE_PROOF, TrieBranch, TrieChildren, TrieLeaf, TrieRecord, TrieSegment, TrieStub};
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
-use super::{KeyMode, Lookup, TrieError, TrieHashing, encoding, valid_branch};
+use super::{
+    KeyMode, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieKeyMode, TrieProofReason,
+    TrieRecordField, undecodable, valid_branch,
+};
 use core::cmp::Ordering;
 
 use crate::bits::{Bits, intersects};
@@ -43,15 +45,21 @@ struct Open {
     left_done: bool,
 }
 
-fn digest<H: Hasher>(bytes: &[u8]) -> Result<Digest<H>, TrieError> {
-    Digest::<H>::from_slice(bytes).map_err(encoding)
+/// The digest in field `field` of the record at pre-order `index`, or `Encoding` naming them.
+fn digest<H: Hasher>(index: usize, field: TrieRecordField, bytes: &[u8]) -> Result<Digest<H>, TrieError> {
+    Digest::<H>::from_slice(bytes).map_err(|error| {
+        let subject = TrieDigestSubject::Record { index: crate::index64(index), field };
+        TrieEncodingReason::InvalidDigest { subject, error }.into()
+    })
 }
 
-/// A wire segment as bits: `len(b) == ceil(n / 8)` and zero padding.
+/// A wire segment as bits: first `len(b) == ceil(n / 8)` (`SegmentLength`), then zero padding (`SegmentPadding`).
 fn segment(w: &TrieSegment) -> Result<Bits, TrieError> {
-    Bits::from_padded(w.n, w.b.clone()).ok_or_else(|| {
-        encoding(alloc::format!("segment of {} bits in {} bytes, or with non-zero padding bits", w.n, w.b.len()))
-    })
+    let bytes = crate::index64(w.b.len());
+    if bytes != w.n.div_ceil(8) {
+        return Err(TrieEncodingReason::SegmentLength { bits: w.n, bytes }.into());
+    }
+    Bits::from_padded(w.n, w.b.clone()).ok_or_else(|| TrieEncodingReason::SegmentPadding.into())
 }
 
 /// The weight of the value `records` encode (`trie-proof`, as [`Value::weight`] counts it), if at most `limit`; the
@@ -80,13 +88,11 @@ fn wire_segment(bits: &Bits) -> TrieSegment {
     TrieSegment { n: bits.len(), b: bits.padded_bytes().to_vec() }
 }
 
-fn set_child<H: Hasher>(nodes: &mut [Node<H>], parent: usize, child: usize, left: bool) -> Result<(), TrieError> {
-    match nodes.get_mut(parent) {
-        Some(Node::Branch { left: l, right: r, .. }) => {
-            *(if left { l } else { r }) = Some(child);
-            Ok(())
-        }
-        _ => Err(encoding("decoder state: an open record is not a branch")),
+/// Gives the branch at `parent` its `left` or right child. An open record is always a branch: it is opened only right
+/// after its branch node is pushed, so there is nothing else to set.
+fn set_child<H: Hasher>(nodes: &mut [Node<H>], parent: usize, child: usize, left: bool) {
+    if let Some(Node::Branch { left: l, right: r, .. }) = nodes.get_mut(parent) {
+        *(if left { l } else { r }) = Some(child);
     }
 }
 
@@ -109,7 +115,8 @@ impl<H: Hasher> TrieProof<H> {
     /// Decodes a canonical `trie-proof` value (`shared/schemas/trie.cddl`). A value heavier than
     /// [`crate::MAX_PROOF_WEIGHT`] is `Encoding`, refused before it is decoded.
     pub fn from_value(value: &Value) -> Result<Self, TrieError> {
-        let records = TRIE_PROOF.decode_within(value, crate::MAX_PROOF_WEIGHT).map_err(encoding)?;
+        let records =
+            TRIE_PROOF.decode_within(value, crate::MAX_PROOF_WEIGHT).map_err(|f| undecodable(ModelError::Decode(f)))?;
         Self::rebuilt(&records)
     }
 
@@ -119,7 +126,7 @@ impl<H: Hasher> TrieProof<H> {
     /// their value, counted ([`records_weight`]) before a record is checked or a node built.
     pub fn from_records(records: &[TrieRecord]) -> Result<Self, TrieError> {
         if records_weight(records, crate::MAX_PROOF_WEIGHT).is_none() {
-            return Err(encoding(over_weight(crate::MAX_PROOF_WEIGHT)));
+            return Err(undecodable(ModelError::Decode(over_weight(crate::MAX_PROOF_WEIGHT))));
         }
         Self::rebuilt(records)
     }
@@ -131,13 +138,18 @@ impl<H: Hasher> TrieProof<H> {
         let mut finished = false;
         for record in records {
             if finished {
-                return Err(encoding("trailing proof records"));
+                return Err(TrieEncodingReason::TrailingRecords.into());
             }
             let index = nodes.len();
             match record {
-                TrieRecord::TrieStub(TrieStub { h }) => nodes.push(Node::Stub(digest(h)?)),
+                TrieRecord::TrieStub(TrieStub { h }) => {
+                    nodes.push(Node::Stub(digest(index, TrieRecordField::StubHash, h)?));
+                }
                 TrieRecord::TrieLeaf(TrieLeaf { s, v }) => {
-                    nodes.push(Node::Leaf { segment: segment(s)?, value: digest(v)? });
+                    nodes.push(Node::Leaf {
+                        segment: segment(s)?,
+                        value: digest(index, TrieRecordField::LeafValue, v)?,
+                    });
                 }
                 TrieRecord::TrieBranch(TrieBranch { s, v, c }) => {
                     let (want_left, want_right) = match c {
@@ -145,11 +157,14 @@ impl<H: Hasher> TrieProof<H> {
                         TrieChildren::Right => (false, true),
                         TrieChildren::Both => (true, true),
                     };
-                    let value = v.as_deref().map(digest).transpose()?;
+                    // in the record's field order, as every SDK checks it: the segment, the value's digest, then the
+                    // branch invariant
+                    let segment = segment(s)?;
+                    let value = v.as_deref().map(|v| digest(index, TrieRecordField::BranchValue, v)).transpose()?;
                     if !valid_branch(value.is_some(), u8::from(want_left).saturating_add(u8::from(want_right))) {
-                        return Err(encoding("branch needs two children, or one child and a value"));
+                        return Err(TrieEncodingReason::BranchChildren.into());
                     }
-                    nodes.push(Node::Branch { segment: segment(s)?, value, left: None, right: None });
+                    nodes.push(Node::Branch { segment, value, left: None, right: None });
                     stack.push(Open { index, want_left, want_right, left_done: false });
                     continue;
                 }
@@ -162,14 +177,14 @@ impl<H: Hasher> TrieProof<H> {
                     break;
                 };
                 if open.want_left && !open.left_done {
-                    set_child(&mut nodes, open.index, child, true)?;
+                    set_child(&mut nodes, open.index, child, true);
                     open.left_done = true;
                     if open.want_right {
                         stack.push(open);
                         break;
                     }
                 } else {
-                    set_child(&mut nodes, open.index, child, false)?;
+                    set_child(&mut nodes, open.index, child, false);
                 }
                 child = open.index;
             }
@@ -177,7 +192,7 @@ impl<H: Hasher> TrieProof<H> {
         if finished || records.is_empty() {
             Ok(Self { nodes })
         } else {
-            Err(encoding("proof ended with unfinished branches"))
+            Err(TrieEncodingReason::UnfinishedBranches.into())
         }
     }
 
@@ -207,7 +222,7 @@ impl<H: Hasher> TrieProof<H> {
     /// A proof heavier than [`crate::MAX_PROOF_WEIGHT`], which every verifier would refuse, is never emitted:
     /// `TooLarge`.
     pub fn to_value(&self) -> Result<Value, TrieError> {
-        let v = TRIE_PROOF.encode(&self.to_records()).map_err(encoding)?;
+        let v = TRIE_PROOF.encode(&self.to_records()).map_err(|e| undecodable(ModelError::Canonical(e)))?;
         if v.weight() > crate::MAX_PROOF_WEIGHT {
             return Err(TrieError::TooLarge { limit: crate::MAX_PROOF_WEIGHT });
         }
@@ -250,6 +265,7 @@ impl<H: Hasher> TrieProof<H> {
             return Ok(hashing.empty());
         }
         let max = mode.max_bits();
+        let refused = |reason: TrieProofReason| Err(TrieError::InvalidProof { reason });
         // forward: the bit depth each node starts at, and the structural rules, in pre-order
         let mut depth: Vec<u64> = vec![0; self.nodes.len()];
         for (i, node) in self.nodes.iter().enumerate() {
@@ -257,31 +273,23 @@ impl<H: Hasher> TrieProof<H> {
             match node {
                 Node::Stub(_) => {}
                 Node::Leaf { segment, .. } => {
-                    let end = at.saturating_add(segment.len());
-                    let ok = if mode.allows_branch_values() { end <= max && end % 8 == 0 } else { end == max };
+                    let end = bit(at, segment);
+                    let ok = if mode.allows_branch_values() { end <= max && end.is_multiple_of(8) } else { end == max };
                     if !ok {
-                        return Err(TrieError::InvalidProof {
-                            reason: alloc::format!("leaf ends at bit {end}, invalid for {mode}"),
-                        });
+                        return refused(TrieProofReason::LeafEnd { bit: end, mode: TrieKeyMode::from(mode) });
                     }
                 }
                 Node::Branch { segment, value, left, right } => {
-                    let here = at.saturating_add(segment.len());
+                    let here = bit(at, segment);
                     let children = u8::from(left.is_some()).saturating_add(u8::from(right.is_some()));
                     if !valid_branch(value.is_some(), children) {
-                        return Err(TrieError::InvalidProof {
-                            reason: String::from("branch needs two children, or one child and a value"),
-                        });
+                        return refused(TrieProofReason::BranchChildren);
                     }
-                    if value.is_some() && (!mode.allows_branch_values() || here % 8 != 0 || here > max) {
-                        return Err(TrieError::InvalidProof {
-                            reason: alloc::format!("branch value at bit {here} is invalid for {mode}"),
-                        });
+                    if value.is_some() && (!mode.allows_branch_values() || !here.is_multiple_of(8) || here > max) {
+                        return refused(TrieProofReason::BranchValue { bit: here, mode: TrieKeyMode::from(mode) });
                     }
                     if here.saturating_add(1) > max {
-                        return Err(TrieError::InvalidProof {
-                            reason: alloc::format!("branch at bit {here} exceeds {mode}"),
-                        });
+                        return refused(TrieProofReason::BranchDepth { bit: here, mode: TrieKeyMode::from(mode) });
                     }
                     for c in [left, right].into_iter().flatten() {
                         if let Some(d) = depth.get_mut(*c) {
@@ -291,33 +299,36 @@ impl<H: Hasher> TrieProof<H> {
                 }
             }
         }
-        // backward: every child's hash is ready before its parent's
+        // backward: every child's hash is ready before its parent's, since the decoder places every child after its
+        // parent; the last node hashed is the first, the root
         let mut hashes: Vec<Option<Digest<H>>> = vec![None; self.nodes.len()];
+        let mut root = hashing.empty();
         for (i, node) in self.nodes.iter().enumerate().rev() {
             let h = match node {
                 Node::Stub(h) => h.clone(),
                 Node::Leaf { segment, value } => hashing.leaf(segment, value),
                 Node::Branch { segment, value, left, right } => {
-                    let mut take = |c: &Option<usize>| -> Result<Option<Digest<H>>, TrieError> {
-                        c.map(|c| {
-                            hashes
-                                .get_mut(c)
-                                .and_then(Option::take)
-                                .ok_or_else(|| encoding("a child precedes its parent"))
-                        })
-                        .transpose()
-                    };
-                    let (l, r) = (take(left)?, take(right)?);
+                    let mut take = |c: &Option<usize>| c.and_then(|c| hashes.get_mut(c).and_then(Option::take));
+                    let (l, r) = (take(left), take(right));
                     hashing.branch(segment, value.as_ref(), l.as_ref(), r.as_ref())
                 }
             };
-            if let Some(slot) = hashes.get_mut(i) {
-                *slot = Some(h);
+            match hashes.get_mut(i) {
+                Some(slot) if i > 0 => *slot = Some(h),
+                _ => root = h,
             }
         }
-        hashes.into_iter().next().flatten().ok_or_else(|| encoding("no top node"))
+        Ok(root)
     }
 }
+
+/// The bit a node's segment ends at, counted from the top and saturated at 2^63 - 1 (`trie-proof-reason`).
+fn bit(at: u64, segment: &Bits) -> u64 {
+    at.saturating_add(segment.len()).min(MAX_BIT)
+}
+
+/// The largest bit position a refusal names.
+const MAX_BIT: u64 = i64::MAX.unsigned_abs();
 
 /// Where the keys starting with a prefix are in a proof.
 enum Located {

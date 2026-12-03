@@ -4,6 +4,8 @@ Why a state key or namespace was refused, in the order of versioned-trie.md sect
 or not at all when it was refused before it was read, and a segment by its position, never its text.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

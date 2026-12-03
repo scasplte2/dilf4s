@@ -9,6 +9,485 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/storeerrors"
 )
 
+// MerkleDigestSubject is `merkle-digest-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleDigestSubjectKind).
+//
+// Which of a Merkle call's digests is refused: a proof path's element by its index, a caller's leaf hash by its index in
+// the list of leaves, the leaf hash an inclusion is checked for, or a trusted root (a head's root is its call's root:
+// `merkle_verify`'s head is `root`, `merkle_consistency_verify`'s heads `oldRoot` and `newRoot`).
+type MerkleDigestSubject interface {
+	error
+	// Kind is the error's kind.
+	Kind() MerkleDigestSubjectKind
+	isMerkleDigestSubject()
+}
+
+// A proof path's element.
+type MerkleDigestSubjectPath struct {
+	// Its index, from 0.
+	Index uint64
+}
+
+// Kind is MerkleDigestSubjectKindPath.
+func (MerkleDigestSubjectPath) Kind() MerkleDigestSubjectKind {
+	return MerkleDigestSubjectKindPath
+}
+
+func (MerkleDigestSubjectPath) isMerkleDigestSubject() {}
+
+// Error is the kind and its fields.
+func (e MerkleDigestSubjectPath) Error() string {
+	return fmt.Sprintf("Path (index: %v)", e.Index)
+}
+
+// A caller's leaf hash.
+type MerkleDigestSubjectLeafHashes struct {
+	// Its index in the list of leaves, from 0.
+	Index uint64
+}
+
+// Kind is MerkleDigestSubjectKindLeafHashes.
+func (MerkleDigestSubjectLeafHashes) Kind() MerkleDigestSubjectKind {
+	return MerkleDigestSubjectKindLeafHashes
+}
+
+func (MerkleDigestSubjectLeafHashes) isMerkleDigestSubject() {}
+
+// Error is the kind and its fields.
+func (e MerkleDigestSubjectLeafHashes) Error() string {
+	return fmt.Sprintf("LeafHashes (index: %v)", e.Index)
+}
+
+// The leaf hash an inclusion is checked for.
+type MerkleDigestSubjectLeafHash struct{}
+
+// Kind is MerkleDigestSubjectKindLeafHash.
+func (MerkleDigestSubjectLeafHash) Kind() MerkleDigestSubjectKind {
+	return MerkleDigestSubjectKindLeafHash
+}
+
+func (MerkleDigestSubjectLeafHash) isMerkleDigestSubject() {}
+
+// Error is the kind and its fields.
+func (MerkleDigestSubjectLeafHash) Error() string {
+	return "LeafHash"
+}
+
+// The trusted root.
+type MerkleDigestSubjectRoot struct{}
+
+// Kind is MerkleDigestSubjectKindRoot.
+func (MerkleDigestSubjectRoot) Kind() MerkleDigestSubjectKind {
+	return MerkleDigestSubjectKindRoot
+}
+
+func (MerkleDigestSubjectRoot) isMerkleDigestSubject() {}
+
+// Error is the kind and its fields.
+func (MerkleDigestSubjectRoot) Error() string {
+	return "Root"
+}
+
+// The trusted old root.
+type MerkleDigestSubjectOldRoot struct{}
+
+// Kind is MerkleDigestSubjectKindOldRoot.
+func (MerkleDigestSubjectOldRoot) Kind() MerkleDigestSubjectKind {
+	return MerkleDigestSubjectKindOldRoot
+}
+
+func (MerkleDigestSubjectOldRoot) isMerkleDigestSubject() {}
+
+// Error is the kind and its fields.
+func (MerkleDigestSubjectOldRoot) Error() string {
+	return "OldRoot"
+}
+
+// The trusted new root.
+type MerkleDigestSubjectNewRoot struct{}
+
+// Kind is MerkleDigestSubjectKindNewRoot.
+func (MerkleDigestSubjectNewRoot) Kind() MerkleDigestSubjectKind {
+	return MerkleDigestSubjectKindNewRoot
+}
+
+func (MerkleDigestSubjectNewRoot) isMerkleDigestSubject() {}
+
+// Error is the kind and its fields.
+func (MerkleDigestSubjectNewRoot) Error() string {
+	return "NewRoot"
+}
+
+// EncodeMerkleDigestSubject is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of MerkleDigestSubject held by value, is a TypeMismatch.
+func EncodeMerkleDigestSubject(x MerkleDigestSubject, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case MerkleDigestSubjectPath:
+		f0, err := core.EncodeLiteralText("Path", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case MerkleDigestSubjectLeafHashes:
+		f0, err := core.EncodeLiteralText("LeafHashes", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case MerkleDigestSubjectLeafHash:
+		f0, err := core.EncodeLiteralText("LeafHash", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case MerkleDigestSubjectRoot:
+		f0, err := core.EncodeLiteralText("Root", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case MerkleDigestSubjectOldRoot:
+		f0, err := core.EncodeLiteralText("OldRoot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case MerkleDigestSubjectNewRoot:
+		f0, err := core.EncodeLiteralText("NewRoot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("MerkleDigestSubject")
+}
+
+// DecodeMerkleDigestSubject is the MerkleDigestSubject that v is, by its "kind" first.
+func DecodeMerkleDigestSubject(v core.Value) (MerkleDigestSubject, error) {
+	i, err := core.KindOf(v, []string{"Path", "LeafHashes", "LeafHash", "Root", "OldRoot", "NewRoot"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleDigestSubjectPath{Index: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleDigestSubjectLeafHashes{Index: f0}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MerkleDigestSubjectLeafHash{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MerkleDigestSubjectRoot{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MerkleDigestSubjectOldRoot{}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MerkleDigestSubjectNewRoot{}, nil
+	}
+}
+
+// MerkleDigestSubjectKind is `merkle-digest-subject-kind` (shared/schemas/proofs-errors.cddl).
+type MerkleDigestSubjectKind string
+
+// MerkleDigestSubjectKindPath is the text "Path".
+const MerkleDigestSubjectKindPath MerkleDigestSubjectKind = "Path"
+
+// MerkleDigestSubjectKindLeafHashes is the text "LeafHashes".
+const MerkleDigestSubjectKindLeafHashes MerkleDigestSubjectKind = "LeafHashes"
+
+// MerkleDigestSubjectKindLeafHash is the text "LeafHash".
+const MerkleDigestSubjectKindLeafHash MerkleDigestSubjectKind = "LeafHash"
+
+// MerkleDigestSubjectKindRoot is the text "Root".
+const MerkleDigestSubjectKindRoot MerkleDigestSubjectKind = "Root"
+
+// MerkleDigestSubjectKindOldRoot is the text "OldRoot".
+const MerkleDigestSubjectKindOldRoot MerkleDigestSubjectKind = "OldRoot"
+
+// MerkleDigestSubjectKindNewRoot is the text "NewRoot".
+const MerkleDigestSubjectKindNewRoot MerkleDigestSubjectKind = "NewRoot"
+
+// Valid reports whether x is a member of MerkleDigestSubjectKind.
+func (x MerkleDigestSubjectKind) Valid() bool {
+	switch x {
+	case MerkleDigestSubjectKindPath, MerkleDigestSubjectKindLeafHashes, MerkleDigestSubjectKindLeafHash, MerkleDigestSubjectKindRoot, MerkleDigestSubjectKindOldRoot, MerkleDigestSubjectKindNewRoot:
+		return true
+	}
+	return false
+}
+
+// AllMerkleDigestSubjectKind is every member of MerkleDigestSubjectKind, in schema order: a fresh slice.
+func AllMerkleDigestSubjectKind() []MerkleDigestSubjectKind {
+	return []MerkleDigestSubjectKind{MerkleDigestSubjectKindPath, MerkleDigestSubjectKindLeafHashes, MerkleDigestSubjectKindLeafHash, MerkleDigestSubjectKindRoot, MerkleDigestSubjectKindOldRoot, MerkleDigestSubjectKindNewRoot}
+}
+
+// EncodeMerkleDigestSubjectKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeMerkleDigestSubjectKind(x MerkleDigestSubjectKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "MerkleDigestSubjectKind", at)
+}
+
+// DecodeMerkleDigestSubjectKind is the member of MerkleDigestSubjectKind that v is.
+func DecodeMerkleDigestSubjectKind(v core.Value) (MerkleDigestSubjectKind, error) {
+	return core.DecodeTextChoice(v, MerkleDigestSubjectKind.Valid)
+}
+
+// MerkleEncodingReason is `merkle-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleEncodingReasonKind).
+//
+// Why a Merkle proof, digest or head is malformed.
+type MerkleEncodingReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() MerkleEncodingReasonKind
+	isMerkleEncodingReason()
+}
+
+// A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+type MerkleEncodingReasonValue struct {
+	// The codec's refusal.
+	Cause core.DecodeRefusal
+}
+
+// Kind is MerkleEncodingReasonKindValue.
+func (MerkleEncodingReasonValue) Kind() MerkleEncodingReasonKind {
+	return MerkleEncodingReasonKindValue
+}
+
+func (MerkleEncodingReasonValue) isMerkleEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e MerkleEncodingReasonValue) Error() string {
+	return fmt.Sprintf("Value (cause: %v)", e.Cause)
+}
+
+// A digest of the wrong width for the hash.
+type MerkleEncodingReasonInvalidDigest struct {
+	// Which digest.
+	Subject MerkleDigestSubject
+
+	// The hash family's refusal (InvalidLength).
+	Err core.HashError
+}
+
+// Kind is MerkleEncodingReasonKindInvalidDigest.
+func (MerkleEncodingReasonInvalidDigest) Kind() MerkleEncodingReasonKind {
+	return MerkleEncodingReasonKindInvalidDigest
+}
+
+func (MerkleEncodingReasonInvalidDigest) isMerkleEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e MerkleEncodingReasonInvalidDigest) Error() string {
+	return fmt.Sprintf("InvalidDigest (subject: %v, error: %v)", e.Subject, e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e MerkleEncodingReasonInvalidDigest) Unwrap() error {
+	return e.Err
+}
+
+// A head's size outside the tree-index range, 0 to 2^63 - 1.
+type MerkleEncodingReasonHeadSize struct {
+	// Which head.
+	Head MerkleHead
+
+	// Whether the size is negative.
+	Negative bool
+
+	// The size's bit length (of its magnitude), never its digits.
+	Bits uint64
+}
+
+// Kind is MerkleEncodingReasonKindHeadSize.
+func (MerkleEncodingReasonHeadSize) Kind() MerkleEncodingReasonKind {
+	return MerkleEncodingReasonKindHeadSize
+}
+
+func (MerkleEncodingReasonHeadSize) isMerkleEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e MerkleEncodingReasonHeadSize) Error() string {
+	return fmt.Sprintf("HeadSize (head: %v, negative: %v, bits: %v)", e.Head, e.Negative, e.Bits)
+}
+
+// EncodeMerkleEncodingReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of MerkleEncodingReason held by value, is a TypeMismatch.
+func EncodeMerkleEncodingReason(x MerkleEncodingReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case MerkleEncodingReasonValue:
+		f0, err := core.EncodeLiteralText("Value", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDecodeRefusal(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case MerkleEncodingReasonInvalidDigest:
+		f0, err := core.EncodeLiteralText("InvalidDigest", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeMerkleDigestSubject(e.Subject, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeHashError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("error", f2))
+	case MerkleEncodingReasonHeadSize:
+		f0, err := core.EncodeLiteralText("HeadSize", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeMerkleHead(e.Head, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeBool(e.Negative, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("head", f1), core.Req("negative", f2), core.Req("bits", f3))
+	}
+	return core.Value{}, core.NoAlternative("MerkleEncodingReason")
+}
+
+// DecodeMerkleEncodingReason is the MerkleEncodingReason that v is, by its "kind" first.
+func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
+	i, err := core.KindOf(v, []string{"Value", "InvalidDigest", "HeadSize"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleEncodingReasonValue{Cause: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "subject", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "subject", DecodeMerkleDigestSubject)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "error", core.DecodeHashError)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleEncodingReasonInvalidDigest{Subject: f0, Err: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "head", "negative", "bits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "head", DecodeMerkleHead)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "negative", core.DecodeBool)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleEncodingReasonHeadSize{Head: f0, Negative: f1, Bits: f2}, nil
+	}
+}
+
+// MerkleEncodingReasonKind is `merkle-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
+type MerkleEncodingReasonKind string
+
+// MerkleEncodingReasonKindValue is the text "Value".
+const MerkleEncodingReasonKindValue MerkleEncodingReasonKind = "Value"
+
+// MerkleEncodingReasonKindInvalidDigest is the text "InvalidDigest".
+const MerkleEncodingReasonKindInvalidDigest MerkleEncodingReasonKind = "InvalidDigest"
+
+// MerkleEncodingReasonKindHeadSize is the text "HeadSize".
+const MerkleEncodingReasonKindHeadSize MerkleEncodingReasonKind = "HeadSize"
+
+// Valid reports whether x is a member of MerkleEncodingReasonKind.
+func (x MerkleEncodingReasonKind) Valid() bool {
+	switch x {
+	case MerkleEncodingReasonKindValue, MerkleEncodingReasonKindInvalidDigest, MerkleEncodingReasonKindHeadSize:
+		return true
+	}
+	return false
+}
+
+// AllMerkleEncodingReasonKind is every member of MerkleEncodingReasonKind, in schema order: a fresh slice.
+func AllMerkleEncodingReasonKind() []MerkleEncodingReasonKind {
+	return []MerkleEncodingReasonKind{MerkleEncodingReasonKindValue, MerkleEncodingReasonKindInvalidDigest, MerkleEncodingReasonKindHeadSize}
+}
+
+// EncodeMerkleEncodingReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeMerkleEncodingReasonKind(x MerkleEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "MerkleEncodingReasonKind", at)
+}
+
+// DecodeMerkleEncodingReasonKind is the member of MerkleEncodingReasonKind that v is.
+func DecodeMerkleEncodingReasonKind(v core.Value) (MerkleEncodingReasonKind, error) {
+	return core.DecodeTextChoice(v, MerkleEncodingReasonKind.Valid)
+}
+
 // MerkleError is `merkle-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleErrorKind).
 //
 // Why a Merkle proof failed. InvalidProof and RootMismatch are a well-formed proof that proves something else; the
@@ -64,8 +543,8 @@ func (e MerkleErrorInvalidSizes) Error() string {
 
 // A path of the wrong length for its sizes, or an empty-tree case that does not hold.
 type MerkleErrorInvalidProof struct {
-	// Why.
-	Reason string
+	// Which rule of RFC 9162 section 2.1 the proof breaks.
+	Reason MerkleProofReason
 }
 
 // Kind is MerkleErrorKindInvalidProof.
@@ -82,11 +561,11 @@ func (e MerkleErrorInvalidProof) Error() string {
 
 // The recomputed root differs from the trusted one.
 type MerkleErrorRootMismatch struct {
-	// The trusted root, hex.
-	Expected string
+	// The trusted root.
+	Expected core.DigestHex
 
-	// The recomputed root, hex.
-	Computed string
+	// The recomputed root.
+	Computed core.DigestHex
 }
 
 // Kind is MerkleErrorKindRootMismatch.
@@ -101,10 +580,10 @@ func (e MerkleErrorRootMismatch) Error() string {
 	return fmt.Sprintf("RootMismatch (expected: %v, computed: %v)", e.Expected, e.Computed)
 }
 
-// A proof or head whose encoding does not decode.
+// A proof, digest or head that is malformed.
 type MerkleErrorEncoding struct {
-	// Why.
-	Reason string
+	// What is malformed.
+	Reason MerkleEncodingReason
 }
 
 // Kind is MerkleErrorKindEncoding.
@@ -178,7 +657,7 @@ func EncodeMerkleError(x MerkleError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeMerkleProofReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -188,11 +667,11 @@ func EncodeMerkleError(x MerkleError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Expected, inner)
+		f1, err := core.EncodeDigestHex(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Computed, inner)
+		f2, err := core.EncodeDigestHex(e.Computed, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -202,7 +681,7 @@ func EncodeMerkleError(x MerkleError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeMerkleEncodingReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -261,7 +740,7 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeMerkleProofReason)
 		if err != nil {
 			return nil, err
 		}
@@ -271,11 +750,11 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.DecodeText)
+		f0, err := core.Required(f, "expected", core.DecodeDigestHex)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "computed", core.DecodeText)
+		f1, err := core.Required(f, "computed", core.DecodeDigestHex)
 		if err != nil {
 			return nil, err
 		}
@@ -285,7 +764,7 @@ func DecodeMerkleError(v core.Value) (MerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeMerkleEncodingReason)
 		if err != nil {
 			return nil, err
 		}
@@ -350,6 +829,44 @@ func DecodeMerkleErrorKind(v core.Value) (MerkleErrorKind, error) {
 	return core.DecodeTextChoice(v, MerkleErrorKind.Valid)
 }
 
+// MerkleHead is `merkle-head` (shared/schemas/proofs-errors.cddl).
+//
+// A tree head of `merkle_verify` (`head`) or `merkle_consistency_verify` (`oldHead`, `newHead`).
+type MerkleHead string
+
+// MerkleHeadHead is the text "head".
+const MerkleHeadHead MerkleHead = "head"
+
+// MerkleHeadOldHead is the text "oldHead".
+const MerkleHeadOldHead MerkleHead = "oldHead"
+
+// MerkleHeadNewHead is the text "newHead".
+const MerkleHeadNewHead MerkleHead = "newHead"
+
+// Valid reports whether x is a member of MerkleHead.
+func (x MerkleHead) Valid() bool {
+	switch x {
+	case MerkleHeadHead, MerkleHeadOldHead, MerkleHeadNewHead:
+		return true
+	}
+	return false
+}
+
+// AllMerkleHead is every member of MerkleHead, in schema order: a fresh slice.
+func AllMerkleHead() []MerkleHead {
+	return []MerkleHead{MerkleHeadHead, MerkleHeadOldHead, MerkleHeadNewHead}
+}
+
+// EncodeMerkleHead is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeMerkleHead(x MerkleHead, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "MerkleHead", at)
+}
+
+// DecodeMerkleHead is the member of MerkleHead that v is.
+func DecodeMerkleHead(v core.Value) (MerkleHead, error) {
+	return core.DecodeTextChoice(v, MerkleHead.Valid)
+}
+
 // MerklePosition is `merkle-position` (shared/schemas/proofs-errors.cddl).
 //
 // A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
@@ -365,6 +882,627 @@ func EncodeMerklePosition(x MerklePosition, at core.Encoding) (core.Value, error
 // DecodeMerklePosition is the MerklePosition of v.
 func DecodeMerklePosition(v core.Value) (MerklePosition, error) {
 	return core.DecodeInt(v)
+}
+
+// MerkleProofForm is `merkle-proof-form` (shared/schemas/proofs-errors.cddl).
+//
+// Which Merkle proof a path belongs to.
+type MerkleProofForm string
+
+// MerkleProofFormInclusion is the text "inclusion".
+const MerkleProofFormInclusion MerkleProofForm = "inclusion"
+
+// MerkleProofFormConsistency is the text "consistency".
+const MerkleProofFormConsistency MerkleProofForm = "consistency"
+
+// Valid reports whether x is a member of MerkleProofForm.
+func (x MerkleProofForm) Valid() bool {
+	switch x {
+	case MerkleProofFormInclusion, MerkleProofFormConsistency:
+		return true
+	}
+	return false
+}
+
+// AllMerkleProofForm is every member of MerkleProofForm, in schema order: a fresh slice.
+func AllMerkleProofForm() []MerkleProofForm {
+	return []MerkleProofForm{MerkleProofFormInclusion, MerkleProofFormConsistency}
+}
+
+// EncodeMerkleProofForm is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeMerkleProofForm(x MerkleProofForm, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "MerkleProofForm", at)
+}
+
+// DecodeMerkleProofForm is the member of MerkleProofForm that v is.
+func DecodeMerkleProofForm(v core.Value) (MerkleProofForm, error) {
+	return core.DecodeTextChoice(v, MerkleProofForm.Valid)
+}
+
+// MerkleProofReason is `merkle-proof-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (MerkleProofReasonKind).
+//
+// Why a well-formed Merkle proof proves nothing (RFC 9162 sections 2.1.3.2 and 2.1.4.2), in the order the verifier meets
+// them.
+type MerkleProofReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() MerkleProofReasonKind
+	isMerkleProofReason()
+}
+
+// A path that ends before the tree's (or the sizes') last level.
+type MerkleProofReasonPathTooShort struct {
+	// The proof.
+	Proof MerkleProofForm
+}
+
+// Kind is MerkleProofReasonKindPathTooShort.
+func (MerkleProofReasonPathTooShort) Kind() MerkleProofReasonKind {
+	return MerkleProofReasonKindPathTooShort
+}
+
+func (MerkleProofReasonPathTooShort) isMerkleProofReason() {}
+
+// Error is the kind and its fields.
+func (e MerkleProofReasonPathTooShort) Error() string {
+	return fmt.Sprintf("PathTooShort (proof: %v)", e.Proof)
+}
+
+// A path with digests past the tree's (or the sizes') last level.
+type MerkleProofReasonPathTooLong struct {
+	// The proof.
+	Proof MerkleProofForm
+}
+
+// Kind is MerkleProofReasonKindPathTooLong.
+func (MerkleProofReasonPathTooLong) Kind() MerkleProofReasonKind {
+	return MerkleProofReasonKindPathTooLong
+}
+
+func (MerkleProofReasonPathTooLong) isMerkleProofReason() {}
+
+// Error is the kind and its fields.
+func (e MerkleProofReasonPathTooLong) Error() string {
+	return fmt.Sprintf("PathTooLong (proof: %v)", e.Proof)
+}
+
+// A consistency proof from size 0 with a path, or with an old root other than the empty tree's.
+type MerkleProofReasonEmptyOldTree struct{}
+
+// Kind is MerkleProofReasonKindEmptyOldTree.
+func (MerkleProofReasonEmptyOldTree) Kind() MerkleProofReasonKind {
+	return MerkleProofReasonKindEmptyOldTree
+}
+
+func (MerkleProofReasonEmptyOldTree) isMerkleProofReason() {}
+
+// Error is the kind and its fields.
+func (MerkleProofReasonEmptyOldTree) Error() string {
+	return "EmptyOldTree"
+}
+
+// A consistency proof between equal sizes with a path, or with different roots.
+type MerkleProofReasonEqualSizes struct{}
+
+// Kind is MerkleProofReasonKindEqualSizes.
+func (MerkleProofReasonEqualSizes) Kind() MerkleProofReasonKind {
+	return MerkleProofReasonKindEqualSizes
+}
+
+func (MerkleProofReasonEqualSizes) isMerkleProofReason() {}
+
+// Error is the kind and its fields.
+func (MerkleProofReasonEqualSizes) Error() string {
+	return "EqualSizes"
+}
+
+// A consistency proof between different sizes with no path.
+type MerkleProofReasonEmptyPath struct{}
+
+// Kind is MerkleProofReasonKindEmptyPath.
+func (MerkleProofReasonEmptyPath) Kind() MerkleProofReasonKind {
+	return MerkleProofReasonKindEmptyPath
+}
+
+func (MerkleProofReasonEmptyPath) isMerkleProofReason() {}
+
+// Error is the kind and its fields.
+func (MerkleProofReasonEmptyPath) Error() string {
+	return "EmptyPath"
+}
+
+// EncodeMerkleProofReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of MerkleProofReason held by value, is a TypeMismatch.
+func EncodeMerkleProofReason(x MerkleProofReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case MerkleProofReasonPathTooShort:
+		f0, err := core.EncodeLiteralText("PathTooShort", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeMerkleProofForm(e.Proof, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("proof", f1))
+	case MerkleProofReasonPathTooLong:
+		f0, err := core.EncodeLiteralText("PathTooLong", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeMerkleProofForm(e.Proof, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("proof", f1))
+	case MerkleProofReasonEmptyOldTree:
+		f0, err := core.EncodeLiteralText("EmptyOldTree", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case MerkleProofReasonEqualSizes:
+		f0, err := core.EncodeLiteralText("EqualSizes", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case MerkleProofReasonEmptyPath:
+		f0, err := core.EncodeLiteralText("EmptyPath", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("MerkleProofReason")
+}
+
+// DecodeMerkleProofReason is the MerkleProofReason that v is, by its "kind" first.
+func DecodeMerkleProofReason(v core.Value) (MerkleProofReason, error) {
+	i, err := core.KindOf(v, []string{"PathTooShort", "PathTooLong", "EmptyOldTree", "EqualSizes", "EmptyPath"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "proof")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "proof", DecodeMerkleProofForm)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleProofReasonPathTooShort{Proof: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "proof")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "proof", DecodeMerkleProofForm)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleProofReasonPathTooLong{Proof: f0}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MerkleProofReasonEmptyOldTree{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MerkleProofReasonEqualSizes{}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MerkleProofReasonEmptyPath{}, nil
+	}
+}
+
+// MerkleProofReasonKind is `merkle-proof-reason-kind` (shared/schemas/proofs-errors.cddl).
+type MerkleProofReasonKind string
+
+// MerkleProofReasonKindPathTooShort is the text "PathTooShort".
+const MerkleProofReasonKindPathTooShort MerkleProofReasonKind = "PathTooShort"
+
+// MerkleProofReasonKindPathTooLong is the text "PathTooLong".
+const MerkleProofReasonKindPathTooLong MerkleProofReasonKind = "PathTooLong"
+
+// MerkleProofReasonKindEmptyOldTree is the text "EmptyOldTree".
+const MerkleProofReasonKindEmptyOldTree MerkleProofReasonKind = "EmptyOldTree"
+
+// MerkleProofReasonKindEqualSizes is the text "EqualSizes".
+const MerkleProofReasonKindEqualSizes MerkleProofReasonKind = "EqualSizes"
+
+// MerkleProofReasonKindEmptyPath is the text "EmptyPath".
+const MerkleProofReasonKindEmptyPath MerkleProofReasonKind = "EmptyPath"
+
+// Valid reports whether x is a member of MerkleProofReasonKind.
+func (x MerkleProofReasonKind) Valid() bool {
+	switch x {
+	case MerkleProofReasonKindPathTooShort, MerkleProofReasonKindPathTooLong, MerkleProofReasonKindEmptyOldTree, MerkleProofReasonKindEqualSizes, MerkleProofReasonKindEmptyPath:
+		return true
+	}
+	return false
+}
+
+// AllMerkleProofReasonKind is every member of MerkleProofReasonKind, in schema order: a fresh slice.
+func AllMerkleProofReasonKind() []MerkleProofReasonKind {
+	return []MerkleProofReasonKind{MerkleProofReasonKindPathTooShort, MerkleProofReasonKindPathTooLong, MerkleProofReasonKindEmptyOldTree, MerkleProofReasonKindEqualSizes, MerkleProofReasonKindEmptyPath}
+}
+
+// EncodeMerkleProofReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeMerkleProofReasonKind(x MerkleProofReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "MerkleProofReasonKind", at)
+}
+
+// DecodeMerkleProofReasonKind is the member of MerkleProofReasonKind that v is.
+func DecodeMerkleProofReasonKind(v core.Value) (MerkleProofReasonKind, error) {
+	return core.DecodeTextChoice(v, MerkleProofReasonKind.Valid)
+}
+
+// PoseidonElementSubject is `poseidon-element-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonElementSubjectKind).
+//
+// Which field element a Poseidon tree call refuses: a proof's sibling by its index, the leaf, the root, or a tree
+// entry's leaf by the entry's index.
+type PoseidonElementSubject interface {
+	error
+	// Kind is the error's kind.
+	Kind() PoseidonElementSubjectKind
+	isPoseidonElementSubject()
+}
+
+// A proof's sibling.
+type PoseidonElementSubjectSibling struct {
+	// Its index, from 0.
+	Index uint64
+}
+
+// Kind is PoseidonElementSubjectKindSibling.
+func (PoseidonElementSubjectSibling) Kind() PoseidonElementSubjectKind {
+	return PoseidonElementSubjectKindSibling
+}
+
+func (PoseidonElementSubjectSibling) isPoseidonElementSubject() {}
+
+// Error is the kind and its fields.
+func (e PoseidonElementSubjectSibling) Error() string {
+	return fmt.Sprintf("Sibling (index: %v)", e.Index)
+}
+
+// The leaf a proof is checked for.
+type PoseidonElementSubjectLeaf struct{}
+
+// Kind is PoseidonElementSubjectKindLeaf.
+func (PoseidonElementSubjectLeaf) Kind() PoseidonElementSubjectKind {
+	return PoseidonElementSubjectKindLeaf
+}
+
+func (PoseidonElementSubjectLeaf) isPoseidonElementSubject() {}
+
+// Error is the kind and its fields.
+func (PoseidonElementSubjectLeaf) Error() string {
+	return "Leaf"
+}
+
+// The trusted root.
+type PoseidonElementSubjectRoot struct{}
+
+// Kind is PoseidonElementSubjectKindRoot.
+func (PoseidonElementSubjectRoot) Kind() PoseidonElementSubjectKind {
+	return PoseidonElementSubjectKindRoot
+}
+
+func (PoseidonElementSubjectRoot) isPoseidonElementSubject() {}
+
+// Error is the kind and its fields.
+func (PoseidonElementSubjectRoot) Error() string {
+	return "Root"
+}
+
+// A tree entry's leaf.
+type PoseidonElementSubjectEntry struct {
+	// The entry's index, from 0.
+	Index uint64
+}
+
+// Kind is PoseidonElementSubjectKindEntry.
+func (PoseidonElementSubjectEntry) Kind() PoseidonElementSubjectKind {
+	return PoseidonElementSubjectKindEntry
+}
+
+func (PoseidonElementSubjectEntry) isPoseidonElementSubject() {}
+
+// Error is the kind and its fields.
+func (e PoseidonElementSubjectEntry) Error() string {
+	return fmt.Sprintf("Entry (index: %v)", e.Index)
+}
+
+// EncodePoseidonElementSubject is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of PoseidonElementSubject held by value, is a TypeMismatch.
+func EncodePoseidonElementSubject(x PoseidonElementSubject, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case PoseidonElementSubjectSibling:
+		f0, err := core.EncodeLiteralText("Sibling", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	case PoseidonElementSubjectLeaf:
+		f0, err := core.EncodeLiteralText("Leaf", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case PoseidonElementSubjectRoot:
+		f0, err := core.EncodeLiteralText("Root", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case PoseidonElementSubjectEntry:
+		f0, err := core.EncodeLiteralText("Entry", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	}
+	return core.Value{}, core.NoAlternative("PoseidonElementSubject")
+}
+
+// DecodePoseidonElementSubject is the PoseidonElementSubject that v is, by its "kind" first.
+func DecodePoseidonElementSubject(v core.Value) (PoseidonElementSubject, error) {
+	i, err := core.KindOf(v, []string{"Sibling", "Leaf", "Root", "Entry"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonElementSubjectSibling{Index: f0}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return PoseidonElementSubjectLeaf{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return PoseidonElementSubjectRoot{}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonElementSubjectEntry{Index: f0}, nil
+	}
+}
+
+// PoseidonElementSubjectKind is `poseidon-element-subject-kind` (shared/schemas/proofs-errors.cddl).
+type PoseidonElementSubjectKind string
+
+// PoseidonElementSubjectKindSibling is the text "Sibling".
+const PoseidonElementSubjectKindSibling PoseidonElementSubjectKind = "Sibling"
+
+// PoseidonElementSubjectKindLeaf is the text "Leaf".
+const PoseidonElementSubjectKindLeaf PoseidonElementSubjectKind = "Leaf"
+
+// PoseidonElementSubjectKindRoot is the text "Root".
+const PoseidonElementSubjectKindRoot PoseidonElementSubjectKind = "Root"
+
+// PoseidonElementSubjectKindEntry is the text "Entry".
+const PoseidonElementSubjectKindEntry PoseidonElementSubjectKind = "Entry"
+
+// Valid reports whether x is a member of PoseidonElementSubjectKind.
+func (x PoseidonElementSubjectKind) Valid() bool {
+	switch x {
+	case PoseidonElementSubjectKindSibling, PoseidonElementSubjectKindLeaf, PoseidonElementSubjectKindRoot, PoseidonElementSubjectKindEntry:
+		return true
+	}
+	return false
+}
+
+// AllPoseidonElementSubjectKind is every member of PoseidonElementSubjectKind, in schema order: a fresh slice.
+func AllPoseidonElementSubjectKind() []PoseidonElementSubjectKind {
+	return []PoseidonElementSubjectKind{PoseidonElementSubjectKindSibling, PoseidonElementSubjectKindLeaf, PoseidonElementSubjectKindRoot, PoseidonElementSubjectKindEntry}
+}
+
+// EncodePoseidonElementSubjectKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodePoseidonElementSubjectKind(x PoseidonElementSubjectKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "PoseidonElementSubjectKind", at)
+}
+
+// DecodePoseidonElementSubjectKind is the member of PoseidonElementSubjectKind that v is.
+func DecodePoseidonElementSubjectKind(v core.Value) (PoseidonElementSubjectKind, error) {
+	return core.DecodeTextChoice(v, PoseidonElementSubjectKind.Valid)
+}
+
+// PoseidonEncodingReason is `poseidon-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonEncodingReasonKind).
+//
+// Why a Poseidon Merkle proof or element is malformed.
+type PoseidonEncodingReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() PoseidonEncodingReasonKind
+	isPoseidonEncodingReason()
+}
+
+// A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+type PoseidonEncodingReasonValue struct {
+	// The codec's refusal.
+	Cause core.DecodeRefusal
+}
+
+// Kind is PoseidonEncodingReasonKindValue.
+func (PoseidonEncodingReasonValue) Kind() PoseidonEncodingReasonKind {
+	return PoseidonEncodingReasonKindValue
+}
+
+func (PoseidonEncodingReasonValue) isPoseidonEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e PoseidonEncodingReasonValue) Error() string {
+	return fmt.Sprintf("Value (cause: %v)", e.Cause)
+}
+
+// A value that is not a field element.
+type PoseidonEncodingReasonElement struct {
+	// Which element.
+	Subject PoseidonElementSubject
+
+	// The Poseidon refusal (NonCanonical, by the value's bit length).
+	Err PoseidonError
+}
+
+// Kind is PoseidonEncodingReasonKindElement.
+func (PoseidonEncodingReasonElement) Kind() PoseidonEncodingReasonKind {
+	return PoseidonEncodingReasonKindElement
+}
+
+func (PoseidonEncodingReasonElement) isPoseidonEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e PoseidonEncodingReasonElement) Error() string {
+	return fmt.Sprintf("Element (subject: %v, error: %v)", e.Subject, e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e PoseidonEncodingReasonElement) Unwrap() error {
+	return e.Err
+}
+
+// EncodePoseidonEncodingReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of PoseidonEncodingReason held by value, is a TypeMismatch.
+func EncodePoseidonEncodingReason(x PoseidonEncodingReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case PoseidonEncodingReasonValue:
+		f0, err := core.EncodeLiteralText("Value", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDecodeRefusal(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case PoseidonEncodingReasonElement:
+		f0, err := core.EncodeLiteralText("Element", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodePoseidonElementSubject(e.Subject, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodePoseidonError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("error", f2))
+	}
+	return core.Value{}, core.NoAlternative("PoseidonEncodingReason")
+}
+
+// DecodePoseidonEncodingReason is the PoseidonEncodingReason that v is, by its "kind" first.
+func DecodePoseidonEncodingReason(v core.Value) (PoseidonEncodingReason, error) {
+	i, err := core.KindOf(v, []string{"Value", "Element"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonEncodingReasonValue{Cause: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "subject", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "subject", DecodePoseidonElementSubject)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "error", DecodePoseidonError)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonEncodingReasonElement{Subject: f0, Err: f1}, nil
+	}
+}
+
+// PoseidonEncodingReasonKind is `poseidon-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
+type PoseidonEncodingReasonKind string
+
+// PoseidonEncodingReasonKindValue is the text "Value".
+const PoseidonEncodingReasonKindValue PoseidonEncodingReasonKind = "Value"
+
+// PoseidonEncodingReasonKindElement is the text "Element".
+const PoseidonEncodingReasonKindElement PoseidonEncodingReasonKind = "Element"
+
+// Valid reports whether x is a member of PoseidonEncodingReasonKind.
+func (x PoseidonEncodingReasonKind) Valid() bool {
+	switch x {
+	case PoseidonEncodingReasonKindValue, PoseidonEncodingReasonKindElement:
+		return true
+	}
+	return false
+}
+
+// AllPoseidonEncodingReasonKind is every member of PoseidonEncodingReasonKind, in schema order: a fresh slice.
+func AllPoseidonEncodingReasonKind() []PoseidonEncodingReasonKind {
+	return []PoseidonEncodingReasonKind{PoseidonEncodingReasonKindValue, PoseidonEncodingReasonKindElement}
+}
+
+// EncodePoseidonEncodingReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodePoseidonEncodingReasonKind(x PoseidonEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "PoseidonEncodingReasonKind", at)
+}
+
+// DecodePoseidonEncodingReasonKind is the member of PoseidonEncodingReasonKind that v is.
+func DecodePoseidonEncodingReasonKind(v core.Value) (PoseidonEncodingReasonKind, error) {
+	return core.DecodeTextChoice(v, PoseidonEncodingReasonKind.Valid)
 }
 
 // PoseidonError is `poseidon-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (PoseidonErrorKind).
@@ -589,10 +1727,10 @@ func (e PoseidonMerkleErrorOccupiedPosition) Error() string {
 	return fmt.Sprintf("OccupiedPosition (positionBits: %v)", e.PositionBits)
 }
 
-// A proof that does not decode, or a sibling outside `[0, r)`.
+// A proof that does not decode, or a field element outside `[0, r)`.
 type PoseidonMerkleErrorEncoding struct {
-	// Why.
-	Reason string
+	// What is malformed.
+	Reason PoseidonEncodingReason
 }
 
 // Kind is PoseidonMerkleErrorKindEncoding.
@@ -675,7 +1813,7 @@ func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Va
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodePoseidonEncodingReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -744,7 +1882,7 @@ func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodePoseidonEncodingReason)
 		if err != nil {
 			return nil, err
 		}
@@ -810,10 +1948,577 @@ func DecodePoseidonMerkleErrorKind(v core.Value) (PoseidonMerkleErrorKind, error
 	return core.DecodeTextChoice(v, PoseidonMerkleErrorKind.Valid)
 }
 
+// TrieDigestSubject is `trie-digest-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieDigestSubjectKind).
+//
+// Which of a trie call's digests is refused: the trusted root, a proof record's digest (by the record's pre-order index
+// and its field), or a caller's value hash (by its entry's index).
+type TrieDigestSubject interface {
+	error
+	// Kind is the error's kind.
+	Kind() TrieDigestSubjectKind
+	isTrieDigestSubject()
+}
+
+// The trusted root.
+type TrieDigestSubjectRoot struct{}
+
+// Kind is TrieDigestSubjectKindRoot.
+func (TrieDigestSubjectRoot) Kind() TrieDigestSubjectKind {
+	return TrieDigestSubjectKindRoot
+}
+
+func (TrieDigestSubjectRoot) isTrieDigestSubject() {}
+
+// Error is the kind and its fields.
+func (TrieDigestSubjectRoot) Error() string {
+	return "Root"
+}
+
+// A proof record's digest.
+type TrieDigestSubjectRecord struct {
+	// The record's pre-order index, from 0.
+	Index uint64
+
+	// Its field.
+	Field TrieRecordField
+}
+
+// Kind is TrieDigestSubjectKindRecord.
+func (TrieDigestSubjectRecord) Kind() TrieDigestSubjectKind {
+	return TrieDigestSubjectKindRecord
+}
+
+func (TrieDigestSubjectRecord) isTrieDigestSubject() {}
+
+// Error is the kind and its fields.
+func (e TrieDigestSubjectRecord) Error() string {
+	return fmt.Sprintf("Record (index: %v, field: %v)", e.Index, e.Field)
+}
+
+// A caller's value hash.
+type TrieDigestSubjectValueHash struct {
+	// Its entry's index, from 0.
+	Index uint64
+}
+
+// Kind is TrieDigestSubjectKindValueHash.
+func (TrieDigestSubjectValueHash) Kind() TrieDigestSubjectKind {
+	return TrieDigestSubjectKindValueHash
+}
+
+func (TrieDigestSubjectValueHash) isTrieDigestSubject() {}
+
+// Error is the kind and its fields.
+func (e TrieDigestSubjectValueHash) Error() string {
+	return fmt.Sprintf("ValueHash (index: %v)", e.Index)
+}
+
+// EncodeTrieDigestSubject is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of TrieDigestSubject held by value, is a TypeMismatch.
+func EncodeTrieDigestSubject(x TrieDigestSubject, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case TrieDigestSubjectRoot:
+		f0, err := core.EncodeLiteralText("Root", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case TrieDigestSubjectRecord:
+		f0, err := core.EncodeLiteralText("Record", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeTrieRecordField(e.Field, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1), core.Req("field", f2))
+	case TrieDigestSubjectValueHash:
+		f0, err := core.EncodeLiteralText("ValueHash", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1))
+	}
+	return core.Value{}, core.NoAlternative("TrieDigestSubject")
+}
+
+// DecodeTrieDigestSubject is the TrieDigestSubject that v is, by its "kind" first.
+func DecodeTrieDigestSubject(v core.Value) (TrieDigestSubject, error) {
+	i, err := core.KindOf(v, []string{"Root", "Record", "ValueHash"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieDigestSubjectRoot{}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "index", "field")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "field", DecodeTrieRecordField)
+		if err != nil {
+			return nil, err
+		}
+		return TrieDigestSubjectRecord{Index: f0, Field: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "index")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieDigestSubjectValueHash{Index: f0}, nil
+	}
+}
+
+// TrieDigestSubjectKind is `trie-digest-subject-kind` (shared/schemas/proofs-errors.cddl).
+type TrieDigestSubjectKind string
+
+// TrieDigestSubjectKindRoot is the text "Root".
+const TrieDigestSubjectKindRoot TrieDigestSubjectKind = "Root"
+
+// TrieDigestSubjectKindRecord is the text "Record".
+const TrieDigestSubjectKindRecord TrieDigestSubjectKind = "Record"
+
+// TrieDigestSubjectKindValueHash is the text "ValueHash".
+const TrieDigestSubjectKindValueHash TrieDigestSubjectKind = "ValueHash"
+
+// Valid reports whether x is a member of TrieDigestSubjectKind.
+func (x TrieDigestSubjectKind) Valid() bool {
+	switch x {
+	case TrieDigestSubjectKindRoot, TrieDigestSubjectKindRecord, TrieDigestSubjectKindValueHash:
+		return true
+	}
+	return false
+}
+
+// AllTrieDigestSubjectKind is every member of TrieDigestSubjectKind, in schema order: a fresh slice.
+func AllTrieDigestSubjectKind() []TrieDigestSubjectKind {
+	return []TrieDigestSubjectKind{TrieDigestSubjectKindRoot, TrieDigestSubjectKindRecord, TrieDigestSubjectKindValueHash}
+}
+
+// EncodeTrieDigestSubjectKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieDigestSubjectKind(x TrieDigestSubjectKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieDigestSubjectKind", at)
+}
+
+// DecodeTrieDigestSubjectKind is the member of TrieDigestSubjectKind that v is.
+func DecodeTrieDigestSubjectKind(v core.Value) (TrieDigestSubjectKind, error) {
+	return core.DecodeTextChoice(v, TrieDigestSubjectKind.Valid)
+}
+
+// TrieEncodingReason is `trie-encoding-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieEncodingReasonKind).
+//
+// Why a trie proof, a digest or an argument is malformed (trie.md sections 4 and 5), in decoding order: the proof as its
+// model, then each record's segment and digests, then the pre-order structure.
+type TrieEncodingReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() TrieEncodingReasonKind
+	isTrieEncodingReason()
+}
+
+// A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+type TrieEncodingReasonValue struct {
+	// The codec's refusal.
+	Cause core.DecodeRefusal
+}
+
+// Kind is TrieEncodingReasonKindValue.
+func (TrieEncodingReasonValue) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindValue
+}
+
+func (TrieEncodingReasonValue) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e TrieEncodingReasonValue) Error() string {
+	return fmt.Sprintf("Value (cause: %v)", e.Cause)
+}
+
+// A digest of the wrong width for the hash.
+type TrieEncodingReasonInvalidDigest struct {
+	// Which digest.
+	Subject TrieDigestSubject
+
+	// The hash family's refusal (InvalidLength).
+	Err core.HashError
+}
+
+// Kind is TrieEncodingReasonKindInvalidDigest.
+func (TrieEncodingReasonInvalidDigest) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindInvalidDigest
+}
+
+func (TrieEncodingReasonInvalidDigest) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e TrieEncodingReasonInvalidDigest) Error() string {
+	return fmt.Sprintf("InvalidDigest (subject: %v, error: %v)", e.Subject, e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e TrieEncodingReasonInvalidDigest) Unwrap() error {
+	return e.Err
+}
+
+// A segment of `bits` bits in `bytes` bytes, other than `ceil(bits / 8)`.
+type TrieEncodingReasonSegmentLength struct {
+	// The segment's bit count, as the record gives it: exactly in every SDK (TypeScript a bigint), up to 2^63 - 1.
+	Bits uint64
+
+	// Its byte length.
+	Bytes uint64
+}
+
+// Kind is TrieEncodingReasonKindSegmentLength.
+func (TrieEncodingReasonSegmentLength) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindSegmentLength
+}
+
+func (TrieEncodingReasonSegmentLength) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e TrieEncodingReasonSegmentLength) Error() string {
+	return fmt.Sprintf("SegmentLength (bits: %v, bytes: %v)", e.Bits, e.Bytes)
+}
+
+// A segment whose padding bits are not zero.
+type TrieEncodingReasonSegmentPadding struct{}
+
+// Kind is TrieEncodingReasonKindSegmentPadding.
+func (TrieEncodingReasonSegmentPadding) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindSegmentPadding
+}
+
+func (TrieEncodingReasonSegmentPadding) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (TrieEncodingReasonSegmentPadding) Error() string {
+	return "SegmentPadding"
+}
+
+// A branch record with fewer than two children and no value.
+type TrieEncodingReasonBranchChildren struct{}
+
+// Kind is TrieEncodingReasonKindBranchChildren.
+func (TrieEncodingReasonBranchChildren) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindBranchChildren
+}
+
+func (TrieEncodingReasonBranchChildren) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (TrieEncodingReasonBranchChildren) Error() string {
+	return "BranchChildren"
+}
+
+// Records that end inside a branch.
+type TrieEncodingReasonUnfinishedBranches struct{}
+
+// Kind is TrieEncodingReasonKindUnfinishedBranches.
+func (TrieEncodingReasonUnfinishedBranches) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindUnfinishedBranches
+}
+
+func (TrieEncodingReasonUnfinishedBranches) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (TrieEncodingReasonUnfinishedBranches) Error() string {
+	return "UnfinishedBranches"
+}
+
+// Records after the proof's root node is complete.
+type TrieEncodingReasonTrailingRecords struct{}
+
+// Kind is TrieEncodingReasonKindTrailingRecords.
+func (TrieEncodingReasonTrailingRecords) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindTrailingRecords
+}
+
+func (TrieEncodingReasonTrailingRecords) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (TrieEncodingReasonTrailingRecords) Error() string {
+	return "TrailingRecords"
+}
+
+// A claimed `[key, value]` entry whose value is null.
+type TrieEncodingReasonNullEntryValue struct{}
+
+// Kind is TrieEncodingReasonKindNullEntryValue.
+func (TrieEncodingReasonNullEntryValue) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindNullEntryValue
+}
+
+func (TrieEncodingReasonNullEntryValue) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (TrieEncodingReasonNullEntryValue) Error() string {
+	return "NullEntryValue"
+}
+
+// A key mode's JLVM form (the Rust SDK's `KeyMode::from_value`) that is not one key, `fixed` or `variable`, holding an
+// integer.
+type TrieEncodingReasonModeShape struct{}
+
+// Kind is TrieEncodingReasonKindModeShape.
+func (TrieEncodingReasonModeShape) Kind() TrieEncodingReasonKind {
+	return TrieEncodingReasonKindModeShape
+}
+
+func (TrieEncodingReasonModeShape) isTrieEncodingReason() {}
+
+// Error is the kind and its fields.
+func (TrieEncodingReasonModeShape) Error() string {
+	return "ModeShape"
+}
+
+// EncodeTrieEncodingReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of TrieEncodingReason held by value, is a TypeMismatch.
+func EncodeTrieEncodingReason(x TrieEncodingReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case TrieEncodingReasonValue:
+		f0, err := core.EncodeLiteralText("Value", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDecodeRefusal(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case TrieEncodingReasonInvalidDigest:
+		f0, err := core.EncodeLiteralText("InvalidDigest", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeTrieDigestSubject(e.Subject, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeHashError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("error", f2))
+	case TrieEncodingReasonSegmentLength:
+		f0, err := core.EncodeLiteralText("SegmentLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeUint(e.Bits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bytes, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bits", f1), core.Req("bytes", f2))
+	case TrieEncodingReasonSegmentPadding:
+		f0, err := core.EncodeLiteralText("SegmentPadding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case TrieEncodingReasonBranchChildren:
+		f0, err := core.EncodeLiteralText("BranchChildren", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case TrieEncodingReasonUnfinishedBranches:
+		f0, err := core.EncodeLiteralText("UnfinishedBranches", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case TrieEncodingReasonTrailingRecords:
+		f0, err := core.EncodeLiteralText("TrailingRecords", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case TrieEncodingReasonNullEntryValue:
+		f0, err := core.EncodeLiteralText("NullEntryValue", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case TrieEncodingReasonModeShape:
+		f0, err := core.EncodeLiteralText("ModeShape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("TrieEncodingReason")
+}
+
+// DecodeTrieEncodingReason is the TrieEncodingReason that v is, by its "kind" first.
+func DecodeTrieEncodingReason(v core.Value) (TrieEncodingReason, error) {
+	i, err := core.KindOf(v, []string{"Value", "InvalidDigest", "SegmentLength", "SegmentPadding", "BranchChildren", "UnfinishedBranches", "TrailingRecords", "NullEntryValue", "ModeShape"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonValue{Cause: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "subject", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "subject", DecodeTrieDigestSubject)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "error", core.DecodeHashError)
+		if err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonInvalidDigest{Subject: f0, Err: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "bits", "bytes")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bits", core.DecodeUint)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonSegmentLength{Bits: f0, Bytes: f1}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonSegmentPadding{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonBranchChildren{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonUnfinishedBranches{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonTrailingRecords{}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonNullEntryValue{}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieEncodingReasonModeShape{}, nil
+	}
+}
+
+// TrieEncodingReasonKind is `trie-encoding-reason-kind` (shared/schemas/proofs-errors.cddl).
+type TrieEncodingReasonKind string
+
+// TrieEncodingReasonKindValue is the text "Value".
+const TrieEncodingReasonKindValue TrieEncodingReasonKind = "Value"
+
+// TrieEncodingReasonKindInvalidDigest is the text "InvalidDigest".
+const TrieEncodingReasonKindInvalidDigest TrieEncodingReasonKind = "InvalidDigest"
+
+// TrieEncodingReasonKindSegmentLength is the text "SegmentLength".
+const TrieEncodingReasonKindSegmentLength TrieEncodingReasonKind = "SegmentLength"
+
+// TrieEncodingReasonKindSegmentPadding is the text "SegmentPadding".
+const TrieEncodingReasonKindSegmentPadding TrieEncodingReasonKind = "SegmentPadding"
+
+// TrieEncodingReasonKindBranchChildren is the text "BranchChildren".
+const TrieEncodingReasonKindBranchChildren TrieEncodingReasonKind = "BranchChildren"
+
+// TrieEncodingReasonKindUnfinishedBranches is the text "UnfinishedBranches".
+const TrieEncodingReasonKindUnfinishedBranches TrieEncodingReasonKind = "UnfinishedBranches"
+
+// TrieEncodingReasonKindTrailingRecords is the text "TrailingRecords".
+const TrieEncodingReasonKindTrailingRecords TrieEncodingReasonKind = "TrailingRecords"
+
+// TrieEncodingReasonKindNullEntryValue is the text "NullEntryValue".
+const TrieEncodingReasonKindNullEntryValue TrieEncodingReasonKind = "NullEntryValue"
+
+// TrieEncodingReasonKindModeShape is the text "ModeShape".
+const TrieEncodingReasonKindModeShape TrieEncodingReasonKind = "ModeShape"
+
+// Valid reports whether x is a member of TrieEncodingReasonKind.
+func (x TrieEncodingReasonKind) Valid() bool {
+	switch x {
+	case TrieEncodingReasonKindValue, TrieEncodingReasonKindInvalidDigest, TrieEncodingReasonKindSegmentLength, TrieEncodingReasonKindSegmentPadding, TrieEncodingReasonKindBranchChildren, TrieEncodingReasonKindUnfinishedBranches, TrieEncodingReasonKindTrailingRecords, TrieEncodingReasonKindNullEntryValue, TrieEncodingReasonKindModeShape:
+		return true
+	}
+	return false
+}
+
+// AllTrieEncodingReasonKind is every member of TrieEncodingReasonKind, in schema order: a fresh slice.
+func AllTrieEncodingReasonKind() []TrieEncodingReasonKind {
+	return []TrieEncodingReasonKind{TrieEncodingReasonKindValue, TrieEncodingReasonKindInvalidDigest, TrieEncodingReasonKindSegmentLength, TrieEncodingReasonKindSegmentPadding, TrieEncodingReasonKindBranchChildren, TrieEncodingReasonKindUnfinishedBranches, TrieEncodingReasonKindTrailingRecords, TrieEncodingReasonKindNullEntryValue, TrieEncodingReasonKindModeShape}
+}
+
+// EncodeTrieEncodingReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieEncodingReasonKind(x TrieEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieEncodingReasonKind", at)
+}
+
+// DecodeTrieEncodingReasonKind is the member of TrieEncodingReasonKind that v is.
+func DecodeTrieEncodingReasonKind(v core.Value) (TrieEncodingReasonKind, error) {
+	return core.DecodeTextChoice(v, TrieEncodingReasonKind.Valid)
+}
+
 // TrieError is `trie-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieErrorKind).
 //
 // Why a trie operation failed. RootMismatch is a well-formed proof of another trie; NotCovered a proof that does not
-// reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's.
+// reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's or an SDK's own state.
 type TrieError interface {
 	error
 	// Kind is the error's kind.
@@ -823,8 +2528,8 @@ type TrieError interface {
 
 // A key, or a key mode, invalid for the mode's limits.
 type TrieErrorInvalidKey struct {
-	// Why.
-	Reason string
+	// Which limit.
+	Reason TrieKeyReason
 }
 
 // Kind is TrieErrorKindInvalidKey.
@@ -841,8 +2546,8 @@ func (e TrieErrorInvalidKey) Error() string {
 
 // A store read that finds no node under a hash.
 type TrieErrorMissingNode struct {
-	// The node's hash, hex.
-	Hash string
+	// The node's hash.
+	Hash core.DigestHex
 }
 
 // Kind is TrieErrorKindMissingNode.
@@ -857,10 +2562,10 @@ func (e TrieErrorMissingNode) Error() string {
 	return fmt.Sprintf("MissingNode (hash: %v)", e.Hash)
 }
 
-// A node that breaks the branch invariant.
+// A node that breaks the branch invariant, or an SDK's own trie state that is inconsistent.
 type TrieErrorInvalidNode struct {
-	// Why.
-	Reason string
+	// Which.
+	Reason TrieNodeReason
 }
 
 // Kind is TrieErrorKindInvalidNode.
@@ -877,8 +2582,8 @@ func (e TrieErrorInvalidNode) Error() string {
 
 // A partial trie that breaks the mode's structural rules (trie.md section 4 step 2).
 type TrieErrorInvalidProof struct {
-	// Why.
-	Reason string
+	// Which rule.
+	Reason TrieProofReason
 }
 
 // Kind is TrieErrorKindInvalidProof.
@@ -895,11 +2600,11 @@ func (e TrieErrorInvalidProof) Error() string {
 
 // The partial trie hashes to another root.
 type TrieErrorRootMismatch struct {
-	// The trusted root, hex.
-	Expected string
+	// The trusted root.
+	Expected core.DigestHex
 
-	// The recomputed root, hex.
-	Computed string
+	// The recomputed root.
+	Computed core.DigestHex
 }
 
 // Kind is TrieErrorKindRootMismatch.
@@ -916,8 +2621,8 @@ func (e TrieErrorRootMismatch) Error() string {
 
 // Records, segments, digests or arguments that do not decode.
 type TrieErrorEncoding struct {
-	// Why.
-	Reason string
+	// What is malformed.
+	Reason TrieEncodingReason
 }
 
 // Kind is TrieErrorKindEncoding.
@@ -935,7 +2640,7 @@ func (e TrieErrorEncoding) Error() string {
 // A verified proof that reaches a stub where the query needs an answer: neither presence nor absence is established.
 type TrieErrorNotCovered struct {
 	// What was queried.
-	What string
+	Query TrieQuery
 }
 
 // Kind is TrieErrorKindNotCovered.
@@ -947,7 +2652,7 @@ func (TrieErrorNotCovered) isTrieError() {}
 
 // Error is the kind and its fields.
 func (e TrieErrorNotCovered) Error() string {
-	return fmt.Sprintf("NotCovered (what: %v)", e.What)
+	return fmt.Sprintf("NotCovered (query: %v)", e.Query)
 }
 
 // Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
@@ -982,7 +2687,7 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeTrieKeyReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -992,7 +2697,7 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Hash, inner)
+		f1, err := core.EncodeDigestHex(e.Hash, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1002,7 +2707,7 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeTrieNodeReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1012,7 +2717,7 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeTrieProofReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1022,11 +2727,11 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Expected, inner)
+		f1, err := core.EncodeDigestHex(e.Expected, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Computed, inner)
+		f2, err := core.EncodeDigestHex(e.Computed, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1036,7 +2741,7 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeTrieEncodingReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1046,11 +2751,11 @@ func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.What, inner)
+		f1, err := EncodeTrieQuery(e.Query, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("what", f1))
+		return inner.Record(core.Req("kind", f0), core.Req("query", f1))
 	case TrieErrorTooLarge:
 		f0, err := core.EncodeLiteralText("TooLarge", inner)
 		if err != nil {
@@ -1077,7 +2782,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeTrieKeyReason)
 		if err != nil {
 			return nil, err
 		}
@@ -1087,7 +2792,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "hash", core.DecodeText)
+		f0, err := core.Required(f, "hash", core.DecodeDigestHex)
 		if err != nil {
 			return nil, err
 		}
@@ -1097,7 +2802,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeTrieNodeReason)
 		if err != nil {
 			return nil, err
 		}
@@ -1107,7 +2812,7 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeTrieProofReason)
 		if err != nil {
 			return nil, err
 		}
@@ -1117,11 +2822,11 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "expected", core.DecodeText)
+		f0, err := core.Required(f, "expected", core.DecodeDigestHex)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "computed", core.DecodeText)
+		f1, err := core.Required(f, "computed", core.DecodeDigestHex)
 		if err != nil {
 			return nil, err
 		}
@@ -1131,21 +2836,21 @@ func DecodeTrieError(v core.Value) (TrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeTrieEncodingReason)
 		if err != nil {
 			return nil, err
 		}
 		return TrieErrorEncoding{Reason: f0}, nil
 	case 6:
-		f, err := core.RecordFields(v, "kind", "what")
+		f, err := core.RecordFields(v, "kind", "query")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "what", core.DecodeText)
+		f0, err := core.Required(f, "query", DecodeTrieQuery)
 		if err != nil {
 			return nil, err
 		}
-		return TrieErrorNotCovered{What: f0}, nil
+		return TrieErrorNotCovered{Query: f0}, nil
 	default:
 		f, err := core.RecordFields(v, "kind", "limit")
 		if err != nil {
@@ -1212,22 +2917,1371 @@ func DecodeTrieErrorKind(v core.Value) (TrieErrorKind, error) {
 	return core.DecodeTextChoice(v, TrieErrorKind.Valid)
 }
 
+// TrieKeyMode is `trie-key-mode` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieKeyModeKind).
+//
+// A trie's key mode (trie.md section 1): `fixed(bytes)` or `variable(maxBytes)`.
+type TrieKeyMode interface {
+	error
+	// Kind is the error's kind.
+	Kind() TrieKeyModeKind
+	isTrieKeyMode()
+}
+
+// Keys of exactly `bytes` bytes.
+type TrieKeyModeFixed struct {
+	// The key length, 1 to 1024.
+	Bytes uint64
+}
+
+// Kind is TrieKeyModeKindFixed.
+func (TrieKeyModeFixed) Kind() TrieKeyModeKind {
+	return TrieKeyModeKindFixed
+}
+
+func (TrieKeyModeFixed) isTrieKeyMode() {}
+
+// Error is the kind and its fields.
+func (e TrieKeyModeFixed) Error() string {
+	return fmt.Sprintf("Fixed (bytes: %v)", e.Bytes)
+}
+
+// Keys of at most `maxBytes` bytes.
+type TrieKeyModeVariable struct {
+	// The longest key, 0 to 65535.
+	MaxBytes uint64
+}
+
+// Kind is TrieKeyModeKindVariable.
+func (TrieKeyModeVariable) Kind() TrieKeyModeKind {
+	return TrieKeyModeKindVariable
+}
+
+func (TrieKeyModeVariable) isTrieKeyMode() {}
+
+// Error is the kind and its fields.
+func (e TrieKeyModeVariable) Error() string {
+	return fmt.Sprintf("Variable (maxBytes: %v)", e.MaxBytes)
+}
+
+// EncodeTrieKeyMode is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of TrieKeyMode held by value, is a TypeMismatch.
+func EncodeTrieKeyMode(x TrieKeyMode, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case TrieKeyModeFixed:
+		f0, err := core.EncodeLiteralText("Fixed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bytes, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bytes", f1))
+	case TrieKeyModeVariable:
+		f0, err := core.EncodeLiteralText("Variable", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.MaxBytes, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("maxBytes", f1))
+	}
+	return core.Value{}, core.NoAlternative("TrieKeyMode")
+}
+
+// DecodeTrieKeyMode is the TrieKeyMode that v is, by its "kind" first.
+func DecodeTrieKeyMode(v core.Value) (TrieKeyMode, error) {
+	i, err := core.KindOf(v, []string{"Fixed", "Variable"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "bytes")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieKeyModeFixed{Bytes: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "maxBytes")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieKeyModeVariable{MaxBytes: f0}, nil
+	}
+}
+
+// TrieKeyModeKind is `trie-key-mode-kind` (shared/schemas/proofs-errors.cddl).
+type TrieKeyModeKind string
+
+// TrieKeyModeKindFixed is the text "Fixed".
+const TrieKeyModeKindFixed TrieKeyModeKind = "Fixed"
+
+// TrieKeyModeKindVariable is the text "Variable".
+const TrieKeyModeKindVariable TrieKeyModeKind = "Variable"
+
+// Valid reports whether x is a member of TrieKeyModeKind.
+func (x TrieKeyModeKind) Valid() bool {
+	switch x {
+	case TrieKeyModeKindFixed, TrieKeyModeKindVariable:
+		return true
+	}
+	return false
+}
+
+// AllTrieKeyModeKind is every member of TrieKeyModeKind, in schema order: a fresh slice.
+func AllTrieKeyModeKind() []TrieKeyModeKind {
+	return []TrieKeyModeKind{TrieKeyModeKindFixed, TrieKeyModeKindVariable}
+}
+
+// EncodeTrieKeyModeKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieKeyModeKind(x TrieKeyModeKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieKeyModeKind", at)
+}
+
+// DecodeTrieKeyModeKind is the member of TrieKeyModeKind that v is.
+func DecodeTrieKeyModeKind(v core.Value) (TrieKeyModeKind, error) {
+	return core.DecodeTextChoice(v, TrieKeyModeKind.Valid)
+}
+
+// TrieKeyReason is `trie-key-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieKeyReasonKind).
+//
+// Why a key, or a key mode, is refused (trie.md section 1).
+type TrieKeyReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() TrieKeyReasonKind
+	isTrieKeyReason()
+}
+
+// A key of another length than a `fixed(bytes)` mode's.
+type TrieKeyReasonFixedLength struct {
+	// The mode's key length.
+	Bytes uint64
+
+	// The key's length in bytes.
+	Actual uint64
+}
+
+// Kind is TrieKeyReasonKindFixedLength.
+func (TrieKeyReasonFixedLength) Kind() TrieKeyReasonKind {
+	return TrieKeyReasonKindFixedLength
+}
+
+func (TrieKeyReasonFixedLength) isTrieKeyReason() {}
+
+// Error is the kind and its fields.
+func (e TrieKeyReasonFixedLength) Error() string {
+	return fmt.Sprintf("FixedLength (bytes: %v, actual: %v)", e.Bytes, e.Actual)
+}
+
+// A key longer than a `variable(maxBytes)` mode allows.
+type TrieKeyReasonVariableLength struct {
+	// The mode's longest key.
+	MaxBytes uint64
+
+	// The key's length in bytes.
+	Actual uint64
+}
+
+// Kind is TrieKeyReasonKindVariableLength.
+func (TrieKeyReasonVariableLength) Kind() TrieKeyReasonKind {
+	return TrieKeyReasonKindVariableLength
+}
+
+func (TrieKeyReasonVariableLength) isTrieKeyReason() {}
+
+// Error is the kind and its fields.
+func (e TrieKeyReasonVariableLength) Error() string {
+	return fmt.Sprintf("VariableLength (maxBytes: %v, actual: %v)", e.MaxBytes, e.Actual)
+}
+
+// A `fixed` key length outside 1 to `maximum`.
+type TrieKeyReasonFixedWidth struct {
+	// The largest key length (TrieMaxFixedKeyBytes).
+	Maximum uint64
+}
+
+// Kind is TrieKeyReasonKindFixedWidth.
+func (TrieKeyReasonFixedWidth) Kind() TrieKeyReasonKind {
+	return TrieKeyReasonKindFixedWidth
+}
+
+func (TrieKeyReasonFixedWidth) isTrieKeyReason() {}
+
+// Error is the kind and its fields.
+func (e TrieKeyReasonFixedWidth) Error() string {
+	return fmt.Sprintf("FixedWidth (maximum: %v)", e.Maximum)
+}
+
+// A `variable` key limit outside 0 to `maximum`.
+type TrieKeyReasonVariableWidth struct {
+	// The largest key limit (TrieMaxVariableKeyBytes).
+	Maximum uint64
+}
+
+// Kind is TrieKeyReasonKindVariableWidth.
+func (TrieKeyReasonVariableWidth) Kind() TrieKeyReasonKind {
+	return TrieKeyReasonKindVariableWidth
+}
+
+func (TrieKeyReasonVariableWidth) isTrieKeyReason() {}
+
+// Error is the kind and its fields.
+func (e TrieKeyReasonVariableWidth) Error() string {
+	return fmt.Sprintf("VariableWidth (maximum: %v)", e.Maximum)
+}
+
+// A trie restored into a store of another mode.
+type TrieKeyReasonStoreMode struct {
+	// The store's mode.
+	Store TrieKeyMode
+
+	// The trie's mode.
+	Trie TrieKeyMode
+}
+
+// Kind is TrieKeyReasonKindStoreMode.
+func (TrieKeyReasonStoreMode) Kind() TrieKeyReasonKind {
+	return TrieKeyReasonKindStoreMode
+}
+
+func (TrieKeyReasonStoreMode) isTrieKeyReason() {}
+
+// Error is the kind and its fields.
+func (e TrieKeyReasonStoreMode) Error() string {
+	return fmt.Sprintf("StoreMode (store: %v, trie: %v)", e.Store, e.Trie)
+}
+
+// Keys given to a sorted build (an SDK's replica trie) that do not strictly increase.
+type TrieKeyReasonKeyOrder struct{}
+
+// Kind is TrieKeyReasonKindKeyOrder.
+func (TrieKeyReasonKeyOrder) Kind() TrieKeyReasonKind {
+	return TrieKeyReasonKindKeyOrder
+}
+
+func (TrieKeyReasonKeyOrder) isTrieKeyReason() {}
+
+// Error is the kind and its fields.
+func (TrieKeyReasonKeyOrder) Error() string {
+	return "KeyOrder"
+}
+
+// EncodeTrieKeyReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of TrieKeyReason held by value, is a TypeMismatch.
+func EncodeTrieKeyReason(x TrieKeyReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case TrieKeyReasonFixedLength:
+		f0, err := core.EncodeLiteralText("FixedLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bytes, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bytes", f1), core.Req("actual", f2))
+	case TrieKeyReasonVariableLength:
+		f0, err := core.EncodeLiteralText("VariableLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.MaxBytes, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("maxBytes", f1), core.Req("actual", f2))
+	case TrieKeyReasonFixedWidth:
+		f0, err := core.EncodeLiteralText("FixedWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("maximum", f1))
+	case TrieKeyReasonVariableWidth:
+		f0, err := core.EncodeLiteralText("VariableWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("maximum", f1))
+	case TrieKeyReasonStoreMode:
+		f0, err := core.EncodeLiteralText("StoreMode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeTrieKeyMode(e.Store, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeTrieKeyMode(e.Trie, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("store", f1), core.Req("trie", f2))
+	case TrieKeyReasonKeyOrder:
+		f0, err := core.EncodeLiteralText("KeyOrder", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("TrieKeyReason")
+}
+
+// DecodeTrieKeyReason is the TrieKeyReason that v is, by its "kind" first.
+func DecodeTrieKeyReason(v core.Value) (TrieKeyReason, error) {
+	i, err := core.KindOf(v, []string{"FixedLength", "VariableLength", "FixedWidth", "VariableWidth", "StoreMode", "KeyOrder"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "bytes", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieKeyReasonFixedLength{Bytes: f0, Actual: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "maxBytes", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "maxBytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieKeyReasonVariableLength{MaxBytes: f0, Actual: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieKeyReasonFixedWidth{Maximum: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieKeyReasonVariableWidth{Maximum: f0}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "store", "trie")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "store", DecodeTrieKeyMode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "trie", DecodeTrieKeyMode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieKeyReasonStoreMode{Store: f0, Trie: f1}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieKeyReasonKeyOrder{}, nil
+	}
+}
+
+// TrieKeyReasonKind is `trie-key-reason-kind` (shared/schemas/proofs-errors.cddl).
+type TrieKeyReasonKind string
+
+// TrieKeyReasonKindFixedLength is the text "FixedLength".
+const TrieKeyReasonKindFixedLength TrieKeyReasonKind = "FixedLength"
+
+// TrieKeyReasonKindVariableLength is the text "VariableLength".
+const TrieKeyReasonKindVariableLength TrieKeyReasonKind = "VariableLength"
+
+// TrieKeyReasonKindFixedWidth is the text "FixedWidth".
+const TrieKeyReasonKindFixedWidth TrieKeyReasonKind = "FixedWidth"
+
+// TrieKeyReasonKindVariableWidth is the text "VariableWidth".
+const TrieKeyReasonKindVariableWidth TrieKeyReasonKind = "VariableWidth"
+
+// TrieKeyReasonKindStoreMode is the text "StoreMode".
+const TrieKeyReasonKindStoreMode TrieKeyReasonKind = "StoreMode"
+
+// TrieKeyReasonKindKeyOrder is the text "KeyOrder".
+const TrieKeyReasonKindKeyOrder TrieKeyReasonKind = "KeyOrder"
+
+// Valid reports whether x is a member of TrieKeyReasonKind.
+func (x TrieKeyReasonKind) Valid() bool {
+	switch x {
+	case TrieKeyReasonKindFixedLength, TrieKeyReasonKindVariableLength, TrieKeyReasonKindFixedWidth, TrieKeyReasonKindVariableWidth, TrieKeyReasonKindStoreMode, TrieKeyReasonKindKeyOrder:
+		return true
+	}
+	return false
+}
+
+// AllTrieKeyReasonKind is every member of TrieKeyReasonKind, in schema order: a fresh slice.
+func AllTrieKeyReasonKind() []TrieKeyReasonKind {
+	return []TrieKeyReasonKind{TrieKeyReasonKindFixedLength, TrieKeyReasonKindVariableLength, TrieKeyReasonKindFixedWidth, TrieKeyReasonKindVariableWidth, TrieKeyReasonKindStoreMode, TrieKeyReasonKindKeyOrder}
+}
+
+// EncodeTrieKeyReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieKeyReasonKind(x TrieKeyReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieKeyReasonKind", at)
+}
+
+// DecodeTrieKeyReasonKind is the member of TrieKeyReasonKind that v is.
+func DecodeTrieKeyReasonKind(v core.Value) (TrieKeyReasonKind, error) {
+	return core.DecodeTextChoice(v, TrieKeyReasonKind.Valid)
+}
+
+// TrieNodeReason is `trie-node-reason` (shared/schemas/proofs-errors.cddl).
+//
+// Why a node, or an SDK's own trie state, is refused: a branch with fewer than two children and no value (no reference
+// reader produces one; a corrupt store record is the store's `Corrupt`), or a tree builder's or a replica trie's own
+// state that is inconsistent, which no input reaches.
+type TrieNodeReason string
+
+// TrieNodeReasonBranchChildren is the text "branchChildren".
+const TrieNodeReasonBranchChildren TrieNodeReason = "branchChildren"
+
+// TrieNodeReasonBuilderState is the text "builderState".
+const TrieNodeReasonBuilderState TrieNodeReason = "builderState"
+
+// TrieNodeReasonReplicaState is the text "replicaState".
+const TrieNodeReasonReplicaState TrieNodeReason = "replicaState"
+
+// Valid reports whether x is a member of TrieNodeReason.
+func (x TrieNodeReason) Valid() bool {
+	switch x {
+	case TrieNodeReasonBranchChildren, TrieNodeReasonBuilderState, TrieNodeReasonReplicaState:
+		return true
+	}
+	return false
+}
+
+// AllTrieNodeReason is every member of TrieNodeReason, in schema order: a fresh slice.
+func AllTrieNodeReason() []TrieNodeReason {
+	return []TrieNodeReason{TrieNodeReasonBranchChildren, TrieNodeReasonBuilderState, TrieNodeReasonReplicaState}
+}
+
+// EncodeTrieNodeReason is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieNodeReason(x TrieNodeReason, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieNodeReason", at)
+}
+
+// DecodeTrieNodeReason is the member of TrieNodeReason that v is.
+func DecodeTrieNodeReason(v core.Value) (TrieNodeReason, error) {
+	return core.DecodeTextChoice(v, TrieNodeReason.Valid)
+}
+
+// TrieProofReason is `trie-proof-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrieProofReasonKind).
+//
+// Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
+// a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
+// 2^63 - 1.
+type TrieProofReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() TrieProofReasonKind
+	isTrieProofReason()
+}
+
+// A leaf ending at `bit`, which is no key length of the mode (fixed: exactly the key length; variable: a byte
+// boundary within it).
+type TrieProofReasonLeafEnd struct {
+	// Where the leaf ends.
+	Bit uint64
+
+	// The mode.
+	Mode TrieKeyMode
+}
+
+// Kind is TrieProofReasonKindLeafEnd.
+func (TrieProofReasonLeafEnd) Kind() TrieProofReasonKind {
+	return TrieProofReasonKindLeafEnd
+}
+
+func (TrieProofReasonLeafEnd) isTrieProofReason() {}
+
+// Error is the kind and its fields.
+func (e TrieProofReasonLeafEnd) Error() string {
+	return fmt.Sprintf("LeafEnd (bit: %v, mode: %v)", e.Bit, e.Mode)
+}
+
+// A branch with fewer than two children and no value, or no child at all.
+type TrieProofReasonBranchChildren struct{}
+
+// Kind is TrieProofReasonKindBranchChildren.
+func (TrieProofReasonBranchChildren) Kind() TrieProofReasonKind {
+	return TrieProofReasonKindBranchChildren
+}
+
+func (TrieProofReasonBranchChildren) isTrieProofReason() {}
+
+// Error is the kind and its fields.
+func (TrieProofReasonBranchChildren) Error() string {
+	return "BranchChildren"
+}
+
+// A branch value at `bit`, where the mode holds none (fixed mode, off a byte boundary, or past the key length).
+type TrieProofReasonBranchValue struct {
+	// Where the branch's segment ends.
+	Bit uint64
+
+	// The mode.
+	Mode TrieKeyMode
+}
+
+// Kind is TrieProofReasonKindBranchValue.
+func (TrieProofReasonBranchValue) Kind() TrieProofReasonKind {
+	return TrieProofReasonKindBranchValue
+}
+
+func (TrieProofReasonBranchValue) isTrieProofReason() {}
+
+// Error is the kind and its fields.
+func (e TrieProofReasonBranchValue) Error() string {
+	return fmt.Sprintf("BranchValue (bit: %v, mode: %v)", e.Bit, e.Mode)
+}
+
+// A branch at `bit`, where the mode's keys have ended: it leaves no bit for a child.
+type TrieProofReasonBranchDepth struct {
+	// Where the branch's segment ends.
+	Bit uint64
+
+	// The mode.
+	Mode TrieKeyMode
+}
+
+// Kind is TrieProofReasonKindBranchDepth.
+func (TrieProofReasonBranchDepth) Kind() TrieProofReasonKind {
+	return TrieProofReasonKindBranchDepth
+}
+
+func (TrieProofReasonBranchDepth) isTrieProofReason() {}
+
+// Error is the kind and its fields.
+func (e TrieProofReasonBranchDepth) Error() string {
+	return fmt.Sprintf("BranchDepth (bit: %v, mode: %v)", e.Bit, e.Mode)
+}
+
+// A trie's own full listing that reaches a stub: its nodes are inconsistent.
+type TrieProofReasonIncompleteListing struct{}
+
+// Kind is TrieProofReasonKindIncompleteListing.
+func (TrieProofReasonIncompleteListing) Kind() TrieProofReasonKind {
+	return TrieProofReasonKindIncompleteListing
+}
+
+func (TrieProofReasonIncompleteListing) isTrieProofReason() {}
+
+// Error is the kind and its fields.
+func (TrieProofReasonIncompleteListing) Error() string {
+	return "IncompleteListing"
+}
+
+// EncodeTrieProofReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of TrieProofReason held by value, is a TypeMismatch.
+func EncodeTrieProofReason(x TrieProofReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case TrieProofReasonLeafEnd:
+		f0, err := core.EncodeLiteralText("LeafEnd", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeTrieKeyMode(e.Mode, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bit", f1), core.Req("mode", f2))
+	case TrieProofReasonBranchChildren:
+		f0, err := core.EncodeLiteralText("BranchChildren", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case TrieProofReasonBranchValue:
+		f0, err := core.EncodeLiteralText("BranchValue", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeTrieKeyMode(e.Mode, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bit", f1), core.Req("mode", f2))
+	case TrieProofReasonBranchDepth:
+		f0, err := core.EncodeLiteralText("BranchDepth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeTrieKeyMode(e.Mode, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bit", f1), core.Req("mode", f2))
+	case TrieProofReasonIncompleteListing:
+		f0, err := core.EncodeLiteralText("IncompleteListing", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("TrieProofReason")
+}
+
+// DecodeTrieProofReason is the TrieProofReason that v is, by its "kind" first.
+func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
+	i, err := core.KindOf(v, []string{"LeafEnd", "BranchChildren", "BranchValue", "BranchDepth", "IncompleteListing"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "bit", "mode")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "mode", DecodeTrieKeyMode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieProofReasonLeafEnd{Bit: f0, Mode: f1}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieProofReasonBranchChildren{}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "bit", "mode")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "mode", DecodeTrieKeyMode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieProofReasonBranchValue{Bit: f0, Mode: f1}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "bit", "mode")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "mode", DecodeTrieKeyMode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieProofReasonBranchDepth{Bit: f0, Mode: f1}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return TrieProofReasonIncompleteListing{}, nil
+	}
+}
+
+// TrieProofReasonKind is `trie-proof-reason-kind` (shared/schemas/proofs-errors.cddl).
+type TrieProofReasonKind string
+
+// TrieProofReasonKindLeafEnd is the text "LeafEnd".
+const TrieProofReasonKindLeafEnd TrieProofReasonKind = "LeafEnd"
+
+// TrieProofReasonKindBranchChildren is the text "BranchChildren".
+const TrieProofReasonKindBranchChildren TrieProofReasonKind = "BranchChildren"
+
+// TrieProofReasonKindBranchValue is the text "BranchValue".
+const TrieProofReasonKindBranchValue TrieProofReasonKind = "BranchValue"
+
+// TrieProofReasonKindBranchDepth is the text "BranchDepth".
+const TrieProofReasonKindBranchDepth TrieProofReasonKind = "BranchDepth"
+
+// TrieProofReasonKindIncompleteListing is the text "IncompleteListing".
+const TrieProofReasonKindIncompleteListing TrieProofReasonKind = "IncompleteListing"
+
+// Valid reports whether x is a member of TrieProofReasonKind.
+func (x TrieProofReasonKind) Valid() bool {
+	switch x {
+	case TrieProofReasonKindLeafEnd, TrieProofReasonKindBranchChildren, TrieProofReasonKindBranchValue, TrieProofReasonKindBranchDepth, TrieProofReasonKindIncompleteListing:
+		return true
+	}
+	return false
+}
+
+// AllTrieProofReasonKind is every member of TrieProofReasonKind, in schema order: a fresh slice.
+func AllTrieProofReasonKind() []TrieProofReasonKind {
+	return []TrieProofReasonKind{TrieProofReasonKindLeafEnd, TrieProofReasonKindBranchChildren, TrieProofReasonKindBranchValue, TrieProofReasonKindBranchDepth, TrieProofReasonKindIncompleteListing}
+}
+
+// EncodeTrieProofReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieProofReasonKind(x TrieProofReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieProofReasonKind", at)
+}
+
+// DecodeTrieProofReasonKind is the member of TrieProofReasonKind that v is.
+func DecodeTrieProofReasonKind(v core.Value) (TrieProofReasonKind, error) {
+	return core.DecodeTextChoice(v, TrieProofReasonKind.Valid)
+}
+
+// TrieQuery is `trie-query` (shared/schemas/proofs-errors.cddl).
+//
+// What a verified trie proof was asked that it does not reach: a key, a prefix's listing, or a range's.
+type TrieQuery string
+
+// TrieQueryKey is the text "key".
+const TrieQueryKey TrieQuery = "key"
+
+// TrieQueryPrefix is the text "prefix".
+const TrieQueryPrefix TrieQuery = "prefix"
+
+// TrieQueryRange is the text "range".
+const TrieQueryRange TrieQuery = "range"
+
+// Valid reports whether x is a member of TrieQuery.
+func (x TrieQuery) Valid() bool {
+	switch x {
+	case TrieQueryKey, TrieQueryPrefix, TrieQueryRange:
+		return true
+	}
+	return false
+}
+
+// AllTrieQuery is every member of TrieQuery, in schema order: a fresh slice.
+func AllTrieQuery() []TrieQuery {
+	return []TrieQuery{TrieQueryKey, TrieQueryPrefix, TrieQueryRange}
+}
+
+// EncodeTrieQuery is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieQuery(x TrieQuery, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieQuery", at)
+}
+
+// DecodeTrieQuery is the member of TrieQuery that v is.
+func DecodeTrieQuery(v core.Value) (TrieQuery, error) {
+	return core.DecodeTextChoice(v, TrieQuery.Valid)
+}
+
+// TrieRecordField is `trie-record-field` (shared/schemas/proofs-errors.cddl).
+//
+// The digest field of a proof record.
+type TrieRecordField string
+
+// TrieRecordFieldStubHash is the text "stubHash".
+const TrieRecordFieldStubHash TrieRecordField = "stubHash"
+
+// TrieRecordFieldLeafValue is the text "leafValue".
+const TrieRecordFieldLeafValue TrieRecordField = "leafValue"
+
+// TrieRecordFieldBranchValue is the text "branchValue".
+const TrieRecordFieldBranchValue TrieRecordField = "branchValue"
+
+// Valid reports whether x is a member of TrieRecordField.
+func (x TrieRecordField) Valid() bool {
+	switch x {
+	case TrieRecordFieldStubHash, TrieRecordFieldLeafValue, TrieRecordFieldBranchValue:
+		return true
+	}
+	return false
+}
+
+// AllTrieRecordField is every member of TrieRecordField, in schema order: a fresh slice.
+func AllTrieRecordField() []TrieRecordField {
+	return []TrieRecordField{TrieRecordFieldStubHash, TrieRecordFieldLeafValue, TrieRecordFieldBranchValue}
+}
+
+// EncodeTrieRecordField is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrieRecordField(x TrieRecordField, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrieRecordField", at)
+}
+
+// DecodeTrieRecordField is the member of TrieRecordField that v is.
+func DecodeTrieRecordField(v core.Value) (TrieRecordField, error) {
+	return core.DecodeTextChoice(v, TrieRecordField.Valid)
+}
+
+// TrustedRoot is `trusted-root` (shared/schemas/proofs-errors.cddl): an error family, by kind (TrustedRootKind).
+//
+// A trusted or claimed root as a versioned-trie refusal names it: its hex at the digest's width, or, of another width,
+// by its width alone, never hex-encoded whole (conformance.md section 8).
+type TrustedRoot interface {
+	error
+	// Kind is the error's kind.
+	Kind() TrustedRootKind
+	isTrustedRoot()
+}
+
+// A root of the digest's width.
+type TrustedRootDigest struct {
+	// Its hex.
+	Hex core.DigestHex
+}
+
+// Kind is TrustedRootKindDigest.
+func (TrustedRootDigest) Kind() TrustedRootKind {
+	return TrustedRootKindDigest
+}
+
+func (TrustedRootDigest) isTrustedRoot() {}
+
+// Error is the kind and its fields.
+func (e TrustedRootDigest) Error() string {
+	return fmt.Sprintf("Digest (hex: %v)", e.Hex)
+}
+
+// A root of another width than the digest's.
+type TrustedRootWidth struct {
+	// Its width in bytes.
+	Bytes uint64
+}
+
+// Kind is TrustedRootKindWidth.
+func (TrustedRootWidth) Kind() TrustedRootKind {
+	return TrustedRootKindWidth
+}
+
+func (TrustedRootWidth) isTrustedRoot() {}
+
+// Error is the kind and its fields.
+func (e TrustedRootWidth) Error() string {
+	return fmt.Sprintf("Width (bytes: %v)", e.Bytes)
+}
+
+// EncodeTrustedRoot is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of TrustedRoot held by value, is a TypeMismatch.
+func EncodeTrustedRoot(x TrustedRoot, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case TrustedRootDigest:
+		f0, err := core.EncodeLiteralText("Digest", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDigestHex(e.Hex, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("hex", f1))
+	case TrustedRootWidth:
+		f0, err := core.EncodeLiteralText("Width", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bytes, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bytes", f1))
+	}
+	return core.Value{}, core.NoAlternative("TrustedRoot")
+}
+
+// DecodeTrustedRoot is the TrustedRoot that v is, by its "kind" first.
+func DecodeTrustedRoot(v core.Value) (TrustedRoot, error) {
+	i, err := core.KindOf(v, []string{"Digest", "Width"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "hex")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "hex", core.DecodeDigestHex)
+		if err != nil {
+			return nil, err
+		}
+		return TrustedRootDigest{Hex: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "bytes")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrustedRootWidth{Bytes: f0}, nil
+	}
+}
+
+// TrustedRootKind is `trusted-root-kind` (shared/schemas/proofs-errors.cddl).
+type TrustedRootKind string
+
+// TrustedRootKindDigest is the text "Digest".
+const TrustedRootKindDigest TrustedRootKind = "Digest"
+
+// TrustedRootKindWidth is the text "Width".
+const TrustedRootKindWidth TrustedRootKind = "Width"
+
+// Valid reports whether x is a member of TrustedRootKind.
+func (x TrustedRootKind) Valid() bool {
+	switch x {
+	case TrustedRootKindDigest, TrustedRootKindWidth:
+		return true
+	}
+	return false
+}
+
+// AllTrustedRootKind is every member of TrustedRootKind, in schema order: a fresh slice.
+func AllTrustedRootKind() []TrustedRootKind {
+	return []TrustedRootKind{TrustedRootKindDigest, TrustedRootKindWidth}
+}
+
+// EncodeTrustedRootKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeTrustedRootKind(x TrustedRootKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "TrustedRootKind", at)
+}
+
+// DecodeTrustedRootKind is the member of TrustedRootKind that v is.
+func DecodeTrustedRootKind(v core.Value) (TrustedRootKind, error) {
+	return core.DecodeTextChoice(v, TrustedRootKind.Valid)
+}
+
+// VersionKeyFormat is `version-key-format` (shared/schemas/proofs-errors.cddl).
+//
+// Which version key a width refusal is about: the versioned trie's configured width, a `Long` version key's, or a bytes
+// version key's.
+type VersionKeyFormat string
+
+// VersionKeyFormatConfigured is the text "configured".
+const VersionKeyFormatConfigured VersionKeyFormat = "configured"
+
+// VersionKeyFormatUnsignedLong is the text "unsignedLong".
+const VersionKeyFormatUnsignedLong VersionKeyFormat = "unsignedLong"
+
+// VersionKeyFormatBytes is the text "bytes".
+const VersionKeyFormatBytes VersionKeyFormat = "bytes"
+
+// Valid reports whether x is a member of VersionKeyFormat.
+func (x VersionKeyFormat) Valid() bool {
+	switch x {
+	case VersionKeyFormatConfigured, VersionKeyFormatUnsignedLong, VersionKeyFormatBytes:
+		return true
+	}
+	return false
+}
+
+// AllVersionKeyFormat is every member of VersionKeyFormat, in schema order: a fresh slice.
+func AllVersionKeyFormat() []VersionKeyFormat {
+	return []VersionKeyFormat{VersionKeyFormatConfigured, VersionKeyFormatUnsignedLong, VersionKeyFormatBytes}
+}
+
+// EncodeVersionKeyFormat is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVersionKeyFormat(x VersionKeyFormat, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VersionKeyFormat", at)
+}
+
+// DecodeVersionKeyFormat is the member of VersionKeyFormat that v is.
+func DecodeVersionKeyFormat(v core.Value) (VersionKeyFormat, error) {
+	return core.DecodeTextChoice(v, VersionKeyFormat.Valid)
+}
+
 // VersionKeyHex is `version-key-hex` (shared/schemas/proofs-errors.cddl).
 //
 // A version as a versioned-trie refusal names it: its version key's full lowercase hex, never truncated and with no
 // `0x`. A version key is exactly the configured width `w` bytes, at most 1024 (the history trie is `fixed(w)`,
 // trie.md section 1), and a version is encoded at that width before a refusal names it, so this is at most 2048
-// characters, a bound no caller can lengthen (versioned-trie.md section 2).
+// characters, a bound no caller can lengthen (versioned-trie.md section 2), and a decoded refusal holds no longer one.
 type VersionKeyHex = string
 
 // EncodeVersionKeyHex is the canonical value of x, encoded at at.
 func EncodeVersionKeyHex(x VersionKeyHex, at core.Encoding) (core.Value, error) {
-	return core.Matching{Pattern: core.PatternHex}.Encode(x, at)
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 2048}.Encode(x, at)
 }
 
 // DecodeVersionKeyHex is the VersionKeyHex of v.
 func DecodeVersionKeyHex(v core.Value) (VersionKeyHex, error) {
-	return core.Matching{Pattern: core.PatternHex}.Decode(v)
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 2048}.Decode(v)
+}
+
+// VersionRefusal is `version-refusal` (shared/schemas/proofs-errors.cddl): an error family, by kind (VersionRefusalKind).
+//
+// Why a version key refuses a version, or bytes as a version (versioned-trie.md section 2). A version is named by its
+// sign and bit length, never its digits.
+type VersionRefusal interface {
+	error
+	// Kind is the error's kind.
+	Kind() VersionRefusalKind
+	isVersionRefusal()
+}
+
+// A width outside 1 to `maximum` for its format.
+type VersionRefusalWidth struct {
+	// Which key.
+	Format VersionKeyFormat
+
+	// The widest allowed.
+	Maximum uint64
+}
+
+// Kind is VersionRefusalKindWidth.
+func (VersionRefusalWidth) Kind() VersionRefusalKind {
+	return VersionRefusalKindWidth
+}
+
+func (VersionRefusalWidth) isVersionRefusal() {}
+
+// Error is the kind and its fields.
+func (e VersionRefusalWidth) Error() string {
+	return fmt.Sprintf("Width (format: %v, maximum: %v)", e.Format, e.Maximum)
+}
+
+// A key of another length than the key's width.
+type VersionRefusalEncodedWidth struct {
+	// The key's width.
+	Expected uint64
+
+	// The key's length in bytes.
+	Actual uint64
+}
+
+// Kind is VersionRefusalKindEncodedWidth.
+func (VersionRefusalEncodedWidth) Kind() VersionRefusalKind {
+	return VersionRefusalKindEncodedWidth
+}
+
+func (VersionRefusalEncodedWidth) isVersionRefusal() {}
+
+// Error is the kind and its fields.
+func (e VersionRefusalEncodedWidth) Error() string {
+	return fmt.Sprintf("EncodedWidth (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// A version outside 0 to `maximum`.
+type VersionRefusalValueRange struct {
+	// Whether it is negative.
+	Negative bool
+
+	// Its bit length (of its magnitude).
+	Bits uint64
+
+	// The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up
+	// to 2^63 - 1 for the default key.
+	Maximum uint64
+}
+
+// Kind is VersionRefusalKindValueRange.
+func (VersionRefusalValueRange) Kind() VersionRefusalKind {
+	return VersionRefusalKindValueRange
+}
+
+func (VersionRefusalValueRange) isVersionRefusal() {}
+
+// Error is the kind and its fields.
+func (e VersionRefusalValueRange) Error() string {
+	return fmt.Sprintf("ValueRange (negative: %v, bits: %v, maximum: %v)", e.Negative, e.Bits, e.Maximum)
+}
+
+// A key whose version is above `maximum` (for the default key, one whose top bit is set).
+type VersionRefusalEncodedRange struct {
+	// The bit length of the version the key spells.
+	Bits uint64
+
+	// The largest version the key decodes, exactly (TypeScript a bigint).
+	Maximum uint64
+}
+
+// Kind is VersionRefusalKindEncodedRange.
+func (VersionRefusalEncodedRange) Kind() VersionRefusalKind {
+	return VersionRefusalKindEncodedRange
+}
+
+func (VersionRefusalEncodedRange) isVersionRefusal() {}
+
+// Error is the kind and its fields.
+func (e VersionRefusalEncodedRange) Error() string {
+	return fmt.Sprintf("EncodedRange (bits: %v, maximum: %v)", e.Bits, e.Maximum)
+}
+
+// A version key of the caller's own (TypeScript) refused a version: its reason is the caller's, never recorded.
+type VersionRefusalCallerKey struct{}
+
+// Kind is VersionRefusalKindCallerKey.
+func (VersionRefusalCallerKey) Kind() VersionRefusalKind {
+	return VersionRefusalKindCallerKey
+}
+
+func (VersionRefusalCallerKey) isVersionRefusal() {}
+
+// Error is the kind and its fields.
+func (VersionRefusalCallerKey) Error() string {
+	return "CallerKey"
+}
+
+// EncodeVersionRefusal is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of VersionRefusal held by value, is a TypeMismatch.
+func EncodeVersionRefusal(x VersionRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case VersionRefusalWidth:
+		f0, err := core.EncodeLiteralText("Width", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyFormat(e.Format, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("format", f1), core.Req("maximum", f2))
+	case VersionRefusalEncodedWidth:
+		f0, err := core.EncodeLiteralText("EncodedWidth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("actual", f2))
+	case VersionRefusalValueRange:
+		f0, err := core.EncodeLiteralText("ValueRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeBool(e.Negative, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.EncodeUint(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("negative", f1), core.Req("bits", f2), core.Req("maximum", f3))
+	case VersionRefusalEncodedRange:
+		f0, err := core.EncodeLiteralText("EncodedRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeUint(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bits", f1), core.Req("maximum", f2))
+	case VersionRefusalCallerKey:
+		f0, err := core.EncodeLiteralText("CallerKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("VersionRefusal")
+}
+
+// DecodeVersionRefusal is the VersionRefusal that v is, by its "kind" first.
+func DecodeVersionRefusal(v core.Value) (VersionRefusal, error) {
+	i, err := core.KindOf(v, []string{"Width", "EncodedWidth", "ValueRange", "EncodedRange", "CallerKey"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "format", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "format", DecodeVersionKeyFormat)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return VersionRefusalWidth{Format: f0, Maximum: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return VersionRefusalEncodedWidth{Expected: f0, Actual: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "negative", "bits", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "negative", core.DecodeBool)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "maximum", core.DecodeUint)
+		if err != nil {
+			return nil, err
+		}
+		return VersionRefusalValueRange{Negative: f0, Bits: f1, Maximum: f2}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "bits", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "maximum", core.DecodeUint)
+		if err != nil {
+			return nil, err
+		}
+		return VersionRefusalEncodedRange{Bits: f0, Maximum: f1}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VersionRefusalCallerKey{}, nil
+	}
+}
+
+// VersionRefusalKind is `version-refusal-kind` (shared/schemas/proofs-errors.cddl).
+type VersionRefusalKind string
+
+// VersionRefusalKindWidth is the text "Width".
+const VersionRefusalKindWidth VersionRefusalKind = "Width"
+
+// VersionRefusalKindEncodedWidth is the text "EncodedWidth".
+const VersionRefusalKindEncodedWidth VersionRefusalKind = "EncodedWidth"
+
+// VersionRefusalKindValueRange is the text "ValueRange".
+const VersionRefusalKindValueRange VersionRefusalKind = "ValueRange"
+
+// VersionRefusalKindEncodedRange is the text "EncodedRange".
+const VersionRefusalKindEncodedRange VersionRefusalKind = "EncodedRange"
+
+// VersionRefusalKindCallerKey is the text "CallerKey".
+const VersionRefusalKindCallerKey VersionRefusalKind = "CallerKey"
+
+// Valid reports whether x is a member of VersionRefusalKind.
+func (x VersionRefusalKind) Valid() bool {
+	switch x {
+	case VersionRefusalKindWidth, VersionRefusalKindEncodedWidth, VersionRefusalKindValueRange, VersionRefusalKindEncodedRange, VersionRefusalKindCallerKey:
+		return true
+	}
+	return false
+}
+
+// AllVersionRefusalKind is every member of VersionRefusalKind, in schema order: a fresh slice.
+func AllVersionRefusalKind() []VersionRefusalKind {
+	return []VersionRefusalKind{VersionRefusalKindWidth, VersionRefusalKindEncodedWidth, VersionRefusalKindValueRange, VersionRefusalKindEncodedRange, VersionRefusalKindCallerKey}
+}
+
+// EncodeVersionRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVersionRefusalKind(x VersionRefusalKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VersionRefusalKind", at)
+}
+
+// DecodeVersionRefusalKind is the member of VersionRefusalKind that v is.
+func DecodeVersionRefusalKind(v core.Value) (VersionRefusalKind, error) {
+	return core.DecodeTextChoice(v, VersionRefusalKind.Valid)
 }
 
 // VersionedTrieError is `versioned-trie-error` (shared/schemas/proofs-errors.cddl): an error family, by kind (VersionedTrieErrorKind).
@@ -1268,7 +4322,7 @@ func (e VersionedTrieErrorKey) Unwrap() error {
 // A version the version key cannot encode, or bytes it cannot decode.
 type VersionedTrieErrorInvalidVersion struct {
 	// Why.
-	Reason string
+	Reason VersionRefusal
 }
 
 // Kind is VersionedTrieErrorKindInvalidVersion.
@@ -1399,11 +4453,11 @@ type VersionedTrieErrorRootMismatch struct {
 	// Which root (normative).
 	Component VtRootComponent
 
-	// The trusted or claimed root, hex (or `none`).
-	Expected string
+	// The trusted or claimed root (absent: none).
+	Expected core.Optional[TrustedRoot]
 
-	// The recomputed root, hex (or `none`).
-	Computed string
+	// The recomputed root (absent: none).
+	Computed core.Optional[core.DigestHex]
 }
 
 // Kind is VersionedTrieErrorKindRootMismatch.
@@ -1421,7 +4475,7 @@ func (e VersionedTrieErrorRootMismatch) Error() string {
 // A proof that does not reach the queried key, prefix, range or slot: neither presence nor absence is proven.
 type VersionedTrieErrorNotCovered struct {
 	// What was queried.
-	What string
+	Query VtProofQuery
 }
 
 // Kind is VersionedTrieErrorKindNotCovered.
@@ -1433,13 +4487,13 @@ func (VersionedTrieErrorNotCovered) isVersionedTrieError() {}
 
 // Error is the kind and its fields.
 func (e VersionedTrieErrorNotCovered) Error() string {
-	return fmt.Sprintf("NotCovered (what: %v)", e.What)
+	return fmt.Sprintf("NotCovered (query: %v)", e.Query)
 }
 
 // A proof, delta or snapshot whose shape or contents are inconsistent with what it claims.
 type VersionedTrieErrorMalformed struct {
 	// Why.
-	Reason string
+	Reason VtMalformedReason
 }
 
 // Kind is VersionedTrieErrorKindMalformed.
@@ -1457,10 +4511,10 @@ func (e VersionedTrieErrorMalformed) Error() string {
 // A value, snapshot chunk, delta or proof over its limit (versioned-trie.md section 7). It carries the limit only,
 // never a measured size: a value is measured no further than the limit.
 type VersionedTrieErrorTooLarge struct {
-	// What (not normative).
-	What string
+	// What.
+	Subject VtLimitSubject
 
-	// The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, or MaxProofWeight in weight.
+	// The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
 	Limit uint64
 }
 
@@ -1473,13 +4527,13 @@ func (VersionedTrieErrorTooLarge) isVersionedTrieError() {}
 
 // Error is the kind and its fields.
 func (e VersionedTrieErrorTooLarge) Error() string {
-	return fmt.Sprintf("TooLarge (what: %v, limit: %v)", e.What, e.Limit)
+	return fmt.Sprintf("TooLarge (subject: %v, limit: %v)", e.Subject, e.Limit)
 }
 
 // A value nested deeper than every wire format can carry (versioned-trie.md section 4).
 type VersionedTrieErrorTooDeep struct {
-	// What (not normative).
-	What string
+	// What.
+	Subject VtLimitSubject
 
 	// The value's depth (normative).
 	Depth uint64
@@ -1497,7 +4551,7 @@ func (VersionedTrieErrorTooDeep) isVersionedTrieError() {}
 
 // Error is the kind and its fields.
 func (e VersionedTrieErrorTooDeep) Error() string {
-	return fmt.Sprintf("TooDeep (what: %v, depth: %v, limit: %v)", e.What, e.Depth, e.Limit)
+	return fmt.Sprintf("TooDeep (subject: %v, depth: %v, limit: %v)", e.Subject, e.Depth, e.Limit)
 }
 
 // The reference store's storage failure.
@@ -1569,7 +4623,7 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeVersionRefusal(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1647,31 +4701,31 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Expected, inner)
+		f2, err := core.EncodeOptional(e.Expected, inner, EncodeTrustedRoot)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f3, err := core.EncodeText(e.Computed, inner)
+		f3, err := core.EncodeOptional(e.Computed, inner, core.EncodeDigestHex)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("component", f1), core.Req("expected", f2), core.Req("computed", f3))
+		return inner.Record(core.Req("kind", f0), core.Req("component", f1), core.Opt("expected", f2), core.Opt("computed", f3))
 	case VersionedTrieErrorNotCovered:
 		f0, err := core.EncodeLiteralText("NotCovered", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.What, inner)
+		f1, err := EncodeVtProofQuery(e.Query, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("what", f1))
+		return inner.Record(core.Req("kind", f0), core.Req("query", f1))
 	case VersionedTrieErrorMalformed:
 		f0, err := core.EncodeLiteralText("Malformed", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeVtMalformedReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1681,7 +4735,7 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.What, inner)
+		f1, err := EncodeVtLimitSubject(e.Subject, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1689,13 +4743,13 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("limit", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("limit", f2))
 	case VersionedTrieErrorTooDeep:
 		f0, err := core.EncodeLiteralText("TooDeep", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.What, inner)
+		f1, err := EncodeVtLimitSubject(e.Subject, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -1707,7 +4761,7 @@ func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Valu
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("depth", f2), core.Req("limit", f3))
+		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("depth", f2), core.Req("limit", f3))
 	case VersionedTrieErrorStore:
 		f0, err := core.EncodeLiteralText("Store", inner)
 		if err != nil {
@@ -1754,7 +4808,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeVersionRefusal)
 		if err != nil {
 			return nil, err
 		}
@@ -1831,41 +4885,41 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "expected", core.DecodeText)
+		f1, err := core.OptionalField(f, "expected", DecodeTrustedRoot)
 		if err != nil {
 			return nil, err
 		}
-		f2, err := core.Required(f, "computed", core.DecodeText)
+		f2, err := core.OptionalField(f, "computed", core.DecodeDigestHex)
 		if err != nil {
 			return nil, err
 		}
 		return VersionedTrieErrorRootMismatch{Component: f0, Expected: f1, Computed: f2}, nil
 	case 9:
-		f, err := core.RecordFields(v, "kind", "what")
+		f, err := core.RecordFields(v, "kind", "query")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "what", core.DecodeText)
+		f0, err := core.Required(f, "query", DecodeVtProofQuery)
 		if err != nil {
 			return nil, err
 		}
-		return VersionedTrieErrorNotCovered{What: f0}, nil
+		return VersionedTrieErrorNotCovered{Query: f0}, nil
 	case 10:
 		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeVtMalformedReason)
 		if err != nil {
 			return nil, err
 		}
 		return VersionedTrieErrorMalformed{Reason: f0}, nil
 	case 11:
-		f, err := core.RecordFields(v, "kind", "what", "limit")
+		f, err := core.RecordFields(v, "kind", "subject", "limit")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "what", core.DecodeText)
+		f0, err := core.Required(f, "subject", DecodeVtLimitSubject)
 		if err != nil {
 			return nil, err
 		}
@@ -1873,13 +4927,13 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		return VersionedTrieErrorTooLarge{What: f0, Limit: f1}, nil
+		return VersionedTrieErrorTooLarge{Subject: f0, Limit: f1}, nil
 	case 12:
-		f, err := core.RecordFields(v, "kind", "what", "depth", "limit")
+		f, err := core.RecordFields(v, "kind", "subject", "depth", "limit")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "what", core.DecodeText)
+		f0, err := core.Required(f, "subject", DecodeVtLimitSubject)
 		if err != nil {
 			return nil, err
 		}
@@ -1891,7 +4945,7 @@ func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
 		if err != nil {
 			return nil, err
 		}
-		return VersionedTrieErrorTooDeep{What: f0, Depth: f1, Limit: f2}, nil
+		return VersionedTrieErrorTooDeep{Subject: f0, Depth: f1, Limit: f2}, nil
 	case 13:
 		f, err := core.RecordFields(v, "kind", "error")
 		if err != nil {
@@ -1989,6 +5043,1508 @@ func DecodeVersionedTrieErrorKind(v core.Value) (VersionedTrieErrorKind, error) 
 	return core.DecodeTextChoice(v, VersionedTrieErrorKind.Valid)
 }
 
+// VtDigestSubject is `vt-digest-subject` (shared/schemas/proofs-errors.cddl).
+//
+// Which of a versioned-trie call's digests is refused: one inside a decoded record, the trusted root, or a state root (a
+// head's, or a history entry's).
+type VtDigestSubject string
+
+// VtDigestSubjectEncoded is the text "encoded".
+const VtDigestSubjectEncoded VtDigestSubject = "encoded"
+
+// VtDigestSubjectRoot is the text "root".
+const VtDigestSubjectRoot VtDigestSubject = "root"
+
+// VtDigestSubjectStateRoot is the text "stateRoot".
+const VtDigestSubjectStateRoot VtDigestSubject = "stateRoot"
+
+// VtDigestSubjectHistoryRoot is the text "historyRoot".
+const VtDigestSubjectHistoryRoot VtDigestSubject = "historyRoot"
+
+// Valid reports whether x is a member of VtDigestSubject.
+func (x VtDigestSubject) Valid() bool {
+	switch x {
+	case VtDigestSubjectEncoded, VtDigestSubjectRoot, VtDigestSubjectStateRoot, VtDigestSubjectHistoryRoot:
+		return true
+	}
+	return false
+}
+
+// AllVtDigestSubject is every member of VtDigestSubject, in schema order: a fresh slice.
+func AllVtDigestSubject() []VtDigestSubject {
+	return []VtDigestSubject{VtDigestSubjectEncoded, VtDigestSubjectRoot, VtDigestSubjectStateRoot, VtDigestSubjectHistoryRoot}
+}
+
+// EncodeVtDigestSubject is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtDigestSubject(x VtDigestSubject, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtDigestSubject", at)
+}
+
+// DecodeVtDigestSubject is the member of VtDigestSubject that v is.
+func DecodeVtDigestSubject(v core.Value) (VtDigestSubject, error) {
+	return core.DecodeTextChoice(v, VtDigestSubject.Valid)
+}
+
+// VtLimitSubject is `vt-limit-subject` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtLimitSubjectKind).
+//
+// What a versioned-trie TooLarge or TooDeep refusal measured: a proof, a delta or a snapshot chunk a store would
+// produce, a value's commitment, a state value (by its key), or a snapshot reader's running total of a resource (only
+// the budget's limit crosses the wire, never the total reached).
+type VtLimitSubject interface {
+	error
+	// Kind is the error's kind.
+	Kind() VtLimitSubjectKind
+	isVtLimitSubject()
+}
+
+// A proof.
+type VtLimitSubjectProof struct{}
+
+// Kind is VtLimitSubjectKindProof.
+func (VtLimitSubjectProof) Kind() VtLimitSubjectKind {
+	return VtLimitSubjectKindProof
+}
+
+func (VtLimitSubjectProof) isVtLimitSubject() {}
+
+// Error is the kind and its fields.
+func (VtLimitSubjectProof) Error() string {
+	return "Proof"
+}
+
+// A delta.
+type VtLimitSubjectDelta struct{}
+
+// Kind is VtLimitSubjectKindDelta.
+func (VtLimitSubjectDelta) Kind() VtLimitSubjectKind {
+	return VtLimitSubjectKindDelta
+}
+
+func (VtLimitSubjectDelta) isVtLimitSubject() {}
+
+// Error is the kind and its fields.
+func (VtLimitSubjectDelta) Error() string {
+	return "Delta"
+}
+
+// A snapshot chunk.
+type VtLimitSubjectSnapshotChunk struct{}
+
+// Kind is VtLimitSubjectKindSnapshotChunk.
+func (VtLimitSubjectSnapshotChunk) Kind() VtLimitSubjectKind {
+	return VtLimitSubjectKindSnapshotChunk
+}
+
+func (VtLimitSubjectSnapshotChunk) isVtLimitSubject() {}
+
+// Error is the kind and its fields.
+func (VtLimitSubjectSnapshotChunk) Error() string {
+	return "SnapshotChunk"
+}
+
+// A value's commitment.
+type VtLimitSubjectValueCommitment struct{}
+
+// Kind is VtLimitSubjectKindValueCommitment.
+func (VtLimitSubjectValueCommitment) Kind() VtLimitSubjectKind {
+	return VtLimitSubjectKindValueCommitment
+}
+
+func (VtLimitSubjectValueCommitment) isVtLimitSubject() {}
+
+// Error is the kind and its fields.
+func (VtLimitSubjectValueCommitment) Error() string {
+	return "ValueCommitment"
+}
+
+// A state value.
+type VtLimitSubjectStateValue struct {
+	// Its key.
+	Key core.Preview
+}
+
+// Kind is VtLimitSubjectKindStateValue.
+func (VtLimitSubjectStateValue) Kind() VtLimitSubjectKind {
+	return VtLimitSubjectKindStateValue
+}
+
+func (VtLimitSubjectStateValue) isVtLimitSubject() {}
+
+// Error is the kind and its fields.
+func (e VtLimitSubjectStateValue) Error() string {
+	return fmt.Sprintf("StateValue (key: %v)", e.Key)
+}
+
+// A snapshot reader's total of a resource.
+type VtLimitSubjectSnapshotTotal struct {
+	// The resource.
+	Resource VtSnapshotResource
+}
+
+// Kind is VtLimitSubjectKindSnapshotTotal.
+func (VtLimitSubjectSnapshotTotal) Kind() VtLimitSubjectKind {
+	return VtLimitSubjectKindSnapshotTotal
+}
+
+func (VtLimitSubjectSnapshotTotal) isVtLimitSubject() {}
+
+// Error is the kind and its fields.
+func (e VtLimitSubjectSnapshotTotal) Error() string {
+	return fmt.Sprintf("SnapshotTotal (resource: %v)", e.Resource)
+}
+
+// EncodeVtLimitSubject is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of VtLimitSubject held by value, is a TypeMismatch.
+func EncodeVtLimitSubject(x VtLimitSubject, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case VtLimitSubjectProof:
+		f0, err := core.EncodeLiteralText("Proof", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtLimitSubjectDelta:
+		f0, err := core.EncodeLiteralText("Delta", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtLimitSubjectSnapshotChunk:
+		f0, err := core.EncodeLiteralText("SnapshotChunk", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtLimitSubjectValueCommitment:
+		f0, err := core.EncodeLiteralText("ValueCommitment", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtLimitSubjectStateValue:
+		f0, err := core.EncodeLiteralText("StateValue", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Key, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("key", f1))
+	case VtLimitSubjectSnapshotTotal:
+		f0, err := core.EncodeLiteralText("SnapshotTotal", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtSnapshotResource(e.Resource, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("resource", f1))
+	}
+	return core.Value{}, core.NoAlternative("VtLimitSubject")
+}
+
+// DecodeVtLimitSubject is the VtLimitSubject that v is, by its "kind" first.
+func DecodeVtLimitSubject(v core.Value) (VtLimitSubject, error) {
+	i, err := core.KindOf(v, []string{"Proof", "Delta", "SnapshotChunk", "ValueCommitment", "StateValue", "SnapshotTotal"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtLimitSubjectProof{}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtLimitSubjectDelta{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtLimitSubjectSnapshotChunk{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtLimitSubjectValueCommitment{}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "key")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "key", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return VtLimitSubjectStateValue{Key: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "resource")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "resource", DecodeVtSnapshotResource)
+		if err != nil {
+			return nil, err
+		}
+		return VtLimitSubjectSnapshotTotal{Resource: f0}, nil
+	}
+}
+
+// VtLimitSubjectKind is `vt-limit-subject-kind` (shared/schemas/proofs-errors.cddl).
+type VtLimitSubjectKind string
+
+// VtLimitSubjectKindProof is the text "Proof".
+const VtLimitSubjectKindProof VtLimitSubjectKind = "Proof"
+
+// VtLimitSubjectKindDelta is the text "Delta".
+const VtLimitSubjectKindDelta VtLimitSubjectKind = "Delta"
+
+// VtLimitSubjectKindSnapshotChunk is the text "SnapshotChunk".
+const VtLimitSubjectKindSnapshotChunk VtLimitSubjectKind = "SnapshotChunk"
+
+// VtLimitSubjectKindValueCommitment is the text "ValueCommitment".
+const VtLimitSubjectKindValueCommitment VtLimitSubjectKind = "ValueCommitment"
+
+// VtLimitSubjectKindStateValue is the text "StateValue".
+const VtLimitSubjectKindStateValue VtLimitSubjectKind = "StateValue"
+
+// VtLimitSubjectKindSnapshotTotal is the text "SnapshotTotal".
+const VtLimitSubjectKindSnapshotTotal VtLimitSubjectKind = "SnapshotTotal"
+
+// Valid reports whether x is a member of VtLimitSubjectKind.
+func (x VtLimitSubjectKind) Valid() bool {
+	switch x {
+	case VtLimitSubjectKindProof, VtLimitSubjectKindDelta, VtLimitSubjectKindSnapshotChunk, VtLimitSubjectKindValueCommitment, VtLimitSubjectKindStateValue, VtLimitSubjectKindSnapshotTotal:
+		return true
+	}
+	return false
+}
+
+// AllVtLimitSubjectKind is every member of VtLimitSubjectKind, in schema order: a fresh slice.
+func AllVtLimitSubjectKind() []VtLimitSubjectKind {
+	return []VtLimitSubjectKind{VtLimitSubjectKindProof, VtLimitSubjectKindDelta, VtLimitSubjectKindSnapshotChunk, VtLimitSubjectKindValueCommitment, VtLimitSubjectKindStateValue, VtLimitSubjectKindSnapshotTotal}
+}
+
+// EncodeVtLimitSubjectKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtLimitSubjectKind(x VtLimitSubjectKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtLimitSubjectKind", at)
+}
+
+// DecodeVtLimitSubjectKind is the member of VtLimitSubjectKind that v is.
+func DecodeVtLimitSubjectKind(v core.Value) (VtLimitSubjectKind, error) {
+	return core.DecodeTextChoice(v, VtLimitSubjectKind.Valid)
+}
+
+// VtMalformedReason is `vt-malformed-reason` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtMalformedReasonKind).
+//
+// Why a versioned-trie proof, delta, head or snapshot is inconsistent with what it claims (versioned-trie.md sections 5
+// to 7), in the order section 5 gives.
+type VtMalformedReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() VtMalformedReasonKind
+	isVtMalformedReason()
+}
+
+// A record that does not decode as its model (one over MaxProofWeight included), or does not encode.
+type VtMalformedReasonValue struct {
+	// The codec's refusal.
+	Cause core.DecodeRefusal
+}
+
+// Kind is VtMalformedReasonKindValue.
+func (VtMalformedReasonValue) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindValue
+}
+
+func (VtMalformedReasonValue) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonValue) Error() string {
+	return fmt.Sprintf("Value (cause: %v)", e.Cause)
+}
+
+// A digest of the wrong width for the hash.
+type VtMalformedReasonInvalidDigest struct {
+	// Which digest.
+	Subject VtDigestSubject
+
+	// The hash family's refusal (InvalidLength).
+	Err core.HashError
+}
+
+// Kind is VtMalformedReasonKindInvalidDigest.
+func (VtMalformedReasonInvalidDigest) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindInvalidDigest
+}
+
+func (VtMalformedReasonInvalidDigest) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonInvalidDigest) Error() string {
+	return fmt.Sprintf("InvalidDigest (subject: %v, error: %v)", e.Subject, e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e VtMalformedReasonInvalidDigest) Unwrap() error {
+	return e.Err
+}
+
+// A proof without the part a query needs.
+type VtMalformedReasonMissingProof struct {
+	// The part.
+	Part VtProofPart
+}
+
+// Kind is VtMalformedReasonKindMissingProof.
+func (VtMalformedReasonMissingProof) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindMissingProof
+}
+
+func (VtMalformedReasonMissingProof) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonMissingProof) Error() string {
+	return fmt.Sprintf("MissingProof (part: %v)", e.Part)
+}
+
+// A top slot that does not hold the head's value.
+type VtMalformedReasonWrongTopSlot struct {
+	// The slot.
+	Slot VtTopSlot
+}
+
+// Kind is VtMalformedReasonKindWrongTopSlot.
+func (VtMalformedReasonWrongTopSlot) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindWrongTopSlot
+}
+
+func (VtMalformedReasonWrongTopSlot) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonWrongTopSlot) Error() string {
+	return fmt.Sprintf("WrongTopSlot (slot: %v)", e.Slot)
+}
+
+// A historical proof that names no version.
+type VtMalformedReasonMissingVersion struct{}
+
+// Kind is VtMalformedReasonKindMissingVersion.
+func (VtMalformedReasonMissingVersion) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindMissingVersion
+}
+
+func (VtMalformedReasonMissingVersion) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (VtMalformedReasonMissingVersion) Error() string {
+	return "MissingVersion"
+}
+
+// A history trie that does not end at the head's version with the head's state root.
+type VtMalformedReasonInvalidHeadHistory struct{}
+
+// Kind is VtMalformedReasonKindInvalidHeadHistory.
+func (VtMalformedReasonInvalidHeadHistory) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindInvalidHeadHistory
+}
+
+func (VtMalformedReasonInvalidHeadHistory) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (VtMalformedReasonInvalidHeadHistory) Error() string {
+	return "InvalidHeadHistory"
+}
+
+// A historical proof given for the current state.
+type VtMalformedReasonHistoricalProofForCurrent struct{}
+
+// Kind is VtMalformedReasonKindHistoricalProofForCurrent.
+func (VtMalformedReasonHistoricalProofForCurrent) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindHistoricalProofForCurrent
+}
+
+func (VtMalformedReasonHistoricalProofForCurrent) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (VtMalformedReasonHistoricalProofForCurrent) Error() string {
+	return "HistoricalProofForCurrent"
+}
+
+// An as-of answer without its state root.
+type VtMalformedReasonMissingAsOfStateRoot struct{}
+
+// Kind is VtMalformedReasonKindMissingAsOfStateRoot.
+func (VtMalformedReasonMissingAsOfStateRoot) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindMissingAsOfStateRoot
+}
+
+func (VtMalformedReasonMissingAsOfStateRoot) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (VtMalformedReasonMissingAsOfStateRoot) Error() string {
+	return "MissingAsOfStateRoot"
+}
+
+// A delta key both written and removed.
+type VtMalformedReasonWriteRemoveOverlap struct{}
+
+// Kind is VtMalformedReasonKindWriteRemoveOverlap.
+func (VtMalformedReasonWriteRemoveOverlap) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindWriteRemoveOverlap
+}
+
+func (VtMalformedReasonWriteRemoveOverlap) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (VtMalformedReasonWriteRemoveOverlap) Error() string {
+	return "WriteRemoveOverlap"
+}
+
+// A delta key written twice.
+type VtMalformedReasonDuplicateWrite struct{}
+
+// Kind is VtMalformedReasonKindDuplicateWrite.
+func (VtMalformedReasonDuplicateWrite) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindDuplicateWrite
+}
+
+func (VtMalformedReasonDuplicateWrite) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (VtMalformedReasonDuplicateWrite) Error() string {
+	return "DuplicateWrite"
+}
+
+// A proof about another version than the one asked.
+type VtMalformedReasonVersionMismatch struct {
+	// The proof's version.
+	Actual VersionKeyHex
+
+	// The version asked.
+	Expected VersionKeyHex
+}
+
+// Kind is VtMalformedReasonKindVersionMismatch.
+func (VtMalformedReasonVersionMismatch) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindVersionMismatch
+}
+
+func (VtMalformedReasonVersionMismatch) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonVersionMismatch) Error() string {
+	return fmt.Sprintf("VersionMismatch (actual: %v, expected: %v)", e.Actual, e.Expected)
+}
+
+// A history that holds another state root for a version.
+type VtMalformedReasonWrongHistoricalStateRoot struct {
+	// The version.
+	Version VersionKeyHex
+}
+
+// Kind is VtMalformedReasonKindWrongHistoricalStateRoot.
+func (VtMalformedReasonWrongHistoricalStateRoot) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindWrongHistoricalStateRoot
+}
+
+func (VtMalformedReasonWrongHistoricalStateRoot) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonWrongHistoricalStateRoot) Error() string {
+	return fmt.Sprintf("WrongHistoricalStateRoot (version: %v)", e.Version)
+}
+
+// A committed version the proof claims is not.
+type VtMalformedReasonCommittedVersionClaimedAbsent struct {
+	// The version.
+	Version VersionKeyHex
+}
+
+// Kind is VtMalformedReasonKindCommittedVersionClaimedAbsent.
+func (VtMalformedReasonCommittedVersionClaimedAbsent) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindCommittedVersionClaimedAbsent
+}
+
+func (VtMalformedReasonCommittedVersionClaimedAbsent) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonCommittedVersionClaimedAbsent) Error() string {
+	return fmt.Sprintf("CommittedVersionClaimedAbsent (version: %v)", e.Version)
+}
+
+// A version never committed that the proof claims a state for.
+type VtMalformedReasonAbsentVersionClaimedPresent struct {
+	// The version.
+	Version VersionKeyHex
+}
+
+// Kind is VtMalformedReasonKindAbsentVersionClaimedPresent.
+func (VtMalformedReasonAbsentVersionClaimedPresent) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindAbsentVersionClaimedPresent
+}
+
+func (VtMalformedReasonAbsentVersionClaimedPresent) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonAbsentVersionClaimedPresent) Error() string {
+	return fmt.Sprintf("AbsentVersionClaimedPresent (version: %v)", e.Version)
+}
+
+// An as-of answer after its target.
+type VtMalformedReasonAnswerAfterTarget struct {
+	// The answer's version.
+	Answer VersionKeyHex
+
+	// The target version.
+	Target VersionKeyHex
+}
+
+// Kind is VtMalformedReasonKindAnswerAfterTarget.
+func (VtMalformedReasonAnswerAfterTarget) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindAnswerAfterTarget
+}
+
+func (VtMalformedReasonAnswerAfterTarget) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonAnswerAfterTarget) Error() string {
+	return fmt.Sprintf("AnswerAfterTarget (answer: %v, target: %v)", e.Answer, e.Target)
+}
+
+// A history up to a target that is not the claimed answer.
+type VtMalformedReasonWrongAsOfHistory struct {
+	// The target version.
+	Target VersionKeyHex
+}
+
+// Kind is VtMalformedReasonKindWrongAsOfHistory.
+func (VtMalformedReasonWrongAsOfHistory) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindWrongAsOfHistory
+}
+
+func (VtMalformedReasonWrongAsOfHistory) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonWrongAsOfHistory) Error() string {
+	return fmt.Sprintf("WrongAsOfHistory (target: %v)", e.Target)
+}
+
+// A delta upserting a null value.
+type VtMalformedReasonNullUpsert struct {
+	// The key.
+	Key core.Preview
+}
+
+// Kind is VtMalformedReasonKindNullUpsert.
+func (VtMalformedReasonNullUpsert) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindNullUpsert
+}
+
+func (VtMalformedReasonNullUpsert) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonNullUpsert) Error() string {
+	return fmt.Sprintf("NullUpsert (key: %v)", e.Key)
+}
+
+// A snapshot that breaks a rule of section 7.
+type VtMalformedReasonSnapshot struct {
+	// Which.
+	Refusal VtSnapshotRefusal
+}
+
+// Kind is VtMalformedReasonKindSnapshot.
+func (VtMalformedReasonSnapshot) Kind() VtMalformedReasonKind {
+	return VtMalformedReasonKindSnapshot
+}
+
+func (VtMalformedReasonSnapshot) isVtMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e VtMalformedReasonSnapshot) Error() string {
+	return fmt.Sprintf("Snapshot (refusal: %v)", e.Refusal)
+}
+
+// EncodeVtMalformedReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of VtMalformedReason held by value, is a TypeMismatch.
+func EncodeVtMalformedReason(x VtMalformedReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case VtMalformedReasonValue:
+		f0, err := core.EncodeLiteralText("Value", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeDecodeRefusal(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case VtMalformedReasonInvalidDigest:
+		f0, err := core.EncodeLiteralText("InvalidDigest", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtDigestSubject(e.Subject, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeHashError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("error", f2))
+	case VtMalformedReasonMissingProof:
+		f0, err := core.EncodeLiteralText("MissingProof", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtProofPart(e.Part, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("part", f1))
+	case VtMalformedReasonWrongTopSlot:
+		f0, err := core.EncodeLiteralText("WrongTopSlot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtTopSlot(e.Slot, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("slot", f1))
+	case VtMalformedReasonMissingVersion:
+		f0, err := core.EncodeLiteralText("MissingVersion", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtMalformedReasonInvalidHeadHistory:
+		f0, err := core.EncodeLiteralText("InvalidHeadHistory", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtMalformedReasonHistoricalProofForCurrent:
+		f0, err := core.EncodeLiteralText("HistoricalProofForCurrent", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtMalformedReasonMissingAsOfStateRoot:
+		f0, err := core.EncodeLiteralText("MissingAsOfStateRoot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtMalformedReasonWriteRemoveOverlap:
+		f0, err := core.EncodeLiteralText("WriteRemoveOverlap", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtMalformedReasonDuplicateWrite:
+		f0, err := core.EncodeLiteralText("DuplicateWrite", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtMalformedReasonVersionMismatch:
+		f0, err := core.EncodeLiteralText("VersionMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeVersionKeyHex(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("expected", f2))
+	case VtMalformedReasonWrongHistoricalStateRoot:
+		f0, err := core.EncodeLiteralText("WrongHistoricalStateRoot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	case VtMalformedReasonCommittedVersionClaimedAbsent:
+		f0, err := core.EncodeLiteralText("CommittedVersionClaimedAbsent", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	case VtMalformedReasonAbsentVersionClaimedPresent:
+		f0, err := core.EncodeLiteralText("AbsentVersionClaimedPresent", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	case VtMalformedReasonAnswerAfterTarget:
+		f0, err := core.EncodeLiteralText("AnswerAfterTarget", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Answer, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeVersionKeyHex(e.Target, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("answer", f1), core.Req("target", f2))
+	case VtMalformedReasonWrongAsOfHistory:
+		f0, err := core.EncodeLiteralText("WrongAsOfHistory", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Target, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("target", f1))
+	case VtMalformedReasonNullUpsert:
+		f0, err := core.EncodeLiteralText("NullUpsert", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Key, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("key", f1))
+	case VtMalformedReasonSnapshot:
+		f0, err := core.EncodeLiteralText("Snapshot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtSnapshotRefusal(e.Refusal, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("refusal", f1))
+	}
+	return core.Value{}, core.NoAlternative("VtMalformedReason")
+}
+
+// DecodeVtMalformedReason is the VtMalformedReason that v is, by its "kind" first.
+func DecodeVtMalformedReason(v core.Value) (VtMalformedReason, error) {
+	i, err := core.KindOf(v, []string{"Value", "InvalidDigest", "MissingProof", "WrongTopSlot", "MissingVersion", "InvalidHeadHistory", "HistoricalProofForCurrent", "MissingAsOfStateRoot", "WriteRemoveOverlap", "DuplicateWrite", "VersionMismatch", "WrongHistoricalStateRoot", "CommittedVersionClaimedAbsent", "AbsentVersionClaimedPresent", "AnswerAfterTarget", "WrongAsOfHistory", "NullUpsert", "Snapshot"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "cause", core.DecodeDecodeRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonValue{Cause: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "subject", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "subject", DecodeVtDigestSubject)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "error", core.DecodeHashError)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonInvalidDigest{Subject: f0, Err: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "part")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "part", DecodeVtProofPart)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonMissingProof{Part: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "slot")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "slot", DecodeVtTopSlot)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonWrongTopSlot{Slot: f0}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonMissingVersion{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonInvalidHeadHistory{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonHistoricalProofForCurrent{}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonMissingAsOfStateRoot{}, nil
+	case 8:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonWriteRemoveOverlap{}, nil
+	case 9:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonDuplicateWrite{}, nil
+	case 10:
+		f, err := core.RecordFields(v, "kind", "actual", "expected")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "expected", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonVersionMismatch{Actual: f0, Expected: f1}, nil
+	case 11:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonWrongHistoricalStateRoot{Version: f0}, nil
+	case 12:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonCommittedVersionClaimedAbsent{Version: f0}, nil
+	case 13:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonAbsentVersionClaimedPresent{Version: f0}, nil
+	case 14:
+		f, err := core.RecordFields(v, "kind", "answer", "target")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "answer", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "target", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonAnswerAfterTarget{Answer: f0, Target: f1}, nil
+	case 15:
+		f, err := core.RecordFields(v, "kind", "target")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "target", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonWrongAsOfHistory{Target: f0}, nil
+	case 16:
+		f, err := core.RecordFields(v, "kind", "key")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "key", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonNullUpsert{Key: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "refusal")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "refusal", DecodeVtSnapshotRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return VtMalformedReasonSnapshot{Refusal: f0}, nil
+	}
+}
+
+// VtMalformedReasonKind is `vt-malformed-reason-kind` (shared/schemas/proofs-errors.cddl).
+type VtMalformedReasonKind string
+
+// VtMalformedReasonKindValue is the text "Value".
+const VtMalformedReasonKindValue VtMalformedReasonKind = "Value"
+
+// VtMalformedReasonKindInvalidDigest is the text "InvalidDigest".
+const VtMalformedReasonKindInvalidDigest VtMalformedReasonKind = "InvalidDigest"
+
+// VtMalformedReasonKindMissingProof is the text "MissingProof".
+const VtMalformedReasonKindMissingProof VtMalformedReasonKind = "MissingProof"
+
+// VtMalformedReasonKindWrongTopSlot is the text "WrongTopSlot".
+const VtMalformedReasonKindWrongTopSlot VtMalformedReasonKind = "WrongTopSlot"
+
+// VtMalformedReasonKindMissingVersion is the text "MissingVersion".
+const VtMalformedReasonKindMissingVersion VtMalformedReasonKind = "MissingVersion"
+
+// VtMalformedReasonKindInvalidHeadHistory is the text "InvalidHeadHistory".
+const VtMalformedReasonKindInvalidHeadHistory VtMalformedReasonKind = "InvalidHeadHistory"
+
+// VtMalformedReasonKindHistoricalProofForCurrent is the text "HistoricalProofForCurrent".
+const VtMalformedReasonKindHistoricalProofForCurrent VtMalformedReasonKind = "HistoricalProofForCurrent"
+
+// VtMalformedReasonKindMissingAsOfStateRoot is the text "MissingAsOfStateRoot".
+const VtMalformedReasonKindMissingAsOfStateRoot VtMalformedReasonKind = "MissingAsOfStateRoot"
+
+// VtMalformedReasonKindWriteRemoveOverlap is the text "WriteRemoveOverlap".
+const VtMalformedReasonKindWriteRemoveOverlap VtMalformedReasonKind = "WriteRemoveOverlap"
+
+// VtMalformedReasonKindDuplicateWrite is the text "DuplicateWrite".
+const VtMalformedReasonKindDuplicateWrite VtMalformedReasonKind = "DuplicateWrite"
+
+// VtMalformedReasonKindVersionMismatch is the text "VersionMismatch".
+const VtMalformedReasonKindVersionMismatch VtMalformedReasonKind = "VersionMismatch"
+
+// VtMalformedReasonKindWrongHistoricalStateRoot is the text "WrongHistoricalStateRoot".
+const VtMalformedReasonKindWrongHistoricalStateRoot VtMalformedReasonKind = "WrongHistoricalStateRoot"
+
+// VtMalformedReasonKindCommittedVersionClaimedAbsent is the text "CommittedVersionClaimedAbsent".
+const VtMalformedReasonKindCommittedVersionClaimedAbsent VtMalformedReasonKind = "CommittedVersionClaimedAbsent"
+
+// VtMalformedReasonKindAbsentVersionClaimedPresent is the text "AbsentVersionClaimedPresent".
+const VtMalformedReasonKindAbsentVersionClaimedPresent VtMalformedReasonKind = "AbsentVersionClaimedPresent"
+
+// VtMalformedReasonKindAnswerAfterTarget is the text "AnswerAfterTarget".
+const VtMalformedReasonKindAnswerAfterTarget VtMalformedReasonKind = "AnswerAfterTarget"
+
+// VtMalformedReasonKindWrongAsOfHistory is the text "WrongAsOfHistory".
+const VtMalformedReasonKindWrongAsOfHistory VtMalformedReasonKind = "WrongAsOfHistory"
+
+// VtMalformedReasonKindNullUpsert is the text "NullUpsert".
+const VtMalformedReasonKindNullUpsert VtMalformedReasonKind = "NullUpsert"
+
+// VtMalformedReasonKindSnapshot is the text "Snapshot".
+const VtMalformedReasonKindSnapshot VtMalformedReasonKind = "Snapshot"
+
+// Valid reports whether x is a member of VtMalformedReasonKind.
+func (x VtMalformedReasonKind) Valid() bool {
+	switch x {
+	case VtMalformedReasonKindValue, VtMalformedReasonKindInvalidDigest, VtMalformedReasonKindMissingProof, VtMalformedReasonKindWrongTopSlot, VtMalformedReasonKindMissingVersion, VtMalformedReasonKindInvalidHeadHistory, VtMalformedReasonKindHistoricalProofForCurrent, VtMalformedReasonKindMissingAsOfStateRoot, VtMalformedReasonKindWriteRemoveOverlap, VtMalformedReasonKindDuplicateWrite, VtMalformedReasonKindVersionMismatch, VtMalformedReasonKindWrongHistoricalStateRoot, VtMalformedReasonKindCommittedVersionClaimedAbsent, VtMalformedReasonKindAbsentVersionClaimedPresent, VtMalformedReasonKindAnswerAfterTarget, VtMalformedReasonKindWrongAsOfHistory, VtMalformedReasonKindNullUpsert, VtMalformedReasonKindSnapshot:
+		return true
+	}
+	return false
+}
+
+// AllVtMalformedReasonKind is every member of VtMalformedReasonKind, in schema order: a fresh slice.
+func AllVtMalformedReasonKind() []VtMalformedReasonKind {
+	return []VtMalformedReasonKind{VtMalformedReasonKindValue, VtMalformedReasonKindInvalidDigest, VtMalformedReasonKindMissingProof, VtMalformedReasonKindWrongTopSlot, VtMalformedReasonKindMissingVersion, VtMalformedReasonKindInvalidHeadHistory, VtMalformedReasonKindHistoricalProofForCurrent, VtMalformedReasonKindMissingAsOfStateRoot, VtMalformedReasonKindWriteRemoveOverlap, VtMalformedReasonKindDuplicateWrite, VtMalformedReasonKindVersionMismatch, VtMalformedReasonKindWrongHistoricalStateRoot, VtMalformedReasonKindCommittedVersionClaimedAbsent, VtMalformedReasonKindAbsentVersionClaimedPresent, VtMalformedReasonKindAnswerAfterTarget, VtMalformedReasonKindWrongAsOfHistory, VtMalformedReasonKindNullUpsert, VtMalformedReasonKindSnapshot}
+}
+
+// EncodeVtMalformedReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtMalformedReasonKind(x VtMalformedReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtMalformedReasonKind", at)
+}
+
+// DecodeVtMalformedReasonKind is the member of VtMalformedReasonKind that v is.
+func DecodeVtMalformedReasonKind(v core.Value) (VtMalformedReasonKind, error) {
+	return core.DecodeTextChoice(v, VtMalformedReasonKind.Valid)
+}
+
+// VtProofPart is `vt-proof-part` (shared/schemas/proofs-errors.cddl).
+//
+// Which part of a versioned-trie proof: the top trie, the state trie's or the history trie's.
+type VtProofPart string
+
+// VtProofPartTop is the text "top".
+const VtProofPartTop VtProofPart = "top"
+
+// VtProofPartState is the text "state".
+const VtProofPartState VtProofPart = "state"
+
+// VtProofPartHistory is the text "history".
+const VtProofPartHistory VtProofPart = "history"
+
+// Valid reports whether x is a member of VtProofPart.
+func (x VtProofPart) Valid() bool {
+	switch x {
+	case VtProofPartTop, VtProofPartState, VtProofPartHistory:
+		return true
+	}
+	return false
+}
+
+// AllVtProofPart is every member of VtProofPart, in schema order: a fresh slice.
+func AllVtProofPart() []VtProofPart {
+	return []VtProofPart{VtProofPartTop, VtProofPartState, VtProofPartHistory}
+}
+
+// EncodeVtProofPart is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtProofPart(x VtProofPart, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtProofPart", at)
+}
+
+// DecodeVtProofPart is the member of VtProofPart that v is.
+func DecodeVtProofPart(v core.Value) (VtProofPart, error) {
+	return core.DecodeTextChoice(v, VtProofPart.Valid)
+}
+
+// VtProofQuery is `vt-proof-query` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtProofQueryKind).
+//
+// What a versioned-trie proof was asked that it does not reach (neither presence nor absence is proven): a state key, a
+// namespace's listing, a range of state keys, a top slot, a version, the history from the head up, a range of versions,
+// or the history up to a version.
+type VtProofQuery interface {
+	error
+	// Kind is the error's kind.
+	Kind() VtProofQueryKind
+	isVtProofQuery()
+}
+
+// A state key.
+type VtProofQueryKey struct {
+	// The key.
+	Key core.Preview
+}
+
+// Kind is VtProofQueryKindKey.
+func (VtProofQueryKey) Kind() VtProofQueryKind {
+	return VtProofQueryKindKey
+}
+
+func (VtProofQueryKey) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (e VtProofQueryKey) Error() string {
+	return fmt.Sprintf("Key (key: %v)", e.Key)
+}
+
+// A namespace's listing.
+type VtProofQueryNamespace struct {
+	// The namespace.
+	Namespace core.Preview
+}
+
+// Kind is VtProofQueryKindNamespace.
+func (VtProofQueryNamespace) Kind() VtProofQueryKind {
+	return VtProofQueryKindNamespace
+}
+
+func (VtProofQueryNamespace) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (e VtProofQueryNamespace) Error() string {
+	return fmt.Sprintf("Namespace (namespace: %v)", e.Namespace)
+}
+
+// The state keys in `[from, until)` (no `until`: unbounded).
+type VtProofQueryStateRange struct {
+	// The range's start.
+	From core.Preview
+
+	// Its end, if bounded.
+	Until core.Optional[core.Preview]
+}
+
+// Kind is VtProofQueryKindStateRange.
+func (VtProofQueryStateRange) Kind() VtProofQueryKind {
+	return VtProofQueryKindStateRange
+}
+
+func (VtProofQueryStateRange) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (e VtProofQueryStateRange) Error() string {
+	return fmt.Sprintf("StateRange (from: %v, until: %v)", e.From, e.Until)
+}
+
+// A slot of the top trie.
+type VtProofQueryTopSlot struct {
+	// The slot.
+	Slot VtTopSlot
+}
+
+// Kind is VtProofQueryKindTopSlot.
+func (VtProofQueryTopSlot) Kind() VtProofQueryKind {
+	return VtProofQueryKindTopSlot
+}
+
+func (VtProofQueryTopSlot) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (e VtProofQueryTopSlot) Error() string {
+	return fmt.Sprintf("TopSlot (slot: %v)", e.Slot)
+}
+
+// A version.
+type VtProofQueryVersion struct {
+	// Its key.
+	Version VersionKeyHex
+}
+
+// Kind is VtProofQueryKindVersion.
+func (VtProofQueryVersion) Kind() VtProofQueryKind {
+	return VtProofQueryKindVersion
+}
+
+func (VtProofQueryVersion) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (e VtProofQueryVersion) Error() string {
+	return fmt.Sprintf("Version (version: %v)", e.Version)
+}
+
+// The history from the head's version up.
+type VtProofQueryHistoryFromHead struct{}
+
+// Kind is VtProofQueryKindHistoryFromHead.
+func (VtProofQueryHistoryFromHead) Kind() VtProofQueryKind {
+	return VtProofQueryKindHistoryFromHead
+}
+
+func (VtProofQueryHistoryFromHead) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (VtProofQueryHistoryFromHead) Error() string {
+	return "HistoryFromHead"
+}
+
+// The committed versions in `[from, until)` (no `until`: unbounded).
+type VtProofQueryVersions struct {
+	// The range's start, by its key.
+	From VersionKeyHex
+
+	// Its end, by its key, if bounded.
+	Until core.Optional[VersionKeyHex]
+}
+
+// Kind is VtProofQueryKindVersions.
+func (VtProofQueryVersions) Kind() VtProofQueryKind {
+	return VtProofQueryKindVersions
+}
+
+func (VtProofQueryVersions) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (e VtProofQueryVersions) Error() string {
+	return fmt.Sprintf("Versions (from: %v, until: %v)", e.From, e.Until)
+}
+
+// The history up to a version.
+type VtProofQueryHistoryThrough struct {
+	// The version's key.
+	Version VersionKeyHex
+}
+
+// Kind is VtProofQueryKindHistoryThrough.
+func (VtProofQueryHistoryThrough) Kind() VtProofQueryKind {
+	return VtProofQueryKindHistoryThrough
+}
+
+func (VtProofQueryHistoryThrough) isVtProofQuery() {}
+
+// Error is the kind and its fields.
+func (e VtProofQueryHistoryThrough) Error() string {
+	return fmt.Sprintf("HistoryThrough (version: %v)", e.Version)
+}
+
+// EncodeVtProofQuery is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of VtProofQuery held by value, is a TypeMismatch.
+func EncodeVtProofQuery(x VtProofQuery, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case VtProofQueryKey:
+		f0, err := core.EncodeLiteralText("Key", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Key, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("key", f1))
+	case VtProofQueryNamespace:
+		f0, err := core.EncodeLiteralText("Namespace", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Namespace, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("namespace", f1))
+	case VtProofQueryStateRange:
+		f0, err := core.EncodeLiteralText("StateRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.From, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeOptional(e.Until, inner, core.EncodePreview)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("from", f1), core.Opt("until", f2))
+	case VtProofQueryTopSlot:
+		f0, err := core.EncodeLiteralText("TopSlot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtTopSlot(e.Slot, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("slot", f1))
+	case VtProofQueryVersion:
+		f0, err := core.EncodeLiteralText("Version", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	case VtProofQueryHistoryFromHead:
+		f0, err := core.EncodeLiteralText("HistoryFromHead", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtProofQueryVersions:
+		f0, err := core.EncodeLiteralText("Versions", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.From, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeOptional(e.Until, inner, EncodeVersionKeyHex)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("from", f1), core.Opt("until", f2))
+	case VtProofQueryHistoryThrough:
+		f0, err := core.EncodeLiteralText("HistoryThrough", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	}
+	return core.Value{}, core.NoAlternative("VtProofQuery")
+}
+
+// DecodeVtProofQuery is the VtProofQuery that v is, by its "kind" first.
+func DecodeVtProofQuery(v core.Value) (VtProofQuery, error) {
+	i, err := core.KindOf(v, []string{"Key", "Namespace", "StateRange", "TopSlot", "Version", "HistoryFromHead", "Versions", "HistoryThrough"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "key")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "key", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return VtProofQueryKey{Key: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "namespace")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "namespace", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return VtProofQueryNamespace{Namespace: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "from", "until")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "from", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.OptionalField(f, "until", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return VtProofQueryStateRange{From: f0, Until: f1}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "slot")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "slot", DecodeVtTopSlot)
+		if err != nil {
+			return nil, err
+		}
+		return VtProofQueryTopSlot{Slot: f0}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtProofQueryVersion{Version: f0}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtProofQueryHistoryFromHead{}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "from", "until")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "from", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.OptionalField(f, "until", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtProofQueryVersions{From: f0, Until: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtProofQueryHistoryThrough{Version: f0}, nil
+	}
+}
+
+// VtProofQueryKind is `vt-proof-query-kind` (shared/schemas/proofs-errors.cddl).
+type VtProofQueryKind string
+
+// VtProofQueryKindKey is the text "Key".
+const VtProofQueryKindKey VtProofQueryKind = "Key"
+
+// VtProofQueryKindNamespace is the text "Namespace".
+const VtProofQueryKindNamespace VtProofQueryKind = "Namespace"
+
+// VtProofQueryKindStateRange is the text "StateRange".
+const VtProofQueryKindStateRange VtProofQueryKind = "StateRange"
+
+// VtProofQueryKindTopSlot is the text "TopSlot".
+const VtProofQueryKindTopSlot VtProofQueryKind = "TopSlot"
+
+// VtProofQueryKindVersion is the text "Version".
+const VtProofQueryKindVersion VtProofQueryKind = "Version"
+
+// VtProofQueryKindHistoryFromHead is the text "HistoryFromHead".
+const VtProofQueryKindHistoryFromHead VtProofQueryKind = "HistoryFromHead"
+
+// VtProofQueryKindVersions is the text "Versions".
+const VtProofQueryKindVersions VtProofQueryKind = "Versions"
+
+// VtProofQueryKindHistoryThrough is the text "HistoryThrough".
+const VtProofQueryKindHistoryThrough VtProofQueryKind = "HistoryThrough"
+
+// Valid reports whether x is a member of VtProofQueryKind.
+func (x VtProofQueryKind) Valid() bool {
+	switch x {
+	case VtProofQueryKindKey, VtProofQueryKindNamespace, VtProofQueryKindStateRange, VtProofQueryKindTopSlot, VtProofQueryKindVersion, VtProofQueryKindHistoryFromHead, VtProofQueryKindVersions, VtProofQueryKindHistoryThrough:
+		return true
+	}
+	return false
+}
+
+// AllVtProofQueryKind is every member of VtProofQueryKind, in schema order: a fresh slice.
+func AllVtProofQueryKind() []VtProofQueryKind {
+	return []VtProofQueryKind{VtProofQueryKindKey, VtProofQueryKindNamespace, VtProofQueryKindStateRange, VtProofQueryKindTopSlot, VtProofQueryKindVersion, VtProofQueryKindHistoryFromHead, VtProofQueryKindVersions, VtProofQueryKindHistoryThrough}
+}
+
+// EncodeVtProofQueryKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtProofQueryKind(x VtProofQueryKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtProofQueryKind", at)
+}
+
+// DecodeVtProofQueryKind is the member of VtProofQueryKind that v is.
+func DecodeVtProofQueryKind(v core.Value) (VtProofQueryKind, error) {
+	return core.DecodeTextChoice(v, VtProofQueryKind.Valid)
+}
+
 // VtRootComponent is `vt-root-component` (shared/schemas/proofs-errors.cddl).
 //
 // Which recomputed root differs from the claimed or trusted one: the commitment root, the state trie's, the history
@@ -2029,4 +6585,625 @@ func EncodeVtRootComponent(x VtRootComponent, at core.Encoding) (core.Value, err
 // DecodeVtRootComponent is the member of VtRootComponent that v is.
 func DecodeVtRootComponent(v core.Value) (VtRootComponent, error) {
 	return core.DecodeTextChoice(v, VtRootComponent.Valid)
+}
+
+// VtSnapshotPart is `vt-snapshot-part` (shared/schemas/proofs-errors.cddl).
+//
+// Which part of a snapshot a chunk holds.
+type VtSnapshotPart string
+
+// VtSnapshotPartState is the text "state".
+const VtSnapshotPartState VtSnapshotPart = "state"
+
+// VtSnapshotPartHistory is the text "history".
+const VtSnapshotPartHistory VtSnapshotPart = "history"
+
+// Valid reports whether x is a member of VtSnapshotPart.
+func (x VtSnapshotPart) Valid() bool {
+	switch x {
+	case VtSnapshotPartState, VtSnapshotPartHistory:
+		return true
+	}
+	return false
+}
+
+// AllVtSnapshotPart is every member of VtSnapshotPart, in schema order: a fresh slice.
+func AllVtSnapshotPart() []VtSnapshotPart {
+	return []VtSnapshotPart{VtSnapshotPartState, VtSnapshotPartHistory}
+}
+
+// EncodeVtSnapshotPart is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtSnapshotPart(x VtSnapshotPart, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtSnapshotPart", at)
+}
+
+// DecodeVtSnapshotPart is the member of VtSnapshotPart that v is.
+func DecodeVtSnapshotPart(v core.Value) (VtSnapshotPart, error) {
+	return core.DecodeTextChoice(v, VtSnapshotPart.Valid)
+}
+
+// VtSnapshotRefusal is `vt-snapshot-refusal` (shared/schemas/proofs-errors.cddl): an error family, by kind (VtSnapshotRefusalKind).
+//
+// Why a snapshot is refused (versioned-trie.md section 7), chunk by chunk.
+type VtSnapshotRefusal interface {
+	error
+	// Kind is the error's kind.
+	Kind() VtSnapshotRefusalKind
+	isVtSnapshotRefusal()
+}
+
+// Its head is not the trusted head.
+type VtSnapshotRefusalUntrustedHead struct{}
+
+// Kind is VtSnapshotRefusalKindUntrustedHead.
+func (VtSnapshotRefusalUntrustedHead) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindUntrustedHead
+}
+
+func (VtSnapshotRefusalUntrustedHead) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (VtSnapshotRefusalUntrustedHead) Error() string {
+	return "UntrustedHead"
+}
+
+// It does not start with its head.
+type VtSnapshotRefusalMissingInitialHead struct{}
+
+// Kind is VtSnapshotRefusalKindMissingInitialHead.
+func (VtSnapshotRefusalMissingInitialHead) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindMissingInitialHead
+}
+
+func (VtSnapshotRefusalMissingInitialHead) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (VtSnapshotRefusalMissingInitialHead) Error() string {
+	return "MissingInitialHead"
+}
+
+// A second head.
+type VtSnapshotRefusalRepeatedHead struct{}
+
+// Kind is VtSnapshotRefusalKindRepeatedHead.
+func (VtSnapshotRefusalRepeatedHead) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindRepeatedHead
+}
+
+func (VtSnapshotRefusalRepeatedHead) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (VtSnapshotRefusalRepeatedHead) Error() string {
+	return "RepeatedHead"
+}
+
+// A chunk after the head's version.
+type VtSnapshotRefusalAfterHeadVersion struct{}
+
+// Kind is VtSnapshotRefusalKindAfterHeadVersion.
+func (VtSnapshotRefusalAfterHeadVersion) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindAfterHeadVersion
+}
+
+func (VtSnapshotRefusalAfterHeadVersion) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (VtSnapshotRefusalAfterHeadVersion) Error() string {
+	return "AfterHeadVersion"
+}
+
+// State entries after the history.
+type VtSnapshotRefusalStateAfterHistory struct{}
+
+// Kind is VtSnapshotRefusalKindStateAfterHistory.
+func (VtSnapshotRefusalStateAfterHistory) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindStateAfterHistory
+}
+
+func (VtSnapshotRefusalStateAfterHistory) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (VtSnapshotRefusalStateAfterHistory) Error() string {
+	return "StateAfterHistory"
+}
+
+// The head's version with another state root than the head's.
+type VtSnapshotRefusalWrongHeadStateRoot struct{}
+
+// Kind is VtSnapshotRefusalKindWrongHeadStateRoot.
+func (VtSnapshotRefusalWrongHeadStateRoot) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindWrongHeadStateRoot
+}
+
+func (VtSnapshotRefusalWrongHeadStateRoot) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (VtSnapshotRefusalWrongHeadStateRoot) Error() string {
+	return "WrongHeadStateRoot"
+}
+
+// It ends before the head's version.
+type VtSnapshotRefusalIncompleteHistory struct{}
+
+// Kind is VtSnapshotRefusalKindIncompleteHistory.
+func (VtSnapshotRefusalIncompleteHistory) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindIncompleteHistory
+}
+
+func (VtSnapshotRefusalIncompleteHistory) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (VtSnapshotRefusalIncompleteHistory) Error() string {
+	return "IncompleteHistory"
+}
+
+// A chunk of a number of items outside 1 to `maximum`.
+type VtSnapshotRefusalChunkSize struct {
+	// Which part.
+	Part VtSnapshotPart
+
+	// Its number of items.
+	Actual uint64
+
+	// The most a chunk holds (MaxChunkEntries).
+	Maximum uint64
+}
+
+// Kind is VtSnapshotRefusalKindChunkSize.
+func (VtSnapshotRefusalChunkSize) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindChunkSize
+}
+
+func (VtSnapshotRefusalChunkSize) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (e VtSnapshotRefusalChunkSize) Error() string {
+	return fmt.Sprintf("ChunkSize (part: %v, actual: %v, maximum: %v)", e.Part, e.Actual, e.Maximum)
+}
+
+// A state entry whose value is null.
+type VtSnapshotRefusalNullValue struct {
+	// Its key.
+	Key core.Preview
+}
+
+// Kind is VtSnapshotRefusalKindNullValue.
+func (VtSnapshotRefusalNullValue) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindNullValue
+}
+
+func (VtSnapshotRefusalNullValue) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (e VtSnapshotRefusalNullValue) Error() string {
+	return fmt.Sprintf("NullValue (key: %v)", e.Key)
+}
+
+// A state key that does not follow the one before it.
+type VtSnapshotRefusalKeysOutOfOrder struct {
+	// The key before, by its hex.
+	Previous core.Preview
+
+	// The key, by its hex.
+	Next core.Preview
+}
+
+// Kind is VtSnapshotRefusalKindKeysOutOfOrder.
+func (VtSnapshotRefusalKeysOutOfOrder) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindKeysOutOfOrder
+}
+
+func (VtSnapshotRefusalKeysOutOfOrder) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (e VtSnapshotRefusalKeysOutOfOrder) Error() string {
+	return fmt.Sprintf("KeysOutOfOrder (previous: %v, next: %v)", e.Previous, e.Next)
+}
+
+// A history version that does not follow the one before it.
+type VtSnapshotRefusalVersionsOutOfOrder struct {
+	// The version before.
+	Previous VersionKeyHex
+
+	// The version.
+	Next VersionKeyHex
+}
+
+// Kind is VtSnapshotRefusalKindVersionsOutOfOrder.
+func (VtSnapshotRefusalVersionsOutOfOrder) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindVersionsOutOfOrder
+}
+
+func (VtSnapshotRefusalVersionsOutOfOrder) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (e VtSnapshotRefusalVersionsOutOfOrder) Error() string {
+	return fmt.Sprintf("VersionsOutOfOrder (previous: %v, next: %v)", e.Previous, e.Next)
+}
+
+// A history version after the head's.
+type VtSnapshotRefusalVersionAfterHead struct {
+	// The version.
+	Version VersionKeyHex
+}
+
+// Kind is VtSnapshotRefusalKindVersionAfterHead.
+func (VtSnapshotRefusalVersionAfterHead) Kind() VtSnapshotRefusalKind {
+	return VtSnapshotRefusalKindVersionAfterHead
+}
+
+func (VtSnapshotRefusalVersionAfterHead) isVtSnapshotRefusal() {}
+
+// Error is the kind and its fields.
+func (e VtSnapshotRefusalVersionAfterHead) Error() string {
+	return fmt.Sprintf("VersionAfterHead (version: %v)", e.Version)
+}
+
+// EncodeVtSnapshotRefusal is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of VtSnapshotRefusal held by value, is a TypeMismatch.
+func EncodeVtSnapshotRefusal(x VtSnapshotRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case VtSnapshotRefusalUntrustedHead:
+		f0, err := core.EncodeLiteralText("UntrustedHead", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtSnapshotRefusalMissingInitialHead:
+		f0, err := core.EncodeLiteralText("MissingInitialHead", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtSnapshotRefusalRepeatedHead:
+		f0, err := core.EncodeLiteralText("RepeatedHead", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtSnapshotRefusalAfterHeadVersion:
+		f0, err := core.EncodeLiteralText("AfterHeadVersion", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtSnapshotRefusalStateAfterHistory:
+		f0, err := core.EncodeLiteralText("StateAfterHistory", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtSnapshotRefusalWrongHeadStateRoot:
+		f0, err := core.EncodeLiteralText("WrongHeadStateRoot", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtSnapshotRefusalIncompleteHistory:
+		f0, err := core.EncodeLiteralText("IncompleteHistory", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VtSnapshotRefusalChunkSize:
+		f0, err := core.EncodeLiteralText("ChunkSize", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtSnapshotPart(e.Part, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Maximum, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("part", f1), core.Req("actual", f2), core.Req("maximum", f3))
+	case VtSnapshotRefusalNullValue:
+		f0, err := core.EncodeLiteralText("NullValue", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Key, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("key", f1))
+	case VtSnapshotRefusalKeysOutOfOrder:
+		f0, err := core.EncodeLiteralText("KeysOutOfOrder", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Previous, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodePreview(e.Next, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("previous", f1), core.Req("next", f2))
+	case VtSnapshotRefusalVersionsOutOfOrder:
+		f0, err := core.EncodeLiteralText("VersionsOutOfOrder", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Previous, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeVersionKeyHex(e.Next, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("previous", f1), core.Req("next", f2))
+	case VtSnapshotRefusalVersionAfterHead:
+		f0, err := core.EncodeLiteralText("VersionAfterHead", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	}
+	return core.Value{}, core.NoAlternative("VtSnapshotRefusal")
+}
+
+// DecodeVtSnapshotRefusal is the VtSnapshotRefusal that v is, by its "kind" first.
+func DecodeVtSnapshotRefusal(v core.Value) (VtSnapshotRefusal, error) {
+	i, err := core.KindOf(v, []string{"UntrustedHead", "MissingInitialHead", "RepeatedHead", "AfterHeadVersion", "StateAfterHistory", "WrongHeadStateRoot", "IncompleteHistory", "ChunkSize", "NullValue", "KeysOutOfOrder", "VersionsOutOfOrder", "VersionAfterHead"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalUntrustedHead{}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalMissingInitialHead{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalRepeatedHead{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalAfterHeadVersion{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalStateAfterHistory{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalWrongHeadStateRoot{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalIncompleteHistory{}, nil
+	case 7:
+		f, err := core.RecordFields(v, "kind", "part", "actual", "maximum")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "part", DecodeVtSnapshotPart)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "maximum", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalChunkSize{Part: f0, Actual: f1, Maximum: f2}, nil
+	case 8:
+		f, err := core.RecordFields(v, "kind", "key")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "key", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalNullValue{Key: f0}, nil
+	case 9:
+		f, err := core.RecordFields(v, "kind", "previous", "next")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "previous", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "next", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalKeysOutOfOrder{Previous: f0, Next: f1}, nil
+	case 10:
+		f, err := core.RecordFields(v, "kind", "previous", "next")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "previous", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "next", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalVersionsOutOfOrder{Previous: f0, Next: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VtSnapshotRefusalVersionAfterHead{Version: f0}, nil
+	}
+}
+
+// VtSnapshotRefusalKind is `vt-snapshot-refusal-kind` (shared/schemas/proofs-errors.cddl).
+type VtSnapshotRefusalKind string
+
+// VtSnapshotRefusalKindUntrustedHead is the text "UntrustedHead".
+const VtSnapshotRefusalKindUntrustedHead VtSnapshotRefusalKind = "UntrustedHead"
+
+// VtSnapshotRefusalKindMissingInitialHead is the text "MissingInitialHead".
+const VtSnapshotRefusalKindMissingInitialHead VtSnapshotRefusalKind = "MissingInitialHead"
+
+// VtSnapshotRefusalKindRepeatedHead is the text "RepeatedHead".
+const VtSnapshotRefusalKindRepeatedHead VtSnapshotRefusalKind = "RepeatedHead"
+
+// VtSnapshotRefusalKindAfterHeadVersion is the text "AfterHeadVersion".
+const VtSnapshotRefusalKindAfterHeadVersion VtSnapshotRefusalKind = "AfterHeadVersion"
+
+// VtSnapshotRefusalKindStateAfterHistory is the text "StateAfterHistory".
+const VtSnapshotRefusalKindStateAfterHistory VtSnapshotRefusalKind = "StateAfterHistory"
+
+// VtSnapshotRefusalKindWrongHeadStateRoot is the text "WrongHeadStateRoot".
+const VtSnapshotRefusalKindWrongHeadStateRoot VtSnapshotRefusalKind = "WrongHeadStateRoot"
+
+// VtSnapshotRefusalKindIncompleteHistory is the text "IncompleteHistory".
+const VtSnapshotRefusalKindIncompleteHistory VtSnapshotRefusalKind = "IncompleteHistory"
+
+// VtSnapshotRefusalKindChunkSize is the text "ChunkSize".
+const VtSnapshotRefusalKindChunkSize VtSnapshotRefusalKind = "ChunkSize"
+
+// VtSnapshotRefusalKindNullValue is the text "NullValue".
+const VtSnapshotRefusalKindNullValue VtSnapshotRefusalKind = "NullValue"
+
+// VtSnapshotRefusalKindKeysOutOfOrder is the text "KeysOutOfOrder".
+const VtSnapshotRefusalKindKeysOutOfOrder VtSnapshotRefusalKind = "KeysOutOfOrder"
+
+// VtSnapshotRefusalKindVersionsOutOfOrder is the text "VersionsOutOfOrder".
+const VtSnapshotRefusalKindVersionsOutOfOrder VtSnapshotRefusalKind = "VersionsOutOfOrder"
+
+// VtSnapshotRefusalKindVersionAfterHead is the text "VersionAfterHead".
+const VtSnapshotRefusalKindVersionAfterHead VtSnapshotRefusalKind = "VersionAfterHead"
+
+// Valid reports whether x is a member of VtSnapshotRefusalKind.
+func (x VtSnapshotRefusalKind) Valid() bool {
+	switch x {
+	case VtSnapshotRefusalKindUntrustedHead, VtSnapshotRefusalKindMissingInitialHead, VtSnapshotRefusalKindRepeatedHead, VtSnapshotRefusalKindAfterHeadVersion, VtSnapshotRefusalKindStateAfterHistory, VtSnapshotRefusalKindWrongHeadStateRoot, VtSnapshotRefusalKindIncompleteHistory, VtSnapshotRefusalKindChunkSize, VtSnapshotRefusalKindNullValue, VtSnapshotRefusalKindKeysOutOfOrder, VtSnapshotRefusalKindVersionsOutOfOrder, VtSnapshotRefusalKindVersionAfterHead:
+		return true
+	}
+	return false
+}
+
+// AllVtSnapshotRefusalKind is every member of VtSnapshotRefusalKind, in schema order: a fresh slice.
+func AllVtSnapshotRefusalKind() []VtSnapshotRefusalKind {
+	return []VtSnapshotRefusalKind{VtSnapshotRefusalKindUntrustedHead, VtSnapshotRefusalKindMissingInitialHead, VtSnapshotRefusalKindRepeatedHead, VtSnapshotRefusalKindAfterHeadVersion, VtSnapshotRefusalKindStateAfterHistory, VtSnapshotRefusalKindWrongHeadStateRoot, VtSnapshotRefusalKindIncompleteHistory, VtSnapshotRefusalKindChunkSize, VtSnapshotRefusalKindNullValue, VtSnapshotRefusalKindKeysOutOfOrder, VtSnapshotRefusalKindVersionsOutOfOrder, VtSnapshotRefusalKindVersionAfterHead}
+}
+
+// EncodeVtSnapshotRefusalKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtSnapshotRefusalKind(x VtSnapshotRefusalKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtSnapshotRefusalKind", at)
+}
+
+// DecodeVtSnapshotRefusalKind is the member of VtSnapshotRefusalKind that v is.
+func DecodeVtSnapshotRefusalKind(v core.Value) (VtSnapshotRefusalKind, error) {
+	return core.DecodeTextChoice(v, VtSnapshotRefusalKind.Valid)
+}
+
+// VtSnapshotResource is `vt-snapshot-resource` (shared/schemas/proofs-errors.cddl).
+//
+// What a snapshot reader's budget limits (versioned-trie.md section 7): state entries plus history entries, or their
+// bytes.
+type VtSnapshotResource string
+
+// VtSnapshotResourceItems is the text "items".
+const VtSnapshotResourceItems VtSnapshotResource = "items"
+
+// VtSnapshotResourceBytes is the text "bytes".
+const VtSnapshotResourceBytes VtSnapshotResource = "bytes"
+
+// Valid reports whether x is a member of VtSnapshotResource.
+func (x VtSnapshotResource) Valid() bool {
+	switch x {
+	case VtSnapshotResourceItems, VtSnapshotResourceBytes:
+		return true
+	}
+	return false
+}
+
+// AllVtSnapshotResource is every member of VtSnapshotResource, in schema order: a fresh slice.
+func AllVtSnapshotResource() []VtSnapshotResource {
+	return []VtSnapshotResource{VtSnapshotResourceItems, VtSnapshotResourceBytes}
+}
+
+// EncodeVtSnapshotResource is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtSnapshotResource(x VtSnapshotResource, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtSnapshotResource", at)
+}
+
+// DecodeVtSnapshotResource is the member of VtSnapshotResource that v is.
+func DecodeVtSnapshotResource(v core.Value) (VtSnapshotResource, error) {
+	return core.DecodeTextChoice(v, VtSnapshotResource.Valid)
+}
+
+// VtTopSlot is `vt-top-slot` (shared/schemas/proofs-errors.cddl).
+//
+// A slot of the top trie (versioned-trie.md section 3): `0x00` the version key, `0x01` the state root, `0x02` the history
+// root.
+type VtTopSlot string
+
+// VtTopSlotVersion is the text "version".
+const VtTopSlotVersion VtTopSlot = "version"
+
+// VtTopSlotStateRoot is the text "stateRoot".
+const VtTopSlotStateRoot VtTopSlot = "stateRoot"
+
+// VtTopSlotHistoryRoot is the text "historyRoot".
+const VtTopSlotHistoryRoot VtTopSlot = "historyRoot"
+
+// Valid reports whether x is a member of VtTopSlot.
+func (x VtTopSlot) Valid() bool {
+	switch x {
+	case VtTopSlotVersion, VtTopSlotStateRoot, VtTopSlotHistoryRoot:
+		return true
+	}
+	return false
+}
+
+// AllVtTopSlot is every member of VtTopSlot, in schema order: a fresh slice.
+func AllVtTopSlot() []VtTopSlot {
+	return []VtTopSlot{VtTopSlotVersion, VtTopSlotStateRoot, VtTopSlotHistoryRoot}
+}
+
+// EncodeVtTopSlot is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeVtTopSlot(x VtTopSlot, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "VtTopSlot", at)
+}
+
+// DecodeVtTopSlot is the member of VtTopSlot that v is.
+func DecodeVtTopSlot(v core.Value) (VtTopSlot, error) {
+	return core.DecodeTextChoice(v, VtTopSlot.Valid)
 }

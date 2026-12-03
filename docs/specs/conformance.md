@@ -14,9 +14,8 @@ a refusal is compared across implementations, and how much work may come before 
   `TooLarge`). A refusal that wraps another names both, outer first: `Trie.Encoding` is a versioned-trie refusal
   carrying a trie `Encoding`. A vector records the inner one as the outer one's `cause`, by its family and kind
   (`{"versionedTrie": "Trie", "cause": {"trie": "Encoding"}}`), never as text.
-  The store family's kinds are those of its schema (`shared/schemas/store-errors.cddl`). A reference case the schema
-  does not name reports the kind it is filed under: Scala's `StoreError.InvalidConfig`, a backend setting refused at
-  open, is a `Backend`.
+  The store family's kinds are those of its schema (`shared/schemas/store-errors.cddl`), every reference case among
+  them: a backend setting refused at open is `InvalidConfig`, its own kind.
 - Implementations must use the same kinds. A language may spell them its own way (Rust enum variants, TS `kind`
   strings), but each must map one-to-one onto the reference's names.
 - A spec that defines a refusal names its kind. A malformed input is a refusal; a well-formed input that proves
@@ -192,7 +191,10 @@ a fixed order, the same in every implementation, in three stages:
    `MaxProofWeight` (`TooLarge`, before any is hashed). So `trie_verify` checks the root, the key, then the claim;
    `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds, then the entries; `merkle_verify`
    the head, then the leaf; `pmt_verify` the depth, the path's length and the index against the depth (`Position`)
-   before any sibling is read as a field element (`jlvm.md` §6).
+   before any sibling is read as a field element (`jlvm.md` §6); a versioned-trie query the trusted root, then every
+   version it names (the version asked, a range's ends, each claimed version) by its version key (`InvalidVersion`),
+   before the proof is bound to the root (`versioned_trie_v1.json`'s `versionErrors` pin a version one byte short
+   against a root the proof does not bind to).
 2. **The untrusted input's shape.** The record (a proof, head, delta or chunk) is checked whole, as its schema in
    `shared/schemas` states it: any shape fault, the weight cap on a proof included, is the family's malformed kind,
    `Encoding` or `Malformed`, before any field's meaning is read. A Poseidon proof's siblings not below `r` are such a
@@ -398,11 +400,28 @@ represented in every language with the same normative kinds and fields (Scala un
 refusal (`store-errors.cddl`'s `store-error`, the reference store's `StoreError`, which no SDK raises); Rust converts
 each into its kind with `From`. A versioned-trie refusal names a version by its key's full lowercase hex
 (`version-key-hex`, at most 2048 characters) and a recomputed root by a closed `component` (`vt-root-component`).
-Scala's native `VersionedTrieError`, `StoreError`, `MerkleError`, `TrieError` and `PoseidonMerkleError` retain typed
-reasons and causes while using the generated kind enums: roots and node hashes are bytes, a trie's `NotCovered` names a
-closed query, and an `Encoding` refusal keeps its decoder, canonical, hash or field-element cause. Absent roots are
-`None` internally; the Java boundary renders the documented `none` representation, and the other roots as hex. Diagnostic messages
-are presentation output and do not select failures or control flow.
+Every reason these families give is typed in the schema, and every SDK gives the same one for the same input: a
+Merkle proof's broken rule (`merkle-proof-reason`), a malformed proof, digest or head (`merkle-encoding-reason`: the
+decoder's refusal as `decode-refusal`, a digest of the wrong width by its subject and the hash family's
+`InvalidLength`, or a head's size by its sign and bit length); a trie key's or mode's limit (`trie-key-reason`), a mode
+rule a partial trie breaks (`trie-proof-reason`: per node in pre-order, a leaf's end, then for a branch its children,
+its value, then its depth, each end saturated at 2^63 - 1, `trie.md` §4), a malformed proof (`trie-encoding-reason`:
+a record's digest by its pre-order index and field, a segment's length before its padding) and the query a proof does
+not cover (`trie-query`); a Poseidon element by its subject; a version key's refusal (`version-refusal`, a version by
+its sign and bit length, never its digits), the query a versioned-trie proof does not cover (`vt-proof-query`), how a
+proof, delta or snapshot is malformed (`vt-malformed-reason`, with each snapshot rule, `vt-snapshot-refusal`) and what
+a `TooLarge` or `TooDeep` measured (`vt-limit-subject`); and the store's contexts, reasons, operations and corruptions.
+A root a refusal names is its hex (`hash-errors.cddl` `digest-hex`, at most 128 characters), and a versioned trie's
+claimed root of another width is named by its width alone (`trusted-root`). Scala's native `VersionedTrieError`,
+`StoreError`, `MerkleError`, `TrieError` and `PoseidonMerkleError` retain typed reasons and causes while using the
+generated kind enums: roots and node hashes are bytes, an `Encoding` refusal keeps its decoder, canonical, hash or
+field-element cause, an open keeps its path and a backend failure its `Throwable`; each reason projects onto its
+generated view through a `WireProjection`. A family whose `Encoding`, `Malformed` or `Corrupt` holds `decode-refusal`
+holds free text through `canonical-error`'s `TypeMismatch` until that reason is typed, so until then no vector holds the
+family whole and Scala writes only its kinds and the views of its text-free reasons; its vector rows record its kind
+and §3's normative fields. An absent root is absent on the wire, `None` in Scala and
+an empty `Optional` in the Java binding, whose roots are hex. Diagnostic messages are presentation output and do not select failures or
+control flow.
 Merkle indexes and sizes are `merkle-position` (`int`), so a caller's index is held exactly in every SDK. The kinds no
 SDK verifier reaches are the exemptions above; besides them, the Rust and TypeScript SDKs have no store or tree
 builder, so `Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store`, `MissingNode`, `InvalidNode` and
@@ -418,6 +437,13 @@ check's family. `versioned_trie_v1.json`'s `versionErrors` pin the keys `Version
 at the default width (8), at 32 and at 1024 bytes; the reference's `VersionedTrieVectorsSuite`, Rust's
 `proofs/tests/versioned.rs` and TypeScript's `proofs/test/versioned.test.ts` run each case and compare the refusal and
 its keys, each `2w` hex characters.
+
+**The Bloom family.** `shared/schemas/bloom-errors.cddl` defines `bloom-error` (`BloomError`): filter parameters out of
+range (`InvalidBits`, `InvalidHashes`, each with the value given and its bounds), filters of different parameters
+combined (`Mismatch`, by each side's bits and hash count), and an encoding whose bytes are not `m / 8` (`ByteLength`),
+whose fields are not of their types (`InvalidFields`) or that is not the map `bloom.cddl` gives (`InvalidShape`). Only
+the reference has a filter (`bloom.md`): its native `BloomError` projects onto the generated view, and the other SDKs
+get the type and its codec. No vector holds it: `bloom.cddl` has no vector file.
 
 **The JLVM's gate.** `shared/schemas/jlvm-errors.cddl` defines the error kinds and its `op`, `jlvm-site`. Scala
 uses native `JlvmError` and `CryptoCause` ADTs with generated kinds and sites; Rust and TypeScript use generated

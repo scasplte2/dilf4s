@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { models, Value, type Result } from "@kd5ujc/dilf4s-core";
+import { models, Preview, Value, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, trie } from "../src/index.js";
 import { TRIE } from "../src/trie-internal.js";
@@ -11,6 +11,21 @@ const T = expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of");
 
 const modeOf = (m: models.trieVectors.TrieMode): trie.KeyMode =>
   expectOk("fixed" in m ? trie.KeyMode.fixed(Number(m.fixed)) : trie.KeyMode.variable(Number(m.variable)), "mode");
+
+/** The hash family's refusal of a SHA-256 digest of `actual` bytes. */
+const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+const encoding = (reason: models.proofsErrors.TrieEncodingReason): trie.TrieError => ({ kind: "Encoding", reason });
+/** A trusted root of `actual` bytes. */
+const rootWidth = (actual: number): trie.TrieError => encoding({ kind: "InvalidDigest", subject: { kind: "Root" }, error: width(actual) });
+/** A record's digest of `actual` bytes, by the record's pre-order index and its field. */
+const recordWidth = (index: number, field: models.proofsErrors.TrieRecordField, actual: number): trie.TrieError => encoding({ kind: "InvalidDigest", subject: { kind: "Record", index, field }, error: width(actual) });
+/** A proof whose value does not decode, refused at the root for `reason`. */
+const undecoded = (reason: models.codecErrors.DecodeReason): trie.TrieError => encoding({ kind: "Value", cause: { kind: "Decode", reason, path: [], depth: 0 } });
+/** A proof over MAX_PROOF_WEIGHT, refused before it is decoded, as its value is. */
+const OVER: trie.TrieError = undecoded({ kind: "OverWeight", limit: MAX_PROOF_WEIGHT });
+const invalidProof = (reason: models.proofsErrors.TrieProofReason): trie.TrieError => ({ kind: "InvalidProof", reason });
+const fixedMode = (bytes: number): models.proofsErrors.TrieKeyMode => ({ kind: "Fixed", bytes });
+const variableMode = (maxBytes: number): models.proofsErrors.TrieKeyMode => ({ kind: "Variable", maxBytes });
 
 const listingHex = (l: trie.Listing): unknown => (l.kind === "listed" ? l.entries.map((e) => ({ key: hexOf(e.key), valueHash: hexOf(e.valueHash) })) : "notCovered");
 
@@ -80,7 +95,7 @@ describe("trie_v1.json", () => {
       for (const r of f.proof.rangeListings) {
         const until = r.until === undefined ? null : bytes(r.until);
         const verdict = trie.trieRangeVerify(T, mode, root, bytes(r.from), until, [[bytes(f.entries[0]?.key ?? ""), int(0n)]], valueOf(f.proof.cbor));
-        if (r.result === "notCovered") expect(expectErr(verdict, "not covered").kind).toBe("NotCovered");
+        if (r.result === "notCovered") expect(expectErr(verdict, "not covered")).toEqual({ kind: "NotCovered", query: "range" });
         else expect(expectOk(verdict, "verdict")).toBe(false);
       }
     });
@@ -88,12 +103,11 @@ describe("trie_v1.json", () => {
     it("the proof does not verify against another root", () => {
       const other = Uint8Array.from(root, (b, i) => (i === 0 ? b ^ 1 : b));
       expect(expectOk(trie.verify(T, mode, other, proof), "verdict")).toBeNull();
-      const mismatch = expectErr(trie.check(T, mode, other, proof), "mismatch");
-      expect(mismatch.kind).toBe("RootMismatch");
+      expect(expectErr(trie.check(T, mode, other, proof), "mismatch")).toEqual({ kind: "RootMismatch", expected: hexOf(other), computed: f.root });
       // conformance.md sections 5 and 8: a root of the wrong width is the root's Encoding, before the proof is hashed,
       // and named by its length, never hex-encoded whole
       const huge = expectErr(trie.check(T, mode, new Uint8Array(1 << 20), proof), "a 1 MiB root");
-      expect(huge).toEqual({ kind: "Encoding", reason: "the root is 32 bytes, got 1048576" });
+      expect(huge).toEqual(rootWidth(1 << 20));
     });
   });
 });
@@ -164,14 +178,17 @@ describe("JLVM trie operations", () => {
 
   it("not covered is an error, never false", () => {
     const stubbed = records([{ s: segment(8n, [0x61]), v: v1, c: "left" }, { h: expectOk(T.leafHash(expectOk(trie.Segment.of(7n, Uint8Array.of(0xc4)), "segment"), v2), "leafHash") }]);
-    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61, 0x62), int(2n), stubbed), "not covered").kind).toBe("NotCovered");
+    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61, 0x62), int(2n), stubbed), "not covered")).toEqual({ kind: "NotCovered", query: "key" });
     expect(expectOk(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), int(1n), stubbed), "verdict")).toBe(true);
-    expect(expectErr(trie.triePrefixVerify(T, variable, root, new Uint8Array(0), [], stubbed), "not covered").kind).toBe("NotCovered");
-    expect(expectErr(trie.trieRangeVerify(T, variable, root, Uint8Array.of(0x61, 0x00), null, [], stubbed), "not covered").kind).toBe("NotCovered");
+    expect(expectErr(trie.triePrefixVerify(T, variable, root, new Uint8Array(0), [], stubbed), "not covered")).toEqual({ kind: "NotCovered", query: "prefix" });
+    expect(expectErr(trie.trieRangeVerify(T, variable, root, Uint8Array.of(0x61, 0x00), null, [], stubbed), "not covered")).toEqual({ kind: "NotCovered", query: "range" });
+    const v = verifiedOf(variable, root, expectOk(trie.TrieProof.decode(T, stubbed), "decodes"));
+    expect(expectErr(v.listsPrefix(new Uint8Array(0), []), "not covered")).toEqual({ kind: "NotCovered", query: "prefix" });
+    expect(expectErr(v.listsRange(Uint8Array.of(0x61, 0x00), undefined, []), "not covered")).toEqual({ kind: "NotCovered", query: "range" });
     // a range that avoids the stub is covered
     expect(expectOk(trie.trieRangeVerify(T, variable, root, new Uint8Array(0), Uint8Array.of(0x61), [], stubbed), "verdict")).toBe(true);
     // [0x00, 0x6100) reaches the stub: at the bit level, keys between 0x61 and 0x6100 lie below it
-    expect(expectErr(trie.trieRangeVerify(T, variable, root, new Uint8Array(0), Uint8Array.of(0x61, 0x00), [[Uint8Array.of(0x61), int(1n)]], stubbed), "not covered").kind).toBe("NotCovered");
+    expect(expectErr(trie.trieRangeVerify(T, variable, root, new Uint8Array(0), Uint8Array.of(0x61, 0x00), [[Uint8Array.of(0x61), int(1n)]], stubbed), "not covered")).toEqual({ kind: "NotCovered", query: "range" });
   });
 
   it("prefix and range verification compare the whole listing", () => {
@@ -186,40 +203,45 @@ describe("JLVM trie operations", () => {
     expect(expectOk(trie.trieRangeVerify(T, variable, root, new Uint8Array(0), null, all, full), "verdict")).toBe(true);
     expect(expectOk(trie.trieRangeVerify(T, variable, root, Uint8Array.of(0x61, 0x62), null, all.slice(1), full), "verdict")).toBe(true);
     expect(expectOk(trie.trieRangeVerify(T, variable, root, Uint8Array.of(0x61, 0x62), Uint8Array.of(0x61, 0x62), [], full), "verdict")).toBe(true);
-    expect(expectErr(trie.triePrefixVerify(T, variable, root, Uint8Array.of(0x61), [[Uint8Array.of(0x61), Value.null]], full), "null entry").kind).toBe("Encoding");
+    expect(expectErr(trie.triePrefixVerify(T, variable, root, Uint8Array.of(0x61), [[Uint8Array.of(0x61), Value.null]], full), "null entry")).toEqual(encoding({ kind: "NullEntryValue" }));
   });
 
   it("a key invalid for the mode is InvalidKey", () => {
-    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61), null, full), "invalid key").kind).toBe("InvalidKey");
-    expect(expectErr(trie.trieVerify(T, variable, root, new Uint8Array(9), null, full), "invalid key").kind).toBe("InvalidKey");
-    expect(expectErr(trie.KeyMode.fixed(0), "mode").kind).toBe("InvalidKey");
-    expect(expectErr(trie.KeyMode.fixed(1025), "mode").kind).toBe("InvalidKey");
-    expect(expectErr(trie.KeyMode.variable(65536), "mode").kind).toBe("InvalidKey");
+    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61), null, full), "invalid key")).toEqual({ kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 2, actual: 1 } });
+    expect(expectErr(trie.trieVerify(T, variable, root, new Uint8Array(9), null, full), "invalid key")).toEqual({ kind: "InvalidKey", reason: { kind: "VariableLength", maxBytes: 8, actual: 9 } });
+    const fixedWidth = { kind: "InvalidKey", reason: { kind: "FixedWidth", maximum: trie.MAX_FIXED_BYTES } };
+    expect(expectErr(trie.KeyMode.fixed(0), "mode")).toEqual(fixedWidth);
+    expect(expectErr(trie.KeyMode.fixed(1025), "mode")).toEqual(fixedWidth);
+    expect(expectErr(trie.KeyMode.fixed(1.5), "mode")).toEqual(fixedWidth);
+    expect(expectErr(trie.KeyMode.variable(65536), "mode")).toEqual({ kind: "InvalidKey", reason: { kind: "VariableWidth", maximum: trie.MAX_VARIABLE_BYTES } });
+    expect(expectErr(trie.KeyMode.variable(-1), "mode")).toEqual({ kind: "InvalidKey", reason: { kind: "VariableWidth", maximum: trie.MAX_VARIABLE_BYTES } });
   });
 
   it("a structure the mode forbids is InvalidProof, an error", () => {
     // in fixed(2), a branch carrying a value, and a leaf ending at the wrong depth
-    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, full), "branch value").kind).toBe("InvalidProof");
+    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, full), "branch value")).toEqual(invalidProof({ kind: "BranchValue", bit: 8, mode: fixedMode(2) }));
     const shortLeaf = records([{ s: segment(8n, [0x61]), v: v1 }]);
-    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, shortLeaf), "short leaf").kind).toBe("InvalidProof");
-    // in variable(1), a leaf below the key-length bound
-    expect(expectErr(trie.trieVerify(T, expectOk(trie.KeyMode.variable(1), "mode"), root, Uint8Array.of(0x61), null, full), "too deep").kind).toBe("InvalidProof");
+    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, shortLeaf), "short leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 8, mode: fixedMode(2) }));
+    // in variable(1), a branch at the key-length bound: no bit is left for its child
+    expect(expectErr(trie.trieVerify(T, expectOk(trie.KeyMode.variable(1), "mode"), root, Uint8Array.of(0x61), null, full), "too deep")).toEqual(invalidProof({ kind: "BranchDepth", bit: 8, mode: variableMode(1) }));
     // a leaf ending off a byte boundary in variable mode
     const oddLeaf = records([{ s: segment(7n, [0x60]), v: v1 }]);
-    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, oddLeaf), "odd leaf").kind).toBe("InvalidProof");
+    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, oddLeaf), "odd leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 7, mode: variableMode(8) }));
+    // a leaf past the longest key, below a branch: its end counts the branch's segment and bit
+    const deepLeaf = records([{ s: segment(8n, [0x61]), v: v1, c: "right" }, { s: segment(63n, [0, 0, 0, 0, 0, 0, 0, 0]), v: v2 }]);
+    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, deepLeaf), "deep leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 72, mode: variableMode(8) }));
   });
 
   it("cheap checks first: a root of the wrong width is Encoding, before the key, the claims and the proof", () => {
     let heavy: Value = Value.null;
     for (let i = 0; i < 30; i++) heavy = expectOk(Value.array([heavy, heavy]), "array");
     const short = root.slice(1);
-    const rootWidth = (n: number): unknown => ({ kind: "Encoding", reason: `the root is 32 bytes, got ${n.toString()}` });
     expect(expectErr(trie.trieVerify(T, variable, short, Uint8Array.of(0x61), heavy, full), "a 31-byte root, a claim over the cap")).toEqual(rootWidth(31));
     expect(expectErr(trie.trieVerify(T, fixed2, short, Uint8Array.of(0x61), null, full), "a 31-byte root, a key the mode refuses")).toEqual(rootWidth(31));
     expect(expectErr(trie.trieVerify(T, variable, new Uint8Array(33), Uint8Array.of(0x61), null, Value.null), "a 33-byte root, a proof that does not decode")).toEqual(rootWidth(33));
     expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61), heavy, full), "a key the mode refuses, a claim over the cap")).toEqual({
       kind: "InvalidKey",
-      reason: "fixed(2) mode needs 2-byte keys, got 1",
+      reason: { kind: "FixedLength", bytes: 2, actual: 1 },
     });
     expect(expectErr(trie.triePrefixVerify(T, variable, short, new Uint8Array(0), [[Uint8Array.of(0x61), heavy]], full), "prefix: a 31-byte root, claims over the cap")).toEqual(rootWidth(31));
     expect(expectErr(trie.trieRangeVerify(T, variable, short, new Uint8Array(0), null, [[Uint8Array.of(0x61), heavy]], full), "range: a 31-byte root, claims over the cap")).toEqual(rootWidth(31));
@@ -231,22 +253,29 @@ describe("JLVM trie operations", () => {
   });
 
   it("malformed records are Encoding errors", () => {
-    const decode = (rs: readonly models.trie.TrieRecord[]): { kind: string; reason: string } => {
-      const e = expectErr(trie.TrieProof.decode(T, records(rs)), "malformed");
-      return { kind: e.kind, reason: "reason" in e ? e.reason : "" };
-    };
-    expect(decode([{ s: segment(8n, [0x61]), v: v1, c: "both" }, { h: v1 }]).reason).toMatch(/unfinished/);
-    expect(decode([{ h: v1 }, { h: v1 }]).reason).toMatch(/trailing/);
-    expect(decode([{ s: segment(8n, [0x61]), c: "left" }, { h: v1 }]).reason).toMatch(/branch needs/);
-    expect(decode([{ s: segment(7n, [0x61]), v: v1 }]).reason).toMatch(/padding/);
-    expect(decode([{ s: segment(9n, [0x61]), v: v1 }]).reason).toMatch(/bits in/);
-    expect(decode([{ s: segment(8n, [0x61, 0x00]), v: v1 }]).reason).toMatch(/bits in/);
-    // bigint division truncates toward zero, so (-8 + 7) / 8 = 0 bytes: a negative length must be refused outright
-    expect(expectErr(trie.Segment.of(-8n, new Uint8Array(0)), "negative segment").kind).toBe("Encoding");
-    expect(expectErr(trie.TrieProof.fromRecords(T, [{ s: segment(-8n, []), v: v1 }]), "negative record").kind).toBe("Encoding");
-    expect(decode([{ h: v1.slice(1) }]).reason).toMatch(/digest/);
-    expect(expectErr(trie.TrieProof.decode(T, Value.null), "not an array").kind).toBe("Encoding");
-    expect(expectErr(trie.trieVerify(T, variable, root.slice(1), Uint8Array.of(0x61), null, full), "short root").kind).toBe("Encoding");
+    const decode = (rs: readonly models.trie.TrieRecord[]): trie.TrieError | TypeMismatch => expectErr(trie.TrieProof.decode(T, records(rs)), "malformed");
+    expect(decode([{ s: segment(8n, [0x61]), v: v1, c: "both" }, { h: v1 }])).toEqual(encoding({ kind: "UnfinishedBranches" }));
+    expect(decode([{ h: v1 }, { h: v1 }])).toEqual(encoding({ kind: "TrailingRecords" }));
+    expect(decode([{ s: segment(8n, [0x61]), c: "left" }, { h: v1 }])).toEqual(encoding({ kind: "BranchChildren" }));
+    expect(decode([{ s: segment(7n, [0x61]), v: v1 }])).toEqual(encoding({ kind: "SegmentPadding" }));
+    expect(decode([{ s: segment(9n, [0x61]), v: v1 }])).toEqual(encoding({ kind: "SegmentLength", bits: 9n, bytes: 1 }));
+    expect(decode([{ s: segment(8n, [0x61, 0x00]), v: v1 }])).toEqual(encoding({ kind: "SegmentLength", bits: 8n, bytes: 2 }));
+    // the length before the padding: 9 bits in one byte whose padding is not zero
+    expect(decode([{ s: segment(9n, [0xff]), v: v1 }])).toEqual(encoding({ kind: "SegmentLength", bits: 9n, bytes: 1 }));
+    // a count outside the wire form's range (0 to 2^63 - 1) is no segment's: bigint division truncates toward zero, so
+    // (-8 + 7) / 8 = 0 bytes, and a negative count is refused outright, by its type
+    expect(expectErr(trie.Segment.of(-8n, new Uint8Array(0)), "negative segment")).toEqual({ kind: "TypeMismatch", reason: "expected a bigint count of 0 to 2^63 - 1 bits" });
+    expect(expectErr(trie.Segment.of(1n << 63n, new Uint8Array(0)), "a count past 2^63 - 1")).toEqual({ kind: "TypeMismatch", reason: "expected a bigint count of 0 to 2^63 - 1 bits" });
+    expect(expectErr(trie.TrieProof.fromRecords(T, [{ s: segment(-8n, []), v: v1 }]), "negative record")).toEqual({ kind: "TypeMismatch", reason: "expected a trie record of its types at index 0" });
+    // each record's digest by its pre-order index and field
+    expect(decode([{ h: v1.slice(1) }])).toEqual(recordWidth(0, "stubHash", 31));
+    expect(decode([{ s: segment(8n, [0x61]), v: v1, c: "left" }, { s: segment(7n, [0xc4]), v: v2.slice(1) }])).toEqual(recordWidth(1, "leafValue", 31));
+    expect(decode([{ s: segment(8n, [0x61]), v: Uint8Array.of(...v1, 0), c: "left" }, { h: v1 }])).toEqual(recordWidth(0, "branchValue", 33));
+    expect(expectErr(trie.TrieProof.decode(T, Value.null), "not an array")).toEqual(undecoded({ kind: "ExpectedType", expected: ["array"], actual: "null" }));
+    expect(expectErr(trie.trieVerify(T, variable, root.slice(1), Uint8Array.of(0x61), null, full), "short root")).toEqual(rootWidth(31));
+    // a caller's value hash by its entry's index
+    expect(expectErr(trie.trieRoot(T, variable, [[Uint8Array.of(0x61), v1], [Uint8Array.of(0x62), v2.slice(1)]]), "a short value hash")).toEqual(encoding({ kind: "InvalidDigest", subject: { kind: "ValueHash", index: 1 }, error: width(31) }));
+    expect(expectErr(trie.trieRoot(T, variable, [[Uint8Array.of(0x61), new Uint8Array(33)]]), "a long value hash")).toEqual(encoding({ kind: "InvalidDigest", subject: { kind: "ValueHash", index: 0 }, error: width(33) }));
   });
 
   it("the empty proof proves the empty trie", () => {
@@ -290,21 +319,68 @@ describe("JLVM trie operations", () => {
   });
 });
 
+/** Every malformed row's exact refusal, by its name: the mode-free rules at decoding, the mode's at verification. */
+const MALFORMED: Readonly<Record<string, trie.TrieError>> = {
+  "branch-one-child-no-value": encoding({ kind: "BranchChildren" }),
+  "branch-one-child-no-value-fixed": encoding({ kind: "BranchChildren" }),
+  // a children code of 0 is none of `trie-children`'s, at the first record's `c`
+  "branch-no-children": encoding({
+    kind: "Value",
+    cause: {
+      kind: "Decode",
+      reason: { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), actualBits: 0 },
+      path: [
+        { kind: "Key", key: Preview.of("[0]") },
+        { kind: "Key", key: Preview.of("c") },
+      ],
+      depth: 2,
+    },
+  }),
+  "non-zero-padding": encoding({ kind: "SegmentPadding" }),
+  "segment-length-mismatch": encoding({ kind: "SegmentLength", bits: 9n, bytes: 1 }),
+  "short-digest": recordWidth(0, "stubHash", 31),
+  "trailing-record": encoding({ kind: "TrailingRecords" }),
+  "unfinished-branch": encoding({ kind: "UnfinishedBranches" }),
+  "fixed-leaf-too-short": invalidProof({ kind: "LeafEnd", bit: 8, mode: fixedMode(2) }),
+  "fixed-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16, mode: fixedMode(1) }),
+  "fixed-branch-value": invalidProof({ kind: "BranchValue", bit: 0, mode: fixedMode(1) }),
+  "fixed-branch-too-deep": invalidProof({ kind: "BranchDepth", bit: 8, mode: fixedMode(1) }),
+  "variable-leaf-unaligned": invalidProof({ kind: "LeafEnd", bit: 4, mode: variableMode(1) }),
+  "variable-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16, mode: variableMode(1) }),
+  "variable-branch-value-unaligned": invalidProof({ kind: "BranchValue", bit: 4, mode: variableMode(1) }),
+};
+
+/**
+ * The rows whose refusal holds a decode cause with a path: compared by the cause's reason and the outer kinds. The
+ * decode path is pinned after DecodeFailure's path is typed (its segments are previews until then, so the record's
+ * index is a `Key`).
+ */
+const DECODE_PATH_PENDING: ReadonlySet<string> = new Set(["branch-no-children"]);
+
+/** A refusal with its decode cause's path dropped (the outer kinds and the cause's reason). */
+const withoutDecodePath = (e: trie.TrieError | TypeMismatch | undefined): unknown =>
+  e?.kind === "Encoding" && e.reason.kind === "Value" && e.reason.cause.kind === "Decode" ? { kind: e.kind, reason: { kind: "Value", cause: { kind: "Decode", reason: e.reason.cause.reason } } } : e;
+
 describe("trie_v1.json malformed proofs", () => {
-  it("decoding refuses the mode-free rules (Encoding); verification the mode's (InvalidProof)", () => {
-    expect(vectors.malformed.length).toBe(15);
+  it("decoding refuses the mode-free rules (Encoding); verification the mode's (InvalidProof), each exactly", () => {
+    expect(vectors.malformed.map((c) => c.name).sort(), "the rows pinned").toEqual(Object.keys(MALFORMED).sort());
     for (const c of vectors.malformed) {
       const p = trie.TrieProof.decode(T, valueOf(c.cbor));
-      const r = p.ok ? trie.verify(T, modeOf(c.mode), bytes(c.root), p.value) : p;
-      expect(r.ok ? "accepted" : r.error.kind, c.name).toBe(c.error);
+      const e = expectErr(p.ok ? trie.verify(T, modeOf(c.mode), bytes(c.root), p.value) : p, c.name);
+      expect(e.kind, c.name).toBe(c.error);
+      if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(e), `${c.name}, but its decode path`).toEqual(withoutDecodePath(MALFORMED[c.name]));
+      else expect(e, c.name).toEqual(MALFORMED[c.name]);
     }
   });
 });
 
 describe("refusals name a number by its size", () => {
   it("a segment length of any size", () => {
-    const e = expectErr(trie.Segment.of(1n << 1_000_000n, new Uint8Array()), "refused");
-    expect(e).toMatchObject({ reason: "segment of a 1000001-bit count of bits in 0 bytes" });
+    // a count of the wire form's range is named as it is: no segment of 2^62 bits fits in no bytes
+    expect(expectErr(trie.Segment.of(1n << 62n, new Uint8Array()), "refused")).toEqual(encoding({ kind: "SegmentLength", bits: 1n << 62n, bytes: 0 }));
+    expect(expectErr(trie.Segment.of((1n << 63n) - 1n, new Uint8Array()), "refused")).toEqual(encoding({ kind: "SegmentLength", bits: (1n << 63n) - 1n, bytes: 0 }));
+    // a wider count is no segment's at all
+    expect(expectErr(trie.Segment.of(1n << 1_000_000n, new Uint8Array()), "refused")).toEqual({ kind: "TypeMismatch", reason: "expected a bigint count of 0 to 2^63 - 1 bits" });
   });
 });
 
@@ -317,7 +393,7 @@ describe("producing proofs", () => {
       trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(n * 8), b: new Uint8Array(n) }, v: new Uint8Array(32) }]);
     const heaviest = Number(MAX_PROOF_WEIGHT) - 46;
     expect(expectOk(expectOk(leaf(heaviest), "the heaviest").encode(), "encodes").weight).toBe(MAX_PROOF_WEIGHT);
-    expect(expectErr(leaf(heaviest + 1), "over")).toEqual({ kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` });
+    expect(expectErr(leaf(heaviest + 1), "over")).toEqual(OVER);
     expect(expectOk(expectOk(leaf(1024), "under").encode(), "under").weight <= MAX_PROOF_WEIGHT).toBe(true);
   });
 
@@ -327,16 +403,15 @@ describe("producing proofs", () => {
   // valid proof's trailing stub.
   it("records over MAX_PROOF_WEIGHT are refused as their value is", () => {
     const limit = Number(MAX_PROOF_WEIGHT);
-    const over = { kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` };
-    const digest = (pad: number): unknown => ({ kind: "Encoding", reason: `a digest is 32 bytes, got ${pad.toString()}` });
-    const segment = (pad: number): unknown => ({ kind: "Encoding", reason: `segment of 8 bits in ${pad.toString()} bytes` });
+    const over = OVER;
+    const segment = (pad: number): unknown => encoding({ kind: "SegmentLength", bits: 8n, bytes: pad });
     // each shape, and the exact refusal it gets at the limit, from its padded field
     const shapes: readonly [string, (pad: number) => models.trie.TrieProof, (pad: number) => unknown][] = [
-      ["stub", (pad) => [{ h: new Uint8Array(pad) }], digest],
-      ["leaf", (pad) => [{ s: { n: 0n, b: new Uint8Array() }, v: new Uint8Array(pad) }], digest],
+      ["stub", (pad) => [{ h: new Uint8Array(pad) }], (pad) => recordWidth(0, "stubHash", pad)],
+      ["leaf", (pad) => [{ s: { n: 0n, b: new Uint8Array() }, v: new Uint8Array(pad) }], (pad) => recordWidth(0, "leafValue", pad)],
       ["branch with a value", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, v: new Uint8Array(32), c: "left" }, { h: new Uint8Array(32) }], segment],
       ["branch with two children", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, c: "both" }, { h: new Uint8Array(32) }, { h: new Uint8Array(32) }], segment],
-      ["trailing", (pad) => [{ h: new Uint8Array(32) }, { h: new Uint8Array(pad) }], () => ({ kind: "Encoding", reason: "trailing proof records" })],
+      ["trailing", (pad) => [{ h: new Uint8Array(32) }, { h: new Uint8Array(pad) }], () => encoding({ kind: "TrailingRecords" })],
     ];
     for (const [shape, records, atLimit] of shapes) {
       const base = Number(expectOk(models.trie.TrieProof.encode(records(0)), shape).weight);
@@ -356,7 +431,7 @@ describe("producing proofs", () => {
   });
 
   it("segment bytes wider than MAX_PROOF_WEIGHT, whose count matches them, are refused by their length, uncopied", () => {
-    const over = { kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` };
+    const over = OVER;
     const huge = new Uint8Array(new SharedArrayBuffer(64 << 20));
     const before = process.memoryUsage().arrayBuffers;
     const refused = trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(huge.length) * 8n, b: huge }, v: new Uint8Array(32) }]);

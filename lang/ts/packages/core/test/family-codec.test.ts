@@ -533,6 +533,54 @@ describe("decode failures carry typed reasons", () => {
   });
 });
 
+describe("a sized pattern (sizedMatching): `(text .size (lo..hi)) .regexp pattern`", () => {
+  const hex = codec.sizedMatching("([0-9a-f]{2})*", 0, 4);
+  const misuse = (m: models.codecErrors.CodecMisuse): unknown => refusal([], { kind: "Misuse", misuse: m });
+
+  it("accepts a text that fits both, either way", () => {
+    expect(hex.decode(text("abcd"))).toEqual({ ok: true, value: "abcd" });
+    expect(hex.decode(text(""))).toEqual({ ok: true, value: "" });
+    expect(hex.encode("abcd")).toEqual({ ok: true, value: text("abcd") });
+    roundTrips(hex, "0a1b");
+  });
+
+  it("decoding refuses the size before the pattern reads the text: TextLength, with both bounds", () => {
+    // six bytes, none of them hex: the size is refused, never the pattern
+    expect(hex.decode(text("XYZXYZ"))).toEqual(refusal([], { kind: "TextLength", actual: 6, lower: 0, upper: 4 }));
+    expect(codec.sizedMatching("([0-9a-f]{2})*", 2, 4).decode(text(""))).toEqual(refusal([], { kind: "TextLength", actual: 0, lower: 2, upper: 4 }));
+    expect(codec.sizedMatching("0|[1-9][0-9]*", 3, null).decode(text("x"))).toEqual(refusal([], { kind: "TextLength", actual: 1, lower: 3 }));
+    // the size in UTF-8 bytes: "éé" is four
+    expect(codec.sizedMatching("([0-9a-f]{2})*", 0, 3).decode(text("éé"))).toEqual(refusal([], { kind: "TextLength", actual: 4, lower: 0, upper: 3 }));
+  });
+
+  it("decoding a text of the size the pattern refuses is PatternMismatch", () => {
+    expect(hex.decode(text("abc"))).toEqual(refusal([], { kind: "PatternMismatch", pattern: "([0-9a-f]{2})*", actual: Preview.of("abc") }));
+    expect(hex.decode(text("AB"))).toEqual(refusal([], { kind: "PatternMismatch", pattern: "([0-9a-f]{2})*", actual: Preview.of("AB") }));
+    expect(hex.decode(int(1n))).toEqual(refusal([], { kind: "ExpectedType", expected: ["text"], actual: "int" }));
+  });
+
+  it("encoding refuses the size before the pattern too", () => {
+    expect(hex.encode("XYZXYZ")).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "text of 6 UTF-8 bytes outside the schema size" } });
+    expect(hex.encode("abc")).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "text does not match ([0-9a-f]{2})*" } });
+    expect(hex.encode(7 as unknown as string)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a string" } });
+  });
+
+  it("the generated digest-hex holds at most 128 characters of pairs of lowercase hex digits", () => {
+    const digestHex = models.hashErrors.DigestHex;
+    expect(digestHex.decode(text("ab".repeat(64)))).toEqual({ ok: true, value: "ab".repeat(64) });
+    expect(digestHex.decode(text("ab".repeat(65)))).toEqual(refusal([], { kind: "TextLength", actual: 130, lower: 0, upper: 128 }));
+    expect(digestHex.decode(text("A".repeat(129)))).toEqual(refusal([], { kind: "TextLength", actual: 129, lower: 0, upper: 128 }));
+    expect(digestHex.decode(text("0x"))).toEqual(refusal([], { kind: "PatternMismatch", pattern: "([0-9a-f]{2})*", actual: Preview.of("0x") }));
+  });
+
+  it("a schema's bounds or pattern that are not of their types refuse every value, the bounds first", () => {
+    const bad = (x: unknown): never => x as never;
+    expect(codec.sizedMatching("([0-9a-f]{2})*", bad(-1), 4).decode(text("ab"))).toEqual(misuse("schemaSizeBounds"));
+    expect(codec.sizedMatching(bad("[a-z]+"), 0, 4).decode(text("ab"))).toEqual(misuse("schemaPattern"));
+    expect(codec.sizedMatching(bad("[a-z]+"), bad(5), bad(4)).decode(text("ab"))).toEqual(misuse("schemaSizeBounds"));
+  });
+});
+
 describe("the public overWeight", () => {
   it("names the limit in force, as decodeWithin applies a budget, so its refusal is always one the wire holds", () => {
     const below = codec.overWeight(-1n);

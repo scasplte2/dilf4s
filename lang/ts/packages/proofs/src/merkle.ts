@@ -7,10 +7,11 @@
  * reads them: an argument of the wrong type is core's `TypeMismatch` (check.ts). Caller bytes are read through a plain
  * view of their own memory, and what a proof keeps is copied; the walks run on that plain, owned data.
  */
-import { describeFailure, err, models, ok, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { err, models, ok, type codec, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { bytesLength, digestOf, hashPartsOf, mint, outputSizeOf, ownBytes, ownCopy, readGuarded, toHexOf, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 import { bytesEqual, ConstantTag, copyBytes } from "./bytes.js";
+import { decodeRefusal, invalidLength } from "./causes.js";
 import { algorithmArg, bigintArg, bytesArg, expected, expectedAt, isMeasuredBytes, isObject, isSized, measured, NOT_A_BIGINT, NOT_BYTES, readArray, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
 
@@ -154,7 +155,7 @@ export class TaggedMerkleHashing implements MerkleHashing<Value> {
       const c = h.#leaf.commitment(value);
       if (c.ok) return c;
       // the value is checked first, so the commitment can only be too large
-      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : { kind: "Encoding", reason: c.error.reason });
+      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : valueRefusal({ kind: "Canonical", error: c.error }));
     };
     taggedEmpty = (h) => copyBytes(h.#empty);
   }
@@ -334,7 +335,7 @@ export class InclusionProof {
   /** The canonical value (`merkle-inclusion`). */
   encode(): Result<Value, MerkleError> {
     const v = models.merkle.MerkleInclusion.encode({ index: this.index, size: this.size, path: this.#path });
-    return v.ok ? v : err({ kind: "Encoding", reason: v.error.kind });
+    return v.ok ? v : err(valueRefusal({ kind: "Canonical", error: v.error }));
   }
 }
 Object.freeze(InclusionProof);
@@ -348,8 +349,8 @@ const inclusionOf = (index: bigint, size: bigint, path: readonly Uint8Array[]): 
 
 function decodeInclusion(h: Profile, value: Value): Result<InclusionProof, MerkleError> {
   const w = decodeInput(models.merkle.MerkleInclusion, value);
-  if (!w.ok) return err({ kind: "Encoding", reason: describeFailure(w.error) });
-  const sized = digests(h, w.value.path);
+  if (!w.ok) return err(valueRefusal({ kind: "Decode", error: w.error }));
+  const sized = digests(h, w.value.path, pathElement);
   return sized ?? inclusionOf(w.value.index, w.value.size, w.value.path.map(copyBytes));
 }
 
@@ -409,7 +410,7 @@ export class ConsistencyProof {
 
   encode(): Result<Value, MerkleError> {
     const v = models.merkle.MerkleConsistency.encode({ old: this.oldSize, new: this.newSize, path: this.#path });
-    return v.ok ? v : err({ kind: "Encoding", reason: v.error.kind });
+    return v.ok ? v : err(valueRefusal({ kind: "Canonical", error: v.error }));
   }
 }
 Object.freeze(ConsistencyProof);
@@ -423,24 +424,35 @@ const consistencyOf = (oldSize: bigint, newSize: bigint, path: readonly Uint8Arr
 
 function decodeConsistency(h: Profile, value: Value): Result<ConsistencyProof, MerkleError> {
   const w = decodeInput(models.merkle.MerkleConsistency, value);
-  if (!w.ok) return err({ kind: "Encoding", reason: describeFailure(w.error) });
-  const sized = digests(h, w.value.path);
+  if (!w.ok) return err(valueRefusal({ kind: "Decode", error: w.error }));
+  const sized = digests(h, w.value.path, pathElement);
   return sized ?? consistencyOf(w.value.old, w.value.new, w.value.path.map(copyBytes));
 }
 
-/** The refusal of a digest not of the profile's size (an oversized one by its length, never copied). */
-const unsized = (h: Profile, what: string, d: Measured): Result<never, MerkleError> => err({ kind: "Encoding", reason: `${what} is ${d.length.toString()} bytes, not ${h.size.toString()}` });
+/** A proof or a model that does not decode or encode: `Encoding`, holding the codec's refusal. */
+const valueRefusal = (e: codec.ModelError): MerkleError => ({ kind: "Encoding", reason: { kind: "Value", cause: decodeRefusal(e) } });
 
-/** The first digest of `path` not of the profile's size, refused; `undefined` when every one is. */
-function digests(h: Profile, path: readonly Measured[]): Result<never, MerkleError> | undefined {
-  for (const [i, d] of path.entries()) if (!isSized(d, h.size)) return unsized(h, `path[${i.toString()}]`, d);
+type DigestSubject = models.proofsErrors.MerkleDigestSubject;
+const ROOT: DigestSubject = Object.freeze({ kind: "Root" });
+const LEAF_HASH: DigestSubject = Object.freeze({ kind: "LeafHash" });
+const OLD_ROOT: DigestSubject = Object.freeze({ kind: "OldRoot" });
+const NEW_ROOT: DigestSubject = Object.freeze({ kind: "NewRoot" });
+const pathElement = (index: number): DigestSubject => ({ kind: "Path", index });
+const leafHashAt = (index: number): DigestSubject => ({ kind: "LeafHashes", index });
+
+/** The refusal of a digest not of the profile's size (an oversized one by its length, never copied). */
+const unsized = (h: Profile, subject: DigestSubject, d: Measured): Result<never, MerkleError> =>
+  err({ kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: invalidLength(h.algorithm, h.size, d.length) } });
+
+/** The first digest of `path` not of the profile's size, refused as `subject` of its index; `undefined` when every one is. */
+function digests(h: Profile, path: readonly Measured[], subject: (index: number) => DigestSubject): Result<never, MerkleError> | undefined {
+  for (const [i, d] of path.entries()) if (!isSized(d, h.size)) return unsized(h, subject(i), d);
   return undefined;
 }
 
-/** Whether every digest of `path` is of the profile's size: the narrowing to bytes, after {@link digests} found none. */
-const allSized = (h: Profile, path: readonly Measured[]): path is readonly Uint8Array[] => path.every((d) => isSized(d, h.size));
-
-const invalid = (reason: string): Result<never, MerkleError> => err({ kind: "InvalidProof", reason });
+const invalid = (reason: models.proofsErrors.MerkleProofReason): Result<never, MerkleError> => err({ kind: "InvalidProof", reason });
+const tooLong = (proof: models.proofsErrors.MerkleProofForm): Result<never, MerkleError> => invalid({ kind: "PathTooLong", proof });
+const tooShort = (proof: models.proofsErrors.MerkleProofForm): Result<never, MerkleError> => invalid({ kind: "PathTooShort", proof });
 const mismatch = (expected: Uint8Array, computed: Uint8Array): Result<never, MerkleError> => err({ kind: "RootMismatch", expected: toHexOf(expected), computed: toHexOf(computed) });
 
 /** Right-shifts both until `fn` is odd or zero. */
@@ -470,24 +482,24 @@ export function checkInclusion(hashing: MerkleHashing<unknown>, root: Uint8Array
 }
 
 function inclusionCheck(h: Profile, root: Measured, leafHash: Measured, proof: InclusionProof): Result<undefined, MerkleError> {
+  if (!isSized(root, h.size)) return unsized(h, ROOT, root);
+  if (!isSized(leafHash, h.size)) return unsized(h, LEAF_HASH, leafHash);
   const path = inclusionPath(proof);
-  if (!isSized(root, h.size)) return unsized(h, "root", root);
-  if (!isSized(leafHash, h.size)) return unsized(h, "leaf hash", leafHash);
-  const lengths = digests(h, path);
+  const lengths = digests(h, path, pathElement);
   if (lengths !== undefined) return lengths;
   if (proof.index < 0n || proof.index >= proof.size) return err({ kind: "IndexOutOfRange", index: int64(proof.index), size: int64(proof.size) });
   let fn = proof.index;
   let sn = proof.size - 1n;
   let r = leafHash;
   for (const p of path) {
-    if (sn === 0n) return invalid("path is too long for the tree size");
+    if (sn === 0n) return tooLong("inclusion");
     if ((fn & 1n) === 1n || fn === sn) {
       [fn, sn] = (fn & 1n) === 0n ? shiftUntilOddOrZero(fn, sn) : [fn, sn];
       r = nodeOf(h, p, r);
     } else r = nodeOf(h, r, p);
     [fn, sn] = [fn >> 1n, sn >> 1n];
   }
-  if (sn !== 0n) return invalid("path is too short for the tree size");
+  if (sn !== 0n) return tooShort("inclusion");
   return bytesEqual(r, root) ? ok(undefined) : mismatch(root, r);
 }
 
@@ -505,24 +517,24 @@ export function checkConsistency(hashing: MerkleHashing<unknown>, oldRoot: Uint8
 }
 
 function consistencyCheck(h: Profile, oldRoot: Measured, newRoot: Measured, proof: ConsistencyProof): Result<undefined, MerkleError> {
+  if (!isSized(oldRoot, h.size)) return unsized(h, OLD_ROOT, oldRoot);
+  if (!isSized(newRoot, h.size)) return unsized(h, NEW_ROOT, newRoot);
   const given = consistencyPath(proof);
-  if (!isSized(oldRoot, h.size)) return unsized(h, "old root", oldRoot);
-  if (!isSized(newRoot, h.size)) return unsized(h, "new root", newRoot);
-  const lengths = digests(h, given);
+  const lengths = digests(h, given, pathElement);
   if (lengths !== undefined) return lengths;
   const [m, n] = [proof.oldSize, proof.newSize];
   if (m < 0n || m > n) return err({ kind: "InvalidSizes", oldSize: int64(m), newSize: int64(n) });
-  if (m === 0n) return given.length === 0 && bytesEqual(oldRoot, emptyOf(h)) ? ok(undefined) : invalid("size 0 needs an empty proof and the empty root");
-  if (m === n) return given.length === 0 && bytesEqual(oldRoot, newRoot) ? ok(undefined) : invalid("equal sizes need an empty proof and equal roots");
+  if (m === 0n) return given.length === 0 && bytesEqual(oldRoot, emptyOf(h)) ? ok(undefined) : invalid({ kind: "EmptyOldTree" });
+  if (m === n) return given.length === 0 && bytesEqual(oldRoot, newRoot) ? ok(undefined) : invalid({ kind: "EqualSizes" });
   const path = (m & (m - 1n)) === 0n ? [oldRoot, ...given] : given;
   const [first, ...rest] = path;
-  if (first === undefined) return invalid("empty consistency path");
+  if (first === undefined) return invalid({ kind: "EmptyPath" });
   let [fn, sn] = [m - 1n, n - 1n];
   while ((fn & 1n) === 1n) [fn, sn] = [fn >> 1n, sn >> 1n];
   let fr = first;
   let sr = first;
   for (const c of rest) {
-    if (sn === 0n) return invalid("path is too long for the sizes");
+    if (sn === 0n) return tooLong("consistency");
     if ((fn & 1n) === 1n || fn === sn) {
       [fn, sn] = (fn & 1n) === 0n ? shiftUntilOddOrZero(fn, sn) : [fn, sn];
       fr = nodeOf(h, c, fr);
@@ -530,7 +542,7 @@ function consistencyCheck(h: Profile, oldRoot: Measured, newRoot: Measured, proo
     } else sr = nodeOf(h, sr, c);
     [fn, sn] = [fn >> 1n, sn >> 1n];
   }
-  if (sn !== 0n) return invalid("path is too short for the sizes");
+  if (sn !== 0n) return tooShort("consistency");
   if (!bytesEqual(fr, oldRoot)) return mismatch(oldRoot, fr);
   return bytesEqual(sr, newRoot) ? ok(undefined) : mismatch(newRoot, sr);
 }
@@ -567,7 +579,13 @@ interface HeadArg {
   readonly size: bigint;
 }
 
-function headArg(h: Profile, head: unknown, what: string): Result<HeadArg, TypeMismatch> {
+/** Which head of a call: `merkle_verify`'s, or `merkle_consistency_verify`'s old or new one. */
+type Head = models.proofsErrors.MerkleHead;
+
+/** The trusted root a head holds, as a refusal names it. */
+const HEAD_ROOT: Readonly<Record<Head, DigestSubject>> = Object.freeze({ head: ROOT, oldHead: OLD_ROOT, newHead: NEW_ROOT });
+
+function headArg(h: Profile, head: unknown, what: Head): Result<HeadArg, TypeMismatch> {
   if (!isObject(head)) return err(expected(`${what} to be a MerkleHead`));
   // copied as read: the size's getter, or the other head's, may run caller code that changes or detaches it; one
   // longer than the profile's digest is kept as its length, which checkHead refuses after every argument's type
@@ -579,11 +597,16 @@ function headArg(h: Profile, head: unknown, what: string): Result<HeadArg, TypeM
   return typeof size === "bigint" ? ok({ root, size }) : err(NOT_A_BIGINT);
 }
 
-/** A caller's head checked: a root of the profile's size, narrowed to bytes, then a tree size; or `Encoding` (root first). */
-function checkHead(h: Profile, what: string, head: HeadArg): Result<MerkleHead, MerkleError> {
+/**
+ * A caller's head checked: a root of the profile's size, narrowed to bytes, then a tree size; or `Encoding` (root first),
+ * a size outside the tree-index range named by its sign and its magnitude's bit length.
+ */
+function checkHead(h: Profile, what: Head, head: HeadArg): Result<MerkleHead, MerkleError> {
   const root = head.root;
-  if (!isSized(root, h.size)) return unsized(h, `${what}.root`, root);
-  return withinIndex(head.size) ? ok({ root, size: head.size }) : err({ kind: "Encoding", reason: `${what}.size of ${bitsOf(head.size).toString()} bits is not a tree size` });
+  if (!isSized(root, h.size)) return unsized(h, HEAD_ROOT[what], root);
+  if (withinIndex(head.size)) return ok({ root, size: head.size });
+  const negative = head.size < 0n;
+  return err({ kind: "Encoding", reason: { kind: "HeadSize", head: what, negative, bits: bitsOf(negative ? -head.size : head.size) } });
 }
 
 /**
@@ -647,10 +670,13 @@ export function merkleRoot(hashing: MerkleHashing<unknown>, leafHashes: readonly
   // checked after the whole array's types, as before
   const given = digestsArg(leafHashes, h.value.size);
   if (!given.ok) return given;
-  const lengths = digests(h.value, given.value);
-  if (lengths !== undefined) return lengths;
-  if (!allSized(h.value, given.value)) return err({ kind: "Encoding", reason: "a leaf hash is not of the digest's size" });
-  let level: readonly Uint8Array[] = given.value;
+  // each narrowed to bytes as its size is checked, the first of another size refused by its index
+  const sized: Uint8Array[] = [];
+  for (const [i, d] of given.value.entries()) {
+    if (!isSized(d, h.value.size)) return unsized(h.value, leafHashAt(i), d);
+    sized.push(d);
+  }
+  let level: readonly Uint8Array[] = sized;
   if (level.length === 0) return ok(emptyOf(h.value));
   while (level.length > 1) {
     const next: Uint8Array[] = [];

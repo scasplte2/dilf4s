@@ -14,8 +14,8 @@ import xyz.kd5ujc.dilf4s.internal.Proofs;
 
 /**
  * Versioned tries ({@code docs/specs/versioned-trie.md}): state keys and namespaces, version keys (unsigned integers of
- * a fixed width), and the verifiers of a versioned root's proofs. Every verifier binds the proof to the root first: a
- * proof of another root is a {@code RootMismatch}.
+ * a fixed width), and the verifiers of a versioned root's proofs. Every verifier checks the versions it is asked about,
+ * then binds the proof to the root before reading it: a proof of another root is a {@code RootMismatch}.
  */
 public final class VersionedTrie {
   private VersionedTrie() {}

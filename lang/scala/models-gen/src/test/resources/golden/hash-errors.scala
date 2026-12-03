@@ -4,6 +4,17 @@ package xyz.kd5ujc.models.hash_errors
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}
 
 /**
+ * A digest as a refusal names it: its full lowercase hex, never truncated and with no `0x`. A digest is at most 64
+ * bytes, the widest output of `hash-algorithm` (SHA-512, SHA3-512, BLAKE2b-512), and a digest of another width is
+ * refused before a refusal names it (conformance.md section 5, "Decoding order"), so this is at most 128 characters.
+ */
+type DigestHex = String
+
+object DigestHex {
+  lazy val codec: Codec[DigestHex] = Codec.sizedMatching("([0-9a-f]{2})*".r, 0, Some(128))
+}
+
+/**
  * Why `expand_message_xmd` (RFC 9380 section 5.3.1) is refused, checked in this order: "emptyDst" (the domain
  * separation tag is empty), "outputLength" (the length asked for is not 1 to `limit`).
  */

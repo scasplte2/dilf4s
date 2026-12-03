@@ -3,6 +3,8 @@
 Why Poseidon hashing or a field element was refused (zk.md section 3).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

@@ -4,6 +4,8 @@ Why a typed encoder refused a value outside its schema (TypeMismatch's reason), 
 the same. The SDKs' argument checks are added with their host types.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

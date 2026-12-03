@@ -1,7 +1,8 @@
 package xyz.kd5ujc.accumulators.poseidon
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure}
+import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, WireProjection}
 import xyz.kd5ujc.core.hash.PoseidonError
+import xyz.kd5ujc.models.{proofs_errors => wire}
 
 export xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind
 
@@ -41,6 +42,14 @@ enum PoseidonMerkleError {
 }
 
 object PoseidonMerkleError {
+
+  /** The wire view of a refused element's subject (proofs-errors.cddl), one exhaustive match. */
+  given WireProjection[ElementSubject, wire.PoseidonElementSubject] = {
+    case ElementSubject.Sibling(index) => wire.PoseidonElementSubject.Sibling(index.toLong)
+    case ElementSubject.Leaf           => wire.PoseidonElementSubject.Leaf
+    case ElementSubject.Root           => wire.PoseidonElementSubject.Root
+    case ElementSubject.Entry(index)   => wire.PoseidonElementSubject.Entry(index.toLong)
+  }
 
   /** Which field element was refused. */
   enum ElementSubject {

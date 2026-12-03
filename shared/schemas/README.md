@@ -27,8 +27,9 @@ After changing a schema, regenerate them with
 | `hash-errors.cddl` | the hash error family and its kinds, and the `preview` rule | `docs/specs/conformance.md` §6, `docs/specs/canonical-encoding.md` §4 |
 | `codec-errors.cddl` | the canonical codecs' and state keys' error families (`CanonicalError`, `StateKeyError`) and their reasons | `docs/specs/conformance.md` §6, `docs/specs/canonical-encoding.md` |
 | `jlvm.cddl` (`jlvm-op`) | the JLVM's operations, a closed list of named texts | `docs/specs/jlvm.md` §3 |
-| `proofs-errors.cddl` | the proof structures' error families (`MerkleError`, `TrieError`, `VersionedTrieError`, `PoseidonError`, `PoseidonMerkleError`), `version-key-hex` and `vt-root-component` | `docs/specs/conformance.md` §3, §6 and §8, `docs/specs/versioned-trie.md` §2 |
-| `store-errors.cddl` | the reference store's error family (`StoreError`), which a versioned trie's `Store` holds | `docs/specs/storage.md`, `docs/specs/conformance.md` §6 |
+| `proofs-errors.cddl` | the proof structures' error families (`MerkleError`, `TrieError`, `VersionedTrieError`, `PoseidonError`, `PoseidonMerkleError`), their typed reasons, `version-key-hex` and `vt-root-component` | `docs/specs/conformance.md` §3, §6 and §8, `docs/specs/versioned-trie.md` §2 |
+| `store-errors.cddl` | the reference store's error family (`StoreError`) and its typed reasons, which a versioned trie's `Store` holds | `docs/specs/storage.md`, `docs/specs/conformance.md` §6 |
+| `bloom-errors.cddl` | the Bloom filter's error family (`BloomError`) | `docs/specs/bloom.md`, `docs/specs/conformance.md` §6 |
 | `jlvm-errors.cddl` | the JLVM's error family, its sites and a `Crypto` error's cause | `docs/specs/jlvm.md` §3, `docs/specs/conformance.md` §6 |
 | `zk-jlvm.cddl` | the statement the SP1 guest commits for a proved JLVM call | `docs/specs/zk-jlvm.md` §2 (embedded) |
 | `*-vectors.cddl` | The conformance vector files in `shared/vectors/` | the matching spec |
@@ -47,7 +48,9 @@ file round-trips through its schema without loss.
   - `text .regexp` with one of the shared patterns `([0-9a-f]{2})*`, `0x([0-9a-f]{2})*`, `0|[1-9][0-9]*` and the
     versioned-trie state-key grammar `[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*`. Each SDK
     implements these as named validators rather than carrying a regular-expression engine, so a new pattern means a new
-    validator in every SDK core (`Profile.Patterns`);
+    validator in every SDK core (`Profile.Patterns`). A **sized pattern**, `(text .size (lo..hi)) .regexp "…"`, bounds
+    the text's length too (UTF-8 bytes), checked before the pattern: a pattern bounds an alphabet, not a length, so an
+    error's hex that must stay bounded when decoded says so (`version-key-hex`, `digest-hex`);
   - homogeneous arrays;
   - literal values;
   - choices of named map rules and text literals that can be told apart by their keys. A choice of text literals only

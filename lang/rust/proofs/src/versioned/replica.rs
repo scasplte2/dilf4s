@@ -15,8 +15,8 @@ use super::snapshot::{Snapshot, SnapshotBudget, SnapshotChunk, SnapshotError};
 use super::trie_map::TrieMap;
 use super::wire::Delta;
 use super::{
-    Head, MAX_CHUNK_ENTRIES, StateKey, VersionKey, VersionedTrie, VersionedTrieError, VtRootComponent, check_value,
-    malformed, mismatch, version_hex,
+    Head, MAX_CHUNK_ENTRIES, StateKey, VersionKey, VersionedTrie, VersionedTrieError, VtMalformedReason,
+    VtRootComponent, check_value, mismatch, trusted, version_hex,
 };
 
 /// A replica of a versioned trie.
@@ -25,10 +25,6 @@ pub struct Replica<K: VersionKey, H: Hasher> {
     head: Option<Head<K::Version, H>>,
     state: TrieMap<(StateKey, Value), H>,
     history: TrieMap<(), H>,
-}
-
-fn none_or<H: Hasher>(d: Option<&Digest<H>>) -> alloc::string::String {
-    d.map_or_else(|| alloc::string::String::from("none"), crate::tag::hex)
 }
 
 impl<K: VersionKey, H: Hasher> Replica<K, H> {
@@ -130,8 +126,8 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         if parent != claimed {
             return Err(VersionedTrieError::RootMismatch {
                 component: VtRootComponent::Parent,
-                expected: none_or(parent.as_ref()),
-                computed: none_or(claimed.as_ref()),
+                expected: parent.as_ref().map(trusted),
+                computed: claimed.as_ref().map(crate::tag::hex),
             });
         }
         let nk = self.vt.vkey(&delta.head.version)?;
@@ -146,14 +142,14 @@ impl<K: VersionKey, H: Hasher> Replica<K, H> {
         }
         let written: BTreeSet<&StateKey> = delta.upserts.iter().map(|(k, _)| k).collect();
         if delta.removes.iter().any(|k| written.contains(k)) {
-            return Err(malformed("a key is both written and removed"));
+            return Err(VtMalformedReason::WriteRemoveOverlap.into());
         }
         if written.len() != delta.upserts.len() {
-            return Err(malformed("a key is written twice"));
+            return Err(VtMalformedReason::DuplicateWrite.into());
         }
         for (k, v) in &delta.upserts {
             if *v == Value::Null {
-                return Err(malformed(alloc::format!("{} is upserted as null", k.preview().short())));
+                return Err(VtMalformedReason::NullUpsert { key: k.preview() }.into());
             }
             check_value(k, v)?;
         }
