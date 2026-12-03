@@ -254,18 +254,19 @@ object GasRatios extends IOApp {
    * array's element at each level, then a character of a text, a byte of a byte string or a bit of a number. The
    * positions are the index in mixed radix (the first level's is the index modulo its size, the next level's the
    * quotient's modulo its own, and so on), so nothing that compiles a run can know which nodes it reads: every element,
-   * its content and its position can reach a batch's sum, and swapping two different elements changes the runs that
-   * read them. A map, whose entries are in its keys' canonical order, is read by its size and its first entry: a
-   * positional read of a tree map allocates a path (`drop`), which would skew the subtraction. A run reads one node per
-   * level, each in O(log size) at most and allocating nothing but a map's iterator, so a program's result and its
-   * baseline's cost about the same to read.
+   * its content and its position can reach a batch's sum ([[loop]], which folds runs in order), and swapping two
+   * different elements changes the runs that read them. A map, whose entries are in its keys' canonical order, is read
+   * by its size and weight: reading an entry descends its tree, which a baseline returning a large map (the million-key
+   * `get`'s) would pay and its program would not. Each node on the path is read in constant time (an array's or a byte
+   * string's element in O(log32 size)), so a program's result and its baseline's cost about the same to read, whatever
+   * their sizes.
    */
-  private[benchmarks] def digest(v: CanonicalValue, run: Int): Long = node(v.weight, v, run.toLong)
+  private[benchmarks] def digest(v: CanonicalValue, run: Long): Long = node(v.weight, v, run)
 
   /**
    * `v`'s node folded into `h`, then its chosen child's ([[digest]]): a node's kind and size, the position it reads, and
    * a scalar's content there (a boolean's truth; a number's widths, sign, low 64 bits and one bit; a text's character;
-   * a byte). A map's first key is read as a text, then its value.
+   * a byte); a map's size and weight.
    */
   @tailrec
   private def node(h: Long, v: CanonicalValue, r: Long): Long = {
@@ -282,11 +283,7 @@ object GasRatios extends IOApp {
       case CanonicalValue.CArray(vs) =>
         val k = r % vs.size
         node(at + 17L + vs.size + k, vs(k.toInt), r / vs.size)
-      case m: CanonicalValue.CMap =>
-        m.entries.iterator.nextOption() match {
-          case Some((key, x)) => node(text(at + 19L + m.entries.size, key, r), x, r)
-          case None           => at + 19L
-        }
+      case m: CanonicalValue.CMap => at + 19L + m.entries.size + m.weight
     }
   }
 
@@ -299,7 +296,7 @@ object GasRatios extends IOApp {
     if (t.isEmpty) at + 11L else at + 11L + t.length + r % t.length + t.charAt((r % t.length).toInt)
 
   /** An evaluation's outcome in run `run`: its value's [[digest]], or its error's kind. */
-  private[benchmarks] def outcome(result: Either[JlvmError, CanonicalValue], run: Int): Long =
+  private[benchmarks] def outcome(result: Either[JlvmError, CanonicalValue], run: Long): Long =
     result.fold(e => 23L + e.kind.ordinal, digest(_, run))
 
   /**
@@ -311,10 +308,10 @@ object GasRatios extends IOApp {
 
   /**
    * A compiled program's digest in run `run`: its expressions along one path the run's index chooses, as [[digest]]
-   * chooses one through a value, each by its kind and size (a literal by its value's [[node]]; an object by its first
-   * key, as a text, and that field), so every expression the parser built can reach a batch's sum.
+   * chooses one through a value, each by its kind and size (a literal by its value's [[node]]; an object expression by
+   * its size, as a map is read), so every expression the parser built can reach a batch's sum.
    */
-  private[benchmarks] def program(c: Compiled, run: Int): Long = expression(0L, c.program.expr, run.toLong)
+  private[benchmarks] def program(c: Compiled, run: Long): Long = expression(0L, c.program.expr, run)
 
   @tailrec
   private def expression(h: Long, e: Expr, r: Long): Long = {
@@ -328,12 +325,8 @@ object GasRatios extends IOApp {
       case Expr.Apply(op, args) => expression(at + 41L + op.ordinal + args.size + r % args.size, args((r % args.size).toInt), r / args.size)
       case Expr.Spread(op, arg) => expression(at + 43L + op.ordinal, arg, r)
       case Expr.Arr(items) if items.isEmpty => at + 47L
-      case Expr.Arr(items) => expression(at + 47L + items.size + r % items.size, items((r % items.size).toInt), r / items.size)
-      case Expr.Obj(fields) =>
-        fields.headOption match {
-          case Some((key, x)) => expression(text(at + 53L + fields.size, key, r), x, r)
-          case None           => at + 53L
-        }
+      case Expr.Arr(items)  => expression(at + 47L + items.size + r % items.size, items((r % items.size).toInt), r / items.size)
+      case Expr.Obj(fields) => at + 53L + fields.size
     }
   }
 
@@ -345,11 +338,11 @@ object GasRatios extends IOApp {
    * program also compiled), as a node reads it; a result's encoded length is measured as the result charge measures it,
    * and then it is encoded, as a node returns it.
    */
-  private[benchmarks] def perform(jlvm: Jlvm, task: Task, run: Int): Either[Refusal, Long] =
+  private[benchmarks] def perform(jlvm: Jlvm, task: Task, run: Long): Either[Refusal, Long] =
     once(jlvm, task, run).map { case (artifact, read) => consumed(artifact) + read }
 
   /** Run `run` of `task`: what it built, which [[perform]] consumes whole, and the number [[perform]] reads from it. */
-  private[benchmarks] def once(jlvm: Jlvm, task: Task, run: Int): Either[Refusal, (AnyRef, Long)] =
+  private[benchmarks] def once(jlvm: Jlvm, task: Task, run: Long): Either[Refusal, (AnyRef, Long)] =
     task match {
       case Task.Evaluation(p, data) =>
         val o = jlvm.evaluate(p, data, Map.empty, unlimited)
@@ -361,7 +354,7 @@ object GasRatios extends IOApp {
       case Task.Result(v) =>
         Cbor
           .encodedLengthWithin(v, Cbor.MaxEncodedBytes)
-          .flatMap(n => Cbor.encode(v).map(b => (b, n + b.size + (if (b.isEmpty) 0L else run.toLong % b.size + b(run.toLong % b.size)))))
+          .flatMap(n => Cbor.encode(v).map(b => (b, n + b.size + (if (b.isEmpty) 0L else run % b.size + b(run % b.size)))))
     }
 
   /** Both of a case's tasks completed once, before any is timed: a refused task would time its refusal. */
@@ -483,15 +476,16 @@ object GasRatios extends IOApp {
     }
 
   /**
-   * `n` runs (`run`, given each run's number), summing what each returns, or the first refusal (none after the preflight:
-   * the work is fixed).
+   * `n` runs (`run`, given each run's number), folding what each returns in order (`sink * 31 + value`, wrapping), or
+   * the first refusal (none after the preflight: the work is fixed). The fold weighs each run by its place, so two runs'
+   * changes cannot cancel as they would in a sum: swapping two elements raises one run's digest and lowers another's.
    */
   private[benchmarks] def loop(n: Int)(run: Int => Either[Refusal, Long]): Either[Refusal, Long] = {
     @tailrec def go(i: Int, sink: Long): Either[Refusal, Long] =
       if (i >= n) Right(sink)
       else
         run(i) match {
-          case Right(v) => go(i + 1, sink + v)
+          case Right(v) => go(i + 1, sink * 31L + v)
           case Left(e)  => Left(e)
         }
     go(0, 0L)
@@ -508,11 +502,20 @@ object GasRatios extends IOApp {
   private val collectors: IO[Collectors] = IO(Collectors(ManagementFactory.getGarbageCollectorMXBeans.asScala.toList))
 
   /**
-   * The evaluator and the collectors every batch reads, and the batches' sums added together (`sinks`, a sum, so runs
-   * repeated an even number of times cannot cancel as they would in an xor), printed when the process ends: every
+   * The evaluator and the collectors every batch reads, and the process's [[Sink]], printed when the process ends: every
    * run's result, read from what it built, reaches output, so no run's work is dead.
    */
-  final case class Bench(jlvm: Jlvm, collectors: Collectors, sinks: Ref[IO, Long])
+  final case class Bench(jlvm: Jlvm, collectors: Collectors, sink: Ref[IO, Sink])
+
+  /**
+   * The runs a process has started, which number its next run, so each batch's runs read new paths through their
+   * results ([[digest]]); and every batch's sum folded in order (`total * 31 + sum`).
+   */
+  final case class Sink(runs: Long, total: Long)
+
+  object Sink {
+    val empty: Sink = Sink(0L, 0L)
+  }
 
   /** One timed batch: nanoseconds per evaluation, and how many collections ran inside it. */
   final case class Batch(perEval: Double, collections: Long, sink: Long) {
@@ -528,13 +531,14 @@ object GasRatios extends IOApp {
    */
   private[benchmarks] def batch(b: Bench, c: Prepared, p: Task, n: Int): IO[Batch] =
     for {
+      first  <- b.sink.modify(s => (s.copy(runs = s.runs + n), s.runs))
       start  <- IO.monotonic
       before <- b.collectors.count
-      run    <- IO(loop(n)(perform(b.jlvm, p, _)))
+      run    <- IO(loop(n)(i => perform(b.jlvm, p, first + i)))
       after  <- b.collectors.count
       end    <- IO.monotonic
       sink   <- run.leftMap(e => Failure(Error.Refused(c.c.name, e))).liftTo[IO]
-      _      <- b.sinks.update(_ + sink)
+      _      <- b.sink.update(s => s.copy(total = s.total * 31L + sink))
     } yield Batch((end - start).toNanos.toDouble / n, after - before, sink)
 
   private def probe: IO[Double] = timed(xorshift(ProbeSteps, 0x9e3779b97f4a7c15L)).map(_._1.toDouble)
@@ -701,16 +705,16 @@ object GasRatios extends IOApp {
           _ <- IO.println(s"# anchor ${charges._1}; reference ${charges._2}")
           _ <- dedicated.use { ec =>
             (for {
-              g     <- collectors
-              sinks <- Ref.of[IO, Long](0L)
-              b = Bench(jlvm, g, sinks)
+              g    <- collectors
+              sink <- Ref.of[IO, Sink](Sink.empty)
+              b = Bench(jlvm, g, sink)
               _ <- warm(b, anchor :: reference :: chosen.map(_._1), 2e8)
               _ <- size(b, anchor, anchor.program, 3e9, 1)
               a <- unit(b, anchor)
               r <- unit(b, reference)
               _ <- IO.println(s"U\tanchor\t${a.n}\t${a.nBase}") *> IO.println(s"U\treference\t${r.n}\t${r.nBase}")
               _ <- chosen.foldLeftM(0x2545f4914f6cdd1dL) { case (seed, (c, i)) => measure(b, a, r, i, c, rounds, seed) }
-              _ <- sinks.get.flatMap(s => IO.println(f"# sink $s%016x"))
+              _ <- sink.get.flatMap(s => IO.println(f"# sink ${s.total}%016x"))
             } yield ()).evalOn(ec)
           }
         } yield ExitCode.Success

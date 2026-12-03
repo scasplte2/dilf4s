@@ -337,18 +337,23 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         )
       def compiled(text: String) = Parser.parse(text).flatMap(xyz.kd5ujc.jlvm.Compiled(_)).map(GasRatios.program(_, 0))
-      def runs(json:     String, n: Int) = JsonSurface.parse(json).map(x => List.tabulate(n)(GasRatios.digest(x, _)))
+      def runs(json:     String, n: Int) = JsonSurface.parse(json).map(x => List.tabulate(n)(r => GasRatios.digest(x, r.toLong)))
       def v(json:        String) = JsonSurface.parse(json).map(GasRatios.digest(_, 0))
-      // the runs, of the first `n`, whose digests of an array and of it with its first two elements swapped differ
-      def swapped(a: CanonicalValue, n: Int): Option[Set[Int]] =
+      // an array with its first two elements swapped
+      def swap(a: CanonicalValue): Option[CanonicalValue] =
         a match {
-          case CanonicalValue.CArray(vs) if vs.sizeIs >= 2 =>
-            CanonicalValue
-              .array(vs.updated(0, vs(1)).updated(1, vs(0)))
-              .toOption
-              .map(b => (0 until n).filter(r => GasRatios.digest(a, r) != GasRatios.digest(b, r)).toSet)
-          case _ => None
+          case CanonicalValue.CArray(vs) if vs.sizeIs >= 2 => CanonicalValue.array(vs.updated(0, vs(1)).updated(1, vs(0))).toOption
+          case _                                           => None
         }
+      // the runs, of the first `n`, whose digests of an array and of it swapped differ
+      def swapped(a: CanonicalValue, n: Int): Option[Set[Int]] =
+        swap(a).map(b => (0 until n).filter(r => GasRatios.digest(a, r.toLong) != GasRatios.digest(b, r.toLong)).toSet)
+      // a batch of `n` runs' sum of a value's digests, as `batch` folds them
+      def sum(x: CanonicalValue, n: Int) = GasRatios.loop(n)(r => Right(GasRatios.digest(x, r.toLong)))
+      // the batch sizes, of the powers of two up to 2^13, whose sums of an array and of it swapped differ
+      def batches(a: CanonicalValue): Option[Set[Int]] =
+        swap(a).map(b => (0 to 13).map(1 << _).filter(n => sum(a, n) != sum(b, n)).toSet)
+      def from(n: Int) = (0 to 13).map(1 << _).filter(_ >= n).toSet
       // a deduplication recipe's array, as the harness generates it
       def generated(recipe: String): Option[CanonicalValue] =
         DedupInputs.read(recipe).toOption.flatMap {
@@ -363,12 +368,12 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         List(Right((ByteVector(0xf5), 2L + 0xf5.toByte)), Right((ByteVector(0xf4), 2L + 0xf4.toByte)))
       val encodedTruths = List("true", "false").map(t => once(result(t)))
       for {
-        sinks <- Ref.of[IO, Long](0L)
-        bench = GasRatios.Bench(jlvm, GasRatios.Collectors(Nil), sinks)
+        sink <- Ref.of[IO, GasRatios.Sink](GasRatios.Sink.empty)
+        bench = GasRatios.Bench(jlvm, GasRatios.Collectors(Nil), sink)
         p      <- prepare(io(Work.DecodeData, "820102", "80")).leftMap(GasRatios.Failure(_)).liftTo[IO]
         first  <- GasRatios.batch(bench, p, p.program, 3)
         second <- GasRatios.batch(bench, p, p.baseline, 2)
-        sum    <- sinks.get
+        total  <- sink.get
       } yield
         expect
           // equal and unequal texts of one length cost the same gas; each run keeps its boolean whole and reads its truth
@@ -405,7 +410,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               List("\"abc\"", "\"0x0102\"", "[1,1]").traverse(v)
             )
           )
-          .and(expect.same(Right((124L + 19L + 1L + 11L + 1L + 0L + 'k'.toLong) * 31L + 5L + 3L), v("{\"k\":1}")))
+          .and(expect.same(Right(124L + 19L + 1L + 4L), v("{\"k\":1}")))
           // a run reads the element at its index modulo the size, then a number's bit at the quotient: order reaches it
           .and(
             expect.same(
@@ -429,6 +434,11 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           )
           .and(expect.same(Some(Set(28, 29)), generated("dedup:short:4:permuted").flatMap(swapped(_, 4 * 8))))
           .and(expect.same(Some(Set(4124, 4125)), generated("dedup:prefix:4:permuted").flatMap(swapped(_, 4 * 1032))))
+          // and the batch's in-order fold keeps it: every batch longer than the first differing run differs (runs 12,
+          // 28 and 4124), none cancels
+          .and(expect.same(Some(from(13)), JsonSurface.parse("[\"00000000\",\"00000010\"]").toOption.flatMap(batches)))
+          .and(expect.same(Some(from(29)), generated("dedup:short:4:permuted").flatMap(batches)))
+          .and(expect.same(Some(from(4125)), generated("dedup:prefix:4:permuted").flatMap(batches)))
           // a decoded, a parsed and an encoded value, and a compiled program, each kept whole and read from its content
           .and(expect.same(truths, decodedTruths))
           .and(expect.same(truths, parsedTruths))
@@ -439,15 +449,15 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
             )
           )
           .and(expect.same(encodings, encodedTruths))
-          // a loop sums every run; every batch's sum reaches the sink
-          .and(expect.same(Right(1L + 2L + 3L + 4L), GasRatios.loop(4)(i => Right(i + 1L))))
+          // a loop folds every run in order; a process numbers its runs across batches, and folds every batch's sum
+          .and(expect.same(Right(((1L * 31L + 2L) * 31L + 3L) * 31L + 4L), GasRatios.loop(4)(i => Right(i + 1L))))
           .and(
             expect.same(
               Left(CanonicalError.TrailingBytes(1L)),
               GasRatios.loop(4)(i => if (i < 2) Right(1L) else Left(CanonicalError.TrailingBytes(i.toLong - 1L)))
             )
           )
-          .and(expect.same(first.sink + second.sink, sum))
+          .and(expect.same(GasRatios.Sink(3L + 2L, first.sink * 31L + second.sink), total))
     }
   }
 
