@@ -5,6 +5,7 @@ from typing import Final, get_args
 
 from dilf4s import Err, Ok
 from dilf4s.errors import (
+    canonical,
     crypto,
     crypto_encoding_reason,
     crypto_key_reason,
@@ -353,3 +354,58 @@ def test_public_derivation_checks_its_arguments_in_order() -> None:
     assert err(icarus_public_child(icarus_vk, cc[:31], hardened), "the chain code before the hardening") == derivation(
         derivation_reason.ChainCodeLength(31)
     )
+    no_point = b"\x02" + bytes(31)  # y = 2 is on no Edwards point
+    twin = b"\xee" + b"\xff" * 30 + b"\x7f"  # y = p + 1: the identity, not as it encodes
+    for parent, label in ((no_point, "a key that is no point"), (twin, "a non-canonical encoding")):
+        assert err(icarus_public_child(parent, cc, 0), label) == derivation(derivation_reason.NonCanonicalPoint())
+
+
+def test_a_child_index_outside_32_bits_is_out_of_range() -> None:
+    """An int that is no serialized index is the derivation's `IndexRange`, in private and public derivation alike;
+    anything that is not an int is a `TypeMismatch`."""
+    v = VECTORS["bip32Secp256k1"]["publicDerivation"]
+    vk, cc = bytes.fromhex(v["parentVerifyingKey"]), bytes.fromhex(v["parentChainCode"])
+    root = ok(ExtendedKey.bip32_master(bytes(range(32))), "root")
+    out_of_range = key.InvalidDerivation(derivation_reason.IndexRange())
+    for index in (-1, 2**32, 2**64):
+        assert err(root.child(index), f"child {index}") == out_of_range
+        assert err(bip32_public_child(vk, cc, index), f"public child {index}") == out_of_range
+    for index in (untyped("1"), untyped(1.0), untyped(True)):
+        assert isinstance(err(root.child(index), f"child {index!r}"), canonical.TypeMismatch)
+        assert isinstance(err(bip32_public_child(vk, cc, index), f"public child {index!r}"), canonical.TypeMismatch)
+
+
+def test_a_signature_checks_its_widths_in_argument_order() -> None:
+    """BIP-340's message, then its auxiliary randomness, each by its length before either is read."""
+    k = ok(SigningKey.from_seed("BIP-340", bytes(range(32))), "key")
+    assert err(k.sign(bytes(31), bytes(31)), "both short") == crypto.InvalidEncoding(
+        crypto_subject.Bip340Message(), crypto_encoding_reason.Width(32, 31)
+    )
+    assert err(k.sign(bytearray(33), memoryview(bytes(30))), "a mutable message and a view") == crypto.InvalidEncoding(
+        crypto_subject.Bip340Message(), crypto_encoding_reason.Width(32, 33)
+    )
+    assert err(k.sign(bytes(32), bytearray(31)), "then the randomness") == crypto.InvalidEncoding(
+        crypto_subject.Bip340AuxiliaryRandomness(), crypto_encoding_reason.Width(32, 31)
+    )
+
+
+def test_a_separator_is_read_by_its_own_code_points() -> None:
+    """A `str` subclass's `__len__` is never called: the separator's own code points decide."""
+
+    class Short(str):
+        __slots__ = ()
+
+        def __len__(self) -> int:
+            return 1
+
+    class Raising(str):
+        __slots__ = ()
+
+        def __len__(self) -> int:
+            raise NotImplementedError
+
+    english = [f"w{i}" for i in range(2048)]
+    assert err(WordList.of(english, Short(" a")), "two code points") == key.InvalidWordList(
+        word_list_reason.Separator(), None
+    )
+    assert ok(WordList.of(english, Raising("\u3000")), "one code point").separator == "\u3000"

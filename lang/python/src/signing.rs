@@ -28,8 +28,8 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use unicode_normalization::UnicodeNormalization as _;
 
 use crate::boundary::{
-    Answer, Fail, Reads, bytes, bytes_len, call, count, items, mismatch, name, py_bool, py_bytes, py_none, py_str,
-    py_tuple, py_u64, tuple_of, u32_arg, u64_arg, usize_arg, value,
+    Answer, Fail, Reads, bytes, bytes_len, call, count, is_int, items, mismatch, name, py_bool, py_bytes, py_none,
+    py_str, py_tuple, py_u64, tuple_of, u32_arg, u64_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -382,7 +382,25 @@ fn py_signing_key(py: Python<'_>, s: Secret) -> PyResult<Bound<'_, PyAny>> {
 /// A randomised scheme's 32 bytes of randomness, refused as the scheme refuses another length: BIP-340's auxiliary
 /// randomness, or ristretto255's nonce randomness.
 fn randomness_of(secret: &Secret, r: &[u8]) -> Result<[u8; 32], CryptoError> {
-    let subject = match secret {
+    let subject = randomness_subject(secret);
+    <[u8; 32]>::try_from(r).map_err(|_| CryptoError::InvalidEncoding {
+        subject,
+        reason: CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(r.len()).unwrap_or(u64::MAX) },
+    })
+}
+
+/// A 32-byte argument's width, refused as the scheme refuses it before the argument is read.
+fn width(subject: CryptoSubject, actual: usize) -> Result<(), CryptoError> {
+    if actual == 32 {
+        return Ok(());
+    }
+    let reason = CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(actual).unwrap_or(u64::MAX) };
+    Err(CryptoError::InvalidEncoding { subject, reason })
+}
+
+/// What a scheme's randomness is read as: ristretto255's nonce randomness, the BIP-340 schemes' auxiliary randomness.
+fn randomness_subject(secret: &Secret) -> CryptoSubject {
+    match secret {
         Secret::Ristretto(_) => CryptoSubject::NonceRandomness,
         Secret::Bip340(_)
         | Secret::Tagged(_)
@@ -391,11 +409,7 @@ fn randomness_of(secret: &Secret, r: &[u8]) -> Result<[u8; 32], CryptoError> {
         | Secret::P256(_)
         | Secret::Secp256k1(_)
         | Secret::Bls(_) => CryptoSubject::Bip340AuxiliaryRandomness,
-    };
-    <[u8; 32]>::try_from(r).map_err(|_| CryptoError::InvalidEncoding {
-        subject,
-        reason: CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(r.len()).unwrap_or(u64::MAX) },
-    })
+    }
 }
 
 /// A BIP-340 message: exactly 32 bytes, refused as the scheme's message decoding refuses it.
@@ -465,10 +479,11 @@ impl PySigningKey {
     fn sign(&self, message: &Bound<'_, PyAny>, randomness: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = message.py();
         call(py, || {
-            let m = bytes(message)?;
-            let aux: Option<[u8; 32]> = match (self.0.randomised(), randomness.filter(|r| !r.is_none())) {
-                // bytes of another length are the scheme's typed refusal, as every SDK gives it
-                (true, Some(r)) => Some(randomness_of(&self.0, &bytes(r)?).map_err(crypto(py))?),
+            // each argument's type, then the fixed widths in argument order (BIP-340's message, then the randomness),
+            // measured without copying; bytes of another width are the scheme's typed refusal, as every SDK gives it
+            let message_len = bytes_len(message)?;
+            let given = match (self.0.randomised(), randomness.filter(|r| !r.is_none())) {
+                (true, Some(r)) => Some((r, bytes_len(r)?)),
                 (true, None) => {
                     return Err(mismatch(py, "expected 32 bytes of randomness for this scheme"));
                 }
@@ -477,7 +492,17 @@ impl PySigningKey {
                 }
                 (false, None) => None,
             };
-            let a = aux.unwrap_or_default();
+            if matches!(self.0, Secret::Bip340(_)) {
+                width(CryptoSubject::Bip340Message, message_len).map_err(crypto(py))?;
+            }
+            if let Some((_, n)) = given {
+                width(randomness_subject(&self.0), n).map_err(crypto(py))?;
+            }
+            let m = bytes(message)?;
+            let a: [u8; 32] = match given {
+                Some((r, _)) => randomness_of(&self.0, &bytes(r)?).map_err(crypto(py))?,
+                None => [0; 32],
+            };
             let e = crypto(py);
             let sig: Vec<u8> = match &self.0 {
                 Secret::Ed25519(k) => k.sign(&m).as_bytes().to_vec(),
@@ -547,10 +572,16 @@ impl PySigningKey {
 
 // ------------------------------------------------------------------------------------------------ key derivation
 
-/// A child index as BIP-32 serializes it: hardened from 2**31.
+/// A child index as BIP-32 serializes it: hardened from 2**31. An int outside 0 to 2**32 - 1 is no serialized index,
+/// refused as the derivation refuses an index out of range (`IndexRange`); anything else is a `TypeMismatch`.
 fn child_index<'py>(obj: &Bound<'py, PyAny>) -> Result<ChildIndex, Fail<'py>> {
     let py = obj.py();
-    let i = u32_arg(obj, "a child index")?;
+    if !is_int(obj) {
+        return Err(mismatch(py, "expected a child index: an int"));
+    }
+    let i = obj
+        .extract::<u32>()
+        .map_err(|_| KeyError::InvalidDerivation { reason: DerivationReason::IndexRange }.refuse(py))?;
     let made = match i.checked_sub(HARDENED_OFFSET) {
         Some(h) => ChildIndex::hardened(h),
         None => ChildIndex::soft(i),
@@ -605,10 +636,11 @@ impl PyWordList {
                 Some(s) => {
                     // one code point, read by its length before its text (a str's length is its code points, held by
                     // the object); any other is refused by its length, unread, and named by no preview
-                    if !s.is_instance_of::<PyString>() {
+                    let Ok(str) = s.cast::<PyString>() else {
                         return Err(mismatch(py, "expected a separator: a str"));
-                    }
-                    if s.len()? != 1 {
+                    };
+                    // the str's own code points, never a subclass's `__len__`
+                    if str.code_point_len()? != 1 {
                         return Err(
                             KeyError::InvalidWordList { reason: WordListReason::Separator, separator: None }.refuse(py)
                         );
@@ -899,23 +931,29 @@ fn public_child_args<'py>(
 ) -> Result<(Vec<u8>, [u8; 32], ChildIndex), Fail<'py>> {
     let py = key.py();
     let size = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-    let k = bytes(key)?;
-    let c = bytes(chain_code)?;
-    if k.len() != width {
-        let reason = CryptoEncodingReason::Width { expected: size(width), actual: size(k.len()) };
+    // the widths measured without copying, then the index; each buffer is read once, after every check passes
+    let key_len = bytes_len(key)?;
+    if key_len != width {
+        let reason = CryptoEncodingReason::Width { expected: size(width), actual: size(key_len) };
         return Err(derivation_crypto(
             py,
             CryptoError::InvalidEncoding { subject: CryptoSubject::VerifyingKey { scheme }, reason },
         ));
     }
-    let cc = <[u8; 32]>::try_from(c.as_ref()).map_err(|_| {
-        KeyError::InvalidDerivation { reason: DerivationReason::ChainCodeLength { actual: size(c.len()) } }.refuse(py)
-    })?;
+    let chain_len = bytes_len(chain_code)?;
+    let chain_length = |actual: usize| {
+        KeyError::InvalidDerivation { reason: DerivationReason::ChainCodeLength { actual: size(actual) } }.refuse(py)
+    };
+    if chain_len != 32 {
+        return Err(chain_length(chain_len));
+    }
     let i = child_index(index)?;
     if i.is_hardened() {
         return Err(KeyError::InvalidDerivation { reason: DerivationReason::PrivateKeyRequired }.refuse(py));
     }
-    Ok((k.to_vec(), cc, i))
+    let c = bytes(chain_code)?;
+    let cc = <[u8; 32]>::try_from(c.as_ref()).map_err(|_| chain_length(c.len()))?;
+    Ok((bytes(key)?.to_vec(), cc, i))
 }
 
 /// BIP-32 `CKDpub`: the child verifying key and chain code at a soft index, from a parent's (33-byte compressed key).
@@ -944,7 +982,10 @@ fn icarus_public_child(
     let py = key.py();
     call(py, || {
         let (k, cc, i) = public_child_args(key, chain_code, index, SigningScheme::Ed25519, 32)?;
-        let vk = ed25519::VerifyingKey::from_bytes(&k).map_err(|e| derivation_crypto(py, e))?;
+        // its width checked, a key the decoder refuses is no point, so no canonical point encoding, as Icarus refuses
+        // a non-canonical one (the reference and TypeScript decode it inside the derivation)
+        let vk = ed25519::VerifyingKey::from_bytes(&k)
+            .map_err(|_| KeyError::InvalidDerivation { reason: DerivationReason::NonCanonicalPoint }.refuse(py))?;
         let (child, code) = icarus::public_child(&vk, &cc, i).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })

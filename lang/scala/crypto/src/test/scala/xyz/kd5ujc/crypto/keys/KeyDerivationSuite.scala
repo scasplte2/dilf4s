@@ -336,12 +336,23 @@ object KeyDerivationSuite extends SimpleIOSuite {
       val zeroKey = (r: Either[KeyError, ?], operation: CryptoError.Operation) =>
         r match {
           case Left(KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(CryptoError.BackendFailure(op, cause)))) =>
-            expect.same(operation, op).and(expect(cause != null, "libsecp256k1's refusal is kept"))
+            expect.same(operation, op).and(expect.same(classOf[fr.acinq.secp256k1.Secp256k1Exception], cause.getClass))
           case other => failure(s"expected ZeroKey caused by $operation, got $other")
         }
       val hardened = ChildIndex.hardened(0).toOption.get
+      // a parent that is no point (x = 5 is on no secp256k1 point): libsecp256k1 refuses the addition, and the sum is
+      // no identity, so the refusal is the backend's failure itself
+      val notAPoint = VerifyingKey[Secp256k1Ecdsa](hex"02" ++ ByteVector.low(31) :+ 5.toByte)
+      val notZero = bip32.publicChildOf(notAPoint, (ByteVector.low(31) :+ 1.toByte) ++ chain) match {
+        case Left(KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(CryptoError.BackendFailure(op, cause)))) =>
+          expect
+            .same(CryptoError.Operation.PubKeyTweakAdd, op)
+            .and(expect.same(classOf[fr.acinq.secp256k1.Secp256k1Exception], cause.getClass))
+        case other => failure(s"expected Crypto(BackendFailure(PubKeyTweakAdd, _)), got $other")
+      }
       zeroKey(bip32.childOf(parent, negated ++ chain), CryptoError.Operation.PrivKeyTweakAdd)
         .and(zeroKey(bip32.publicChildOf(parentVk, negated ++ chain), CryptoError.Operation.PubKeyTweakAdd))
+        .and(notZero)
         .and(
           expect.same(
             Left(KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(31))),

@@ -13,7 +13,7 @@ import { randomBytes } from "@noble/hashes/utils.js";
 import { invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, type CryptoError } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { attempt } from "./internal/attempt.js";
-import { beToBig, concat, copy } from "./internal/bytes.js";
+import { beToBig, bigToBE, concat, copy } from "./internal/bytes.js";
 import { expected, NOT_BYTES, signedOf } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { literalTaggedHash, TAGS } from "./internal/tags.js";
@@ -156,13 +156,33 @@ function signWith<S extends SchnorrName, E>(
   if (m === undefined) return err(messages.refusal);
   const a = aux(auxIn);
   if (!(a instanceof Uint8Array)) return a;
-  // the key, message and randomness are checked, so noble's signer fails only on BIP-340's "fail if k' = 0"
-  const signed = attempt(() => schnorr.sign(digest(m), k, a));
-  return signed === undefined ? ZERO_NONCE : ok(signatureOf(name, signed));
+  const m32 = digest(m);
+  const signed = attempt(() => schnorr.sign(m32, k, a));
+  return signed === undefined ? signRefusal(k, m32, a) : ok(signatureOf(name, signed));
 }
 
 /** BIP-340's zero nonce: no input is known to reach it (probability about 2^-256); other randomness signs. */
 const ZERO_NONCE: Err<CryptoError> = Object.freeze(err(invalidKey({ kind: "ZeroNonce" })));
+
+/** Noble's signer refusing a signature it made (it refuses `s = 0`, which BIP-340 accepts). */
+const SIGN_FAILED: Err<CryptoError> = Object.freeze(err<CryptoError>({ kind: "BackendFailure", operation: "secp256k1SignSchnorr" }));
+
+/** BIP-340's `k' = int(hash/nonce(t || bytes(P) || m)) mod n` for a valid secret key. Exported for its tests. */
+export function bip340Nonce(key: Uint8Array, message32: Uint8Array, aux: Uint8Array): bigint {
+  const { Fn, BASE } = schnorr.Point;
+  const d0 = Fn.fromBytes(key);
+  const p = BASE.multiply(d0).toAffine();
+  const d = p.y % 2n === 0n ? d0 : Fn.neg(d0);
+  const t = bigToBE(d ^ beToBig(schnorr.utils.taggedHash("BIP0340/aux", aux)), 32);
+  return Fn.create(beToBig(schnorr.utils.taggedHash("BIP0340/nonce", t, bigToBE(p.x, 32), message32)));
+}
+
+/**
+ * Why noble's signer refused a checked key, message and randomness: BIP-340's "fail if k' = 0" when `k'` is
+ * confirmed zero, otherwise the signer's own failure. Exported for its tests.
+ */
+export const signRefusal = (key: Uint8Array, message32: Uint8Array, aux: Uint8Array): Err<CryptoError> =>
+  bip340Nonce(key, message32, aux) === 0n ? ZERO_NONCE : SIGN_FAILED;
 
 export interface Bip340Scheme extends SchemeCodec<"BIP-340">, Verifier<"BIP-340", Message32>, SeedDerivation<"BIP-340"> {
   /** With caller-supplied 32-byte auxiliary randomness (known answers, external RNGs). */

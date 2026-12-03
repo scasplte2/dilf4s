@@ -276,8 +276,8 @@ Public derivation (CKDpub, soft indices only): `I = HMAC-SHA512(cc, serP(K) ‖ 
 - `b[31] |= 40`.
 
 The result is `kL ‖ kR ‖ cc`. A 96-byte root may also be supplied directly (`RootLength` when it is not 96 bytes); it
-is clamped the same way. The passphrase is its UTF-8 bytes: one holding a lone surrogate, which has none (only
-TypeScript and Python can be given one), is `InvalidPassphrase` (`loneSurrogate`).
+is clamped the same way. The passphrase is its UTF-8 bytes: one holding a lone surrogate, which has none (a JVM,
+TypeScript or Python string can hold one; a Rust string cannot), is `InvalidPassphrase` (`loneSurrogate`).
 
 **Child.** Index `i` is `LE32`, and `A` is the parent verifying key:
 

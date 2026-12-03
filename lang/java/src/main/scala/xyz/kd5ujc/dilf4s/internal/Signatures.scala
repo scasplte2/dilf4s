@@ -224,16 +224,27 @@ object Signatures {
     i:         Signing.ChildIndex
   ): Result[Signing.PublicChild, JKeyError] = {
     val crypto = (e: CryptoError) => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)): KeyError
-    // in argument order (conformance.md section 5): the key's width, the chain code's, the index's range and hardening,
-    // and only then the key's point
+    val subject = CryptoError.Subject.VerifyingKey(CryptoError.Scheme.Secp256k1Ecdsa)
+    // in argument order (conformance.md section 5): the key's width, the chain code's (both from the arrays' lengths,
+    // which never change), the index's range and hardening; then one copy of each array, and only then the key's point
     keys(
       for {
-        _   <- SchemeCodec.sized(CryptoError.Subject.VerifyingKey(CryptoError.Scheme.Secp256k1Ecdsa), 33, bv(key)).leftMap(crypto)
-        _   <- ExtendedKey.chainCode(bv(chainCode))
+        _ <- Either.cond(
+          key.length == 33,
+          (),
+          crypto(CryptoError.InvalidEncoding(subject, CryptoError.EncodingReason.Length(33, key.length.toLong)))
+        )
+        _ <- Either.cond(
+          chainCode.length == 32,
+          (),
+          KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(chainCode.length.toLong)): KeyError
+        )
         idx <- index(i)
         _   <- Either.cond(!idx.hardened, (), KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired): KeyError)
-        vk  <- b.ecdsaCodec.verifyingKey(bv(key)).leftMap(crypto)
-        out <- new Bip32Secp256k1(b).publicChild(vk, bv(chainCode), idx)
+        k = bv(key)
+        cc = bv(chainCode)
+        vk  <- b.ecdsaCodec.verifyingKey(k).leftMap(crypto)
+        out <- new Bip32Secp256k1(b).publicChild(vk, cc, idx)
       } yield new Signing.PublicChild(out._1.bytes.toArray, out._2.toArray)
     )
   }

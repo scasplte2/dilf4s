@@ -7,7 +7,8 @@ import type { models } from "@kd5ujc/dilf4s-core";
 
 /**
  * A key or signature its scheme does not accept: what the bytes were read as (`subject`) and the first rule they break
- * (`reason`), or a key's reason. `BackendFailure` is a library's own failure, which no input reaches in this package.
+ * (`reason`), or a key's reason. `BackendFailure` is a library's own failure: in this package only noble's BIP-340
+ * signer refusing a signature it made (`s = 0`, which no input is known to reach).
  */
 export type CryptoError = models.cryptoErrors.CryptoError;
 
