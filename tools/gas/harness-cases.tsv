@@ -10,7 +10,7 @@ ok	17	io	dataByte	17	820102	80	null	decode-data
 ok	17	io	dataByte	17	[1]	[]	null	parse-data
 ok	17	io	resultByte	17	[{"var":"a0"},{"var":"a0"}]	null	{"a0":3}	encode-result
 error:Arithmetic	354	e	/	0	{"/":[1,0]}	1	null	evaluate
-ok	2772	u	unique	0	{"unique":[{"var":"a0"}]}	{"var":"a0"}	dedup:int:5:ascending	evaluate
+ok	3627	u	unique	0	{"unique":[{"var":"a0"}]}	{"var":"a0"}	dedup:int:5:ascending	evaluate
 refused:canonical:TrailingBytes:1	17	io	dataByte	17	80	0000	null	decode-data
 refused:jlvm:Malformed	17	io	programByte	17	{	1	null	parse-program
 invalid:adjust	-	n	g	x	1	1	null	evaluate
