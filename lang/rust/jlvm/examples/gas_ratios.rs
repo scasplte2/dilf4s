@@ -714,8 +714,8 @@ mod tests {
         }
     }
 
-    fn io(work: &str, program: &str, baseline: &str, data: &str) -> String {
-        format!("io\tinputByte\t17\t{program}\t{baseline}\t{data}\t{work}")
+    fn io(group: &str, work: &str, program: &str, baseline: &str, data: &str) -> String {
+        format!("io\t{group}\t17\t{program}\t{baseline}\t{data}\t{work}")
     }
 
     fn prepared(b: &Bench, line: &str) -> Case {
@@ -756,25 +756,26 @@ mod tests {
     #[test]
     fn each_work_prepares_its_exact_tasks_and_is_charged_its_adjustment() {
         let b = bench();
-        let c = prepared(&b, &io("parse-program", "[1,2]", "1", "null"));
+        let c = prepared(&b, &io("programByte", "parse-program", "[1,2]", "1", "null"));
         assert!(
             matches!((&c.program, &c.baseline), (Task::ProgramText(p), Task::ProgramText(q)) if p == "[1,2]" && q == "1")
         );
         let Ok(bytes) = parse("[1,2]").and_then(|p| p.encode()) else { panic!("form") };
         let form = dilf4s_core::hex::encode(&bytes);
-        let c = prepared(&b, &io("decode-program", &form, "80", "null"));
+        let c = prepared(&b, &io("programByte", "decode-program", &form, "80", "null"));
         assert!(matches!(&c.program, Task::ProgramForm(p) if *p == bytes));
-        let c = prepared(&b, &io("decode-data", "AB", "80", "null"));
+        let c = prepared(&b, &io("dataByte", "decode-data", "AB", "80", "null"));
         assert!(
             matches!((&c.program, &c.baseline), (Task::DataEncoding(p), Task::DataEncoding(q)) if p == &[0xab] && q == &[0x80])
         );
-        let c = prepared(&b, &io("parse-data", "[1]", "[]", "null"));
+        let c = prepared(&b, &io("dataByte", "parse-data", "[1]", "[]", "null"));
         assert!(matches!((&c.program, &c.baseline), (Task::DataText(p), Task::DataText(q)) if p == "[1]" && q == "[]"));
-        let c = prepared(&b, &io("encode-result", r#"[{"var":"a0"},{"var":"a0"}]"#, "null", r#"{"a0":3}"#));
+        let c =
+            prepared(&b, &io("resultByte", "encode-result", r#"[{"var":"a0"},{"var":"a0"}]"#, "null", r#"{"a0":3}"#));
         let Ok(three) = Value::array(vec![Value::int(3), Value::int(3)]) else { panic!("array") };
         assert!(matches!((&c.program, &c.baseline), (Task::Result(v), Task::Result(Value::Null)) if *v == three));
         assert!(matches!(b.charged(&c), Ok(17)));
-        let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
+        let c = prepared(&b, &io("dataByte", "decode-data", "820102", "80", "null"));
         assert_eq!(b.perform(&c, &c.program), Ok(3 + 17 + 2));
         assert!(matches!(b.charged(&c), Ok(17)));
     }
@@ -783,23 +784,26 @@ mod tests {
     fn input_work_refuses_in_order_with_its_exact_cause() {
         let b = bench();
         assert_eq!(
-            refused(&b, &io("parse-data", "[1]", "[]", "{}")),
+            refused(&b, &io("dataByte", "parse-data", "[1]", "[]", "{}")),
             CaseError::UnusedData(Work::ParseData, Preview::of("{}"))
         );
         // the data's refusal comes first, before an input field is read
         assert_eq!(
-            refused(&b, &io("decode-data", "8g", "80", "1")),
+            refused(&b, &io("dataByte", "decode-data", "8g", "80", "1")),
             CaseError::UnusedData(Work::DecodeData, Preview::of("1"))
         );
         for text in ["8g", "0x80", "80 ", "801"] {
-            assert!(matches!(refused(&b, &io("decode-data", text, "80", "null")), CaseError::Hex(_)), "{text}");
+            assert!(
+                matches!(refused(&b, &io("dataByte", "decode-data", text, "80", "null")), CaseError::Hex(_)),
+                "{text}"
+            );
         }
         assert_eq!(
-            refused(&b, &io("encode-result", r#"{"var""#, "null", "dedup:int:5:ascending")),
+            refused(&b, &io("resultByte", "encode-result", r#"{"var""#, "null", "dedup:int:5:ascending")),
             CaseError::RecipeWork(Work::EncodeResult)
         );
         assert!(matches!(
-            refused(&b, &io("encode-result", r#"{"/":[1,0]}"#, "null", "{}")),
+            refused(&b, &io("resultByte", "encode-result", r#"{"/":[1,0]}"#, "null", "{}")),
             CaseError::Unevaluated(JlvmError::Arithmetic { op: Site::JlvmOp(Op::Div), .. })
         ));
         assert_eq!(
@@ -812,7 +816,7 @@ mod tests {
     #[test]
     fn check_and_the_preflight_refuse_work_that_does_not_complete() {
         let b = bench();
-        let c = prepared(&b, &io("decode-data", "80", "0000", "null"));
+        let c = prepared(&b, &io("dataByte", "decode-data", "80", "0000", "null"));
         assert!(matches!(
             b.preflight(&c),
             Err(UsageError::Refused(name, Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 }))) if name == "io"
@@ -822,11 +826,11 @@ mod tests {
             Err(UsageError::Refused(name, Refusal::Canonical(CanonicalError::TrailingBytes { offset: 1 }))) if name == "io"
         ));
         let big = format!("[{}]", vec!["1"; 200_000].join(","));
-        let c = prepared(&b, &io("parse-program", &big, "1", "null"));
+        let c = prepared(&b, &io("programByte", "parse-program", &big, "1", "null"));
         assert!(
             matches!(b.preflight(&c), Err(UsageError::Refused(_, Refusal::Jlvm(e))) if e.kind() == JlvmErrorKind::Limit)
         );
-        let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
+        let c = prepared(&b, &io("dataByte", "decode-data", "820102", "80", "null"));
         assert!(matches!(checked(&b, &c), Ok(Shown::Ok)));
         let c = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
         assert!(matches!(checked(&b, &c), Ok(Shown::Failed(JlvmErrorKind::Arithmetic))));
@@ -875,19 +879,19 @@ mod tests {
         );
         // a decoded, a parsed and an encoded value, each read from its content
         for (input, want) in [("f5", 4), ("f4", 3)] {
-            let c = prepared(&b, &io("decode-data", input, "80", "null"));
+            let c = prepared(&b, &io("dataByte", "decode-data", input, "80", "null"));
             assert_eq!(b.perform(&c, &c.program), Ok(want));
         }
         for (input, want) in [("true", 4), ("false", 3)] {
-            let c = prepared(&b, &io("parse-data", input, "[]", "null"));
+            let c = prepared(&b, &io("dataByte", "parse-data", input, "[]", "null"));
             assert_eq!(b.perform(&c, &c.program), Ok(want));
         }
         for (input, last) in [("true", 0xf5), ("false", 0xf4)] {
-            let c = prepared(&b, &io("encode-result", input, "null", "{}"));
+            let c = prepared(&b, &io("resultByte", "encode-result", input, "null", "{}"));
             assert_eq!(b.perform(&c, &c.program), Ok(2 + last));
         }
         // every run of a batch is summed into the sink: 3 runs of the program, 2 of the baseline
-        let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
+        let c = prepared(&b, &io("dataByte", "decode-data", "820102", "80", "null"));
         b.sinks.set(0);
         b.batch(&c, &c.program, 3);
         b.batch(&c, &c.baseline, 2);

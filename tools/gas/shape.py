@@ -87,10 +87,10 @@ def named(group, work, names):
 
 
 SUITES = {
-    Suite.IO_DECODE: named('inputByte', Work.DECODE_DATA, (f'decode data: {v}' for v in ORDINARY))
-    + named('inputByte', Work.DECODE_PROGRAM, (f'decode program: {p}' for p in PROGRAMS)),
-    Suite.IO_PARSE: named('inputByte', Work.PARSE_DATA, (f'parse data: {v}' for v in ORDINARY))
-    + named('inputByte', Work.PARSE_PROGRAM, (f'parse program: {p}' for p in PROGRAMS)),
+    Suite.IO_DECODE: named('dataByte', Work.DECODE_DATA, (f'decode data: {v}' for v in ORDINARY))
+    + named('programByte', Work.DECODE_PROGRAM, (f'decode program: {p}' for p in PROGRAMS)),
+    Suite.IO_PARSE: named('dataByte', Work.PARSE_DATA, (f'parse data: {v}' for v in ORDINARY))
+    + named('programByte', Work.PARSE_PROGRAM, (f'parse program: {p}' for p in PROGRAMS)),
     Suite.IO_RATIONAL: named('inputRationalLimbs2', Work.DECODE_DATA, (f'decode rationals: {r}' for r in (
         'one Fibonacci rational of 33,219-bit parts', 'one hashed rational of 33,219-bit parts',
         '64 Fibonacci rationals of 4096-bit parts', '4096 Fibonacci rationals of 256-bit parts',

@@ -250,44 +250,66 @@ object GasRatios extends IOApp {
   type Refusal = JlvmError | CanonicalError | Cbor.TooLarge
 
   /**
-   * A value's digest, read in O(1) from what it holds: its kind and weight, and its size or its scalar's own content (a
-   * boolean's truth, a number's width and sign, a text's length). So a result's content, not only its existence, reaches
-   * a batch's sum: an evaluation whose value is a boolean cannot drop the comparison that chose it.
+   * A value's digest: its weight, then each of its nodes in order ([[node]]). So which elements a result holds, and in
+   * what order, reach a batch's sum, as well as its scalars' content: an evaluation that selects, orders or compares
+   * cannot drop that work. One pass over the value, each node read in O(1); values nest at most
+   * `CanonicalValue.MaxDepth` deep.
    */
-  private[benchmarks] def digest(v: CanonicalValue): Long =
-    v.weight + (v match {
-      case CanonicalValue.CNull        => 1L
-      case CanonicalValue.CBool(b)     => if (b) 3L else 2L
-      case CanonicalValue.CInt(n)      => 5L + n.bitLength + (if (n.signum < 0) 1L else 0L)
-      case CanonicalValue.CRational(r) => 7L + r.numerator.bitLength + r.denominator.bitLength
-      case CanonicalValue.CText(t)     => 11L + t.length
-      case CanonicalValue.CBytes(b)    => 13L + b.size
-      case CanonicalValue.CArray(vs)   => 17L + vs.size
-      case m: CanonicalValue.CMap      => 19L + m.entries.size
-    })
+  private[benchmarks] def digest(v: CanonicalValue): Long = node(v.weight, v)
+
+  /**
+   * `v`'s nodes folded into `h` in pre-order, each read in O(1): its kind and size, or its scalar's own content (a
+   * boolean's truth; an integer's width, sign and low 64 bits; a rational's widths and its numerator's low 64 bits; a
+   * text's length and last character; bytes' size and last byte). A map's keys are read as texts.
+   */
+  private def node(h: Long, v: CanonicalValue): Long = {
+    val at = h * 31L
+    v match {
+      case CanonicalValue.CNull        => at + 1L
+      case CanonicalValue.CBool(b)     => at + (if (b) 3L else 2L)
+      case CanonicalValue.CInt(n)      => at + 5L + n.bitLength + (if (n.signum < 0) 1L else 0L) + n.toLong
+      case CanonicalValue.CRational(r) => at + 7L + r.numerator.bitLength + r.denominator.bitLength + r.numerator.toLong
+      case CanonicalValue.CText(t)     => text(at, t)
+      case CanonicalValue.CBytes(b)    => at + 13L + b.size + b.lastOption.fold(0L)(_.toLong)
+      case CanonicalValue.CArray(vs)   => vs.foldLeft(at + 17L + vs.size)(node)
+      case m: CanonicalValue.CMap =>
+        m.entries.foldLeft(at + 19L + m.entries.size) { case (acc, (k, x)) => node(text(acc * 31L, k), x) }
+    }
+  }
+
+  /** A text's node, at `at`: its length and last character. */
+  private def text(at: Long, t: String): Long = at + 11L + t.length + t.lastOption.fold(0L)(_.toLong)
 
   /** An evaluation's outcome, digested: its value's [[digest]], or its error's kind. */
   private[benchmarks] def outcome(result: Either[JlvmError, CanonicalValue]): Long =
     result.fold(e => 23L + e.kind.ordinal, digest)
 
   /**
-   * `artifact` consumed whole: its identity hash, which needs the object itself, so neither it nor anything it holds can
-   * be left unbuilt (the JVM cannot scalar-replace an object whose identity is read). With [[digest]] or [[program]] it
-   * makes a run's whole result, not only its size and content summary, reach the batches' sum.
+   * `artifact` consumed whole: its identity hash, which needs the object itself, so it cannot be left unbuilt (the JVM
+   * cannot scalar-replace an object whose identity is read). [[digest]] and [[program]] read each of its nodes in order,
+   * so what it holds reaches the batches' sum too.
    */
   private def consumed(artifact: AnyRef): Long = System.identityHashCode(artifact).toLong
 
-  /** A compiled program's digest: its root expression's kind and size, or its literal's [[digest]]. */
-  private[benchmarks] def program(c: Compiled): Long =
-    c.program.expr match {
-      case Expr.Lit(v)          => 29L + digest(v)
-      case Expr.Var(_, _)       => 31L
-      case Expr.VarAt(_, _)     => 37L
-      case Expr.Apply(op, args) => 41L + op.ordinal + args.size
-      case Expr.Spread(op, _)   => 43L + op.ordinal
-      case Expr.Arr(items)      => 47L + items.size
-      case Expr.Obj(fields)     => 53L + fields.size
+  /**
+   * A compiled program's digest: its expressions folded in pre-order, each by its kind and size (a literal by its value's
+   * nodes, an object's keys as texts), so every expression the parser built reaches a batch's sum. Programs nest at most
+   * `Program.MaxDepth` deep.
+   */
+  private[benchmarks] def program(c: Compiled): Long = expression(0L, c.program.expr)
+
+  private def expression(h: Long, e: Expr): Long = {
+    val at = h * 31L
+    e match {
+      case Expr.Lit(v)          => node(at + 29L, v)
+      case Expr.Var(_, d)       => at + 31L + d.size
+      case Expr.VarAt(path, d)  => expression(at + 37L + d.size, path)
+      case Expr.Apply(op, args) => args.foldLeft(at + 41L + op.ordinal + args.size)(expression)
+      case Expr.Spread(op, arg) => expression(at + 43L + op.ordinal, arg)
+      case Expr.Arr(items)      => items.foldLeft(at + 47L + items.size)(expression)
+      case Expr.Obj(fields)     => fields.foldLeft(at + 53L + fields.size) { case (acc, (k, x)) => expression(text(acc * 31L, k), x) }
     }
+  }
 
   /**
    * What `task` does once, as a number read from what the work built, so every artifact is built in full and its content

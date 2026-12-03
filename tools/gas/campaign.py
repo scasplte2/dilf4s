@@ -756,7 +756,7 @@ def selftest():
                                      # charged its adjustment exactly, in every file, but that is no charge
                                      ('io-zero', dict(adjust=0, text=suite_text(exponents, 'literalExponent', charges=[0] * 6),
                                                       check=(6000, 1000) + (0,) * 6), Unconfirmed.CHARGE),
-                                     ('io-group', dict(group='inputByte', text=io_text.replace('literalExponent', 'inputByte')),
+                                     ('io-group', dict(group='programByte', text=io_text.replace('literalExponent', 'programByte')),
                                       Unconfirmed.CASES),
                                      ('io-work', dict(last_work='parse-program'), Unconfirmed.CASES)]:
             j = io_job(name, **kwargs)

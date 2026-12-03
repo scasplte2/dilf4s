@@ -64,11 +64,11 @@ object IoCases {
         val bytes = encoded(v)
         GasCase(
           s"decode data: $name",
-          "inputByte",
+          "dataByte",
           bytes.toHex,
           base.toHex,
           "null",
-          io.input(bytes.size - base.size).value,
+          io.data(bytes.size - base.size).value,
           Work.DecodeData
         )
     }
@@ -79,7 +79,7 @@ object IoCases {
     ordinary.map {
       case (name, v) =>
         val text = render(v)
-        GasCase(s"parse data: $name", "inputByte", text, "[]", "null", io.input(utf8(text) - utf8("[]")).value, Work.ParseData)
+        GasCase(s"parse data: $name", "dataByte", text, "[]", "null", io.data(utf8(text) - utf8("[]")).value, Work.ParseData)
     }
 
   /** Programs within the size bound (`Program.MaxSize`, 2^18), each of one kind of node. */
@@ -99,7 +99,7 @@ object IoCases {
   private def programTexts: List[GasCase] =
     programs.map {
       case (name, text) =>
-        GasCase(s"parse program: $name", "inputByte", text, "1", "null", io.input(utf8(text) - utf8("1")).value, Work.ParseProgram)
+        GasCase(s"parse program: $name", "programByte", text, "1", "null", io.program(utf8(text) - utf8("1")).value, Work.ParseProgram)
     }
 
   /** `decode program`: a program's canonical form decoded and compiled, against `1`'s. */
@@ -111,11 +111,11 @@ object IoCases {
         val bytes = form(text)
         GasCase(
           s"decode program: $name",
-          "inputByte",
+          "programByte",
           bytes.toHex,
           base.toHex,
           "null",
-          io.input(bytes.size - base.size).value,
+          io.program(bytes.size - base.size).value,
           Work.DecodeProgram
         )
     }
@@ -143,7 +143,7 @@ object IoCases {
   /**
    * `decode rationals`: `n` copies of the rational `p/q` decoded, against the empty array's encoding, as `decode data`
    * is. The difference is the whole decoding: reading the parts, building them and the lowest-terms check the rational
-   * charge pays for. An upper bound on that work, since `inputByte` also pays for the bytes, and one that holds on
+   * charge pays for. An upper bound on that work, since `dataByte` also pays for the bytes, and one that holds on
    * both backends alike (a same-length byte string decodes as a view on the JVM but as a copy in Rust, and integer pairs
    * build arrays and integers the rationals do not).
    */

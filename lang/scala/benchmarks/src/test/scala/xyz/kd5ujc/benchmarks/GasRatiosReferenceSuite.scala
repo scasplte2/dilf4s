@@ -71,6 +71,15 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(Left(GasRatios.Error.HeapArgument(Preview.of("12g"))), GasRatios.Heap.parse("12g")))
   }
 
+  /** The rate an input or result case's group names, by its work (IoCases' groups); an evaluation is charged its gas. */
+  private def rate(work: Work): String =
+    work match {
+      case Work.ParseProgram | Work.DecodeProgram => "programByte"
+      case Work.DecodeData | Work.ParseData       => "dataByte"
+      case Work.EncodeResult                      => "resultByte"
+      case Work.Evaluate                          => "gas"
+    }
+
   test("a deduplication recipe takes its exact expectation from its operation, and refuses any other group") {
     def dedupCase(group: String) =
       GasCase(s"dedup/$group", group, "{\"unique\":[{\"var\":\"a0\"}]}", "{\"var\":\"a0\"}", "dedup:int:5:ascending", 0L)
@@ -90,7 +99,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     val form = Parser.parse("[1,2]").flatMap(Parser.encode).toOption.get
     val one = Parser.parse("1").flatMap(Parser.encode).toOption.get
     def io(work: Work, program: String, baseline: String, data: String = "null") =
-      GasCase("io", "inputByte", program, baseline, data, 17L, work)
+      GasCase("io", rate(work), program, baseline, data, 17L, work)
     Jlvm.load[IO].map { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
       def tasks(c: GasCase) = prepare(c).map(p => (p.program, p.baseline))
@@ -114,7 +123,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         .and(expect.same(Right(Right(17L)), prepare(io(Work.EncodeResult, "[1]", "null", "{}")).map(_.charged(jlvm))))
         .and(
           expect.same(
-            Right(Right(3L + 17L + 2L)),
+            Right(Right(((3L * 31L + 17L + 2L) * 31L + 7L) * 31L + 9L)),
             prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.once(jlvm, p.program).map(_._2))
           )
         )
@@ -169,7 +178,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   }
 
   test("check prints each case's outcome and refuses work that does not complete, with its typed cause") {
-    def io(program: String) = GasCase("io", "inputByte", program, "80", "null", 17L, Work.DecodeData)
+    def io(program: String) = GasCase("io", "dataByte", program, "80", "null", 17L, Work.DecodeData)
     Jlvm.load[IO].flatMap { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
       (
@@ -179,7 +188,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           .leftMap(GasRatios.Failure(_))
           .liftTo[IO]
           .flatMap(GasRatios.checked(jlvm, _)),
-        prepare(GasCase("io", "inputByte", "{", "1", "null", 17L, Work.ParseProgram))
+        prepare(GasCase("io", "programByte", "{", "1", "null", 17L, Work.ParseProgram))
           .leftMap(GasRatios.Failure(_))
           .liftTo[IO]
           .flatMap(GasRatios.checked(jlvm, _))
@@ -312,7 +321,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
 
   test("every run's whole result is consumed and its content read, and every batch's sum reaches the sink") {
     def eq(a1:   String) = GasCase("eq", "==", "{\"==\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}", "1", s"{\"a0\":\"abcd\",\"a1\":\"$a1\"}", 0L)
-    def io(work: Work, program: String, baseline: String) = GasCase("io", "inputByte", program, baseline, "null", 17L, work)
+    def io(work: Work, program: String, baseline: String) = GasCase("io", rate(work), program, baseline, "null", 17L, work)
     def result(program: String) = GasCase("r", "resultByte", program, "null", "{}", 17L, Work.EncodeResult)
     val divide = GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L)
     Jlvm.load[IO].flatMap { jlvm =>
@@ -329,7 +338,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         )
       def compiled(text: String) = Parser.parse(text).flatMap(xyz.kd5ujc.jlvm.Compiled(_)).map(GasRatios.program)
       def v(json:        String) = xyz.kd5ujc.jlvm.JsonSurface.parse(json).map(GasRatios.digest)
-      val truths: List[Either[GasRatios.Error, (AnyRef, Long)]] = List(Right((CanonicalValue.True, 4L)), Right((CanonicalValue.False, 3L)))
+      val truths: List[Either[GasRatios.Error, (AnyRef, Long)]] =
+        List(Right((CanonicalValue.True, 31L + 3L)), Right((CanonicalValue.False, 31L + 2L)))
       val decodedTruths = List("f5", "f4").map(h => once(io(Work.DecodeData, h, "80")))
       val parsedTruths = List("true", "false").map(t => once(io(Work.ParseData, t, "[]")))
       val encodings: List[Either[GasRatios.Error, (AnyRef, Long)]] =
@@ -346,8 +356,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         expect
           // equal and unequal texts of one length cost the same gas; each run keeps its boolean whole and reads its truth
           .same(gas(eq("abcd")), gas(eq("abce")))
-          .and(expect.same(gas(eq("abcd")).map(g => (CanonicalValue.True, g + 1L + 3L)), once(eq("abcd"))))
-          .and(expect.same(gas(eq("abcd")).map(g => (CanonicalValue.False, g + 1L + 2L)), once(eq("abce"))))
+          .and(expect.same(gas(eq("abcd")).map(g => (CanonicalValue.True, g + 31L + 3L)), once(eq("abcd"))))
+          .and(expect.same(gas(eq("abcd")).map(g => (CanonicalValue.False, g + 31L + 2L)), once(eq("abce"))))
           .and(
             expect.same(
               gas(divide).map(g =>
@@ -356,23 +366,36 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               once(divide)
             )
           )
-          // each value's digest: its weight, its kind, and its size or content
+          // each value's digest: its weight, then every node in order, by its kind and its size or content
           .and(
             expect.same(
-              Right(List(2L, 4L, 3L, 1L + 5L + 1L, 2L + 5L + 64L + 1L, 2L + 7L + 1L + 2L)),
+              Right(List(31L + 1L, 31L + 3L, 31L + 2L, 31L + 5L + 1L + 1L, 62L + 5L + 64L + 1L + 0L, 62L + 7L + 1L + 2L + 1L)),
               List("null", "true", "false", "1", "-18446744073709551616", "0.5").traverse(v)
             )
           )
           .and(
             expect.same(
-              Right(List(4L + 11L + 3L, 3L + 13L + 2L, 3L + 17L + 2L, 4L + 19L + 1L)),
-              List("\"abc\"", "\"0x0102\"", "[1,1]", "{\"k\":1}").traverse(v)
+              Right(List(124L + 11L + 3L + 'c'.toLong, 93L + 13L + 2L + 2L, ((93L + 17L + 2L) * 31L + 7L) * 31L + 7L)),
+              List("\"abc\"", "\"0x0102\"", "[1,1]").traverse(v)
+            )
+          )
+          .and(expect.same(Right(((124L + 19L + 1L) * 31L + 11L + 1L + 'k'.toLong) * 31L + 7L), v("{\"k\":1}")))
+          // the elements' order reaches the digest
+          .and(
+            expect.same(
+              Right(List(((93L + 17L + 2L) * 31L + 7L) * 31L + 9L, ((93L + 17L + 2L) * 31L + 9L) * 31L + 7L)),
+              List("[1,2]", "[2,1]").traverse(v)
             )
           )
           // a decoded, a parsed and an encoded value, and a compiled program, each kept whole and read from its content
           .and(expect.same(truths, decodedTruths))
           .and(expect.same(truths, parsedTruths))
-          .and(expect.same(List(Right(29L + 4L), Right(29L + 3L), Right(47L + 2L)), List("true", "false", "[1,2]").map(compiled)))
+          .and(
+            expect.same(
+              List(Right(29L * 31L + 3L), Right(29L * 31L + 2L), Right((((47L + 2L) * 31L + 29L) * 31L + 7L) * 31L * 31L + 29L * 31L + 9L)),
+              List("true", "false", "[1,2]").map(compiled)
+            )
+          )
           .and(expect.same(encodings, encodedTruths))
           // a loop sums every run; every batch's sum reaches the sink
           .and(expect.same(Right(1L + 2L + 3L + 4L), GasRatios.loop(4)(i => Right(i + 1L))))
