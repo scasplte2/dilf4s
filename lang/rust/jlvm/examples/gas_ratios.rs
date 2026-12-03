@@ -700,8 +700,8 @@ fn main() {
 /// The same cases and exact outcomes as `GasRatiosReferenceSuite`'s, run here by `cargo test --example gas_ratios`.
 #[cfg(test)]
 mod tests {
-    use dilf4s_jlvm::JlvmErrorKind;
-    use dilf4s_jlvm::Site;
+    use dilf4s_core::error::JsonSyntaxReason;
+    use dilf4s_jlvm::{JlvmErrorKind, LimitReason, MAX_SIZE, MalformedReason, Site};
 
     use super::*;
 
@@ -823,9 +823,13 @@ mod tests {
         assert!(matches!(checked(&b, &c), Err(UsageError::Refused(name, r)) if name == "io" && *r == trailing));
         let big = format!("[{}]", vec!["1"; 200_000].join(","));
         let c = prepared(&b, &io("programByte", "parse-program", &big, "1", "null"));
-        assert!(
-            matches!(b.preflight(&c), Err(UsageError::Refused(_, r)) if matches!(*r, Refusal::Jlvm(ref e) if e.kind() == JlvmErrorKind::Limit))
-        );
+        let size = Refusal::Jlvm(JlvmError::Limit(LimitReason::ProgramSize(MAX_SIZE)));
+        assert!(matches!(b.preflight(&c), Err(UsageError::Refused(name, r)) if name == "io" && *r == size));
+        // the shared fixture's `refused:jlvm:Malformed` line, with its whole payload (`GasRatiosReferenceSuite`)
+        let c = prepared(&b, &io("programByte", "parse-program", "{", "1", "null"));
+        let syntax = CanonicalError::JsonSyntax { offset: 1, reason: JsonSyntaxReason::ExpectedMemberName };
+        let malformed = Refusal::Jlvm(JlvmError::Malformed(MalformedReason::Canonical(syntax)));
+        assert!(matches!(b.preflight(&c), Err(UsageError::Refused(name, r)) if name == "io" && *r == malformed));
         let c = prepared(&b, &io("dataByte", "decode-data", "820102", "80", "null"));
         assert!(matches!(checked(&b, &c), Ok(Shown::Ok)));
         let c = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
