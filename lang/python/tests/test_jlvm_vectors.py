@@ -24,7 +24,8 @@ from dilf4s.jlvm import (
     parse_value,
 )
 from tests.support import VECTORS as VECTOR_DIR
-from tests.support import Json, built, err, failures, load, ok
+from tests.support import Json, argument, built, err, failures, load, ok
+from tests.support import mismatch as type_mismatch
 
 VECTORS: Final = load("jlvm_v1.json")
 
@@ -210,4 +211,4 @@ def test_a_gas_limit_outside_its_range_is_limit_through_both_entry_points() -> N
             assert o.result.error.kind == "Limit", f"limit {limit}: Limit, got {o.result.error.kind}"
             assert o.gas_used == 0, f"limit {limit}: no gas used, got {o.gas_used}"
         for wrong in (1.5, "10", True):
-            assert isinstance(evaluate(target, data, None, wrong), Err), f"limit {wrong!r}: a TypeMismatch"  # type: ignore[arg-type]
+            assert evaluate(target, data, None, wrong) == type_mismatch(argument("integer", 3)), f"limit {wrong!r}"  # type: ignore[arg-type]

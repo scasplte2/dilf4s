@@ -51,7 +51,7 @@ from dilf4s.proofs import (
     trie_verify,
     trie_verify_proof,
 )
-from tests.support import Json, err, failures, kind_of, load, ok, untyped
+from tests.support import Json, argument, err, failures, kind_of, load, mismatch, ok, untyped
 
 MERKLE: Final = load("merkle_v1.json")
 TAGGED: Final = ok(MerkleHashing.tagged("SHA-256"), "tagged")
@@ -113,13 +113,14 @@ def test_merkle_digest_lists_keep_exact_refusals_after_an_invalid_width() -> Non
         assert merkle_root(TAGGED, path) == expected
         assert InclusionProof.of(TAGGED, 0, 1, path) == expected
         assert ConsistencyProof.of(TAGGED, 0, 1, path) == expected
-    # Boundary type errors still take precedence, including after an invalid-width digest.
-    for result in (
-        merkle_root(TAGGED, untyped([bad, object()])),
-        InclusionProof.of(TAGGED, 0, 1, untyped([bad, object()])),
-        ConsistencyProof.of(TAGGED, 0, 1, untyped([bad, object()])),
+    # Boundary type errors still take precedence, including after an invalid-width digest: the path's element 1 (the
+    # path is merkle_root's argument 1 and the constructors' 3)
+    for result, position in (
+        (merkle_root(TAGGED, untyped([bad, object()])), 1),
+        (InclusionProof.of(TAGGED, 0, 1, untyped([bad, object()])), 3),
+        (ConsistencyProof.of(TAGGED, 0, 1, untyped([bad, object()])), 3),
     ):
-        assert result == Err(TypeMismatch(reason="expected bytes, a bytearray or a memoryview"))
+        assert result == mismatch(argument("bytes", position, 1))
 
     for tail in (bytearray(valid), memoryview(valid)):
         path = untyped([bad, tail])
@@ -130,12 +131,12 @@ def test_merkle_digest_lists_keep_exact_refusals_after_an_invalid_width() -> Non
     released = memoryview(valid)
     released.release()
     path = untyped([bad, released])
-    for result in (
-        merkle_root(TAGGED, path),
-        InclusionProof.of(TAGGED, 0, 1, path),
-        ConsistencyProof.of(TAGGED, 0, 1, path),
+    for result, position in (
+        (merkle_root(TAGGED, path), 1),
+        (InclusionProof.of(TAGGED, 0, 1, path), 3),
+        (ConsistencyProof.of(TAGGED, 0, 1, path), 3),
     ):
-        assert result == Err(TypeMismatch(reason="expected bytes, a bytearray or a memoryview that is not released"))
+        assert result == mismatch(argument("bytes", position, 1)), "a released memoryview is no bytes"
 
 
 def test_value_commitments_hash_as_the_leaf_of_a_value() -> None:
@@ -174,7 +175,7 @@ def test_merkle_constructors_take_sizes_up_to_2_63_minus_1() -> None:
     assert kind_of(err(InclusionProof.of(TAGGED, top, 2**63, []), "past")) == "IndexOutOfRange"
     assert isinstance(ConsistencyProof.of(TAGGED, top, top, []), Ok)
     assert kind_of(err(ConsistencyProof.of(TAGGED, 0, 2**63, []), "past")) == "InvalidSizes"
-    assert kind_of(err(InclusionProof.of(TAGGED, 2**64, 1, []), "past u64")) == "TypeMismatch"
+    assert InclusionProof.of(TAGGED, 2**64, 1, []) == mismatch(argument("uint64", 1)), "past u64"
 
 
 # ------------------------------------------------------------------------------------------------ tries
@@ -406,7 +407,8 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
     assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(depth=-1)
     assert err(poseidon_verify_absence(full, root, 2**100), "wide") == pmt_errors.Depth(depth=2**63 - 1)
     assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(depth=-(2**63))
-    assert isinstance(err(poseidon_verify_absence(full, root, untyped("2")), "text"), TypeMismatch)
+    assert poseidon_verify_absence(full, root, untyped("2")) == mismatch(argument("integer", 2)), "the depth: an int"
+    assert poseidon_verify_inclusion(0, full, root, untyped(2.0)) == mismatch(argument("integer", 3)), "nor a float"
     # the depth is checked before the leaf, the proof or the root is read
     not_a_proof = untyped("a proof")
     assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(depth=0)
@@ -417,7 +419,7 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
     assert err(poseidon_verify_absence(short, FR_MODULUS, 2), "length first") == pmt_errors.DepthMismatch(
         expected=2, actual=1
     )
-    assert isinstance(err(poseidon_verify_absence(not_a_proof, root, 2), "proof"), TypeMismatch)
+    assert poseidon_verify_absence(not_a_proof, root, 2) == mismatch(argument("poseidonMerkleProof", 0))
 
 
 def test_poseidon_malformed_proofs() -> None:
@@ -589,7 +591,7 @@ def test_caller_arguments_are_checked_before_the_proof() -> None:
     ), "then the new root"
 
     trie_root_refusal = Err(
-        trie_errors.Encoding(reason="root: InvalidLength (algorithm: Sha256, expected: 32, actual: 31)")
+        trie_errors.Encoding(reason="root: InvalidLength (algorithm: SHA-256, expected: 32, actual: 31)")
     )
     mode = ok(KeyMode.fixed(1), "mode")
     not_a_proof = ok(Value.int(1), "not a proof")

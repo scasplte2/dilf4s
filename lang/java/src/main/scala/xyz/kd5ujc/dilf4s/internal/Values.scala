@@ -5,9 +5,9 @@ import cats.syntax.all._
 import scala.jdk.CollectionConverters._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, Cbor, NumberBounds}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, Cbor}
 import xyz.kd5ujc.dilf4s.Result
-import xyz.kd5ujc.dilf4s.error.{CanonicalError, EncodeError, NumberBound, RenderError}
+import xyz.kd5ujc.dilf4s.error.{CanonicalError, EncodeError, NumberError, RenderError}
 import xyz.kd5ujc.numerics.{ArithmeticError, Ratio}
 
 import scodec.bits.ByteVector
@@ -78,29 +78,22 @@ object Values {
 
   def ofBigInteger(i: java.math.BigInteger): Result[CInt, CanonicalError] = canonical(CanonicalValue.int(BigInt(i)))
 
-  /** `numerator / denominator` in the one numeric domain: an integer when it is integral; a zero denominator is refused. */
-  def number(numerator: java.math.BigInteger, denominator: java.math.BigInteger): Result[CanonicalValue, CanonicalError] =
-    Ratio
-      .of(BigInt(numerator), BigInt(denominator))
-      .fold(
-        e => new Result.Err[CanonicalValue, CanonicalError](notANumber(e)),
-        r => canonical(CanonicalValue.number(r))
-      )
-
   /**
-   * `Ratio.of`'s refusal: a zero denominator is `TypeMismatch`; a digit or scale bound (which `Ratio.of` never names) is
-   * `InvalidNumber` with that bound, as the reference maps a decimal's.
+   * `numerator / denominator` in the one numeric domain: an integer when it is integral; a zero denominator is
+   * `DivisionByZero`, a part past the data model's bounds `RationalTooWide` or `IntegerTooWide`.
    */
-  private def notANumber(e: ArithmeticError): CanonicalError =
-    e match {
-      case ArithmeticError.DivisionByZero => new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.ZeroDenominator())
-      case ArithmeticError.DigitsOutOfRange(_, _) | ArithmeticError.ScaleOutOfRange(_, _) =>
-        new CanonicalError.InvalidNumber(
-          java.util.OptionalLong.empty(),
-          java.util.OptionalLong.empty(),
-          NumberBounds.of(e).fold(java.util.Optional.empty[NumberBound]())(b => java.util.Optional.of(Errors.numberBound(b)))
+  def number(numerator: java.math.BigInteger, denominator: java.math.BigInteger): Result[CanonicalValue, NumberError] =
+    result(
+      Ratio
+        .of(BigInt(numerator), BigInt(denominator))
+        .leftMap { case ArithmeticError.DivisionByZero => new NumberError.DivisionByZero(): NumberError }
+        .flatMap(r =>
+          CanonicalValue.number(r).leftMap {
+            case xyz.kd5ujc.core.canonical.CanonicalError.RationalTooWide(limit) => new NumberError.RationalTooWide(limit): NumberError
+            case xyz.kd5ujc.core.canonical.CanonicalError.IntegerTooWide(limit)  => new NumberError.IntegerTooWide(limit): NumberError
+          }
         )
-    }
+    )
 
   def text(s: String): Result[CText, CanonicalError] = canonical(CanonicalValue.text(s))
 

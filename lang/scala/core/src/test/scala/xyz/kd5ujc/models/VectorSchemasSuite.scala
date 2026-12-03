@@ -3,7 +3,8 @@ package xyz.kd5ujc.models
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Codec, DecodeFailure, DecodeReason, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Codec, DecodeFailure, DecodeReason, Preview, TextPattern}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import weaver.SimpleIOSuite
 
@@ -63,9 +64,9 @@ object VectorSchemasSuite extends SimpleIOSuite {
     result match {
       case Left(f: DecodeFailure) =>
         expect
-          .same(List(Preview.of("leaves"), Preview.of("[0]")), f.path)
+          .same(List(PathSegment.Key(Preview.of("leaves")), PathSegment.Index(0)), f.path)
           .and(
-            expect.same(DecodeReason.PatternMismatch(Preview.of("([0-9a-f]{2})*"), Preview.of("zz")), f.reason)
+            expect.same(DecodeReason.PatternMismatch(TextPattern.Hex, Preview.of("zz")), f.reason)
           )
       case other => failure(s"expected a schema failure at leaves.[0], got $other")
     }

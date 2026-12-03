@@ -2,7 +2,7 @@
  * The public API: typed refusals for arguments of the wrong type (`TypeMismatch`, never a throw), the canonical form
  * and the program's identity, and the surface parser's guarantees (`lang/rust/jlvm/src/surface.rs` tests).
  */
-import { cbor, models, Value } from "@kd5ujc/dilf4s-core";
+import { cbor, models, Preview, Value, type HostType, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, compile, decode, evaluate, fromCanonical, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type Program } from "../src/index.js";
@@ -12,50 +12,56 @@ import { expectErr, expectOk, hex } from "./vectors.js";
 const program = (text: string): Program => expectOk(parse(text), text.slice(0, 60));
 const data = expectOk(parseValue('{"x": 2}'), "data");
 
+/** The refusal of the argument at `position` (of its element `element`, when given) that is not `expected`. */
+const argument = (expected: HostType, position: number, element?: number): TypeMismatch => ({
+  kind: "TypeMismatch",
+  reason: element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element },
+});
+
 describe("arguments of the wrong type are TypeMismatch", () => {
-  const typeMismatch = { kind: "TypeMismatch" };
 
   it("for every entry point", () => {
     const anything: unknown[] = [undefined, null, 1, 1n, "x", {}, [], () => 1, Symbol("s"), new Proxy({}, {})];
     for (const x of anything) {
       const v = x as never;
       if (typeof x !== "string") {
-        expect(expectErr(parse(v), "parse")).toMatchObject(typeMismatch);
-        expect(expectErr(parseValue(v), "parseValue")).toMatchObject(typeMismatch);
+        expect(expectErr(parse(v), "parse")).toStrictEqual(argument("text", 0));
+        expect(expectErr(parseValue(v), "parseValue")).toStrictEqual(argument("text", 0));
       }
-      expect(expectErr(fromCanonical(v), "fromCanonical")).toMatchObject(typeMismatch);
-      expect(expectErr(decode(v), "decode")).toMatchObject(typeMismatch);
-      expect(expectErr(compile(v), "compile")).toMatchObject(typeMismatch);
-      expect(expectErr(evaluate(v, data), "evaluate's program")).toMatchObject(typeMismatch);
-      expect(expectErr(evaluate(program("1"), v), "evaluate's data")).toMatchObject(typeMismatch);
-      if (x !== undefined) expect(expectErr(evaluate(program("1"), data, { env: v }), "evaluate's env")).toMatchObject(typeMismatch);
+      expect(expectErr(fromCanonical(v), "fromCanonical")).toStrictEqual(argument("value", 0));
+      expect(expectErr(decode(v), "decode")).toStrictEqual(argument("bytes", 0));
+      expect(expectErr(compile(v), "compile")).toStrictEqual(argument("program", 0));
+      expect(expectErr(evaluate(v, data), "evaluate's program")).toStrictEqual(argument("programOrCompiled", 0));
+      expect(expectErr(evaluate(program("1"), v), "evaluate's data")).toStrictEqual(argument("value", 1));
+      if (x !== undefined) expect(expectErr(evaluate(program("1"), data, { env: v }), "evaluate's env")).toStrictEqual(argument("bindings", 2));
     }
   });
 
   it("for evaluation options: a gas limit not whole, an unpublished schedule, options that are no object", () => {
     const p = program("1");
     for (const gasLimit of [1.5, -1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "5", 5n]) {
-      expect(expectErr(evaluate(p, data, { gasLimit: gasLimit as never }), `gas limit ${String(gasLimit)}`)).toMatchObject(typeMismatch);
+      expect(expectErr(evaluate(p, data, { gasLimit: gasLimit as never }), `gas limit ${String(gasLimit)}`)).toStrictEqual(argument("wholeNumber", 2));
     }
-    expect(expectErr(evaluate(p, data, { schedule: { ...SCHEDULE_V1 } }), "a copied schedule")).toMatchObject(typeMismatch);
-    expect(expectErr(evaluate(p, data, null as never), "null options")).toMatchObject(typeMismatch);
+    expect(expectErr(evaluate(p, data, { schedule: { ...SCHEDULE_V1 } }), "a copied schedule")).toStrictEqual(argument("gasSchedule", 2));
+    expect(expectErr(evaluate(p, data, null as never), "null options")).toStrictEqual(argument("options", 2));
     // a revoked Proxy as the options, or options a getter revokes while they are read, are refused, never thrown on
     const revoked = Proxy.revocable({}, {});
     revoked.revoke();
-    expect(expectErr(evaluate(p, data, revoked.proxy as never), "revoked options")).toMatchObject(typeMismatch);
+    expect(expectErr(evaluate(p, data, revoked.proxy as never), "revoked options")).toStrictEqual(argument("options", 2));
     const selfRevoking = Proxy.revocable({ gasLimit: 100 }, {
       get: (t, k, r) => {
         if (k === "env") selfRevoking.revoke();
         return Reflect.get(t, k, r) as unknown;
       },
     });
-    expect(expectErr(evaluate(p, data, selfRevoking.proxy), "options revoked by their own getter")).toMatchObject(typeMismatch);
+    // the gas limit, read after the getter revoked them, is no number
+    expect(expectErr(evaluate(p, data, selfRevoking.proxy), "options revoked by their own getter")).toStrictEqual(argument("wholeNumber", 2));
     // each field is read once
     const reads: PropertyKey[] = [];
     const counting = new Proxy({ gasLimit: 100 }, { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
     expect(expectOk(evaluate(p, data, counting), "counted").gasUsed).toBe(10);
     expect(reads).toEqual(["env", "gasLimit", "schedule"]);
-    expect(expectErr(evaluate(p, data, { env: Value.null as never }), "a non-map env")).toMatchObject(typeMismatch);
+    expect(expectErr(evaluate(p, data, { env: Value.null as never }), "a non-map env")).toStrictEqual(argument("bindings", 2));
     expect(expectOk(evaluate(p, data, { gasLimit: Number.MAX_SAFE_INTEGER }), "the largest limit").gasUsed).toBe(10);
     expect(expectOk(evaluate(p, data, { gasLimit: 0 }), "no gas").result).toMatchObject({ ok: false, error: { kind: "OutOfGas", available: 0 } });
   });
@@ -83,7 +89,7 @@ describe("arguments of the wrong type are TypeMismatch", () => {
   });
 
   it("a program's identity refuses an algorithm that is not core's", () => {
-    expect(expectErr(program("1").id("MD5" as never), "MD5")).toMatchObject(typeMismatch);
+    expect(expectErr(program("1").id("MD5" as never), "MD5")).toStrictEqual(argument("hashAlgorithm", 0));
   });
 });
 
@@ -106,9 +112,22 @@ describe("host bindings", () => {
   });
 
   it("refuse what is not a [name, value] entry, a name bound twice, and bindings JavaScript built", () => {
-    const malformed: unknown[] = [{ [Symbol.iterator]: null }, { [Symbol.iterator]: () => 5 }, { [Symbol.iterator]: () => ({ next: 1 }) }, { [Symbol.iterator]: () => ({ next: () => 5 }) }];
-    for (const [i, entries] of [[["x"]], [[1, Value.null]], [["x", null]], [["x", Value.null], ["x", five]], 5, null, "xy", ...malformed].entries()) {
-      expect(expectErr(Bindings.of(entries as never), `case ${i.toString()}`), `case ${i.toString()}`).toMatchObject({ kind: "TypeMismatch" });
+    const malformed: unknown[] = [{ [Symbol.iterator]: null }, { [Symbol.iterator]: () => 5 }, { [Symbol.iterator]: () => ({ next: 1 }) }];
+    const cases: readonly (readonly [unknown, unknown])[] = [
+      [[["x"]], argument("value", 0, 0)],
+      [[[1, Value.null]], argument("text", 0, 0)],
+      [[["y", Value.null], ["x", null]], argument("value", 0, 1)],
+      [[["x", Value.null], "x"], argument("mapEntry", 0, 1)],
+      [[["x", Value.null], ["x", five]], { kind: "DuplicateKey", key: Preview.of("x") }],
+      [5, argument("iterable", 0)],
+      [null, argument("iterable", 0)],
+      ["xy", argument("iterable", 0)],
+      ...malformed.map((m) => [m, argument("iterable", 0)] as const),
+      [{ [Symbol.iterator]: () => ({ next: () => 5 }) }, argument("iteratorResult", 0)],
+      [new Set([["a", Value.null], ["b"]]), argument("value", 0, 1)],
+    ];
+    for (const [i, [entries, refusal]] of cases.entries()) {
+      expect(expectErr(Bindings.of(entries as never), `case ${i.toString()}`), `case ${i.toString()}`).toStrictEqual(refusal);
     }
     // done is read by truthiness, as for...of reads it: a finished result stops the walk and its value is never read
     const steps = (done: unknown): Iterable<readonly [string, Value]> => {
@@ -136,8 +155,13 @@ describe("host bindings", () => {
       r.revoke();
       return r.proxy;
     };
-    for (const [n, entries] of [revoked(), revokedArray(), [revokedArray()], [revoked()]].entries()) {
-      expect(expectErr(Bindings.of(entries as never), `revoked ${n.toString()}`)).toMatchObject({ kind: "TypeMismatch" });
+    for (const [n, [entries, refusal]] of [
+      [revoked(), argument("iterable", 0)],
+      [revokedArray(), argument("iterable", 0)],
+      [[revokedArray()], argument("mapEntry", 0, 0)],
+      [[revoked()], argument("mapEntry", 0, 0)],
+    ].entries()) {
+      expect(expectErr(Bindings.of(entries as never), `revoked ${n.toString()}`)).toStrictEqual(refusal);
     }
     const selfRevoking = Proxy.revocable(["x", Value.null], {
       get: (t, k, r) => {
@@ -145,9 +169,10 @@ describe("host bindings", () => {
         return Reflect.get(t, k, r) as unknown;
       },
     });
-    expect(expectErr(Bindings.of([selfRevoking.proxy] as never), "an entry revoked by its own trap")).toMatchObject({ kind: "TypeMismatch" });
+    // its name is read, then its value, after the trap revoked it: no value
+    expect(expectErr(Bindings.of([selfRevoking.proxy] as never), "an entry revoked by its own trap")).toStrictEqual(argument("value", 0, 0));
     const B = Bindings as unknown as new (...args: unknown[]) => Bindings;
-    expect(expectErr(evaluate(program("1"), data, { env: new B(Symbol("bindings"), [["x", Value.null]]) }), "a fake")).toMatchObject({ kind: "TypeMismatch" });
+    expect(expectErr(evaluate(program("1"), data, { env: new B(Symbol("bindings"), [["x", Value.null]]) }), "a fake")).toStrictEqual(argument("bindings", 2));
     expect(x.size).toBe(1);
     expect(x.get("y")).toBeUndefined();
   });
@@ -161,7 +186,7 @@ describe("host bindings", () => {
     expect(b.size).toBe(names.length);
     for (const [i, n] of names.entries()) expect(b.get(n), JSON.stringify(n)).toBe(values[i]);
     for (const n of ["", "b", "\ud800\ud800\ud800", "\u{10000}\u{10000}"]) expect(b.get(n), `unbound ${JSON.stringify(n)}`).toBeUndefined();
-    for (const n of ["\ud800", "\u{10000}", "\udc00\ud800"]) expect(expectErr(Bindings.of([[n, five], ["a", five], [n, five]]), JSON.stringify(n))).toMatchObject({ kind: "TypeMismatch" });
+    for (const n of ["\ud800", "\u{10000}", "\udc00\ud800"]) expect(expectErr(Bindings.of([[n, five], ["a", five], [n, five]]), JSON.stringify(n))).toStrictEqual({ kind: "DuplicateKey", key: Preview.of(n) });
   });
 });
 

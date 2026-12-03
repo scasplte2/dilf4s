@@ -5,6 +5,7 @@ import xyz.kd5ujc.accumulators.trie.TrieError
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, DecodeFailure, DecodeReason, Preview, ValueKind}
 import xyz.kd5ujc.core.hash.HashError
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.versioned_trie.VersionedTrieHead
 
 import scodec.bits.ByteVector
@@ -21,7 +22,10 @@ object VersionedErrorSuite extends SimpleIOSuite {
 
   pureTest("proof decoding preserves the schema reason and nested field path") {
     val value = get(CanonicalValue.map(List("head" -> get(CanonicalValue.map(List("v" -> int(1)))))))
-    val cause = DecodeFailure(List(Preview.of("head"), Preview.of("v")), DecodeReason.ExpectedType(Vector(ValueKind.Bytes), ValueKind.Int))
+    val cause = DecodeFailure(
+      List(PathSegment.Key(Preview.of("head")), PathSegment.Key(Preview.of("v"))),
+      DecodeReason.ExpectedType(Vector(ValueKind.Bytes), ValueKind.Int)
+    )
     expect.same(Left(VersionedTrieError.Malformed(MalformedReason.Decode(cause))), VersionedTrieWire.decodeProof[Long, H](value))
   }
 

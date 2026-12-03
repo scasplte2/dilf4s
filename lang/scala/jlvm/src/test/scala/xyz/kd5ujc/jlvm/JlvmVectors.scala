@@ -12,6 +12,7 @@ import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, De
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
 import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
@@ -625,7 +626,9 @@ object JlvmVectorsSuite extends IOSuite {
             Left(JlvmError.Limit(JlvmError.LimitReason.CanonicalWeight(Parser.MaxCanonicalWeight))),
             Left(
               JlvmError.Malformed(
-                JlvmError.MalformedReason.Decode(DecodeFailure(List(Preview.of("jlvm")), DecodeReason.IntegerLiteral(1, 2)))
+                JlvmError.MalformedReason.Decode(
+                  DecodeFailure(List(PathSegment.Key(Preview.of("jlvm"))), DecodeReason.IntegerLiteral(1, 2))
+                )
               )
             ),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.EmptyPathSegment(Preview.of("a..b")))),

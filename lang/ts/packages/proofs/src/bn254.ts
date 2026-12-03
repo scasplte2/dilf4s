@@ -5,10 +5,9 @@
  * numbers leave this module (noble's classes and fields stay behind it).
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { NOT_BYTES } from "./check.js";
 
 /** Why a BN254 operation refused its input (generated from `shared/schemas/crypto-errors.cddl`). */
 export type ZkError = models.cryptoErrors.ZkError;
@@ -32,10 +31,13 @@ export type G2Point = InstanceType<typeof G2>;
 export const malformed = (reason: string): Err<ZkError> => err({ kind: "Malformed", reason });
 const invalid = (reason: string): Err<ZkError> => err({ kind: "InvalidPoint", reason });
 
-/** `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so a longer one is never copied. */
-export function exact(x: unknown, width: number, role: string): Result<Uint8Array, ZkError | TypeMismatch> {
+/**
+ * `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so a longer one is never copied. What is not a
+ * `Uint8Array` is refused as the argument at `position`.
+ */
+export function exact(x: unknown, width: number, role: string, position: number): Result<Uint8Array, ZkError | TypeMismatch> {
   const own = ownCopy(x, width);
-  if (own === undefined) return err(NOT_BYTES);
+  if (own === undefined) return err(argumentType("bytes", position));
   const got = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && got === width ? ok(own) : malformed(`${role} must be ${width.toString()} bytes, got ${got.toString()}`);
 }

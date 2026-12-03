@@ -3,13 +3,13 @@
  * of libsodium implements it. The suites are distinct types, and none accepts another's proofs.
  */
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519_hasher } from "@noble/curves/ed25519.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { VrfError } from "./errors.js";
 import { SigningKey, signingKeyBytes, VerifyingKey, verifyingKeyBytes, type KeyPair } from "./keys.js";
-import { expected, NOT_BYTES, signedOf, viewOf } from "./internal/check.js";
+import { signedOf, viewOf } from "./internal/check.js";
 import { attempt } from "./internal/attempt.js";
 import { bigToLE, concat, copy, equal, hex, leToBig, mod, powMod } from "./internal/bytes.js";
 import {
@@ -116,10 +116,13 @@ export interface Vrf<S extends VrfSuiteName> {
   readonly fromSeed: (seed: Uint8Array) => Result<KeyPair<S>, VrfRefusal>;
 }
 
-/** The caller's bytes, measured by their internal length and copied once if it is `expected`; else `Malformed`. */
+/**
+ * The caller's bytes, measured by their internal length and copied once if it is `expected`; else `Malformed`. Every
+ * call reading bytes through this takes them first: what is not bytes is a `TypeMismatch` of argument 0.
+ */
 function vrfSized(what: string, expected: number, bytes: unknown): Result<Uint8Array, VrfRefusal> {
   const own = ownCopy(bytes, expected);
-  if (own === undefined) return err(NOT_BYTES);
+  if (own === undefined) return err(argumentType("bytes", 0));
   const got = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && got === expected ? ok(own) : err(malformed(what, expected, got));
 }
@@ -254,7 +257,7 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
 
   const publicOf = (sk: Uint8Array): VerifyingKey<S> => new VerifyingKey(INTERNAL, name, publicFromSeed(seedOf(sk)));
   const publicKey = (key: SigningKey<S>): Result<VerifyingKey<S>, TypeMismatch> => {
-    const k = signingKeyBytes(key, name);
+    const k = signingKeyBytes(key, name, 0);
     return k.ok ? ok(publicOf(k.value)) : k;
   };
 
@@ -292,11 +295,11 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     },
     publicKey,
     prove: (key: SigningKey<S>, given: Uint8Array): Result<{ readonly proof: VrfProof<S>; readonly output: VrfOutput<S> }, VrfRefusal> => {
-      const secret = signingKeyBytes(key, name);
+      const secret = signingKeyBytes(key, name, 0);
       if (!secret.ok) return secret;
       // alpha may be hashed many times (TAI tries counters): read once into memory only this thread can change
       const alpha = signedOf(given);
-      if (alpha === undefined) return err(NOT_BYTES);
+      if (alpha === undefined) return err(argumentType("bytes", 1));
       const { scalar: x, prefix } = expandSeed(seedOf(secret.value));
       const pk = mulBase(x).toBytes();
       const h = profile.hashToCurve(pk, alpha);
@@ -310,14 +313,14 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       return ok({ proof: new VrfProof(INTERNAL, name, concat(gb, c, bigToLE(s, 32))), output: output(gamma) });
     },
     verify: (key: VerifyingKey<S>, alpha: Uint8Array, proof: VrfProof<S>): Result<VrfOutput<S>, VrfRefusal> => {
-      const k = verifyingKeyBytes(key, name);
+      const k = verifyingKeyBytes(key, name, 0);
       if (!k.ok) return k;
       const p = proofBytesOf(proof);
-      if (p === undefined || (proof as VrfProof<VrfSuiteName>).suite !== name) return err(expected(`a ${name} VrfProof`));
+      if (p === undefined || (proof as VrfProof<VrfSuiteName>).suite !== name) return err(argumentType("vrfProof", 2));
       // owned (a view of stable memory, else one copy): a TAI verification hashes alpha once per try-and-increment
       // counter, and every try must read one message
       const a = viewOf(alpha);
-      return a === undefined ? err(NOT_BYTES) : verifyRaw(k.value, a, p);
+      return a === undefined ? err(argumentType("bytes", 1)) : verifyRaw(k.value, a, p);
     },
     verifyBytes: (key: Uint8Array, alpha: Uint8Array, proof: Uint8Array): Result<VrfOutput<S>, VrfRefusal> => {
       // each through core's boundary, the key and proof within their widths (a longer one refused uncopied, as
@@ -325,7 +328,10 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       const p = ownBytes(proof, 80);
       const k = ownBytes(key, 32);
       const a = viewOf(alpha);
-      if (p === undefined || k === undefined || a === undefined) return err(NOT_BYTES);
+      // `verifyBytes(key, alpha, proof)`: refused in the order read, as the lengths are checked below
+      if (p === undefined) return err(argumentType("bytes", 2));
+      if (k === undefined) return err(argumentType("bytes", 0));
+      if (a === undefined) return err(argumentType("bytes", 1));
       // the proof's length first, any length but 80 (shorter or past the bound), then the key's, as verifyRaw orders them
       if (typeof p === "number" || p.length !== 80) return err(malformed(`${name} proof`, 80, typeof p === "number" ? p : p.length));
       if (typeof k === "number") return err(malformed(`${name} public key`, 32, k));
@@ -337,7 +343,7 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       const seed = s.value;
       const sk = signingKey(profile.skLength === 32 ? seed : concat(seed, publicFromSeed(seed)));
       if (!sk.ok) return sk;
-      const k = signingKeyBytes(sk.value, name);
+      const k = signingKeyBytes(sk.value, name, 0);
       return k.ok ? ok({ signing: sk.value, verifying: publicOf(k.value) }) : k;
     },
   });

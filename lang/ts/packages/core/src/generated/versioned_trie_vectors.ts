@@ -186,9 +186,20 @@ export const VtProof: c.Codec<VtProof> = c.record<VtProof>({
 });
 
 /** `vt-schema-outcome` (`shared/schemas/versioned-trie-vectors.cddl`). */
-export type VtSchemaOutcome = "accepted" | "TypeMismatch";
+export type VtSchemaOutcome = VtSchemaRefusal | "accepted";
 
-export const VtSchemaOutcome: c.Codec<VtSchemaOutcome> = c.union<VtSchemaOutcome>("VtSchemaOutcome", [], ["accepted", "TypeMismatch"]);
+export const VtSchemaOutcome: c.Codec<VtSchemaOutcome> = c.union<VtSchemaOutcome>("VtSchemaOutcome", [
+  c.alternative(c.defer(() => VtSchemaRefusal), [["error"], ["error"]], [["error"], ["error"]]),
+], ["accepted"]);
+
+/** `vt-schema-refusal` (`shared/schemas/versioned-trie-vectors.cddl`). */
+export interface VtSchemaRefusal {
+  readonly error: codecErrors.CanonicalError;
+}
+
+export const VtSchemaRefusal: c.Codec<VtSchemaRefusal> = c.record<VtSchemaRefusal>({
+  error: c.required("error", c.defer(() => codecErrors.CanonicalError)),
+});
 
 /**
  * `vt-snapshot` (`shared/schemas/versioned-trie-vectors.cddl`).
@@ -210,8 +221,8 @@ export const VtSnapshot: c.Codec<VtSnapshot> = c.record<VtSnapshot>({
  * `vt-state-key` (`shared/schemas/versioned-trie-vectors.cddl`).
  *
  * A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
- * "accepted", or TypeMismatch, the typed encoder's CanonicalError; its decoder refuses the same texts), and the
- * outcome of the full grammar of section 2, with its length and segment limits ("outcome").
+ * "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the same texts), and
+ * the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
  */
 export interface VtStateKey {
   readonly key: string;

@@ -9,9 +9,12 @@ use num_bigint::BigInt;
 use crate::preview::Preview;
 
 pub use crate::generated::codec_errors::{
-    CanonicalError, CanonicalErrorKind, CodecMisuse, DecodeReason, DecodeReasonKind, DecodeRefusal, DecodeRefusalKind,
-    IntegerBound, IntegerBoundKind, JsonSyntaxReason, NonCanonicalReason, NotJson, NumberBound, NumberBoundKind,
-    PathSegment, PathSegmentKind, PreviewRefusal, ProfilePattern, UnsupportedItem, UnsupportedItemKind, ValueKind,
+    BuildError, BuildErrorKind, CanonicalError, CanonicalErrorKind, CodecMisuse, DecodeReason, DecodeReasonKind,
+    DecodeRefusal, DecodeRefusalKind, EncodeError, EncodeErrorKind, HostType, IntegerBound, IntegerBoundKind,
+    JsonDecoderPath, JsonDecoderPathKind, JsonDecoderReason, JsonDecoderReasonKind, JsonKind, JsonSyntaxReason,
+    NonCanonicalReason, NotJson, NumberBound, NumberBoundKind, NumberError, NumberErrorKind, PathSegment,
+    PathSegmentKind, PreviewRefusal, ProfilePattern, RenderError, RenderErrorKind, SchemaReason, SchemaReasonKind,
+    UnsupportedItem, UnsupportedItemKind, ValueKind,
 };
 
 /// A size or offset as an error holds it: `usize` is at most 64 bits on every supported target.
@@ -32,13 +35,13 @@ pub(crate) fn bound(end: BigInt) -> IntegerBound {
     }
 }
 
-/// Why a canonical value is not the expected type, and where: `path` runs from the root (map keys and `[i]`). A key
-/// may be the caller's, so each segment is a [`Preview`]; `reason` holds caller input only through one
-/// (docs/specs/conformance.md section 8).
+/// Why a canonical value is not the expected type, and where: `path` runs from the root, each step a map key or an
+/// array index ([`PathSegment`]), so a key `"[3]"` and the index 3 are told apart. A key may be the caller's, so it is
+/// held as a [`Preview`]; `reason` holds caller input only through one (docs/specs/conformance.md section 8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodeFailure {
-    /// Map keys and `[i]` array indices from the root to the failing value.
-    pub path: Vec<Preview>,
+    /// The map keys and array indices from the root to the failing value.
+    pub path: Vec<PathSegment>,
     /// What is wrong there.
     pub reason: DecodeReason,
 }
@@ -51,9 +54,31 @@ impl DecodeFailure {
 
     /// This failure, one level further down: `segment` is prepended to the path.
     #[must_use]
-    pub fn at(mut self, segment: impl AsRef<str>) -> Self {
-        self.path.insert(0, Preview::of(segment.as_ref()));
+    pub fn at(mut self, segment: PathSegment) -> Self {
+        self.path.insert(0, segment);
         self
+    }
+
+    /// This failure under the map key `key`, previewed.
+    #[must_use]
+    pub fn at_key(self, key: &str) -> Self {
+        self.at(PathSegment::Key { key: Preview::of(key) })
+    }
+
+    /// This failure under the array index `index`.
+    #[must_use]
+    pub fn at_index(self, index: usize) -> Self {
+        self.at(PathSegment::Index { index: size(index) })
+    }
+
+    /// This failure's wire form (`decode-refusal`'s `Decode`): its reason, its path's first
+    /// [`MAX_WIRE_PATH`](crate::codec::MAX_WIRE_PATH) segments and the whole path's depth.
+    pub fn wire(&self) -> DecodeRefusal {
+        DecodeRefusal::Decode {
+            reason: self.reason.clone(),
+            path: self.path.iter().take(crate::codec::MAX_WIRE_PATH).cloned().collect(),
+            depth: size(self.path.len()),
+        }
     }
 }
 
@@ -66,7 +91,10 @@ impl fmt::Display for DecodeFailure {
             if i > 0 {
                 f.write_str(".")?;
             }
-            write!(f, "{}", p.short())
+            match p {
+                PathSegment::Key { key } => write!(f, "{}", key.short()),
+                PathSegment::Index { index } => write!(f, "[{index}]"),
+            }
         })?;
         f.write_str(": ")?;
         message(&self.reason, f)

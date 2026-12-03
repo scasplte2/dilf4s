@@ -498,6 +498,10 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
         *textwrap.wrap((rule.doc or "An error family.").replace("\\", "\\\\"), width=WIDTH),
         '"""',
         "",
+        # the families refer to each other (a decode reason holds a canonical error, whose type mismatch holds a
+        # schema reason, which holds decode reasons' texts): annotations are read only once every module is loaded
+        "from __future__ import annotations",
+        "",
         "from dataclasses import dataclass, field",
         "from typing import Literal, TypeAlias, final",
     ]

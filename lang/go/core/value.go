@@ -164,7 +164,7 @@ func bytesOf(b []byte) Value {
 func Array(items ...Value) (Value, error) { return arrayOf(slices.Clone(items)) }
 
 // arrayOf is the array of items, which this package made and gives to no one.
-func arrayOf(items []Value) (Value, error) {
+func arrayOf(items []Value) (Value, CanonicalError) {
 	depth, weight := 0, uint64(1)
 	for _, v := range items {
 		depth = max(depth, v.Depth())
@@ -179,7 +179,7 @@ func arrayOf(items []Value) (Value, error) {
 	return Value{&node{kind: KindArray, items: items, depth: depth + 1, weight: weight}}, nil
 }
 
-func depthExceeded() error { return CanonicalErrorDepthExceeded{Limit: MaxDepth} }
+func depthExceeded() CanonicalError { return CanonicalErrorDepthExceeded{Limit: MaxDepth} }
 
 // Entry is a map entry.
 type Entry struct {
@@ -216,7 +216,7 @@ func Map(entries ...Entry) (Value, error) {
 
 // mapOfSorted is the map of keys (unique, well-formed and in canonical order) to vals (none null), which this package
 // made and gives to no one.
-func mapOfSorted(keys []string, vals []Value) (Value, error) {
+func mapOfSorted(keys []string, vals []Value) (Value, CanonicalError) {
 	depth, weight := 0, uint64(1)
 	for i, v := range vals {
 		depth = max(depth, v.Depth())

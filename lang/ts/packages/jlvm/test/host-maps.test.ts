@@ -178,11 +178,12 @@ describe("what a program cannot be is refused before it is read", () => {
     const real = expectOk(parse("1"), "a program");
     const fakes: unknown[] = [new P(), new P(Symbol("program"), {}, Value.null), new C(), new C(Symbol("compiled"), real, { t: "const", value: Value.null })];
     for (const f of fakes) {
-      expect(expectErr(evaluate(f as Program, Value.null), "evaluate")).toMatchObject({ kind: "TypeMismatch" });
-      expect(expectErr(compile(f as Program), "compile")).toMatchObject({ kind: "TypeMismatch" });
+      expect(expectErr(evaluate(f as Program, Value.null), "evaluate")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "programOrCompiled", position: 0 } });
+      expect(expectErr(compile(f as Program), "compile")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "program", position: 0 } });
     }
+    // a method called on a fake refuses its receiver
     const p = fakes[0] as Program;
-    expect(expectErr(p.encode(), "encode")).toMatchObject({ kind: "TypeMismatch" });
-    expect(expectErr(p.id(), "id")).toMatchObject({ kind: "TypeMismatch" });
+    expect(expectErr(p.encode(), "encode")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ReceiverType", expected: "program" } });
+    expect(expectErr(p.id(), "id")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ReceiverType", expected: "program" } });
   });
 });

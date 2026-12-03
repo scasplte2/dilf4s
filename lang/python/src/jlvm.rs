@@ -8,6 +8,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::sync::OnceLock;
 
+use dilf4s_core::error::HostType;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_jlvm::{
     Compiled, Config, CryptoFailure, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, MalformedReason, Native, Outcome,
@@ -17,8 +18,8 @@ use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
-    Answer, Fail, Module, bytes, call, entries, gas_limit_arg, instance, mismatch, py_bool, py_bytes, py_tuple, py_u64,
-    text, value,
+    Answer, At, Fail, Fault, Module, at, bytes, call, entries, gas_limit_arg, instance, py_bool, py_bytes, py_tuple,
+    py_u64, text, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::{Refusal, preview};
@@ -50,9 +51,10 @@ fn refuse<'py>(py: Python<'py>, e: &JlvmError) -> Fail<'py> {
 }
 
 /// Program or data text: a surrogate code point, which no JSON text this JLVM reads holds, is `Malformed`.
-fn source<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a str, Fail<'py>> {
+fn source<'a, 'py>(obj: &'a Bound<'py, PyAny>, place: At) -> Result<&'a str, Fail<'py>> {
     let py = obj.py();
-    text(obj)?.ok_or_else(|| refuse(py, &JlvmError::Malformed(MalformedReason::UnpairedSurrogate)))
+    text(obj, HostType::Text, place)?
+        .ok_or_else(|| refuse(py, &JlvmError::Malformed(MalformedReason::UnpairedSurrogate)))
 }
 
 #[pymethods]
@@ -71,7 +73,7 @@ impl PyProgram {
     #[pyo3(signature = (algorithm = None))]
     fn id(&self, py: Python<'_>, algorithm: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         call(py, || {
-            let a = algorithm.map_or(Ok(HashAlgorithm::Sha256), as_algorithm)?;
+            let a = algorithm.map_or(Ok(HashAlgorithm::Sha256), |a| as_algorithm(a, at(0)))?;
             Ok(py_bytes(py, &self.0.id(a).map_err(|e| refuse(py, &e))?))
         })
     }
@@ -110,14 +112,14 @@ impl PyCompiled {
 #[pyfunction]
 fn jlvm_parse(source_text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = source_text.py();
-    call(py, || Ok(py_program(py, parse(source(source_text)?).map_err(|e| refuse(py, &e))?)?))
+    call(py, || Ok(py_program(py, parse(source(source_text, at(0))?).map_err(|e| refuse(py, &e))?)?))
 }
 
 /// Parses input data or a host binding from JSON surface text: the strict parser, then `0x`-hex strings as bytes.
 #[pyfunction]
 fn jlvm_parse_value(source_text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = source_text.py();
-    call(py, || Ok(py_value(py, parse_value(source(source_text)?).map_err(|e| refuse(py, &e))?)?))
+    call(py, || Ok(py_value(py, parse_value(source(source_text, at(0))?).map_err(|e| refuse(py, &e))?)?))
 }
 
 /// The program a canonical form (a value) denotes, its refusals in the normative order.
@@ -125,7 +127,7 @@ fn jlvm_parse_value(source_text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn jlvm_from_canonical(form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = form.py();
     call(py, || {
-        let v = value(form)?;
+        let v = value(form, at(0))?;
         Ok(py_program(py, py.detach(|| from_canonical(&v)).map_err(|e| refuse(py, &e))?)?)
     })
 }
@@ -135,7 +137,7 @@ fn jlvm_from_canonical(form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn jlvm_decode(data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = data.py();
     call(py, || {
-        let b = bytes(data)?;
+        let b = bytes(data, at(0))?;
         Ok(py_program(py, py.detach(|| decode(&b)).map_err(|e| refuse(py, &e))?)?)
     })
 }
@@ -145,7 +147,7 @@ fn jlvm_decode(data: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn jlvm_compile(program: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = program.py();
     call(py, || {
-        let p = program.cast::<PyProgram>().map_err(|_| mismatch(py, "expected a dilf4s.jlvm.Program"))?;
+        let p = program.cast::<PyProgram>().map_err(|_| at(0).refused(HostType::Program))?;
         let c = Compiled::new(p.get().0.clone()).map_err(|e| refuse(py, &e))?;
         Ok(Bound::new(py, PyCompiled(c))?.into_any())
     })
@@ -158,11 +160,11 @@ enum Target<'a> {
 }
 
 /// `Ok(value)` or `Err(error)` as a field of a Python object.
-fn result<'py>(py: Python<'py>, r: &Result<Value, JlvmError>) -> PyResult<Bound<'py, PyAny>> {
-    match r {
-        Ok(v) => instance(py, Module::Result, "Ok", &[("value", py_value(py, v.clone())?)]),
-        Err(e) => instance(py, Module::Result, "Err", &[("error", e.py(py)?)]),
-    }
+fn result<'py>(py: Python<'py>, r: &Result<Value, JlvmError>) -> Result<Bound<'py, PyAny>, Fault> {
+    Ok(match r {
+        Ok(v) => instance(py, Module::Result, "Ok", &[("value", py_value(py, v.clone())?)])?,
+        Err(e) => instance(py, Module::Result, "Err", &[("error", e.py(py)?)])?,
+    })
 }
 
 fn warning<'py>(py: Python<'py>, w: &Warning) -> PyResult<Bound<'py, PyAny>> {
@@ -171,9 +173,9 @@ fn warning<'py>(py: Python<'py>, w: &Warning) -> PyResult<Bound<'py, PyAny>> {
     }
 }
 
-fn outcome<'py>(py: Python<'py>, o: &Outcome) -> PyResult<Bound<'py, PyAny>> {
+fn outcome<'py>(py: Python<'py>, o: &Outcome) -> Result<Bound<'py, PyAny>, Fault> {
     let warnings = o.warnings.iter().map(|w| warning(py, w)).collect::<PyResult<Vec<_>>>()?;
-    instance(
+    Ok(instance(
         py,
         Module::JlvmTypes,
         "Outcome",
@@ -182,7 +184,7 @@ fn outcome<'py>(py: Python<'py>, o: &Outcome) -> PyResult<Bound<'py, PyAny>> {
             ("result", result(py, &o.result)?),
             ("warnings", py_tuple(py, warnings)?),
         ],
-    )
+    )?)
 }
 
 /// Evaluates a program (or a compiled one) against `data` (a `Value`), with host `bindings` (a `dict` of names to
@@ -204,19 +206,20 @@ fn jlvm_evaluate(
         let target = match (&p, &c) {
             (Some(p), _) => Target::Program(&p.get().0),
             (None, Some(c)) => Target::Compiled(&c.get().0),
-            (None, None) => return Err(mismatch(py, "expected a dilf4s.jlvm.Program or Compiled")),
+            (None, None) => return Err(at(0).refused(HostType::ProgramOrCompiled)),
         };
-        let data = value(data)?;
+        let data = value(data, at(1))?;
         let mut env = BTreeMap::new();
         if let Some(b) = bindings.filter(|b| !b.is_none()) {
-            for (k, v) in entries(b, "the bindings")? {
-                let name = text(&k)
-                    .map_err(|_| mismatch(py, "expected bindings with str names"))?
-                    .ok_or_else(|| mismatch(py, "expected binding names without surrogates"))?;
-                env.insert(String::from(name), value(&v)?);
+            // a dict of another key (or a str no Rust text holds) or of another value is not the bindings the call
+            // takes: a dict of str names to values
+            let not_bindings = || at(2).refused(HostType::Bindings);
+            for (k, v) in entries(b, HostType::Bindings, at(2))? {
+                let name = text(&k, HostType::Bindings, at(2))?.ok_or_else(not_bindings)?;
+                env.insert(String::from(name), value(&v, at(2)).map_err(|_| not_bindings())?);
             }
         }
-        let limit = match gas_limit.filter(|g| !g.is_none()).map(gas_limit_arg).transpose()? {
+        let limit = match gas_limit.filter(|g| !g.is_none()).map(|g| gas_limit_arg(g, at(3))).transpose()? {
             None => GasLimit::DEFAULT.0.value(),
             Some(Ok(limit)) => limit,
             // a limit Rust's u64 cannot hold is refused as one past 2**53 - 1 is: Limit, with no gas used

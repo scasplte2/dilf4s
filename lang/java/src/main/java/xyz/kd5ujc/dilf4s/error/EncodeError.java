@@ -1,6 +1,9 @@
 package xyz.kd5ujc.dilf4s.error;
 
-/** Why a value was not encoded, hashed or committed: its encoding passes the limit, or the argument was null. */
+/**
+ * Why a value was not encoded, hashed or committed ({@code encode-error} of {@code shared/schemas/codec-errors.cddl}): its
+ * encoding passes the limit, or an argument was null.
+ */
 public sealed interface EncodeError permits EncodeError.TooLarge, EncodeError.TypeMismatch {
 
   /**
@@ -24,11 +27,11 @@ public sealed interface EncodeError permits EncodeError.TooLarge, EncodeError.Ty
   }
 
   /**
-   * {@code TypeMismatch}: a null argument.
+   * {@code TypeMismatch}: a null argument ({@code encode-error} of {@code shared/schemas/codec-errors.cddl}).
    *
-   * @param argument the argument that was null
+   * @param reason which argument was null ({@link SchemaReason.NullArgument})
    */
-  record TypeMismatch(Argument argument) implements EncodeError {
+  record TypeMismatch(SchemaReason reason) implements EncodeError {
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;

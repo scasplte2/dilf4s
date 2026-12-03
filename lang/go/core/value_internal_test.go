@@ -79,14 +79,18 @@ func TestZeroValuesAreRefusedNotPanickedOn(t *testing.T) {
 		t.Errorf("the zero DomainTag: %v", err)
 	}
 	var th TaggedHash
-	if _, err := th.Hash([]byte("m")); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("the zero TaggedHash: %v", err)
+	notMade := mismatchOf(SchemaReasonReceiverType{Expected: HostTypeTaggedHash})
+	if _, err := th.Hash([]byte("m")); err != notMade {
+		t.Errorf("the zero TaggedHash: %#v", err)
 	}
-	if _, err := th.Content(v); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("the zero TaggedHash: %v", err)
+	if _, err := th.Content(v); err != notMade {
+		t.Errorf("the zero TaggedHash: %#v", err)
 	}
-	if _, err := th.Start(); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("the zero TaggedHash: %v", err)
+	if _, err := th.ContentWithin(v, 0); err != notMade {
+		t.Errorf("the zero TaggedHash, before the limit: %#v", err)
+	}
+	if _, err := th.Start(); err != notMade {
+		t.Errorf("the zero TaggedHash: %#v", err)
 	}
 	for _, a := range []HashAlgorithm{"", "sha-256", HashAlgorithm(strings.Repeat("x", 1000))} {
 		if _, err := Digest(a, nil); !isHashKind(err, HashErrorKindUnknownAlgorithm) {
@@ -102,11 +106,12 @@ func TestZeroValuesAreRefusedNotPanickedOn(t *testing.T) {
 			t.Errorf("algorithm %.10q: %v", a, err)
 		}
 	}
-	if err := WriteValue(nil, v, 10); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("a nil hash: %v", err)
+	noHash := mismatchOf(SchemaReasonArgumentType{Expected: HostTypeHashState, Position: 0})
+	if err := WriteValue(nil, v, 10); err != noHash {
+		t.Errorf("a nil hash: %#v", err)
 	}
-	if err := WriteCommitment(nil, v, 10); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("a nil hash: %v", err)
+	if err := WriteCommitment(nil, v, 10); err != noHash {
+		t.Errorf("a nil hash: %#v", err)
 	}
 	var r Rational
 	if r.Numerator().Sign() != 0 || r.Denominator().Sign() != 0 {
@@ -124,11 +129,27 @@ func TestZeroValuesAreRefusedNotPanickedOn(t *testing.T) {
 	if o.IsSome() || o.String() != "none" {
 		t.Error("the zero Optional is absent")
 	}
-	if _, err := (VecOf[uint64]{}).Encode(nil, Encoding{}); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("a codec without functions: %v", err)
+	noEncoder := mismatchOf(SchemaReasonMisuse{Misuse: CodecMisuseNoEncoder})
+	if _, err := (VecOf[uint64]{}).Encode(nil, Encoding{}); err != noEncoder {
+		t.Errorf("a codec without functions: %#v", err)
 	}
-	if _, err := (Pointer[uint64]{Enc: EncodeUint}).Encode(nil, Encoding{}); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Errorf("a nil pointer: %v", err)
+	if _, err := (TextMapCodec[uint64]{}).Encode(TextMap[uint64]{}, Encoding{}); err != noEncoder {
+		t.Errorf("a map codec without functions: %#v", err)
+	}
+	if _, err := (Pointer[uint64]{}).Encode(nil, Encoding{}); err != noEncoder {
+		t.Errorf("a pointer codec without functions: %#v", err)
+	}
+	if _, err := EncodeOptional(Some(uint64(1)), Encoding{}, nil); err != noEncoder {
+		t.Errorf("an optional without an encoder: %#v", err)
+	}
+	if _, err := ToCBOR[uint64](1, nil); err != noEncoder {
+		t.Errorf("ToCBOR without an encoder: %#v", err)
+	}
+	if _, err := ToCBORWithin[uint64](1, nil, 10); err != noEncoder {
+		t.Errorf("ToCBORWithin without an encoder: %#v", err)
+	}
+	if _, err := (Pointer[uint64]{Enc: EncodeUint}).Encode(nil, Encoding{}); err != mismatchOf(SchemaReasonValueType{Expected: HostTypeRecord}) {
+		t.Errorf("a nil pointer: %#v", err)
 	}
 	if _, ok := RationalOf(nil, big.NewInt(3)); ok {
 		t.Error("a nil numerator")
@@ -244,8 +265,9 @@ func TestBuildingIsBoundedWhateverTheRecipe(t *testing.T) {
 		t.Fatalf("doubling: %v", err)
 	}
 	// a null placed in a map is dropped once; the map placed next is not, so the depth limit ends it
-	if v, err := Build(null, []BuildStep{{Template: inMap, Times: 1<<64 - 1}}); !isKind(err, CanonicalErrorKindDepthExceeded) {
-		t.Fatalf("null wrapped in a map: %v, %v", v, err)
+	tooDeep := BuildError(BuildErrorCanonical{Cause: CanonicalErrorDepthExceeded{Limit: MaxDepth}})
+	if v, err := Build(null, []BuildStep{{Template: inMap, Times: 1<<64 - 1}}); err != tooDeep {
+		t.Fatalf("null wrapped in a map: %v, %#v", v, err)
 	}
 	if v, err := Build(constant, []BuildStep{{Template: dollar, Times: 1<<64 - 1}}); err != nil || !v.Equal(Int64(7)) {
 		t.Fatalf("the template $: %v", err)
@@ -253,11 +275,24 @@ func TestBuildingIsBoundedWhateverTheRecipe(t *testing.T) {
 	if v, err := Build(null, []BuildStep{{Template: constant, Times: 1<<64 - 1}}); err != nil || !v.Equal(Int64(7)) {
 		t.Fatalf("a template without $: %v", err)
 	}
-	if _, err := Build(null, []BuildStep{{Template: pair, Times: 1<<64 - 1}}); !isKind(err, CanonicalErrorKindDepthExceeded) {
-		t.Fatalf("an unbounded wrap: %v", err)
+	if _, err := Build(null, []BuildStep{{Template: pair, Times: 1<<64 - 1}}); err != tooDeep {
+		t.Fatalf("an unbounded wrap: %#v", err)
 	}
-	if _, err := Build(null, []BuildStep{{Copies: Some(uint64(MaxCopies + 1))}}); !isKind(err, CanonicalErrorKindTypeMismatch) {
-		t.Fatalf("too many copies: %v", err)
+	for _, n := range []uint64{MaxCopies + 1, 1<<64 - 1} {
+		if _, err := Build(null, []BuildStep{{Copies: Some(n)}}); err != BuildError(BuildErrorTooManyCopies{Copies: n, Limit: MaxCopies}) {
+			t.Fatalf("%d copies: %#v", n, err)
+		}
+	}
+	// a leaf or a template that is not canonical CBOR is its CanonicalError, the template's only when its step comes
+	if _, err := Build(nil, nil); err != BuildError(BuildErrorCanonical{Cause: CanonicalErrorUnexpectedEnd{Offset: 0}}) {
+		t.Fatalf("an empty leaf: %#v", err)
+	}
+	nonShortest := BuildError(BuildErrorCanonical{Cause: CanonicalErrorNonCanonical{Offset: 0, Reason: NonCanonicalReasonNonShortestArgument}})
+	if _, err := Build(null, []BuildStep{{Template: []byte{0x18, 0x01}, Times: 1}}); err != nonShortest {
+		t.Fatalf("a template of a non-shortest argument: %#v", err)
+	}
+	if _, err := Build(null, []BuildStep{{Copies: Some(uint64(MaxCopies + 1))}, {Template: []byte{0x18, 0x01}, Times: 1}}); err != BuildError(BuildErrorTooManyCopies{Copies: MaxCopies + 1, Limit: MaxCopies}) {
+		t.Fatalf("steps in order: %#v", err)
 	}
 	if v, err := Build(constant, []BuildStep{{Template: inMap, Times: 1}, {Copies: Some(uint64(3))}}); err != nil || v.Len() != 3 {
 		t.Fatalf("a wrap then copies: %v", err)

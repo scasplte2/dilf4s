@@ -17,13 +17,13 @@
  * JavaScript, or a cast) is core's `TypeMismatch`, checked for every argument, in order, before anything is decoded.
  */
 import { err, isValue, models, ok, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bytesLength, hashPartsOf, mint, ownBytes } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, hashPartsOf, mint, ownBytes } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import type { SigmaError } from "./errors.js";
 import { attempt } from "./internal/attempt.js";
 import { beToBig, equal, isZero } from "./internal/bytes.js";
-import { expected, NOT_BYTES, verdict, viewOf } from "./internal/check.js";
+import { verdict, viewOf } from "./internal/check.js";
 import { evaluate, fromBytes as element192, toBytes, type Gf2_192 } from "./internal/gf2_192.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 
@@ -90,8 +90,13 @@ const DLOG_PROOF_LENGTH = CHALLENGE_LENGTH + SCALAR_LENGTH;
 
 // ------------------------------------------------------------------ refusals
 
-const NOT_A_VALUE = expected("a canonical value");
-const NOT_A_PROPOSITION = expected("a sigma Proposition");
+/** A proposition's canonical form that is not a canonical value: argument 0 of every call taking one. */
+const NOT_A_VALUE = argumentType("value", 0);
+/** A proposition that is not one this package made: argument 0 of `verify`. */
+const NOT_A_PROPOSITION = argumentType("sigmaProposition", 0);
+/** `verify`'s and `verifyValue`'s proof (argument 1) and message (argument 2) that are not bytes. */
+const PROOF_NOT_BYTES = argumentType("bytes", 1);
+const MESSAGE_NOT_BYTES = argumentType("bytes", 2);
 
 const invalid = (reason: string): SigmaError => ({ kind: "InvalidProposition", reason });
 const invalidPoint = (what: string, reason: string): SigmaError => ({ kind: "InvalidPoint", what, reason });
@@ -623,9 +628,9 @@ function check(p: Proposition, proof: Uint8Array | number, message: Uint8Array):
 export function verify(proposition: Proposition, proof: Uint8Array, message: Uint8Array): Result<boolean, SigmaRefusal> {
   if (!PROPOSITION.has(proposition)) return err(NOT_A_PROPOSITION);
   const pf = ownBytes(proof, proposition.proofLength);
-  if (pf === undefined) return err(NOT_BYTES);
+  if (pf === undefined) return err(PROOF_NOT_BYTES);
   const m = viewOf(message);
-  return m === undefined ? err(NOT_BYTES) : check(proposition, pf, m);
+  return m === undefined ? err(MESSAGE_NOT_BYTES) : check(proposition, pf, m);
 }
 
 /**
@@ -635,14 +640,14 @@ export function verify(proposition: Proposition, proof: Uint8Array, message: Uin
  */
 export function verifyValue(proposition: Value, proof: Uint8Array, message: Uint8Array): Result<boolean, SigmaRefusal> {
   if (!isValue(proposition)) return err(NOT_A_VALUE);
-  if (bytesLength(proof) === undefined) return err(NOT_BYTES);
+  if (bytesLength(proof) === undefined) return err(PROOF_NOT_BYTES);
   const m = viewOf(message);
-  if (m === undefined) return err(NOT_BYTES);
+  if (m === undefined) return err(MESSAGE_NOT_BYTES);
   const p = decode(proposition);
   if (!p.ok) return p;
   // measured by its own length when the proposition fixed it; no caller code ran since the check above
   const pf = ownBytes(proof, p.value.proofLength);
-  return pf === undefined ? err(NOT_BYTES) : check(p.value, pf, m);
+  return pf === undefined ? err(PROOF_NOT_BYTES) : check(p.value, pf, m);
 }
 
 /**
@@ -654,7 +659,10 @@ export function verifyDlogBytes(key: Uint8Array, message: Uint8Array, proof: Uin
   const k = ownBytes(key, ELEMENT_LENGTH);
   const m = viewOf(message);
   const pf = ownBytes(proof, DLOG_PROOF_LENGTH);
-  if (k === undefined || m === undefined || pf === undefined) return err(NOT_BYTES);
+  // `verifyDlogBytes(key, message, proof)`: each read, then the first not of its type refused
+  if (k === undefined) return err(argumentType("bytes", 0));
+  if (m === undefined) return err(argumentType("bytes", 1));
+  if (pf === undefined) return err(argumentType("bytes", 2));
   if (typeof k === "number") return err(wrongLength("pk", k));
   const pk = decodeElement("pk", k);
   if (!pk.ok) return pk;

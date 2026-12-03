@@ -510,7 +510,7 @@ impl core::fmt::Display for KeyError {
             Self::InvalidWordList { reason: a0, separator: a1 } => write!(f, "InvalidWordList (reason: {a0}, separator: {a1:?})"),
             Self::InvalidPassphrase { reason: a0 } => write!(f, "InvalidPassphrase (reason: {a0})"),
             Self::InvalidDerivation { reason: a0 } => write!(f, "InvalidDerivation (reason: {a0})"),
-            Self::InvalidPath { refusal: a0, reason: a1 } => write!(f, "InvalidPath (refusal: {a0:?}, reason: {a1})"),
+            Self::InvalidPath { refusal: a0, reason: a1 } => write!(f, "InvalidPath (refusal: {a0}, reason: {a1})"),
         }
     }
 }

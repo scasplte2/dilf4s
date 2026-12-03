@@ -4,6 +4,159 @@ package core
 
 import "fmt"
 
+// BuildError is `build-error` (shared/schemas/codec-errors.cddl): an error family, by kind (BuildErrorKind).
+//
+// Why a built value (refusal-vectors.cddl's built-value) does not build (each SDK's BuildError): a leaf or template
+// that is not canonical CBOR, or a built value past a canonical limit; or more copies than the SDK holds in one array.
+type BuildError interface {
+	error
+	// Kind is the error's kind.
+	Kind() BuildErrorKind
+	isBuildError()
+}
+
+// Not canonical CBOR, or a built value past a canonical limit (DepthExceeded).
+type BuildErrorCanonical struct {
+	// The refusal.
+	Cause CanonicalError
+}
+
+// Kind is BuildErrorKindCanonical.
+func (BuildErrorCanonical) Kind() BuildErrorKind {
+	return BuildErrorKindCanonical
+}
+
+func (BuildErrorCanonical) isBuildError() {}
+
+// Error is the kind and its fields.
+func (e BuildErrorCanonical) Error() string {
+	return fmt.Sprintf("Canonical (cause: %v)", e.Cause)
+}
+
+// A copies step past the SDK's bound, refused before any copy is made.
+type BuildErrorTooManyCopies struct {
+	// The copies asked for.
+	Copies uint64
+
+	// The most copies the SDK makes.
+	Limit uint64
+}
+
+// Kind is BuildErrorKindTooManyCopies.
+func (BuildErrorTooManyCopies) Kind() BuildErrorKind {
+	return BuildErrorKindTooManyCopies
+}
+
+func (BuildErrorTooManyCopies) isBuildError() {}
+
+// Error is the kind and its fields.
+func (e BuildErrorTooManyCopies) Error() string {
+	return fmt.Sprintf("TooManyCopies (copies: %v, limit: %v)", e.Copies, e.Limit)
+}
+
+// EncodeBuildError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of BuildError held by value, is a TypeMismatch.
+func EncodeBuildError(x BuildError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case BuildErrorCanonical:
+		f0, err := EncodeLiteralText("Canonical", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("cause", f1))
+	case BuildErrorTooManyCopies:
+		f0, err := EncodeLiteralText("TooManyCopies", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 18446744073709551615}.Encode(e.Copies, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 18446744073709551615}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("copies", f1), Req("limit", f2))
+	}
+	return Value{}, NoAlternative("BuildError")
+}
+
+// DecodeBuildError is the BuildError that v is, by its "kind" first.
+func DecodeBuildError(v Value) (BuildError, error) {
+	i, err := KindOf(v, []string{"Canonical", "TooManyCopies"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "cause", DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return BuildErrorCanonical{Cause: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "copies", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "copies", Uint64In{Lo: 0, Hi: 18446744073709551615}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 18446744073709551615}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return BuildErrorTooManyCopies{Copies: f0, Limit: f1}, nil
+	}
+}
+
+// BuildErrorKind is `build-error-kind` (shared/schemas/codec-errors.cddl).
+type BuildErrorKind string
+
+// BuildErrorKindCanonical is the text "Canonical".
+const BuildErrorKindCanonical BuildErrorKind = "Canonical"
+
+// BuildErrorKindTooManyCopies is the text "TooManyCopies".
+const BuildErrorKindTooManyCopies BuildErrorKind = "TooManyCopies"
+
+// Valid reports whether x is a member of BuildErrorKind.
+func (x BuildErrorKind) Valid() bool {
+	switch x {
+	case BuildErrorKindCanonical, BuildErrorKindTooManyCopies:
+		return true
+	}
+	return false
+}
+
+// AllBuildErrorKind is every member of BuildErrorKind, in schema order: a fresh slice.
+func AllBuildErrorKind() []BuildErrorKind {
+	return []BuildErrorKind{BuildErrorKindCanonical, BuildErrorKindTooManyCopies}
+}
+
+// EncodeBuildErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeBuildErrorKind(x BuildErrorKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "BuildErrorKind", at)
+}
+
+// DecodeBuildErrorKind is the member of BuildErrorKind that v is.
+func DecodeBuildErrorKind(v Value) (BuildErrorKind, error) {
+	return DecodeTextChoice(v, BuildErrorKind.Valid)
+}
+
 // CanonicalError is `canonical-error` (shared/schemas/codec-errors.cddl): an error family, by kind (CanonicalErrorKind).
 //
 // Why a canonical value, encoding or JSON text was refused. Offsets count bytes of CBOR and UTF-16 code units of JSON
@@ -153,7 +306,7 @@ func (e CanonicalErrorNotJsonRepresentable) Error() string {
 // A typed value outside its schema (a range, a size, a pattern, a literal), or an argument not of its static type.
 type CanonicalErrorTypeMismatch struct {
 	// What does not fit, never the value itself.
-	Reason string
+	Reason SchemaReason
 }
 
 // Kind is CanonicalErrorKindTypeMismatch.
@@ -373,7 +526,7 @@ func EncodeCanonicalError(x CanonicalError, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f1, err := EncodeText(e.Reason, inner)
+		f1, err := EncodeSchemaReason(e.Reason, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -539,7 +692,7 @@ func DecodeCanonicalError(v Value) (CanonicalError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := Required(f, "reason", DecodeText)
+		f0, err := Required(f, "reason", DecodeSchemaReason)
 		if err != nil {
 			return nil, err
 		}
@@ -694,8 +847,9 @@ func DecodeCanonicalErrorKind(v Value) (CanonicalErrorKind, error) {
 // rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
 // or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
 // decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
-// is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a
-// decoder.
+// is not a result; a codec that is not one; a codec referring to itself without reading or writing a container; a codec
+// without a decoder; a codec without an encoder; a hand-made codec's encoder giving what is not a canonical value. A
+// decoder's misuse is a decode-reason Misuse, an encoder's a schema-reason Misuse.
 type CodecMisuse string
 
 // CodecMisuseSchemaFunctions is the text "schemaFunctions".
@@ -749,10 +903,16 @@ const CodecMisuseCircularCodec CodecMisuse = "circularCodec"
 // CodecMisuseNoDecoder is the text "noDecoder".
 const CodecMisuseNoDecoder CodecMisuse = "noDecoder"
 
+// CodecMisuseNoEncoder is the text "noEncoder".
+const CodecMisuseNoEncoder CodecMisuse = "noEncoder"
+
+// CodecMisuseEncodedNotAValue is the text "encodedNotAValue".
+const CodecMisuseEncodedNotAValue CodecMisuse = "encodedNotAValue"
+
 // Valid reports whether x is a member of CodecMisuse.
 func (x CodecMisuse) Valid() bool {
 	switch x {
-	case CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaTextLiteral, CodecMisuseSchemaIntegerLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder:
+	case CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaTextLiteral, CodecMisuseSchemaIntegerLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder, CodecMisuseNoEncoder, CodecMisuseEncodedNotAValue:
 		return true
 	}
 	return false
@@ -760,7 +920,7 @@ func (x CodecMisuse) Valid() bool {
 
 // AllCodecMisuse is every member of CodecMisuse, in schema order: a fresh slice.
 func AllCodecMisuse() []CodecMisuse {
-	return []CodecMisuse{CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaTextLiteral, CodecMisuseSchemaIntegerLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder}
+	return []CodecMisuse{CodecMisuseSchemaFunctions, CodecMisuseSchemaIntegerBounds, CodecMisuseSchemaSizeBounds, CodecMisuseSchemaPattern, CodecMisuseSchemaTextLiteral, CodecMisuseSchemaIntegerLiteral, CodecMisuseSchemaName, CodecMisuseSchemaCases, CodecMisuseSchemaFields, CodecMisuseSchemaNames, CodecMisuseRevokedFunction, CodecMisuseNotAValue, CodecMisuseWeightBudget, CodecMisuseNotAResult, CodecMisuseNotACodec, CodecMisuseCircularCodec, CodecMisuseNoDecoder, CodecMisuseNoEncoder, CodecMisuseEncodedNotAValue}
 }
 
 // EncodeCodecMisuse is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -1848,6 +2008,468 @@ func DecodeDecodeRefusalKind(v Value) (DecodeRefusalKind, error) {
 	return DecodeTextChoice(v, DecodeRefusalKind.Valid)
 }
 
+// EncodeError is `encode-error` (shared/schemas/codec-errors.cddl): an error family, by kind (EncodeErrorKind).
+//
+// Why a value has no canonical encoding within a limit (each SDK's encoder; the reference's `Cbor.TooLarge`): it is
+// longer than the limit, or (TypeScript, Java) an argument is not of its type.
+type EncodeError interface {
+	error
+	// Kind is the error's kind.
+	Kind() EncodeErrorKind
+	isEncodeError()
+}
+
+// The encoding is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
+type EncodeErrorTooLarge struct {
+	// The limit, in bytes.
+	Limit uint64
+}
+
+// Kind is EncodeErrorKindTooLarge.
+func (EncodeErrorTooLarge) Kind() EncodeErrorKind {
+	return EncodeErrorKindTooLarge
+}
+
+func (EncodeErrorTooLarge) isEncodeError() {}
+
+// Error is the kind and its fields.
+func (e EncodeErrorTooLarge) Error() string {
+	return fmt.Sprintf("TooLarge (limit: %v)", e.Limit)
+}
+
+// An argument not of its type: a value that is not a canonical value, or a limit that is not a number.
+type EncodeErrorTypeMismatch struct {
+	// Which, and what it should have been.
+	Reason SchemaReason
+}
+
+// Kind is EncodeErrorKindTypeMismatch.
+func (EncodeErrorTypeMismatch) Kind() EncodeErrorKind {
+	return EncodeErrorKindTypeMismatch
+}
+
+func (EncodeErrorTypeMismatch) isEncodeError() {}
+
+// Error is the kind and its fields.
+func (e EncodeErrorTypeMismatch) Error() string {
+	return fmt.Sprintf("TypeMismatch (reason: %v)", e.Reason)
+}
+
+// EncodeEncodeError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of EncodeError held by value, is a TypeMismatch.
+func EncodeEncodeError(x EncodeError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case EncodeErrorTooLarge:
+		f0, err := EncodeLiteralText("TooLarge", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case EncodeErrorTypeMismatch:
+		f0, err := EncodeLiteralText("TypeMismatch", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeSchemaReason(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("reason", f1))
+	}
+	return Value{}, NoAlternative("EncodeError")
+}
+
+// DecodeEncodeError is the EncodeError that v is, by its "kind" first.
+func DecodeEncodeError(v Value) (EncodeError, error) {
+	i, err := KindOf(v, []string{"TooLarge", "TypeMismatch"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return EncodeErrorTooLarge{Limit: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "reason", DecodeSchemaReason)
+		if err != nil {
+			return nil, err
+		}
+		return EncodeErrorTypeMismatch{Reason: f0}, nil
+	}
+}
+
+// EncodeErrorKind is `encode-error-kind` (shared/schemas/codec-errors.cddl).
+type EncodeErrorKind string
+
+// EncodeErrorKindTooLarge is the text "TooLarge".
+const EncodeErrorKindTooLarge EncodeErrorKind = "TooLarge"
+
+// EncodeErrorKindTypeMismatch is the text "TypeMismatch".
+const EncodeErrorKindTypeMismatch EncodeErrorKind = "TypeMismatch"
+
+// Valid reports whether x is a member of EncodeErrorKind.
+func (x EncodeErrorKind) Valid() bool {
+	switch x {
+	case EncodeErrorKindTooLarge, EncodeErrorKindTypeMismatch:
+		return true
+	}
+	return false
+}
+
+// AllEncodeErrorKind is every member of EncodeErrorKind, in schema order: a fresh slice.
+func AllEncodeErrorKind() []EncodeErrorKind {
+	return []EncodeErrorKind{EncodeErrorKindTooLarge, EncodeErrorKindTypeMismatch}
+}
+
+// EncodeEncodeErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeEncodeErrorKind(x EncodeErrorKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "EncodeErrorKind", at)
+}
+
+// DecodeEncodeErrorKind is the member of EncodeErrorKind that v is.
+func DecodeEncodeErrorKind(v Value) (EncodeErrorKind, error) {
+	return DecodeTextChoice(v, EncodeErrorKind.Valid)
+}
+
+// HostType is `host-type` (shared/schemas/codec-errors.cddl).
+//
+// What an argument, receiver or value part should have been: a host type of the SDKs that can be given another (each
+// SDK's own spelling of it in its API). Host values: a boolean; an integer of any width (TypeScript `bigint`, Python
+// `int`); an integer from 0, of any width; a number (TypeScript `number`); a number with an integer value; a number with
+// an integer value from -2^63 to 2^63 - 1; a whole number from 0 to 2^53 - 1; an integer from 0 to 2^32 - 1; an integer
+// from 0 to 2^64 - 1; text (TypeScript `string`, Python `str`); text without surrogates (which no SDK text holds); one
+// character; bytes (TypeScript `Uint8Array`, Python `bytes`, `bytearray` or a `memoryview` not released); a function; an
+// array (Python a `list` or a `tuple`); an iterable; an iterator's step result; an object of named fields; a map (Python
+// a `dict`); a `[key, value]` pair; an options object. The core's types: a canonical value; a rational value; a map
+// shape; a preview; a hash algorithm's name; a domain tag; a hash state (Go `hash.Hash`); an incremental hash the SDK
+// started; a tagged hash; a built-value step; a result of the type a caller's function must give. Signing: a signature
+// scheme's name; a signing scheme's name; a VRF suite's name; a signing key; a BLS12-381-PoP signing key; a verifying
+// key; a signature; a VRF proof; an extended key; a child index; a secret (bytes, or a secret the SDK made); a source of
+// randomness and the randomness it gives; no randomness (a deterministic scheme); a mnemonic; a word list; a 32-byte
+// message; a sum KES construction, a product KES construction, a Cardano sum KES construction, a KES key of its
+// construction; a sigma proposition; a Groth16 verifying key; a BN254 scalar field element; a pair of curve points'
+// bytes. Proofs: a Merkle tree's hashing; a Merkle head; an inclusion proof; a consistency proof; a proof of the
+// hashing's algorithm; a Poseidon Merkle proof; a `[position, leaf]` pair; a trie's key mode; a trie's hashing; a trie
+// key segment; a trie proof; a verified trie proof; a trie record; a trie entry; a `[key, value]` trie pair; a `[key,
+// valueHash]` pair; a state key; a state namespace; a version key; a versioned trie; a versioned head; a versioned-trie
+// proof; a `[version, root]` pair; a `[stateKey, value]` pair; a verified state; a snapshot chunk; a snapshot reader; a
+// snapshot; a delta; a replica. JLVM: a program; a program or a compiled program; host bindings; a published gas
+// schedule.
+type HostType string
+
+// HostTypeBoolean is the text "boolean".
+const HostTypeBoolean HostType = "boolean"
+
+// HostTypeInteger is the text "integer".
+const HostTypeInteger HostType = "integer"
+
+// HostTypeNatural is the text "natural".
+const HostTypeNatural HostType = "natural"
+
+// HostTypeNumber is the text "number".
+const HostTypeNumber HostType = "number"
+
+// HostTypeWholeNumber is the text "wholeNumber".
+const HostTypeWholeNumber HostType = "wholeNumber"
+
+// HostTypeInt64 is the text "int64".
+const HostTypeInt64 HostType = "int64"
+
+// HostTypeSafeSize is the text "safeSize".
+const HostTypeSafeSize HostType = "safeSize"
+
+// HostTypeUint32 is the text "uint32".
+const HostTypeUint32 HostType = "uint32"
+
+// HostTypeUint64 is the text "uint64".
+const HostTypeUint64 HostType = "uint64"
+
+// HostTypeText is the text "text".
+const HostTypeText HostType = "text"
+
+// HostTypeScalarText is the text "scalarText".
+const HostTypeScalarText HostType = "scalarText"
+
+// HostTypeCharacter is the text "character".
+const HostTypeCharacter HostType = "character"
+
+// HostTypeBytes is the text "bytes".
+const HostTypeBytes HostType = "bytes"
+
+// HostTypeFunction is the text "function".
+const HostTypeFunction HostType = "function"
+
+// HostTypeArray is the text "array".
+const HostTypeArray HostType = "array"
+
+// HostTypeIterable is the text "iterable".
+const HostTypeIterable HostType = "iterable"
+
+// HostTypeIteratorResult is the text "iteratorResult".
+const HostTypeIteratorResult HostType = "iteratorResult"
+
+// HostTypeRecord is the text "record".
+const HostTypeRecord HostType = "record"
+
+// HostTypeMap is the text "map".
+const HostTypeMap HostType = "map"
+
+// HostTypeMapEntry is the text "mapEntry".
+const HostTypeMapEntry HostType = "mapEntry"
+
+// HostTypeOptions is the text "options".
+const HostTypeOptions HostType = "options"
+
+// HostTypeValue is the text "value".
+const HostTypeValue HostType = "value"
+
+// HostTypeRational is the text "rational".
+const HostTypeRational HostType = "rational"
+
+// HostTypeMapShape is the text "mapShape".
+const HostTypeMapShape HostType = "mapShape"
+
+// HostTypePreview is the text "preview".
+const HostTypePreview HostType = "preview"
+
+// HostTypeHashAlgorithm is the text "hashAlgorithm".
+const HostTypeHashAlgorithm HostType = "hashAlgorithm"
+
+// HostTypeDomainTag is the text "domainTag".
+const HostTypeDomainTag HostType = "domainTag"
+
+// HostTypeHashState is the text "hashState".
+const HostTypeHashState HostType = "hashState"
+
+// HostTypeHashing is the text "hashing".
+const HostTypeHashing HostType = "hashing"
+
+// HostTypeTaggedHash is the text "taggedHash".
+const HostTypeTaggedHash HostType = "taggedHash"
+
+// HostTypeBuildStep is the text "buildStep".
+const HostTypeBuildStep HostType = "buildStep"
+
+// HostTypeCallerResult is the text "callerResult".
+const HostTypeCallerResult HostType = "callerResult"
+
+// HostTypeSignatureScheme is the text "signatureScheme".
+const HostTypeSignatureScheme HostType = "signatureScheme"
+
+// HostTypeSigningScheme is the text "signingScheme".
+const HostTypeSigningScheme HostType = "signingScheme"
+
+// HostTypeVrfSuite is the text "vrfSuite".
+const HostTypeVrfSuite HostType = "vrfSuite"
+
+// HostTypeSigningKey is the text "signingKey".
+const HostTypeSigningKey HostType = "signingKey"
+
+// HostTypeBlsSigningKey is the text "blsSigningKey".
+const HostTypeBlsSigningKey HostType = "blsSigningKey"
+
+// HostTypeVerifyingKey is the text "verifyingKey".
+const HostTypeVerifyingKey HostType = "verifyingKey"
+
+// HostTypeSignature is the text "signature".
+const HostTypeSignature HostType = "signature"
+
+// HostTypeVrfProof is the text "vrfProof".
+const HostTypeVrfProof HostType = "vrfProof"
+
+// HostTypeExtendedKey is the text "extendedKey".
+const HostTypeExtendedKey HostType = "extendedKey"
+
+// HostTypeChildIndex is the text "childIndex".
+const HostTypeChildIndex HostType = "childIndex"
+
+// HostTypeSecret is the text "secret".
+const HostTypeSecret HostType = "secret"
+
+// HostTypeRandomness is the text "randomness".
+const HostTypeRandomness HostType = "randomness"
+
+// HostTypeNoRandomness is the text "noRandomness".
+const HostTypeNoRandomness HostType = "noRandomness"
+
+// HostTypeMnemonic is the text "mnemonic".
+const HostTypeMnemonic HostType = "mnemonic"
+
+// HostTypeWordList is the text "wordList".
+const HostTypeWordList HostType = "wordList"
+
+// HostTypeMessage32 is the text "message32".
+const HostTypeMessage32 HostType = "message32"
+
+// HostTypeKesSum is the text "kesSum".
+const HostTypeKesSum HostType = "kesSum"
+
+// HostTypeKesProduct is the text "kesProduct".
+const HostTypeKesProduct HostType = "kesProduct"
+
+// HostTypeCardanoSumKes is the text "cardanoSumKes".
+const HostTypeCardanoSumKes HostType = "cardanoSumKes"
+
+// HostTypeKesKey is the text "kesKey".
+const HostTypeKesKey HostType = "kesKey"
+
+// HostTypeSigmaProposition is the text "sigmaProposition".
+const HostTypeSigmaProposition HostType = "sigmaProposition"
+
+// HostTypeGroth16VerifyingKey is the text "groth16VerifyingKey".
+const HostTypeGroth16VerifyingKey HostType = "groth16VerifyingKey"
+
+// HostTypeFr is the text "fr".
+const HostTypeFr HostType = "fr"
+
+// HostTypePointPair is the text "pointPair".
+const HostTypePointPair HostType = "pointPair"
+
+// HostTypeMerkleHashing is the text "merkleHashing".
+const HostTypeMerkleHashing HostType = "merkleHashing"
+
+// HostTypeMerkleHead is the text "merkleHead".
+const HostTypeMerkleHead HostType = "merkleHead"
+
+// HostTypeInclusionProof is the text "inclusionProof".
+const HostTypeInclusionProof HostType = "inclusionProof"
+
+// HostTypeConsistencyProof is the text "consistencyProof".
+const HostTypeConsistencyProof HostType = "consistencyProof"
+
+// HostTypeProofOfAlgorithm is the text "proofOfAlgorithm".
+const HostTypeProofOfAlgorithm HostType = "proofOfAlgorithm"
+
+// HostTypePoseidonMerkleProof is the text "poseidonMerkleProof".
+const HostTypePoseidonMerkleProof HostType = "poseidonMerkleProof"
+
+// HostTypePositionedLeaf is the text "positionedLeaf".
+const HostTypePositionedLeaf HostType = "positionedLeaf"
+
+// HostTypeKeyMode is the text "keyMode".
+const HostTypeKeyMode HostType = "keyMode"
+
+// HostTypeTrieHashing is the text "trieHashing".
+const HostTypeTrieHashing HostType = "trieHashing"
+
+// HostTypeSegment is the text "segment".
+const HostTypeSegment HostType = "segment"
+
+// HostTypeTrieProof is the text "trieProof".
+const HostTypeTrieProof HostType = "trieProof"
+
+// HostTypeVerifiedTrieProof is the text "verifiedTrieProof".
+const HostTypeVerifiedTrieProof HostType = "verifiedTrieProof"
+
+// HostTypeTrieRecord is the text "trieRecord".
+const HostTypeTrieRecord HostType = "trieRecord"
+
+// HostTypeTrieEntry is the text "trieEntry".
+const HostTypeTrieEntry HostType = "trieEntry"
+
+// HostTypeKeyValue is the text "keyValue".
+const HostTypeKeyValue HostType = "keyValue"
+
+// HostTypeKeyValueHash is the text "keyValueHash".
+const HostTypeKeyValueHash HostType = "keyValueHash"
+
+// HostTypeStateKey is the text "stateKey".
+const HostTypeStateKey HostType = "stateKey"
+
+// HostTypeStateNamespace is the text "stateNamespace".
+const HostTypeStateNamespace HostType = "stateNamespace"
+
+// HostTypeVersionKey is the text "versionKey".
+const HostTypeVersionKey HostType = "versionKey"
+
+// HostTypeVersionedTrie is the text "versionedTrie".
+const HostTypeVersionedTrie HostType = "versionedTrie"
+
+// HostTypeVersionedHead is the text "versionedHead".
+const HostTypeVersionedHead HostType = "versionedHead"
+
+// HostTypeVersionedTrieProof is the text "versionedTrieProof".
+const HostTypeVersionedTrieProof HostType = "versionedTrieProof"
+
+// HostTypeVersionRoot is the text "versionRoot".
+const HostTypeVersionRoot HostType = "versionRoot"
+
+// HostTypeStateEntry is the text "stateEntry".
+const HostTypeStateEntry HostType = "stateEntry"
+
+// HostTypeVerifiedState is the text "verifiedState".
+const HostTypeVerifiedState HostType = "verifiedState"
+
+// HostTypeSnapshotChunk is the text "snapshotChunk".
+const HostTypeSnapshotChunk HostType = "snapshotChunk"
+
+// HostTypeSnapshotReader is the text "snapshotReader".
+const HostTypeSnapshotReader HostType = "snapshotReader"
+
+// HostTypeSnapshot is the text "snapshot".
+const HostTypeSnapshot HostType = "snapshot"
+
+// HostTypeDelta is the text "delta".
+const HostTypeDelta HostType = "delta"
+
+// HostTypeReplica is the text "replica".
+const HostTypeReplica HostType = "replica"
+
+// HostTypeProgram is the text "program".
+const HostTypeProgram HostType = "program"
+
+// HostTypeProgramOrCompiled is the text "programOrCompiled".
+const HostTypeProgramOrCompiled HostType = "programOrCompiled"
+
+// HostTypeBindings is the text "bindings".
+const HostTypeBindings HostType = "bindings"
+
+// HostTypeGasSchedule is the text "gasSchedule".
+const HostTypeGasSchedule HostType = "gasSchedule"
+
+// Valid reports whether x is a member of HostType.
+func (x HostType) Valid() bool {
+	switch x {
+	case HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeBindings, HostTypeGasSchedule:
+		return true
+	}
+	return false
+}
+
+// AllHostType is every member of HostType, in schema order: a fresh slice.
+func AllHostType() []HostType {
+	return []HostType{HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeBindings, HostTypeGasSchedule}
+}
+
+// EncodeHostType is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeHostType(x HostType, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "HostType", at)
+}
+
+// DecodeHostType is the member of HostType that v is.
+func DecodeHostType(v Value) (HostType, error) {
+	return DecodeTextChoice(v, HostType.Valid)
+}
+
 // IntegerBound is `integer-bound` (shared/schemas/codec-errors.cddl): an error family, by kind (IntegerBoundKind).
 //
 // An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
@@ -2746,6 +3368,218 @@ func DecodeNumberBoundKind(v Value) (NumberBoundKind, error) {
 	return DecodeTextChoice(v, NumberBoundKind.Valid)
 }
 
+// NumberError is `number-error` (shared/schemas/codec-errors.cddl): an error family, by kind (NumberErrorKind).
+//
+// Why a numerator and a denominator make no canonical number (each SDK's NumberError): a zero denominator, a part
+// past the data model's bounds once in lowest terms, or (TypeScript, Python, Java) a part not of its type.
+type NumberError interface {
+	error
+	// Kind is the error's kind.
+	Kind() NumberErrorKind
+	isNumberError()
+}
+
+// A zero denominator.
+type NumberErrorDivisionByZero struct{}
+
+// Kind is NumberErrorKindDivisionByZero.
+func (NumberErrorDivisionByZero) Kind() NumberErrorKind {
+	return NumberErrorKindDivisionByZero
+}
+
+func (NumberErrorDivisionByZero) isNumberError() {}
+
+// Error is the kind and its fields.
+func (NumberErrorDivisionByZero) Error() string {
+	return "DivisionByZero"
+}
+
+// A rational, in lowest terms, whose numerator or denominator is wider than the data model allows.
+type NumberErrorRationalTooWide struct {
+	// The bound, in bits (MaxRationalBits).
+	Limit uint64
+}
+
+// Kind is NumberErrorKindRationalTooWide.
+func (NumberErrorRationalTooWide) Kind() NumberErrorKind {
+	return NumberErrorKindRationalTooWide
+}
+
+func (NumberErrorRationalTooWide) isNumberError() {}
+
+// Error is the kind and its fields.
+func (e NumberErrorRationalTooWide) Error() string {
+	return fmt.Sprintf("RationalTooWide (limit: %v)", e.Limit)
+}
+
+// A number that reduces to an integer wider than the data model allows.
+type NumberErrorIntegerTooWide struct {
+	// The bound, in bits (MaxIntegerBits).
+	Limit uint64
+}
+
+// Kind is NumberErrorKindIntegerTooWide.
+func (NumberErrorIntegerTooWide) Kind() NumberErrorKind {
+	return NumberErrorKindIntegerTooWide
+}
+
+func (NumberErrorIntegerTooWide) isNumberError() {}
+
+// Error is the kind and its fields.
+func (e NumberErrorIntegerTooWide) Error() string {
+	return fmt.Sprintf("IntegerTooWide (limit: %v)", e.Limit)
+}
+
+// A part not of its type.
+type NumberErrorTypeMismatch struct {
+	// Which, and what it should have been.
+	Reason SchemaReason
+}
+
+// Kind is NumberErrorKindTypeMismatch.
+func (NumberErrorTypeMismatch) Kind() NumberErrorKind {
+	return NumberErrorKindTypeMismatch
+}
+
+func (NumberErrorTypeMismatch) isNumberError() {}
+
+// Error is the kind and its fields.
+func (e NumberErrorTypeMismatch) Error() string {
+	return fmt.Sprintf("TypeMismatch (reason: %v)", e.Reason)
+}
+
+// EncodeNumberError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of NumberError held by value, is a TypeMismatch.
+func EncodeNumberError(x NumberError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case NumberErrorDivisionByZero:
+		f0, err := EncodeLiteralText("DivisionByZero", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0))
+	case NumberErrorRationalTooWide:
+		f0, err := EncodeLiteralText("RationalTooWide", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case NumberErrorIntegerTooWide:
+		f0, err := EncodeLiteralText("IntegerTooWide", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	case NumberErrorTypeMismatch:
+		f0, err := EncodeLiteralText("TypeMismatch", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeSchemaReason(e.Reason, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("reason", f1))
+	}
+	return Value{}, NoAlternative("NumberError")
+}
+
+// DecodeNumberError is the NumberError that v is, by its "kind" first.
+func DecodeNumberError(v Value) (NumberError, error) {
+	i, err := KindOf(v, []string{"DivisionByZero", "RationalTooWide", "IntegerTooWide", "TypeMismatch"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return NumberErrorDivisionByZero{}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return NumberErrorRationalTooWide{Limit: f0}, nil
+	case 2:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return NumberErrorIntegerTooWide{Limit: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "reason", DecodeSchemaReason)
+		if err != nil {
+			return nil, err
+		}
+		return NumberErrorTypeMismatch{Reason: f0}, nil
+	}
+}
+
+// NumberErrorKind is `number-error-kind` (shared/schemas/codec-errors.cddl).
+type NumberErrorKind string
+
+// NumberErrorKindDivisionByZero is the text "DivisionByZero".
+const NumberErrorKindDivisionByZero NumberErrorKind = "DivisionByZero"
+
+// NumberErrorKindRationalTooWide is the text "RationalTooWide".
+const NumberErrorKindRationalTooWide NumberErrorKind = "RationalTooWide"
+
+// NumberErrorKindIntegerTooWide is the text "IntegerTooWide".
+const NumberErrorKindIntegerTooWide NumberErrorKind = "IntegerTooWide"
+
+// NumberErrorKindTypeMismatch is the text "TypeMismatch".
+const NumberErrorKindTypeMismatch NumberErrorKind = "TypeMismatch"
+
+// Valid reports whether x is a member of NumberErrorKind.
+func (x NumberErrorKind) Valid() bool {
+	switch x {
+	case NumberErrorKindDivisionByZero, NumberErrorKindRationalTooWide, NumberErrorKindIntegerTooWide, NumberErrorKindTypeMismatch:
+		return true
+	}
+	return false
+}
+
+// AllNumberErrorKind is every member of NumberErrorKind, in schema order: a fresh slice.
+func AllNumberErrorKind() []NumberErrorKind {
+	return []NumberErrorKind{NumberErrorKindDivisionByZero, NumberErrorKindRationalTooWide, NumberErrorKindIntegerTooWide, NumberErrorKindTypeMismatch}
+}
+
+// EncodeNumberErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeNumberErrorKind(x NumberErrorKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "NumberErrorKind", at)
+}
+
+// DecodeNumberErrorKind is the member of NumberErrorKind that v is.
+func DecodeNumberErrorKind(v Value) (NumberErrorKind, error) {
+	return DecodeTextChoice(v, NumberErrorKind.Valid)
+}
+
 // PathSegment is `path-segment` (shared/schemas/codec-errors.cddl): an error family, by kind (PathSegmentKind).
 //
 // One step of a path from the root: a map key, previewed (it may be the caller's), or an array index.
@@ -2969,10 +3803,156 @@ func DecodeProfilePattern(v Value) (ProfilePattern, error) {
 	return DecodeTextChoice(v, ProfilePattern.Valid)
 }
 
+// RenderError is `render-error` (shared/schemas/codec-errors.cddl): an error family, by kind (RenderErrorKind).
+//
+// Why a value has no JSON rendering within a limit (each SDK's RenderError): JSON cannot represent it, or its JSON is
+// longer than the limit.
+type RenderError interface {
+	error
+	// Kind is the error's kind.
+	Kind() RenderErrorKind
+	isRenderError()
+}
+
+// Bytes, a rational with no terminating decimal, a number past the bounds JSON parsing accepts, or (TypeScript, Java)
+// an argument not of its type.
+type RenderErrorCanonical struct {
+	// The refusal.
+	Cause CanonicalError
+}
+
+// Kind is RenderErrorKindCanonical.
+func (RenderErrorCanonical) Kind() RenderErrorKind {
+	return RenderErrorKindCanonical
+}
+
+func (RenderErrorCanonical) isRenderError() {}
+
+// Error is the kind and its fields.
+func (e RenderErrorCanonical) Error() string {
+	return fmt.Sprintf("Canonical (cause: %v)", e.Cause)
+}
+
+// The JSON is longer than the limit (conformance.md section 4: the limit as applied, nothing measured).
+type RenderErrorTooLarge struct {
+	// The limit, in UTF-8 bytes.
+	Limit uint64
+}
+
+// Kind is RenderErrorKindTooLarge.
+func (RenderErrorTooLarge) Kind() RenderErrorKind {
+	return RenderErrorKindTooLarge
+}
+
+func (RenderErrorTooLarge) isRenderError() {}
+
+// Error is the kind and its fields.
+func (e RenderErrorTooLarge) Error() string {
+	return fmt.Sprintf("TooLarge (limit: %v)", e.Limit)
+}
+
+// EncodeRenderError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of RenderError held by value, is a TypeMismatch.
+func EncodeRenderError(x RenderError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case RenderErrorCanonical:
+		f0, err := EncodeLiteralText("Canonical", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("cause", f1))
+	case RenderErrorTooLarge:
+		f0, err := EncodeLiteralText("TooLarge", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("limit", f1))
+	}
+	return Value{}, NoAlternative("RenderError")
+}
+
+// DecodeRenderError is the RenderError that v is, by its "kind" first.
+func DecodeRenderError(v Value) (RenderError, error) {
+	i, err := KindOf(v, []string{"Canonical", "TooLarge"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "cause", DecodeCanonicalError)
+		if err != nil {
+			return nil, err
+		}
+		return RenderErrorCanonical{Cause: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return RenderErrorTooLarge{Limit: f0}, nil
+	}
+}
+
+// RenderErrorKind is `render-error-kind` (shared/schemas/codec-errors.cddl).
+type RenderErrorKind string
+
+// RenderErrorKindCanonical is the text "Canonical".
+const RenderErrorKindCanonical RenderErrorKind = "Canonical"
+
+// RenderErrorKindTooLarge is the text "TooLarge".
+const RenderErrorKindTooLarge RenderErrorKind = "TooLarge"
+
+// Valid reports whether x is a member of RenderErrorKind.
+func (x RenderErrorKind) Valid() bool {
+	switch x {
+	case RenderErrorKindCanonical, RenderErrorKindTooLarge:
+		return true
+	}
+	return false
+}
+
+// AllRenderErrorKind is every member of RenderErrorKind, in schema order: a fresh slice.
+func AllRenderErrorKind() []RenderErrorKind {
+	return []RenderErrorKind{RenderErrorKindCanonical, RenderErrorKindTooLarge}
+}
+
+// EncodeRenderErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeRenderErrorKind(x RenderErrorKind, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "RenderErrorKind", at)
+}
+
+// DecodeRenderErrorKind is the member of RenderErrorKind that v is.
+func DecodeRenderErrorKind(v Value) (RenderErrorKind, error) {
+	return DecodeTextChoice(v, RenderErrorKind.Valid)
+}
+
 // SchemaReason is `schema-reason` (shared/schemas/codec-errors.cddl): an error family, by kind (SchemaReasonKind).
 //
-// Why a typed encoder refused a value outside its schema (TypeMismatch's reason), spelled as decode-reason where it
-// means the same. The SDKs' argument checks are added with their host types.
+// Why a typed encoder refused a value outside its schema, or a call refused an argument outside its host type
+// (TypeMismatch's reason), spelled as decode-reason where it means the same. The schema's cases come first, then the
+// host's: an argument, a method's receiver, or a part of a typed value, not of the host type the call or codec takes,
+// which only an SDK whose host types do not rule it out can be given (TypeScript and Python, a Go zero value or nil, a
+// Java null). Host types are each SDK's own (host-type), so no vector records a host case (conformance.md section 6).
 type SchemaReason interface {
 	error
 	// Kind is the error's kind.
@@ -2982,7 +3962,7 @@ type SchemaReason interface {
 
 // A decimal scale bound that is not an integer from 0 to the maximum.
 type SchemaReasonScaleBound struct {
-	// The bound given.
+	// The bound given, saturated at the 32-bit signed range (an SDK's wider bound argument).
 	Actual int32
 
 	// The largest accepted.
@@ -3136,6 +4116,198 @@ func (e SchemaReasonPatternMismatch) Error() string {
 	return fmt.Sprintf("PatternMismatch (pattern: %v)", e.Pattern)
 }
 
+// An integer other than the schema's literal.
+type SchemaReasonIntegerLiteral struct {
+	// The literal.
+	Expected IntegerBound
+
+	// The integer's bit length.
+	ActualBits uint64
+}
+
+// Kind is SchemaReasonKindIntegerLiteral.
+func (SchemaReasonIntegerLiteral) Kind() SchemaReasonKind {
+	return SchemaReasonKindIntegerLiteral
+}
+
+func (SchemaReasonIntegerLiteral) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonIntegerLiteral) Error() string {
+	return fmt.Sprintf("IntegerLiteral (expected: %v, actualBits: %v)", e.Expected, e.ActualBits)
+}
+
+// A text other than the schema's literal.
+type SchemaReasonTextLiteral struct {
+	// The literal.
+	Expected Preview
+
+	// The text.
+	Actual Preview
+}
+
+// Kind is SchemaReasonKindTextLiteral.
+func (SchemaReasonTextLiteral) Kind() SchemaReasonKind {
+	return SchemaReasonKindTextLiteral
+}
+
+func (SchemaReasonTextLiteral) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonTextLiteral) Error() string {
+	return fmt.Sprintf("TextLiteral (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// A text that is none of a closed choice's texts.
+type SchemaReasonUnknownTextAlternative struct {
+	// The text.
+	Actual Preview
+}
+
+// Kind is SchemaReasonKindUnknownTextAlternative.
+func (SchemaReasonUnknownTextAlternative) Kind() SchemaReasonKind {
+	return SchemaReasonKindUnknownTextAlternative
+}
+
+func (SchemaReasonUnknownTextAlternative) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonUnknownTextAlternative) Error() string {
+	return fmt.Sprintf("UnknownTextAlternative (actual: %v)", e.Actual)
+}
+
+// An enumeration's case that is none of its cases (a host integer or label converted to its type).
+type SchemaReasonUnknownEnumCase struct {
+	// The enumeration's type name.
+	EnumName Preview
+}
+
+// Kind is SchemaReasonKindUnknownEnumCase.
+func (SchemaReasonUnknownEnumCase) Kind() SchemaReasonKind {
+	return SchemaReasonKindUnknownEnumCase
+}
+
+func (SchemaReasonUnknownEnumCase) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonUnknownEnumCase) Error() string {
+	return fmt.Sprintf("UnknownEnumCase (enumName: %v)", e.EnumName)
+}
+
+// A choice's value that is none of its alternatives (a host value of no alternative's type).
+type SchemaReasonNoAlternative struct {
+	// The choice's type name.
+	ChoiceName Preview
+}
+
+// Kind is SchemaReasonKindNoAlternative.
+func (SchemaReasonNoAlternative) Kind() SchemaReasonKind {
+	return SchemaReasonKindNoAlternative
+}
+
+func (SchemaReasonNoAlternative) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonNoAlternative) Error() string {
+	return fmt.Sprintf("NoAlternative (choiceName: %v)", e.ChoiceName)
+}
+
+// A preview that `Preview.of` could not have produced.
+type SchemaReasonInvalidPreview struct {
+	// Which check it fails.
+	Refusal PreviewRefusal
+}
+
+// Kind is SchemaReasonKindInvalidPreview.
+func (SchemaReasonInvalidPreview) Kind() SchemaReasonKind {
+	return SchemaReasonKindInvalidPreview
+}
+
+func (SchemaReasonInvalidPreview) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonInvalidPreview) Error() string {
+	return fmt.Sprintf("InvalidPreview (refusal: %v)", e.Refusal)
+}
+
+// The codec itself misused (never in a vector).
+type SchemaReasonMisuse struct {
+	// How.
+	Misuse CodecMisuse
+}
+
+// Kind is SchemaReasonKindMisuse.
+func (SchemaReasonMisuse) Kind() SchemaReasonKind {
+	return SchemaReasonKindMisuse
+}
+
+func (SchemaReasonMisuse) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonMisuse) Error() string {
+	return fmt.Sprintf("Misuse (misuse: %v)", e.Misuse)
+}
+
+// An argument not of the host type the call takes there.
+type SchemaReasonArgumentType struct {
+	// What the call takes.
+	Expected HostType
+
+	// The argument's position in the call, from 0: a method's receiver is not counted.
+	Position uint64
+
+	// The element of an array argument that is refused, from 0, when the array itself is of its type.
+	Element Optional[uint64]
+}
+
+// Kind is SchemaReasonKindArgumentType.
+func (SchemaReasonArgumentType) Kind() SchemaReasonKind {
+	return SchemaReasonKindArgumentType
+}
+
+func (SchemaReasonArgumentType) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonArgumentType) Error() string {
+	return fmt.Sprintf("ArgumentType (expected: %v, position: %v, element: %v)", e.Expected, e.Position, e.Element)
+}
+
+// The receiver of a method call not of the host type the method takes: an object posing as one the SDK made.
+type SchemaReasonReceiverType struct {
+	// What the method takes.
+	Expected HostType
+}
+
+// Kind is SchemaReasonKindReceiverType.
+func (SchemaReasonReceiverType) Kind() SchemaReasonKind {
+	return SchemaReasonKindReceiverType
+}
+
+func (SchemaReasonReceiverType) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonReceiverType) Error() string {
+	return fmt.Sprintf("ReceiverType (expected: %v)", e.Expected)
+}
+
+// A part of a typed value an encoder walks, not of the host type its codec takes.
+type SchemaReasonValueType struct {
+	// What the codec takes.
+	Expected HostType
+}
+
+// Kind is SchemaReasonKindValueType.
+func (SchemaReasonValueType) Kind() SchemaReasonKind {
+	return SchemaReasonKindValueType
+}
+
+func (SchemaReasonValueType) isSchemaReason() {}
+
+// Error is the kind and its fields.
+func (e SchemaReasonValueType) Error() string {
+	return fmt.Sprintf("ValueType (expected: %v)", e.Expected)
+}
+
 // EncodeSchemaReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
 // type that is not a kind of SchemaReason held by value, is a TypeMismatch.
 func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
@@ -3254,13 +4426,129 @@ func EncodeSchemaReason(x SchemaReason, at Encoding) (Value, error) {
 			return Value{}, err
 		}
 		return inner.Record(Req("kind", f0), Req("pattern", f1))
+	case SchemaReasonIntegerLiteral:
+		f0, err := EncodeLiteralText("IntegerLiteral", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeIntegerBound(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.ActualBits, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actualBits", f2))
+	case SchemaReasonTextLiteral:
+		f0, err := EncodeLiteralText("TextLiteral", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodePreview(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("actual", f2))
+	case SchemaReasonUnknownTextAlternative:
+		f0, err := EncodeLiteralText("UnknownTextAlternative", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("actual", f1))
+	case SchemaReasonUnknownEnumCase:
+		f0, err := EncodeLiteralText("UnknownEnumCase", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.EnumName, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("enumName", f1))
+	case SchemaReasonNoAlternative:
+		f0, err := EncodeLiteralText("NoAlternative", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.ChoiceName, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("choiceName", f1))
+	case SchemaReasonInvalidPreview:
+		f0, err := EncodeLiteralText("InvalidPreview", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreviewRefusal(e.Refusal, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("refusal", f1))
+	case SchemaReasonMisuse:
+		f0, err := EncodeLiteralText("Misuse", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeCodecMisuse(e.Misuse, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("misuse", f1))
+	case SchemaReasonArgumentType:
+		f0, err := EncodeLiteralText("ArgumentType", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeHostType(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Position, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := EncodeOptional(e.Element, inner, Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1), Req("position", f2), Opt("element", f3))
+	case SchemaReasonReceiverType:
+		f0, err := EncodeLiteralText("ReceiverType", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeHostType(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1))
+	case SchemaReasonValueType:
+		f0, err := EncodeLiteralText("ValueType", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeHostType(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("expected", f1))
 	}
 	return Value{}, NoAlternative("SchemaReason")
 }
 
 // DecodeSchemaReason is the SchemaReason that v is, by its "kind" first.
 func DecodeSchemaReason(v Value) (SchemaReason, error) {
-	i, err := KindOf(v, []string{"ScaleBound", "JsonDecoderRefusal", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "PatternMismatch"})
+	i, err := KindOf(v, []string{"ScaleBound", "JsonDecoderRefusal", "IntegerRange", "ByteLength", "TextLength", "ArrayLength", "PatternMismatch", "IntegerLiteral", "TextLiteral", "UnknownTextAlternative", "UnknownEnumCase", "NoAlternative", "InvalidPreview", "Misuse", "ArgumentType", "ReceiverType", "ValueType"})
 	if err != nil {
 		return nil, err
 	}
@@ -3365,7 +4653,7 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 			return nil, err
 		}
 		return SchemaReasonArrayLength{Actual: f0, Lower: f1, Upper: f2}, nil
-	default:
+	case 6:
 		f, err := RecordFields(v, "kind", "pattern")
 		if err != nil {
 			return nil, err
@@ -3375,6 +4663,122 @@ func DecodeSchemaReason(v Value) (SchemaReason, error) {
 			return nil, err
 		}
 		return SchemaReasonPatternMismatch{Pattern: f0}, nil
+	case 7:
+		f, err := RecordFields(v, "kind", "expected", "actualBits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", DecodeIntegerBound)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actualBits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonIntegerLiteral{Expected: f0, ActualBits: f1}, nil
+	case 8:
+		f, err := RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "actual", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonTextLiteral{Expected: f0, Actual: f1}, nil
+	case 9:
+		f, err := RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "actual", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonUnknownTextAlternative{Actual: f0}, nil
+	case 10:
+		f, err := RecordFields(v, "kind", "enumName")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "enumName", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonUnknownEnumCase{EnumName: f0}, nil
+	case 11:
+		f, err := RecordFields(v, "kind", "choiceName")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "choiceName", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonNoAlternative{ChoiceName: f0}, nil
+	case 12:
+		f, err := RecordFields(v, "kind", "refusal")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "refusal", DecodePreviewRefusal)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonInvalidPreview{Refusal: f0}, nil
+	case 13:
+		f, err := RecordFields(v, "kind", "misuse")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "misuse", DecodeCodecMisuse)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonMisuse{Misuse: f0}, nil
+	case 14:
+		f, err := RecordFields(v, "kind", "expected", "position", "element")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", DecodeHostType)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "position", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := OptionalField(f, "element", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonArgumentType{Expected: f0, Position: f1, Element: f2}, nil
+	case 15:
+		f, err := RecordFields(v, "kind", "expected")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", DecodeHostType)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonReceiverType{Expected: f0}, nil
+	default:
+		f, err := RecordFields(v, "kind", "expected")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "expected", DecodeHostType)
+		if err != nil {
+			return nil, err
+		}
+		return SchemaReasonValueType{Expected: f0}, nil
 	}
 }
 
@@ -3402,10 +4806,40 @@ const SchemaReasonKindArrayLength SchemaReasonKind = "ArrayLength"
 // SchemaReasonKindPatternMismatch is the text "PatternMismatch".
 const SchemaReasonKindPatternMismatch SchemaReasonKind = "PatternMismatch"
 
+// SchemaReasonKindIntegerLiteral is the text "IntegerLiteral".
+const SchemaReasonKindIntegerLiteral SchemaReasonKind = "IntegerLiteral"
+
+// SchemaReasonKindTextLiteral is the text "TextLiteral".
+const SchemaReasonKindTextLiteral SchemaReasonKind = "TextLiteral"
+
+// SchemaReasonKindUnknownTextAlternative is the text "UnknownTextAlternative".
+const SchemaReasonKindUnknownTextAlternative SchemaReasonKind = "UnknownTextAlternative"
+
+// SchemaReasonKindUnknownEnumCase is the text "UnknownEnumCase".
+const SchemaReasonKindUnknownEnumCase SchemaReasonKind = "UnknownEnumCase"
+
+// SchemaReasonKindNoAlternative is the text "NoAlternative".
+const SchemaReasonKindNoAlternative SchemaReasonKind = "NoAlternative"
+
+// SchemaReasonKindInvalidPreview is the text "InvalidPreview".
+const SchemaReasonKindInvalidPreview SchemaReasonKind = "InvalidPreview"
+
+// SchemaReasonKindMisuse is the text "Misuse".
+const SchemaReasonKindMisuse SchemaReasonKind = "Misuse"
+
+// SchemaReasonKindArgumentType is the text "ArgumentType".
+const SchemaReasonKindArgumentType SchemaReasonKind = "ArgumentType"
+
+// SchemaReasonKindReceiverType is the text "ReceiverType".
+const SchemaReasonKindReceiverType SchemaReasonKind = "ReceiverType"
+
+// SchemaReasonKindValueType is the text "ValueType".
+const SchemaReasonKindValueType SchemaReasonKind = "ValueType"
+
 // Valid reports whether x is a member of SchemaReasonKind.
 func (x SchemaReasonKind) Valid() bool {
 	switch x {
-	case SchemaReasonKindScaleBound, SchemaReasonKindJsonDecoderRefusal, SchemaReasonKindIntegerRange, SchemaReasonKindByteLength, SchemaReasonKindTextLength, SchemaReasonKindArrayLength, SchemaReasonKindPatternMismatch:
+	case SchemaReasonKindScaleBound, SchemaReasonKindJsonDecoderRefusal, SchemaReasonKindIntegerRange, SchemaReasonKindByteLength, SchemaReasonKindTextLength, SchemaReasonKindArrayLength, SchemaReasonKindPatternMismatch, SchemaReasonKindIntegerLiteral, SchemaReasonKindTextLiteral, SchemaReasonKindUnknownTextAlternative, SchemaReasonKindUnknownEnumCase, SchemaReasonKindNoAlternative, SchemaReasonKindInvalidPreview, SchemaReasonKindMisuse, SchemaReasonKindArgumentType, SchemaReasonKindReceiverType, SchemaReasonKindValueType:
 		return true
 	}
 	return false
@@ -3413,7 +4847,7 @@ func (x SchemaReasonKind) Valid() bool {
 
 // AllSchemaReasonKind is every member of SchemaReasonKind, in schema order: a fresh slice.
 func AllSchemaReasonKind() []SchemaReasonKind {
-	return []SchemaReasonKind{SchemaReasonKindScaleBound, SchemaReasonKindJsonDecoderRefusal, SchemaReasonKindIntegerRange, SchemaReasonKindByteLength, SchemaReasonKindTextLength, SchemaReasonKindArrayLength, SchemaReasonKindPatternMismatch}
+	return []SchemaReasonKind{SchemaReasonKindScaleBound, SchemaReasonKindJsonDecoderRefusal, SchemaReasonKindIntegerRange, SchemaReasonKindByteLength, SchemaReasonKindTextLength, SchemaReasonKindArrayLength, SchemaReasonKindPatternMismatch, SchemaReasonKindIntegerLiteral, SchemaReasonKindTextLiteral, SchemaReasonKindUnknownTextAlternative, SchemaReasonKindUnknownEnumCase, SchemaReasonKindNoAlternative, SchemaReasonKindInvalidPreview, SchemaReasonKindMisuse, SchemaReasonKindArgumentType, SchemaReasonKindReceiverType, SchemaReasonKindValueType}
 }
 
 // EncodeSchemaReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.

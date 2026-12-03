@@ -41,7 +41,10 @@ pub fn parse(text: &str) -> Result<Value, CanonicalError> {
 pub fn parse_with_max_scale(text: &str, max_scale: u32) -> Result<Value, CanonicalError> {
     if max_scale > DEFAULT_MAX_SCALE {
         return Err(CanonicalError::TypeMismatch {
-            reason: alloc::format!("the scale bound is not an integer from 0 to {DEFAULT_MAX_SCALE}"),
+            reason: crate::error::SchemaReason::ScaleBound {
+                actual: i32::try_from(max_scale).unwrap_or(i32::MAX),
+                maximum: i32::try_from(DEFAULT_MAX_SCALE).unwrap_or(i32::MAX),
+            },
         });
     }
     Parser { text, bytes: text.as_bytes(), max_scale, spent: Cell::new(0) }.run()
@@ -418,31 +421,10 @@ fn object(entries: Vec<(Wtf8, Value)>) -> Result<Map, CanonicalError> {
 
 // ------------------------------------------------------------------------------------------------ render
 
-/// Why a value was not rendered: JSON cannot represent it, or its JSON is longer than the limit.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RenderError {
-    /// Bytes, a rational with no terminating decimal, or a number past the bounds [`parse`] accepts.
-    Canonical(CanonicalError),
-    /// The JSON is longer than the limit (docs/specs/conformance.md: the limit alone, nothing measured).
-    TooLarge(crate::cbor::TooLarge),
-}
-
-impl core::fmt::Display for RenderError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Canonical(e) => e.fmt(f),
-            Self::TooLarge(t) => write!(f, "the JSON is over {} bytes", t.limit),
-        }
-    }
-}
-
-impl core::error::Error for RenderError {}
-
-impl From<CanonicalError> for RenderError {
-    fn from(e: CanonicalError) -> Self {
-        Self::Canonical(e)
-    }
-}
+/// Why a value was not rendered (`render-error` of `shared/schemas/codec-errors.cddl`): JSON cannot represent it
+/// (`Canonical`: bytes, a rational with no terminating decimal, or a number past the bounds [`parse`] accepts), or its
+/// JSON is longer than the limit (`TooLarge`: the limit alone, nothing measured).
+pub use crate::error::RenderError;
 
 /// Compact JSON with object members in code-point order of their names, if it is at most `max_bytes` long in UTF-8.
 /// Fails for bytes, non-terminating rationals and over-long numbers, and with `TooLarge` at the first part found past
@@ -480,7 +462,7 @@ struct Budget<O> {
 
 impl<O: TextOut> Budget<O> {
     fn refused(&self) -> RenderError {
-        RenderError::TooLarge(crate::cbor::TooLarge { limit: self.max })
+        RenderError::TooLarge { limit: crate::error::size(self.max) }
     }
 
     fn left(&self) -> usize {

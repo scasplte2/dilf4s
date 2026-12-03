@@ -83,7 +83,7 @@ object CodecSuite extends SimpleIOSuite {
       .and(expect(codec.decoder.decode(txt("😀")).isRight, "4 bytes fits 2..4"))
       .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.TextLength(7, 2, Some(4)))), codec.decoder.decode(txt("éé€"))))
       .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.TextLength(1, 2, Some(4)))), codec.decoder.decode(txt("a"))))
-      .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.TextSize(7, 2, Some(4)))), codec.encode("éé€")))
+      .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.TextLength(7, 2, Some(4)))), codec.encode("éé€")))
       .and(expect.same(Right(txt("é")), codec.encode("é")))
   }
 }

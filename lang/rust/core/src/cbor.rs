@@ -68,6 +68,14 @@ impl fmt::Display for TooLarge {
 
 impl core::error::Error for TooLarge {}
 
+/// The wire form of [`TooLarge`]: `encode-error`'s `TooLarge` (`shared/schemas/codec-errors.cddl`). Rust's static types
+/// rule out its `TypeMismatch`.
+impl From<TooLarge> for crate::error::EncodeError {
+    fn from(t: TooLarge) -> Self {
+        Self::TooLarge { limit: crate::error::size(t.limit) }
+    }
+}
+
 /// The canonical encoding of `value`, if it is at most `max_bytes` long; it never holds more than `max_bytes`.
 ///
 /// O(min(weight, `max_bytes`)), and no allocation beyond the output: every encoding is at least as long as the value's
@@ -721,14 +729,26 @@ mod tests {
     fn constructors_refuse_what_decoding_refuses() {
         let edge = BigInt::one() << MAX_RATIONAL_BITS;
         let three = BigInt::from(3u8);
-        assert_eq!(Value::number(&edge, &three), Err(crate::value::NumberError::RationalTooWide));
-        assert_eq!(Value::number(&three, &edge), Err(crate::value::NumberError::RationalTooWide));
+        assert_eq!(
+            Value::number(&edge, &three),
+            Err(crate::value::NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS })
+        );
+        assert_eq!(
+            Value::number(&three, &edge),
+            Err(crate::value::NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS })
+        );
         assert_eq!(Rational::new(edge.clone(), three.clone()), None);
         // reduced first: (2^33220 / 6) is 2^33219 / 3, still too wide; 2^33220 / 2^33219 is the integer 2
-        assert_eq!(Value::number(&(&edge * 2u8), &(&three * 2u8)), Err(crate::value::NumberError::RationalTooWide));
+        assert_eq!(
+            Value::number(&(&edge * 2u8), &(&three * 2u8)),
+            Err(crate::value::NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS })
+        );
         assert_eq!(Value::number(&(&edge * 2u8), &edge), Ok(Value::int(2u8)));
         // an integer is bounded too (MAX_INTEGER_BITS), and checked after reducing
-        assert_eq!(Value::number(&(&edge * &edge), &BigInt::one()), Err(NumberError::IntegerTooWide));
+        assert_eq!(
+            Value::number(&(&edge * &edge), &BigInt::one()),
+            Err(NumberError::IntegerTooWide { limit: MAX_INTEGER_BITS })
+        );
         let at_bound = rational(&(&edge - BigInt::one()), &BigInt::from(2u8));
         assert_eq!(decode(&encode(&at_bound)), Ok(at_bound));
     }
@@ -807,7 +827,10 @@ mod tests {
         }
         for n in [edge.clone(), -(&edge) - BigInt::one()] {
             assert_eq!(Value::integer(n.clone()), Err(IntegerTooWide), "{} bits", bit_length(&n));
-            assert_eq!(Value::number(&(&n * 3u8), &BigInt::from(3u8)), Err(NumberError::IntegerTooWide));
+            assert_eq!(
+                Value::number(&(&n * 3u8), &BigInt::from(3u8)),
+                Err(NumberError::IntegerTooWide { limit: MAX_INTEGER_BITS })
+            );
         }
         assert_eq!(CanonicalError::from(IntegerTooWide), CanonicalError::IntegerTooWide { limit: 33_219 });
         assert_eq!(Value::int(i128::MIN).weight(), 2);

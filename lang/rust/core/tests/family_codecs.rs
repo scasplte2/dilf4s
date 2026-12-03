@@ -30,7 +30,7 @@ fn round_trips<T: Model + PartialEq + core::fmt::Debug>(x: &T, text: &str) {
 
 /// The failure at `path` (each a key) for `reason`.
 fn failure(reason: DecodeReason, path: &[&str]) -> DecodeFailure {
-    DecodeFailure { path: path.iter().map(|k| Preview::of(k)).collect(), reason }
+    DecodeFailure { path: path.iter().map(|k| PathSegment::Key { key: Preview::of(k) }).collect(), reason }
 }
 
 #[test]
@@ -379,6 +379,6 @@ fn a_decode_failure_renders_its_typed_reason() {
         (DecodeReason::NoMapAlternative { keys: 2 }, "no alternative fits a map of 2 keys"),
     ];
     for (reason, text) in cases {
-        assert_eq!(DecodeFailure::new(reason).at("k").to_string(), format!("k: {text}"));
+        assert_eq!(DecodeFailure::new(reason).at_key("k").to_string(), format!("k: {text}"));
     }
 }

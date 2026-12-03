@@ -12,7 +12,7 @@ import xyz.kd5ujc.dilf4s.error.TrieError;
 
 final class TrieErrorTest {
   private static final Hashing.Algorithm SHA256 = Hashing.Algorithm.SHA_256;
-  private static final String ROOT_WIDTH = "root: InvalidLength(Sha256,32,%d)";
+  private static final String ROOT_WIDTH = "root: InvalidLength(SHA-256,32,%d)";
 
   private static Value.Map named(List<Value.Map> rows, String name) {
     final List<Value.Map> found = rows.stream().filter(r -> str(r, "name").equals(name)).toList();

@@ -17,38 +17,21 @@ use common::{bytes, load};
 use dilf4s_core::codec::Codec;
 use dilf4s_core::commitment::{value_commitment, value_commitment_into};
 use dilf4s_core::generated::canonical_vectors::{
-    CanonicalErrorKind, CanonicalJsonCase, CanonicalLimitEncoding, CanonicalLimitKind, CanonicalLimitOutcome,
-    CanonicalLimitRefusal, CanonicalVectors, HashOutcome,
+    CanonicalJsonCase, CanonicalLimitEncodeRefusal, CanonicalLimitEncoding, CanonicalLimitOutcome,
+    CanonicalLimitRenderRefusal, CanonicalVectors, HashOutcome,
 };
+use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, EncodeError};
 use dilf4s_core::generated::merkle_vectors::MerkleVectors;
 use dilf4s_core::generated::versioned_trie::STATE_KEY;
-use dilf4s_core::generated::versioned_trie_vectors::{VersionedTrieVectors, VtSchemaOutcome};
+use dilf4s_core::generated::versioned_trie_vectors::{VersionedTrieVectors, VtSchemaOutcome, VtSchemaRefusal};
 use dilf4s_core::hash::{
     Digest, DomainTag, ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind, Hasher, Sha256, TaggedHash,
 };
-use dilf4s_core::{CanonicalError, cbor, hex, json};
+use dilf4s_core::{cbor, hex, json};
 
-/// A refusal's normative limit (conformance.md section 3): `RationalTooWide` and `IntegerTooWide` carry one.
-const fn normative_limit(e: &CanonicalError) -> Option<u64> {
-    match e {
-        CanonicalError::RationalTooWide { limit } | CanonicalError::IntegerTooWide { limit } => Some(*limit),
-        _ => None,
-    }
-}
-
-/// A refusal as a row records it: its kind and its normative limit.
-fn refused(
-    case: &str,
-    kind: CanonicalErrorKind,
-    limit: Option<u64>,
-    actual: Option<&CanonicalError>,
-) -> Result<(), String> {
-    let actual = actual.map(|e| (e.kind(), normative_limit(e)));
-    if actual.as_ref().is_some_and(|(k, l)| *k == kind && *l == limit) {
-        Ok(())
-    } else {
-        Err(format!("{case}: expected {kind:?} (limit {limit:?}), got {actual:?}"))
-    }
+/// A refusal as a row records it: the whole error (conformance.md section 2), the same value in every SDK.
+fn refused<E: PartialEq + core::fmt::Debug>(case: &str, expected: &E, actual: Option<&E>) -> Result<(), String> {
+    if actual == Some(expected) { Ok(()) } else { Err(format!("{case}: expected {expected:?}, got {actual:?}")) }
 }
 
 /// Checks every case, collecting failures so one run reports all of them; returns the number of cases.
@@ -87,9 +70,7 @@ fn json_cases() {
             let decoded = cbor::decode(&bytes(&c.cbor)).map_err(|e| format!("{}: cbor rejected with {e}", c.json))?;
             same("decode then encode", &c.json, &c.cbor, &hex::encode(&cbor::encode(&decoded)))
         }
-        CanonicalJsonCase::CanonicalJsonRejected(c) => {
-            refused(&c.json, c.error, c.limit, json::parse(&c.json).err().as_ref())
-        }
+        CanonicalJsonCase::CanonicalJsonRejected(c) => refused(&c.json, &c.error, json::parse(&c.json).err().as_ref()),
     });
     eprintln!("json: {n} cases");
 }
@@ -111,16 +92,13 @@ fn render_rejections() {
     let (v, _, _) = vectors();
     let n = run(&v.render_rejections, |c| {
         let value = cbor::decode(&bytes(&c.cbor)).map_err(|e| format!("{}: {e}", c.cbor))?;
-        match json::render_within(&value, usize::MAX) {
-            Err(json::RenderError::Canonical(e)) => refused(&c.cbor, c.error, None, Some(&e)),
-            other => Err(format!("{}: expected {:?}, got {other:?}", c.cbor, c.error)),
-        }
+        refused(&c.cbor, &c.error, json::render_within(&value, usize::MAX).err().as_ref())
     });
     eprintln!("renderRejections: {n} cases");
 }
 
 /// The budgeted calls (canonical-encoding.md sections 2 and 3): `encode_within` or `render_within` of each value at
-/// each row's limit gives the row's outcome, by kind and limit, and the row's output exactly when it is accepted.
+/// each row's limit gives the row's outcome, its whole refusal, and the row's output exactly when it is accepted.
 /// CBOR length measurement must give the exact same refusal or the accepted output's length.
 #[test]
 fn limits() {
@@ -133,10 +111,6 @@ fn limits() {
     let n = run(&v.limits, |c| {
         let value = cbor::decode(&bytes(&c.value)).map_err(|e| format!("{}: {e}", c.name))?;
         let max = usize::try_from(c.max_bytes).map_err(|e| format!("{}: {e}", c.name))?;
-        let too_large = |limit: usize| CanonicalLimitRefusal {
-            kind: CanonicalLimitKind::TooLarge,
-            limit: Some(u64::try_from(limit).unwrap_or(u64::MAX)),
-        };
         let (outcome, output) = match c.encoding {
             CanonicalLimitEncoding::Cbor => {
                 let encoded = cbor::encode_within(&value, max);
@@ -147,18 +121,20 @@ fn limits() {
                 }
                 match encoded {
                     Ok(b) => (CanonicalLimitOutcome::Accepted, Some(hex::encode(&b))),
-                    Err(e) => (CanonicalLimitOutcome::CanonicalLimitRefusal(too_large(e.limit)), None),
+                    Err(e) => (
+                        CanonicalLimitOutcome::CanonicalLimitEncodeRefusal(CanonicalLimitEncodeRefusal {
+                            encode_error: EncodeError::from(e),
+                        }),
+                        None,
+                    ),
                 }
             }
             CanonicalLimitEncoding::Json => match json::render_within(&value, max) {
                 Ok(text) => (CanonicalLimitOutcome::Accepted, Some(text)),
-                Err(json::RenderError::TooLarge(e)) => {
-                    (CanonicalLimitOutcome::CanonicalLimitRefusal(too_large(e.limit)), None)
-                }
-                Err(json::RenderError::Canonical(e)) => {
-                    let kind = CanonicalLimitKind::CanonicalErrorKind(e.kind());
-                    (CanonicalLimitOutcome::CanonicalLimitRefusal(CanonicalLimitRefusal { kind, limit: None }), None)
-                }
+                Err(render_error) => (
+                    CanonicalLimitOutcome::CanonicalLimitRenderRefusal(CanonicalLimitRenderRefusal { render_error }),
+                    None,
+                ),
             },
         };
         if outcome == c.outcome && output == c.output {
@@ -174,8 +150,7 @@ fn limits() {
 #[test]
 fn cbor_rejections() {
     let (v, _, _) = vectors();
-    let n =
-        run(&v.cbor_rejections, |c| refused(&c.cbor, c.error, c.limit, cbor::decode(&bytes(&c.cbor)).err().as_ref()));
+    let n = run(&v.cbor_rejections, |c| refused(&c.cbor, &c.error, cbor::decode(&bytes(&c.cbor)).err().as_ref()));
     eprintln!("cborRejections: {n} cases");
 }
 
@@ -186,18 +161,19 @@ fn every_canonical_error_kind_has_a_row() {
     let (v, _, _) = vectors();
     let vt: VersionedTrieVectors = load("versioned_trie_v1.json");
     let json = v.json.iter().filter_map(|c| match c {
-        CanonicalJsonCase::CanonicalJsonRejected(r) => Some(r.error),
+        CanonicalJsonCase::CanonicalJsonRejected(r) => Some(r.error.kind()),
         CanonicalJsonCase::CanonicalJsonAccepted(_) => None,
     });
-    let typed = vt.state_keys.iter().filter_map(|c| match c.schema {
-        VtSchemaOutcome::TypeMismatch => Some(CanonicalErrorKind::TypeMismatch),
+    let typed = vt.state_keys.iter().filter_map(|c| match &c.schema {
+        VtSchemaOutcome::VtSchemaRefusal(VtSchemaRefusal { error }) => Some(error.kind()),
         VtSchemaOutcome::Accepted => None,
     });
-    let pinned: Vec<CanonicalErrorKind> = json
-        .chain(v.render_rejections.iter().map(|c| c.error))
-        .chain(v.cbor_rejections.iter().map(|c| c.error))
-        .chain(typed)
-        .collect();
+    let rendered = v.render_rejections.iter().filter_map(|c| match &c.error {
+        json::RenderError::Canonical { cause } => Some(cause.kind()),
+        json::RenderError::TooLarge { .. } => None,
+    });
+    let pinned: Vec<CanonicalErrorKind> =
+        json.chain(rendered).chain(v.cbor_rejections.iter().map(|c| c.error.kind())).chain(typed).collect();
     for kind in CanonicalErrorKind::ALL {
         assert!(pinned.contains(&kind), "no row pins {kind:?}");
     }
@@ -351,13 +327,10 @@ fn state_keys() {
     let n = run(&vt.state_keys, |c| {
         let decoded = STATE_KEY.decode(&dilf4s_core::Value::text(c.key.clone())).is_ok();
         let encoded = match STATE_KEY.encode(&c.key) {
-            Ok(_) => Some(VtSchemaOutcome::Accepted),
-            Err(e) => match e.kind() {
-                CanonicalErrorKind::TypeMismatch => Some(VtSchemaOutcome::TypeMismatch),
-                _ => None,
-            },
+            Ok(_) => VtSchemaOutcome::Accepted,
+            Err(error) => VtSchemaOutcome::VtSchemaRefusal(VtSchemaRefusal { error }),
         };
-        if decoded == (c.schema == VtSchemaOutcome::Accepted) && encoded.as_ref() == Some(&c.schema) {
+        if decoded == (c.schema == VtSchemaOutcome::Accepted) && encoded == c.schema {
             Ok(())
         } else {
             Err(format!("{:?}: expected schema {:?}, decoded {decoded}, encoded {encoded:?}", c.key, c.schema))

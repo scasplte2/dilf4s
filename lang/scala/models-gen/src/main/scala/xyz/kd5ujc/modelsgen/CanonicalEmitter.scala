@@ -53,7 +53,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     case FieldType.AnyValue          => ("CanonicalValue", "Codec.any")
     case FieldType.LitInt(v)         => (s"$v", s"Codec.literalInt[$v]($v)")
     case FieldType.LitText(v)        => (literal(v), s"Codec.literalText[${literal(v)}](${literal(v)})")
-    case FieldType.Matching(pattern) => ("String", s"Codec.matching(${literal(pattern)}.r)")
+    case FieldType.Matching(pattern) => ("String", s"Codec.matching($Core.TextPattern.${RustEmitter.patternName(pattern)})")
     case FieldType.TextMap(value) =>
       val (t, c) = tc(rule, value, full)
       (s"CanonicalEntries[$t]", s"Codec.textMap($c)")
@@ -309,6 +309,9 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       val alts = members.map(m => s"(${literal(m.text)}, $n.${m.name})").mkString(", ")
       s"""${doc(rule)}enum $n(val wire: String) {
          |$cases
+         |
+         |  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+         |  override def toString: String = wire
          |}
          |
          |object $n {

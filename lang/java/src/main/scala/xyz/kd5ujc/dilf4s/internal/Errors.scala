@@ -100,9 +100,7 @@ object Errors {
       case xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable(what) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.NotJsonRepresentable(notJson(what))
       case xyz.kd5ujc.core.canonical.CanonicalError.TypeMismatch(reason) =>
-        new xyz.kd5ujc.dilf4s.error.CanonicalError.TypeMismatch(
-          new xyz.kd5ujc.dilf4s.error.CanonicalError.Mismatch.Schema(schemaReason(reason))
-        )
+        new xyz.kd5ujc.dilf4s.error.CanonicalError.TypeMismatch(schemaReason(reason))
       case xyz.kd5ujc.core.canonical.CanonicalError.UnexpectedEnd(offset) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.UnexpectedEnd(offset)
       case xyz.kd5ujc.core.canonical.CanonicalError.TrailingBytes(offset) =>
@@ -122,34 +120,27 @@ object Errors {
       case xyz.kd5ujc.core.canonical.SchemaReason.ScaleBound(actual, maximum) =>
         new xyz.kd5ujc.dilf4s.error.SchemaReason.ScaleBound(actual, maximum)
       case xyz.kd5ujc.core.canonical.SchemaReason.JsonDecoderRefusal(reason, path) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderRefusal(
-          jsonDecoderReason(reason),
-          path.fold(java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath]())(p =>
-            java.util.Optional.of(jsonDecoderPath(p))
-          )
-        )
-      case xyz.kd5ujc.core.canonical.SchemaReason.IntegerRange(actualBits, minimum, maximum) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerRange(actualBits, integerBound(minimum), integerBound(maximum))
-      case xyz.kd5ujc.core.canonical.SchemaReason.ByteSize(actual, minimum, maximum) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.ByteSize(
-          actual,
-          minimum,
-          maximum.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
-        )
-      case xyz.kd5ujc.core.canonical.SchemaReason.TextSize(actual, minimum, maximum) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.TextSize(
-          actual,
-          minimum,
-          maximum.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
-        )
-      case xyz.kd5ujc.core.canonical.SchemaReason.ArraySize(actual, minimum, maximum) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.ArraySize(
-          actual,
-          minimum,
-          maximum.fold(java.util.OptionalInt.empty())(java.util.OptionalInt.of)
-        )
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderRefusal(jsonDecoderReason(reason), jsonDecoderPath(path))
+      case xyz.kd5ujc.core.canonical.SchemaReason.IntegerRange(bits, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerRange(bits.toLong, integerBound(lower), integerBound(upper))
+      case xyz.kd5ujc.core.canonical.SchemaReason.ByteLength(actual, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.ByteLength(actual, lower, optionalLong(upper))
+      case xyz.kd5ujc.core.canonical.SchemaReason.TextLength(actual, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.TextLength(actual, lower, optionalLong(upper))
+      case xyz.kd5ujc.core.canonical.SchemaReason.ArrayLength(actual, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.ArrayLength(actual, lower, optionalLong(upper))
       case xyz.kd5ujc.core.canonical.SchemaReason.PatternMismatch(pattern) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.PatternMismatch(preview(pattern))
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.PatternMismatch(profilePattern(pattern))
+    }
+
+  private def optionalLong(o: Option[Long]): java.util.OptionalLong = o.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
+
+  def profilePattern(p: xyz.kd5ujc.core.canonical.TextPattern): xyz.kd5ujc.dilf4s.error.SchemaReason.ProfilePattern =
+    p match {
+      case xyz.kd5ujc.core.canonical.TextPattern.Hex      => xyz.kd5ujc.dilf4s.error.SchemaReason.ProfilePattern.HEX
+      case xyz.kd5ujc.core.canonical.TextPattern.Hex0x    => xyz.kd5ujc.dilf4s.error.SchemaReason.ProfilePattern.HEX0X
+      case xyz.kd5ujc.core.canonical.TextPattern.Decimal  => xyz.kd5ujc.dilf4s.error.SchemaReason.ProfilePattern.DECIMAL
+      case xyz.kd5ujc.core.canonical.TextPattern.StateKey => xyz.kd5ujc.dilf4s.error.SchemaReason.ProfilePattern.STATE_KEY
     }
 
   def jsonDecoderReason(r: xyz.kd5ujc.core.canonical.JsonDecoderReason): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderReason =
@@ -172,17 +163,19 @@ object Errors {
       case xyz.kd5ujc.core.canonical.JsonKind.Object  => xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind.OBJECT
     }
 
-  def jsonDecoderPath(p: xyz.kd5ujc.core.canonical.JsonDecoderPath): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath =
-    new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath(
-      java.util.List.of(p.segments.map(jsonPathSegment)*),
-      p.depth
+  /** A JSON decoder's path: `None` when its history names no path from the root. */
+  def jsonDecoderPath(p: Option[xyz.kd5ujc.core.canonical.JsonDecoderPath]): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath =
+    p.fold[xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath](new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath.Unnamed())(path =>
+      new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath.Path(
+        java.util.List.of(path.segments.map(jsonPathSegment)*),
+        path.depth.toLong
+      )
     )
 
-  def jsonPathSegment(s: xyz.kd5ujc.core.canonical.JsonPathSegment): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonPathSegment =
+  def jsonPathSegment(s: xyz.kd5ujc.core.canonical.JsonPathSegment): xyz.kd5ujc.dilf4s.error.SchemaReason.PathSegment =
     s match {
-      case xyz.kd5ujc.core.canonical.JsonPathSegment.Key(name) =>
-        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonPathSegment.Key(preview(name))
-      case xyz.kd5ujc.core.canonical.JsonPathSegment.Index(index) => new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonPathSegment.Index(index)
+      case xyz.kd5ujc.core.canonical.JsonPathSegment.Key(name)    => new xyz.kd5ujc.dilf4s.error.SchemaReason.PathSegment.Key(preview(name))
+      case xyz.kd5ujc.core.canonical.JsonPathSegment.Index(index) => new xyz.kd5ujc.dilf4s.error.SchemaReason.PathSegment.Index(index)
     }
 
   /** A range's end, if it has one. */
@@ -194,7 +187,7 @@ object Errors {
         case e: xyz.kd5ujc.core.canonical.IntegerBound.Exact =>
           new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerBound.Exact(e.value.bigInteger)
         case xyz.kd5ujc.core.canonical.IntegerBound.Wide(negative, bits) =>
-          new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerBound.Wide(negative, bits)
+          new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerBound.Wide(negative, bits.toLong)
       })
     )
 

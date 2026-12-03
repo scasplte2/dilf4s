@@ -4,6 +4,8 @@ Why a Merkle proof failed. InvalidProof and RootMismatch are a well-formed proof
 kinds are malformed input.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

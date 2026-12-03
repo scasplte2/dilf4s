@@ -1,7 +1,7 @@
 /** The bytes a value commits to as a Merkle leaf or a trie value (docs/specs/merkle.md section 2). */
 import { checkedLimit, tooLarge } from "./budget.js";
 import { encodeIntoWithin, encodeWithin, Feeding, MAX_ENCODED_BYTES, type Absorber, type EncodeError } from "./cbor.js";
-import type { TypeMismatch } from "./error.js";
+import { argumentType, type TypeMismatch } from "./error.js";
 import { isAlgorithm, startHashOf, type HashAlgorithm } from "./hash.js";
 import { isArrayGuarded, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
@@ -49,23 +49,21 @@ export function valueCommitmentWithin(value: Value, maxBytes: number): Result<Ui
   return body.ok ? ok(tagged(CBOR_TAG, body.value)) : err(tooLarge(limit));
 }
 
-const notAnAlgorithm: TypeMismatch = Object.freeze({ kind: "TypeMismatch", reason: "expected a HashAlgorithm" });
-const notAPrefix: TypeMismatch = Object.freeze({ kind: "TypeMismatch", reason: "expected an array of Uint8Arrays" });
-
 /**
  * `prefix`'s parts, each a fresh copy taken from its own slots (`takeBytes`: its own `length` is not believed, and it
- * cannot change between this check and its hashing), read by index, its length once and each part once; or
- * `undefined` if it is not an array of `Uint8Array`s. A prefix is a few tags, so copying them costs nothing that matters.
+ * cannot change between this check and its hashing), read by index, its length once and each part once; or the
+ * refusal of the prefix (argument 1 of {@link hashCommitment}), or of its first part, that is not of its type. A
+ * prefix is a few tags, so copying them costs nothing that matters.
  */
-function prefixParts(prefix: unknown): readonly Uint8Array[] | undefined {
+function prefixParts(prefix: unknown): readonly Uint8Array[] | TypeMismatch {
   const length: unknown = isArrayGuarded(prefix) ? prefix.length : undefined;
-  if (!isArrayLength(length) || !isArrayGuarded(prefix)) return undefined;
+  if (!isArrayLength(length) || !isArrayGuarded(prefix)) return argumentType("array", 1);
   const parts: Uint8Array[] = [];
   for (let i = 0; i < length; i++) {
     // guarded: an earlier part's read (a Proxy's trap) may have revoked the array
     // a prefix part is the caller's own bytes, hashed: it has no bound of its own
     const part = ownCopy(readGuarded(prefix, i), UNBOUNDED);
-    if (part === undefined || typeof part === "number") return undefined;
+    if (part === undefined || typeof part === "number") return argumentType("bytes", 1, i);
     parts.push(part);
   }
   return parts;
@@ -79,10 +77,10 @@ function prefixParts(prefix: unknown): readonly Uint8Array[] | undefined {
  * before anything is hashed.
  */
 export function hashCommitment(algorithm: HashAlgorithm, prefix: readonly Uint8Array[], value: Value): Result<Uint8Array, EncodeError> {
-  if (!isAlgorithm(algorithm)) return err(notAnAlgorithm);
+  if (!isAlgorithm(algorithm)) return err(argumentType("hashAlgorithm", 0));
   const parts = prefixParts(prefix);
-  if (parts === undefined) return err(notAPrefix);
-  const checked = checkedLimit(value, MAX_ENCODED_BYTES);
+  if ("kind" in parts) return err(parts);
+  const checked = checkedLimit(value, MAX_ENCODED_BYTES, 2);
   if (!checked.ok) return checked;
   const h = startHashOf(algorithm);
   for (const p of parts) h.update(p);
@@ -104,7 +102,7 @@ export function valueCommitmentInto(hash: Absorber, value: Value): Result<void, 
  * `TypeMismatch` before anything is fed.
  */
 export function valueCommitmentIntoWithin(hash: Absorber, value: Value, maxBytes: number): Result<void, EncodeError> {
-  const checked = checkedLimit(value, maxBytes);
+  const checked = checkedLimit(value, maxBytes, 1, 2);
   if (!checked.ok) return checked;
   const limit = Math.min(checked.value, MAX_ENCODED_BYTES);
   if (value.kind === "bytes") {

@@ -38,7 +38,7 @@ const HALF_N = N >> 1n;
 export function ecrecover(digest: Uint8Array, signature: Uint8Array): Result<Uint8Array | undefined, CryptoRefusal> {
   const d = sized("ecrecover digest", ECRECOVER_DIGEST_BYTES, digest);
   if (!d.ok) return d;
-  const s = sized("ecrecover signature", ECRECOVER_SIGNATURE_BYTES, signature);
+  const s = sized("ecrecover signature", ECRECOVER_SIGNATURE_BYTES, signature, 1);
   if (!s.ok) return s;
   const v = s.value[ECRECOVER_SIGNATURE_BYTES - 1] ?? 0xff;
   const parity = v === 0 || v === 27 ? 0 : v === 1 || v === 28 ? 1 : undefined;

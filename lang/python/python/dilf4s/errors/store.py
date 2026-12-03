@@ -3,6 +3,8 @@
 Typed storage failures, raised through `cats.mtl.Raise[F, StoreError]`.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

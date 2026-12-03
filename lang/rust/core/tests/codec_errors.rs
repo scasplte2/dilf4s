@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::arithmetic_side_effects, reason = "tests fail by panicking")]
 
 use dilf4s_core::codec::{BigBound, BigIntIn, Codec, INT, LiteralInt};
-use dilf4s_core::error::{DecodeReason, IntegerBound};
+use dilf4s_core::error::{DecodeReason, IntegerBound, SchemaReason};
 use dilf4s_core::{BigInt, CanonicalError, Value};
 
 fn huge() -> BigInt {
@@ -50,7 +50,13 @@ fn big_range_refusals_name_the_size() {
     assert_eq!(failure.to_string(), "<root>: integer of 33219 bits outside 0..1");
     assert_eq!(
         codec.encode(&huge()).unwrap_err(),
-        CanonicalError::TypeMismatch { reason: "integer of 1000001 bits outside 0..1".into() }
+        CanonicalError::TypeMismatch {
+            reason: SchemaReason::IntegerRange {
+                bits: 1_000_001,
+                lower: Some(IntegerBound::Exact { value: BigInt::from(0u8) }),
+                upper: Some(IntegerBound::Exact { value: BigInt::from(1u8) }),
+            }
+        }
     );
 }
 

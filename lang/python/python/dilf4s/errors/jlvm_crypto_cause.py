@@ -3,6 +3,8 @@
 The refusal a Crypto error wraps (conformance.md section 1): the family that refused, and its typed error.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

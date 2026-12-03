@@ -741,37 +741,78 @@ func DecodeVtProof(v core.Value) (VtProof, error) {
 	return VtProof{Name: f0, Kind: f1, At: f2, Until: f3, Cbor: f4, Claims: f5, Listings: f6, Answer: f7, Versions: f8}, nil
 }
 
-// VtSchemaOutcome is `vt-schema-outcome` (shared/schemas/versioned-trie-vectors.cddl).
-type VtSchemaOutcome string
-
-// VtSchemaOutcomeAccepted is the text "accepted".
-const VtSchemaOutcomeAccepted VtSchemaOutcome = "accepted"
-
-// VtSchemaOutcomeTypeMismatch is the text "TypeMismatch".
-const VtSchemaOutcomeTypeMismatch VtSchemaOutcome = "TypeMismatch"
-
-// Valid reports whether x is a member of VtSchemaOutcome.
-func (x VtSchemaOutcome) Valid() bool {
-	switch x {
-	case VtSchemaOutcomeAccepted, VtSchemaOutcomeTypeMismatch:
-		return true
-	}
-	return false
+// VtSchemaOutcome is `vt-schema-outcome` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtSchemaRefusal and VtSchemaOutcomeAccepted, each held by value (a pointer to one is no alternative).
+type VtSchemaOutcome interface {
+	isVtSchemaOutcome()
 }
 
-// AllVtSchemaOutcome is every member of VtSchemaOutcome, in schema order: a fresh slice.
-func AllVtSchemaOutcome() []VtSchemaOutcome {
-	return []VtSchemaOutcome{VtSchemaOutcomeAccepted, VtSchemaOutcomeTypeMismatch}
-}
+// VtSchemaOutcomeAccepted is the text "accepted", an alternative of VtSchemaOutcome.
+type VtSchemaOutcomeAccepted struct{}
 
-// EncodeVtSchemaOutcome is the canonical value of x; a value that is not a member is a TypeMismatch.
+func (VtSchemaRefusal) isVtSchemaOutcome() {}
+
+func (VtSchemaOutcomeAccepted) isVtSchemaOutcome() {}
+
+// EncodeVtSchemaOutcome is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
+// a TypeMismatch.
 func EncodeVtSchemaOutcome(x VtSchemaOutcome, at core.Encoding) (core.Value, error) {
-	return core.EncodeTextChoice(x, x.Valid(), "VtSchemaOutcome", at)
+	switch alt := x.(type) {
+	case VtSchemaRefusal:
+		return EncodeVtSchemaRefusal(alt, at)
+	case VtSchemaOutcomeAccepted:
+		return core.EncodeLiteralText("accepted", at)
+	}
+	return core.Value{}, core.NoAlternative("VtSchemaOutcome")
 }
 
-// DecodeVtSchemaOutcome is the member of VtSchemaOutcome that v is.
+// DecodeVtSchemaOutcome is the alternative of VtSchemaOutcome that v is: a record by its keys, a text by itself.
 func DecodeVtSchemaOutcome(v core.Value) (VtSchemaOutcome, error) {
-	return core.DecodeTextChoice(v, VtSchemaOutcome.Valid)
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"accepted"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		rec, err := DecodeVtSchemaRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		return VtSchemaOutcomeAccepted{}, nil
+	}
+}
+
+// VtSchemaRefusal is `vt-schema-refusal` (shared/schemas/versioned-trie-vectors.cddl).
+type VtSchemaRefusal struct {
+	// Error is the `error` entry.
+	Error core.CanonicalError
+}
+
+// EncodeVtSchemaRefusal is the canonical value of x, encoded at at.
+func EncodeVtSchemaRefusal(x VtSchemaRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeCanonicalError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeVtSchemaRefusal is the VtSchemaRefusal of v.
+func DecodeVtSchemaRefusal(v core.Value) (VtSchemaRefusal, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return VtSchemaRefusal{}, err
+	}
+	f0, err := core.Required(f, "error", core.DecodeCanonicalError)
+	if err != nil {
+		return VtSchemaRefusal{}, err
+	}
+	return VtSchemaRefusal{Error: f0}, nil
 }
 
 // VtSnapshot is `vt-snapshot` (shared/schemas/versioned-trie-vectors.cddl).
@@ -823,8 +864,8 @@ func DecodeVtSnapshot(v core.Value) (VtSnapshot, error) {
 // VtStateKey is `vt-state-key` (shared/schemas/versioned-trie-vectors.cddl).
 //
 // A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
-// "accepted", or TypeMismatch, the typed encoder's CanonicalError; its decoder refuses the same texts), and the
-// outcome of the full grammar of section 2, with its length and segment limits ("outcome").
+// "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the same texts), and
+// the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
 type VtStateKey struct {
 	// Key is the `key` entry.
 	Key string

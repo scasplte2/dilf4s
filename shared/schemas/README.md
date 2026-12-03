@@ -25,7 +25,7 @@ After changing a schema, regenerate them with
 | `limits.cddl` | every spec limit, as constants (see "constants" below) | each limit's own spec; `docs/specs/conformance.md` §6 |
 | `crypto-errors.cddl` | the crypto error families and their kinds (see "error families" below) | `docs/specs/conformance.md` §6 |
 | `hash-errors.cddl` | the hash error family and its kinds, and the `preview` rule | `docs/specs/conformance.md` §6, `docs/specs/canonical-encoding.md` §4 |
-| `codec-errors.cddl` | the canonical codecs' and state keys' error families (`CanonicalError`, `StateKeyError`) and their reasons | `docs/specs/conformance.md` §6, `docs/specs/canonical-encoding.md` |
+| `codec-errors.cddl` | the canonical codecs' and state keys' error families (`CanonicalError`, `StateKeyError`, `EncodeError`, `RenderError`, `NumberError`, `BuildError`), their typed reasons (`schema-reason` with its host cases, `decode-reason`, `decode-refusal`) and the shared shapes | `docs/specs/conformance.md` §6, `docs/specs/canonical-encoding.md` |
 | `jlvm.cddl` (`jlvm-op`) | the JLVM's operations, a closed list of named texts | `docs/specs/jlvm.md` §3 |
 | `proofs-errors.cddl` | the proof structures' error families (`MerkleError`, `TrieError`, `VersionedTrieError`, `PoseidonError`, `PoseidonMerkleError`), `version-key-hex` and `vt-root-component` | `docs/specs/conformance.md` §3, §6 and §8, `docs/specs/versioned-trie.md` §2 |
 | `store-errors.cddl` | the reference store's error family (`StoreError`), which a versioned trie's `Store` holds | `docs/specs/storage.md`, `docs/specs/conformance.md` §6 |

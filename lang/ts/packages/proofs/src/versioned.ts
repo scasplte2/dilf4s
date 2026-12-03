@@ -9,11 +9,11 @@
  * the verifiers work on owned data only. A version key the caller supplies is the caller's code: what it returns is
  * checked before it is used.
  */
-import { cbor, decodeUtf8, describeFailure, err, isValue, models, ok, Preview, utf8Length, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { isArrayGuarded, isArrayLength, isRevokedProxy, mint, ownBytes, ownCopy, readGuarded, REVOKED, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
+import { cbor, decodeUtf8, describeFailure, err, isValue, models, ok, Preview, utf8Length, type HashAlgorithm, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { argumentType, isArrayGuarded, isArrayLength, isRevokedProxy, mint, misused, ownBytes, ownCopy, readGuarded, readSchemaReason, receiverType, REVOKED, toHexOf, typeMismatch, valueType } from "@kd5ujc/dilf4s-core/internal";
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
-import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredBytes, isObject, isSized, measured, NOT_A_BIGINT, NOT_A_NUMBER, NOT_A_STRING, NOT_BYTES, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
+import { algorithmArg, bytesArg, foldIterable, isMeasuredBytes, isObject, isSized, measured, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
@@ -64,6 +64,22 @@ type C<T> = Result<T, VersionedRefusal>;
 const malformed = (reason: string): R<never> => err({ kind: "Malformed", reason });
 const notCovered = (what: string): R<never> => err({ kind: "NotCovered", what });
 const viaTrie = <T>(r: Result<T, trie.TrieError>): R<T> => (r.ok ? r : err({ kind: "Trie", error: r.error }));
+/** {@link viaTrie} of the trie's value hash, whose `TypeMismatch` (of a value its caller already checked) is passed on as it is. */
+const viaTrieHash = <T>(r: Result<T, trie.TrieError | TypeMismatch>): C<T> => {
+  if (r.ok) return r;
+  return r.error.kind === "TypeMismatch" ? err(r.error) : err({ kind: "Trie", error: r.error });
+};
+
+/**
+ * A version key's refusal of the version it was given (its own argument 0: `ArgumentType` at position 0) as the
+ * refusal `as` of the caller's argument that held the version, given what the key expected; the key's other refusals
+ * (a caller's key's result not of its type, a function of it revoked) as they are, as is every refusal without `as`.
+ */
+function asArgument<T>(r: C<T>, as: ((expected: HostType) => TypeMismatch) | undefined): C<T> {
+  if (r.ok || as === undefined || r.error.kind !== "TypeMismatch") return r;
+  const reason = r.error.reason;
+  return reason.kind === "ArgumentType" && reason.position === 0 ? err(as(reason.expected)) : r;
+}
 // a claimed root of the wrong width (a delta's) is named by its length, never hex-encoded whole (conformance.md section 8)
 const mismatch = (component: Component, expected: Measured, computed: Uint8Array): R<never> =>
   err({ kind: "RootMismatch", component, expected: rootText(expected, computed.length), computed: toHexOf(computed) });
@@ -104,8 +120,8 @@ const REPLICA = mint();
 let isKey!: (x: unknown) => x is StateKey;
 let createKey!: (s: string) => StateKey;
 
-/** `x` if it is a {@link StateKey} made by `StateKey.parse` or `fromBytes` (a private-brand check). */
-const keyArg = (x: unknown): Result<StateKey, TypeMismatch> => (isKey(x) ? ok(x) : err(expected("a StateKey")));
+/** `x`, the argument at `position`, if it is a {@link StateKey} made by `StateKey.parse` or `fromBytes` (a private-brand check). */
+const keyArg = (x: unknown, position: number): Result<StateKey, TypeMismatch> => (isKey(x) ? ok(x) : err(argumentType("stateKey", position)));
 
 /** A state key: `segment *("/" segment)`, each segment `[a-z0-9][a-z0-9._-]*`, within the length limits. */
 export class StateKey {
@@ -132,7 +148,7 @@ export class StateKey {
    * (from a JavaScript caller, or a cast) is a `TypeMismatch`, never converted.
    */
   static parse(s: string): Result<StateKey, StateKeyError | TypeMismatch> {
-    return typeof (s as unknown) === "string" ? parseKey(s) : err(NOT_A_STRING);
+    return typeof (s as unknown) === "string" ? parseKey(s) : err(argumentType("text", 0));
   }
 
   /**
@@ -143,7 +159,7 @@ export class StateKey {
   static fromBytes(bytes: Uint8Array): Result<StateKey, StateKeyError | TypeMismatch> {
     // within the key's bound: longer bytes are refused by their length, uncopied
     const b = ownBytes(bytes, MAX_KEY_LENGTH);
-    if (b === undefined) return err(NOT_BYTES);
+    if (b === undefined) return err(argumentType("bytes", 0));
     return typeof b === "number" ? err({ kind: "TooLong", limit: MAX_KEY_LENGTH }) : keyFromBytes(b);
   }
 
@@ -211,7 +227,7 @@ export class StateNamespace {
 
   /** A namespace: a state key leaving room for one more segment (`NamespaceFull`); what is not a string is a `TypeMismatch`. */
   static parse(s: string): Result<StateNamespace, StateKeyError | TypeMismatch> {
-    if (typeof (s as unknown) !== "string") return err(NOT_A_STRING);
+    if (typeof (s as unknown) !== "string") return err(argumentType("text", 0));
     const k = parseKey(s);
     if (!k.ok) return k;
     const slashes = s.split("/").length - 1;
@@ -229,8 +245,8 @@ export class StateNamespace {
 
   /** Whether `key` lies below this namespace; what is not a `StateKey` is a `TypeMismatch`. */
   contains(key: StateKey): Result<boolean, TypeMismatch> {
-    if (!isNamespace(this)) return err(expected("a StateNamespace"));
-    const k = keyArg(key);
+    if (!isNamespace(this)) return err(receiverType("stateNamespace"));
+    const k = keyArg(key, 0);
     return k.ok ? ok(k.value.value.startsWith(`${this.value}/`)) : k;
   }
 
@@ -266,7 +282,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
   const key: VersionKey<bigint> = Object.freeze({
     width,
     encode: (v: bigint): C<Uint8Array> => {
-      if (typeof (v as unknown) !== "bigint") return err(NOT_A_BIGINT);
+      if (typeof (v as unknown) !== "bigint") return err(argumentType("integer", 0));
       if (v < 0n || v > max) return err({ kind: "InvalidVersion", reason: `version of ${bitsOf(v).toString()} bits is outside 0..${max.toString()}` });
       const out = new Uint8Array(width);
       let x = v;
@@ -279,7 +295,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
     decode: (bytes: Uint8Array): C<bigint> => {
       // within the key's width: longer bytes are refused by their length, uncopied
       const b = ownBytes(bytes, width);
-      if (b === undefined) return err(expected("a Uint8Array"));
+      if (b === undefined) return err(argumentType("bytes", 0));
       const got = typeof b === "number" ? b : b.length;
       if (typeof b === "number" || got !== width) return err({ kind: "InvalidVersion", reason: `a version key is ${width.toString()} bytes, got ${got.toString()}` });
       let v = 0n;
@@ -297,7 +313,7 @@ export const VersionKey = Object.freeze({
    * largest version is `2^63 - 1`, as for a JVM `Long`. A width that is not a number is a `TypeMismatch`.
    */
   unsignedLong(width: number): C<VersionKey<bigint>> {
-    if (typeof (width as unknown) !== "number") return err(NOT_A_NUMBER);
+    if (typeof (width as unknown) !== "number") return err(argumentType("number", 0));
     if (!Number.isInteger(width) || width < 1 || width > 8) return err({ kind: "InvalidVersion", reason: `a Long version key is 1..8 bytes, not ${width.toString()}` });
     return ok(bigEndian(width, width === 8 ? 2n ** 63n - 1n : 2n ** BigInt(8 * width) - 1n));
   },
@@ -311,7 +327,7 @@ export const VersionKey = Object.freeze({
    * is not bytes is one too, and bytes of another length are `InvalidVersion`, refused by their length, uncopied.
    */
   bytes(width: number): C<VersionKey<Uint8Array>> {
-    if (typeof (width as unknown) !== "number") return err(NOT_A_NUMBER);
+    if (typeof (width as unknown) !== "number") return err(argumentType("number", 0));
     if (!Number.isInteger(width) || width < 1 || width > trie.MAX_FIXED_BYTES) return err({ kind: "InvalidVersion", reason: `a bytes version key is 1..${trie.MAX_FIXED_BYTES.toString()} bytes, not ${width.toString()}` });
     return ok(bytesKey(width));
   },
@@ -322,7 +338,7 @@ function bytesKey(width: number): VersionKey<Uint8Array> {
   const own = (bytes: Uint8Array): C<Uint8Array> => {
     // a version read in longer than the width is kept as its length alone (ownVersion), refused here as the bytes were
     const b = Oversized.is(bytes) ? bytes.length : ownCopy(bytes, width);
-    if (b === undefined) return err(NOT_BYTES);
+    if (b === undefined) return err(argumentType("bytes", 0));
     const got = typeof b === "number" ? b : b.length;
     return typeof b === "number" || got !== width ? err({ kind: "InvalidVersion", reason: `a version key is ${width.toString()} bytes, got ${got.toString()}` }) : ok(b);
   };
@@ -332,9 +348,13 @@ function bytesKey(width: number): VersionKey<Uint8Array> {
   return key;
 }
 
-/** A caller's version key result, checked: a `Result` of its type, its error copied into one of this module's. */
+/**
+ * A caller's version key result, checked: a `Result` of its type, its error copied into one of this module's. What is
+ * not one is no result of the type the key's function must give (`ValueType` `callerResult`), as is a `TypeMismatch`
+ * whose reason is no schema reason: a reason that is one is kept as the snapshot core's reader makes of it.
+ */
 function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
-  const bad = expected("a version key's result to be a Result of its type");
+  const bad = valueType("callerResult");
   if (!isObject(r)) return err(bad);
   const isOk: unknown = readGuarded(r, "ok");
   // every read after the first guarded: a getter run by an earlier one may have revoked what is read next, and a
@@ -352,7 +372,10 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
   const kind: unknown = isError ? readGuarded(e, "kind") : undefined;
   const reason: unknown = isError ? readGuarded(e, "reason") : undefined;
   if (e === REVOKED || kind === REVOKED || reason === REVOKED) return err(bad);
-  if (kind === "TypeMismatch" && typeof reason === "string") return err(typeMismatch(reason));
+  if (kind === "TypeMismatch") {
+    const snapshot = readSchemaReason(reason);
+    return err(snapshot === undefined ? bad : typeMismatch(snapshot));
+  }
   return err({ kind: "InvalidVersion", reason: kind === "InvalidVersion" && typeof reason === "string" ? reason : "the version key refused the version" });
 }
 
@@ -362,9 +385,11 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
  * `encode` and `decode` are functions, each read once), as a frozen key whose every result is checked: an encoding
  * must be bytes of `width` (copied), a decoding any value. This module's own keys are used as they are.
  */
-function versionKeyArg<V>(x: unknown): Result<VersionKey<V>, TypeMismatch> {
+function versionKeyArg<V>(x: unknown, position: number): Result<VersionKey<V>, TypeMismatch> {
   if (isObject(x) && OWN_KEYS.has(x)) return ok(x as VersionKey<V>);
-  const bad = expected("a VersionKey");
+  const bad = argumentType("versionKey", position);
+  // a function of the key revoked since it was checked: the key, a hand-made encoder and decoder, misused
+  const revoked = misused("revokedFunction");
   if (!isObject(x)) return err(bad);
   const width: unknown = readGuarded(x, "width");
   const encode: unknown = readGuarded(x, "encode");
@@ -377,7 +402,7 @@ function versionKeyArg<V>(x: unknown): Result<VersionKey<V>, TypeMismatch> {
       encode: (v: V): C<Uint8Array> =>
         // checked again at each call: caller code may have revoked a Proxy of the function since
         isRevokedProxy(encode)
-          ? err(bad)
+          ? err(revoked)
           : keyResult(Reflect.apply(encode, x, [v]), (b) => {
               // measured before it is copied: an encoding of another width is refused, never copied whole
               const own = ownCopy(b, width);
@@ -387,10 +412,10 @@ function versionKeyArg<V>(x: unknown): Result<VersionKey<V>, TypeMismatch> {
         // exposed as the profile's versionKey: its input is a caller's too, so it passes core's boundary within the
         // key's width (owned, measured by its internal length) before the caller's decoder sees a copy of its own
         const own = ownCopy(b, width);
-        if (own === undefined) return err(expected("a Uint8Array"));
+        if (own === undefined) return err(argumentType("bytes", 0));
         const got = typeof own === "number" ? own : own.length;
         if (typeof own === "number" || got !== width) return err({ kind: "InvalidVersion", reason: `a version key is ${width.toString()} bytes, got ${got.toString()}` });
-        return isRevokedProxy(decode) ? err(bad) : keyResult(Reflect.apply(decode, x, [own]), (v) => v as V);
+        return isRevokedProxy(decode) ? err(revoked) : keyResult(Reflect.apply(decode, x, [own]), (v) => v as V);
       },
     }),
   );
@@ -528,9 +553,9 @@ type MeasuredChunk<V> =
 
 /** The profile's own checks of measured heads, for the reader and the replica. */
 let sameHeadOf!: <V>(p: VersionedTrie<V>, a: MeasuredHead<V>, b: MeasuredHead<V>) => C<boolean>;
-let rootOfHead!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>) => C<Uint8Array>;
+let rootOfHead!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>, as: (expected: HostType) => TypeMismatch) => C<Uint8Array>;
 let sizedHeadOf!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>) => R<Head<V>>;
-let decodeReaderChunk!: <V>(p: VersionedTrie<V>, bytes: Uint8Array, bound: CheckChunkSize) => C<SnapshotChunk<V>>;
+let decodeReaderChunk!: <V>(p: VersionedTrie<V>, bytes: unknown, bound: CheckChunkSize, refusal: TypeMismatch) => C<SnapshotChunk<V>>;
 
 /**
  * A version of `key`'s as it is read in or handed out. One of a `VersionKey.bytes` key is the caller's bytes until it
@@ -547,43 +572,51 @@ function ownVersion<V>(key: VersionKey<V>, v: V): V {
   return (typeof own === "object" ? own : typeof own === "number" ? measured(own) : v) as V;
 }
 
-/** A caller's head, its fields read once into a frozen copy: the version (checked when encoded) and two roots (copied). */
-function headArg<V>(x: unknown, what: string, p: VersionedTrie<V>): Result<MeasuredHead<V>, TypeMismatch> {
-  if (!isObject(x)) return err(expected(`${what} to be a Head`));
+/**
+ * A caller's head, its fields read once into a frozen copy: the version (checked when encoded) and two roots (copied).
+ * One that is not a head, or a part of it not of its type, is refused as the argument at `position` that is not
+ * `expected`: the head itself, or the argument that holds it (a proof, a chunk, a snapshot, a delta).
+ */
+function headArg<V>(x: unknown, expected: HostType, position: number, p: VersionedTrie<V>): Result<MeasuredHead<V>, TypeMismatch> {
+  if (!isObject(x)) return err(argumentType(expected, position));
   // each read guarded: a getter run by an earlier read may have revoked the head; a byte version copied as read
   const version: unknown = ownVersion(p.versionKey, readGuarded(x, "version"));
   // each root owned within the profile's size, else Oversized (never copied), which its size check refuses
   const stateRoot = digestField(readGuarded(x, "stateRoot"), p.hashing.size);
   const historyRoot = digestField(readGuarded(x, "historyRoot"), p.hashing.size);
-  if (stateRoot === undefined || historyRoot === undefined) return err(expected(`${what}'s roots to be Uint8Arrays`));
+  if (stateRoot === undefined || historyRoot === undefined) return err(argumentType(expected, position));
   return ok(Object.freeze({ version: version as V, stateRoot, historyRoot }));
 }
 
-/** An optional `TrieProof` field: absent (`undefined`), or one made by `trie.ts`. */
-function optionalProof(x: unknown, what: string): Result<trie.TrieProof | undefined, TypeMismatch> {
-  return x === undefined ? ok(undefined) : TRIE.isProof(x) ? ok(x) : err(expected(`${what} to be a TrieProof`));
+/** An optional `TrieProof` field: absent (`undefined`), or one made by `trie.ts`; anything else is `refusal`. */
+function optionalProof(x: unknown, refusal: TypeMismatch): Result<trie.TrieProof | undefined, TypeMismatch> {
+  return x === undefined ? ok(undefined) : TRIE.isProof(x) ? ok(x) : err(refusal);
 }
 
-/** A caller's proof, its fields read once into a frozen copy: a head, the top `TrieProof`, and the optional parts. */
-function proofArg<V>(x: unknown, p: VersionedTrie<V>): Result<MeasuredProof<V>, TypeMismatch> {
-  if (!isObject(x)) return err(expected("a VersionedTrieProof"));
-  const head = headArg<V>(readGuarded(x, "head"), "the proof's head", p);
+/**
+ * A caller's proof, the argument at `position`, its fields read once into a frozen copy: a head, the top `TrieProof`,
+ * and the optional parts. One that is not a proof, or a part of it not of its type, is a `versionedTrieProof` refusal.
+ */
+function proofArg<V>(x: unknown, p: VersionedTrie<V>, position: number): Result<MeasuredProof<V>, TypeMismatch> {
+  const bad = argumentType("versionedTrieProof", position);
+  if (!isObject(x)) return err(bad);
+  const head = headArg<V>(readGuarded(x, "head"), "versionedTrieProof", position, p);
   if (!head.ok) return head;
   const top: unknown = readGuarded(x, "top");
-  if (!TRIE.isProof(top)) return err(expected("the proof's top to be a TrieProof"));
-  const history = optionalProof(readGuarded(x, "history"), "the proof's history");
+  if (!TRIE.isProof(top)) return err(bad);
+  const history = optionalProof(readGuarded(x, "history"), bad);
   if (!history.ok) return history;
-  const state = optionalProof(readGuarded(x, "state"), "the proof's state");
+  const state = optionalProof(readGuarded(x, "state"), bad);
   if (!state.ok) return state;
   const atField: unknown = readGuarded(x, "at");
   let at: MeasuredAt<V> | undefined;
   if (atField !== undefined) {
-    if (!isObject(atField)) return err(expected("the proof's at to be an At"));
+    if (!isObject(atField)) return err(bad);
     const version: unknown = ownVersion(p.versionKey, readGuarded(atField, "version"));
     const s: unknown = readGuarded(atField, "stateRoot");
-    if (version === REVOKED || s === REVOKED) return err(expected("the proof's at to be an At"));
+    if (version === REVOKED || s === REVOKED) return err(bad);
     const stateRoot = s === undefined ? undefined : digestField(s, p.hashing.size);
-    if (s !== undefined && stateRoot === undefined) return err(expected("the proof's at.stateRoot to be a Uint8Array"));
+    if (s !== undefined && stateRoot === undefined) return err(bad);
     at = Object.freeze(stateRoot === undefined ? { version: version as V } : { version: version as V, stateRoot });
   }
   return ok(
@@ -597,37 +630,46 @@ function proofArg<V>(x: unknown, p: VersionedTrie<V>): Result<MeasuredProof<V>, 
   );
 }
 
-function entryArg(e: unknown, i: number): Result<readonly [StateKey, Value], TypeMismatch> {
-  const pair = readPair(e);
-  if (pair === undefined) return err(expectedAt("a [StateKey, Value] array", i));
-  const k: unknown = readGuarded(pair, 0);
-  const v: unknown = readGuarded(pair, 1);
-  return isKey(k) && isValue(v) ? ok([k, v] as const) : err(expectedAt("a [StateKey, Value] array", i));
-}
+/** A `[StateKey, Value]` entry of a caller's chunk, snapshot or delta; one not of its type is `refusal`, the whole argument's. */
+const entryArg =
+  (refusal: TypeMismatch) =>
+  (e: unknown): Result<readonly [StateKey, Value], TypeMismatch> => {
+    const pair = readPair(e);
+    if (pair === undefined) return err(refusal);
+    const k: unknown = readGuarded(pair, 0);
+    const v: unknown = readGuarded(pair, 1);
+    return isKey(k) && isValue(v) ? ok([k, v] as const) : err(refusal);
+  };
 
-function versionArg<V>(e: unknown, i: number, p: VersionedTrie<V>): Result<readonly [V, Measured], TypeMismatch> {
-  const pair = readPair(e);
-  if (pair === undefined) return err(expectedAt("a [version, Uint8Array] array", i));
-  // Copy the version and root as read, within their bounds, before another getter can change them.
-  const version: unknown = ownVersion(p.versionKey, readGuarded(pair, 0));
-  const root = digestField(readGuarded(pair, 1), p.hashing.size);
-  return root === undefined || version === REVOKED ? err(expectedAt("a [version, Uint8Array] array", i)) : ok([version as V, root] as const);
-}
+/** A `[version, root]` entry of a caller's chunk or snapshot; one not of its type is `refusal`, the whole argument's. */
+const versionArg =
+  <V>(p: VersionedTrie<V>, refusal: TypeMismatch) =>
+  (e: unknown): Result<readonly [V, Measured], TypeMismatch> => {
+    const pair = readPair(e);
+    if (pair === undefined) return err(refusal);
+    // Copy the version and root as read, within their bounds, before another getter can change them.
+    const version: unknown = ownVersion(p.versionKey, readGuarded(pair, 0));
+    const root = digestField(readGuarded(pair, 1), p.hashing.size);
+    return root === undefined || version === REVOKED ? err(refusal) : ok([version as V, root] as const);
+  };
 
-/** {@link VersionedTrie.checkValue} of a key and a value already checked to be of their types. */
-function checkedValueLength(key: StateKey, value: Value): R<number> {
+/**
+ * {@link VersionedTrie.checkValue} of a key and a value already checked to be of their types: core's `TypeMismatch`,
+ * which a checked value never meets, would be passed on as it is.
+ */
+function checkedValueLength(key: StateKey, value: Value): C<number> {
   const what = `the value of ${key.preview().short()}`;
   if (value.depth > MAX_VALUE_DEPTH) return err({ kind: "TooDeep", what, depth: value.depth, limit: MAX_VALUE_DEPTH });
   const length = cbor.encodedLengthWithin(value, MAX_VALUE_BYTES);
   if (length.ok) return length;
-  return length.error.kind === "TooLarge" ? err({ kind: "TooLarge", what, limit: MAX_VALUE_BYTES }) : malformed(`${what}: ${length.error.reason}`);
+  return length.error.kind === "TooLarge" ? err({ kind: "TooLarge", what, limit: MAX_VALUE_BYTES }) : err(length.error);
 }
 
 /** An entry of a verified listing: a state key and its value hash. */
 export type StateEntry = readonly [StateKey, Uint8Array];
 
 let createState!: (p: trie.VerifiedTrieProof, h: trie.TrieHashing) => VerifiedState;
-const NOT_A_STATE = expected("a VerifiedState");
+const notAState = (): TypeMismatch => receiverType("verifiedState");
 
 /** A state proof checked against its state root: what it shows about keys, namespaces and ranges. */
 export class VerifiedState {
@@ -647,8 +689,8 @@ export class VerifiedState {
 
   /** The key's value hash, or `null` if it is proven absent; not covered is an error. What is not a `StateKey` is a `TypeMismatch`. */
   lookup(key: StateKey): C<Uint8Array | null> {
-    if (!STATE.has(this)) return err(NOT_A_STATE);
-    const k = keyArg(key);
+    if (!STATE.has(this)) return err(notAState());
+    const k = keyArg(key, 0);
     return k.ok ? this.#lookup(k.value) : k;
   }
 
@@ -673,10 +715,10 @@ export class VerifiedState {
    * `null` nor a canonical value (an object posing as a null value included), is a `TypeMismatch`, never a claim.
    */
   holds(key: StateKey, value: Value | null): C<boolean> {
-    if (!STATE.has(this)) return err(NOT_A_STATE);
-    const k = keyArg(key);
+    if (!STATE.has(this)) return err(notAState());
+    const k = keyArg(key, 0);
     if (!k.ok) return k;
-    const v = value === null ? ok(null) : valueArg(value);
+    const v = value === null ? ok(null) : valueArg(value, 1);
     if (!v.ok) return v;
     const l = this.#lookup(k.value);
     if (!l.ok) return l;
@@ -684,22 +726,22 @@ export class VerifiedState {
     if (l.value === null || claimed === null) return ok(l.value === null && claimed === null);
     if (!checkedValueLength(k.value, claimed).ok) return ok(false);
     const h = TRIE.valueHash(this.#hashing, claimed);
-    return h.ok ? ok(bytesEqual(l.value, h.value)) : viaTrie(h);
+    return h.ok ? ok(bytesEqual(l.value, h.value)) : viaTrieHash(h);
   }
 
   /** Every entry under the namespace, complete; what is not a `StateNamespace` is a `TypeMismatch`. */
   namespace(ns: StateNamespace): C<readonly StateEntry[]> {
-    if (!STATE.has(this)) return err(NOT_A_STATE);
-    if (!isNamespace(ns)) return err(expected("a StateNamespace"));
+    if (!STATE.has(this)) return err(notAState());
+    if (!isNamespace(ns)) return err(argumentType("stateNamespace", 0));
     return keyed(`namespace ${ns.preview().short()}`, TRIE.prefix(this.#proof, ns.prefix()));
   }
 
   /** Every entry in `[from, until)`, complete; no `until` is unbounded. Bounds that are not `StateKey`s are a `TypeMismatch`. */
   range(from: StateKey, until?: StateKey): C<readonly StateEntry[]> {
-    if (!STATE.has(this)) return err(NOT_A_STATE);
-    const f = keyArg(from);
+    if (!STATE.has(this)) return err(notAState());
+    const f = keyArg(from, 0);
     if (!f.ok) return f;
-    const u = until === undefined ? ok(undefined) : keyArg(until);
+    const u = until === undefined ? ok(undefined) : keyArg(until, 1);
     if (!u.ok) return u;
     return keyed(`range [${f.value.preview().short()}, ${u.value?.preview().short() ?? ""})`, TRIE.range(this.#proof, f.value.bytes(), u.value?.bytes()));
   }
@@ -723,10 +765,10 @@ const sameEntries = (listing: readonly trie.TrieEntry[], expected: readonly trie
 
 let isProfile!: (x: unknown) => x is VersionedTrie<unknown>;
 /** The refusal of a profile method called on a profile built by calling the constructor from outside. */
-const NOT_A_PROFILE = expected("a VersionedTrie");
+const notAProfile = (): TypeMismatch => receiverType("versionedTrie");
 
 /** `x` if it is a {@link VersionedTrie} made by `VersionedTrie.of` (a private-brand check). */
-const profileArg = <V>(x: unknown): Result<VersionedTrie<V>, TypeMismatch> => (isProfile(x) ? ok(x as VersionedTrie<V>) : err(expected("a VersionedTrie")));
+const profileArg = <V>(x: unknown, position: number): Result<VersionedTrie<V>, TypeMismatch> => (isProfile(x) ? ok(x as VersionedTrie<V>) : err(argumentType("versionedTrie", position)));
 
 /**
  * A versioned trie's verification profile: the hash algorithm and the version key, both part of what a verifier
@@ -756,9 +798,9 @@ export class VersionedTrie<V> {
   static {
     isProfile = (x): x is VersionedTrie<unknown> => PROFILE.has(x);
     sameHeadOf = (p, a, b) => p.#sameHead(a, b);
-    rootOfHead = (p, h) => p.#root(h);
+    rootOfHead = (p, h, as) => p.#root(h, as);
     sizedHeadOf = (p, h) => p.#sizedHead(h);
-    decodeReaderChunk = (p, bytes, bound) => p.#decodeChunkArg(bytes, bound);
+    decodeReaderChunk = (p, bytes, bound, refusal) => p.#decodeChunkArg(bytes, bound, refusal);
   }
 
   /**
@@ -767,9 +809,9 @@ export class VersionedTrie<V> {
    * `TypeMismatch`; a caller's version key is wrapped so that what it returns is checked (see {@link VersionKey}).
    */
   static of<V>(algorithm: HashAlgorithm, versionKey: VersionKey<V>): C<VersionedTrie<V>> {
-    const a = algorithmArg(algorithm);
+    const a = algorithmArg(algorithm, 0);
     if (!a.ok) return a;
-    const k = versionKeyArg<V>(versionKey);
+    const k = versionKeyArg<V>(versionKey, 1);
     if (!k.ok) return k;
     const hashing = trie.TrieHashing.of(a.value);
     const top = trie.KeyMode.fixed(1);
@@ -782,16 +824,16 @@ export class VersionedTrie<V> {
 
   /** The hash a trie commits for a value: `valueHash(commit(v))`; one too large to commit is `Trie.TooLarge`. */
   valueHash(value: Value): C<Uint8Array> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const v = valueArg(value);
-    return v.ok ? viaTrie(TRIE.valueHash(this.hashing, v.value)) : v;
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const v = valueArg(value, 0);
+    return v.ok ? viaTrieHash(TRIE.valueHash(this.hashing, v.value)) : v;
   }
 
   /** The hash a trie commits for a byte string: the top trie's slots and the history trie's state roots. */
   bytesHash(b: Uint8Array): Result<Uint8Array, TypeMismatch> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
+    if (!PROFILE.has(this)) return err(notAProfile());
     // a byte string of any length is committed
-    const bytes = bytesArg(b);
+    const bytes = bytesArg(b, 0);
     return bytes.ok ? ok(TRIE.bytesHash(this.hashing, bytes.value)) : bytes;
   }
 
@@ -806,10 +848,10 @@ export class VersionedTrie<V> {
    * is not a `StateKey`, or a value that is not a canonical value, is a `TypeMismatch`, before either is read.
    */
   checkValue(key: StateKey, value: Value): C<undefined> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const k = keyArg(key);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const k = keyArg(key, 0);
     if (!k.ok) return k;
-    const v = valueArg(value);
+    const v = valueArg(value, 1);
     if (!v.ok) return v;
     const checked = checkedValueLength(k.value, v.value);
     return checked.ok ? ok(undefined) : checked;
@@ -817,13 +859,14 @@ export class VersionedTrie<V> {
 
   /** The root a head commits to: the top trie of `0x00 -> vkey`, `0x01 -> stateRoot`, `0x02 -> historyRoot`. */
   root(head: Head<V>): C<Uint8Array> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const h = headArg<V>(head, "the head", this);
-    return h.ok ? this.#root(h.value) : h;
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const h = headArg<V>(head, "versionedHead", 0, this);
+    return h.ok ? this.#root(h.value, () => argumentType("versionedHead", 0)) : h;
   }
 
-  #root(head: MeasuredHead<V>): C<Uint8Array> {
-    const vkey = this.versionKey.encode(head.version);
+  /** `head`'s root, a version its key refuses as the caller's argument `as` names it. */
+  #root(head: MeasuredHead<V>, as?: (expected: HostType) => TypeMismatch): C<Uint8Array> {
+    const vkey = asArgument(this.versionKey.encode(head.version), as);
     if (!vkey.ok) return vkey;
     const sized = this.#sizedHead(head);
     return sized.ok ? this.#rootOf(vkey.value, sized.value) : sized;
@@ -854,17 +897,18 @@ export class VersionedTrie<V> {
 
   /** Whether two heads are equal: the same version key and roots. Heads are checked as {@link root} checks one. */
   sameHead(a: Head<V>, b: Head<V>): C<boolean> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const x = headArg<V>(a, "the first head", this);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const x = headArg<V>(a, "versionedHead", 0, this);
     if (!x.ok) return x;
-    const y = headArg<V>(b, "the second head", this);
-    return y.ok ? this.#sameHead(x.value, y.value) : y;
+    const y = headArg<V>(b, "versionedHead", 1, this);
+    return y.ok ? this.#sameHead(x.value, y.value, () => argumentType("versionedHead", 0), () => argumentType("versionedHead", 1)) : y;
   }
 
-  #sameHead(ma: MeasuredHead<V>, mb: MeasuredHead<V>): C<boolean> {
-    const ka = this.versionKey.encode(ma.version);
+  /** Whether two heads are the same, a version its key refuses as the caller's argument `asA` or `asB` names it. */
+  #sameHead(ma: MeasuredHead<V>, mb: MeasuredHead<V>, asA?: (expected: HostType) => TypeMismatch, asB?: (expected: HostType) => TypeMismatch): C<boolean> {
+    const ka = asArgument(this.versionKey.encode(ma.version), asA);
     if (!ka.ok) return ka;
-    const kb = this.versionKey.encode(mb.version);
+    const kb = asArgument(this.versionKey.encode(mb.version), asB);
     if (!kb.ok) return kb;
     const a = this.#sizedHead(ma);
     if (!a.ok) return a;
@@ -891,8 +935,8 @@ export class VersionedTrie<V> {
 
   /** A head from its canonical value (`versioned-trie-head`); one heavier than `MAX_PROOF_WEIGHT` is `Malformed`. */
   decodeHead(value: Value): C<Head<V>> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const v = valueArg(value);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const v = valueArg(value, 0);
     if (!v.ok) return v;
     const w = decodeInput(models.versionedTrie.VersionedTrieHead, v.value);
     return w.ok ? this.#fromWireHead(w.value) : malformed(describeFailure(w.error));
@@ -900,10 +944,10 @@ export class VersionedTrie<V> {
 
   /** A head's canonical value; a head is checked as {@link root} checks one. */
   encodeHead(head: Head<V>): C<Value> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const h = headArg<V>(head, "the head", this);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const h = headArg<V>(head, "versionedHead", 0, this);
     if (!h.ok) return h;
-    const v = this.versionKey.encode(h.value.version);
+    const v = asArgument(this.versionKey.encode(h.value.version), () => argumentType("versionedHead", 0));
     if (!v.ok) return v;
     const sized = this.#sizedHead(h.value);
     if (!sized.ok) return sized;
@@ -914,8 +958,8 @@ export class VersionedTrie<V> {
   /** A proof from its canonical value (`versioned-trie-proof`); one heavier than `MAX_PROOF_WEIGHT` is `Malformed`. */
   decodeProof(value: Value): C<VersionedTrieProof<V>> {
     // a profile built by calling the constructor from outside holds the caller's hashing and modes: it never mints a proof
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const v = valueArg(value);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const v = valueArg(value, 0);
     if (!v.ok) return v;
     const w = decodeInput(models.versionedTrie.VersionedTrieProof, v.value);
     if (!w.ok) return malformed(describeFailure(w.error));
@@ -952,8 +996,8 @@ export class VersionedTrie<V> {
    * refused before it is decoded (its values are its own, so the whole delta is bounded).
    */
   decodeDelta(value: Value): C<Delta<V>> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const v = valueArg(value);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const v = valueArg(value, 0);
     if (!v.ok) return v;
     const w = decodeInput(models.versionedTrie.VersionedTrieDelta, v.value);
     if (!w.ok) return malformed(describeFailure(w.error));
@@ -981,14 +1025,15 @@ export class VersionedTrie<V> {
    * not a `Uint8Array` is a `TypeMismatch`; the bytes are measured by their internal length.
    */
   decodeChunk(bytes: Uint8Array): C<SnapshotChunk<V>> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
+    if (!PROFILE.has(this)) return err(notAProfile());
     return this.#decodeChunkArg(bytes);
   }
 
-  #decodeChunkArg(bytes: Uint8Array, bound?: CheckChunkSize): C<SnapshotChunk<V>> {
+  /** {@link decodeChunk} of a caller's bytes: what is not bytes is `refusal` (the call's argument 0 unless given). */
+  #decodeChunkArg(bytes: unknown, bound?: CheckChunkSize, refusal: TypeMismatch = argumentType("bytes", 0)): C<SnapshotChunk<V>> {
     // within the chunk bound: a longer chunk is refused by its length, uncopied
     const b = ownBytes(bytes, MAX_CHUNK_BYTES);
-    if (b === undefined) return err(NOT_BYTES);
+    if (b === undefined) return err(refusal);
     return typeof b === "number" ? err({ kind: "TooLarge", what: "a snapshot chunk", limit: MAX_CHUNK_BYTES }) : this.#decodeChunk(b, bound);
   }
 
@@ -1036,8 +1081,8 @@ export class VersionedTrie<V> {
   #args(root: unknown, proof: unknown): C<readonly [Uint8Array, MeasuredProof<V>]> {
     // the trusted root copied first: the proof's getters, and a caller's version key later, are caller code
     const r = digestField(root, this.hashing.size);
-    if (r === undefined) return err(NOT_BYTES);
-    const p = proofArg<V>(proof, this);
+    if (r === undefined) return err(argumentType("bytes", 0));
+    const p = proofArg<V>(proof, this, 1);
     if (!p.ok) return p;
     const t = trustedRoot(r, this.hashing.size);
     return t.ok ? ok([t.value, p.value]) : t;
@@ -1048,13 +1093,13 @@ export class VersionedTrie<V> {
    * proof's fields are read: a proof's getter (caller code) cannot change the query, which is only ever used as these
    * bytes from then on.
    */
-  #asking(root: unknown, u: V): C<readonly [Uint8Array, Uint8Array]> {
+  #asking(root: unknown, u: V, uAt: number): C<readonly [Uint8Array, Uint8Array]> {
     const r = digestField(root, this.hashing.size);
-    if (r === undefined) return err(NOT_BYTES);
+    if (r === undefined) return err(argumentType("bytes", 0));
     // the root's width before the version's encoding: each caller argument's shape in order (conformance.md section 5)
     const t = trustedRoot(r, this.hashing.size);
     if (!t.ok) return t;
-    const k = this.versionKey.encode(u);
+    const k = asArgument(this.versionKey.encode(u), (expected) => argumentType(expected, uAt));
     return k.ok ? ok([t.value, k.value]) : k;
   }
 
@@ -1065,7 +1110,7 @@ export class VersionedTrie<V> {
   #bind(root: Uint8Array, proof: MeasuredProof<V>): C<{ readonly head: Head<V>; readonly vkey: Uint8Array }> {
     // the head's version encoded once: its root, its slot and every history check after use these bytes, so a version
     // (a caller's object, a Proxy) is never read again
-    const encoded = this.versionKey.encode(proof.head.version);
+    const encoded = asArgument(this.versionKey.encode(proof.head.version), () => argumentType("versionedTrieProof", 1));
     if (!encoded.ok) return encoded;
     const vkey = encoded.value;
     // a head binds only with roots of the profile's size (the wire form refuses others after the version)
@@ -1099,7 +1144,7 @@ export class VersionedTrie<V> {
   #asked(proof: MeasuredProof<V>, ukey: Uint8Array): C<MeasuredAt<V>> {
     const at = proof.at;
     if (at === undefined) return malformed("the proof names no version");
-    const a = this.versionKey.encode(at.version);
+    const a = asArgument(this.versionKey.encode(at.version), () => argumentType("versionedTrieProof", 1));
     if (!a.ok) return a;
     return bytesEqual(a.value, ukey) ? ok(at) : malformed(`the proof is about version ${toHexOf(a.value)}, not ${toHexOf(ukey)}`);
   }
@@ -1133,7 +1178,7 @@ export class VersionedTrie<V> {
    * `Uint8Array`, or a proof that is not a `VersionedTrieProof` (its fields read once each), is a `TypeMismatch`.
    */
   verifyHead(root: Uint8Array, proof: VersionedTrieProof<V>): C<Head<V>> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
+    if (!PROFILE.has(this)) return err(notAProfile());
     const a = this.#args(root, proof);
     if (!a.ok) return a;
     const [r, p] = a.value;
@@ -1151,7 +1196,7 @@ export class VersionedTrie<V> {
 
   /** Rule 2: a proof about the current state, checked against the head's state root. Arguments as {@link verifyHead}. */
   verifyState(root: Uint8Array, proof: VersionedTrieProof<V>): C<VerifiedState> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
+    if (!PROFILE.has(this)) return err(notAProfile());
     const a = this.#args(root, proof);
     if (!a.ok) return a;
     const [r, p] = a.value;
@@ -1167,11 +1212,11 @@ export class VersionedTrie<V> {
    * {@link verifyHead}; `u` is checked by the version key.
    */
   verifyVersion(root: Uint8Array, proof: VersionedTrieProof<V>, u: V): C<Uint8Array | null> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const q = this.#asking(root, u);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const q = this.#asking(root, u, 2);
     if (!q.ok) return q;
     const [r, ukey] = q.value;
-    const p = proofArg<V>(proof, this);
+    const p = proofArg<V>(proof, this, 1);
     if (!p.ok) return p;
     const bound = this.#bind(r, p.value);
     return bound.ok ? this.#versionRoot(bound.value.head, p.value, ukey) : bound;
@@ -1179,11 +1224,11 @@ export class VersionedTrie<V> {
 
   /** Rule 4: the state of a past version `u`, its root taken from the history trie. Arguments as {@link verifyVersion}. */
   verifyHistoricalKey(root: Uint8Array, proof: VersionedTrieProof<V>, u: V): C<VerifiedState> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const q = this.#asking(root, u);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const q = this.#asking(root, u, 2);
     if (!q.ok) return q;
     const [r, ukey] = q.value;
-    const p = proofArg<V>(proof, this);
+    const p = proofArg<V>(proof, this, 1);
     if (!p.ok) return p;
     const bound = this.#bind(r, p.value);
     if (!bound.ok) return bound;
@@ -1199,23 +1244,23 @@ export class VersionedTrie<V> {
    * Arguments as {@link verifyVersion}; `claimed` must be an array of `[version, Uint8Array]` arrays (read by index).
    */
   verifyVersions(root: Uint8Array, proof: VersionedTrieProof<V>, from: V, until: V | null, claimed: readonly (readonly [V, Uint8Array])[]): C<boolean> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
+    if (!PROFILE.has(this)) return err(notAProfile());
     // the trusted root copied and the query encoded before anything else is read: the claims' and the proof's getters
     // are caller code, and from here the query is only these bytes
-    const q = this.#asking(root, from);
+    const q = this.#asking(root, from, 2);
     if (!q.ok) return q;
     const [r, fk] = q.value;
-    const uk = until === null ? ok(undefined) : this.versionKey.encode(until);
+    const uk = until === null ? ok(undefined) : asArgument(this.versionKey.encode(until), (expected) => argumentType(expected, 3));
     if (!uk.ok) return uk;
     // each claim's version encoded as soon as it is read, before its root or a later claim is read (their getters, or
     // the proof's, may change a version object read before), and its root copied: only these bytes are compared
-    const claims = readArray(claimed, "an array of [version, Uint8Array] claims", (e, i): C<trie.TrieEntry | null> => {
-      const bad = err(expectedAt("a [version, Uint8Array] array", i));
+    const claims = readArray(claimed, "array", 4, (e, i): C<trie.TrieEntry | null> => {
+      const bad = err(argumentType("versionRoot", 4, i));
       const pair = readPair(e);
       if (pair === undefined) return bad;
       const version: unknown = readGuarded(pair, 0);
       if (version === REVOKED) return bad;
-      const k = this.versionKey.encode(version as V);
+      const k = asArgument(this.versionKey.encode(version as V), () => argumentType("versionRoot", 4, i));
       if (!k.ok) return k;
       // hashed only if it is a digest of the profile's size: any other claim of a root matches no listing
       const s = digestField(readGuarded(pair, 1), this.hashing.size);
@@ -1226,7 +1271,7 @@ export class VersionedTrie<V> {
     const sizedClaims = claims.value.filter((c): c is trie.TrieEntry => c !== null);
     // a claim whose root is not a digest of the profile's size is never the listing (decided after the proof's checks)
     const unmatched = sizedClaims.length !== claims.value.length;
-    const p = proofArg<V>(proof, this);
+    const p = proofArg<V>(proof, this, 1);
     if (!p.ok) return p;
     const bound = this.#bind(r, p.value);
     if (!bound.ok) return bound;
@@ -1242,11 +1287,11 @@ export class VersionedTrie<V> {
    * `t`. The history part lists `[vkey(p), vkey(t) || 0x00)` as exactly `p`. Arguments as {@link verifyVersion}.
    */
   verifyAsOf(root: Uint8Array, proof: VersionedTrieProof<V>, t: V): C<{ readonly version: V; readonly stateRoot: Uint8Array } | null> {
-    if (!PROFILE.has(this)) return err(NOT_A_PROFILE);
-    const q = this.#asking(root, t);
+    if (!PROFILE.has(this)) return err(notAProfile());
+    const q = this.#asking(root, t, 2);
     if (!q.ok) return q;
     const [r, tkey] = q.value;
-    const pa = proofArg<V>(proof, this);
+    const pa = proofArg<V>(proof, this, 1);
     if (!pa.ok) return pa;
     const p = pa.value;
     const b = this.#bind(r, p);
@@ -1256,7 +1301,7 @@ export class VersionedTrie<V> {
     const bound = concatBytes([tkey, Uint8Array.of(0)]);
     let found: { readonly pkey: Uint8Array; readonly version: V; readonly stateRoot: Measured } | undefined;
     if (p.at !== undefined) {
-      const pkey = this.versionKey.encode(p.at.version);
+      const pkey = asArgument(this.versionKey.encode(p.at.version), () => argumentType("versionedTrieProof", 1));
       if (!pkey.ok) return pkey;
       const s = p.at.stateRoot;
       if (s === undefined) return malformed("an as-of answer names its state root");
@@ -1292,30 +1337,36 @@ function budgetArg(budget: unknown): Result<SnapshotBudget, InvalidSnapshotBudge
   return ok({ items, bytes });
 }
 
-/** A caller's chunk, its fields read once into a frozen copy: its kind, then its head, entries or versions. */
-function chunkArg<V>(x: unknown, p: VersionedTrie<V>, bound: CheckChunkSize): C<MeasuredChunk<V>> {
-  if (!isObject(x)) return err(expected("a SnapshotChunk"));
+/**
+ * A caller's chunk, the argument at `position`, its fields read once into a frozen copy: its kind, then its head,
+ * entries or versions. One that is not a chunk, or a part of it not of its type, is a `snapshotChunk` refusal.
+ */
+function chunkArg<V>(x: unknown, p: VersionedTrie<V>, bound: CheckChunkSize, position: number): C<MeasuredChunk<V>> {
+  const bad = argumentType("snapshotChunk", position);
+  if (!isObject(x)) return err(bad);
   const kind: unknown = readGuarded(x, "kind");
   switch (kind) {
     case "head": {
-      const head = headArg<V>(readGuarded(x, "head"), "the chunk's head", p);
+      const head = headArg<V>(readGuarded(x, "head"), "snapshotChunk", position, p);
       return head.ok ? ok(Object.freeze({ kind, head: head.value })) : head;
     }
     case "state": {
-      const entries = readArray<readonly [StateKey, Value], VersionedRefusal>(readGuarded(x, "entries"), "the chunk's entries", entryArg, (n) => bound(kind, n));
+      const entries = readArray<readonly [StateKey, Value], VersionedRefusal>(readGuarded(x, "entries"), "snapshotChunk", position, entryArg(bad), (n) => bound(kind, n));
       return entries.ok ? ok(Object.freeze({ kind, entries: entries.value })) : entries;
     }
     case "history": {
-      const versions = readArray<readonly [V, Measured], VersionedRefusal>(readGuarded(x, "versions"), "the chunk's versions", (e, i) => versionArg(e, i, p), (n) => bound(kind, n));
+      const versions = readArray<readonly [V, Measured], VersionedRefusal>(readGuarded(x, "versions"), "snapshotChunk", position, versionArg(p, bad), (n) => bound(kind, n));
       return versions.ok ? ok(Object.freeze({ kind, versions: versions.value })) : versions;
     }
     default:
-      return err(expected("a SnapshotChunk of kind head, state or history"));
+      return err(bad);
   }
 }
 
-const NOT_A_READER = expected("a SnapshotReader");
+const notAReader = (): TypeMismatch => receiverType("snapshotReader");
 let feedSnapshot!: <V>(r: SnapshotReader<V>, snapshot: unknown) => C<Replica<V>>;
+/** {@link SnapshotReader.feedBytes} of a reader `start` made, bytes that are not bytes refused as `refusal`. */
+let feedBytesAt!: <V>(r: SnapshotReader<V>, bytes: unknown, refusal: TypeMismatch) => C<SnapshotReader<V>>;
 
 type KeyedVersion<V> = readonly [version: V, stateRoot: Uint8Array, key: Uint8Array];
 type BufferedData<V> =
@@ -1370,6 +1421,10 @@ export class SnapshotReader<V> {
 
   static {
     feedSnapshot = (r, snapshot) => r.#feedSnapshot(snapshot);
+    feedBytesAt = (r, bytes, refusal) => {
+      const c = decodeReaderChunk(r.profile, bytes, (kind, length) => r.#checkChunkSize(kind, length), refusal);
+      return c.ok ? r.#feed(c.value) : c;
+    };
     // one list of accepted chunks: a feed keeps it, or appends one node whose previous is the list it had
     provideReaderShares(
       (next, previous) =>
@@ -1386,9 +1441,9 @@ export class SnapshotReader<V> {
   static start<V>(profile: VersionedTrie<V>, trusted: Head<V>, budget: SnapshotBudget): Result<SnapshotReader<V>, SnapshotReadRefusal> {
     const b = budgetArg(budget);
     if (!b.ok) return b;
-    const p = profileArg<V>(profile);
+    const p = profileArg<V>(profile, 0);
     if (!p.ok) return p;
-    const h = headArg<V>(trusted, "the trusted head", p.value);
+    const h = headArg<V>(trusted, "versionedHead", 1, p.value);
     if (!h.ok) return h;
     // the reader keeps the trusted head: only one with roots of the profile's size (Malformed otherwise)
     const sized = sizedHeadOf(p.value, h.value);
@@ -1423,16 +1478,16 @@ export class SnapshotReader<V> {
 
   /** Decodes and feeds one chunk of canonical CBOR within the reader's remaining budget. */
   feedBytes(bytes: Uint8Array): C<SnapshotReader<V>> {
-    if (!READER.has(this)) return err(NOT_A_READER);
-    const c = decodeReaderChunk(this.profile, bytes, (kind, length) => this.#checkChunkSize(kind, length));
+    if (!READER.has(this)) return err(notAReader());
+    const c = decodeReaderChunk(this.profile, bytes, (kind, length) => this.#checkChunkSize(kind, length), argumentType("bytes", 0));
     return c.ok ? this.#feed(c.value) : c;
   }
 
   /** Feeds one chunk; one that is not a `SnapshotChunk` (its fields read once into a copy) is a `TypeMismatch`. */
   feed(chunk: SnapshotChunk<V>): C<SnapshotReader<V>> {
-    if (!READER.has(this)) return err(NOT_A_READER);
+    if (!READER.has(this)) return err(notAReader());
     // a caller's array is not walked past a refusal its length alone shows: the chunk's count, then the item total
-    const c = chunkArg<V>(chunk, this.profile, (kind, length) => this.#checkChunkSize(kind, length) ?? this.#overBudget("items", length));
+    const c = chunkArg<V>(chunk, this.profile, (kind, length) => this.#checkChunkSize(kind, length) ?? this.#overBudget("items", length), 0);
     return c.ok ? this.#feed(c.value) : c;
   }
 
@@ -1507,26 +1562,28 @@ export class SnapshotReader<V> {
     });
   }
 
+  /** Feeds a caller's whole snapshot, argument 2 of `Replica.fromSnapshot`: one not of its type, or a part, is a `snapshot` refusal. */
   #feedSnapshot(snapshot: unknown): C<Replica<V>> {
-    if (!isObject(snapshot)) return err(expected("a Snapshot"));
-    const head = headArg<V>(readGuarded(snapshot, "head"), "the snapshot's head", this.profile);
+    const bad = argumentType("snapshot", 2);
+    if (!isObject(snapshot)) return err(bad);
+    const head = headArg<V>(readGuarded(snapshot, "head"), "snapshot", 2, this.profile);
     if (!head.ok) return head;
     // An in-memory snapshot's head is a claim. Check its entries against the caller's trusted head.
     const state = SnapshotReader.#feedArray(
       this.#next({ stage: "state" }),
       readGuarded(snapshot, "entries"),
-      "the snapshot's entries",
+      bad,
       "state",
-      entryArg,
+      entryArg(bad),
       (entries) => ({ kind: "state", entries }),
     );
     if (!state.ok) return state;
     const history = SnapshotReader.#feedArray(
       state.value,
       readGuarded(snapshot, "history"),
-      "the snapshot's history",
+      bad,
       "history",
-      (e, i) => versionArg(e, i, this.profile),
+      versionArg(this.profile, bad),
       (versions) => ({ kind: "history", versions }),
     );
     return history.ok ? history.value.finish() : history;
@@ -1535,21 +1592,22 @@ export class SnapshotReader<V> {
   static #feedArray<V, T>(
     initial: SnapshotReader<V>,
     x: unknown,
-    what: string,
+    refusal: TypeMismatch,
     kind: DataChunkKind,
     item: (e: unknown, i: number) => Result<T, TypeMismatch>,
     chunk: (items: readonly T[]) => MeasuredChunk<V>,
   ): C<SnapshotReader<V>> {
-    if (!isArrayGuarded(x)) return err(expected(what));
+    if (!isArrayGuarded(x)) return err(refusal);
     const length = readGuarded(x, "length");
-    if (!isArrayLength(length)) return err(expected(what));
+    if (!isArrayLength(length)) return err(refusal);
     let reader = initial;
     for (let start = 0; start < length; start += MAX_CHUNK_ENTRIES) {
       const end = Math.min(start + MAX_CHUNK_ENTRIES, length);
       // a caller's array is not walked past a refusal its length alone shows: the chunk's count, then the item total
       const outside = reader.#checkChunkSize(kind, end - start) ?? reader.#overBudget("items", end - start);
       if (outside !== undefined) return err(outside);
-      const items = readArrayItems(x, what, item, start, end);
+      // the snapshot's own refusal for a revoked array: readArrayItems names it as the snapshot, argument 2
+      const items = readArrayItems(x, "snapshot", 2, item, start, end);
       if (!items.ok) return items;
       const fed = reader.#feed(chunk(items.value));
       if (!fed.ok) return fed;
@@ -1560,7 +1618,7 @@ export class SnapshotReader<V> {
 
   /** Rebuilds both roots and returns the replica after they match the trusted head. */
   finish(): C<Replica<V>> {
-    if (!READER.has(this)) return err(NOT_A_READER);
+    if (!READER.has(this)) return err(notAReader());
     if (this.#progress.stage !== "done") return malformed("snapshot: it ends before the head version");
     const chunks: BufferedData<V>[] = [];
     for (let chunk = this.#progress.chunks; chunk !== undefined; chunk = chunk.previous) chunks.push(chunk.data);
@@ -1600,22 +1658,26 @@ function holds(keys: readonly Uint8Array[], key: Uint8Array): boolean {
   return false;
 }
 
-/** A caller's delta, its fields read once into a frozen copy: an optional parent head, a head, upserts and removes. */
-function deltaArg<V>(x: unknown, p: VersionedTrie<V>): Result<MeasuredDelta<V>, TypeMismatch> {
-  if (!isObject(x)) return err(expected("a Delta"));
+/**
+ * A caller's delta, the argument at `position`, its fields read once into a frozen copy: an optional parent head, a
+ * head, upserts and removes. One that is not a delta, or a part of it not of its type, is a `delta` refusal.
+ */
+function deltaArg<V>(x: unknown, p: VersionedTrie<V>, position: number): Result<MeasuredDelta<V>, TypeMismatch> {
+  const bad = argumentType("delta", position);
+  if (!isObject(x)) return err(bad);
   const parentField: unknown = readGuarded(x, "parent");
-  const parent = parentField === undefined ? ok(undefined) : headArg<V>(parentField, "the delta's parent", p);
+  const parent = parentField === undefined ? ok(undefined) : headArg<V>(parentField, "delta", position, p);
   if (!parent.ok) return parent;
-  const head = headArg<V>(readGuarded(x, "head"), "the delta's head", p);
+  const head = headArg<V>(readGuarded(x, "head"), "delta", position, p);
   if (!head.ok) return head;
-  const upserts = readArray(readGuarded(x, "upserts"), "the delta's upserts", entryArg);
+  const upserts = readArray(readGuarded(x, "upserts"), "delta", position, entryArg(bad));
   if (!upserts.ok) return upserts;
-  const removes = readArray(readGuarded(x, "removes"), "the delta's removes", (k, i) => (isKey(k) ? ok(k) : err(expectedAt("a StateKey", i))));
+  const removes = readArray(readGuarded(x, "removes"), "delta", position, (k) => (isKey(k) ? ok(k) : err(bad)));
   if (!removes.ok) return removes;
   return ok(Object.freeze({ ...(parent.value === undefined ? {} : { parent: parent.value }), head: head.value, upserts: upserts.value, removes: removes.value }));
 }
 
-const NOT_A_REPLICA = expected("a Replica");
+const notAReplica = (): TypeMismatch => receiverType("replica");
 let replicaOf!: <V>(profile: VersionedTrie<V>, head: Head<V>, state: TrieMap<StateSlot>, versions: TrieMap<VersionSlot<V>>) => Replica<V>;
 
 /**
@@ -1657,20 +1719,20 @@ export class Replica<V> {
 
   /** An empty replica under `profile`; one that is not a `VersionedTrie` is a `TypeMismatch`. */
   static empty<V>(profile: VersionedTrie<V>): Result<Replica<V>, TypeMismatch> {
-    const p = profileArg<V>(profile);
+    const p = profileArg<V>(profile, 0);
     return p.ok ? ok(new Replica(TOKEN, p.value, null, TrieMap.empty(p.value.hashing, p.value.stateMode), TrieMap.empty(p.value.hashing, p.value.historyMode))) : p;
   }
 
   /** The commitment root of the head, or `null` before the first delta. */
   root(): C<Uint8Array | null> {
-    if (!REPLICA.has(this)) return err(NOT_A_REPLICA);
+    if (!REPLICA.has(this)) return err(notAReplica());
     return this.#head === null ? ok(null) : this.profile.root(this.#head);
   }
 
   /** The current value of `key`, if any: one walk down its path. What is not a `StateKey` is a `TypeMismatch`. */
   get(key: StateKey): Result<Value | undefined, TypeMismatch> {
-    if (!REPLICA.has(this)) return err(NOT_A_REPLICA);
-    const k = keyArg(key);
+    if (!REPLICA.has(this)) return err(notAReplica());
+    const k = keyArg(key, 0);
     return k.ok ? ok(this.#state.get(k.value.bytes())?.value) : k;
   }
 
@@ -1706,7 +1768,8 @@ export class Replica<V> {
   static restore<V>(profile: VersionedTrie<V>, trusted: Head<V>, chunks: Iterable<Uint8Array>, budget: SnapshotBudget): Result<Replica<V>, SnapshotReadRefusal> {
     const start = SnapshotReader.start(profile, trusted, budget);
     if (!start.ok) return start;
-    const fed = foldIterable<SnapshotReader<V>, VersionedRefusal>(chunks, start.value, (reader, c) => reader.feedBytes(c as Uint8Array));
+    // each chunk an element of argument 2: one that is not bytes is refused as that element
+    const fed = foldIterable<SnapshotReader<V>, VersionedRefusal>(chunks, 2, start.value, (reader, c, i) => feedBytesAt(reader, c, argumentType("bytes", 2, i)));
     return fed.ok ? fed.value.finish() : fed;
   }
 
@@ -1717,8 +1780,8 @@ export class Replica<V> {
    * its keys `StateKey`s and its values canonical values) is a `TypeMismatch`.
    */
   applyDelta(delta: Delta<V>): C<Replica<V>> {
-    if (!REPLICA.has(this)) return err(NOT_A_REPLICA);
-    const d = deltaArg<V>(delta, this.profile);
+    if (!REPLICA.has(this)) return err(notAReplica());
+    const d = deltaArg<V>(delta, this.profile, 0);
     return d.ok ? this.#apply(d.value) : d;
   }
 
@@ -1726,11 +1789,11 @@ export class Replica<V> {
     const p = this.profile;
     const parent = this.root();
     if (!parent.ok) return parent;
-    const claimed = delta.parent === undefined ? ok(null) : rootOfHead(p, delta.parent);
+    const claimed = delta.parent === undefined ? ok(null) : rootOfHead(p, delta.parent, () => argumentType("delta", 0));
     if (!claimed.ok) return claimed;
     const same = parent.value === null || claimed.value === null ? parent.value === claimed.value : bytesEqual(parent.value, claimed.value);
     if (!same) return err({ kind: "RootMismatch", component: "parent", expected: parent.value === null ? "none" : toHexOf(parent.value), computed: claimed.value === null ? "none" : toHexOf(claimed.value) });
-    const nk = p.versionKey.encode(delta.head.version);
+    const nk = asArgument(p.versionKey.encode(delta.head.version), () => argumentType("delta", 0));
     if (!nk.ok) return nk;
     if (this.#head !== null) {
       const hk = p.versionKey.encode(this.#head.version);
@@ -1753,7 +1816,7 @@ export class Replica<V> {
       state = next.value;
     }
     for (const [key, value] of delta.upserts) {
-      const h = viaTrie(TRIE.valueHash(p.hashing, value));
+      const h = viaTrieHash(TRIE.valueHash(p.hashing, value));
       if (!h.ok) return h;
       const next = viaTrie(state.set(key.bytes(), { key, value }, h.value));
       if (!next.ok) return next;
@@ -1779,12 +1842,12 @@ Object.freeze(Replica);
 Object.freeze(Replica.prototype);
 
 /** Rebuilds sorted state and history using the version keys captured as each chunk was fed. */
-function buildReplica<V>(profile: VersionedTrie<V>, trusted: Head<V>, chunks: readonly BufferedData<V>[]): R<Replica<V>> {
+function buildReplica<V>(profile: VersionedTrie<V>, trusted: Head<V>, chunks: readonly BufferedData<V>[]): C<Replica<V>> {
   const entries: (readonly [Uint8Array, StateSlot, Uint8Array])[] = [];
   for (const chunk of chunks) {
     if (chunk.kind !== "state") continue;
     for (const [key, value] of chunk.entries) {
-      const h = viaTrie(TRIE.valueHash(profile.hashing, value));
+      const h = viaTrieHash(TRIE.valueHash(profile.hashing, value));
       if (!h.ok) return h;
       entries.push([key.bytes(), { key, value }, h.value]);
     }

@@ -6,7 +6,7 @@ import { models, Value } from "@kd5ujc/dilf4s-core";
 
 import { poseidon } from "../src/index.js";
 import { FULL_ROUNDS, WIDTH2, WIDTH3, WIDTH4, WIDTH5, type PoseidonParams } from "../src/poseidon-constants.js";
-import { expectErr, expectOk, loadVectors, readRepoFile } from "./vectors.js";
+import { argMismatch, expectErr, expectOk, loadVectors, readRepoFile } from "./vectors.js";
 
 const vectors = loadVectors("poseidon_v1.json", models.poseidonVectors.PoseidonVectors);
 const fr = (d: string | bigint): poseidon.Fr => expectOk(poseidon.Fr.of(BigInt(d)), "field element");
@@ -86,7 +86,10 @@ describe("Poseidon Merkle verification binds the verifier's depth", () => {
       expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
       expect(expectErr(poseidon.verifyAbsence(proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
     }
-    for (const d of [Number.NaN, 1.5]) expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString()).kind).toBe("TypeMismatch");
+    for (const d of [Number.NaN, 1.5]) {
+      expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toStrictEqual(argMismatch("int64", 3));
+      expect(expectErr(poseidon.verifyAbsence(proof2, root, d), d.toString())).toStrictEqual(argMismatch("int64", 2));
+    }
   });
 });
 
@@ -120,8 +123,8 @@ describe("Poseidon", () => {
     // the schema's Depth holds a signed 64-bit integer: an integer within it is Depth, any other number a TypeMismatch
     expect(expectErr(poseidon.zeroHashes(2 ** 53), "2^53")).toEqual({ kind: "Depth", depth: 2 ** 53 });
     for (const d of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, 1e30, 2 ** 63]) {
-      expect(expectErr(poseidon.zeroHashes(d), d.toString()).kind).toBe("TypeMismatch");
-      expect(expectErr(poseidon.treeRoot(d, []), d.toString()).kind).toBe("TypeMismatch");
+      expect(expectErr(poseidon.zeroHashes(d), d.toString())).toStrictEqual(argMismatch("int64", 0));
+      expect(expectErr(poseidon.treeRoot(d, []), d.toString())).toStrictEqual(argMismatch("int64", 0));
     }
     expect(expectErr(poseidon.treeRoot(8, new Map([[256n, fr(1n)]])), "position").kind).toBe("Position");
   });

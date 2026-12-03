@@ -3,6 +3,8 @@
 Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

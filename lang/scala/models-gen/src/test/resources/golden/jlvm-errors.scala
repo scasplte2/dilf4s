@@ -14,6 +14,9 @@ enum JlvmCryptoCauseKind(val wire: String) {
   case Trie extends JlvmCryptoCauseKind("Trie")
   case Poseidon extends JlvmCryptoCauseKind("Poseidon")
   case PoseidonMerkle extends JlvmCryptoCauseKind("PoseidonMerkle")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object JlvmCryptoCauseKind {
@@ -38,6 +41,9 @@ enum JlvmErrorKind(val wire: String) {
   case Crypto extends JlvmErrorKind("Crypto")
   case Limit extends JlvmErrorKind("Limit")
   case OutOfGas extends JlvmErrorKind("OutOfGas")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object JlvmErrorKind {

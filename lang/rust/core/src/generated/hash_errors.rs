@@ -181,10 +181,10 @@ impl HashError {
 impl core::fmt::Display for HashError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidLength { algorithm: a0, expected: a1, actual: a2 } => write!(f, "InvalidLength (algorithm: {a0:?}, expected: {a1}, actual: {a2})"),
+            Self::InvalidLength { algorithm: a0, expected: a1, actual: a2 } => write!(f, "InvalidLength (algorithm: {a0}, expected: {a1}, actual: {a2})"),
             Self::InvalidHex { offset: a0 } => write!(f, "InvalidHex (offset: {a0})"),
             Self::InvalidDomainTag { tag: a0 } => write!(f, "InvalidDomainTag (tag: {a0})"),
-            Self::InvalidExpansion { refusal: a0, algorithm: a1, limit: a2 } => write!(f, "InvalidExpansion (refusal: {a0:?}, algorithm: {a1:?}, limit: {a2})"),
+            Self::InvalidExpansion { refusal: a0, algorithm: a1, limit: a2 } => write!(f, "InvalidExpansion (refusal: {a0}, algorithm: {a1}, limit: {a2})"),
             Self::UnknownAlgorithm { name: a0 } => write!(f, "UnknownAlgorithm (name: {a0})"),
         }
     }

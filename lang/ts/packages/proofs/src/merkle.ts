@@ -8,10 +8,10 @@
  * view of their own memory, and what a proof keeps is copied; the walks run on that plain, owned data.
  */
 import { describeFailure, err, models, ok, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bytesLength, digestOf, hashPartsOf, mint, outputSizeOf, ownBytes, ownCopy, readGuarded, toHexOf, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, digestOf, hashPartsOf, mint, outputSizeOf, ownBytes, ownCopy, readGuarded, receiverType, toHexOf, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 import { bytesEqual, ConstantTag, copyBytes } from "./bytes.js";
-import { algorithmArg, bigintArg, bytesArg, expected, expectedAt, isMeasuredBytes, isObject, isSized, measured, NOT_A_BIGINT, NOT_BYTES, readArray, valueArg, type Measured } from "./check.js";
+import { algorithmArg, bigintArg, bytesArg, isMeasuredBytes, isObject, isSized, measured, readArray, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
 
 /**
@@ -71,14 +71,18 @@ const CONSISTENCY = mint();
 
 let isTagged!: (x: unknown) => x is TaggedMerkleHashing;
 let taggedNode!: (h: TaggedMerkleHashing, left: Uint8Array, right: Uint8Array) => Uint8Array;
-let taggedLeaf!: (h: TaggedMerkleHashing, value: Value) => Result<Uint8Array, MerkleError>;
+let taggedLeaf!: (h: TaggedMerkleHashing, value: Value) => Result<Uint8Array, Refusal>;
 let taggedEmpty!: (h: TaggedMerkleHashing) => Uint8Array;
 let isRfc!: (x: unknown) => x is Rfc6962MerkleHashing;
 
-const NOT_A_PROFILE = expected("a TaggedMerkleHashing or an Rfc6962MerkleHashing");
+/**
+ * `x`, the argument at `position`, if it is one of this module's profiles: a private-brand check, so no Proxy trap or
+ * caller code runs.
+ */
+const profileArg = (x: unknown, position: number): Result<Profile, TypeMismatch> => (isTagged(x) || isRfc(x) ? ok(x) : err(argumentType("merkleHashing", position)));
 
-/** `x` if it is one of this module's profiles: a private-brand check, so no Proxy trap or caller code runs. */
-const profileArg = (x: unknown): Result<Profile, TypeMismatch> => (isTagged(x) || isRfc(x) ? ok(x) : err(NOT_A_PROFILE));
+/** The refusal of a profile's method called on a receiver that is not one this module made. */
+const notAProfile = (): TypeMismatch => receiverType("merkleHashing");
 
 /** A node's hash under a profile, unchecked. */
 const nodeOf = (h: Profile, left: Uint8Array, right: Uint8Array): Uint8Array =>
@@ -96,33 +100,34 @@ interface Leaf {
 /** The longest raw leaf a verification takes: its weight (its length plus one) at most `MAX_PROOF_WEIGHT`. */
 const MAX_RAW_LEAF = Number(MAX_PROOF_WEIGHT) - 1;
 
-function leafArg(h: Profile, input: unknown): Result<Leaf, TypeMismatch> {
+/** A leaf, the argument at `position`, as its profile takes it. */
+function leafArg(h: Profile, input: unknown, position: number): Result<Leaf, TypeMismatch> {
   if (h.profile === "tagged") {
-    const v = valueArg(input);
+    const v = valueArg(input, position);
     return v.ok ? ok({ input: v.value, weight: v.value.weight }) : v;
   }
   // within the weight bound: a longer leaf is kept as its length (never copied), whose weight the weight check refuses,
   // after the head, as the specs order them
   const b = ownBytes(input, MAX_RAW_LEAF);
-  if (b === undefined) return err(NOT_BYTES);
+  if (b === undefined) return err(argumentType("bytes", position));
   const m = measured(b);
   return ok({ input: m, weight: BigInt(m.length) + 1n });
 }
 
 /** A checked leaf's hash. */
-function leafOf(h: Profile, leaf: Leaf): Result<Uint8Array, MerkleError> {
+function leafOf(h: Profile, leaf: Leaf): Result<Uint8Array, Refusal> {
   if (h.profile === "tagged") return taggedLeaf(h, leaf.input as Value);
   const raw = leaf.input as Measured;
   // a raw leaf reaches here past the weight check, which one past its bound never passes: refused as that check does
   return isMeasuredBytes(raw) ? ok(hashPartsOf(h.algorithm, [Uint8Array.of(0), raw])) : err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
 }
 
-/** Two digests checked as bytes, and hashed as a node. */
+/** Two digests, a node method's arguments 0 and 1, checked as bytes, and hashed as a node. */
 function checkedNode(h: Profile, left: unknown, right: unknown): Result<Uint8Array, TypeMismatch> {
   // a node hashes the two digests it is given, of any length, as it always has
-  const l = bytesArg(left);
+  const l = bytesArg(left, 0);
   if (!l.ok) return l;
-  const r = bytesArg(right);
+  const r = bytesArg(right, 1);
   return r.ok ? ok(nodeOf(h, l.value, r.value)) : r;
 }
 
@@ -153,15 +158,15 @@ export class TaggedMerkleHashing implements MerkleHashing<Value> {
     taggedLeaf = (h, value) => {
       const c = h.#leaf.commitment(value);
       if (c.ok) return c;
-      // the value is checked first, so the commitment can only be too large
-      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : { kind: "Encoding", reason: c.error.reason });
+      // the value is checked first, so the commitment can only be too large; its TypeMismatch would be passed on as it is
+      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : c.error);
     };
     taggedEmpty = (h) => copyBytes(h.#empty);
   }
 
   /** The profile over `algorithm`; one that is not a `HashAlgorithm` (from a JavaScript caller) is a `TypeMismatch`. */
   static of(algorithm: HashAlgorithm): Result<TaggedMerkleHashing, TypeMismatch> {
-    const a = algorithmArg(algorithm);
+    const a = algorithmArg(algorithm, 0);
     return a.ok ? ok(new TaggedMerkleHashing(TOKEN, a.value)) : a;
   }
 
@@ -176,21 +181,21 @@ export class TaggedMerkleHashing implements MerkleHashing<Value> {
    * the hash, never built.
    */
   leaf(value: Value): Result<Uint8Array, Refusal> {
-    if (!isTagged(this)) return err(NOT_A_PROFILE);
-    const v = valueArg(value);
+    if (!isTagged(this)) return err(notAProfile());
+    const v = valueArg(value, 0);
     return v.ok ? taggedLeaf(this, v.value) : v;
   }
 
   /** A value's weight; what is not a canonical value is a `TypeMismatch`. */
   leafWeight(value: Value): Result<bigint, TypeMismatch> {
-    if (!isTagged(this)) return err(NOT_A_PROFILE);
-    const v = valueArg(value);
+    if (!isTagged(this)) return err(notAProfile());
+    const v = valueArg(value, 0);
     return v.ok ? ok(v.value.weight) : v;
   }
 
   /** A node's hash; digests that are not `Uint8Array`s are a `TypeMismatch`. */
   node(left: Uint8Array, right: Uint8Array): Result<Uint8Array, TypeMismatch> {
-    return isTagged(this) ? checkedNode(this, left, right) : err(NOT_A_PROFILE);
+    return isTagged(this) ? checkedNode(this, left, right) : err(notAProfile());
   }
 }
 Object.freeze(TaggedMerkleHashing);
@@ -217,7 +222,7 @@ export class Rfc6962MerkleHashing implements MerkleHashing<Uint8Array> {
 
   /** The profile over `algorithm`; one that is not a `HashAlgorithm` (from a JavaScript caller) is a `TypeMismatch`. */
   static of(algorithm: HashAlgorithm): Result<Rfc6962MerkleHashing, TypeMismatch> {
-    const a = algorithmArg(algorithm);
+    const a = algorithmArg(algorithm, 0);
     return a.ok ? ok(new Rfc6962MerkleHashing(TOKEN, a.value)) : a;
   }
 
@@ -227,23 +232,23 @@ export class Rfc6962MerkleHashing implements MerkleHashing<Uint8Array> {
 
   /** A raw leaf's hash, `H(0x00 || data)`; what is not a `Uint8Array` is a `TypeMismatch`. */
   leaf(data: Uint8Array): Result<Uint8Array, Refusal> {
-    if (!isRfc(this)) return err(NOT_A_PROFILE);
+    if (!isRfc(this)) return err(notAProfile());
     // a raw leaf of any length is hashed
-    const b = bytesArg(data);
+    const b = bytesArg(data, 0);
     return b.ok ? ok(hashPartsOf(this.algorithm, [Uint8Array.of(0), b.value])) : b;
   }
 
   /** Raw bytes weigh one more than their length (their own, never their `length` property's). */
   leafWeight(data: Uint8Array): Result<bigint, TypeMismatch> {
-    if (!isRfc(this)) return err(NOT_A_PROFILE);
+    if (!isRfc(this)) return err(notAProfile());
     // measured only, by its internal length: nothing of it is read
     const n = bytesLength(data);
-    return n === undefined ? err(NOT_BYTES) : ok(BigInt(n) + 1n);
+    return n === undefined ? err(argumentType("bytes", 0)) : ok(BigInt(n) + 1n);
   }
 
   /** A node's hash, `H(0x01 || left || right)`; digests that are not `Uint8Array`s are a `TypeMismatch`. */
   node(left: Uint8Array, right: Uint8Array): Result<Uint8Array, TypeMismatch> {
-    return isRfc(this) ? checkedNode(this, left, right) : err(NOT_A_PROFILE);
+    return isRfc(this) ? checkedNode(this, left, right) : err(notAProfile());
   }
 }
 Object.freeze(Rfc6962MerkleHashing);
@@ -256,23 +261,23 @@ const INT64_MAX = (1n << 63n) - 1n;
 const int64 = (n: bigint): bigint => (n > INT64_MAX ? INT64_MAX : n < -INT64_MAX - 1n ? -INT64_MAX - 1n : n);
 
 /**
- * A caller's path: an array of `Uint8Array`s, read by index, each copied from its own memory (a proof keeps the path it
- * is given, of any digests, and sizes them when it is checked).
+ * A caller's path, the argument at `position`: an array of `Uint8Array`s, read by index, each copied from its own memory
+ * (a proof keeps the path it is given, of any digests, and sizes them when it is checked).
  */
-const pathArg = (path: unknown): Result<Uint8Array[], TypeMismatch> =>
-  readArray(path, "an array of Uint8Arrays", (d, i) => {
+const pathArg = (path: unknown, position: number): Result<Uint8Array[], TypeMismatch> =>
+  readArray(path, "array", position, (d, i) => {
     const own = ownCopy(d, UNBOUNDED);
-    return own === undefined || typeof own === "number" ? err(expectedAt("a Uint8Array", i)) : ok(own);
+    return own === undefined || typeof own === "number" ? err(argumentType("bytes", position, i)) : ok(own);
   });
 
 /**
  * A caller's digests, read by index, each measured against the profile's `width`: copied if they fit, else kept as their
  * length (never copied), which `digests` refuses with every other size, after the whole array's types.
  */
-const digestsArg = (path: unknown, width: number): Result<Measured[], TypeMismatch> =>
-  readArray(path, "an array of Uint8Arrays", (d, i) => {
+const digestsArg = (path: unknown, width: number, position: number): Result<Measured[], TypeMismatch> =>
+  readArray(path, "array", position, (d, i) => {
     const own = ownCopy(d, width);
-    return own === undefined ? err(expectedAt("a Uint8Array", i)) : ok(measured(own));
+    return own === undefined ? err(argumentType("bytes", position, i)) : ok(measured(own));
   });
 
 let isInclusion!: (x: unknown) => x is InclusionProof;
@@ -312,11 +317,11 @@ export class InclusionProof {
    * are copied from their own memory, and sized when the proof is checked.
    */
   static of(index: bigint, size: bigint, path: readonly Uint8Array[]): Result<InclusionProof, Refusal> {
-    const i = bigintArg(index);
+    const i = bigintArg(index, 0);
     if (!i.ok) return i;
-    const s = bigintArg(size);
+    const s = bigintArg(size, 1);
     if (!s.ok) return s;
-    const p = pathArg(path);
+    const p = pathArg(path, 2);
     return p.ok ? inclusionOf(i.value, s.value, p.value) : p;
   }
 
@@ -325,9 +330,9 @@ export class InclusionProof {
    * `MAX_PROOF_WEIGHT` is `Encoding`, refused before it is decoded; what is not a profile or a value is a `TypeMismatch`.
    */
   static decode(hashing: MerkleHashing<unknown>, value: Value): Result<InclusionProof, Refusal> {
-    const h = profileArg(hashing);
+    const h = profileArg(hashing, 0);
     if (!h.ok) return h;
-    const v = valueArg(value);
+    const v = valueArg(value, 1);
     return v.ok ? decodeInclusion(h.value, v.value) : v;
   }
 
@@ -388,11 +393,11 @@ export class ConsistencyProof {
    * are not `bigint`s, or a path that is not an array of `Uint8Array`s, are a `TypeMismatch`; the path is copied.
    */
   static of(oldSize: bigint, newSize: bigint, path: readonly Uint8Array[]): Result<ConsistencyProof, Refusal> {
-    const o = bigintArg(oldSize);
+    const o = bigintArg(oldSize, 0);
     if (!o.ok) return o;
-    const n = bigintArg(newSize);
+    const n = bigintArg(newSize, 1);
     if (!n.ok) return n;
-    const p = pathArg(path);
+    const p = pathArg(path, 2);
     return p.ok ? consistencyOf(o.value, n.value, p.value) : p;
   }
 
@@ -401,9 +406,9 @@ export class ConsistencyProof {
    * `MAX_PROOF_WEIGHT` is `Encoding`, refused before it is decoded; what is not a profile or a value is a `TypeMismatch`.
    */
   static decode(hashing: MerkleHashing<unknown>, value: Value): Result<ConsistencyProof, Refusal> {
-    const h = profileArg(hashing);
+    const h = profileArg(hashing, 0);
     if (!h.ok) return h;
-    const v = valueArg(value);
+    const v = valueArg(value, 1);
     return v.ok ? decodeConsistency(h.value, v.value) : v;
   }
 
@@ -450,9 +455,6 @@ function shiftUntilOddOrZero(fn: bigint, sn: bigint): readonly [bigint, bigint] 
   return [f, s];
 }
 
-const NOT_AN_INCLUSION = expected("an InclusionProof");
-const NOT_A_CONSISTENCY = expected("a ConsistencyProof");
-
 /**
  * RFC 9162 section 2.1.3.2: whether `leafHash` is leaf `proof.index` of the tree of `proof.size` leaves with `root`. A
  * well-formed proof that fails is `InvalidProof` or `RootMismatch`; digests of the wrong size are `Encoding`. What is
@@ -460,13 +462,14 @@ const NOT_A_CONSISTENCY = expected("a ConsistencyProof");
  */
 export function checkInclusion(hashing: MerkleHashing<unknown>, root: Uint8Array, leafHash: Uint8Array, proof: InclusionProof): Result<undefined, Refusal> {
   // each check allocates nothing but the two digests' plain views; a refusal is a shared constant
-  if (!isTagged(hashing) && !isRfc(hashing)) return err(NOT_A_PROFILE);
+  if (!isTagged(hashing) && !isRfc(hashing)) return err(argumentType("merkleHashing", 0));
   // measured within the profile's digest size: a longer root or leaf hash is kept as its length (never copied), which
   // the size checks below refuse, after the proof's type, as before
   const r = ownBytes(root, hashing.size);
   const l = ownBytes(leafHash, hashing.size);
-  if (r === undefined || l === undefined) return err(NOT_BYTES);
-  return isInclusion(proof) ? inclusionCheck(hashing, measured(r), measured(l), proof) : err(NOT_AN_INCLUSION);
+  if (r === undefined) return err(argumentType("bytes", 1));
+  if (l === undefined) return err(argumentType("bytes", 2));
+  return isInclusion(proof) ? inclusionCheck(hashing, measured(r), measured(l), proof) : err(argumentType("inclusionProof", 3));
 }
 
 function inclusionCheck(h: Profile, root: Measured, leafHash: Measured, proof: InclusionProof): Result<undefined, MerkleError> {
@@ -496,12 +499,13 @@ function inclusionCheck(h: Profile, root: Measured, leafHash: Measured, proof: I
  * a `Uint8Array` or a `ConsistencyProof` is a `TypeMismatch`.
  */
 export function checkConsistency(hashing: MerkleHashing<unknown>, oldRoot: Uint8Array, newRoot: Uint8Array, proof: ConsistencyProof): Result<undefined, Refusal> {
-  if (!isTagged(hashing) && !isRfc(hashing)) return err(NOT_A_PROFILE);
+  if (!isTagged(hashing) && !isRfc(hashing)) return err(argumentType("merkleHashing", 0));
   // measured as checkInclusion measures its digests: a longer one refused by the size checks, after the proof's type
   const o = ownBytes(oldRoot, hashing.size);
   const n = ownBytes(newRoot, hashing.size);
-  if (o === undefined || n === undefined) return err(NOT_BYTES);
-  return isConsistency(proof) ? consistencyCheck(hashing, measured(o), measured(n), proof) : err(NOT_A_CONSISTENCY);
+  if (o === undefined) return err(argumentType("bytes", 1));
+  if (n === undefined) return err(argumentType("bytes", 2));
+  return isConsistency(proof) ? consistencyCheck(hashing, measured(o), measured(n), proof) : err(argumentType("consistencyProof", 3));
 }
 
 function consistencyCheck(h: Profile, oldRoot: Measured, newRoot: Measured, proof: ConsistencyProof): Result<undefined, MerkleError> {
@@ -557,26 +561,26 @@ export interface MerkleHead {
   readonly size: bigint;
 }
 
-/**
- * A caller's head, its fields read once each: an object whose `root` is a `Uint8Array` (copied) and whose `size`
- * is a `bigint`, or a `TypeMismatch`.
- */
 /** A caller's head as read: its root copied, or the length of one longer than the profile's digest (never copied). */
 interface HeadArg {
   readonly root: Measured;
   readonly size: bigint;
 }
 
-function headArg(h: Profile, head: unknown, what: string): Result<HeadArg, TypeMismatch> {
-  if (!isObject(head)) return err(expected(`${what} to be a MerkleHead`));
+/**
+ * A caller's head, the argument at `position`, its fields read once each: an object whose `root` is a `Uint8Array`
+ * (copied) and whose `size` is a `bigint`; anything else, or a part not of its type, is a `TypeMismatch` of the head.
+ */
+function headArg(h: Profile, head: unknown, position: number): Result<HeadArg, TypeMismatch> {
+  if (!isObject(head)) return err(argumentType("merkleHead", position));
   // copied as read: the size's getter, or the other head's, may run caller code that changes or detaches it; one
   // longer than the profile's digest is kept as its length, which checkHead refuses after every argument's type
   const own = ownCopy(Reflect.get(head, "root"), h.size);
-  if (own === undefined) return err(expected(`${what}.root to be a Uint8Array`));
+  if (own === undefined) return err(argumentType("merkleHead", position));
   const root = measured(own);
   // guarded: the root's getter may have revoked the head; REVOKED is no bigint
   const size: unknown = readGuarded(head, "size");
-  return typeof size === "bigint" ? ok({ root, size }) : err(NOT_A_BIGINT);
+  return typeof size === "bigint" ? ok({ root, size }) : err(argumentType("merkleHead", position));
 }
 
 /** A caller's head checked: a root of the profile's size, narrowed to bytes, then a tree size; or `Encoding` (root first). */
@@ -594,13 +598,13 @@ function checkHead(h: Profile, what: string, head: HeadArg): Result<MerkleHead, 
  * size), then the leaf's weight, all before the proof is decoded (cheap checks first, conformance.md section 5).
  */
 export function merkleVerify<L>(hashing: MerkleHashing<L>, head: MerkleHead, leaf: L, proof: Value): Result<boolean, Refusal> {
-  const h = profileArg(hashing);
+  const h = profileArg(hashing, 0);
   if (!h.ok) return h;
-  const hd = headArg(h.value, head, "head");
+  const hd = headArg(h.value, head, 1);
   if (!hd.ok) return hd;
-  const l = leafArg(h.value, leaf);
+  const l = leafArg(h.value, leaf, 2);
   if (!l.ok) return l;
-  const v = valueArg(proof);
+  const v = valueArg(proof, 3);
   if (!v.ok) return v;
   const c = checkHead(h.value, "head", hd.value);
   if (!c.ok) return c;
@@ -618,13 +622,13 @@ export function merkleVerify<L>(hashing: MerkleHashing<L>, head: MerkleHead, lea
  * Every argument's type is checked first, each head's fields read once.
  */
 export function merkleConsistencyVerify(hashing: MerkleHashing<unknown>, oldHead: MerkleHead, newHead: MerkleHead, proof: Value): Result<boolean, Refusal> {
-  const h = profileArg(hashing);
+  const h = profileArg(hashing, 0);
   if (!h.ok) return h;
-  const oh = headArg(h.value, oldHead, "oldHead");
+  const oh = headArg(h.value, oldHead, 1);
   if (!oh.ok) return oh;
-  const nh = headArg(h.value, newHead, "newHead");
+  const nh = headArg(h.value, newHead, 2);
   if (!nh.ok) return nh;
-  const v = valueArg(proof);
+  const v = valueArg(proof, 3);
   if (!v.ok) return v;
   const o = checkHead(h.value, "oldHead", oh.value);
   if (!o.ok) return o;
@@ -641,11 +645,11 @@ export function merkleConsistencyVerify(hashing: MerkleHashing<unknown>, oldHead
  * What is not a profile, or not an array of `Uint8Array`s (read by index, each copied), is a `TypeMismatch`.
  */
 export function merkleRoot(hashing: MerkleHashing<unknown>, leafHashes: readonly Uint8Array[]): Result<Uint8Array, Refusal> {
-  const h = profileArg(hashing);
+  const h = profileArg(hashing, 0);
   if (!h.ok) return h;
   // each leaf hash copied if it has at most the digest's size, else kept as its length (never copied); every size is
   // checked after the whole array's types, as before
-  const given = digestsArg(leafHashes, h.value.size);
+  const given = digestsArg(leafHashes, h.value.size, 1);
   if (!given.ok) return given;
   const lengths = digests(h.value, given.value);
   if (lengths !== undefined) return lengths;

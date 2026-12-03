@@ -5,6 +5,8 @@ Crypto error's `cause` (its family and that family's kind) are normative (jlvm.m
 fields and `required` are not.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

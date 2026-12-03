@@ -5,6 +5,8 @@ the type does not depend on the version type. Empty, VersionConflict, CommitRewr
 reference store's own refusals; no SDK verifier reaches them.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

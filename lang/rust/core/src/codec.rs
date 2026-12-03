@@ -4,7 +4,6 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -13,8 +12,10 @@ use core::marker::PhantomData;
 pub use num_bigint::BigInt;
 use num_bigint::Sign;
 
-pub use crate::error::{CanonicalError, CodecMisuse, DecodeFailure, DecodeReason, ValueKind};
-use crate::error::{ProfilePattern, bound, size};
+pub use crate::error::{
+    CanonicalError, CodecMisuse, DecodeFailure, DecodeReason, PathSegment, SchemaReason, ValueKind,
+};
+use crate::error::{DecodeRefusal, ProfilePattern, bound, size};
 pub use crate::preview::Preview;
 pub use crate::value::Value;
 use crate::value::{MAX_DEPTH, Map, bit_length};
@@ -100,13 +101,28 @@ pub trait Model: Sized {
     }
 }
 
-/// Why bytes or text are not a model: not canonical, or not the model's shape.
+/// Why bytes or text are not a model: not canonical, or not the model's shape. Its wire form is the generated
+/// [`DecodeRefusal`] ([`ModelError::wire`]), which keeps a decode failure's first [`MAX_WIRE_PATH`] path segments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelError {
     /// Not a canonical encoding or JSON text.
     Canonical(CanonicalError),
     /// A canonical value of the wrong shape.
     Decode(DecodeFailure),
+}
+
+/// The most path segments a decode refusal's wire form keeps (`decode-refusal` in `codec-errors.cddl`).
+pub const MAX_WIRE_PATH: usize = 16;
+
+impl ModelError {
+    /// This refusal's wire form: the canonical refusal, or the decode failure's reason, its path's first
+    /// [`MAX_WIRE_PATH`] segments and its whole depth.
+    pub fn wire(&self) -> DecodeRefusal {
+        match self {
+            Self::Canonical(cause) => DecodeRefusal::Canonical { cause: cause.clone() },
+            Self::Decode(failure) => failure.wire(),
+        }
+    }
 }
 
 impl fmt::Display for ModelError {
@@ -120,7 +136,8 @@ impl fmt::Display for ModelError {
 
 impl core::error::Error for ModelError {}
 
-fn mismatch(reason: String) -> CanonicalError {
+/// An encoder's refusal of a value outside its schema.
+const fn mismatch(reason: SchemaReason) -> CanonicalError {
     CanonicalError::TypeMismatch { reason }
 }
 
@@ -222,11 +239,6 @@ impl BigIntIn {
     fn within(&self, n: &BigInt) -> bool {
         self.lo.is_none_or(|lo| *n >= lo.value()) && self.hi.is_none_or(|hi| *n <= hi.value())
     }
-
-    fn describe(&self) -> String {
-        let show = |b: Option<BigBound>| b.map(|b| b.value().to_str_radix(10)).unwrap_or_default();
-        format!("{}..{}", show(self.lo), show(self.hi))
-    }
 }
 
 impl Codec for BigIntIn {
@@ -235,7 +247,11 @@ impl Codec for BigIntIn {
         if self.within(value) {
             Ok(Value::integer(value.clone())?)
         } else {
-            Err(mismatch(format!("integer of {} bits outside {}", bit_length(value), self.describe())))
+            Err(mismatch(SchemaReason::IntegerRange {
+                bits: bit_length(value),
+                lower: self.lo.map(|b| bound(b.value())),
+                upper: self.hi.map(|b| bound(b.value())),
+            }))
         }
     }
     fn decode(&self, value: &Value) -> Result<BigInt, DecodeFailure> {
@@ -264,7 +280,11 @@ macro_rules! native_range {
                 if (self.lo..=self.hi).contains(value) {
                     Ok(Value::int(*value))
                 } else {
-                    Err(mismatch(format!("integer {value} outside {}..{}", self.lo, self.hi)))
+                    Err(mismatch(SchemaReason::IntegerRange {
+                        bits: bit_length(&BigInt::from(*value)),
+                        lower: Some(bound(BigInt::from(self.lo))),
+                        upper: Some(bound(BigInt::from(self.hi))),
+                    }))
                 }
             }
             fn decode(&self, value: &Value) -> Result<$t, DecodeFailure> {
@@ -339,7 +359,11 @@ impl Codec for SizedBytes {
         if self.fits(value.len()) {
             Ok(Value::bytes(value.as_slice()))
         } else {
-            Err(mismatch(format!("byte string of {} bytes outside the schema size", value.len())))
+            Err(mismatch(SchemaReason::ByteLength {
+                actual: size(value.len()),
+                lower: size(self.lo),
+                upper: self.hi.map(size),
+            }))
         }
     }
     fn decode(&self, value: &Value) -> Result<Vec<u8>, DecodeFailure> {
@@ -405,7 +429,7 @@ impl Codec for SizedText {
         if n >= self.lo && self.hi.is_none_or(|hi| n <= hi) {
             Ok(Value::text(value.as_str()))
         } else {
-            Err(mismatch(format!("text of {n} UTF-8 bytes outside the schema size")))
+            Err(mismatch(SchemaReason::TextLength { actual: size(n), lower: size(self.lo), upper: self.hi.map(size) }))
         }
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
@@ -490,7 +514,7 @@ impl Codec for Matching {
         if self.0.matches(value) {
             Ok(Value::text(value.as_str()))
         } else {
-            Err(mismatch(format!("text does not match {}", self.0.source())))
+            Err(mismatch(SchemaReason::PatternMismatch { pattern: self.0.profile() }))
         }
     }
     fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
@@ -572,19 +596,20 @@ impl<C: Codec> Codec for VecOf<C> {
     fn encode_at(&self, value: &Vec<C::Target>, depth: usize) -> Result<Value, CanonicalError> {
         let inner = nested(depth)?;
         if !self.fits(value.len()) {
-            return Err(mismatch(format!("array of {} elements outside the schema size", value.len())));
+            return Err(mismatch(SchemaReason::ArrayLength {
+                actual: size(value.len()),
+                lower: size(self.min),
+                upper: self.max.map(size),
+            }));
         }
         let items = value.iter().map(|x| self.element.encode_at(x, inner)).collect::<Result<Vec<_>, _>>()?;
         Value::array(items)
     }
     fn decode(&self, value: &Value) -> Result<Vec<C::Target>, DecodeFailure> {
         match value {
-            Value::Array(a) if self.fits(a.items().len()) => a
-                .items()
-                .iter()
-                .enumerate()
-                .map(|(i, v)| self.element.decode(v).map_err(|e| e.at(format!("[{i}]"))))
-                .collect(),
+            Value::Array(a) if self.fits(a.items().len()) => {
+                a.items().iter().enumerate().map(|(i, v)| self.element.decode(v).map_err(|e| e.at_index(i))).collect()
+            }
             Value::Array(a) => Err(length(a.items().len(), self.min, self.max, |actual, lower, upper| {
                 DecodeReason::ArrayLength { actual, lower, upper }
             })),
@@ -614,7 +639,7 @@ impl<C: Codec> Codec for TextMapOf<C> {
         match value {
             Value::Map(m) => m
                 .entries()
-                .map(|(k, v)| self.0.decode(v).map(|d| (String::from(k.as_str()), d)).map_err(|e| e.at(k.as_str())))
+                .map(|(k, v)| self.0.decode(v).map(|d| (String::from(k.as_str()), d)).map_err(|e| e.at_key(k.as_str())))
                 .collect(),
             other => Err(expected(ValueKind::Map, other)),
         }
@@ -733,7 +758,7 @@ impl<'a> Fields<'a> {
 
     /// The value at `key`, which must be present.
     pub fn required<C: Codec>(&self, key: &str, codec: &C) -> Result<C::Target, DecodeFailure> {
-        codec.decode(self.value(key)?).map_err(|e| e.at(key))
+        codec.decode(self.value(key)?).map_err(|e| e.at_key(key))
     }
 
     /// The canonical value at `key`, which must be present, borrowed: a decoder that checks it in place reads it here.
@@ -743,7 +768,7 @@ impl<'a> Fields<'a> {
 
     /// The value at `key`, if present.
     pub fn optional<C: Codec>(&self, key: &str, codec: &C) -> Result<Option<C::Target>, DecodeFailure> {
-        self.0.get(key).map(|v| codec.decode(v).map_err(|e| e.at(key))).transpose()
+        self.0.get(key).map(|v| codec.decode(v).map_err(|e| e.at_key(key))).transpose()
     }
 }
 
@@ -847,9 +872,9 @@ pub fn kind_of(value: &Value, kinds: &[&str]) -> Result<usize, DecodeFailure> {
     let Value::Map(m) = value else { return Err(expected(ValueKind::Map, value)) };
     match m.get("kind").ok_or_else(|| missing("kind"))? {
         Value::Text(t) => kinds.iter().position(|k| k == t).ok_or_else(|| {
-            DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of(t) }).at("kind")
+            DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of(t) }).at_key("kind")
         }),
-        other => Err(expected(ValueKind::Text, other).at("kind")),
+        other => Err(expected(ValueKind::Text, other).at_key("kind")),
     }
 }
 
@@ -899,7 +924,7 @@ impl Codec for Previewed {
         let fields = Fields::of(value, &["head", "length"])?;
         let head = match fields.value("head")? {
             Value::Text(t) => t.as_str(),
-            other => return Err(expected(ValueKind::Text, other).at("head")),
+            other => return Err(expected(ValueKind::Text, other).at_key("head")),
         };
         let length = fields.required("length", &PREVIEW_LENGTH)?;
         Preview::decoded(head, length).map_err(|refusal| DecodeFailure::new(DecodeReason::InvalidPreview { refusal }))

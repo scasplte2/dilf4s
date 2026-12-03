@@ -10,6 +10,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use dilf4s_core::error::{HostType, SchemaReason};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_signing::kes::{CardanoKey, CardanoSumKes, KesProduct, KesSum, ProductKey, SumKey};
 use dilf4s_signing::keys::path::{ChildIndex, HARDENED_OFFSET};
@@ -27,8 +28,8 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use unicode_normalization::UnicodeNormalization as _;
 
 use crate::boundary::{
-    Answer, Fail, Reads, bytes, bytes_len, call, count, items, mismatch, name, py_bool, py_bytes, py_none, py_str,
-    py_tuple, py_u64, tuple_of, u32_arg, u64_arg, usize_arg, value,
+    Answer, At, Fail, Reads, at, bytes, bytes_len, call, count, items, name, py_bool, py_bytes, py_none, py_str,
+    py_tuple, py_u64, receiver, text, tuple_of, u32_arg, u64_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -42,10 +43,19 @@ fn key_error<'py>(py: Python<'py>) -> impl Fn(KeyError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-/// Exactly `N` bytes, else a `TypeMismatch` (the argument's static type is a fixed width).
-fn exact<'py, const N: usize>(obj: &Bound<'py, PyAny>, what: &str) -> Result<[u8; N], Fail<'py>> {
-    let py = obj.py();
-    <[u8; N]>::try_from(bytes(obj)?.as_ref()).map_err(|_| mismatch(py, &alloc::format!("expected {what}: {N} bytes")))
+/// A chain code: 32 bytes, else a `TypeMismatch` (`bytes`, or the `ByteLength` of bytes of another length).
+fn chain_code_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<[u8; 32], Fail<'py>> {
+    let b = bytes(obj, place)?;
+    <[u8; 32]>::try_from(b.as_ref()).map_err(|_| {
+        let actual = u64::try_from(b.len()).unwrap_or(u64::MAX);
+        Fail::Mismatch(SchemaReason::ByteLength { actual, lower: 32, upper: Some(32) })
+    })
+}
+
+/// A randomised scheme's randomness: 32 bytes, else a `TypeMismatch` (`randomness`).
+fn randomness_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<[u8; 32], Fail<'py>> {
+    let refused = || place.refused(HostType::Randomness);
+    <[u8; 32]>::try_from(bytes(obj, place).map_err(|_| refused())?.as_ref()).map_err(|_| refused())
 }
 
 // ------------------------------------------------------------------------------------------------ verification
@@ -61,9 +71,10 @@ const SIGNERS: [&str; 8] = [
     "BLS12-381-PoP",
 ];
 
-fn scheme<'py>(obj: &Bound<'py, PyAny>) -> Result<SchemeId, Fail<'py>> {
-    let py = obj.py();
-    SchemeId::from_name(&name(obj)?).ok_or_else(|| mismatch(py, "expected a signature scheme's name (signing.SCHEMES)"))
+/// A signature scheme's name (`signing.SCHEMES`): any other text, or anything else, is a `TypeMismatch`.
+fn scheme<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<SchemeId, Fail<'py>> {
+    let refused = || place.refused(HostType::SignatureScheme);
+    SchemeId::from_name(&name(obj, HostType::SignatureScheme, place)?).ok_or_else(refused)
 }
 
 /// Bytes-level verification: the key is decoded first, then the signature, then the message. Malformed input is a
@@ -77,10 +88,10 @@ fn signing_verify(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let id = scheme(scheme_name)?;
+        let id = scheme(scheme_name, at(0))?;
         // one buffer passed as more than one argument is copied once
         let mut reads = Reads::default();
-        let (k, m, s) = (reads.read(key)?, reads.read(message)?, reads.read(signature)?);
+        let (k, m, s) = (reads.read(key, at(1))?, reads.read(message, at(2))?, reads.read(signature, at(3))?);
         let (k, m, s) = (reads.get(&k), reads.get(&m), reads.get(&s));
         let verdict =
             if id == SchemeId::BlsPop { py.detach(|| id.verify_bytes(k, m, s)) } else { id.verify_bytes(k, m, s) };
@@ -94,8 +105,8 @@ fn signing_verify(
 fn signing_decode_verifying_key(scheme_name: &Bound<'_, PyAny>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let id = scheme(scheme_name)?;
-        let k = bytes(key)?;
+        let id = scheme(scheme_name, at(0))?;
+        let k = bytes(key, at(1))?;
         let e = crypto(py);
         let out: Vec<u8> = match id {
             SchemeId::Ed25519 | SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium => {
@@ -147,17 +158,21 @@ impl<T: Copy> Decoded<T> {
     }
 }
 
-fn bls_key<'py>(obj: &Bound<'py, PyAny>) -> Result<bls::VerifyingKey, Fail<'py>> {
-    bls::VerifyingKey::from_bytes(&bytes(obj)?).map_err(crypto(obj.py()))
+fn bls_key<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<bls::VerifyingKey, Fail<'py>> {
+    bls::VerifyingKey::from_bytes(&bytes(obj, place)?).map_err(crypto(obj.py()))
 }
 
-/// The positions of a list of keys, each distinct key decoded once.
-fn bls_keys<'py>(keys: &mut Decoded<bls::VerifyingKey>, obj: &Bound<'py, PyAny>) -> Result<Vec<usize>, Fail<'py>> {
-    items(obj, "the verifying keys")?.iter().map(|k| keys.index(k, bls_key)).collect()
+/// The positions of a list of keys (the argument at `place`), each distinct key decoded once.
+fn bls_keys<'py>(
+    keys: &mut Decoded<bls::VerifyingKey>,
+    obj: &Bound<'py, PyAny>,
+    place: At,
+) -> Result<Vec<usize>, Fail<'py>> {
+    items(obj, place)?.iter().enumerate().map(|(i, k)| keys.index(k, |k| bls_key(k, place.element(i)))).collect()
 }
 
-fn bls_signature<'py>(obj: &Bound<'py, PyAny>) -> Result<bls::Signature, Fail<'py>> {
-    bls::Signature::from_bytes(&bytes(obj)?).map_err(crypto(obj.py()))
+fn bls_signature<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<bls::Signature, Fail<'py>> {
+    bls::Signature::from_bytes(&bytes(obj, place)?).map_err(crypto(obj.py()))
 }
 
 /// The BLS aggregate of signatures (a list or tuple of bytes).
@@ -166,11 +181,12 @@ fn bls_aggregate(signatures: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = signatures.py();
     call(py, || {
         let mut decoded = Decoded::new();
-        let at = items(signatures, "the signatures")?
+        let positions = items(signatures, at(0))?
             .iter()
-            .map(|s| decoded.index(s, bls_signature))
+            .enumerate()
+            .map(|(i, s)| decoded.index(s, |s| bls_signature(s, at(0).element(i))))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(py_bytes(py, bls::aggregate(&decoded.all(&at)).map_err(crypto(py))?.as_bytes()))
+        Ok(py_bytes(py, bls::aggregate(&decoded.all(&positions)).map_err(crypto(py))?.as_bytes()))
     })
 }
 
@@ -184,11 +200,11 @@ fn bls_fast_aggregate_verify(
     let py = keys.py();
     call(py, || {
         let mut decoded = Decoded::new();
-        let at = bls_keys(&mut decoded, keys)?;
-        let m = bytes(message)?;
-        let s = bls_signature(signature)?;
+        let positions = bls_keys(&mut decoded, keys, at(0))?;
+        let m = bytes(message, at(1))?;
+        let s = bls_signature(signature, at(2))?;
         // the keys' vector is built only now that the signature decodes
-        let ks = decoded.all(&at);
+        let ks = decoded.all(&positions);
         Ok(py_bool(py, py.detach(|| bls::fast_aggregate_verify(&ks, &m, &s))))
     })
 }
@@ -202,20 +218,24 @@ fn bls_aggregate_verify(pairs: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) 
         // read, once each (a shared buffer once in all), as nothing after this can refuse
         // the keys decoded (each distinct one once) and the messages checked to be bytes, in order; the signature; and
         // only then the arguments built, the messages read once each (a shared buffer once in all)
-        let read = items(pairs, "the (key, message) pairs")?;
+        // a pair refused by its place among the pairs: one that is not a list or tuple of two (`array`), or the type of
+        // its first item not of its type (`bytes`)
+        let read = items(pairs, at(0))?;
         let mut keys = Decoded::new();
         let mut checked: Vec<(usize, Bound<'_, PyAny>)> = Vec::with_capacity(read.len());
-        for p in &read {
-            let [k, m] = tuple_of::<2>(p, "a (key, message) pair", "expected (key, message) pairs")?;
-            let at = keys.index(&k, bls_key)?;
-            bytes_len(&m)?;
-            checked.push((at, m));
+        for (i, p) in read.iter().enumerate() {
+            let pair = at(0).element(i);
+            let [k, m] = tuple_of::<2>(p, HostType::Array, pair)?;
+            let key = keys.index(&k, |k| bls_key(k, pair))?;
+            bytes_len(&m, pair)?;
+            checked.push((key, m));
         }
-        let s = bls_signature(signature)?;
+        let s = bls_signature(signature, at(1))?;
         let mut reads = Reads::default();
-        let held = checked.iter().map(|(at, m)| Ok((*at, reads.read(m)?))).collect::<Result<Vec<_>, Fail<'_>>>()?;
+        let held =
+            checked.iter().map(|(k, m)| Ok((*k, reads.read(m, at(0))?))).collect::<Result<Vec<_>, Fail<'_>>>()?;
         let borrowed: Vec<(bls::VerifyingKey, &[u8])> =
-            held.iter().filter_map(|(at, m)| keys.values.get(*at).map(|k| (*k, reads.get(m)))).collect();
+            held.iter().filter_map(|(k, m)| keys.values.get(*k).map(|k| (*k, reads.get(m)))).collect();
         Ok(py_bool(py, py.detach(|| bls::aggregate_verify(&borrowed, &s))))
     })
 }
@@ -225,21 +245,24 @@ fn bls_aggregate_verify(pairs: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) 
 fn bls_batch_verify(triples: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = triples.py();
     call(py, || {
-        let read = items(triples, "the (key, message, signature) triples")?;
+        // a triple refused as `bls_aggregate_verify` refuses a pair
+        let read = items(triples, at(0))?;
         let (mut keys, mut sigs) = (Decoded::new(), Decoded::new());
         let mut checked: Vec<(usize, Bound<'_, PyAny>, usize)> = Vec::with_capacity(read.len());
-        for t in &read {
-            let [k, m, s] =
-                tuple_of::<3>(t, "a (key, message, signature) triple", "expected (key, message, signature) triples")?;
-            let key = keys.index(&k, bls_key)?;
-            bytes_len(&m)?;
-            checked.push((key, m, sigs.index(&s, bls_signature)?));
+        for (i, t) in read.iter().enumerate() {
+            let triple = at(0).element(i);
+            let [k, m, s] = tuple_of::<3>(t, HostType::Array, triple)?;
+            let key = keys.index(&k, |k| bls_key(k, triple))?;
+            bytes_len(&m, triple)?;
+            checked.push((key, m, sigs.index(&s, |s| bls_signature(s, triple))?));
         }
         // every check made, the messages are read once each (a shared buffer once in all), each distinct key and
         // signature having been decoded once
         let mut reads = Reads::default();
-        let held =
-            checked.iter().map(|(k, m, s)| Ok((*k, reads.read(m)?, *s))).collect::<Result<Vec<_>, Fail<'_>>>()?;
+        let held = checked
+            .iter()
+            .map(|(k, m, s)| Ok((*k, reads.read(m, at(0))?, *s)))
+            .collect::<Result<Vec<_>, Fail<'_>>>()?;
         let borrowed: Vec<(bls::VerifyingKey, &[u8], bls::Signature)> = held
             .iter()
             .filter_map(|(k, m, s)| Some((*keys.values.get(*k)?, reads.get(m), *sigs.values.get(*s)?)))
@@ -253,8 +276,8 @@ fn bls_batch_verify(triples: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn bls_pop_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let k = bls::VerifyingKey::from_bytes(&bytes(key)?).map_err(crypto(py))?;
-        let p = bls_signature(proof)?;
+        let k = bls_key(key, at(0))?;
+        let p = bls_signature(proof, at(1))?;
         Ok(py_bool(py, py.detach(|| bls::pop_verify(&k, &p))))
     })
 }
@@ -265,7 +288,7 @@ fn bls_pop_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> PyResult<
 fn ecrecover_address(digest: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = digest.py();
     call(py, || {
-        let (d, s) = (bytes(digest)?, bytes(signature)?);
+        let (d, s) = (bytes(digest, at(0))?, bytes(signature, at(1))?);
         Ok(ecrecover::recover(&d, &s).map_err(crypto(py))?.map_or_else(|| py_none(py), |a| py_bytes(py, &a)))
     })
 }
@@ -275,7 +298,7 @@ fn ecrecover_address(digest: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) ->
 #[pyfunction]
 fn eth_address_of_key(key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = key.py();
-    call(py, || Ok(py_bytes(py, &ecrecover::address_of_key(&bytes(key)?).map_err(crypto(py))?)))
+    call(py, || Ok(py_bytes(py, &ecrecover::address_of_key(&bytes(key, at(0))?).map_err(crypto(py))?)))
 }
 
 // ------------------------------------------------------------------------------------------------ signing keys
@@ -342,7 +365,7 @@ impl Secret {
 
 fn secret_of<'py>(scheme_name: &Bound<'py, PyAny>, key: &[u8], from_seed: bool) -> Result<Secret, Fail<'py>> {
     let py = scheme_name.py();
-    let n = name(scheme_name)?;
+    let n = name(scheme_name, HostType::SigningScheme, at(0))?;
     let e = crypto(py);
     Ok(match (n.as_ref(), from_seed) {
         ("Ed25519", true) => Secret::Ed25519(ed25519::from_seed(key).map_err(e)?.0),
@@ -360,9 +383,7 @@ fn secret_of<'py>(scheme_name: &Bound<'py, PyAny>, key: &[u8], from_seed: bool) 
         ("ristretto255-Schnorr", false) => Secret::Ristretto(ristretto255::SigningKey::from_bytes(key).map_err(e)?),
         ("BLS12-381-PoP", true) => Secret::Bls(bls::from_seed(key).map_err(e)?.0),
         ("BLS12-381-PoP", false) => Secret::Bls(bls::SigningKey::from_bytes(key).map_err(e)?),
-        _ => {
-            return Err(mismatch(py, "expected a signing scheme's name (signing.SIGNERS)"));
-        }
+        _ => return Err(at(0).refused(HostType::SigningScheme)),
     })
 }
 
@@ -386,7 +407,7 @@ impl PySigningKey {
     fn from_seed(scheme_name: &Bound<'_, PyAny>, seed: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = seed.py();
         call(py, || {
-            let s = bytes(seed)?;
+            let s = bytes(seed, at(1))?;
             Ok(py_signing_key(py, secret_of(scheme_name, &s, true)?)?)
         })
     }
@@ -397,7 +418,7 @@ impl PySigningKey {
     fn from_bytes(scheme_name: &Bound<'_, PyAny>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = key.py();
         call(py, || {
-            let k = bytes(key)?;
+            let k = bytes(key, at(1))?;
             Ok(py_signing_key(py, secret_of(scheme_name, &k, false)?)?)
         })
     }
@@ -406,7 +427,10 @@ impl PySigningKey {
     #[staticmethod]
     fn bls_derive_master(seed: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = seed.py();
-        call(py, || Ok(py_signing_key(py, Secret::Bls(bls::derive_master_sk(&bytes(seed)?).map_err(crypto(py))?))?))
+        call(py, || {
+            let s = bytes(seed, at(0))?;
+            Ok(py_signing_key(py, Secret::Bls(bls::derive_master_sk(&s).map_err(crypto(py))?))?)
+        })
     }
 
     /// The scheme.
@@ -437,15 +461,11 @@ impl PySigningKey {
     fn sign(&self, message: &Bound<'_, PyAny>, randomness: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = message.py();
         call(py, || {
-            let m = bytes(message)?;
+            let m = bytes(message, at(0))?;
             let aux: Option<[u8; 32]> = match (self.0.randomised(), randomness.filter(|r| !r.is_none())) {
-                (true, Some(r)) => Some(exact::<32>(r, "the randomness")?),
-                (true, None) => {
-                    return Err(mismatch(py, "expected 32 bytes of randomness for this scheme"));
-                }
-                (false, Some(_)) => {
-                    return Err(mismatch(py, "expected no randomness: this scheme is deterministic"));
-                }
+                (true, Some(r)) => Some(randomness_of(r, at(1))?),
+                (true, None) => return Err(at(1).refused(HostType::Randomness)),
+                (false, Some(_)) => return Err(at(1).refused(HostType::NoRandomness)),
                 (false, None) => None,
             };
             let a = aux.unwrap_or_default();
@@ -464,22 +484,22 @@ impl PySigningKey {
         })
     }
 
-    /// A BLS key's proof of possession; another scheme's key has none (`TypeMismatch`).
+    /// A BLS key's proof of possession; another scheme's key has none (`TypeMismatch` of the receiver).
     fn pop_prove(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         call(py, || match &self.0 {
             Secret::Bls(k) => Ok(py_bytes(py, py.detach(|| k.pop_prove()).as_bytes())),
-            _ => Err(mismatch(py, "expected a BLS12-381-PoP key")),
+            _ => Err(receiver(HostType::BlsSigningKey)),
         })
     }
 
-    /// A BLS key's EIP-2333 child; another scheme's key has none (`TypeMismatch`).
+    /// A BLS key's EIP-2333 child; another scheme's key has none (`TypeMismatch` of the receiver).
     fn bls_derive_child(&self, index: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = index.py();
         call(py, || {
-            let i = u32_arg(index, "the index")?;
+            let i = u32_arg(index, at(0))?;
             match &self.0 {
                 Secret::Bls(k) => Ok(py_signing_key(py, Secret::Bls(bls::derive_child_sk(k, i).map_err(crypto(py))?))?),
-                _ => Err(mismatch(py, "expected a BLS12-381-PoP key")),
+                _ => Err(receiver(HostType::BlsSigningKey)),
             }
         })
     }
@@ -512,10 +532,11 @@ impl PySigningKey {
 
 // ------------------------------------------------------------------------------------------------ key derivation
 
-/// A child index as BIP-32 serializes it: hardened from 2**31.
-fn child_index<'py>(obj: &Bound<'py, PyAny>) -> Result<ChildIndex, Fail<'py>> {
+/// A child index as BIP-32 serializes it: hardened from 2**31; anything but an int from 0 to 2**32 - 1 is a
+/// `TypeMismatch` (`childIndex`).
+fn child_index<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<ChildIndex, Fail<'py>> {
     let py = obj.py();
-    let i = u32_arg(obj, "a child index")?;
+    let i = u32_arg(obj, place).map_err(|_| place.refused(HostType::ChildIndex))?;
     let made = match i.checked_sub(HARDENED_OFFSET) {
         Some(h) => ChildIndex::hardened(h),
         None => ChildIndex::soft(i),
@@ -523,9 +544,9 @@ fn child_index<'py>(obj: &Bound<'py, PyAny>) -> Result<ChildIndex, Fail<'py>> {
     made.map_err(key_error(py))
 }
 
-fn parsed_path<'py>(obj: &Bound<'py, PyAny>) -> Result<Vec<ChildIndex>, Fail<'py>> {
+fn parsed_path<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<ChildIndex>, Fail<'py>> {
     let py = obj.py();
-    path::parse(&name(obj)?).map_err(|e| KeyError::from(e).refuse(py))
+    path::parse(&name(obj, HostType::Text, place)?).map_err(|e| KeyError::from(e).refuse(py))
 }
 
 /// A derivation path (`m/44'/0'/0`, strictly: no spaces, ASCII digits, no leading zeros, at most 10 digits a segment
@@ -534,7 +555,7 @@ fn parsed_path<'py>(obj: &Bound<'py, PyAny>) -> Result<Vec<ChildIndex>, Fail<'py
 fn parse_path(text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = text.py();
     call(py, || {
-        let indices = parsed_path(text)?
+        let indices = parsed_path(text, at(0))?
             .into_iter()
             .map(|i| py_u64(py, u64::from(i.serialized())))
             .collect::<PyResult<Vec<_>>>()?;
@@ -568,15 +589,16 @@ impl PyWordList {
             let sep = match separator.filter(|s| !s.is_none()) {
                 None => ' ',
                 Some(s) => {
-                    let t = crate::boundary::text(s)?.unwrap_or_default();
+                    // a str of another length, or one holding a surrogate (which no Rust text holds), is no character
+                    let t = text(s, HostType::Character, at(1))?.unwrap_or_default();
                     let mut chars = t.chars();
                     match (chars.next(), chars.next()) {
                         (Some(c), None) => c,
-                        _ => return Err(mismatch(py, "expected one separator character")),
+                        _ => return Err(at(1).refused(HostType::Character)),
                     }
                 }
             };
-            let n = count(words, "the words")?;
+            let n = count(words, at(0))?;
             // the separator as Rust refuses it (given no words), at every count, before any word is read or copied;
             // then the count, in Rust's words and order
             match bip39::WordList::new(Vec::new(), sep) {
@@ -590,13 +612,13 @@ impl PyWordList {
                 }
                 .refuse(py));
             }
-            let held = items(words, "the words")?;
+            let held = items(words, at(0))?;
             // Rust normalises every word (NFKD) and refuses fewer than 2048 distinct ones, naming how many it found.
             // That verdict is made here first, on borrowed text, normalising each distinct object once: a list of many
             // references to one large word is refused at the cost of that word, never of 2048 copies of it
             let mut normal: Vec<String> = Vec::new();
             let mut met: BTreeSet<usize> = BTreeSet::new();
-            for w in &held {
+            for (i, w) in held.iter().enumerate() {
                 if met.insert(w.as_ptr().addr()) {
                     // a word holding a code point Unicode 15.0 does not assign, a lone surrogate included, is refused
                     // before it is normalised, as Rust refuses it (signing.md section 2.1)
@@ -607,7 +629,7 @@ impl PyWordList {
                         }
                         .refuse(py)
                     };
-                    let t = crate::boundary::text(w)?.ok_or_else(unassigned)?;
+                    let t = text(w, HostType::Text, at(0).element(i))?.ok_or_else(unassigned)?;
                     if !assigned_text(t) {
                         return Err(unassigned());
                     }
@@ -626,12 +648,13 @@ impl PyWordList {
                 .refuse(py));
             }
             drop(normal);
+            // every word was read above, so each is text without surrogates
             let ws = held
                 .iter()
-                .map(|w| {
-                    crate::boundary::text(w)?
-                        .map(String::from)
-                        .ok_or_else(|| mismatch(py, "expected words without surrogates"))
+                .enumerate()
+                .map(|(i, w)| {
+                    let word = at(0).element(i);
+                    text(w, HostType::Text, word)?.map(String::from).ok_or_else(|| word.refused(HostType::ScalarText))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Bound::new(py, Self(bip39::WordList::new(ws, sep).map_err(key_error(py))?))?.into_any())
@@ -645,13 +668,12 @@ impl PyWordList {
     }
 }
 
-fn word_list<'py>(obj: Option<&Bound<'py, PyAny>>) -> Result<Option<bip39::WordList>, Fail<'py>> {
+fn word_list<'py>(obj: Option<&Bound<'py, PyAny>>, place: At) -> Result<Option<bip39::WordList>, Fail<'py>> {
     match obj.filter(|o| !o.is_none()) {
         None => Ok(None),
-        Some(o) => o
-            .cast::<PyWordList>()
-            .map(|l| Some(l.get().0.clone()))
-            .map_err(|_| mismatch(o.py(), "expected a dilf4s.signing.WordList")),
+        Some(o) => {
+            o.cast::<PyWordList>().map(|l| Some(l.get().0.clone())).map_err(|_| place.refused(HostType::WordList))
+        }
     }
 }
 
@@ -661,18 +683,18 @@ fn word_list<'py>(obj: Option<&Bound<'py, PyAny>>) -> Result<Option<bip39::WordL
 fn mnemonic_from_entropy(entropy: &Bound<'_, PyAny>, words: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
     let py = entropy.py();
     call(py, || {
-        let e = bytes(entropy)?;
-        let list = word_list(words)?.unwrap_or_else(bip39::WordList::english);
+        let e = bytes(entropy, at(0))?;
+        let list = word_list(words, at(1))?.unwrap_or_else(bip39::WordList::english);
         Ok(py_str(py, &bip39::to_mnemonic(&e, &list).map_err(key_error(py))?.phrase()))
     })
 }
 
 /// A mnemonic's text, exactly as given: one holding a surrogate code point is no phrase of any word list (whose words
 /// are Rust text), refused as `InvalidMnemonic`, never repaired into another phrase.
-fn phrase<'py>(obj: &Bound<'py, PyAny>) -> Result<String, Fail<'py>> {
+fn phrase<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<String, Fail<'py>> {
     let py = obj.py();
     let refused = || KeyError::InvalidMnemonic { reason: "a mnemonic with an unpaired surrogate".into() }.refuse(py);
-    crate::boundary::text(obj)?.map(String::from).ok_or_else(refused)
+    text(obj, HostType::Text, place)?.map(String::from).ok_or_else(refused)
 }
 
 /// The entropy a BIP-39 mnemonic encodes, its checksum checked.
@@ -681,8 +703,8 @@ fn phrase<'py>(obj: &Bound<'py, PyAny>) -> Result<String, Fail<'py>> {
 fn mnemonic_to_entropy(mnemonic: &Bound<'_, PyAny>, words: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
     let py = mnemonic.py();
     call(py, || {
-        let p = phrase(mnemonic)?;
-        let list = word_list(words)?.unwrap_or_else(bip39::WordList::english);
+        let p = phrase(mnemonic, at(0))?;
+        let list = word_list(words, at(1))?.unwrap_or_else(bip39::WordList::english);
         let (_, entropy) = bip39::to_entropy(&p, &list).map_err(key_error(py))?;
         Ok(py_bytes(py, entropy.expose()))
     })
@@ -699,11 +721,11 @@ fn mnemonic_to_seed(
 ) -> PyResult<Py<PyAny>> {
     let py = mnemonic.py();
     call(py, || {
-        let p = phrase(mnemonic)?;
+        let p = phrase(mnemonic, at(0))?;
         // the passphrase's type is checked with the other arguments', its text once the phrase is accepted, as in
         // every SDK: a lone surrogate is a code point Unicode 15.0 does not assign, so InvalidPassphrase
-        let pass = passphrase.filter(|o| !o.is_none()).map(crate::boundary::text).transpose()?;
-        let list = word_list(words)?.unwrap_or_else(bip39::WordList::english);
+        let pass = passphrase.filter(|o| !o.is_none()).map(|o| text(o, HostType::Text, at(1))).transpose()?;
+        let list = word_list(words, at(2))?.unwrap_or_else(bip39::WordList::english);
         let (m, _) = bip39::to_entropy(&p, &list).map_err(key_error(py))?;
         let pass = match pass {
             None => String::new(),
@@ -752,14 +774,16 @@ impl PyExtendedKey {
     #[staticmethod]
     fn slip10_master(seed: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = seed.py();
-        call(py, || Ok(py_extended(py, Extended::Slip10(slip10::master(&bytes(seed)?).map_err(key_error(py))?))?))
+        call(py, || {
+            Ok(py_extended(py, Extended::Slip10(slip10::master(&bytes(seed, at(0))?).map_err(key_error(py))?))?)
+        })
     }
 
     /// The BIP-32 secp256k1 master key of a 16..64-byte seed.
     #[staticmethod]
     fn bip32_master(seed: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = seed.py();
-        call(py, || Ok(py_extended(py, Extended::Bip32(bip32::master(&bytes(seed)?).map_err(key_error(py))?))?))
+        call(py, || Ok(py_extended(py, Extended::Bip32(bip32::master(&bytes(seed, at(0))?).map_err(key_error(py))?))?))
     }
 
     /// The Icarus (BIP32-Ed25519) root key: PBKDF2-HMAC-SHA512 of the passphrase's UTF-8 and the entropy, clamped.
@@ -768,13 +792,13 @@ impl PyExtendedKey {
     fn icarus_from_entropy(entropy: &Bound<'_, PyAny>, passphrase: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = entropy.py();
         call(py, || {
-            let e = bytes(entropy)?;
+            let e = bytes(entropy, at(0))?;
             let pass = match passphrase.filter(|o| !o.is_none()) {
                 None => String::new(),
-                Some(o) => String::from(
-                    crate::boundary::text(o)?
-                        .ok_or_else(|| mismatch(py, "expected a passphrase without surrogates"))?,
-                ),
+                // a passphrase is hashed as its UTF-8, which a str holding a surrogate has none of
+                Some(o) => {
+                    String::from(text(o, HostType::Text, at(1))?.ok_or_else(|| at(1).refused(HostType::ScalarText))?)
+                }
             };
             let root = py.detach(|| icarus::from_entropy(&e, &pass)).map_err(key_error(py))?;
             Ok(py_extended(py, Extended::Icarus(root))?)
@@ -785,20 +809,22 @@ impl PyExtendedKey {
     #[staticmethod]
     fn icarus_root(secret: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = secret.py();
-        call(py, || Ok(py_extended(py, Extended::Icarus(icarus::root(&bytes(secret)?).map_err(key_error(py))?))?))
+        call(py, || {
+            Ok(py_extended(py, Extended::Icarus(icarus::root(&bytes(secret, at(0))?).map_err(key_error(py))?))?)
+        })
     }
 
     /// The child at a serialized index (hardened from 2**31). SLIP-10 derives hardened children only.
     fn child(&self, index: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = index.py();
-        call(py, || Ok(py_extended(py, self.0.child(child_index(index)?).map_err(key_error(py))?)?))
+        call(py, || Ok(py_extended(py, self.0.child(child_index(index, at(0))?).map_err(key_error(py))?)?))
     }
 
     /// The key at a path (`m/...`) from this one.
     fn derive(&self, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = path.py();
         call(py, || {
-            let p = parsed_path(path)?;
+            let p = parsed_path(path, at(0))?;
             let derived = p.iter().try_fold(self.0.clone(), |k, i| k.child(*i)).map_err(key_error(py))?;
             Ok(py_extended(py, derived)?)
         })
@@ -846,9 +872,9 @@ fn bip32_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&bytes(key)?).map_err(crypto(py))?;
-        let cc = exact::<32>(chain_code, "the chain code")?;
-        let (child, code) = bip32::public_child(&vk, &cc, child_index(index)?).map_err(key_error(py))?;
+        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&bytes(key, at(0))?).map_err(crypto(py))?;
+        let cc = chain_code_of(chain_code, at(1))?;
+        let (child, code) = bip32::public_child(&vk, &cc, child_index(index, at(2))?).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }
@@ -862,18 +888,19 @@ fn icarus_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let vk = ed25519::VerifyingKey::from_bytes(&bytes(key)?).map_err(crypto(py))?;
-        let cc = exact::<32>(chain_code, "the chain code")?;
-        let (child, code) = icarus::public_child(&vk, &cc, child_index(index)?).map_err(key_error(py))?;
+        let vk = ed25519::VerifyingKey::from_bytes(&bytes(key, at(0))?).map_err(crypto(py))?;
+        let cc = chain_code_of(chain_code, at(1))?;
+        let (child, code) = icarus::public_child(&vk, &cc, child_index(index, at(2))?).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }
 
 // ------------------------------------------------------------------------------------------------ VRF
 
-fn suite<'py>(obj: &Bound<'py, PyAny>) -> Result<SuiteId, Fail<'py>> {
-    let py = obj.py();
-    SuiteId::from_name(&name(obj)?).ok_or_else(|| mismatch(py, "expected a VRF suite's name (signing.VRF_SUITES)"))
+/// A VRF suite's name (`signing.VRF_SUITES`): any other text, or anything else, is a `TypeMismatch`.
+fn suite<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<SuiteId, Fail<'py>> {
+    let refused = || place.refused(HostType::VrfSuite);
+    SuiteId::from_name(&name(obj, HostType::VrfSuite, place)?).ok_or_else(refused)
 }
 
 /// VRF verification (RFC 9381 TAI and ELL2, and draft-03): the 64-byte output `beta` of a valid proof, else the typed
@@ -887,9 +914,9 @@ fn vrf_verify(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let id = suite(suite_name)?;
+        let id = suite(suite_name, at(0))?;
         let mut reads = Reads::default();
-        let (k, a, p) = (reads.read(key)?, reads.read(alpha)?, reads.read(proof)?);
+        let (k, a, p) = (reads.read(key, at(1))?, reads.read(alpha, at(2))?, reads.read(proof, at(3))?);
         let (k, a, p) = (reads.get(&k), reads.get(&a), reads.get(&p));
         Ok(py_bytes(py, &id.verify_bytes(k, a, p).map_err(|e: VrfError| e.refuse(py))?))
     })
@@ -908,7 +935,7 @@ pub(crate) struct PyVrfSigningKey(VrfSecret);
 fn vrf_secret<'py>(suite_name: &Bound<'py, PyAny>, key: &[u8], from_seed: bool) -> Result<VrfSecret, Fail<'py>> {
     let py = suite_name.py();
     let e = |e: VrfError| e.refuse(py);
-    Ok(match (suite(suite_name)?, from_seed) {
+    Ok(match (suite(suite_name, at(0))?, from_seed) {
         (SuiteId::Tai, true) => VrfSecret::Tai(vrf::from_seed::<vrf::Tai>(key).map_err(e)?.0),
         (SuiteId::Tai, false) => VrfSecret::Tai(vrf::SigningKey::from_bytes(key).map_err(e)?),
         (SuiteId::Ell2, true) => VrfSecret::Ell2(vrf::from_seed::<vrf::Ell2>(key).map_err(e)?.0),
@@ -925,7 +952,7 @@ impl PyVrfSigningKey {
     fn from_seed(suite_name: &Bound<'_, PyAny>, seed: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = seed.py();
         call(py, || {
-            let s = bytes(seed)?;
+            let s = bytes(seed, at(1))?;
             Ok(Bound::new(py, Self(vrf_secret(suite_name, &s, true)?))?.into_any())
         })
     }
@@ -935,7 +962,7 @@ impl PyVrfSigningKey {
     fn from_bytes(suite_name: &Bound<'_, PyAny>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = key.py();
         call(py, || {
-            let k = bytes(key)?;
+            let k = bytes(key, at(1))?;
             Ok(Bound::new(py, Self(vrf_secret(suite_name, &k, false)?))?.into_any())
         })
     }
@@ -972,7 +999,7 @@ impl PyVrfSigningKey {
     fn prove(&self, alpha: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = alpha.py();
         call(py, || {
-            let a = bytes(alpha)?;
+            let a = bytes(alpha, at(0))?;
             let e = |e: VrfError| e.refuse(py);
             let (pi, beta): (Vec<u8>, Vec<u8>) = match &self.0 {
                 VrfSecret::Tai(k) => {
@@ -1007,29 +1034,27 @@ enum Construction {
 #[pyclass(frozen, module = "dilf4s._native", name = "Kes")]
 pub(crate) struct PyKes(Construction);
 
+/// A KES secret key with the construction that made it, which every operation on it takes.
 enum KesSecret {
-    Sum(SumKey),
-    Product(ProductKey),
-    Cardano(CardanoKey),
+    Sum(KesSum, SumKey),
+    Product(KesProduct, ProductKey),
+    Cardano(CardanoSumKes, CardanoKey),
 }
 
 /// A KES secret key at one period, of the scheme that made it. Its bytes never appear in its `repr`.
 #[pyclass(frozen, module = "dilf4s._native", name = "KesKey")]
-pub(crate) struct PyKesKey {
-    scheme: Construction,
-    key: KesSecret,
-}
+pub(crate) struct PyKesKey(KesSecret);
 
 fn kes_error<'py>(py: Python<'py>) -> impl Fn(KesError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-fn hash_algorithm_arg<'py>(obj: &Bound<'py, PyAny>) -> Result<HashAlgorithm, Fail<'py>> {
-    as_algorithm(obj)
+fn hash_algorithm_arg<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<HashAlgorithm, Fail<'py>> {
+    as_algorithm(obj, place)
 }
 
-fn py_kes_key(py: Python<'_>, scheme: Construction, key: KesSecret) -> PyResult<Bound<'_, PyAny>> {
-    Bound::new(py, PyKesKey { scheme, key }).map(Bound::into_any)
+fn py_kes_key(py: Python<'_>, key: KesSecret) -> PyResult<Bound<'_, PyAny>> {
+    Bound::new(py, PyKesKey(key)).map(Bound::into_any)
 }
 
 #[pymethods]
@@ -1039,8 +1064,8 @@ impl PyKes {
     fn sum(algorithm: &Bound<'_, PyAny>, height: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = algorithm.py();
         call(py, || {
-            let a = hash_algorithm_arg(algorithm)?;
-            let h = u32_arg(height, "the height")?;
+            let a = hash_algorithm_arg(algorithm, at(0))?;
+            let h = u32_arg(height, at(1))?;
             Ok(Bound::new(py, Self(Construction::Sum(KesSum::new(a, h).map_err(kes_error(py))?)))?.into_any())
         })
     }
@@ -1054,8 +1079,8 @@ impl PyKes {
     ) -> PyResult<Py<PyAny>> {
         let py = algorithm.py();
         call(py, || {
-            let a = hash_algorithm_arg(algorithm)?;
-            let (sup, sub) = (u32_arg(super_height, "the super height")?, u32_arg(sub_height, "the sub height")?);
+            let a = hash_algorithm_arg(algorithm, at(0))?;
+            let (sup, sub) = (u32_arg(super_height, at(1))?, u32_arg(sub_height, at(2))?);
             Ok(Bound::new(py, Self(Construction::Product(KesProduct::new(a, sup, sub).map_err(kes_error(py))?)))?
                 .into_any())
         })
@@ -1066,7 +1091,7 @@ impl PyKes {
     fn cardano(depth: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = depth.py();
         call(py, || {
-            let d = u32_arg(depth, "the depth")?;
+            let d = u32_arg(depth, at(0))?;
             Ok(Bound::new(py, Self(Construction::Cardano(CardanoSumKes::new(d).map_err(kes_error(py))?)))?.into_any())
         })
     }
@@ -1113,9 +1138,9 @@ impl PyKes {
         let py = key.py();
         call(py, || {
             let mut reads = Reads::default();
-            let k = reads.read(key)?;
-            let t = u64_arg(period, "the period")?;
-            let (m, s) = (reads.read(message)?, reads.read(signature)?);
+            let k = reads.read(key, at(0))?;
+            let t = u64_arg(period, at(1))?;
+            let (m, s) = (reads.read(message, at(2))?, reads.read(signature, at(3))?);
             let (k, m, s) = (reads.get(&k), reads.get(&m), reads.get(&s));
             let verdict = match &self.0 {
                 Construction::Sum(x) => x.verify(k, t, m, s),
@@ -1130,14 +1155,14 @@ impl PyKes {
     fn generate(&self, seed: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = seed.py();
         call(py, || {
-            let s = bytes(seed)?;
+            let s = bytes(seed, at(0))?;
             let e = kes_error(py);
             let key = match &self.0 {
-                Construction::Sum(x) => KesSecret::Sum(py.detach(|| x.generate(&s)).map_err(e)?),
-                Construction::Product(x) => KesSecret::Product(py.detach(|| x.generate(&s)).map_err(e)?),
-                Construction::Cardano(x) => KesSecret::Cardano(py.detach(|| x.generate(&s)).map_err(e)?),
+                Construction::Sum(x) => KesSecret::Sum(*x, py.detach(|| x.generate(&s)).map_err(e)?),
+                Construction::Product(x) => KesSecret::Product(*x, py.detach(|| x.generate(&s)).map_err(e)?),
+                Construction::Cardano(x) => KesSecret::Cardano(*x, py.detach(|| x.generate(&s)).map_err(e)?),
             };
-            Ok(py_kes_key(py, self.0.clone(), key)?)
+            Ok(py_kes_key(py, key)?)
         })
     }
 
@@ -1145,14 +1170,14 @@ impl PyKes {
     fn load(&self, raw: &Bound<'_, PyAny>, period: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = raw.py();
         call(py, || {
-            let (r, t) = (bytes(raw)?, u64_arg(period, "the period")?);
+            let (r, t) = (bytes(raw, at(0))?, u64_arg(period, at(1))?);
             let e = kes_error(py);
             let key = match &self.0 {
-                Construction::Sum(x) => KesSecret::Sum(x.load(&r, t).map_err(e)?),
-                Construction::Product(x) => KesSecret::Product(x.load(&r, t).map_err(e)?),
-                Construction::Cardano(x) => KesSecret::Cardano(x.load(&r, t).map_err(e)?),
+                Construction::Sum(x) => KesSecret::Sum(*x, x.load(&r, t).map_err(e)?),
+                Construction::Product(x) => KesSecret::Product(*x, x.load(&r, t).map_err(e)?),
+                Construction::Cardano(x) => KesSecret::Cardano(*x, x.load(&r, t).map_err(e)?),
             };
-            Ok(py_kes_key(py, self.0.clone(), key)?)
+            Ok(py_kes_key(py, key)?)
         })
     }
 }
@@ -1162,31 +1187,29 @@ impl PyKesKey {
     /// The key's period.
     #[getter]
     fn period(&self) -> u64 {
-        match &self.key {
-            KesSecret::Sum(k) => k.period(),
-            KesSecret::Product(k) => k.period(),
-            KesSecret::Cardano(k) => k.period(),
+        match &self.0 {
+            KesSecret::Sum(_, k) => k.period(),
+            KesSecret::Product(_, k) => k.period(),
+            KesSecret::Cardano(_, k) => k.period(),
         }
     }
 
     /// The verifying key.
     fn verifying_key<'py>(&self, py: Python<'py>) -> Bound<'py, PyAny> {
-        let vk = match (&self.scheme, &self.key) {
-            (Construction::Sum(s), KesSecret::Sum(k)) => s.verifying_key(k),
-            (Construction::Product(s), KesSecret::Product(k)) => s.verifying_key(k),
-            (Construction::Cardano(s), KesSecret::Cardano(k)) => s.verifying_key(k),
-            _ => Vec::new(),
+        let vk = match &self.0 {
+            KesSecret::Sum(s, k) => s.verifying_key(k),
+            KesSecret::Product(s, k) => s.verifying_key(k),
+            KesSecret::Cardano(s, k) => s.verifying_key(k),
         };
         py_bytes(py, &vk)
     }
 
     /// The key's canonical encoding: a copy Python holds, which it cannot zeroize.
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyAny> {
-        let raw = match (&self.scheme, &self.key) {
-            (Construction::Sum(s), KesSecret::Sum(k)) => s.key_bytes(k).to_vec(),
-            (Construction::Product(s), KesSecret::Product(k)) => s.key_bytes(k).to_vec(),
-            (_, KesSecret::Cardano(k)) => k.to_bytes().to_vec(),
-            _ => Vec::new(),
+        let raw = match &self.0 {
+            KesSecret::Sum(s, k) => s.key_bytes(k).to_vec(),
+            KesSecret::Product(s, k) => s.key_bytes(k).to_vec(),
+            KesSecret::Cardano(_, k) => k.to_bytes().to_vec(),
         };
         py_bytes(py, &raw)
     }
@@ -1195,13 +1218,12 @@ impl PyKesKey {
     fn sign(&self, message: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = message.py();
         call(py, || {
-            let m = bytes(message)?;
+            let m = bytes(message, at(0))?;
             let e = kes_error(py);
-            let sig = match (&self.scheme, &self.key) {
-                (Construction::Sum(s), KesSecret::Sum(k)) => s.sign(k, &m).map_err(e)?,
-                (Construction::Product(s), KesSecret::Product(k)) => s.sign(k, &m).map_err(e)?,
-                (Construction::Cardano(s), KesSecret::Cardano(k)) => s.sign(k, &m),
-                _ => return Err(mismatch(py, "a KES key of another scheme")),
+            let sig = match &self.0 {
+                KesSecret::Sum(s, k) => s.sign(k, &m).map_err(e)?,
+                KesSecret::Product(s, k) => s.sign(k, &m).map_err(e)?,
+                KesSecret::Cardano(s, k) => s.sign(k, &m),
             };
             Ok(py_bytes(py, &sig))
         })
@@ -1216,7 +1238,7 @@ impl PyKesKey {
     fn evolve_to(&self, target: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = target.py();
         call(py, || {
-            let t = u64_arg(target, "the target period")?;
+            let t = u64_arg(target, at(0))?;
             self.evolved(py, Some(t))
         })
     }
@@ -1229,19 +1251,21 @@ impl PyKesKey {
 impl PyKesKey {
     fn evolved<'py>(&self, py: Python<'py>, target: Option<u64>) -> Answer<'py> {
         let e = kes_error(py);
-        let key = match (&self.scheme, &self.key) {
-            (Construction::Sum(s), KesSecret::Sum(k)) => {
-                KesSecret::Sum(py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?)
+        let key = match &self.0 {
+            KesSecret::Sum(s, k) => {
+                let next = py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?;
+                KesSecret::Sum(*s, next)
             }
-            (Construction::Product(s), KesSecret::Product(k)) => {
-                KesSecret::Product(py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?)
+            KesSecret::Product(s, k) => {
+                let next = py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?;
+                KesSecret::Product(*s, next)
             }
-            (Construction::Cardano(s), KesSecret::Cardano(k)) => {
-                KesSecret::Cardano(py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?)
+            KesSecret::Cardano(s, k) => {
+                let next = py.detach(|| target.map_or_else(|| s.evolve(k), |t| s.evolve_to(k, t))).map_err(e)?;
+                KesSecret::Cardano(*s, next)
             }
-            _ => return Err(mismatch(py, "a KES key of another scheme")),
         };
-        Ok(py_kes_key(py, self.scheme.clone(), key)?)
+        Ok(py_kes_key(py, key)?)
     }
 }
 
@@ -1255,29 +1279,24 @@ fn sigma_error<'py>(py: Python<'py>) -> impl Fn(SigmaError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-/// The children, every one checked to be a proposition before any is copied for the owned constructors.
-/// How many children a connective's argument holds, each checked a proposition where it stands and none of them
-/// copied: the `TypeMismatch` of a child that is not one still comes before Rust's checks.
-fn children_count<'py>(obj: &Bound<'py, PyAny>) -> Result<usize, Fail<'py>> {
-    let py = obj.py();
-    let n = count(obj, "the children")?;
-    let is = |c: Bound<'py, PyAny>| c.cast::<PyProposition>().is_ok();
-    let all = match (obj.cast::<PyTuple>(), obj.cast::<PyList>()) {
-        (Ok(t), _) => t.iter().all(is),
-        (_, Ok(l)) => l.iter().all(is),
-        _ => false,
+/// How many children a connective's argument (at `place`) holds, each checked a proposition where it stands and none
+/// of them copied: the `TypeMismatch` of a child that is not one (by its place) still comes before Rust's checks.
+fn children_count<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<usize, Fail<'py>> {
+    let n = count(obj, place)?;
+    let not = |c: Bound<'py, PyAny>| c.cast::<PyProposition>().is_err();
+    let first = match (obj.cast::<PyTuple>(), obj.cast::<PyList>()) {
+        (Ok(t), _) => t.iter().position(not),
+        (_, Ok(l)) => l.iter().position(not),
+        _ => None,
     };
-    if all { Ok(n) } else { Err(mismatch(py, "expected dilf4s.signing.SigmaProposition children")) }
+    first.map_or(Ok(n), |i| Err(place.element(i).refused(HostType::SigmaProposition)))
 }
 
-fn propositions<'py>(obj: &Bound<'py, PyAny>) -> Result<Vec<Bound<'py, PyProposition>>, Fail<'py>> {
-    let py = obj.py();
-    items(obj, "the children")?
+fn propositions<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Vec<Bound<'py, PyProposition>>, Fail<'py>> {
+    items(obj, place)?
         .into_iter()
-        .map(|c| {
-            c.cast_into::<PyProposition>()
-                .map_err(|_| mismatch(py, "expected dilf4s.signing.SigmaProposition children"))
-        })
+        .enumerate()
+        .map(|(i, c)| c.cast_into::<PyProposition>().map_err(|_| place.element(i).refused(HostType::SigmaProposition)))
         .collect()
 }
 
@@ -1289,6 +1308,7 @@ fn propositions<'py>(obj: &Bound<'py, PyAny>) -> Result<Vec<Bound<'py, PyProposi
 /// would move.
 fn connective<'py>(
     children: &Bound<'py, PyAny>,
+    place: At,
     threshold: Option<usize>,
     build: impl FnOnce(Vec<Proposition>) -> Result<Proposition, SigmaError>,
 ) -> Answer<'py> {
@@ -1296,7 +1316,7 @@ fn connective<'py>(
     // the children's types and count first, read in place: the checks by count alone (the threshold, an empty one,
     // the width) then refuse a connective before any child is materialized, so millions of references to one
     // proposition cost no memory in proportion to them
-    let n = children_count(children)?;
+    let n = children_count(children, place)?;
     let k = threshold.map(|k| i64::try_from(k).unwrap_or(i64::MAX));
     let by_count: Option<String> = if let Some(k) = k
         && !usize::try_from(k).is_ok_and(|k| (1..=n).contains(&k))
@@ -1312,7 +1332,7 @@ fn connective<'py>(
     if let Some(reason) = by_count {
         return Err(SigmaError::InvalidProposition { reason }.refuse(py));
     }
-    let held = propositions(children)?;
+    let held = propositions(children, place)?;
     let depth = held.iter().map(|p| p.get().0.depth()).max().unwrap_or(0).saturating_add(1);
     let leaves = held.iter().fold(0usize, |l, p| l.saturating_add(p.get().0.leaves()));
     let refused = if depth > sigma::MAX_DEPTH {
@@ -1339,7 +1359,7 @@ impl PyProposition {
     #[staticmethod]
     fn dlog(pk: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = pk.py();
-        call(py, || Ok(py_proposition(py, Proposition::dlog(&bytes(pk)?).map_err(sigma_error(py))?)?))
+        call(py, || Ok(py_proposition(py, Proposition::dlog(&bytes(pk, at(0))?).map_err(sigma_error(py))?)?))
     }
 
     /// A Diffie-Hellman tuple: `u = g^x` and `v = h^x` for one `x`.
@@ -1353,7 +1373,8 @@ impl PyProposition {
         let py = g.py();
         call(py, || {
             let mut reads = Reads::default();
-            let (g, h, u, v) = (reads.read(g)?, reads.read(h)?, reads.read(u)?, reads.read(v)?);
+            let (g, h, u, v) =
+                (reads.read(g, at(0))?, reads.read(h, at(1))?, reads.read(u, at(2))?, reads.read(v, at(3))?);
             let (g, h, u, v) = (reads.get(&g), reads.get(&h), reads.get(&u), reads.get(&v));
             Ok(py_proposition(py, Proposition::dh_tuple(g, h, u, v).map_err(sigma_error(py))?)?)
         })
@@ -1363,14 +1384,14 @@ impl PyProposition {
     #[staticmethod]
     fn and_(children: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = children.py();
-        call(py, || connective(children, None, Proposition::and))
+        call(py, || connective(children, at(0), None, Proposition::and))
     }
 
     /// Any child.
     #[staticmethod]
     fn or_(children: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = children.py();
-        call(py, || connective(children, None, Proposition::or))
+        call(py, || connective(children, at(0), None, Proposition::or))
     }
 
     /// At least `k` children.
@@ -1378,8 +1399,8 @@ impl PyProposition {
     fn threshold(k: &Bound<'_, PyAny>, children: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = k.py();
         call(py, || {
-            let n = usize_arg(k, "the threshold")?;
-            connective(children, Some(n), |cs| Proposition::threshold(n, cs))
+            let n = usize_arg(k, at(0))?;
+            connective(children, at(1), Some(n), |cs| Proposition::threshold(n, cs))
         })
     }
 
@@ -1388,7 +1409,7 @@ impl PyProposition {
     fn from_value(form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = form.py();
         call(py, || {
-            let v = value(form)?;
+            let v = value(form, at(0))?;
             Ok(py_proposition(py, Proposition::from_value(&v).map_err(sigma_error(py))?)?)
         })
     }
@@ -1435,7 +1456,7 @@ fn sigma_verify(
 ) -> PyResult<Py<PyAny>> {
     let py = proof.py();
     call(py, || {
-        let (p, m) = (bytes(proof)?, bytes(message)?);
+        let (p, m) = (bytes(proof, at(1))?, bytes(message, at(2))?);
         let verdict = if let Ok(prop) = proposition.cast::<PyProposition>() {
             let prop = &prop.get().0;
             py.detach(|| sigma::verify(prop, &p, &m))
@@ -1443,7 +1464,7 @@ fn sigma_verify(
             let v = &v.get().0;
             py.detach(|| sigma::verify_value(v, &p, &m))
         } else {
-            return Err(mismatch(py, "expected a dilf4s.signing.SigmaProposition or a dilf4s.Value"));
+            return Err(at(0).refused(HostType::SigmaProposition));
         };
         Ok(py_bool(py, verdict.map_err(sigma_error(py))?))
     })
@@ -1459,7 +1480,7 @@ fn sigma_verify_dlog(
     let py = key.py();
     call(py, || {
         let mut reads = Reads::default();
-        let (k, m, p) = (reads.read(key)?, reads.read(message)?, reads.read(proof)?);
+        let (k, m, p) = (reads.read(key, at(0))?, reads.read(message, at(1))?, reads.read(proof, at(2))?);
         let (k, m, p) = (reads.get(&k), reads.get(&m), reads.get(&p));
         Ok(py_bool(py, sigma::verify_dlog_bytes(k, m, p).map_err(sigma_error(py))?))
     })

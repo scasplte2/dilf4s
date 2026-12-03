@@ -12,6 +12,9 @@ enum StoreErrorKind(val wire: String) {
   case Pruned extends StoreErrorKind("Pruned")
   case Backend extends StoreErrorKind("Backend")
   case Corrupt extends StoreErrorKind("Corrupt")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreErrorKind {

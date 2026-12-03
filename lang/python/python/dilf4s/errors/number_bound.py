@@ -3,6 +3,8 @@
 A JSON number bound (canonical-encoding.md section 3) that a number exceeds.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

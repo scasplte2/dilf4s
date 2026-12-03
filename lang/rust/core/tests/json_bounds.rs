@@ -9,7 +9,7 @@
     reason = "tests fail by panicking, and run with std"
 )]
 
-use dilf4s_core::error::{CanonicalErrorKind, NotJson, NumberBound};
+use dilf4s_core::error::{CanonicalErrorKind, NotJson, NumberBound, SchemaReason};
 use dilf4s_core::value::Rational;
 use dilf4s_core::{BigInt, CanonicalError, NumberError, Value, json};
 
@@ -20,9 +20,9 @@ fn digits(n: usize) -> String {
 /// A scale bound may be lowered, never raised past the spec's: a larger one is a `TypeMismatch`, as in Scala and TS.
 #[test]
 fn a_scale_bound_past_the_spec_is_refused() {
-    let refused = CanonicalError::TypeMismatch { reason: "the scale bound is not an integer from 0 to 10000".into() };
-    for max_scale in [json::DEFAULT_MAX_SCALE + 1, u32::MAX] {
-        assert_eq!(json::parse_with_max_scale("1.5", max_scale), Err(refused.clone()), "{max_scale}");
+    for (max_scale, actual) in [(json::DEFAULT_MAX_SCALE + 1, 10_001), (u32::MAX, i32::MAX)] {
+        let refused = CanonicalError::TypeMismatch { reason: SchemaReason::ScaleBound { actual, maximum: 10_000 } };
+        assert_eq!(json::parse_with_max_scale("1.5", max_scale), Err(refused), "{max_scale}");
     }
     assert!(json::parse_with_max_scale("1.5", json::DEFAULT_MAX_SCALE).is_ok());
     assert!(json::parse_with_max_scale("1.5", 0).is_err(), "scale 1 past a bound of 0");
@@ -95,8 +95,9 @@ fn malformed_numbers_are_described_by_length_and_offset_never_their_text() {
 
 #[test]
 fn rendering_refuses_what_would_not_read_back() {
-    let over_long =
-        Err(json::RenderError::Canonical(CanonicalError::NotJsonRepresentable { what: NotJson::OverLongNumber }));
+    let over_long = Err(json::RenderError::Canonical {
+        cause: CanonicalError::NotJsonRepresentable { what: NotJson::OverLongNumber },
+    });
     // every integer renders: the widest, of either sign, has 10,000 digits
     let edge = BigInt::from(1u8) << dilf4s_core::MAX_INTEGER_BITS;
     for n in [&edge - 1u8, -edge] {
@@ -108,7 +109,7 @@ fn rendering_refuses_what_would_not_read_back() {
     let five = BigInt::from(5u8);
     assert_eq!(
         Value::number(&BigInt::from(1u8), &num_traits::pow(five.clone(), 14_400)),
-        Err(NumberError::RationalTooWide)
+        Err(NumberError::RationalTooWide { limit: dilf4s_core::MAX_RATIONAL_BITS })
     );
     let wide = Value::number(&BigInt::from(1u8), &num_traits::pow(five, 14_306)).unwrap();
     let Value::Rational(r) = &wide else { panic!("a rational") };

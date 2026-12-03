@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
-import { codec, describeFailure, hashCommitment, json, models, Preview, Value, valueCommitmentWithin, type DecodeFailure, type Result } from "../src/index.js";
+import { codec, describeFailure, hashCommitment, json, models, Preview, Value, valueCommitmentWithin, type CodecMisuse, type DecodeFailure, type PathSegment, type Result } from "../src/index.js";
 import type { Codec, CodecShape } from "../src/codec.js";
 import { expectOk, int } from "./vectors.js";
 
@@ -180,7 +180,7 @@ describe("a combinator keeps a copy of what it is given, so changing the origina
     texts[0] = "z";
     expect(U.decode(textValue("evil")).ok, "a text added later").toBe(false);
     expect(U.decode(textValue("a")), "a text replaced later").toEqual({ ok: true, value: "a" });
-    expect(U.encode("evil" as "a")).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+    expect(U.encode("evil" as "a")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "UnknownTextAlternative", actual: Preview.of("evil") } } });
     expect(U.shape).toMatchObject({ texts: ["a", "b"] });
   });
 
@@ -226,33 +226,33 @@ describe("a combinator keeps a copy of what it is given, so changing the origina
 });
 
 describe("schema arguments that are not of their types make a codec that refuses everything", () => {
-  const refuses = (c: Codec<unknown>, reason: string, misuse: string): void => {
-    expect(c.encode("a"), "encoding").toEqual({ ok: false, error: { kind: "TypeMismatch", reason } });
-    expect(c.decode(textValue("a")), "decoding").toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse } } });
+  const refuses = (c: Codec<unknown>, misuse: CodecMisuse): void => {
+    expect(c.encode("a"), "encoding").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "Misuse", misuse } } });
+    expect(c.decode(textValue("a")), "decoding").toStrictEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse } } });
   };
 
 
   it("a union's name, alternatives and texts", () => {
-    refuses(union(bad(1), [], ["a"]), "the schema's name is not a string", "schemaName");
-    refuses(union("U", bad(null), ["a"]), "the schema's names are not arrays of strings", "schemaNames");
-    refuses(union("U", [], bad(["a", 1])), "the schema's names are not arrays of strings", "schemaNames");
-    refuses(union("U", [bad({ codec: text, required: ["a"], allowed: ["a"], keys: [["a"], [1]] })], []), "the schema's names are not arrays of strings", "schemaNames");
-    refuses(union("U", [alternative(text, bad([["a"], null]), [["a"], ["a"]])], []), "the schema's names are not arrays of strings", "schemaNames");
+    refuses(union(bad(1), [], ["a"]), "schemaName");
+    refuses(union("U", bad(null), ["a"]), "schemaNames");
+    refuses(union("U", [], bad(["a", 1])), "schemaNames");
+    refuses(union("U", [bad({ codec: text, required: ["a"], allowed: ["a"], keys: [["a"], [1]] })], []), "schemaNames");
+    refuses(union("U", [alternative(text, bad([["a"], null]), [["a"], ["a"]])], []), "schemaNames");
     const revoked = Proxy.revocable([], {});
     revoked.revoke();
-    refuses(union("U", bad(revoked.proxy), []), "the schema's names are not arrays of strings", "schemaNames");
+    refuses(union("U", bad(revoked.proxy), []), "schemaNames");
   });
 
   it("a record's fields", () => {
-    refuses(record(bad(null)), "the schema's fields are not an object of record fields", "schemaFields");
-    refuses(record(bad({ x: { key: 1, codec: text, optional: false } })), "the schema's fields are not an object of record fields", "schemaFields");
-    refuses(record(bad({ x: { key: "x", codec: text, optional: "no" } })), "the schema's fields are not an object of record fields", "schemaFields");
+    refuses(record(bad(null)), "schemaFields");
+    refuses(record(bad({ x: { key: 1, codec: text, optional: false } })), "schemaFields");
+    refuses(record(bad({ x: { key: "x", codec: text, optional: "no" } })), "schemaFields");
   });
 
   it("an enumeration's name and cases", () => {
-    refuses(intEnum(bad(Symbol("E")), [["a", 1n]]), "the schema's name is not a string", "schemaName");
-    refuses(intEnum("E", bad([["a", 1]])), "the schema's enumeration cases are not [label, bigint] pairs", "schemaCases");
-    refuses(intEnum("E", bad({ length: 1, 0: ["a", 1n] })), "the schema's enumeration cases are not [label, bigint] pairs", "schemaCases");
+    refuses(intEnum(bad(Symbol("E")), [["a", 1n]]), "schemaName");
+    refuses(intEnum("E", bad([["a", 1]])), "schemaCases");
+    refuses(intEnum("E", bad({ length: 1, 0: ["a", 1n] })), "schemaCases");
   });
 });
 
@@ -324,39 +324,39 @@ describe("core's classes, their prototypes and its exported objects are frozen",
 });
 
 describe("schema arguments of the wrong type for a leaf or literal make a codec that refuses everything", () => {
-  const refuses = (c: Codec<unknown>, reason: string, misuse: string): void => {
-    expect(c.encode("a"), "encoding").toEqual({ ok: false, error: { kind: "TypeMismatch", reason } });
-    expect(c.decode(textValue("a")), "decoding").toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse } } });
+  const refuses = (c: Codec<unknown>, misuse: CodecMisuse): void => {
+    expect(c.encode("a"), "encoding").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "Misuse", misuse } } });
+    expect(c.decode(textValue("a")), "decoding").toStrictEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse } } });
   };
 
   it("literals, patterns, leaves and references", () => {
     const circular: Record<string, unknown> = {};
     const literal = codec.literalText(bad(circular));
     circular["self"] = circular;
-    refuses(literal, "the schema's literal is not a string", "schemaTextLiteral");
-    refuses(codec.literalText(bad(1n)), "the schema's literal is not a string", "schemaTextLiteral");
-    refuses(codec.literalInt(bad(null)), "the schema's literal is not a bigint", "schemaIntegerLiteral");
-    refuses(codec.literalInt(bad("1")), "the schema's literal is not a bigint", "schemaIntegerLiteral");
+    refuses(literal, "schemaTextLiteral");
+    refuses(codec.literalText(bad(1n)), "schemaTextLiteral");
+    refuses(codec.literalInt(bad(null)), "schemaIntegerLiteral");
+    refuses(codec.literalInt(bad("1")), "schemaIntegerLiteral");
     const shown = (r: Result<unknown, DecodeFailure>): string => (r.ok ? "accepted" : describeFailure(r.error));
     expect(shown(literal.decode(textValue("a"))), "its presentation").toBe("<root>: the schema's literal is not a string");
     expect(shown(codec.literalInt(bad(null)).decode(textValue("a"))), "its presentation").toBe("<root>: the schema's literal is not a bigint");
-    refuses(codec.matching(bad("[a-z]+")), "the schema's pattern is not one of the shared patterns", "schemaPattern");
-    refuses(codec.matching(bad({ toString: () => "([0-9a-f]{2})*" })), "the schema's pattern is not one of the shared patterns", "schemaPattern");
-    refuses(codec.leaf(bad(1), bad(2)), "the schema's functions are not functions", "schemaFunctions");
-    refuses(codec.defer(bad(null)), "the schema's functions are not functions", "schemaFunctions");
+    refuses(codec.matching(bad("[a-z]+")), "schemaPattern");
+    refuses(codec.matching(bad({ toString: () => "([0-9a-f]{2})*" })), "schemaPattern");
+    refuses(codec.leaf(bad(1), bad(2)), "schemaFunctions");
+    refuses(codec.defer(bad(null)), "schemaFunctions");
     const revoked = Proxy.revocable(() => codec.text, {});
     revoked.revoke();
-    refuses(codec.defer(bad(revoked.proxy)), "the schema's functions are not functions", "schemaFunctions");
+    refuses(codec.defer(bad(revoked.proxy)), "schemaFunctions");
   });
 
   it("a part that is not a codec is refused where it is used, never called", () => {
-    const notACodec = "the schema's codec is not a codec";
+    const notACodec = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "Misuse", misuse: "notACodec" } } };
     const items = codec.vector<unknown>(bad(undefined), 0, null);
-    expect(items.encode([1])).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: notACodec } });
+    expect(items.encode([1])).toStrictEqual(notACodec);
     const decoded = codec.fromJson(items, "[1]");
-    expect(decoded.ok ? undefined : decoded.error.kind === "Decode" ? decoded.error.error.reason : undefined).toEqual({ kind: "Misuse", misuse: "notACodec" });
+    expect(decoded.ok ? undefined : decoded.error.kind === "Decode" ? decoded.error.failure.reason : undefined).toEqual({ kind: "Misuse", misuse: "notACodec" });
     const field = codec.record<{ readonly x: number }>({ x: required("x", bad({ encode: 1, decode: null })) });
-    expect(field.encode({ x: 1 })).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: notACodec } });
+    expect(field.encode({ x: 1 })).toStrictEqual(notACodec);
     expect(codec.defer(() => bad(42)).decode(int(1n))).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "notACodec" } } });
   });
 });
@@ -403,8 +403,8 @@ describe("a refusal one caller is given cannot change what the next caller is gi
 });
 
 describe("a caller's function or codec revoked after a codec is built is refused, never called", () => {
-  const revoked = "the schema's function is a revoked Proxy";
-  const notACodec = "the schema's codec is not a codec";
+  const revoked = { kind: "Misuse", misuse: "revokedFunction" } as const;
+  const notACodec = { kind: "Misuse", misuse: "notACodec" } as const;
   const textEncode = (v: string): ReturnType<typeof codec.text.encode> => codec.text.encode(v);
   const textDecode = (v: Value): ReturnType<typeof codec.text.decode> => codec.text.decode(v);
 
@@ -415,7 +415,7 @@ describe("a caller's function or codec revoked after a codec is built is refused
     expect(L.encode("a").ok, "before").toBe(true);
     encode.revoke();
     decode.revoke();
-    expect(L.encode("a")).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: revoked } });
+    expect(L.encode("a")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: revoked } });
     expect(L.decode(textValue("a"))).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "revokedFunction" } } });
   });
 
@@ -423,7 +423,7 @@ describe("a caller's function or codec revoked after a codec is built is refused
     const early = Proxy.revocable(() => codec.text, {});
     const unresolved = codec.defer(early.proxy);
     early.revoke();
-    expect(unresolved.encode("a")).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: revoked } });
+    expect(unresolved.encode("a")).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: revoked } });
     expect(unresolved.decode(textValue("a"))).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "revokedFunction" } } });
     const late = Proxy.revocable(() => codec.text, {});
     const resolved = codec.defer(late.proxy);
@@ -441,10 +441,10 @@ describe("a caller's function or codec revoked after a codec is built is refused
     expect([viaWhole.encode(["a"]).ok, viaMethod.encode(["a"]).ok], "before").toEqual([true, true]);
     whole.revoke();
     method.revoke();
-    expect(viaWhole.encode(["a"])).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: notACodec } });
+    expect(viaWhole.encode(["a"])).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: notACodec } });
     const decoded = viaWhole.decode(expectOk(Value.array([textValue("a")]), "an array"));
     expect(decoded.ok ? undefined : decoded.error.reason).toEqual({ kind: "Misuse", misuse: "notACodec" });
-    expect(viaMethod.encode(["a"])).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: notACodec } });
+    expect(viaMethod.encode(["a"])).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: notACodec } });
   });
 });
 
@@ -483,7 +483,7 @@ describe("a reference resolves once, for good; a hand-made codec's methods are c
 });
 
 describe("a hand-made codec or leaf that gives what is not a Result is refused, never thrown on", () => {
-  const notAResult = "a hand-made codec gave what is not a Result";
+  const notAResult = { kind: "Misuse", misuse: "notAResult" } as const;
   const revoked = Proxy.revocable({ ok: true, value: Value.null }, {});
   revoked.revoke();
   const given: readonly (readonly [string, unknown])[] = [
@@ -496,7 +496,8 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
   const encodeRefusal = { ok: false, error: { kind: "TypeMismatch", reason: notAResult } };
   const notAResultReason = { kind: "Misuse", misuse: "notAResult" } as const;
   const decodeRefusal = { ok: false, error: { path: [], reason: notAResultReason } };
-  const nestedDecodeRefusal = { ok: false, error: { path: [Preview.of("[0]")], reason: notAResultReason } };
+  const first: PathSegment = { kind: "Index", index: 0 };
+  const nestedDecodeRefusal = { ok: false, error: { path: [first], reason: notAResultReason } };
 
   for (const [what, r] of given) {
     it(`${what}, from a leaf, a codec made otherwise, nested or at the root`, () => {
@@ -509,8 +510,8 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
         expect(items.encode(["a"]), `${name} in a vector, encoding`).toEqual(encodeRefusal);
         expect(items.decode(expectOk(Value.array([textValue("a")]), "an array")), `${name} in a vector, decoding`).toEqual(nestedDecodeRefusal);
         expect(codec.toCbor(c, "a"), `toCbor with ${name}`).toEqual(encodeRefusal);
-        expect(codec.fromJson(c, '"a"'), `fromJson with ${name}`).toEqual({ ok: false, error: { kind: "Decode", error: decodeRefusal.error } });
-        expect(codec.fromCbor(c, Uint8Array.of(0x61, 0x61)), `fromCbor with ${name}`).toEqual({ ok: false, error: { kind: "Decode", error: decodeRefusal.error } });
+        expect(codec.fromJson(c, '"a"'), `fromJson with ${name}`).toEqual({ ok: false, error: { kind: "Decode", failure: decodeRefusal.error } });
+        expect(codec.fromCbor(c, Uint8Array.of(0x61, 0x61)), `fromCbor with ${name}`).toEqual({ ok: false, error: { kind: "Decode", failure: decodeRefusal.error } });
         expect(codec.decodeWithin(c, textValue("a"), 10n), `decodeWithin with ${name}`).toEqual(decodeRefusal);
       }
     });
@@ -531,7 +532,9 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
       { path: [], reason: { kind: "ExpectedType", expected: [], actual: "int" } },
       { path: [], reason: { kind: "MissingKey", key: "k" } },
       { path: ["x"], reason: r },
-      { path: { length: 1, 0: Preview.of("x") }, reason: r },
+      { path: [Preview.of("x")], reason: r },
+      { path: [{ kind: "Key", key: "x" }], reason: r },
+      { path: { length: 1, 0: { kind: "Key", key: Preview.of("x") } }, reason: r },
     ];
     const array = expectOk(Value.array([textValue("a")]), "an array");
     for (const [i, error] of failures.entries()) {
@@ -541,15 +544,27 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
     }
   });
 
-  it("an encode refusal that is no refusal (no string kind), and one that is, passed on as given", () => {
-    for (const error of [null, 1, "TypeMismatch", {}, { kind: 1 }]) {
+  it("an encode refusal that is no refusal (no string kind, or a TypeMismatch of no schema reason), and one that is, passed on", () => {
+    const textReason = { kind: "TypeMismatch", reason: "expected a string" };
+    const unknownHost = { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "anything", position: 0 } };
+    for (const error of [null, 1, "TypeMismatch", {}, { kind: 1 }, textReason, unknownHost, { kind: "TypeMismatch" }]) {
       const items = codec.vector(codec.leaf<string>(() => bad({ ok: false, error }), (v) => codec.text.decode(v)), 0, null);
       expect(items.encode(["a"]), JSON.stringify(error)).toEqual(encodeRefusal);
     }
-    const own = { kind: "TypeMismatch", reason: "mine" };
+    // a TypeMismatch is copied, its schema reason read once into a snapshot: later changes to the caller's reach nothing
+    const reason = { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" };
+    const own = { kind: "TypeMismatch", reason };
     const L = codec.leaf<string>(() => bad({ ok: false, error: own }), (v) => codec.text.decode(v));
     const given = codec.vector(L, 0, null).encode(["a"]);
-    expect(given.ok ? undefined : given.error, "the leaf's own refusal").toBe(own);
+    expect(given, "the leaf's own refusal, copied").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" } } });
+    expect(given.ok ? undefined : given.error, "a copy").not.toBe(own);
+    reason.pattern = "changed";
+    expect(given.ok ? undefined : given.error, "unchanged by the caller").toStrictEqual({ kind: "TypeMismatch", reason: { kind: "PatternMismatch", pattern: "0|[1-9][0-9]*" } });
+    // any other refusal is passed on as given
+    const depth = { kind: "DepthExceeded", limit: 1 };
+    const D = codec.leaf<string>(() => bad({ ok: false, error: depth }), (v) => codec.text.decode(v));
+    const passed = codec.vector(D, 0, null).encode(["a"]);
+    expect(passed.ok ? undefined : passed.error, "the leaf's own refusal").toBe(depth);
   });
 
   it("a Result is read once, its tag then its value or error, and passed on as given", () => {
@@ -563,12 +578,15 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
       });
     const L = codec.leaf<string>(
       (s) => bad(counted({ ok: true, value: expectOk(Value.text(s), "text") })),
-      () => bad(counted({ ok: false, error: { path: [Preview.of("k")], reason: { kind: "NoMapAlternative", keys: 7 } } })),
+      () => bad(counted({ ok: false, error: { path: [{ kind: "Key", key: Preview.of("k") }], reason: { kind: "NoMapAlternative", keys: 7 } } })),
     );
     const items = codec.vector(L, 0, null);
     expect(items.encode(["a"])).toEqual({ ok: true, value: expectOk(Value.array([textValue("a")]), "an array") });
     expect(reads, "ok, then value").toBe(2);
-    expect(items.decode(expectOk(Value.array([textValue("a")]), "an array"))).toEqual({ ok: false, error: { path: [Preview.of("[0]"), Preview.of("k")], reason: { kind: "NoMapAlternative", keys: 7 } } });
+    expect(items.decode(expectOk(Value.array([textValue("a")]), "an array"))).toStrictEqual({
+      ok: false,
+      error: { path: [first, { kind: "Key", key: Preview.of("k") }], reason: { kind: "NoMapAlternative", keys: 7 } },
+    });
     expect(reads, "ok, then error").toBe(4);
   });
 });

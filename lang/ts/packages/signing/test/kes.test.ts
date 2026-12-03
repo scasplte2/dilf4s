@@ -2,7 +2,7 @@ import { inspect } from "node:util";
 
 import { describe, expect, test } from "vitest";
 
-import { digest, models, parseHashAlgorithm, type HashAlgorithm, type Result } from "@kd5ujc/dilf4s-core";
+import { describeSchemaReason, digest, models, parseHashAlgorithm, type HashAlgorithm, type Result } from "@kd5ujc/dilf4s-core";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 import { CardanoSumKes, KesProduct, KesSum, type CardanoSumKesKey, type KesError, type KesProductKey, type KesRefusal, type KesSumKey } from "../src/index.js";
@@ -77,7 +77,7 @@ const faceOf = (v: models.kesVectors.KesVector): Face => expectOk(schemeOf(v.con
 
 /** A refusal's kind as a vector names it: a vector's input is always of its type, so it is never a TypeMismatch. */
 const kesKind = (e: KesRefusal): models.kesVectors.KesOutcome => {
-  if (e.kind === "TypeMismatch") throw new Error(e.reason);
+  if (e.kind === "TypeMismatch") throw new Error(describeSchemaReason(e.reason));
   return e.kind;
 };
 

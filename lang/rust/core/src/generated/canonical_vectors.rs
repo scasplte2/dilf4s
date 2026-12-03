@@ -33,14 +33,14 @@ impl c::Model for CanonicalAlgorithm {
 }
 
 /// `canonical-cbor-rejection` (`shared/schemas/canonical-vectors.cddl`).
+///
+/// A refusal: the whole error (conformance.md section 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalCborRejection {
     /// The `cbor` entry.
     pub cbor: Hex,
     /// The `error` entry.
-    pub error: CanonicalErrorKind,
-    /// The `limit` entry.
-    pub limit: Option<u64>,
+    pub error: super::codec_errors::CanonicalError,
 }
 
 impl c::Model for CanonicalCborRejection {
@@ -48,17 +48,15 @@ impl c::Model for CanonicalCborRejection {
         let inner = c::nested(depth)?;
         c::record([
             c::field("cbor", &HEX, &self.cbor, inner)?,
-            c::field("error", &CANONICAL_ERROR_KIND, &self.error, inner)?,
-            c::optional_field("limit", &c::UINT, self.limit.as_ref(), inner)?,
+            c::field("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, &self.error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["cbor", "error", "limit"])?;
+        let fields = c::Fields::of(value, &["cbor", "error"])?;
         let f0 = fields.required("cbor", &HEX)?;
-        let f1 = fields.required("error", &CANONICAL_ERROR_KIND)?;
-        let f2 = fields.optional("limit", &c::UINT)?;
-        Ok(Self { cbor: f0, error: f1, limit: f2 })
+        let f1 = fields.required("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
+        Ok(Self { cbor: f0, error: f1 })
     }
 }
 
@@ -158,15 +156,6 @@ impl c::Model for CanonicalDomainTag {
         Ok(Self { tag: f0, outcome: f1 })
     }
 }
-
-/// `canonical-error-kind` (`shared/schemas/canonical-vectors.cddl`).
-///
-/// A kind of CanonicalError (codec-errors.cddl; conformance.md section 1). TypeMismatch, a typed encoder's refusal, is
-/// pinned by the "schema" outcome of versioned_trie_v1.json's state keys.
-pub type CanonicalErrorKind = super::codec_errors::CanonicalErrorKind;
-
-/// The codec of [`CanonicalErrorKind`].
-pub const CANONICAL_ERROR_KIND: c::ModelOf<super::codec_errors::CanonicalErrorKind> = c::ModelOf::<super::codec_errors::CanonicalErrorKind>::NEW;
 
 /// `canonical-expansion` (`shared/schemas/canonical-vectors.cddl`).
 ///
@@ -271,7 +260,7 @@ impl c::Model for CanonicalJsonCase {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["cbor", "contentHash", "json", "render"], &["cbor", "contentHash", "json", "render"]), (&["error", "json"], &["error", "json", "limit"])], &[])? {
+        match c::select_alternative(value, &[(&["cbor", "contentHash", "json", "render"], &["cbor", "contentHash", "json", "render"]), (&["error", "json"], &["error", "json"])], &[])? {
             0 => <CanonicalJsonAccepted as c::Model>::from_value(value).map(Self::CanonicalJsonAccepted),
             _ => <CanonicalJsonRejected as c::Model>::from_value(value).map(Self::CanonicalJsonRejected),
         }
@@ -280,16 +269,14 @@ impl c::Model for CanonicalJsonCase {
 
 /// `canonical-json-rejected` (`shared/schemas/canonical-vectors.cddl`).
 ///
-/// A refusal: its kind, and "limit" exactly when the kind has one (RationalTooWide, IntegerTooWide: conformance.md
-/// section 3). A DuplicateKey's normative preview is pinned by diagnostics_v1.json.
+/// A refusal: the whole error (conformance.md section 2). Every character before a refused offset is ASCII, where the
+/// SDKs' units for a JSON offset agree (conformance.md section 3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalJsonRejected {
     /// The `json` entry.
     pub json: String,
     /// The `error` entry.
-    pub error: CanonicalErrorKind,
-    /// The `limit` entry.
-    pub limit: Option<u64>,
+    pub error: super::codec_errors::CanonicalError,
 }
 
 impl c::Model for CanonicalJsonRejected {
@@ -297,17 +284,15 @@ impl c::Model for CanonicalJsonRejected {
         let inner = c::nested(depth)?;
         c::record([
             c::field("json", &c::Text, &self.json, inner)?,
-            c::field("error", &CANONICAL_ERROR_KIND, &self.error, inner)?,
-            c::optional_field("limit", &c::UINT, self.limit.as_ref(), inner)?,
+            c::field("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, &self.error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["json", "error", "limit"])?;
+        let fields = c::Fields::of(value, &["json", "error"])?;
         let f0 = fields.required("json", &c::Text)?;
-        let f1 = fields.required("error", &CANONICAL_ERROR_KIND)?;
-        let f2 = fields.optional("limit", &c::UINT)?;
-        Ok(Self { json: f0, error: f1, limit: f2 })
+        let f1 = fields.required("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
+        Ok(Self { json: f0, error: f1 })
     }
 }
 
@@ -357,6 +342,28 @@ impl c::Model for CanonicalLimitCase {
     }
 }
 
+/// `canonical-limit-encode-refusal` (`shared/schemas/canonical-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalLimitEncodeRefusal {
+    /// The `encodeError` entry.
+    pub encode_error: super::codec_errors::EncodeError,
+}
+
+impl c::Model for CanonicalLimitEncodeRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("encodeError", &c::ModelOf::<super::codec_errors::EncodeError>::NEW, &self.encode_error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["encodeError"])?;
+        let f0 = fields.required("encodeError", &c::ModelOf::<super::codec_errors::EncodeError>::NEW)?;
+        Ok(Self { encode_error: f0 })
+    }
+}
+
 /// `canonical-limit-encoding` (`shared/schemas/canonical-vectors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CanonicalLimitEncoding {
@@ -396,65 +403,15 @@ impl core::fmt::Display for CanonicalLimitEncoding {
     }
 }
 
-/// `canonical-limit-kind` (`shared/schemas/canonical-vectors.cddl`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CanonicalLimitKind {
-    /// The text `TooLarge`.
-    TooLarge,
-    /// A [`super::codec_errors::CanonicalErrorKind`].
-    CanonicalErrorKind(super::codec_errors::CanonicalErrorKind),
-}
-
-impl c::Model for CanonicalLimitKind {
-    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
-        match self {
-            Self::TooLarge => Ok(c::Value::text("TooLarge")),
-            Self::CanonicalErrorKind(a) => c::Model::to_value_at(a, depth),
-        }
-    }
-
-    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["TooLarge", "UnpairedSurrogate", "DuplicateKey", "RationalTooWide", "IntegerTooWide", "JsonSyntax", "InvalidNumber", "NotJsonRepresentable", "TypeMismatch", "UnexpectedEnd", "TrailingBytes", "DepthExceeded", "NonCanonical", "Unsupported", "InvalidUtf8"])? {
-            0 => Ok(Self::TooLarge),
-            1 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnpairedSurrogate)),
-            2 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DuplicateKey)),
-            3 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::RationalTooWide)),
-            4 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::IntegerTooWide)),
-            5 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::JsonSyntax)),
-            6 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidNumber)),
-            7 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NotJsonRepresentable)),
-            8 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TypeMismatch)),
-            9 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnexpectedEnd)),
-            10 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TrailingBytes)),
-            11 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DepthExceeded)),
-            12 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NonCanonical)),
-            13 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::Unsupported)),
-            _ => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidUtf8)),
-        }
-    }
-}
-
-impl CanonicalLimitKind {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 15] = [Self::TooLarge, Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnpairedSurrogate), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DuplicateKey), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::RationalTooWide), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::IntegerTooWide), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::JsonSyntax), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidNumber), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NotJsonRepresentable), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TypeMismatch), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnexpectedEnd), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TrailingBytes), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DepthExceeded), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NonCanonical), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::Unsupported), Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidUtf8)];
-}
-
-impl core::fmt::Display for CanonicalLimitKind {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::TooLarge => f.write_str("TooLarge"),
-            Self::CanonicalErrorKind(a) => core::fmt::Display::fmt(a, f),
-        }
-    }
-}
-
 /// `canonical-limit-outcome` (`shared/schemas/canonical-vectors.cddl`).
 ///
-/// "accepted", or a refusal: its kind, and "limit" exactly when the kind is TooLarge (conformance.md section 3).
+/// "accepted", or the whole refusal: cbor.encodeWithin's error for "cbor", json.renderWithin's for "json".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CanonicalLimitOutcome {
-    /// A [`CanonicalLimitRefusal`].
-    CanonicalLimitRefusal(CanonicalLimitRefusal),
+    /// A [`CanonicalLimitEncodeRefusal`].
+    CanonicalLimitEncodeRefusal(CanonicalLimitEncodeRefusal),
+    /// A [`CanonicalLimitRenderRefusal`].
+    CanonicalLimitRenderRefusal(CanonicalLimitRenderRefusal),
     /// The text `accepted`.
     Accepted,
 }
@@ -462,14 +419,16 @@ pub enum CanonicalLimitOutcome {
 impl c::Model for CanonicalLimitOutcome {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
-            Self::CanonicalLimitRefusal(a) => c::Model::to_value_at(a, depth),
+            Self::CanonicalLimitEncodeRefusal(a) => c::Model::to_value_at(a, depth),
+            Self::CanonicalLimitRenderRefusal(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["kind"], &["kind", "limit"])], &["accepted"])? {
-            0 => <CanonicalLimitRefusal as c::Model>::from_value(value).map(Self::CanonicalLimitRefusal),
+        match c::select_alternative(value, &[(&["encodeError"], &["encodeError"]), (&["renderError"], &["renderError"])], &["accepted"])? {
+            0 => <CanonicalLimitEncodeRefusal as c::Model>::from_value(value).map(Self::CanonicalLimitEncodeRefusal),
+            1 => <CanonicalLimitRenderRefusal as c::Model>::from_value(value).map(Self::CanonicalLimitRenderRefusal),
             _ => Ok(Self::Accepted),
         }
     }
@@ -480,29 +439,25 @@ impl CanonicalLimitOutcome {
     pub const TEXTS: [Self; 1] = [Self::Accepted];
 }
 
-/// `canonical-limit-refusal` (`shared/schemas/canonical-vectors.cddl`).
+/// `canonical-limit-render-refusal` (`shared/schemas/canonical-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CanonicalLimitRefusal {
-    /// The `kind` entry.
-    pub kind: CanonicalLimitKind,
-    /// The `limit` entry.
-    pub limit: Option<u64>,
+pub struct CanonicalLimitRenderRefusal {
+    /// The `renderError` entry.
+    pub render_error: super::codec_errors::RenderError,
 }
 
-impl c::Model for CanonicalLimitRefusal {
+impl c::Model for CanonicalLimitRenderRefusal {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         let inner = c::nested(depth)?;
         c::record([
-            c::field("kind", &c::ModelOf::<CanonicalLimitKind>::NEW, &self.kind, inner)?,
-            c::optional_field("limit", &c::UINT, self.limit.as_ref(), inner)?,
+            c::field("renderError", &c::ModelOf::<super::codec_errors::RenderError>::NEW, &self.render_error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["kind", "limit"])?;
-        let f0 = fields.required("kind", &c::ModelOf::<CanonicalLimitKind>::NEW)?;
-        let f1 = fields.optional("limit", &c::UINT)?;
-        Ok(Self { kind: f0, limit: f1 })
+        let fields = c::Fields::of(value, &["renderError"])?;
+        let f0 = fields.required("renderError", &c::ModelOf::<super::codec_errors::RenderError>::NEW)?;
+        Ok(Self { render_error: f0 })
     }
 }
 
@@ -538,13 +493,13 @@ impl c::Model for CanonicalModelCase {
 
 /// `canonical-render-rejection` (`shared/schemas/canonical-vectors.cddl`).
 ///
-/// A value with a CBOR form whose JSON form would exceed the bounds of section 3, so rendering it fails.
+/// A value with a CBOR form whose JSON form would exceed the bounds of section 3, so rendering it fails: the whole error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalRenderRejection {
     /// The `cbor` entry.
     pub cbor: Hex,
     /// The `error` entry.
-    pub error: CanonicalErrorKind,
+    pub error: super::codec_errors::RenderError,
 }
 
 impl c::Model for CanonicalRenderRejection {
@@ -552,14 +507,14 @@ impl c::Model for CanonicalRenderRejection {
         let inner = c::nested(depth)?;
         c::record([
             c::field("cbor", &HEX, &self.cbor, inner)?,
-            c::field("error", &CANONICAL_ERROR_KIND, &self.error, inner)?,
+            c::field("error", &c::ModelOf::<super::codec_errors::RenderError>::NEW, &self.error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["cbor", "error"])?;
         let f0 = fields.required("cbor", &HEX)?;
-        let f1 = fields.required("error", &CANONICAL_ERROR_KIND)?;
+        let f1 = fields.required("error", &c::ModelOf::<super::codec_errors::RenderError>::NEW)?;
         Ok(Self { cbor: f0, error: f1 })
     }
 }

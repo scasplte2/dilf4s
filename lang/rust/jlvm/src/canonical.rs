@@ -59,7 +59,7 @@ fn expected(expected: ValueKind, value: &Value) -> JlvmError {
 /// The expression of a `jlvm-program`: a map of exactly `jlvm`, which is 1, and `expr` (as `JlvmProgram::from_value`).
 fn root(form: &Value) -> Result<&Value, JlvmError> {
     let fields = c::Fields::of(form, &["jlvm", "expr"]).map_err(|e| not_a_program(&e))?;
-    fields.required("jlvm", &c::LiteralInt(1)).map_err(|e| not_a_program(&e.at("jlvm")))?;
+    fields.required("jlvm", &c::LiteralInt(1)).map_err(|e| not_a_program(&e.at_key("jlvm")))?;
     match form {
         Value::Map(m) => m.get(FormKey::Expr.as_str()).ok_or_else(|| missing(FormKey::Expr)),
         other => Err(expected(ValueKind::Map, other)),

@@ -157,7 +157,7 @@ object MerkleErrorSuite extends FunSuite {
   test("diagnostics render the typed reasons at the boundary") {
     expect
       .same(
-        "path element 3: InvalidLength(Sha256,32,31)",
+        "path element 3: InvalidLength(SHA-256,32,31)",
         MerkleError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Path(3), short)).message
       )
       .and(expect.same("path is too long for the sizes", MerkleError.InvalidProof(ProofReason.PathTooLong(ProofForm.Consistency)).message))

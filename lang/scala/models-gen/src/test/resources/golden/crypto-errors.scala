@@ -7,6 +7,9 @@ enum CryptoErrorKind(val wire: String) {
   case InvalidEncoding extends CryptoErrorKind("InvalidEncoding")
   case InvalidKey extends CryptoErrorKind("InvalidKey")
   case BackendFailure extends CryptoErrorKind("BackendFailure")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object CryptoErrorKind {
@@ -27,6 +30,9 @@ enum Groth16ErrorKind(val wire: String) {
   case InvalidProof extends Groth16ErrorKind("InvalidProof")
   case PairingCheckFailed extends Groth16ErrorKind("PairingCheckFailed")
   case Rejected extends Groth16ErrorKind("Rejected")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16ErrorKind {
@@ -47,6 +53,9 @@ enum KesErrorKind(val wire: String) {
   case PeriodOutOfRange extends KesErrorKind("PeriodOutOfRange")
   case Exhausted extends KesErrorKind("Exhausted")
   case InconsistentKey extends KesErrorKind("InconsistentKey")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KesErrorKind {
@@ -69,6 +78,9 @@ enum KeyErrorKind(val wire: String) {
   case InvalidPassphrase extends KeyErrorKind("InvalidPassphrase")
   case InvalidDerivation extends KeyErrorKind("InvalidDerivation")
   case InvalidPath extends KeyErrorKind("InvalidPath")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KeyErrorKind {
@@ -96,6 +108,9 @@ enum PathRefusal(val wire: String) {
   case TooManyDigits extends PathRefusal("tooManyDigits")
   case OutOfRange extends PathRefusal("outOfRange")
   case TooDeep extends PathRefusal("tooDeep")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PathRefusal {
@@ -116,6 +131,9 @@ enum SigmaErrorKind(val wire: String) {
   case InvalidPoint extends SigmaErrorKind("InvalidPoint")
   case ProofLength extends SigmaErrorKind("ProofLength")
   case ResponseOutOfRange extends SigmaErrorKind("ResponseOutOfRange")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object SigmaErrorKind {
@@ -140,6 +158,9 @@ enum VrfErrorKind(val wire: String) {
   case ChallengeMismatch extends VrfErrorKind("ChallengeMismatch")
   case KeyMismatch extends VrfErrorKind("KeyMismatch")
   case HashToCurveFailed extends VrfErrorKind("HashToCurveFailed")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VrfErrorKind {
@@ -158,6 +179,9 @@ object VrfErrorKind {
 enum ZkErrorKind(val wire: String) {
   case Malformed extends ZkErrorKind("Malformed")
   case InvalidPoint extends ZkErrorKind("InvalidPoint")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkErrorKind {

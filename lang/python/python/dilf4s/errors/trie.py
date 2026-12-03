@@ -4,6 +4,8 @@ Why a trie operation failed. RootMismatch is a well-formed proof of another trie
 the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

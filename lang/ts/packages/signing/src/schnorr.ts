@@ -6,7 +6,7 @@
  * cross-scheme rows, `tagged-signature`, `bip340-signature` and `bip340-signature-of-digest`, are refused).
  */
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 
@@ -14,7 +14,7 @@ import { invalidKey, lengthError } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { attempt } from "./internal/attempt.js";
 import { beToBig, concat, copy } from "./internal/bytes.js";
-import { expected, NOT_BYTES, signedOf } from "./internal/check.js";
+import { signedOf } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { literalTaggedHash, TAGS } from "./internal/tags.js";
 import {
@@ -69,7 +69,8 @@ export class Message32 {
 Object.freeze(Message32);
 Object.freeze(Message32.prototype);
 
-const NOT_A_MESSAGE32 = expected("a Message32");
+/** A message that is not a `Message32`: argument 1 of every call that reads one. */
+const NOT_A_MESSAGE32 = argumentType("message32", 1);
 
 /**
  * A `Message32` made by `Message32.of` (a private-brand check: an object with `bytes` is not one), read as its own
@@ -78,7 +79,7 @@ const NOT_A_MESSAGE32 = expected("a Message32");
 const message32s: MessageReader<Uint8Array> = Object.freeze({ read: (m: unknown) => message32Of(m), refusal: NOT_A_MESSAGE32 });
 
 /** A message to sign, read once into memory only this thread can change (see `signedOf`): the one copy signing makes. */
-const signedMessages: MessageReader<Uint8Array> = Object.freeze({ read: signedOf, refusal: NOT_BYTES });
+const signedMessages: MessageReader<Uint8Array> = Object.freeze({ read: signedOf, refusal: argumentType("bytes", 1) });
 
 type SchnorrName = "BIP-340" | "secp256k1-tagged-Schnorr";
 const N = secp256k1.Point.Fn.ORDER;
@@ -108,7 +109,8 @@ function schnorrCodec<S extends SchnorrName>(name: S): SchemeCodec<S> {
   };
 }
 
-const NOT_AUX_BYTES: Err<CryptoRefusal> = Object.freeze(err(NOT_BYTES));
+/** Auxiliary randomness that is not bytes: argument 2 of `sign`. */
+const NOT_AUX_BYTES: Err<CryptoRefusal> = Object.freeze(err(argumentType("bytes", 2)));
 
 /**
  * The caller's 32 bytes of auxiliary randomness, measured by their internal length and copied from their own memory
@@ -128,11 +130,8 @@ const freshAux = (): Uint8Array | Err<never> => randomBytes(32);
 const verifyRaw = (key: Uint8Array, message32: Uint8Array, signature: Uint8Array): boolean =>
   signature.length === 64 && key.length === 32 && schnorr.verify(signature, message32, key);
 
-/** The shared refusals of a key that is not the scheme's `SigningKey`, one per scheme, frozen. */
-const NOT_A_KEY: Readonly<Record<SchnorrName, Err<TypeMismatch>>> = Object.freeze({
-  "BIP-340": Object.freeze(err(expected("a BIP-340 SigningKey"))),
-  "secp256k1-tagged-Schnorr": Object.freeze(err(expected("a secp256k1-tagged-Schnorr SigningKey"))),
-});
+/** The shared refusal of a key that is not the scheme's `SigningKey` (argument 0), frozen. */
+const NOT_A_KEY: Err<TypeMismatch> = Object.freeze(err(argumentType("signingKey", 0)));
 
 /**
  * A signature by `key` over the 32 bytes `digest` derives from the caller's message, with auxiliary randomness `aux`
@@ -151,7 +150,7 @@ function signWith<S extends SchnorrName, E>(
   aux: (x: unknown) => Uint8Array | Err<E>,
 ): Result<Signature<S>, TypeMismatch | E> {
   const k = ownSigningKey(key, name);
-  if (k === undefined) return NOT_A_KEY[name];
+  if (k === undefined) return NOT_A_KEY;
   const m = messages.read(message);
   if (m === undefined) return err(messages.refusal);
   const a = aux(auxIn);

@@ -6,11 +6,11 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::hash::{Hash as _, Hasher as _};
 
-use dilf4s_core::value::{MAX_DEPTH, MapShape, Rational, Text};
+use dilf4s_core::error::{DecodeReason, DecodeRefusal, HostType, NumberError, SchemaReason};
+use dilf4s_core::value::{MAX_DEPTH, Map, MapShape, Rational, Text};
 use dilf4s_core::{CanonicalError, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, Value};
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -18,10 +18,10 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyInt, PyList, PyMemoryView, PyString, PyTuple, PyType};
 
 use crate::boundary::{
-    Fail, bigint, bytes, call, entries, items, mismatch, py_bool, py_bytes, py_int, py_none, py_str, py_tuple, text,
+    At, Fail, at, bigint, bytes, call, entries, items, py_bool, py_bytes, py_int, py_none, py_str, py_tuple, text,
     u64_arg,
 };
-use crate::errors::{Refusal, too_large};
+use crate::errors::Refusal;
 
 static FRACTION: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
@@ -47,149 +47,218 @@ fn surrogate(py: Python<'_>) -> Fail<'_> {
     refuse(py, &CanonicalError::UnpairedSurrogate)
 }
 
-/// An integer within the data model, refused as every producer refuses a wider one.
-fn integer<'py>(obj: &Bound<'py, PyAny>) -> Result<Value, Fail<'py>> {
+/// An integer within the data model, refused as every producer refuses a wider one; anything but an `int` is a
+/// `TypeMismatch` at `at`.
+fn integer<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<Value, Fail<'py>> {
     let py = obj.py();
     let too_wide = || refuse(py, &CanonicalError::IntegerTooWide { limit: MAX_INTEGER_BITS });
     // Python's bit length is Java's or one more (-2^k), so one more bit is allocated, never one fewer accepted
-    let n = bigint(obj, MAX_INTEGER_BITS.saturating_add(1))?.ok_or_else(too_wide)?;
+    let n = bigint(obj, at, MAX_INTEGER_BITS.saturating_add(1))?.ok_or_else(too_wide)?;
     Value::integer(n).map_err(|_| too_wide())
 }
 
-/// The number of a `fractions.Fraction`, which is in lowest terms already.
-fn fraction<'py>(obj: &Bound<'py, PyAny>) -> Result<Value, Fail<'py>> {
+/// The number of a `fractions.Fraction` (its class's own, never a subclass), whose parts are `int`s in lowest terms with
+/// a denominator from 1: an integer, or a rational refused only as too wide. Its parts are read as [`of`] reads a part.
+fn fraction<'py>(obj: &Bound<'py, PyAny>, level: usize) -> Result<Value, Fail<'py>> {
     let py = obj.py();
     let numerator = obj.getattr("numerator")?;
     let denominator = obj.getattr("denominator")?;
     if denominator.extract::<i64>().is_ok_and(|d| d == 1) {
-        return integer(&numerator);
+        return integer(&numerator, at(0)).map_err(|f| part(f, level.saturating_add(1)));
     }
     let too_wide = || refuse(py, &CanonicalError::RationalTooWide { limit: MAX_RATIONAL_BITS });
     let cap = MAX_RATIONAL_BITS.saturating_add(1);
-    let n = bigint(&numerator, cap)?.ok_or_else(too_wide)?;
-    let d = bigint(&denominator, cap)?.ok_or_else(too_wide)?;
-    Value::number(&n, &d).map_err(|e| e.refuse(py))
+    let read = |x: &Bound<'py, PyAny>| bigint(x, at(0), cap).map_err(|f| part(f, level.saturating_add(1)));
+    let n = read(&numerator)?.ok_or_else(too_wide)?;
+    let d = read(&denominator)?.ok_or_else(too_wide)?;
+    Rational::new(n, d).map(Value::Rational).ok_or_else(too_wide)
 }
 
-/// A node of Python data still to read, or a container whose parts are read and waiting on the results stack.
-enum Frame<'py> {
-    Enter(Bound<'py, PyAny>, usize),
-    Array(usize, usize),
-    Map(usize, Vec<Text>),
+/// An `int` of any width (every one is within `u64::MAX` bits), else a `TypeMismatch` (`integer`, at `place`).
+fn whole<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<dilf4s_core::BigInt, Fail<'py>> {
+    bigint(obj, place, u64::MAX)?.ok_or_else(|| place.refused(HostType::Integer))
 }
 
-/// The address of a Python object: a key for the memo of containers already converted, while the input holds them.
+/// A refusal of a node of [`of`]'s Python data, `level` deep: the argument itself (at 0, `ArgumentType`), or a part of
+/// it not of the host type the conversion takes (`ValueType`).
+fn part(f: Fail<'_>, level: usize) -> Fail<'_> {
+    match f {
+        Fail::Mismatch(SchemaReason::ArgumentType { expected, .. }) if level > 0 => {
+            Fail::Mismatch(SchemaReason::ValueType { expected })
+        }
+        other => other,
+    }
+}
+
+/// The address of a Python object: a key for the memo of what is already converted, while the input holds it.
 fn address(obj: &Bound<'_, PyAny>) -> usize {
     obj.as_ptr().addr()
 }
 
-/// Python data as a value, with an explicit stack (never recursive). A container met again is converted once and
-/// shared, so the work is the input's size in objects, not its expansion; one met inside itself is a cycle, which no
-/// value has, refused as `DepthExceeded`, as is nesting past `MAX_DEPTH`.
-fn of<'py>(root: &Bound<'py, PyAny>) -> Result<Value, Fail<'py>> {
-    let py = root.py();
-    let deep = || refuse(py, &CanonicalError::DepthExceeded { limit: u64::try_from(MAX_DEPTH).unwrap_or(u64::MAX) });
-    let fraction_cls = fraction_type(py)?;
-    let mut todo = vec![Frame::Enter(root.clone(), 0)];
-    let mut done: Vec<Value> = Vec::new();
-    let mut memo: BTreeMap<usize, Value> = BTreeMap::new();
-    // a key met again, in this map or another, is shared: its text is copied once in all
-    let mut keys_seen: BTreeMap<usize, Text> = BTreeMap::new();
-    let mut open: alloc::collections::BTreeSet<usize> = alloc::collections::BTreeSet::new();
-    while let Some(frame) = todo.pop() {
-        match frame {
-            Frame::Enter(obj, level) => {
-                let key = address(&obj);
-                if let Some(v) = memo.get(&key) {
-                    done.push(v.clone());
-                } else if open.contains(&key) {
-                    return Err(deep());
-                } else if let Ok(v) = obj.cast::<PyValue>() {
-                    done.push(v.get().0.clone());
-                } else if obj.is_none() {
-                    done.push(Value::Null);
-                } else if let Ok(b) = obj.cast::<PyBool>() {
-                    done.push(Value::Bool(b.is_true()));
-                } else if obj.is_instance_of::<PyInt>() {
-                    // numbers are shared like text and bytes: a large one met again is converted once
-                    let v = integer(&obj)?;
-                    memo.insert(key, v.clone());
-                    done.push(v);
-                } else if obj.get_type().is(fraction_cls) {
-                    let v = fraction(&obj)?;
-                    memo.insert(key, v.clone());
-                    done.push(v);
-                } else if obj.is_instance_of::<PyString>() {
-                    // a leaf met again is shared, as a container is: its text is copied once in all
-                    let v = Value::text(text(&obj)?.ok_or_else(|| surrogate(py))?);
-                    memo.insert(key, v.clone());
-                    done.push(v);
-                } else if obj.is_instance_of::<PyBytes>()
-                    || obj.is_instance_of::<PyByteArray>()
-                    || obj.is_instance_of::<PyMemoryView>()
-                {
-                    let v = Value::bytes(bytes(&obj)?.into_owned());
-                    memo.insert(key, v.clone());
-                    done.push(v);
-                } else if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
-                    if level >= MAX_DEPTH {
-                        return Err(deep());
-                    }
-                    let parts = items(&obj, "an array")?;
-                    open.insert(key);
-                    todo.push(Frame::Array(key, parts.len()));
-                    todo.extend(parts.into_iter().rev().map(|p| Frame::Enter(p, level.saturating_add(1))));
-                } else if obj.is_instance_of::<PyDict>() {
-                    if level >= MAX_DEPTH {
-                        return Err(deep());
-                    }
-                    let pairs = entries(&obj, "a map")?;
-                    let mut keys = Vec::with_capacity(pairs.len());
-                    let mut values = Vec::with_capacity(pairs.len());
-                    for (k, v) in pairs {
-                        if !k.is_instance_of::<PyString>() {
-                            return Err(mismatch(py, "expected a map with str keys"));
-                        }
-                        let at = address(&k);
-                        let key = if let Some(t) = keys_seen.get(&at) {
-                            t.clone()
-                        } else {
-                            let t = Text::from(text(&k)?.ok_or_else(|| surrogate(py))?);
-                            keys_seen.insert(at, t.clone());
-                            t
-                        };
-                        keys.push(key);
-                        values.push(v);
-                    }
-                    open.insert(key);
-                    todo.push(Frame::Map(key, keys));
-                    todo.extend(values.into_iter().rev().map(|p| Frame::Enter(p, level.saturating_add(1))));
+/// What a container of the Python data becomes once its parts are read: an array, or a map of these keys.
+enum Shape {
+    Array,
+    Map(Vec<Text>),
+}
+
+/// A container of the Python data being read: its parts still to read (the next last), and the values of those read.
+struct Open<'py> {
+    key: usize,
+    level: usize,
+    shape: Shape,
+    parts: Vec<Bound<'py, PyAny>>,
+    values: Vec<Value>,
+}
+
+/// What reading a node gives: its value, or a container whose parts are to be read.
+enum Read<'py> {
+    Value(Value),
+    Open(Open<'py>),
+}
+
+/// What reading Python data keeps: each node converted (by its address), each map key read, and the containers open.
+struct Reading<'py> {
+    fraction: Bound<'py, PyType>,
+    memo: BTreeMap<usize, Value>,
+    keys: BTreeMap<usize, Text>,
+    open: alloc::collections::BTreeSet<usize>,
+}
+
+impl<'py> Reading<'py> {
+    fn deep(py: Python<'py>) -> Fail<'py> {
+        refuse(py, &CanonicalError::DepthExceeded { limit: u64::try_from(MAX_DEPTH).unwrap_or(u64::MAX) })
+    }
+
+    /// A leaf, converted once (a large one met again is shared, its text or bytes copied once in all).
+    fn leaf(&mut self, key: usize, v: Value) -> Read<'py> {
+        self.memo.insert(key, v.clone());
+        Read::Value(v)
+    }
+
+    /// The node `obj`, `level` deep: a value, or a container opened.
+    fn enter(&mut self, obj: &Bound<'py, PyAny>, level: usize) -> Result<Read<'py>, Fail<'py>> {
+        let py = obj.py();
+        let key = address(obj);
+        if let Some(v) = self.memo.get(&key) {
+            return Ok(Read::Value(v.clone()));
+        }
+        if self.open.contains(&key) {
+            return Err(Self::deep(py));
+        }
+        if let Ok(v) = obj.cast::<PyValue>() {
+            return Ok(Read::Value(v.get().0.clone()));
+        }
+        if obj.is_none() {
+            return Ok(Read::Value(Value::Null));
+        }
+        if let Ok(b) = obj.cast::<PyBool>() {
+            return Ok(Read::Value(Value::Bool(b.is_true())));
+        }
+        let reading = |f| part(f, level);
+        if obj.is_instance_of::<PyInt>() {
+            let v = integer(obj, at(0)).map_err(reading)?;
+            return Ok(self.leaf(key, v));
+        }
+        if obj.get_type().is(&self.fraction) {
+            let v = fraction(obj, level)?;
+            return Ok(self.leaf(key, v));
+        }
+        if obj.is_instance_of::<PyString>() {
+            let t = text(obj, HostType::Text, at(0)).map_err(reading)?.ok_or_else(|| surrogate(py))?;
+            return Ok(self.leaf(key, Value::text(t)));
+        }
+        if obj.is_instance_of::<PyBytes>()
+            || obj.is_instance_of::<PyByteArray>()
+            || obj.is_instance_of::<PyMemoryView>()
+        {
+            let b = bytes(obj, at(0)).map_err(reading)?.into_owned();
+            return Ok(self.leaf(key, Value::bytes(b)));
+        }
+        let (shape, mut parts) = if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
+            if level >= MAX_DEPTH {
+                return Err(Self::deep(py));
+            }
+            (Shape::Array, items(obj, at(0)).map_err(reading)?)
+        } else if obj.is_instance_of::<PyDict>() {
+            if level >= MAX_DEPTH {
+                return Err(Self::deep(py));
+            }
+            let pairs = entries(obj, HostType::Map, at(0)).map_err(reading)?;
+            let mut keys = Vec::with_capacity(pairs.len());
+            let mut values = Vec::with_capacity(pairs.len());
+            for (k, v) in pairs {
+                let k_at = address(&k);
+                let key = if let Some(t) = self.keys.get(&k_at) {
+                    t.clone()
                 } else {
-                    return Err(mismatch(
-                        py,
-                        "expected None, a bool, an int, a Fraction, a str, bytes, a list, a tuple, a dict or a Value",
-                    ));
-                }
+                    // a key is a part of the value, which is text: one that is not a str is refused as a part
+                    let name = text(&k, HostType::Text, at(0)).map_err(|f| part(f, level.saturating_add(1)))?;
+                    let t = Text::from(name.ok_or_else(|| surrogate(py))?);
+                    self.keys.insert(k_at, t.clone());
+                    t
+                };
+                keys.push(key);
+                values.push(v);
             }
-            Frame::Array(key, n) => {
-                let parts = done.split_off(done.len().saturating_sub(n));
-                let v = Value::array(parts).map_err(|e| refuse(py, &e))?;
-                open.remove(&key);
-                memo.insert(key, v.clone());
-                done.push(v);
-            }
-            Frame::Map(key, names) => {
-                let parts = done.split_off(done.len().saturating_sub(names.len()));
+            (Shape::Map(keys), values)
+        } else {
+            return Err(part(at(0).refused(HostType::Value), level));
+        };
+        parts.reverse();
+        self.open.insert(key);
+        let values = Vec::with_capacity(parts.len());
+        Ok(Read::Open(Open { key, level, shape, parts, values }))
+    }
+
+    /// A container whose parts are all read, as its value: converted once, and closed.
+    fn close(&mut self, py: Python<'py>, o: Open<'py>) -> Result<Value, Fail<'py>> {
+        let v = match o.shape {
+            Shape::Array => Value::array(o.values).map_err(|e| refuse(py, &e))?,
+            Shape::Map(names) => {
                 // a map of shared keys, none copied (a Python dict has no repeated key)
                 let shape = MapShape::new(names).map_err(|e| refuse(py, &e))?;
-                let v = shape.map(&parts).map(Value::Map).map_err(|e| refuse(py, &e))?;
-                open.remove(&key);
-                memo.insert(key, v.clone());
-                done.push(v);
+                shape.map(&o.values).map(Value::Map).map_err(|e| refuse(py, &e))?
             }
+        };
+        self.open.remove(&o.key);
+        self.memo.insert(o.key, v.clone());
+        Ok(v)
+    }
+}
+
+/// Python data as a value, with an explicit stack of open containers (never recursive), the outermost held apart. A
+/// node met again is converted once and shared, so the work is the input's size in objects, not its expansion; a
+/// container met inside itself is a cycle, which no value has, refused as `DepthExceeded`, as is nesting past
+/// `MAX_DEPTH`. A node that is none of the types a value is read from is a `TypeMismatch`: the argument
+/// (`ArgumentType`), or a part of it (`ValueType`).
+fn of<'py>(root: &Bound<'py, PyAny>) -> Result<Value, Fail<'py>> {
+    let py = root.py();
+    let mut reading = Reading {
+        fraction: fraction_type(py)?.clone(),
+        memo: BTreeMap::new(),
+        keys: BTreeMap::new(),
+        open: alloc::collections::BTreeSet::new(),
+    };
+    let mut outermost = match reading.enter(root, 0)? {
+        Read::Value(v) => return Ok(v),
+        Read::Open(o) => o,
+    };
+    let mut inner: Vec<Open<'py>> = Vec::new();
+    loop {
+        let top = inner.last_mut().unwrap_or(&mut outermost);
+        if let Some(next) = top.parts.pop() {
+            let level = top.level.saturating_add(1);
+            match reading.enter(&next, level)? {
+                Read::Value(v) => inner.last_mut().unwrap_or(&mut outermost).values.push(v),
+                Read::Open(o) => inner.push(o),
+            }
+        } else if let Some(o) = inner.pop() {
+            let v = reading.close(py, o)?;
+            inner.last_mut().unwrap_or(&mut outermost).values.push(v);
+        } else {
+            return reading.close(py, outermost);
         }
     }
-    done.pop().ok_or_else(|| mismatch(py, "expected a value"))
 }
 
 /// A rational as a `fractions.Fraction`.
@@ -197,56 +266,56 @@ fn py_fraction<'py>(py: Python<'py>, r: &Rational) -> PyResult<Bound<'py, PyAny>
     fraction_type(py)?.call1((py_int(py, r.numerator())?, py_int(py, r.denominator())?))
 }
 
-/// A scalar as Python data; `None` for an array or a map.
-fn scalar<'py>(py: Python<'py>, v: &Value) -> PyResult<Option<Bound<'py, PyAny>>> {
-    Ok(Some(match v {
-        Value::Null => py_none(py),
-        Value::Bool(b) => py_bool(py, *b),
-        Value::Int(n) => py_int(py, n.as_bigint())?,
-        Value::Rational(r) => py_fraction(py, r)?,
-        Value::Text(t) => py_str(py, t),
-        Value::Bytes(b) => py_bytes(py, b),
-        Value::Array(_) | Value::Map(_) => return Ok(None),
-    }))
+/// A container made for a value, its parts still to place in it.
+enum Fill<'py, 'v> {
+    List(Bound<'py, PyList>, &'v [Value]),
+    Dict(Bound<'py, PyDict>, &'v Map),
 }
 
-enum Out<'v> {
-    Enter(&'v Value),
-    List(usize),
-    Dict(Vec<&'v str>),
+/// A value as Python data: a scalar complete, or an empty container with the parts to fill it with.
+fn made<'py, 'v>(py: Python<'py>, v: &'v Value) -> PyResult<(Bound<'py, PyAny>, Option<Fill<'py, 'v>>)> {
+    Ok(match v {
+        Value::Null => (py_none(py), None),
+        Value::Bool(b) => (py_bool(py, *b), None),
+        Value::Int(n) => (py_int(py, n.as_bigint())?, None),
+        Value::Rational(r) => (py_fraction(py, r)?, None),
+        Value::Text(t) => (py_str(py, t), None),
+        Value::Bytes(b) => (py_bytes(py, b), None),
+        Value::Array(a) => {
+            let l = PyList::empty(py);
+            (l.clone().into_any(), Some(Fill::List(l, a.items())))
+        }
+        Value::Map(m) => {
+            let d = PyDict::new(py);
+            (d.clone().into_any(), Some(Fill::Dict(d, m)))
+        }
+    })
 }
 
-/// A value as Python data, with an explicit stack: arrays as lists, maps as dicts in canonical key order.
-fn to_python<'py>(py: Python<'py>, root: &Value) -> PyResult<Bound<'py, PyAny>> {
-    let mut todo = vec![Out::Enter(root)];
-    let mut done: Vec<Bound<'py, PyAny>> = Vec::new();
-    while let Some(frame) = todo.pop() {
-        match frame {
-            Out::Enter(Value::Array(a)) => {
-                todo.push(Out::List(a.len()));
-                todo.extend(a.items().iter().rev().map(Out::Enter));
-            }
-            Out::Enter(Value::Map(m)) => {
-                todo.push(Out::Dict(m.keys().map(dilf4s_core::Text::as_str).collect()));
-                let values: Vec<&Value> = m.values().collect();
-                todo.extend(values.into_iter().rev().map(Out::Enter));
-            }
-            Out::Enter(other) => done.push(scalar(py, other)?.unwrap_or_else(|| py_none(py))),
-            Out::List(n) => {
-                let parts = done.split_off(done.len().saturating_sub(n));
-                done.push(PyList::new(py, parts)?.into_any());
-            }
-            Out::Dict(keys) => {
-                let parts = done.split_off(done.len().saturating_sub(keys.len()));
-                let d = PyDict::new(py);
-                for (k, v) in keys.into_iter().zip(parts) {
-                    d.set_item(k, v)?;
+/// A value as Python data, with an explicit stack: arrays as lists, maps as dicts in canonical key order. Each
+/// container is made first and holds its parts in order as each is made, so the outermost is the answer.
+pub(crate) fn to_python<'py>(py: Python<'py>, root: &Value) -> PyResult<Bound<'py, PyAny>> {
+    let (top, fill) = made(py, root)?;
+    let mut todo: Vec<Fill<'py, '_>> = fill.into_iter().collect();
+    while let Some(container) = todo.pop() {
+        match container {
+            Fill::List(l, parts) => {
+                for v in parts {
+                    let (x, more) = made(py, v)?;
+                    l.append(x)?;
+                    todo.extend(more);
                 }
-                done.push(d.into_any());
+            }
+            Fill::Dict(d, m) => {
+                for (k, v) in m.entries() {
+                    let (x, more) = made(py, v)?;
+                    d.set_item(k.as_str(), x)?;
+                    todo.extend(more);
+                }
             }
         }
     }
-    done.pop().ok_or_else(|| pyo3::exceptions::PyRuntimeError::new_err("no value"))
+    Ok(top)
 }
 
 #[pymethods]
@@ -262,7 +331,7 @@ impl PyValue {
     fn bool(b: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = b.py();
         call(py, || {
-            let b = b.cast::<PyBool>().map_err(|_| mismatch(py, "expected a bool"))?;
+            let b = b.cast::<PyBool>().map_err(|_| at(0).refused(HostType::Boolean))?;
             Ok(py_value(py, Value::Bool(b.is_true()))?)
         })
     }
@@ -271,17 +340,17 @@ impl PyValue {
     #[staticmethod]
     fn int(n: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = n.py();
-        call(py, || Ok(py_value(py, integer(n)?)?))
+        call(py, || Ok(py_value(py, integer(n, at(0))?)?))
     }
 
-    /// The number `numerator / denominator`, reduced: an integer when it is one, else a rational; refused when either
-    /// is too wide once reduced, or for a zero denominator.
+    /// The number `numerator / denominator`, reduced: an integer when it is one, else a rational; refused (the
+    /// `number` family) when either is too wide once reduced, for a zero denominator, or for a part that is no `int`.
     #[staticmethod]
     fn number(numerator: &Bound<'_, PyAny>, denominator: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = numerator.py();
         call(py, || {
-            let n = bigint(numerator, u64::MAX)?.ok_or_else(|| mismatch(py, "expected an int"))?;
-            let d = bigint(denominator, u64::MAX)?.ok_or_else(|| mismatch(py, "expected an int"))?;
+            let given = whole(numerator, at(0)).and_then(|n| Ok((n, whole(denominator, at(1))?)));
+            let (n, d) = given.map_err(|f| f.mismatch_as(py, |reason| NumberError::TypeMismatch { reason }))?;
             Ok(py_value(py, Value::number(&n, &d).map_err(|e| e.refuse(py))?)?)
         })
     }
@@ -290,14 +359,14 @@ impl PyValue {
     #[staticmethod]
     fn text(s: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = s.py();
-        call(py, || Ok(py_value(py, Value::text(text(s)?.ok_or_else(|| surrogate(py))?))?))
+        call(py, || Ok(py_value(py, Value::text(text(s, HostType::Text, at(0))?.ok_or_else(|| surrogate(py))?))?))
     }
 
     /// A byte string, copied once from a `bytearray` or `memoryview`.
     #[staticmethod]
     fn bytes(b: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = b.py();
-        call(py, || Ok(py_value(py, Value::bytes(bytes(b)?.into_owned()))?))
+        call(py, || Ok(py_value(py, Value::bytes(bytes(b, at(0))?.into_owned()))?))
     }
 
     /// An array of values (a list or tuple of `Value`), within the depth limit.
@@ -305,7 +374,11 @@ impl PyValue {
     fn array(values: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = values.py();
         call(py, || {
-            let parts = items(values, "an array")?.iter().map(crate::boundary::value).collect::<Result<Vec<_>, _>>()?;
+            let parts = items(values, at(0))?
+                .iter()
+                .enumerate()
+                .map(|(i, v)| crate::boundary::value(v, at(0).element(i)))
+                .collect::<Result<Vec<_>, _>>()?;
             Ok(py_value(py, Value::array(parts).map_err(|e| refuse(py, &e))?)?)
         })
     }
@@ -316,9 +389,11 @@ impl PyValue {
         let py = fields.py();
         call(py, || {
             let mut named = Vec::new();
-            for (k, v) in entries(fields, "a map")? {
-                let key = text(&k).map_err(|_| mismatch(py, "expected a map with str keys"))?;
-                named.push((String::from(key.ok_or_else(|| surrogate(py))?), crate::boundary::value(&v)?));
+            // a dict of other keys or values is not the dict of str keys to values the call takes
+            for (k, v) in entries(fields, HostType::Map, at(0))? {
+                let key = text(&k, HostType::Map, at(0))?;
+                let v = crate::boundary::value(&v, at(0)).map_err(|_| at(0).refused(HostType::Map))?;
+                named.push((String::from(key.ok_or_else(|| surrogate(py))?), v));
             }
             Ok(py_value(py, Value::map(named).map_err(|e| refuse(py, &e))?)?)
         })
@@ -402,20 +477,26 @@ impl PyValue {
         let Value::Map(m) = &self.0 else {
             return Ok(None);
         };
-        let Ok(Some(k)) = text(key) else {
+        let Ok(Some(k)) = text(key, HostType::Text, at(0)) else {
             return Ok(None);
         };
         m.get(k).map(|v| py_value(py, v.clone())).transpose()
     }
 
     /// The value as Python data (arrays as lists, maps as dicts, rationals as `Fraction`s), if it weighs at most
-    /// `max_weight`: a heavier one is `TooLarge`, refused in O(1) before anything is built.
+    /// `max_weight`: a heavier one is refused as a decoder refuses it (`decode_refusal.Decode`, its reason `OverWeight`
+    /// with the limit, at the root), in O(1) before anything is built; a limit that is no `int` from 0 to 2**64 - 1
+    /// is that family's `Canonical` of the `TypeMismatch`.
     fn to_python(&self, max_weight: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = max_weight.py();
         call(py, || {
-            let limit = u64_arg(max_weight, "the weight limit")?;
+            let limit = u64_arg(max_weight, at(0)).map_err(|f| {
+                f.mismatch_as(py, |reason| DecodeRefusal::Canonical { cause: CanonicalError::TypeMismatch { reason } })
+            })?;
             if self.0.weight() > limit {
-                return Err(too_large(py, limit));
+                let over =
+                    DecodeRefusal::Decode { reason: DecodeReason::OverWeight { limit }, path: Vec::new(), depth: 0 };
+                return Err(over.refuse(py));
             }
             Ok(to_python(py, &self.0)?)
         })

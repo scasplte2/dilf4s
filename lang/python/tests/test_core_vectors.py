@@ -2,9 +2,10 @@
 
 from typing import Final, get_args
 
-from dilf4s import Err, Ok, TooLarge
+from dilf4s import Err, Ok, Result
 from dilf4s.core import (
     HASH_ALGORITHMS,
+    Value,
     cbor_decode,
     cbor_encode,
     cbor_encode_within,
@@ -20,31 +21,25 @@ from dilf4s.core import (
     preview,
     tagged_hash,
 )
-from dilf4s.errors import canonical
+from dilf4s.errors import canonical, encode, render
 from dilf4s.errors import hash as hash_errors
-from tests.support import Json, err, failures, kind_of, load, ok
+from tests.support import Json, err, failures, kind_of, load, ok, wire
 
 V: Final = load("canonical_encoding_v1.json")
 TAG: Final = V["contentHashTag"]
 ALGORITHM: Final = V["contentHashAlgorithm"]
 
 
-def refused(case: str, kind: str, limit: int | None, actual: object) -> str | None:
-    """A refusal as a row records it: its kind and its normative limit (`RationalTooWide`, `IntegerTooWide`)."""
-    got_limit = (
-        getattr(actual, "limit", None)
-        if isinstance(actual, canonical.RationalTooWide | canonical.IntegerTooWide)
-        else None
-    )
-    got = (kind_of(actual), got_limit) if actual is not None else None
-    return None if got == (kind, limit) else f"{case}: expected {kind} (limit {limit}), got {actual!r}"
+def refused[T](case: str, actual: Result[T, object], expected: Err[object]) -> str | None:
+    """A row's refusal, compared whole: the SDK's against the row's, read into the family's dataclasses."""
+    return None if actual == expected else f"{case}: expected {expected!r}, got {actual!r}"
 
 
 def test_json_cases() -> None:
     def check(c: Json) -> str | None:
         r = json_parse(c["json"])
         if "error" in c:
-            return refused(c["json"], c["error"], c.get("limit"), r.error if isinstance(r, Err) else None)
+            return refused(c["json"][:60], r, Err(wire(canonical.CanonicalError, c["error"])))
         v = ok(r, c["json"])
         problems = [
             ("cbor", c["cbor"], ok(cbor_encode(v), "encode").hex()),
@@ -75,9 +70,22 @@ def test_model_cases() -> None:
 def test_render_rejections() -> None:
     def check(c: Json) -> str | None:
         r = json_render(ok(cbor_decode(bytes.fromhex(c["cbor"])), c["cbor"][:40]), 2**64 - 1)
-        return refused(c["cbor"][:40], c["error"], None, r.error if isinstance(r, Err) else None)
+        return refused(c["cbor"][:40], r, Err(wire(render.RenderError, c["error"])))
 
     failures(V["renderRejections"], check)
+
+
+def limited(c: Json) -> Ok[object] | Err[object]:
+    """A `limits` row's outcome: its output, or its whole refusal (`encode` for CBOR, `render` for JSON)."""
+    match c["outcome"]:
+        case "accepted":
+            return Ok(bytes.fromhex(c["output"]) if c["encoding"] == "cbor" else c["output"])
+        case {"encodeError": e}:
+            return Err(wire(encode.EncodeError, e))
+        case {"renderError": e}:
+            return Err(wire(render.RenderError, e))
+    msg = f"{c['name']}: no outcome {c['outcome']!r}"
+    raise AssertionError(msg)
 
 
 def test_limits() -> None:
@@ -85,24 +93,21 @@ def test_limits() -> None:
     assert sum(c["encoding"] == "cbor" for c in V["limits"]) == 9
 
     def check(c: Json) -> str | None:
-        v = ok(cbor_decode(bytes.fromhex(c["value"])), c["name"])
+        v: Value = ok(cbor_decode(bytes.fromhex(c["value"])), c["name"])
+        expected = limited(c)
         if c["encoding"] == "cbor":
             r: Ok[object] | Err[object] = cbor_encode_within(v, c["maxBytes"])
-            output = r.value.hex() if isinstance(r, Ok) and isinstance(r.value, bytes) else None
             measured = cbor_encoded_length_within(v, c["maxBytes"])
-            expected = Ok(len(r.value)) if isinstance(r, Ok) and isinstance(r.value, bytes) else r
-            if measured != expected:
-                return f"{c['name']}: measured length expected {expected}, got {measured}"
+            length = Ok(len(r.value)) if isinstance(r, Ok) and isinstance(r.value, bytes) else r
+            if measured != length:
+                return f"{c['name']}: measured length expected {length}, got {measured}"
         else:
             r = json_render(v, c["maxBytes"])
-            output = r.value if isinstance(r, Ok) and isinstance(r.value, str) else None
-        outcome: Json = "accepted"
-        if isinstance(r, Err):
-            e = r.error
-            outcome = {"kind": "TooLarge", "limit": e.limit} if isinstance(e, TooLarge) else {"kind": kind_of(e)}
-        if outcome == c["outcome"] and output == c.get("output"):
-            return None
-        return f"{c['name']}: expected {c['outcome']} {c.get('output')}, got {outcome} {output}"
+        return (
+            refused(c["name"], r, expected)
+            if isinstance(expected, Err)
+            else (None if r == expected else f"{c['name']}: expected {expected!r}, got {r!r}")
+        )
 
     assert failures(V["limits"], check) == 19
 
@@ -110,17 +115,18 @@ def test_limits() -> None:
 def test_cbor_rejections() -> None:
     def check(c: Json) -> str | None:
         r = cbor_decode(bytes.fromhex(c["cbor"]))
-        return refused(c["cbor"], c["error"], c.get("limit"), r.error if isinstance(r, Err) else None)
+        return refused(c["cbor"][:40], r, Err(wire(canonical.CanonicalError, c["error"])))
 
     failures(V["cborRejections"], check)
 
 
 def test_every_canonical_error_kind_has_a_row() -> None:
     vt = load("versioned_trie_v1.json")
-    pinned = {c["error"] for c in V["json"] if "error" in c}
-    pinned |= {c["error"] for c in V["renderRejections"]} | {c["error"] for c in V["cborRejections"]}
-    pinned |= {"TypeMismatch" for c in vt["stateKeys"] if c["schema"] == "TypeMismatch"}
-    assert set(get_args(canonical.CanonicalErrorKind)) <= pinned
+    pinned = {c["error"]["kind"] for c in V["json"] if "error" in c}
+    pinned |= {c["error"]["cause"]["kind"] for c in V["renderRejections"] if c["error"]["kind"] == "Canonical"}
+    pinned |= {c["error"]["kind"] for c in V["cborRejections"]}
+    pinned |= {c["schema"]["error"]["kind"] for c in vt["stateKeys"] if c["schema"] != "accepted"}
+    assert pinned == set(get_args(canonical.CanonicalErrorKind))
 
 
 def test_tagged_hashes_and_digests() -> None:

@@ -233,7 +233,7 @@ describe("JLVM trie operations", () => {
   it("malformed records are Encoding errors", () => {
     const decode = (rs: readonly models.trie.TrieRecord[]): { kind: string; reason: string } => {
       const e = expectErr(trie.TrieProof.decode(T, records(rs)), "malformed");
-      return { kind: e.kind, reason: "reason" in e ? e.reason : "" };
+      return { kind: e.kind, reason: e.kind !== "TypeMismatch" && "reason" in e ? e.reason : "" };
     };
     expect(decode([{ s: segment(8n, [0x61]), v: v1, c: "both" }, { h: v1 }]).reason).toMatch(/unfinished/);
     expect(decode([{ h: v1 }, { h: v1 }]).reason).toMatch(/trailing/);

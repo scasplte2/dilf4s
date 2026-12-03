@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { codec, describeFailure, json, MapValue, MAX_DEPTH, models, Preview, Value, type DecodeFailure, type Result } from "../src/index.js";
+import { cbor, codec, describeFailure, json, MapValue, MAX_DEPTH, models, Preview, refusalOf, Value, type DecodeFailure, type Result, type SchemaReason } from "../src/index.js";
 import type { Codec } from "../src/codec.js";
 import { boolValue, expectOk, int } from "./vectors.js";
 
@@ -15,7 +15,13 @@ function roundTrips<T>(c: Codec<T>, x: T): void {
 
 const text = (s: string): Value => expectOk(Value.text(s), "text");
 const map = (entries: readonly (readonly [string, Value])[]): Value => expectOk(MapValue.of(entries), "a map");
-const refusal = (path: readonly string[], reason: unknown): unknown => ({ ok: false, error: { path: path.map((p) => Preview.of(p)), reason } });
+/** A decode refusal at `path`: a string a map key, a number an array index. */
+const refusal = (path: readonly (string | number)[], reason: unknown): unknown => ({
+  ok: false,
+  error: { path: path.map((p) => (typeof p === "number" ? { kind: "Index", index: p } : { kind: "Key", key: Preview.of(p) })), reason },
+});
+/** A refused encoding, and why. */
+const mismatched = (reason: SchemaReason): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
 const shown = <T>(r: Result<T, DecodeFailure>): string => (r.ok ? "accepted" : describeFailure(r.error));
 
 describe("an error family's codec is a map of its kind and that kind's fields", () => {
@@ -70,7 +76,9 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
       refusal(["bits"], { kind: "IntegerRange", bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9223372036854775807n } }),
     );
     expect(IntegerBound.decode(wide(129n))).toEqual({ ok: true, value: { kind: "Wide", negative: false, bits: 129 } });
-    expect(IntegerBound.encode({ kind: "Wide", negative: false, bits: 128 })).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "integer of 8 bits outside 129..9223372036854775807" } });
+    expect(IntegerBound.encode({ kind: "Wide", negative: false, bits: 128 })).toStrictEqual(
+      mismatched({ kind: "IntegerRange", bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9223372036854775807n } }),
+    );
     expect(IntegerBound.decode(map([["kind", text("Exact")], ["value", int(1n << 128n)]])), "an exact end past 128 bits").toEqual(
       refusal(["value"], { kind: "IntegerRange", bits: 129, lower: { kind: "Exact", value: -(1n << 128n) }, upper: { kind: "Exact", value: (1n << 128n) - 1n } }),
     );
@@ -83,11 +91,11 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
 
   it("encoding takes the case of a value's kind, and refuses a value of no kind", () => {
     const bad = (x: unknown): models.codecErrors.IntegerBound => x as models.codecErrors.IntegerBound;
-    const none = { ok: false, error: { kind: "TypeMismatch", reason: "no alternative of IntegerBound fits" } };
-    expect(IntegerBound.encode(bad({ kind: "Huge" }))).toEqual(none);
-    expect(IntegerBound.encode(bad(null))).toEqual(none);
-    expect(IntegerBound.encode(bad("Exact"))).toEqual(none);
-    expect(IntegerBound.encode(bad({ kind: "Exact", value: 1 })), "a field of the wrong type").toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a bigint" } });
+    const none = mismatched({ kind: "NoAlternative", choiceName: Preview.of("IntegerBound") });
+    expect(IntegerBound.encode(bad({ kind: "Huge" }))).toStrictEqual(none);
+    expect(IntegerBound.encode(bad(null))).toStrictEqual(none);
+    expect(IntegerBound.encode(bad("Exact"))).toStrictEqual(none);
+    expect(IntegerBound.encode(bad({ kind: "Exact", value: 1 })), "a field of the wrong type").toStrictEqual(mismatched({ kind: "ValueType", expected: "integer" }));
     let reads = 0;
     const counted = {
       get kind(): string {
@@ -136,7 +144,7 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
 
   it("a family's cases that are not an object of codecs make a codec refusing everything", () => {
     const broken = codec.family<{ readonly kind: "A" }>("F", null as unknown as codec.FamilyCases<{ readonly kind: "A" }>);
-    expect(broken.encode({ kind: "A" })).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's family cases are not an object of codecs" } });
+    expect(broken.encode({ kind: "A" })).toStrictEqual(mismatched({ kind: "Misuse", misuse: "schemaCases" }));
     expect(broken.decode(map([["kind", text("A")]]))).toEqual(refusal([], { kind: "Misuse", misuse: "schemaCases" }));
     const unnamed = codec.family<{ readonly kind: "A" }>(5 as unknown as string, { A: codec.record({ kind: codec.required("kind", codec.literalText("A")) }) });
     expect(unnamed.decode(map([["kind", text("A")]]))).toEqual(refusal([], { kind: "Misuse", misuse: "schemaName" }));
@@ -174,9 +182,9 @@ describe("an error's integer is a number, decoded only as far as 2^53 - 1", () =
 
   it("encodes a safe integer within the range, and nothing else", () => {
     expect(n.encode(Number.MAX_SAFE_INTEGER)).toEqual({ ok: true, value: int(top) });
-    expect(n.encode(1.5)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a safe integer" } });
-    expect(n.encode(2 ** 53)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a safe integer" } });
-    expect(n.encode(-1)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "integer of 0 bits outside 0..9223372036854775807" } });
+    expect(n.encode(1.5)).toStrictEqual(mismatched({ kind: "ValueType", expected: "wholeNumber" }));
+    expect(n.encode(2 ** 53)).toStrictEqual(mismatched({ kind: "ValueType", expected: "wholeNumber" }));
+    expect(n.encode(-1)).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 9223372036854775807n } }));
   });
 });
 
@@ -216,10 +224,7 @@ describe("a preview is decoded only as Preview.of could have built it", () => {
     expect(expectOk(codec.preview.encode(Preview.of("a"), MAX_DEPTH - 1), "one below the limit")).toEqual(fields("a", 1n));
     // nested: a vector at the level below the limit holds the preview at the limit
     expect(codec.vector(codec.preview, 0, null).encode([Preview.of("a")], MAX_DEPTH - 1), "nested at the limit").toEqual(depth);
-    expect(codec.preview.encode(Preview.notText), "Preview.notText: its length is below its head").toEqual({
-      ok: false,
-      error: { kind: "TypeMismatch", reason: "not a preview: lengthBelowHead" },
-    });
+    expect(codec.preview.encode(Preview.notText), "Preview.notText: its length is below its head").toStrictEqual(mismatched({ kind: "InvalidPreview", refusal: "lengthBelowHead" }));
     expect(codec.preview.decode(fields("<not text>", 0n)), "as its decoder refuses it").toEqual(invalid("lengthBelowHead"));
   });
 
@@ -233,7 +238,7 @@ describe("a preview is decoded only as Preview.of could have built it", () => {
       refusal(["length"], { kind: "IntegerRange", bits: 54, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: top } }),
     );
     expect(codec.preview.decode(int(1n))).toEqual(refusal([], { kind: "ExpectedType", expected: ["map"], actual: "int" }));
-    expect(codec.preview.encode("abc" as unknown as Preview)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a Preview" } });
+    expect(codec.preview.encode("abc" as unknown as Preview)).toStrictEqual(mismatched({ kind: "ValueType", expected: "preview" }));
   });
 });
 
@@ -373,7 +378,7 @@ describe("decode failures carry typed reasons", () => {
     expect(nested.ok).toBe(false);
     if (nested.ok) return;
     const failure = nested.error;
-    expect(failure.path, "placed under its element").toEqual([Preview.of("[0]")]);
+    expect(failure.path, "placed under its element").toStrictEqual([{ kind: "Index", index: 0 }]);
     expect(failure.cause, "the Error as given: its identity, stack and chain").toBe(err);
     expect(failure.reason, "the snapshot").toEqual({ kind: "Canonical", cause: { kind: "UnpairedSurrogate" } });
     expect(failure.reason.kind === "Canonical" ? failure.reason.cause : undefined, "not the Error").not.toBe(err);
@@ -383,7 +388,7 @@ describe("decode failures carry typed reasons", () => {
     const inRecord = codec.record<{ readonly x: string }>({ x: codec.required("x", codec.defer(() => L)) }).decode(map([["x", text("a")]]));
     expect(inRecord.ok ? undefined : inRecord.error.cause, "under a record's field").toBe(err);
     const top = codec.fromJson(L, '"a"');
-    expect(top.ok ? undefined : top.error.kind === "Decode" ? top.error.error.cause : undefined, "fromJson").toBe(err);
+    expect(top.ok ? undefined : top.error.kind === "Decode" ? top.error.failure.cause : undefined, "fromJson").toBe(err);
     // a hand-made codec passing on a failure that holds a cause keeps it
     const passing = codec.leaf<string>(
       (s) => codec.text.encode(s),
@@ -469,8 +474,8 @@ describe("decode failures carry typed reasons", () => {
       expect(family.decode(v), "a family of no cases").toEqual(cases);
       expect(enumeration.decode(v), "an enumeration of no cases").toEqual(cases);
     }
-    expect(family.encode(undefined as never)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's family has no cases" } });
-    expect(enumeration.encode(undefined as never)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's enumeration has no cases" } });
+    expect(family.encode(undefined as never)).toStrictEqual(mismatched({ kind: "Misuse", misuse: "schemaCases" }));
+    expect(enumeration.encode(undefined as never)).toStrictEqual(mismatched({ kind: "Misuse", misuse: "schemaCases" }));
     expect(codec.union<never>("U", [], []).decode(int(1n)), "a choice of nothing").toEqual(refusal([], { kind: "Misuse", misuse: "schemaNames" }));
     // refused before the value's kind is read: the same for a map, a text and anything else
     for (const v of [map([["a", int(1n)]]), text("a"), int(1n), Value.null]) {
@@ -506,13 +511,66 @@ describe("decode failures carry typed reasons", () => {
     expect(given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined, "a copy, not the cause given").not.toBe(cause);
   });
 
+  it("a hand-made codec's TypeMismatch cause must carry a schema reason, never text", () => {
+    const giving = (reason: unknown, path: unknown = []): Codec<string> =>
+      codec.leaf<string>(
+        (s) => codec.text.encode(s),
+        () => ({ ok: false, error: { path, reason } }) as unknown as Result<string, DecodeFailure>,
+      );
+    const misused = refusal([], { kind: "Misuse", misuse: "notAResult" });
+    const mismatch = (reason: unknown): unknown => ({ kind: "Canonical", cause: { kind: "TypeMismatch", reason } });
+    for (const [why, reason] of [
+      ["text", "expected a Uint8Array"],
+      ["no reason", undefined],
+      ["a kind outside the family", { kind: "Nope" }],
+      ["a host type outside the list", { kind: "ArgumentType", expected: "uint8array", position: 0 }],
+      ["a position that is no size", { kind: "ArgumentType", expected: "bytes", position: -1 }],
+      ["an element that is no size", { kind: "ArgumentType", expected: "bytes", position: 0, element: "0" }],
+      ["a range end that is not a bound", { kind: "IntegerRange", bits: 3, lower: 0n }],
+      ["a pattern outside the profile", { kind: "PatternMismatch", pattern: ".*" }],
+      ["a misuse outside the list", { kind: "Misuse", misuse: "nope" }],
+      ["a scale bound past 32 bits", { kind: "ScaleBound", actual: 2 ** 31, maximum: 10000 }],
+      ["a JSON decoder path of 17 steps", { kind: "JsonDecoderRefusal", reason: { kind: "MissingField" }, path: { kind: "Path", segments: Array.from({ length: 17 }, (_, i) => ({ kind: "Index", index: i })), depth: 17 } }],
+    ] as const) {
+      expect(giving(mismatch(reason)).decode(text("a")), why).toStrictEqual(misused);
+    }
+    // a schema reason is copied, field by field, into the snapshot
+    for (const reason of [
+      { kind: "ArgumentType", expected: "bytes", position: 1, element: 2 },
+      { kind: "ReceiverType", expected: "taggedHash" },
+      { kind: "ValueType", expected: "integer" },
+      { kind: "IntegerRange", bits: 300, lower: { kind: "Wide", negative: true, bits: 200 }, upper: { kind: "Exact", value: 5n } },
+      { kind: "ByteLength", actual: 1, lower: 2 },
+      { kind: "TextLiteral", expected: Preview.of("x"), actual: Preview.of("y") },
+      { kind: "NoAlternative", choiceName: Preview.of("U") },
+      { kind: "UnknownEnumCase", enumName: Preview.of("E") },
+      { kind: "Misuse", misuse: "encodedNotAValue" },
+      { kind: "ScaleBound", actual: -1, maximum: 10000 },
+      { kind: "JsonDecoderRefusal", reason: { kind: "WrongType", expected: Preview.of("Int"), actual: "string" }, path: { kind: "Path", segments: [{ kind: "Key", key: Preview.of("a") }], depth: 3 } },
+    ] as const) {
+      const given = mismatch(reason);
+      const decoded = giving(given).decode(text("a"));
+      expect(decoded, reason.kind).toStrictEqual({ ok: false, error: { path: [], reason: given, cause: { kind: "TypeMismatch", reason } } });
+      expect(decoded.ok || decoded.error.reason.kind !== "Canonical" ? undefined : decoded.error.reason.cause, "a copy").not.toBe((given as { cause: unknown }).cause);
+    }
+    const shownReason = shown(giving(mismatch({ kind: "ReceiverType", expected: "taggedHash" })).decode(text("a")));
+    expect(shownReason, "rendered").toBe("<root>: not canonical: TypeMismatch (the receiver is not a TaggedHash)");
+    // a path is typed steps: a preview, or a step of no kind, is no step
+    expect(giving({ kind: "OverWeight", limit: 1n }, [Preview.of("a")]).decode(text("a")), "a preview").toStrictEqual(misused);
+    expect(giving({ kind: "OverWeight", limit: 1n }, [{ kind: "Index", index: 0.5 }]).decode(text("a")), "an index that is no size").toStrictEqual(misused);
+    expect(giving({ kind: "OverWeight", limit: 1n }, [{ kind: "Key", key: "a" }]).decode(text("a")), "a key that is no preview").toStrictEqual(misused);
+    expect(codec.vector(giving({ kind: "OverWeight", limit: 1n }, [{ kind: "Key", key: Preview.of("a") }, { kind: "Index", index: 2 }]), 0, null).decode(expectOk(Value.array([text("a")]), "an array"))).toStrictEqual(
+      refusal([0, "a", 2], { kind: "OverWeight", limit: 1n }),
+    );
+  });
+
   it("a hand-made codec's refusal with a string reason is a misused codec", () => {
     const strung = codec.leaf<string>(
       (s) => codec.text.encode(s),
       () => ({ ok: false, error: { path: [], reason: "a string reason" } }) as unknown as Result<string, DecodeFailure>,
     );
     expect(strung.decode(text("a"))).toEqual(refusal([], { kind: "Misuse", misuse: "notAResult" }));
-    expect(codec.vector(strung, 0, null).decode(expectOk(Value.array([text("a")]), "an array"))).toEqual(refusal(["[0]"], { kind: "Misuse", misuse: "notAResult" }));
+    expect(codec.vector(strung, 0, null).decode(expectOk(Value.array([text("a")]), "an array"))).toStrictEqual(refusal([0], { kind: "Misuse", misuse: "notAResult" }));
   });
 
   it("a weight past the budget is OverWeight with the budget", () => {
@@ -530,6 +588,57 @@ describe("decode failures carry typed reasons", () => {
     expect(codec.literalText("x").decode(text("y"))).toEqual(refusal([], { kind: "TextLiteral", expected: Preview.of("x"), actual: Preview.of("y") }));
     expect(codec.selectAlternative(map([["a", int(1n)]]), [[["b"], ["b"]]], [])).toEqual(refusal([], { kind: "NoMapAlternative", keys: 1 }));
     expect(codec.selectAlternative(text("c"), [], ["a"])).toEqual(refusal([], { kind: "UnknownTextAlternative", actual: Preview.of("c") }));
+  });
+});
+
+describe("a model's refusal as the wire holds it (decode-refusal)", () => {
+  /** `uint` inside `levels` nested vectors, and a text inside as many arrays. */
+  const nested = (levels: number): readonly [Codec<unknown>, Value] => {
+    let c: Codec<unknown> = codec.uint;
+    let v: Value = text("x");
+    for (let i = 0; i < levels; i++) {
+      c = codec.vector(c, 0, null);
+      v = expectOk(Value.array([v]), "an array");
+    }
+    return [c, v];
+  };
+  const notAnInt = { kind: "ExpectedType", expected: ["int"], actual: "text" } as const;
+  const index0 = { kind: "Index", index: 0 } as const;
+
+  it("a decode failure keeps its whole path; its refusal the first 16 steps and the whole depth", () => {
+    const [c, v] = nested(20);
+    const r = codec.fromCbor(c, expectOk(cbor.encode(v), "CBOR"));
+    expect(r).toStrictEqual({ ok: false, error: { kind: "Decode", failure: { path: Array.from({ length: 20 }, () => index0), reason: notAnInt } } });
+    if (r.ok) return;
+    const refusal = codec.refusalOfModel(r.error);
+    expect(refusal).toStrictEqual({ kind: "Decode", reason: notAnInt, path: Array.from({ length: 16 }, () => index0), depth: 20 });
+    // the wire form round trips through the generated family's codec
+    roundTrips(DecodeRefusal, refusal);
+  });
+
+  it("a path of at most 16 steps is kept whole, and a refusal of 16 steps exactly has a depth of 16", () => {
+    for (const levels of [0, 1, 16]) {
+      const [c, v] = nested(levels);
+      const d = c.decode(v);
+      expect(d.ok, `${levels.toString()} levels`).toBe(false);
+      if (d.ok) continue;
+      const path = Array.from({ length: levels }, () => index0);
+      expect(refusalOf(d.error), `${levels.toString()} levels`).toStrictEqual({ kind: "Decode", reason: notAnInt, path, depth: levels });
+      expect(codec.refusalOfModel({ kind: "Decode", failure: d.error })).toStrictEqual(refusalOf(d.error));
+    }
+    // a key and an index are kept apart in the wire form too
+    const keyed = codec.textMap(codec.vector(codec.uint, 0, null)).decode(map([["[0]", expectOk(Value.array([text("x")]), "an array")]]));
+    expect(keyed.ok ? undefined : refusalOf(keyed.error)).toStrictEqual({ kind: "Decode", reason: notAnInt, path: [{ kind: "Key", key: Preview.of("[0]") }, index0], depth: 2 });
+  });
+
+  it("a canonical refusal is its cause, as given", () => {
+    const fromCbor = codec.fromCbor(codec.uint, Uint8Array.of(0x18, 0x01));
+    expect(fromCbor).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NonCanonical", offset: 0, reason: "nonShortestArgument" } } });
+    if (!fromCbor.ok) expect(codec.refusalOfModel(fromCbor.error)).toStrictEqual({ kind: "Canonical", cause: { kind: "NonCanonical", offset: 0, reason: "nonShortestArgument" } });
+    const notText = codec.fromJson(codec.uint, 5 as never);
+    const cause = { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "text", position: 0 } } as const;
+    expect(notText.ok ? undefined : codec.refusalOfModel(notText.error)).toStrictEqual({ kind: "Canonical", cause });
+    roundTrips(DecodeRefusal, { kind: "Canonical", cause });
   });
 });
 

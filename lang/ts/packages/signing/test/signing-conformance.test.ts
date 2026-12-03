@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { models, type Result } from "@kd5ujc/dilf4s-core";
+import { describeSchemaReason, models, type Result } from "@kd5ujc/dilf4s-core";
 
 import {
   bip32Secp256k1,
@@ -157,7 +157,7 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
           ? "invalid"
           : { part: a.verifyingKey(h(c.verifyingKey)).ok ? "signature" : "verifyingKey", kind: r.error.kind };
       // a vector's inputs are bytes, so a TypeMismatch is a failure of this test, never a verdict
-      if (!r.ok && r.error.kind === "TypeMismatch") mismatches.push(`${c.scheme}/${c.name}: ${r.error.reason}`);
+      if (!r.ok && r.error.kind === "TypeMismatch") mismatches.push(`${c.scheme}/${c.name}: ${describeSchemaReason(r.error.reason)}`);
       if (JSON.stringify(actual) !== JSON.stringify(c.result)) mismatches.push(`${c.scheme}/${c.name}: expected ${JSON.stringify(c.result)}, got ${JSON.stringify(actual)}`);
     }
     expect(mismatches).toEqual([]);

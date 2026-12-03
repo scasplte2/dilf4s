@@ -111,7 +111,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(391, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(400, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
@@ -517,7 +517,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(
         expect(rust.exists(_.contains("Self::Bad { what: a0, count: a1 } => write!(f, \"Bad (what: {a0}, count: {a1:?})\"),")), "Display")
       )
-      .and(expect(rust.exists(_.contains("Self::Hit { r: a0 } => write!(f, \"Hit (r: {a0:?})\"),")), "a kind field renders by Debug"))
+      .and(expect(rust.exists(_.contains("Self::Hit { r: a0 } => write!(f, \"Hit (r: {a0})\"),")), "a kind field renders its wire text"))
       .and(expect(rust.exists(_.contains("impl core::error::Error for E {}")), "Error"))
       .and(
         expect(

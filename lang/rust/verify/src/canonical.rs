@@ -7,6 +7,11 @@ use dilf4s_core::{MAX_DEPTH, Value};
 
 use crate::{Broken, holds};
 
+/// A byte limit as a refusal holds it: `usize` is at most 64 bits on every supported target.
+fn wide(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
 // Values are compared by their canonical encodings, which are their identity (canonical-encoding.md section 2), and
 // cost a model checker far less than `Value`'s own equality (`tests/` checks the two agree).
 
@@ -54,10 +59,7 @@ pub fn json_parse(text: &str, max_scale: u32) -> Result<(), Broken> {
     holds(weighs_at_most(&value, rendered.len()), Broken::JsonWithin)?;
     // every rendering is at least a byte long
     let short = rendered.len().checked_sub(1).ok_or(Broken::JsonWithin)?;
-    holds(
-        json::render_within(&value, short) == Err(RenderError::TooLarge(TooLarge { limit: short })),
-        Broken::JsonWithin,
-    )
+    holds(json::render_within(&value, short) == Err(RenderError::TooLarge { limit: wide(short) }), Broken::JsonWithin)
 }
 
 /// `json::render_within(value, max)` of the value `bytes` decode to (any canonical value, bytes and rationals with no
@@ -71,9 +73,9 @@ pub fn json_render(bytes: &[u8], max: usize) -> Result<(), Broken> {
     let within = json::render_within(&value, max);
     let agrees = match (&within, &full) {
         (Ok(w), Ok(f)) => w == f && w.len() <= max,
-        (Err(RenderError::TooLarge(t)), Ok(f)) => t.limit == max && f.len() > max,
-        (Err(RenderError::TooLarge(t)), Err(RenderError::Canonical(_))) => t.limit == max,
-        (Err(RenderError::Canonical(w)), Err(RenderError::Canonical(f))) => w == f,
+        (Err(RenderError::TooLarge { limit }), Ok(f)) => *limit == wide(max) && f.len() > max,
+        (Err(RenderError::TooLarge { limit }), Err(RenderError::Canonical { .. })) => *limit == wide(max),
+        (Err(RenderError::Canonical { cause: w }), Err(RenderError::Canonical { cause: f })) => w == f,
         _ => false,
     };
     holds(agrees, Broken::JsonBudget)?;

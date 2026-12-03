@@ -4,7 +4,7 @@
 #![allow(clippy::expect_used, clippy::unreachable, reason = "tests fail by panicking")]
 
 use dilf4s_core::codec::Model;
-use dilf4s_core::error::DecodeReason;
+use dilf4s_core::error::{DecodeReason, PathSegment};
 use dilf4s_core::{DecodeFailure, Preview, Value, json};
 use dilf4s_fixtures::generated::fixture_errors::{Failure, FailureKind, Outcome, Why};
 
@@ -17,7 +17,7 @@ fn each_variant_gives_its_kind_and_renders_its_fields() {
     assert_eq!(refused.kind(), FailureKind::Refused);
     assert_eq!(broken.to_string(), "Broken (what: key, size: 3, limit: Some(32))");
     assert_eq!(Failure::Gone.to_string(), "Gone");
-    assert_eq!(refused.to_string(), "Refused (why: Late, type: x)");
+    assert_eq!(refused.to_string(), "Refused (why: late, type: x)", "a choice of texts renders its wire text");
     let _: &dyn core::error::Error = &broken;
 }
 
@@ -75,7 +75,7 @@ fn a_kind_outside_the_schema_is_refused_by_its_shape() {
     let refusal = |text: &str| Failure::from_value(&json::parse(text).expect("canonical JSON")).expect_err(text);
     assert_eq!(
         refusal(r#"{"kind":"Broken","what":"key","size":3,"limit":1025}"#).path,
-        vec![Preview::of("limit")],
+        vec![PathSegment::Key { key: Preview::of("limit") }],
         "a field outside its range, under its key"
     );
     assert_eq!(
@@ -85,7 +85,7 @@ fn a_kind_outside_the_schema_is_refused_by_its_shape() {
     );
     assert_eq!(
         refusal(r#"{"kind":"Missing"}"#),
-        DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of("Missing") }).at("kind")
+        DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of("Missing") }).at_key("kind")
     );
     assert!(Failure::from_value(&Value::Null).is_err(), "not a map");
 }

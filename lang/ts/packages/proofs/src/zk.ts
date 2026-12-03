@@ -14,36 +14,36 @@
  * time.
  */
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, ownCopy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, malformed, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { expectedAt, readArray, readPair } from "./check.js";
+import { readArray, readPair } from "./check.js";
 
 export { G1_BYTES, G2_BYTES, WORD_BYTES, type ZkError } from "./bn254.js";
 export * as groth16 from "./groth16.js";
 
 const R = bn254.fields.Fr.ORDER;
 
-/** A G1 point from its 64 bytes; anything else is a refusal. */
-function decodeG1(bytes: Uint8Array): Result<G1Point, ZkError | TypeMismatch> {
-  const b = exact(bytes, G1_BYTES, "a G1 point");
+/** A G1 point from its 64 bytes, the argument at `position`; anything else is a refusal. */
+function decodeG1(bytes: Uint8Array, position: number): Result<G1Point, ZkError | TypeMismatch> {
+  const b = exact(bytes, G1_BYTES, "a G1 point", position);
   return b.ok ? g1Of(b.value) : b;
 }
 
 /** `a + b` (EIP-196 `ECADD`): `a` decoded first. */
 export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const p = decodeG1(a);
+  const p = decodeG1(a, 0);
   if (!p.ok) return p;
-  const q = decodeG1(b);
+  const q = decodeG1(b, 1);
   return q.ok ? ok(encodeG1(p.value.add(q.value))) : q;
 }
 
 /** `k * p` (EIP-196 `ECMUL`), for any 256-bit `k`: G1 has prime order `r`, so this is `(k mod r) * p`. */
 export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const point = decodeG1(p);
+  const point = decodeG1(p, 0);
   if (!point.ok) return point;
-  const scalar = exact(k, WORD_BYTES, "a scalar");
+  const scalar = exact(k, WORD_BYTES, "a scalar", 1);
   if (!scalar.ok) return scalar;
   // reduced below r, as multiplyUnsafe requires; zero gives the identity
   return ok(encodeG1(point.value.multiplyUnsafe(word(scalar.value, 0) % R)));
@@ -55,14 +55,14 @@ export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | 
  * `Uint8Array`s is a `TypeMismatch`.
  */
 export function pairing(pairs: readonly (readonly [Uint8Array, Uint8Array])[]): Result<boolean, ZkError | TypeMismatch> {
-  const given = readArray(pairs, "an array of [g1, g2] pairs", (x, i) => {
+  const given = readArray(pairs, "array", 0, (x, i) => {
     const pair = readPair(x);
-    if (pair === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
+    if (pair === undefined) return err(argumentType("pointPair", 0, i));
     // each read guarded (a Proxy's trap may revoke the pair) and copied before the next read runs caller code
     const a = ownCopy(readGuarded(pair, 0), G1_BYTES);
-    if (a === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
+    if (a === undefined) return err(argumentType("pointPair", 0, i));
     const b = ownCopy(readGuarded(pair, 1), G2_BYTES);
-    return b === undefined ? err(expectedAt("a [Uint8Array, Uint8Array] pair", i)) : ok([a, b] as const);
+    return b === undefined ? err(argumentType("pointPair", 0, i)) : ok([a, b] as const);
   });
   if (!given.ok) return given;
   const points: (readonly [G1Point, G2Point])[] = [];

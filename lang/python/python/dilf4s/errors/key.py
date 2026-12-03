@@ -7,6 +7,8 @@ parsing does not split on as `separator`, a preview (a separator of more than on
 before it is read, and has none); the reference's word lists are its own languages', so it never names one.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

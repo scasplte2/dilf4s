@@ -354,13 +354,17 @@ final class RustEmitter(models: Map[QName, ModelRule], docs: QName => Vector[Str
     }
   }
 
-  /** Whether a field type renders with `Display` (text, integers, a preview) rather than `Debug` (a kind, an array). */
+  /** Whether a field type renders with `Display` (text, integers, a preview, a choice of texts, a family) rather than `Debug` (an array, a record). */
   @scala.annotation.tailrec
   private def displayed(t: FieldType): Boolean = t match {
     case FieldType.Ref(q) =>
       models.get(q) match {
         case Some(ModelRule.Alias(target)) => displayed(target)
-        case _                             => false
+        // a choice of texts shows as its wire text, a family as its own Display: never a variant's name
+        case Some(ModelRule.NamedTexts(_))             => true
+        case Some(ModelRule.Union(alternatives, _, _)) => alternatives.isEmpty
+        case Some(ModelRule.ErrorFamily(_, _))         => true
+        case _                                         => false
       }
     case FieldType.Vec(_, _, _) => false
     case _                      => true

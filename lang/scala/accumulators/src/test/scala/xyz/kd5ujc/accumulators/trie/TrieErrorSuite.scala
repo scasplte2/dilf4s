@@ -160,7 +160,7 @@ object TrieErrorSuite extends FunSuite {
       .same("fixed(2) mode needs 2-byte keys, got 1", TrieError.InvalidKey(TrieError.KeyReason.FixedLength(2, 1L)).message)
       .and(
         expect
-          .same("root: InvalidLength(Sha256,32,31)", TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Root, short)).message)
+          .same("root: InvalidLength(SHA-256,32,31)", TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Root, short)).message)
       )
       .and(expect.same("the range", TrieError.NotCovered(Query.Range).message))
       .and(expect.same("no node under ab", TrieError.MissingNode(ByteVector(0xab)).message))

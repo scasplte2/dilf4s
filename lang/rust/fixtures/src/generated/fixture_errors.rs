@@ -48,7 +48,7 @@ impl core::fmt::Display for Failure {
         match self {
             Self::Broken { what: a0, size: a1, limit: a2 } => write!(f, "Broken (what: {a0}, size: {a1}, limit: {a2:?})"),
             Self::Gone => f.write_str("Gone"),
-            Self::Refused { why: a0, r#type: a1 } => write!(f, "Refused (why: {a0:?}, type: {a1})"),
+            Self::Refused { why: a0, r#type: a1 } => write!(f, "Refused (why: {a0}, type: {a1})"),
             Self::Unknown { name: a0 } => write!(f, "Unknown (name: {a0})"),
         }
     }

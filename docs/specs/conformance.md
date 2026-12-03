@@ -76,11 +76,13 @@ A field is normative only when every implementation can produce it exactly at no
 a spec constant, a cached property of the input, or an enumerated name. A measured size never is (§4), but for a
 preview's length (§8), measured over text the refusal has already read whole.
 
-A position in JSON text is informative because the SDKs measure text in different units. `JsonSyntax`'s and
-`InvalidNumber`'s `offset` count UTF-16 code units in Scala (and the Java binding) and TypeScript, and UTF-8 bytes in
-Rust (and the Python binding) and Go. They agree while every character before the position is ASCII. Past a
-character outside the BMP (two UTF-16 units, four UTF-8 bytes) they differ: for a string holding U+10FFFF followed by
-`1.0`, the trailing content is at 4 in the first group and 6 in the second. No vector pins such an offset.
+A position in JSON text is normative only after ASCII text, because the SDKs measure text in different units.
+`JsonSyntax`'s and `InvalidNumber`'s `offset` count UTF-16 code units in Scala (and the Java binding) and TypeScript,
+and UTF-8 bytes in Rust (and the Python binding) and Go. They agree while every character before the position is
+ASCII. Past a character outside the BMP (two UTF-16 units, four UTF-8 bytes) they differ: for a string holding U+10FFFF
+followed by `1.0`, the trailing content is at 4 in the first group and 6 in the second. The vectors pin the whole
+refusal of each JSON row (§2), so every refused position in them follows ASCII text alone: the reference's generator
+refuses to write a row whose offset follows any other character.
 
 ## 4. Bounded work before a refusal
 
@@ -245,7 +247,7 @@ refusal kind a spec defines must have a row. The gated families, and where their
 | KES | `KesError` | `kes_v1.json`: `refusals` (parameters, generation, loading, evolution, verification) |
 | sigma | `SigmaError` | `sigma_refusals_v1.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v1.json` (whose own verdicts are Ergo's) |
 | zk | `ZkError`, `Groth16Error` | `zk_v1.json` |
-| canonical codecs | `CanonicalError` | `canonical_encoding_v1.json`: `json`, `renderRejections` and `cborRejections` (each kind with its normative `limit`), and `limits` (the byte budgets of encoding and rendering: `TooLarge` with its `limit`, or the kind JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v1.json`'s `stateKeys` |
+| canonical codecs | `CanonicalError`, `EncodeError`, `RenderError` | `canonical_encoding_v1.json`: `json` and `cborRejections` (the whole `canonical-error`), `renderRejections` (the whole `render-error`), and `limits` (the byte budgets of encoding and rendering: the whole `encode-error` or `render-error`, `TooLarge` with its `limit`, or what JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v1.json`'s `stateKeys` (the whole error, its `PatternMismatch` reason) |
 | state keys | `StateKeyError` | `versioned_trie_v1.json`: `stateKeys`, `stateKeyBytes` and `namespaces` (each kind with its normative `segment`); the `cause` of `refusals_v1.json`'s `Key` rows |
 | JLVM | `JlvmError` and its `Site` (`jlvm-errors.cddl`) | `jlvm_v1.json`: each failing case's `outcome` (`error`, and `op` where the kind has one) |
 | hashing | `HashError` | `canonical_encoding_v1.json`: `domainTags`, `algorithms` (names), `digestHex` (digest lengths and hex, `InvalidHex` with its normative `offset`) and `expansions` (`expand_message_xmd`, `InvalidExpansion` with its normative `refusal`) |
@@ -363,30 +365,45 @@ which decodes the hex, a domain tag, a hash function by name, and `expand_messag
 also expose hex decoding itself (`hex::decode`, `fromHex`), refusing with the same `InvalidHex`; the reference keeps its
 hex reader private to the digest.
 
-**The codec families.** `shared/schemas/codec-errors.cddl` defines `canonical-error` (`CanonicalError`) and
-`state-key-error` (`StateKeyError`) as `crypto-errors.cddl` defines the crypto families, so each has the same kinds
-and fields in every language, generated except where noted (Scala `xyz.kd5ujc.core.canonical.CanonicalError` and
-`xyz.kd5ujc.accumulators.versioned.StateKeyError`, Rust `dilf4s_core::CanonicalError` and
-`dilf4s_proofs::versioned::StateKeyError`, TypeScript `CanonicalError` and `StateKeyError`); the vector schemas name
-their kinds (`canonical-error-kind`, `state-key-error-kind`). Scala's `CanonicalError` is a native ADT with the
-generated kind enum: its `TypeMismatch` holds a typed `SchemaReason` (sizes and bounds, a range's ends exact within
-128 bits and a wider end by its sign and bit length, a previewed pattern, or a circe decoder's refusal projected to
-bounded typed details, `JsonDecoderRefusal`, §8) where the generated type and the other SDKs hold text; the Java
-binding mirrors it as a typed `SchemaReason`, and compiler-negative tests and payload guards check its constructors. A canonical refusal's reasons are closed types too:
-`JsonSyntax`'s `reason` (`json-syntax-reason`), `NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s
-`what` (`not-json`), and two families nested in it, `InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or
-the `Scale` saturated at the 32-bit range, each with its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a
-float or simple value by its additional information, a simple value, an indefinite length, reserved additional
-information, a tag by its number, a non-text key). Of a number past both digit bounds, `Digits` counts the
-significand's. `InvalidNumber`'s `length` and `offset` are absent only where the reference's circe bridge converts a
-number circe holds without its text. A rendering past a byte limit is no `not-json` reason: every SDK refuses it as
-`TooLarge` with the limit (§4), which is not a `CanonicalError` in any SDK, the reference's `render` past
-`MaxRenderBytes` included. The state keys' `schema` records `TypeMismatch`
-(`vt-schema-outcome`). The reference's `CodecRefusalCoverageSuite` gates `CanonicalError` as above, reading the rows
-through their generated models; the Rust (`core/tests/conformance.rs`) and TypeScript (`core/test/conformance.test.ts`)
-tests check each row's kind and `limit`, and that every kind has a row. `state-key-error-kind` lists every kind of
-`StateKeyError`: the reference's `RefusalCoverageSuite` gates it with the verifier families, and the Rust
-(`proofs/tests/versioned.rs`) and TypeScript (`proofs/test/versioned.test.ts`) tests do the same with its `segment`.
+**The codec families.** `shared/schemas/codec-errors.cddl` defines `canonical-error` (`CanonicalError`),
+`state-key-error` (`StateKeyError`), the refusals of the codec's budgeted and building calls, `encode-error`
+(`EncodeError`: `TooLarge` with its `limit`, or `TypeMismatch` where an argument can be of the wrong type),
+`render-error` (`RenderError`: `Canonical` with its cause, or `TooLarge`), `number-error` (`NumberError`: a zero
+denominator is `DivisionByZero`; a part past the data model's bounds `RationalTooWide` or `IntegerTooWide` with the
+bound) and `build-error` (`BuildError`, a `built-value` recipe's: `Canonical`, or `TooManyCopies` with the copies asked
+for and the SDK's bound, refused before any copy is made), and `decode-refusal`, the wire form of a model's decoding
+refusal (each SDK's `ModelError`: `Canonical`, or `Decode` with the reason, the path's first 16 steps and its depth).
+Each has the same kinds and fields in every language, generated (Rust `dilf4s_core::CanonicalError`, TypeScript
+`CanonicalError`, Go `core.CanonicalError`, and so on); where a language's static types rule a kind out it may keep a
+narrower native type with a projection onto the family (Rust's and Go's `TooLarge`, the reference's `Cbor.TooLarge`).
+`TypeMismatch`'s `reason` is a `schema-reason`: an encoder's refusal of a value outside its schema, spelled as
+`decode-reason` spells the same fault (`IntegerRange` with its ends exact within 128 bits and a wider end by its sign
+and bit length, `ByteLength`, `TextLength`, `ArrayLength`, `PatternMismatch` naming the profile's pattern, a literal,
+a choice's text or an enumeration's case, `NoAlternative`, `InvalidPreview`, a scale bound, a circe decoder's refusal
+projected to bounded typed details, `JsonDecoderRefusal`, §8), the encoder's side of a misused codec (`Misuse`), or a
+host case: an argument (`ArgumentType`, by its position in the call, from 0, and an array argument's element), a
+method's receiver (`ReceiverType`) or a part of a typed value (`ValueType`) not of the `host-type` the SDK takes there.
+Host types are each SDK's own, and only an SDK whose host types do not rule a wrong one out can be given one
+(TypeScript, Python, a Go zero value or nil), so no vector records a host case. The Java binding, whose only host
+fault is a null, names it by the parameter's role (`SchemaReason.NullArgument`, with an `Argument`) and has no wire form
+for it. Scala's `CanonicalError`, `SchemaReason`, `DecodeReason` and `DecodeFailure` are native ADTs that project onto
+the generated views (`CanonicalWire`, one exhaustive `WireProjection` each), and its vector generator writes rows
+through them. A canonical refusal's reasons are closed types too: `JsonSyntax`'s `reason` (`json-syntax-reason`),
+`NonCanonical`'s (`non-canonical-reason`), `NotJsonRepresentable`'s `what` (`not-json`), and two families nested in it,
+`InvalidNumber`'s `bound` (`number-bound`: the `Digits` counted, or the `Scale` saturated at the 32-bit range, each with
+its `limit`) and `Unsupported`'s `item` (`unsupported-item`: a float or simple value by its additional information, a
+simple value, an indefinite length, reserved additional information, a tag by its number, a non-text key). Of a number
+past both digit bounds, `Digits` counts the significand's. `InvalidNumber`'s `length` and `offset` are absent only
+where the reference's circe bridge converts a number circe holds without its text. A rendering past a byte limit is no
+`not-json` reason: every SDK refuses it as `render-error`'s `TooLarge` with the limit (§4), never a `CanonicalError`,
+the reference's `render` past `MaxRenderBytes` included. The state keys' `schema` records the whole `TypeMismatch`
+(`vt-schema-outcome`). Every vector row of these families holds the whole error, so every field of it is normative
+(§2): the reference's `CodecRefusalCoverageSuite` and `SharedVectorsSuite`, the Rust (`core/tests/conformance.rs`), Go
+(`core/conformance_test.go`), TypeScript (`core/test/conformance.test.ts`), Java (`CanonicalVectorsTest`) and Python
+(`tests/test_core_vectors.py`) tests decode each row's error and compare it whole to the SDK's own refusal, and check
+that every kind has a row. `state-key-error-kind` lists every kind of `StateKeyError`: the reference's
+`RefusalCoverageSuite` gates it with the verifier families, and the Rust (`proofs/tests/versioned.rs`) and TypeScript
+(`proofs/test/versioned.test.ts`) tests do the same with its `segment`.
 
 **The proof families.** `shared/schemas/proofs-errors.cddl` defines `merkle-error` (`MerkleError`), `trie-error`
 (`TrieError`), `versioned-trie-error` (`VersionedTrieError`), `poseidon-error` (`PoseidonError`) and
@@ -500,7 +517,7 @@ also be given a raw one, which a repeated member name previews in the same way, 
 circe decoder's own reason, can hold one too. The rendering is informative; every SDK writes the head quoted, with
 JSON's escapes for `"`, `\` and the control characters U+0000 to U+001F and U+007F, then `…` when truncated, then the
 length: `"abc" (UTF-8 length 3)`. A path segment renders as the escaped head and `…`, unquoted, without its length;
-Scala renders a pattern, an enumeration's name and a circe decoder's expected type name the same way.
+Scala renders an enumeration's name and a circe decoder's expected type name the same way.
 
 The preview type admits one other construction, its codec's checked decoder (§6), which builds exactly the previews
 `Preview.of` can produce: Scala's `Preview` is a sealed abstract case class built only by `Preview.of` and
@@ -521,7 +538,7 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | canonical `DuplicateKey` | `key` | the repeated key, previewed |
 | canonical `InvalidNumber` | `length`, `offset`, and its `bound`'s `digits` or `scale` (saturated at the 32-bit range) | the number's size and place, never its digits |
 | canonical `UnpairedSurrogate` | none | the kind alone |
-| `DecodeFailure` | `path` | each segment (a map key, possibly the caller's, or `[i]`), previewed |
+| `DecodeFailure` | `path` | each step a `path-segment`: a map key (possibly the caller's), previewed, or an array index as a number, so a key `"[3]"` and the index 3 differ; a decode refusal's wire form keeps the first 16 steps and the path's depth (`decode-refusal`) |
 | `DecodeFailure` | `reason` | unknown keys as their count and the first in canonical order (shorter UTF-8 first, then by code point), previewed; a map no alternative fits as its key count; a text that is not the literal, pattern or alternative expected, previewed |
 | Scala canonical `TypeMismatch` from circe (`JsonDecoderRefusal`) | `reason`, `path` | the decoder's expected type name and custom reason, previewed; the refused value by its JSON kind alone; the path's first 16 segments (member names previewed, indices as numbers) and its depth |
 | hash `InvalidDomainTag`, `UnknownAlgorithm` | `tag`, `name` | previewed: the generated field is the SDK's `Preview` (§6) |
@@ -573,20 +590,20 @@ checked wrapper of a caller's key) before a refusal names it.
 **Exemptions.** Three things are outside the guarantee, each for a stated reason.
 
 - *Free text and raw-string fields.* Messages are not normative (§2). `DecodeFailure.reason` is typed in every SDK
-  (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and its message is rendered from it. `TypeMismatch.reason`
-  (in every SDK but Scala, whose reason is typed: `SchemaReason`; Java's `TypeMismatch` is typed too, its `SchemaReason`
-  and its null argument's `Argument`) and the other free-text fields, and raw-string fields such as
+  (`codec-errors.cddl`'s `decode-reason`; Scala's `DecodeReason`), and so is `TypeMismatch.reason` (`schema-reason`;
+  Java's `SchemaReason`, its null argument by its `Argument`); their messages are rendered from them. The other
+  free-text fields, and raw-string fields such as
   a `RootMismatch`'s `expected` (the trusted root's hex; Scala's Merkle and trie families hold roots as bytes, in the
   table above), stay strings in the SDKs that use text: the type guarantee covers the fields in the table above, and a message quotes caller text only by
   rendering one of them, which every SDK's diagnostics tests check on 1 MiB inputs through the public decoding APIs. A
   codec's expected literal is a schema constant, quoted as it is (Scala previews an expected text literal and writes an
   expected integer literal, an `Int`, as its digits); a refused integer is named by its bit length. Scala
   holds an integer range's ends exactly within 128 bits and a wider end by its sign and bit length (`IntegerBound`),
-  and previews a pattern and an enumeration's name. The crypto and hash families' error types are
+  names a pattern by its profile case and previews an enumeration's name. The crypto and hash families' error types are
   generated from `crypto-errors.cddl` and `hash-errors.cddl` (§6), which admit text, integers, booleans, kinds and
   previews as fields and never bytes or collections; caller text is a `preview` field, and `what` and `reason` stay
-  informative text, written by the implementation from sizes, positions and previews.
-  The codec families' free text closes when their error types are generated too (conformance step 2, part B).
+  informative text, written by the implementation from sizes, positions and previews, until each family's lane types
+  them. The codec families hold no free text.
 - *Bit lengths in TypeScript.* A refused integer is named by its bit length, never its digits. JavaScript has no
   constant-time bit length of a `bigint`, so the TypeScript SDK measures one in a single linear pass over the integer
   (a transient hexadecimal rendering) that the caller already supplied and holds; nothing of it is retained, and the

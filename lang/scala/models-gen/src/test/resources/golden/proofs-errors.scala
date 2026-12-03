@@ -11,6 +11,9 @@ enum MerkleErrorKind(val wire: String) {
   case RootMismatch extends MerkleErrorKind("RootMismatch")
   case Encoding extends MerkleErrorKind("Encoding")
   case TooLarge extends MerkleErrorKind("TooLarge")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object MerkleErrorKind {
@@ -104,6 +107,9 @@ object PoseidonError {
 enum PoseidonErrorKind(val wire: String) {
   case InputCount extends PoseidonErrorKind("InputCount")
   case NonCanonical extends PoseidonErrorKind("NonCanonical")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PoseidonErrorKind {
@@ -126,6 +132,9 @@ enum PoseidonMerkleErrorKind(val wire: String) {
   case OccupiedPosition extends PoseidonMerkleErrorKind("OccupiedPosition")
   case Encoding extends PoseidonMerkleErrorKind("Encoding")
   case DepthMismatch extends PoseidonMerkleErrorKind("DepthMismatch")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PoseidonMerkleErrorKind {
@@ -151,6 +160,9 @@ enum TrieErrorKind(val wire: String) {
   case Encoding extends TrieErrorKind("Encoding")
   case NotCovered extends TrieErrorKind("NotCovered")
   case TooLarge extends TrieErrorKind("TooLarge")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieErrorKind {
@@ -175,7 +187,7 @@ object TrieErrorKind {
 type VersionKeyHex = String
 
 object VersionKeyHex {
-  lazy val codec: Codec[VersionKeyHex] = Codec.matching("([0-9a-f]{2})*".r)
+  lazy val codec: Codec[VersionKeyHex] = Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex)
 }
 
 /** Every kind of VersionedTrieError, in the family's order. */
@@ -195,6 +207,9 @@ enum VersionedTrieErrorKind(val wire: String) {
   case TooDeep extends VersionedTrieErrorKind("TooDeep")
   case Store extends VersionedTrieErrorKind("Store")
   case Trie extends VersionedTrieErrorKind("Trie")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VersionedTrieErrorKind {
@@ -219,6 +234,9 @@ enum VtRootComponent(val wire: String) {
   case State extends VtRootComponent("state")
   case History extends VtRootComponent("history")
   case Parent extends VtRootComponent("parent")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtRootComponent {

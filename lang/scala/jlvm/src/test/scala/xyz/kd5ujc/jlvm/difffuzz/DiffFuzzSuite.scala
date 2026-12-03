@@ -8,9 +8,10 @@ import cats.syntax.all._
 
 import scala.concurrent.duration._
 
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalJson, DecodeFailure, DecodeReason, Preview}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalJson, DecodeFailure, DecodeReason, Preview, TextPattern}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.jlvm.{Jlvm, JlvmErrorKind, JlvmVectors, Op}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
 import xyz.kd5ujc.models.jlvm_vectors.JlvmSigningCause
 import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
@@ -113,7 +114,7 @@ object DiffFuzzSuite extends IOSuite {
           Evaluate.Error.Binding(
             "a",
             BuiltValues.ReadError.Decode(
-              DecodeFailure(List(Preview.of("leaf")), DecodeReason.PatternMismatch(Preview.of("([0-9a-f]{2})*"), Preview.of("zz")))
+              DecodeFailure(List(PathSegment.Key(Preview.of("leaf"))), DecodeReason.PatternMismatch(TextPattern.Hex, Preview.of("zz")))
             )
           )
         ),

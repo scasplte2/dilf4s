@@ -891,7 +891,7 @@ impl VersionedTrieError {
 impl core::fmt::Display for VersionedTrieError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Key { error: a0 } => write!(f, "Key (error: {a0:?})"),
+            Self::Key { error: a0 } => write!(f, "Key (error: {a0})"),
             Self::InvalidVersion { reason: a0 } => write!(f, "InvalidVersion (reason: {a0})"),
             Self::Empty => f.write_str("Empty"),
             Self::VersionNotIncreasing { head: a0, next: a1 } => write!(f, "VersionNotIncreasing (head: {a0}, next: {a1})"),
@@ -899,13 +899,13 @@ impl core::fmt::Display for VersionedTrieError {
             Self::CommitRewrite { version: a0 } => write!(f, "CommitRewrite (version: {a0})"),
             Self::NotRetained { version: a0 } => write!(f, "NotRetained (version: {a0})"),
             Self::UnknownVersion { version: a0 } => write!(f, "UnknownVersion (version: {a0})"),
-            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => write!(f, "RootMismatch (component: {a0:?}, expected: {a1}, computed: {a2})"),
+            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => write!(f, "RootMismatch (component: {a0}, expected: {a1}, computed: {a2})"),
             Self::NotCovered { what: a0 } => write!(f, "NotCovered (what: {a0})"),
             Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0})"),
             Self::TooLarge { what: a0, limit: a1 } => write!(f, "TooLarge (what: {a0}, limit: {a1})"),
             Self::TooDeep { what: a0, depth: a1, limit: a2 } => write!(f, "TooDeep (what: {a0}, depth: {a1}, limit: {a2})"),
-            Self::Store { error: a0 } => write!(f, "Store (error: {a0:?})"),
-            Self::Trie { error: a0 } => write!(f, "Trie (error: {a0:?})"),
+            Self::Store { error: a0 } => write!(f, "Store (error: {a0})"),
+            Self::Trie { error: a0 } => write!(f, "Trie (error: {a0})"),
         }
     }
 }

@@ -21,7 +21,7 @@ from dilf4s.signing import (
     parse_path,
     verify,
 )
-from tests.support import Json, err, failures, is_scheme, is_signer, kind_of, load, ok, untyped
+from tests.support import Json, argument, err, failures, is_scheme, is_signer, kind_of, load, mismatch, ok, untyped
 
 VECTORS: Final = load("signing_v1.json")
 RANDOMISED: Final = {"BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr"}
@@ -266,8 +266,11 @@ def test_key_derivation_refusals() -> None:
 def test_the_scheme_names_are_the_vectors() -> None:
     assert {c["scheme"] for c in VECTORS["verification"]} == set(SCHEMES), "every scheme has verification rows"
     assert {c["scheme"] for c in VECTORS["keyDecoding"] if c["part"] == "signingKey"} == set(SIGNERS), "every signer"
-    assert err(verify(untyped("Ed448"), b"", b"", b""), "an unknown scheme").kind == "TypeMismatch"
-    assert err(SigningKey.from_seed(untyped("Ed448"), bytes(32)), "an unknown signer").kind == "TypeMismatch"
+    assert verify(untyped("Ed448"), b"", b"", b"") == mismatch(argument("signatureScheme", 0)), "an unknown scheme"
+    assert verify(untyped(1), b"", b"", b"") == mismatch(argument("signatureScheme", 0)), "no name"
+    signer = argument("signingScheme", 0)
+    assert SigningKey.from_seed(untyped("Ed448"), bytes(32)) == mismatch(signer), "an unknown signer"
+    assert SigningKey.from_bytes(untyped("Ed25519ph"), bytes(32)) == mismatch(signer), "an unknown signer's key"
 
 
 def test_a_mnemonic_holding_a_surrogate_is_refused_never_repaired() -> None:
@@ -281,7 +284,8 @@ def test_a_mnemonic_holding_a_surrogate_is_refused_never_repaired() -> None:
     assert kind_of(err(mnemonic_to_seed(phrase, "\ud800", words), "a spoiled passphrase")) == "InvalidPassphrase"
     # the phrase is checked before the passphrase's text, as in every SDK
     assert kind_of(err(mnemonic_to_seed(spoiled, "\ud800", words), "both spoiled")) == "InvalidMnemonic"
-    assert kind_of(err(mnemonic_to_seed(phrase, 7, words), "a passphrase that is not a str")) == "TypeMismatch"  # type: ignore[arg-type]
+    passphrase = mismatch(argument("text", 1))
+    assert mnemonic_to_seed(phrase, 7, words) == passphrase, "a passphrase that is not a str"  # type: ignore[arg-type]
     assert (
         kind_of(err(WordList.of(["abandon\ud800", *[f"w{i}" for i in range(2047)]], " "), "a spoiled word"))
         == "InvalidWordList"

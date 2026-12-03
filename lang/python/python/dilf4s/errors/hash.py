@@ -6,6 +6,8 @@ a domain tag outside the grammar; an `expand_message_xmd` the reference refuses 
 the algorithm expands to); a hash function name that is not one of the seven.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

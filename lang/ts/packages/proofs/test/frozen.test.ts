@@ -12,7 +12,7 @@ import { merkle, poseidon, trie, versioned, zk } from "../src/index.js";
 import { WIDTH3 } from "../src/poseidon-constants.js";
 import { Oversized } from "../src/check.js";
 import { TRIE } from "../src/trie-internal.js";
-import { bytes, expectOk, loadVectors, snapshotBudget } from "./vectors.js";
+import { bytes, expectOk, loadVectors, refusedArg, snapshotBudget } from "./vectors.js";
 
 /** `x` as a `T`, past the types, as a JavaScript caller passes it. */
 const bad = (x: unknown): never => x as never;
@@ -224,12 +224,12 @@ describe("no shipped module gives a caller what builds a genuine instance", () =
     const node = { kind: "leaf", segment: { bytes: Uint8Array.of(1), length: 8 }, value: valueHash };
     for (const token of [...symbols, Symbol("dilf4s-proofs")]) {
       const forged = Reflect.construct(trie.TrieProof, [token, node]) as trie.TrieProof;
-      expect(trie.check(hashing, mode, trieRoot, forged), `a TrieProof built with ${String(token)}`).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+      expect(trie.check(hashing, mode, trieRoot, forged), `a TrieProof built with ${String(token)}`).toStrictEqual(refusedArg("trieProof", 3));
       const path = [leafB];
       const inclusionForged = Reflect.construct(merkle.InclusionProof, [token, 0n, 2n, path]) as merkle.InclusionProof;
-      expect(merkle.verifyInclusion(sha256, merkleRoot, leafA, inclusionForged), `an InclusionProof built with ${String(token)}`).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+      expect(merkle.verifyInclusion(sha256, merkleRoot, leafA, inclusionForged), `an InclusionProof built with ${String(token)}`).toStrictEqual(refusedArg("inclusionProof", 3));
       const keyForged = Reflect.construct(zk.groth16.VerifyingKey, [token, {}]) as zk.groth16.VerifyingKey;
-      expect(zk.groth16.sp1.verifyWith(keyForged, programVKey, publicValues, proofBytes), `a VerifyingKey built with ${String(token)}`).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+      expect(zk.groth16.sp1.verifyWith(keyForged, programVKey, publicValues, proofBytes), `a VerifyingKey built with ${String(token)}`).toStrictEqual(refusedArg("groth16VerifyingKey", 0));
     }
   });
 
@@ -253,7 +253,7 @@ describe("no shipped module gives a caller what builds a genuine instance", () =
       const forged = fromOutside(length);
       expect(Oversized.is(forged), "no Oversized").toBe(false);
       expect(Reflect.get(forged as object, "length"), "no length of the caller's").toBe(0);
-      expect(bytesKey.encode(bad(forged)), "the key refuses it").toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a Uint8Array" } });
+      expect(bytesKey.encode(bad(forged)), "the key refuses it").toStrictEqual(refusedArg("bytes", 0));
     }
   });
 });

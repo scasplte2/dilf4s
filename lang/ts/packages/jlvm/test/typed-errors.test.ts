@@ -102,11 +102,20 @@ describe("the JLVM's errors are typed", () => {
     expect(nodes("error.ts", (n) => ts.isPropertySignature(n) && n.type?.kind === ts.SyntaxKind.StringKeyword && inReason(n))).toEqual([]);
   });
 
-  it("builds a core TypeMismatch from text only at the sites core's own type still requires", () => {
-    // core's `TypeMismatch` carries its reason as text (a core-wide migration); these are the JLVM's only producers
+  it("builds no core TypeMismatch itself, and gives core's constructors no text for a reason", () => {
+    // core's `TypeMismatch` carries a typed reason (a schema reason), built by core's constructors alone: no literal
+    // `{ kind: "TypeMismatch", ... }` anywhere, cast or not
     const producer = (n: ts.Node): boolean =>
-      ts.isObjectLiteralExpression(n) && hasProperty(n, "reason") && n.properties.some((p) => ts.isPropertyAssignment(p) && nameOf(p.name) === "kind" && ts.isStringLiteral(p.initializer) && p.initializer.text === "TypeMismatch");
-    expect(everywhere(producer).map((at) => at.slice(0, at.indexOf(":")))).toEqual(["ast.ts", "ast.ts", "ast.ts", "bindings.ts", "index.ts"]);
+      ts.isObjectLiteralExpression(n) && n.properties.some((p) => ts.isPropertyAssignment(p) && nameOf(p.name) === "kind" && ts.isStringLiteralLike(p.initializer) && p.initializer.text === "TypeMismatch");
+    expect(everywhere(producer)).toEqual([]);
+    // `typeMismatch(reason)` takes a schema reason: never text, a template or a concatenation
+    const bare = (e: ts.Expression): ts.Expression => (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? bare(e.expression) : e);
+    const textual = (n: ts.Node): boolean => {
+      if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression) || n.expression.text !== "typeMismatch") return false;
+      const arg = n.arguments[0];
+      return arg !== undefined && (ts.isStringLiteralLike(bare(arg)) || ts.isTemplateExpression(bare(arg)) || ts.isBinaryExpression(bare(arg)));
+    };
+    expect(everywhere(textual)).toEqual([]);
   });
 });
 

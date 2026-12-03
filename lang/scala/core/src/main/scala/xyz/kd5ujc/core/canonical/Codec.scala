@@ -87,7 +87,7 @@ object Codec {
 
   def sizedBytes(lo: Long, hi: Option[Long]): Codec[ByteVector] =
     Codec(
-      b => Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteSize(b.size, lo, hi))),
+      b => Either.cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteLength(b.size, lo, hi))),
       CanonicalDecoder.sizedBytes(lo, hi)
     )
 
@@ -97,7 +97,7 @@ object Codec {
       s =>
         CanonicalValue.text(s).flatMap { t =>
           val n = Utf16.utf8Length(s)
-          Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(SchemaReason.TextSize(n, lo.toLong, hi.map(_.toLong))))
+          Either.cond(n >= lo && hi.forall(n <= _), t, mismatch(SchemaReason.TextLength(n, lo.toLong, hi.map(_.toLong))))
         },
       CanonicalDecoder.sizedText(lo, hi)
     )
@@ -116,17 +116,11 @@ object Codec {
       CanonicalDecoder.text.emap(t => Either.cond(t == a, a, DecodeReason.TextLiteral(Preview.of(a), Preview.of(t))))
     )
 
-  /**
-   * Text matching the whole of `pattern` (CDDL `.regexp`). The generator compiles every pattern before emitting it, so
-   * the patterns reaching this point are valid.
-   */
-  def matching(pattern: scala.util.matching.Regex): Codec[String] =
+  /** Text matching the whole of `pattern` (CDDL `.regexp`), one of the profile's patterns. */
+  def matching(pattern: TextPattern): Codec[String] =
     Codec(
-      t =>
-        Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(Preview.of(pattern.regex)))).flatMap(CanonicalValue.text),
-      CanonicalDecoder.text.emap(t =>
-        Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(Preview.of(pattern.regex), Preview.of(t)))
-      )
+      t => Either.cond(pattern.matches(t), t, mismatch(SchemaReason.PatternMismatch(pattern))).flatMap(CanonicalValue.text),
+      CanonicalDecoder.text.emap(t => Either.cond(pattern.matches(t), t, DecodeReason.PatternMismatch(pattern, Preview.of(t))))
     )
 
   /**
@@ -154,7 +148,7 @@ object Codec {
       m => m.toList.traverse { case (k, v) => value.encode(v).map(k -> _) }.flatMap(CanonicalValue.map),
       {
         case CMap(entries) =>
-          entries.toList.traverse { case (k, v) => value.decoder.decode(v).leftMap(_.at(k)).map(k -> _) }
+          entries.toList.traverse { case (k, v) => value.decoder.decode(v).leftMap(_.atKey(k)).map(k -> _) }
             .map(CanonicalEntries.insertedLike(entries, _))
         case other => DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.of(other))).asLeft
       }
@@ -163,7 +157,8 @@ object Codec {
   def vector[A](element: Codec[A], min: Int, max: Option[Int]): Codec[Vector[A]] =
     Codec(
       xs =>
-        if (xs.size < min || max.exists(xs.size > _)) mismatch(SchemaReason.ArraySize(xs.size, min, max)).asLeft
+        if (xs.size < min || max.exists(xs.size > _))
+          mismatch(SchemaReason.ArrayLength(xs.size.toLong, min.toLong, max.map(_.toLong))).asLeft
         else xs.traverse(element.encode).flatMap(CanonicalValue.array),
       CanonicalDecoder.vector(min, max)(using element.decoder)
     )
