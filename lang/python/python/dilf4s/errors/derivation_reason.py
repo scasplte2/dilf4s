@@ -27,7 +27,9 @@ DerivationReasonKind: TypeAlias = Literal[
 @final
 @dataclass(frozen=True, slots=True)
 class IndexRange:
-    """A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31))."""
+    """A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31); in Python, whose
+    indices are serialized, hardened from 2^31, an int outside [0, 2^32)).
+    """
 
     kind: Literal["IndexRange"] = field(default="IndexRange", init=False)
 

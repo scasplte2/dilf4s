@@ -12,6 +12,12 @@ import type { models } from "@kd5ujc/dilf4s-core";
  */
 export type CryptoError = models.cryptoErrors.CryptoError;
 
+/**
+ * A `BackendFailure` this package gives, with the library's own failure kept beside it as it was thrown (TypeScript
+ * only: `cause` is not on the wire, and the family's codec writes only `kind` and `operation`).
+ */
+export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & { readonly cause: unknown };
+
 /** What refused bytes were read as: a scheme's key or signature, or another input of a scheme's operation. */
 export type CryptoSubject = models.cryptoErrors.CryptoSubject;
 

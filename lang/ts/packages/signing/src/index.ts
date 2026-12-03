@@ -12,6 +12,7 @@
  * where an attacker can time you (a server, a shared host) with the Rust SDK, whose secret scalars are constant time.
  */
 export type {
+  BackendFailure,
   CryptoEncodingReason,
   CryptoError,
   CryptoKeyReason,

@@ -335,6 +335,12 @@ def test_public_derivation_checks_its_arguments_in_order() -> None:
     vk, cc = bytes.fromhex(v["parentVerifyingKey"]), bytes.fromhex(v["parentChainCode"])
     hardened = 2**31
     derivation = key.InvalidDerivation
+    # every argument's host type comes first, whatever the others' rules: a short key beside a bool index, a str chain
+    # code or a str key
+    for public_child in (bip32_public_child, icarus_public_child):
+        for args in ((b"", b"", untyped(True)), (b"", untyped("cc"), 0), (untyped("key"), b"", 0)):
+            refusal = err(public_child(*args), f"{public_child.__name__}{args!r}")
+            assert isinstance(refusal, canonical.TypeMismatch), f"{public_child.__name__}{args!r}: {refusal!r}"
     assert err(bip32_public_child(vk[:32], b"", hardened), "a short key first") == derivation(
         derivation_reason.Crypto(
             crypto.InvalidEncoding(crypto_subject.VerifyingKey("secp256k1-ECDSA"), crypto_encoding_reason.Width(33, 32))

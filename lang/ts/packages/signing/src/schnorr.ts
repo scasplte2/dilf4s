@@ -6,13 +6,21 @@
  * cross-scheme rows, `tagged-signature`, `bip340-signature` and `bip340-signature-of-digest`, are refused).
  */
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { bytesLength, mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 
-import { invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, type CryptoError } from "./errors.js";
+import {
+  invalidKey,
+  lengthError,
+  signatureSubject,
+  signingKeySubject,
+  verifyingKeySubject,
+  type BackendFailure,
+  type CryptoError,
+} from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
-import { attempt } from "./internal/attempt.js";
+import { attempt, attemptKeeping } from "./internal/attempt.js";
 import { beToBig, bigToBE, concat, copy } from "./internal/bytes.js";
 import { expected, NOT_BYTES, signedOf } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
@@ -75,10 +83,22 @@ const NOT_A_MESSAGE32 = expected("a Message32");
  * A `Message32` made by `Message32.of` (a private-brand check: an object with `bytes` is not one), read as its own
  * bytes, which no caller can change: nothing allocated, for a verification or a signature.
  */
-const message32s: MessageReader<Uint8Array> = Object.freeze({ read: (m: unknown) => message32Of(m), refusal: NOT_A_MESSAGE32 });
+const message32s: SignedMessages = Object.freeze({
+  read: (m: unknown) => message32Of(m),
+  is: (m: unknown) => message32Of(m) !== undefined,
+  refusal: NOT_A_MESSAGE32,
+});
+
+/**
+ * How a signer reads its message: `is` checks its type in O(1), nothing read or copied, so the other arguments are
+ * checked before `read` takes the one snapshot signing reads.
+ */
+interface SignedMessages extends MessageReader<Uint8Array> {
+  readonly is: (m: unknown) => boolean;
+}
 
 /** A message to sign, read once into memory only this thread can change (see `signedOf`): the one copy signing makes. */
-const signedMessages: MessageReader<Uint8Array> = Object.freeze({ read: signedOf, refusal: NOT_BYTES });
+const signedMessages: SignedMessages = Object.freeze({ read: signedOf, is: (m: unknown) => bytesLength(m) !== undefined, refusal: NOT_BYTES });
 
 type SchnorrName = "BIP-340" | "secp256k1-tagged-Schnorr";
 const N = secp256k1.Point.Fn.ORDER;
@@ -137,35 +157,34 @@ const NOT_A_KEY: Readonly<Record<SchnorrName, Err<TypeMismatch>>> = Object.freez
 /**
  * A signature by `key` over the 32 bytes `digest` derives from the caller's message, with auxiliary randomness `aux`
  * reads from `auxIn`. Each argument is checked in turn: the key must be the scheme's (its own bytes read), the message
- * is read by `messages`, then the randomness. Every function here is the module's own, made once: a passing check
- * allocates the message's copy and the randomness's (for a tagged message, a BIP-340 `Message32` is read in place),
- * and no wrapper or closure.
+ * of its type (nothing read), then the randomness; only then is the message read by `messages`. Every function here is
+ * the module's own, made once: a passing check allocates the message's copy and the randomness's (for a tagged
+ * message, a BIP-340 `Message32` is read in place), and no wrapper or closure.
  */
 function signWith<S extends SchnorrName, E>(
   name: S,
   key: unknown,
   message: unknown,
-  messages: MessageReader<Uint8Array>,
+  messages: SignedMessages,
   digest: (m: Uint8Array) => Uint8Array,
   auxIn: unknown,
   aux: (x: unknown) => Uint8Array | Err<E>,
 ): Result<Signature<S>, TypeMismatch | CryptoError | E> {
   const k = ownSigningKey(key, name);
   if (k === undefined) return NOT_A_KEY[name];
-  const m = messages.read(message);
-  if (m === undefined) return err(messages.refusal);
+  if (!messages.is(message)) return err(messages.refusal);
   const a = aux(auxIn);
   if (!(a instanceof Uint8Array)) return a;
+  const m = messages.read(message);
+  if (m === undefined) return err(messages.refusal);
   const m32 = digest(m);
-  const signed = attempt(() => schnorr.sign(m32, k, a));
-  return signed === undefined ? signRefusal(k, m32, a) : ok(signatureOf(name, signed));
+  const signed = attemptKeeping(() => schnorr.sign(m32, k, a));
+  return signed.ok ? ok(signatureOf(name, signed.value)) : signRefusal(k, m32, a, signed.thrown);
 }
 
 /** BIP-340's zero nonce: no input is known to reach it (probability about 2^-256); other randomness signs. */
 const ZERO_NONCE: Err<CryptoError> = Object.freeze(err(invalidKey({ kind: "ZeroNonce" })));
 
-/** Noble's signer refusing a signature it made (it refuses `s = 0`, which BIP-340 accepts). */
-const SIGN_FAILED: Err<CryptoError> = Object.freeze(err<CryptoError>({ kind: "BackendFailure", operation: "secp256k1SignSchnorr" }));
 
 /** BIP-340's `k' = int(hash/nonce(t || bytes(P) || m)) mod n` for a valid secret key. Exported for its tests. */
 export function bip340Nonce(key: Uint8Array, message32: Uint8Array, aux: Uint8Array): bigint {
@@ -178,11 +197,17 @@ export function bip340Nonce(key: Uint8Array, message32: Uint8Array, aux: Uint8Ar
 }
 
 /**
- * Why noble's signer refused a checked key, message and randomness: BIP-340's "fail if k' = 0" when `k'` is
- * confirmed zero, otherwise the signer's own failure. Exported for its tests.
+ * Why noble's signer refused a checked key, message and randomness, `thrown` being what it threw: BIP-340's "fail if
+ * k' = 0" when `k'` is confirmed zero; otherwise the signer's own failure (it also refuses a signature it made whose
+ * `s` is 0, which BIP-340 accepts), `thrown` kept as its cause. The confirmation is itself guarded: if it fails, the
+ * signer's failure stands. Exported for its tests.
  */
-export const signRefusal = (key: Uint8Array, message32: Uint8Array, aux: Uint8Array): Err<CryptoError> =>
-  bip340Nonce(key, message32, aux) === 0n ? ZERO_NONCE : SIGN_FAILED;
+export function signRefusal(key: Uint8Array, message32: Uint8Array, aux: Uint8Array, thrown: unknown): Err<CryptoError> {
+  const nonce = attemptKeeping(() => bip340Nonce(key, message32, aux));
+  if (nonce.ok && nonce.value === 0n) return ZERO_NONCE;
+  const failure: BackendFailure = { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown };
+  return err(failure);
+}
 
 export interface Bip340Scheme extends SchemeCodec<"BIP-340">, Verifier<"BIP-340", Message32>, SeedDerivation<"BIP-340"> {
   /** With caller-supplied 32-byte auxiliary randomness (known answers, external RNGs). */

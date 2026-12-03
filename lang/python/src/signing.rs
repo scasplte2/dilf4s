@@ -6,6 +6,7 @@
 //! `repr` never shows their bytes; their Rust values are zeroized when the last reference drops. `to_bytes` hands
 //! Python a copy, which Python cannot zeroize.
 
+use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -920,19 +921,23 @@ fn derivation_crypto(py: Python<'_>, error: CryptoError) -> Fail<'_> {
     KeyError::InvalidDerivation { reason: DerivationReason::Crypto { error } }.refuse(py)
 }
 
-/// A public child's arguments, checked in their order (conformance.md section 5): the parent key's width, the chain
-/// code's, the index's range, then its hardening; the key's point is decoded only after all of them pass.
-fn public_child_args<'py>(
-    key: &Bound<'py, PyAny>,
+/// A public child's arguments: each argument's host type first (bytes, bytes, an int), then their rules in argument
+/// order (conformance.md section 5): the parent key's width, the chain code's, the index's range, then its hardening,
+/// all measured without copying. Each buffer is then read once; the key's point is decoded only after all of them pass.
+fn public_child_args<'a, 'py>(
+    key: &'a Bound<'py, PyAny>,
     chain_code: &Bound<'py, PyAny>,
     index: &Bound<'py, PyAny>,
     scheme: SigningScheme,
     width: usize,
-) -> Result<(Vec<u8>, [u8; 32], ChildIndex), Fail<'py>> {
+) -> Result<PublicChildArgs<'a>, Fail<'py>> {
     let py = key.py();
     let size = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-    // the widths measured without copying, then the index; each buffer is read once, after every check passes
     let key_len = bytes_len(key)?;
+    let chain_len = bytes_len(chain_code)?;
+    if !is_int(index) {
+        return Err(mismatch(py, "expected a child index: an int"));
+    }
     if key_len != width {
         let reason = CryptoEncodingReason::Width { expected: size(width), actual: size(key_len) };
         return Err(derivation_crypto(
@@ -940,7 +945,6 @@ fn public_child_args<'py>(
             CryptoError::InvalidEncoding { subject: CryptoSubject::VerifyingKey { scheme }, reason },
         ));
     }
-    let chain_len = bytes_len(chain_code)?;
     let chain_length = |actual: usize| {
         KeyError::InvalidDerivation { reason: DerivationReason::ChainCodeLength { actual: size(actual) } }.refuse(py)
     };
@@ -953,7 +957,15 @@ fn public_child_args<'py>(
     }
     let c = bytes(chain_code)?;
     let cc = <[u8; 32]>::try_from(c.as_ref()).map_err(|_| chain_length(c.len()))?;
-    Ok((bytes(key)?.to_vec(), cc, i))
+    Ok(PublicChildArgs { key: bytes(key)?, chain_code: cc, index: i })
+}
+
+/// A public child's checked arguments: the parent key's bytes (a `bytes` object's own, else the one copy), the chain
+/// code and the soft index.
+struct PublicChildArgs<'a> {
+    key: Cow<'a, [u8]>,
+    chain_code: [u8; 32],
+    index: ChildIndex,
 }
 
 /// BIP-32 `CKDpub`: the child verifying key and chain code at a soft index, from a parent's (33-byte compressed key).
@@ -965,9 +977,9 @@ fn bip32_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let (k, cc, i) = public_child_args(key, chain_code, index, SigningScheme::Secp256k1Ecdsa, 33)?;
-        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&k).map_err(|e| derivation_crypto(py, e))?;
-        let (child, code) = bip32::public_child(&vk, &cc, i).map_err(key_error(py))?;
+        let args = public_child_args(key, chain_code, index, SigningScheme::Secp256k1Ecdsa, 33)?;
+        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&args.key).map_err(|e| derivation_crypto(py, e))?;
+        let (child, code) = bip32::public_child(&vk, &args.chain_code, args.index).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }
@@ -981,12 +993,12 @@ fn icarus_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let (k, cc, i) = public_child_args(key, chain_code, index, SigningScheme::Ed25519, 32)?;
+        let args = public_child_args(key, chain_code, index, SigningScheme::Ed25519, 32)?;
         // its width checked, a key the decoder refuses is no point, so no canonical point encoding, as Icarus refuses
         // a non-canonical one (the reference and TypeScript decode it inside the derivation)
-        let vk = ed25519::VerifyingKey::from_bytes(&k)
+        let vk = ed25519::VerifyingKey::from_bytes(&args.key)
             .map_err(|_| KeyError::InvalidDerivation { reason: DerivationReason::NonCanonicalPoint }.refuse(py))?;
-        let (child, code) = icarus::public_child(&vk, &cc, i).map_err(key_error(py))?;
+        let (child, code) = icarus::public_child(&vk, &args.chain_code, args.index).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }

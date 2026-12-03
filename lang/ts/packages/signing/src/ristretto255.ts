@@ -3,7 +3,7 @@
  * hedged-nonce signer (`signing.md` 1.5).
  */
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { bytesLength, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ristretto255 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
@@ -121,16 +121,18 @@ const freshRandomness = (): Uint8Array | Err<never> => randomBytes(32);
 
 /**
  * A signature by `key` over `message` with the nonce randomness `randomness` reads from `given`, each checked in turn:
- * the key must be the scheme's (a copy of its bytes read), the message is copied once, then the randomness. The
- * functions are the module's own, made once: a passing check allocates the three copies and no wrapper or closure.
+ * the key must be the scheme's (a copy of its bytes read), the message bytes (nothing read), then the randomness; only
+ * then is the message copied, once. The functions are the module's own, made once: a passing check allocates the three
+ * copies and no wrapper or closure.
  */
 function signChecked<E>(key: unknown, message: unknown, given: unknown, randomness: (x: unknown) => Uint8Array | Err<E>): Result<Signature<typeof NAME>, TypeMismatch | E> {
   const k = ownSigningKey(key, NAME);
   if (k === undefined) return NOT_A_KEY;
-  const m = signedOf(message);
-  if (m === undefined) return NOT_A_MESSAGE;
+  if (bytesLength(message) === undefined) return NOT_A_MESSAGE;
   const r = randomness(given);
-  return r instanceof Uint8Array ? ok(signWith(k, m, r)) : r;
+  if (!(r instanceof Uint8Array)) return r;
+  const m = signedOf(message);
+  return m === undefined ? NOT_A_MESSAGE : ok(signWith(k, m, r));
 }
 
 const verify = (kb: Uint8Array, message: Uint8Array, sb: Uint8Array): boolean => {

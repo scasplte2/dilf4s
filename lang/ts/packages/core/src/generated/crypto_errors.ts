@@ -269,7 +269,10 @@ export const CryptoSubjectKind: c.Codec<CryptoSubjectKind> = c.union<CryptoSubje
  * code's length, then the index's hardening, then the key's point; then the derivation itself.
  */
 export type DerivationReason =
-  /** A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31)). */
+  /**
+   * A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31); in Python, whose
+   * indices are serialized, hardened from 2^31, an int outside [0, 2^32)).
+   */
   | { readonly kind: "IndexRange" }
   /** A SLIP-10 or BIP32 seed that is not 16 to 64 bytes. */
   | {
