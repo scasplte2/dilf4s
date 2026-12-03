@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 
 use crate::boundary::{
     Answer, At, Fail, Reads, at, bytes, bytes_len, call, items, items_within, json_text, name, py_bytes, py_str,
-    py_tuple, py_u64, u32_arg, u64_arg, usize_arg, value as as_value,
+    py_tuple, py_u64, text, u32_arg, u64_arg, usize_arg, value as as_value,
 };
 use crate::errors::{Refusal, preview};
 use crate::value::py_value;
@@ -340,12 +340,11 @@ fn build_value(leaf: &Bound<'_, PyAny>, steps: &Bound<'_, PyAny>) -> PyResult<Py
         for (place, recipe) in &read {
             let place = *place;
             let not_step = |f| Fail::refused_as(f, place, HostType::BuildStep);
-            let [label, rest @ ..] = recipe.as_slice() else {
-                return Err(place.refused(HostType::BuildStep));
-            };
-            let kind = StepKind::of(&name(label, HostType::BuildStep, place)?);
-            match (kind, rest) {
-                (Some(StepKind::Wrap), [t, n]) => {
+            // the label, as text no surrogate's repair can make it (a str holding one is no label), read only once
+            // the step's count (O(1)) says which label it must be: a step of another count is refused unread
+            let named = |label| Ok::<_, Fail<'_>>(text(label, HostType::BuildStep, place)?.and_then(StepKind::of));
+            match recipe.as_slice() {
+                [label, t, n] if matches!(named(label)?, Some(StepKind::Wrap)) => {
                     // a template holding "$" in an array or map nests the value one level deeper each time, so
                     // past MAX_DEPTH + 1 times it is refused as too deep; any other template gives the same value
                     // from its first time on: the same result as the count asked for, in bounded work
@@ -353,7 +352,7 @@ fn build_value(leaf: &Bound<'_, PyAny>, steps: &Bound<'_, PyAny>) -> PyResult<Py
                     bytes_len(t, place).map_err(not_step)?;
                     templates.push((place, Some(t), times));
                 }
-                (Some(StepKind::Copies), [n]) => {
+                [label, n] if matches!(named(label)?, Some(StepKind::Copies)) => {
                     // Rust refuses more copies than MAX_COPIES before it allocates their array
                     let copies = u64_arg(n, place).map_err(not_step)?;
                     templates.push((place, None, copies));

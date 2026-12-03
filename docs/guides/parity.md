@@ -52,7 +52,11 @@ Reconciled with the typed codec reasons: Go refused a `built-value` recipe's cop
 and now refuses them, as Rust and Python do, as `build-error`'s `TooManyCopies` with the copies and its bound; the Java
 binding refused a zero denominator as a `TypeMismatch`, and now, as every SDK that builds a number from parts, as
 `number-error`'s `DivisionByZero`. The JSON rows of `canonical_encoding_v1.json` now pin each refusal whole: the SDKs
-already agreed on every offset there, as every refused position follows ASCII text (`conformance.md` §3).
+already agreed on every offset there, as every refused position follows ASCII text (`conformance.md` §3). The 33
+state-key `schema` rows run a generated model's encoder: the Java binding, which exposes none, runs the reference's
+through its error adapter (`lang/java/src/test/scala/xyz/kd5ujc/dilf4s/internal/StateKeySchemaSuite.scala`); the
+Python binding binds no generated model and excludes the 33 rows explicitly, asserting each row's whole outcome
+(`lang/python/tests/test_core_vectors.py`), with `TypeMismatch` exempt from its kind coverage.
 `MerkleError`, `TrieError` and `PoseidonMerkleError` are native in Scala in the same way: typed reasons, roots and node
 hashes as bytes, and retained causes, where the other SDKs carry text. Their kinds and wire fields are unchanged.
 
@@ -203,7 +207,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 | `commits` (5): deltas replayed through a replica | gated | gated, `rs/proofs/tests/versioned.rs:184` | gated, `ts/proofs/test/versioned.test.ts:43` |
 | `proofs` (10): every verification rule of §6 | gated | gated, `rs/proofs/tests/versioned.rs:88` | gated, `ts/proofs/test/versioned.test.ts:103` |
 | `snapshot`: chunks, restore | gated | gated, `rs/proofs/tests/versioned.rs:214` | gated, `ts/proofs/test/versioned.test.ts:58` |
-| `stateKeys` (33), `stateKeyBytes` (8), `namespaces` (8) | gated. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/versioned.rs:274`. Coverage: `:300`. Schema outcome (the whole `TypeMismatch`): `rs/core/tests/conformance.rs:325` | gated, `ts/proofs/test/versioned.test.ts:70`, `:76`, `:80`. Coverage: `:84`. Schema outcome: `ts/core/test/conformance.test.ts:169` |
+| `stateKeys` (33), `stateKeyBytes` (8), `namespaces` (8) | gated. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/versioned.rs:274`. Coverage: `:300`. Schema outcome (the whole `TypeMismatch`): `rs/core/tests/conformance.rs:378` | gated, `ts/proofs/test/versioned.test.ts:70`, `:76`, `:80`. Coverage: `:84`. Schema outcome: `ts/core/test/conformance.test.ts:181` |
 | `versionKeys` (9) | gated | gated, `rs/proofs/tests/versioned.rs:434` | gated, `ts/proofs/test/versioned.test.ts:339` |
 | `versionErrors` (6): full-hex keys at widths 8, 32 and 1024 | gated | gated, `rs/proofs/tests/versioned.rs:499` | gated, `ts/proofs/test/versioned.test.ts:389` |
 

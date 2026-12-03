@@ -10,7 +10,7 @@ export { bytesLength, copyBytes, isBytes, isLocalBuffer, isStableBuffer, ownAny,
 export { bitLengthOf } from "./bigint.js";
 export { blockSizeOf, digestOf, hashPartsOf, isAlgorithm, isDomainTag, MAX_OUTPUT_SIZE, outputSizeOf, startHashOf, type RawHash } from "./hash.js";
 // the refusals of caller input outside its host type, and the typed path steps of a decode failure, as core builds them
-export { argumentType, indexSegment, keySegment, misused, readSchemaReason, receiverType, typeMismatch, valueType } from "./error.js";
+export { argumentType, givenRefusal, indexSegment, keepGiven, keySegment, misused, readSchemaReason, receiverType, snapshotTypeMismatch, typeMismatch, valueType } from "./error.js";
 export { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
 export { toHexOf } from "./hex.js";
 export { mint, type Mint } from "./mint.js";

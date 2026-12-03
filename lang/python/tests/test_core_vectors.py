@@ -3,7 +3,7 @@
 import re
 from typing import Final, get_args
 
-from dilf4s import Err, Ok, Result
+from dilf4s import Err, Ok
 from dilf4s.core import (
     HASH_ALGORITHMS,
     Value,
@@ -24,55 +24,46 @@ from dilf4s.core import (
 )
 from dilf4s.errors import canonical, decode_reason, encode, render, schema_reason
 from dilf4s.errors import hash as hash_errors
-from tests.support import Json, err, failures, kind_of, load, ok, wire
+from tests.support import Json, Mismatch, differs, err, failures, kind_of, load, ok, wire
 
 V: Final = load("canonical_encoding_v1.json")
 TAG: Final = V["contentHashTag"]
 ALGORITHM: Final = V["contentHashAlgorithm"]
 
 
-def refused[T](case: str, actual: Result[T, object], expected: Err[object]) -> str | None:
-    """A row's refusal, compared whole: the SDK's against the row's, read into the family's dataclasses."""
-    return None if actual == expected else f"{case}: expected {expected!r}, got {actual!r}"
-
-
 def test_json_cases() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = json_parse(c["json"])
         if "error" in c:
-            return refused(c["json"][:60], r, Err(wire(canonical.CanonicalError, c["error"])))
+            return differs(c["json"][:60], "refusal", Err(wire(canonical.CanonicalError, c["error"])), r)
         v = ok(r, c["json"])
-        problems = [
-            ("cbor", c["cbor"], ok(cbor_encode(v), "encode").hex()),
-            ("content hash", c["contentHash"], ok(content_hash(ALGORITHM, TAG, v), "hash").hex()),
-            ("render", c["render"], ok(json_render(v, 2**64 - 1), "render")),
-            (
-                "decode then encode",
-                c["cbor"],
-                ok(cbor_encode(ok(cbor_decode(bytes.fromhex(c["cbor"])), "decode")), "e").hex(),
-            ),
-        ]
-        bad = [f"{c['json']}: {what} expected {want}, got {got}" for what, want, got in problems if want != got]
-        return "; ".join(bad) or None
+        reencoded = ok(cbor_encode(ok(cbor_decode(bytes.fromhex(c["cbor"])), "decode")), "re-encode").hex()
+        got = (
+            ok(cbor_encode(v), "encode").hex(),
+            ok(content_hash(ALGORITHM, TAG, v), "hash").hex(),
+            ok(json_render(v, 2**64 - 1), "render"),
+            reencoded,
+        )
+        want = (c["cbor"], c["contentHash"], c["render"], c["cbor"])
+        return differs(c["json"][:60], "cbor, content hash, render, decode then encode", want, got)
 
     assert failures(V["json"], check) == 138
     assert sum("error" in c for c in V["json"]) == 67, "the refusals among them"
 
 
 def test_model_cases() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         v = ok(cbor_decode(bytes.fromhex(c["cbor"])), c["value"])
-        same = ok(cbor_encode(v), "encode").hex() == c["cbor"]
-        hashed = ok(content_hash(ALGORITHM, TAG, v), "hash").hex() == c["contentHash"]
-        return None if same and hashed else f"{c['value']}: cbor {same}, content hash {hashed}"
+        got = (ok(cbor_encode(v), "encode").hex(), ok(content_hash(ALGORITHM, TAG, v), "hash").hex())
+        return differs(c["value"], "cbor, content hash", (c["cbor"], c["contentHash"]), got)
 
     failures(V["model"], check)
 
 
 def test_render_rejections() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = json_render(ok(cbor_decode(bytes.fromhex(c["cbor"])), c["cbor"][:40]), 2**64 - 1)
-        return refused(c["cbor"][:40], r, Err(wire(render.RenderError, c["error"])))
+        return differs(c["cbor"][:40], "refusal", Err(wire(render.RenderError, c["error"])), r)
 
     assert failures(V["renderRejections"], check) == 3
 
@@ -94,30 +85,25 @@ def test_limits() -> None:
     """Encoding/rendering and CBOR length measurement match each row's exact outcome and output."""
     assert sum(c["encoding"] == "cbor" for c in V["limits"]) == 9
 
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         v: Value = ok(cbor_decode(bytes.fromhex(c["value"])), c["name"])
-        expected = limited(c)
         if c["encoding"] == "cbor":
             r: Ok[object] | Err[object] = cbor_encode_within(v, c["maxBytes"])
             measured = cbor_encoded_length_within(v, c["maxBytes"])
             length = Ok(len(r.value)) if isinstance(r, Ok) and isinstance(r.value, bytes) else r
-            if measured != length:
-                return f"{c['name']}: measured length expected {length}, got {measured}"
+            if (unmeasured := differs(c["name"], "measured length", length, measured)) is not None:
+                return unmeasured
         else:
             r = json_render(v, c["maxBytes"])
-        return (
-            refused(c["name"], r, expected)
-            if isinstance(expected, Err)
-            else (None if r == expected else f"{c['name']}: expected {expected!r}, got {r!r}")
-        )
+        return differs(c["name"], "outcome", limited(c), r)
 
     assert failures(V["limits"], check) == 19
 
 
 def test_cbor_rejections() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = cbor_decode(bytes.fromhex(c["cbor"]))
-        return refused(c["cbor"][:40], r, Err(wire(canonical.CanonicalError, c["error"])))
+        return differs(c["cbor"][:40], "refusal", Err(wire(canonical.CanonicalError, c["error"])), r)
 
     assert failures(V["cborRejections"], check) == 62
 
@@ -150,16 +136,13 @@ def test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome() -> No
     assert len(rows) == 33, "excluded: every state-key row's schema outcome"
     assert sum(c["schema"] != "accepted" for c in rows) == 21, "of which refused"
 
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         key = c["key"]
-        if re.fullmatch(STATE_KEY_PATTERN, key):
-            return None if c["schema"] == "accepted" else f"{key!r}: the pattern matches, refused {c['schema']!r}"
         reason = schema_reason.PatternMismatch(pattern=STATE_KEY_PATTERN, actual=ok(preview(key), "preview"))
-        expected = canonical.TypeMismatch(reason=reason)
-        if c["schema"] == "accepted":
-            return f"{key!r}: the pattern does not match, accepted"
-        got = wire(canonical.CanonicalError, c["schema"]["error"])
-        return None if got == expected else f"{key!r}: expected {expected!r}, got {got!r}"
+        expected = "accepted" if re.fullmatch(STATE_KEY_PATTERN, key) else canonical.TypeMismatch(reason=reason)
+        schema = c["schema"]
+        recorded = "accepted" if schema == "accepted" else wire(canonical.CanonicalError, schema["error"])
+        return differs(key[:60], "schema outcome", expected, recorded)
 
     assert failures(rows, check) == 33
 

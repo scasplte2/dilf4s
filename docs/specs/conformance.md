@@ -398,10 +398,14 @@ where the reference's circe bridge converts a number circe holds without its tex
 `not-json` reason: every SDK refuses it as `render-error`'s `TooLarge` with the limit (§4), never a `CanonicalError`,
 the reference's `render` past `MaxRenderBytes` included. The state keys' `schema` records the whole `TypeMismatch`
 (`vt-schema-outcome`). Every vector row of these families holds the whole error, so every field of it is normative
-(§2): the reference's `CodecRefusalCoverageSuite` and `SharedVectorsSuite`, the Rust (`core/tests/conformance.rs`), Go
-(`core/conformance_test.go`), TypeScript (`core/test/conformance.test.ts`), Java (`CanonicalVectorsTest`) and Python
-(`tests/test_core_vectors.py`) tests decode each row's error and compare it whole to the SDK's own refusal, and check
-that every kind has a row. `state-key-error-kind` lists every kind of `StateKeyError`: the reference's
+(§2): the reference's `CodecRefusalCoverageSuite`, `SharedVectorsSuite` and `CanonicalWireSuite`, the Rust
+(`core/tests/conformance.rs`), Go (`core/conformance_test.go`), TypeScript (`core/test/conformance.test.ts`), Java
+(`CanonicalVectorsTest`) and Python (`tests/test_core_vectors.py`) tests decode each row's error and compare it whole
+to the SDK's own refusal, with each section's exact row count, and check that every kind has a row. The 33 state-key
+`schema` rows run a generated model's encoder, which the reference, Rust, Go and TypeScript expose: the Java binding,
+which exposes none, runs the reference's encoder through its own error adapter (`StateKeySchemaSuite`); the Python
+binding, which binds no generated model, excludes the 33 rows explicitly, asserting each row's whole outcome, and
+exempts `TypeMismatch` from its kind coverage, as no other row it runs reaches it. `state-key-error-kind` lists every kind of `StateKeyError`: the reference's
 `RefusalCoverageSuite` gates it with the verifier families, and the Rust (`proofs/tests/versioned.rs`) and TypeScript
 (`proofs/test/versioned.test.ts`) tests do the same with its `segment`.
 

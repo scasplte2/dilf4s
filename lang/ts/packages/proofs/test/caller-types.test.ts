@@ -4,7 +4,7 @@ import { Worker } from "node:worker_threads";
 
 import { describe, expect, it } from "vitest";
 
-import { models, Value, type HostType, type SchemaReason } from "@kd5ujc/dilf4s-core";
+import { codec, models, Value, type CanonicalError, type HostType, type SchemaReason } from "@kd5ujc/dilf4s-core";
 
 import { ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 
@@ -413,6 +413,25 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     expect(typedKey({ kind: "ArgumentType", expected: "nothing", position: 0 }).root(head), "an unknown host type, refused").toStrictEqual(notAResult);
     // the key's refusal of the version it was given is the refusal of the caller's argument that held it
     expect(typedKey({ kind: "ArgumentType", expected: "integer", position: 0 }).root(head), "the head's version").toStrictEqual(arg("versionedHead", 0));
+    // an Error the key gives, with a typed reason and a cause, is kept as it is beside the typed snapshot (identity,
+    // stack and cause), through the renaming of the key's argument too
+    const thrown = (reason: SchemaReason): Error => Object.assign(new Error("the key refused", { cause: "underneath" }), { kind: "TypeMismatch", reason });
+    const erring = (error: Error): versioned.VersionedTrie<bigint> =>
+      expectOk(versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => bad({ ok: false, error }), decode: (b) => versioned.VersionKey.long.decode(b) }), "profile");
+    const kept = (r: { readonly ok: boolean; readonly error?: unknown }): unknown => (r.ok ? "accepted" : codec.givenRefusal(r.error as CanonicalError));
+    const valueRefusal = thrown({ kind: "ValueType", expected: "integer" });
+    const notInteger = erring(valueRefusal).root(head);
+    expect(notInteger, "the reason, typed").toStrictEqual(mismatch({ kind: "ValueType", expected: "integer" }));
+    expect(kept(notInteger), "the Error itself").toBe(valueRefusal);
+    expect([valueRefusal.message, valueRefusal.cause, typeof valueRefusal.stack], "its message, cause and stack").toStrictEqual(["the key refused", "underneath", "string"]);
+    const argumentRefusal = thrown({ kind: "ArgumentType", expected: "integer", position: 0 });
+    const renamed = erring(argumentRefusal).root(head);
+    expect(renamed, "the head that held the version (argument 0)").toStrictEqual(arg("versionedHead", 0));
+    expect(kept(renamed), "the Error itself, through the renaming").toBe(argumentRefusal);
+    const asVersion = erring(argumentRefusal).verifyVersion(bytes(vectors.root), { head: finalHead, top: proof }, 1n);
+    expect(asVersion, "a version argument (argument 2), as the key expected it").toStrictEqual(arg("integer", 2));
+    expect(kept(asVersion), "the Error itself, at argument 2").toBe(argumentRefusal);
+    expect(kept(typedKey(range).root(head)), "a plain object kept too").toStrictEqual({ kind: "TypeMismatch", reason: range });
     // a well-behaved custom key gives what VersionKey.long gives
     const custom = expectOk(
       versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: (v) => versioned.VersionKey.long.encode(v), decode: (b) => versioned.VersionKey.long.decode(b) }),

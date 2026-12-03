@@ -152,7 +152,7 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ),
     *(
         (
-            f"build_value step {steps!r}",
+            f"build_value step {ascii(steps)[:40]}",
             (lambda steps=steps: core.build_value(b"\xf6", untyped(steps))),
             Err(build.Canonical(cause=canonical.TypeMismatch(reason=argument("buildStep", 1, len(steps) - 1)))),
         )
@@ -167,6 +167,10 @@ CASES: Final[list[tuple[str, Call, object]]] = [
             [()],
             [("wrap",)],
             [("copies", 1, 2)],
+            # a step of one item is refused by its count, its label (1 MiB, holding surrogates) never read
+            [("\ud800" * (1 << 20),)],
+            # a label holding a surrogate is none, whatever its repair would read
+            [("copies\ud800", 1)],
         )
     ),
     # Value
@@ -554,7 +558,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 263
+    assert len(CASES) == 265
 
 
 def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:

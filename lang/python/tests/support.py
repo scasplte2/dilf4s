@@ -5,9 +5,10 @@ import json
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final, Literal, TypeGuard, assert_never
+from typing import Any, Final, Literal, TypeGuard, assert_never, final
 
 from dilf4s import Err, Ok, Preview, Result
 from dilf4s.core import Buffer, Value, build_value
@@ -97,10 +98,34 @@ def is_suite(name: str) -> TypeGuard[VrfSuite]:
     return name in VRF_SUITES
 
 
-def failures[T](cases: Sequence[T], check: Callable[[T], str | None]) -> int:
-    """Checks every case, collecting failures so one run reports all of them; the number of cases."""
-    found = [f for f in map(check, cases) if f is not None]
-    assert not found, f"{len(found)} of {len(cases)} cases failed:\n" + "\n".join(found[:60])
+@final
+@dataclass(frozen=True, slots=True)
+class Mismatch:
+    """A case whose outcome is not its row's, held as values until a failing run's report renders it.
+
+    Attributes:
+        case: The case, as its row names it.
+        check: What was checked.
+        expected: The row's outcome.
+        actual: The SDK's.
+    """
+
+    case: str
+    check: str
+    expected: object
+    actual: object
+
+
+def differs(case: str, check: str, expected: object, actual: object) -> Mismatch | None:
+    """The `Mismatch` of `actual` and `expected`, if they differ."""
+    return None if actual == expected else Mismatch(case=case, check=check, expected=expected, actual=actual)
+
+
+def failures[T](cases: Sequence[T], check: Callable[[T], Mismatch | None]) -> int:
+    """Checks every case, collecting mismatches so one run reports all of them; the number of cases."""
+    found = [m for m in map(check, cases) if m is not None]
+    rendered = (f"{m.case}: {m.check}: expected {m.expected!r}, got {m.actual!r}" for m in found[:60])
+    assert not found, f"{len(found)} of {len(cases)} cases failed:\n" + "\n".join(rendered)
     return len(cases)
 
 

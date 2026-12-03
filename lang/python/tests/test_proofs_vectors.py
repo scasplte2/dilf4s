@@ -51,7 +51,7 @@ from dilf4s.proofs import (
     trie_verify,
     trie_verify_proof,
 )
-from tests.support import Json, argument, err, failures, kind_of, load, mismatch, ok, untyped
+from tests.support import Json, Mismatch, argument, differs, err, failures, kind_of, load, mismatch, ok, untyped
 
 MERKLE: Final = load("merkle_v1.json")
 TAGGED: Final = ok(MerkleHashing.tagged("SHA-256"), "tagged")
@@ -310,9 +310,9 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
 
 
 def test_trie_malformed_rows() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         got = trie_verify_proof(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), value_of(c["cbor"]))
-        return None if isinstance(got, Err) and kind_of(got.error) == c["error"] else f"{c['name']}: {got}"
+        return differs(c["name"], "refusal", c["error"], kind_of(got.error) if isinstance(got, Err) else got)
 
     assert failures(TRIE["malformed"], check) == 15
 

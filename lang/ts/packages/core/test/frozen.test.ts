@@ -585,6 +585,33 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
     const outer = codec.leaf<string>((s) => codec.vector(D, 0, null).encode([s]), (v) => codec.text.decode(v));
     const twice = codec.vector(outer, 0, null).encode(["a"]);
     expect(codec.givenRefusal(twice.ok ? expect.unreachable("refused") : twice.error), "the first refusal as given").toBe(depth);
+    // the snapshot is frozen throughout: a nested field cannot be changed, so a snapshot passed on through another
+    // encoder carries the payload read, still linked to the refusal as given
+    const ranged = { kind: "TypeMismatch", reason: { kind: "IntegerRange", bits: 9, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 255n } } };
+    const pathed = {
+      kind: "TypeMismatch",
+      reason: { kind: "JsonDecoderRefusal", reason: { kind: "MissingField" }, path: { kind: "Path", segments: [{ kind: "Key", key: Preview.of("a") }, { kind: "Index", index: 1 }], depth: 2 } },
+    };
+    for (const original of [ranged, pathed]) {
+      const leafOf = (error: unknown): Codec<string> => codec.leaf<string>(() => bad({ ok: false, error }), (v) => codec.text.decode(v));
+      const first = codec.vector(leafOf(original), 0, null).encode(["a"]);
+      const snap = first.ok ? expect.unreachable("refused") : first.error;
+      const copy = JSON.parse(JSON.stringify(snap, (_, v: unknown) => (typeof v === "bigint" ? `${v.toString()}n` : v))) as unknown;
+      const nested = snap.kind === "TypeMismatch" ? snap.reason : expect.unreachable("a TypeMismatch");
+      expect(() => {
+        if (nested.kind === "IntegerRange") (nested.upper as { value: bigint }).value = 1n;
+        else if (nested.kind === "JsonDecoderRefusal") (nested.path as { depth: number }).depth = 99;
+      }, "a nested field").toThrow(TypeError);
+      expect(() => {
+        if (nested.kind === "JsonDecoderRefusal" && nested.path.kind === "Path") (nested.path.segments as unknown[]).push({ kind: "Index", index: 7 });
+        else (nested as { bits: number }).bits = 1;
+      }, "a nested array or field").toThrow(TypeError);
+      expect(JSON.parse(JSON.stringify(snap, (_, v: unknown) => (typeof v === "bigint" ? `${v.toString()}n` : v))), "unchanged").toStrictEqual(copy);
+      // passed on through another hand-made encoder: the same payload, the first refusal as given still kept
+      const second = codec.vector(leafOf(snap), 0, null).encode(["a"]);
+      expect(second, "passed on").toStrictEqual(first);
+      expect(codec.givenRefusal(second.ok ? expect.unreachable("refused") : second.error), "the refusal as given").toBe(original);
+    }
     // a refusal this package made itself, not through a hand-made codec, has none
     const negative = codec.uint.encode(-1n);
     expect(codec.givenRefusal(negative.ok ? expect.unreachable("refused") : negative.error), "core's own refusal").toBeUndefined();

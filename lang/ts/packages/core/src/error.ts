@@ -77,8 +77,23 @@ export type TypeMismatch = Extract<CanonicalError, { readonly kind: "TypeMismatc
  */
 export type TooLarge = Extract<EncodeError, { readonly kind: "TooLarge" }>;
 
-/** A `TypeMismatch` of `reason`, frozen. */
-export const typeMismatch = (reason: SchemaReason): TypeMismatch => Object.freeze({ kind: "TypeMismatch", reason: Object.freeze(reason) });
+/**
+ * `x`, every plain object and array in it frozen, however deep (a refusal's tree: its previews are frozen when made).
+ * Iterative, over the few levels a refusal nests.
+ */
+function deepFrozen<T>(x: T): T {
+  const todo: unknown[] = [x];
+  for (let v = todo.pop(); v !== undefined; v = todo.pop()) {
+    if (typeof v !== "object" || v === null || !(Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype)) continue;
+    Object.freeze(v);
+    const parts: readonly unknown[] = Object.values(v);
+    todo.push(...parts);
+  }
+  return x;
+}
+
+/** A `TypeMismatch` of `reason`, frozen throughout. */
+export const typeMismatch = (reason: SchemaReason): TypeMismatch => deepFrozen({ kind: "TypeMismatch", reason });
 
 /**
  * The refusal of the argument at `position` (from 0, a method's receiver not counted) that is not `expected`; with
@@ -102,7 +117,7 @@ export const misused = (misuse: CodecMisuse): TypeMismatch => typeMismatch({ kin
  * Read by its typed kind alone.
  */
 export const rebased = (e: CanonicalError, position: number): CanonicalError =>
-  e.kind === "TypeMismatch" && e.reason.kind === "ArgumentType" ? argumentType(e.reason.expected, position, e.reason.element) : e;
+  e.kind === "TypeMismatch" && e.reason.kind === "ArgumentType" ? keepGiven(e, argumentType(e.reason.expected, position, e.reason.element)) : e;
 
 /** A path step to the value at map key `key`, previewed (it may be the caller's). */
 export const keySegment = (key: string): PathSegment => ({ kind: "Key", key: Preview.of(key) });
@@ -180,11 +195,33 @@ const givenRefusals = new WeakMap<object, object>();
  */
 export function snapshotRefusal(given: unknown): CanonicalError | undefined {
   const snapshot = readCanonicalError(given);
-  if (snapshot === undefined) return undefined;
-  const frozen = Object.freeze(snapshot);
-  const kept = typeof given === "object" && given !== null ? (givenRefusals.get(given) ?? given) : undefined;
-  if (kept !== undefined) givenRefusals.set(frozen, kept);
-  return frozen;
+  return snapshot === undefined || typeof given !== "object" || given === null ? undefined : keeping(given, deepFrozen(snapshot));
+}
+
+/**
+ * A hand-made function's `TypeMismatch` `given`, whose `reason` its caller has read once: a frozen snapshot of the
+ * reason as a schema reason ({@link readSchemaReason}), with `given` kept beside it as {@link snapshotRefusal} keeps a
+ * refusal; `undefined` when the reason is no schema reason. Internal to this SDK's packages.
+ */
+export function snapshotTypeMismatch(given: object, reason: unknown): TypeMismatch | undefined {
+  const snapshot = readSchemaReason(reason);
+  return snapshot === undefined ? undefined : keeping(given, typeMismatch(snapshot));
+}
+
+/** `snapshot`, with `given` kept beside it: the refusal `given` kept, when it is a snapshot of this package's. */
+function keeping<E extends CanonicalError>(given: object, snapshot: E): E {
+  givenRefusals.set(snapshot, givenRefusals.get(given) ?? given);
+  return snapshot;
+}
+
+/**
+ * `to`, a refusal remade from `from` (its argument renamed, say), with the refusal as given kept beside `from` kept
+ * beside `to` too, so a remapping never loses it. Internal to this SDK's packages.
+ */
+export function keepGiven<E extends CanonicalError>(from: CanonicalError, to: E): E {
+  const kept = givenRefusals.get(from);
+  if (kept !== undefined) givenRefusals.set(to, kept);
+  return to;
 }
 
 /**

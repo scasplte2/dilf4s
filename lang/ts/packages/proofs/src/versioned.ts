@@ -10,7 +10,7 @@
  * checked before it is used.
  */
 import { cbor, decodeUtf8, describeFailure, err, isValue, models, ok, Preview, utf8Length, type HashAlgorithm, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, isArrayGuarded, isArrayLength, isRevokedProxy, mint, misused, ownBytes, ownCopy, readGuarded, readSchemaReason, receiverType, REVOKED, toHexOf, typeMismatch, valueType } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isArrayGuarded, isArrayLength, isRevokedProxy, keepGiven, mint, misused, ownBytes, ownCopy, readGuarded, receiverType, REVOKED, snapshotTypeMismatch, toHexOf, valueType } from "@kd5ujc/dilf4s-core/internal";
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
 import { algorithmArg, bytesArg, foldIterable, isMeasuredBytes, isObject, isSized, measured, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
@@ -72,13 +72,15 @@ const viaTrieHash = <T>(r: Result<T, trie.TrieError | TypeMismatch>): C<T> => {
 
 /**
  * A version key's refusal of the version it was given (its own argument 0: `ArgumentType` at position 0) as the
- * refusal `as` of the caller's argument that held the version, given what the key expected; the key's other refusals
- * (a caller's key's result not of its type, a function of it revoked) as they are, as is every refusal without `as`.
+ * refusal `as` of the caller's argument that held the version, given what the key expected, the refusal a caller's key
+ * gave kept beside it as it was beside the key's (core's `keepGiven`: `codec.givenRefusal` finds it); the key's other
+ * refusals (a caller's key's result not of its type, a function of it revoked) as they are, as is every refusal
+ * without `as`.
  */
 function asArgument<T>(r: C<T>, as: ((expected: HostType) => TypeMismatch) | undefined): C<T> {
   if (r.ok || as === undefined || r.error.kind !== "TypeMismatch") return r;
   const reason = r.error.reason;
-  return reason.kind === "ArgumentType" && reason.position === 0 ? err(as(reason.expected)) : r;
+  return reason.kind === "ArgumentType" && reason.position === 0 ? err(keepGiven(r.error, as(reason.expected))) : r;
 }
 // a claimed root of the wrong width (a delta's) is named by its length, never hex-encoded whole (conformance.md section 8)
 const mismatch = (component: Component, expected: Measured, computed: Uint8Array): R<never> =>
@@ -351,7 +353,9 @@ function bytesKey(width: number): VersionKey<Uint8Array> {
 /**
  * A caller's version key result, checked: a `Result` of its type, its error copied into one of this module's. What is
  * not one is no result of the type the key's function must give (`ValueType` `callerResult`), as is a `TypeMismatch`
- * whose reason is no schema reason: a reason that is one is kept as the snapshot core's reader makes of it.
+ * whose reason is no schema reason. A `TypeMismatch` whose reason is one is core's frozen snapshot of it, the error as
+ * the key gave it (an `Error` with its stack and cause) kept beside it (core's `snapshotTypeMismatch`: `codec.givenRefusal`
+ * finds it).
  */
 function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
   const bad = valueType("callerResult");
@@ -372,10 +376,7 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
   const kind: unknown = isError ? readGuarded(e, "kind") : undefined;
   const reason: unknown = isError ? readGuarded(e, "reason") : undefined;
   if (e === REVOKED || kind === REVOKED || reason === REVOKED) return err(bad);
-  if (kind === "TypeMismatch") {
-    const snapshot = readSchemaReason(reason);
-    return err(snapshot === undefined ? bad : typeMismatch(snapshot));
-  }
+  if (kind === "TypeMismatch" && isError) return err(snapshotTypeMismatch(e, reason) ?? bad);
   return err({ kind: "InvalidVersion", reason: kind === "InvalidVersion" && typeof reason === "string" ? reason : "the version key refused the version" });
 }
 

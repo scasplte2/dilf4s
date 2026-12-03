@@ -24,7 +24,7 @@ from dilf4s.jlvm import (
     parse_value,
 )
 from tests.support import VECTORS as VECTOR_DIR
-from tests.support import Json, argument, built, err, failures, load, ok
+from tests.support import Json, Mismatch, argument, built, differs, err, failures, load, ok
 from tests.support import mismatch as type_mismatch
 
 VECTORS: Final = load("jlvm_v1.json")
@@ -64,38 +64,32 @@ def cause_of(error: JlvmError) -> dict[str, str] | None:
     return {family[0].lower() + family[1:]: error.cause.error.kind}
 
 
-def described(o: Outcome) -> str:
+def described(o: Outcome) -> tuple[object, ...]:
     """An outcome as the vectors record it: a value's CBOR, or an error's kind, `op` and cause."""
     match o.result:
         case Ok(v):
-            return f"value {ok(cbor_encode(v), 'encode').hex()}"
+            return ("value", ok(cbor_encode(v), "encode").hex())
         case Err(e):
-            op = getattr(e, "op", None)
-            return f"error {e.kind} op {op} cause {cause_of(e)}"
+            return ("error", e.kind, getattr(e, "op", None), cause_of(e))
 
 
-def expected(case: Json) -> str:
-    """A case's outcome as `described` writes it."""
+def expected(case: Json) -> tuple[object, ...]:
+    """A case's outcome as `described` holds it."""
     out = case["outcome"]
     if "error" in out:
-        return f"error {out['error']} op {out.get('op')} cause {out.get('cause')}"
-    return f"value {out['cbor']}"
+        return ("error", out["error"], out.get("op"), out.get("cause"))
+    return ("value", out["cbor"])
 
 
-def mismatch(case: Json) -> str | None:
-    """Where a case's outcome differs from the vector's, if it does."""
+def mismatch(case: Json) -> Mismatch | None:
+    """Where a case's outcome, gas and warnings differ from the vector's, if they do."""
     o = outcome_of(case)
-    want, got = expected(case), described(o)
     warnings = [
         {"kind": w.kind, "path": {"head": w.path.head, "length": w.path.length, "truncated": w.path.truncated}}
         for w in o.warnings
     ]
-    if want != got or o.gas_used != case["gasUsed"] or warnings != case["warnings"]:
-        return (
-            f"{case['name']}: want {want} gas {case['gasUsed']} warnings {case['warnings']}, "
-            f"got {got} gas {o.gas_used} warnings {warnings} ({o.result})"
-        )
-    return None
+    want = (expected(case), case["gasUsed"], case["warnings"])
+    return differs(case["name"], "outcome, gas, warnings", want, (described(o), o.gas_used, warnings))
 
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
@@ -130,12 +124,12 @@ def test_each_alias_parses_to_its_operation_with_the_rows_form_and_identity() ->
         assert decoded == own, f"{row['alias']}: the CBOR is the program its own name writes"
 
 
-def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> str:
+def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> tuple[str, str]:
     match r:
         case Ok(p):
-            return f"cbor {ok(p.encode(), 'encode').hex()}"
+            return ("cbor", ok(p.encode(), "encode").hex())
         case Err(e):
-            return f"error {e.kind}"
+            return ("error", e.kind)
 
 
 def test_every_canonical_form_is_read_as_its_row_says() -> None:
@@ -145,7 +139,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     for row in rows:
         form = built(row["form"])
         out = row["outcome"]
-        want = f"error {out['error']}" if "error" in out else f"cbor {out['cbor']}"
+        want = ("error", out["error"]) if "error" in out else ("cbor", out["cbor"])
         assert read_as(from_canonical(form)) == want, row["name"]
         if form.weight <= 1 << 20:
             assert read_as(decode(ok(cbor_encode(form), "encode"))) == want, f"{row['name']}, from its CBOR"

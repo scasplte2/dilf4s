@@ -17,7 +17,7 @@ from dilf4s.signing import (
     sigma_verify_dlog,
     vrf_verify,
 )
-from tests.support import Json, err, failures, kind_of, load, ok
+from tests.support import Json, Mismatch, differs, err, failures, kind_of, load, ok
 
 VRF: Final = load("vrf_v1.json")
 KES: Final = load("kes_v1.json")
@@ -47,19 +47,19 @@ def test_vrf_keys_proofs_and_outputs() -> None:
 
 
 def test_vrf_rejections() -> None:
-    def check(r: Json) -> str | None:
+    def check(r: Json) -> Mismatch | None:
         got = vrf_verify(r["suite"], *(bytes.fromhex(r[f]) for f in ("verifyingKey", "alpha", "pi")))
         outcome = "valid" if isinstance(got, Ok) else kind_of(got.error)
-        return None if outcome == r["result"] else f"{r['suite']} {r['name']}: expected {r['result']}, got {outcome}"
+        return differs(f"{r['suite']} {r['name']}", "verdict", r["result"], outcome)
 
     failures(VRF["rejections"], check)
 
 
 def test_vrf_signing_key_decoding() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         got = VrfSigningKey.from_bytes(c["suite"], bytes.fromhex(c["bytes"]))
         outcome = "accepted" if isinstance(got, Ok) else kind_of(got.error)
-        return None if outcome == c["result"] else f"{c['suite']} {c['name']}: expected {c['result']}, got {outcome}"
+        return differs(f"{c['suite']} {c['name']}", "decoding", c["result"], outcome)
 
     failures(VRF["keyDecoding"], check)
 
@@ -126,7 +126,7 @@ def refusal_outcome(c: Json) -> str:
 
 def test_kes_refusals_by_kind() -> None:
     rows = KES["refusals"]
-    failures(rows, lambda c: None if refusal_outcome(c) == c["outcome"] else f"{c['name']}: {refusal_outcome(c)}")
+    failures(rows, lambda c: differs(c["name"], "outcome", c["outcome"], refusal_outcome(c)))
     assert len(rows) == 66
     outcomes = {c["outcome"] for c in rows}
     assert {"accepted", "rejected", *get_args(kes_errors.KesErrorKind)} <= outcomes, "every outcome has a row"
@@ -255,10 +255,10 @@ def test_dilf4s_proofs() -> None:
 
 
 def test_sigma_refusals_by_kind() -> None:
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         prop = ok(cbor_decode(bytes.fromhex(c["proposition"])), c["name"])
         got = sigma_outcome(sigma_verify(prop, bytes.fromhex(c["proof"]), bytes.fromhex(c["message"])))
-        return None if got == c["outcome"] else f"{c['name']}: expected {c['outcome']}, got {got}"
+        return differs(c["name"], "outcome", c["outcome"], got)
 
     assert failures(SIGMA_REFUSALS["cases"], check) == 20
     outcomes = {c["outcome"] for c in SIGMA_REFUSALS["cases"]}

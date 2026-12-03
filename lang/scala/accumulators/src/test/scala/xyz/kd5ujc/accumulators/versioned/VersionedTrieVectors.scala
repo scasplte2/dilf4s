@@ -8,7 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalErrorKind, CanonicalValue, CanonicalWire, Cbor, CodePointOrder, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, CanonicalWire, Cbor, CodePointOrder, Preview, SchemaReason, TextPattern}
 import xyz.kd5ujc.core.hash.{Digest, HashError}
 import xyz.kd5ujc.storage.Batch
 import xyz.kd5ujc.test.unexpected
@@ -517,10 +517,14 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
       )
   }
 
-  pureTest("the generated state-key codec encodes exactly the texts the schema pattern matches, and refuses the rest as TypeMismatch") {
-    VersionedTrieVectors.stateKeyCases.foldMap { k =>
-      val expected = if (k.matches(VersionedTrieVectors.StateKeyPattern)) Right(()) else Left(CanonicalErrorKind.TypeMismatch)
-      expect.same(expected, VersionedTrieVectors.schemaOutcome(k).leftMap(_.kind))
+  pureTest("the generated state-key codec encodes exactly the texts the schema pattern matches, and refuses the rest whole") {
+    val cases = VersionedTrieVectors.stateKeyCases
+    val refused = cases.count(k => !k.matches(VersionedTrieVectors.StateKeyPattern))
+    cases.foldLeft(expect.same((33, 21), (cases.size, refused))) { (acc, k) =>
+      val expected =
+        if (k.matches(VersionedTrieVectors.StateKeyPattern)) Right(())
+        else Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.StateKey, Preview.of(k))))
+      acc.and(expect.same(k -> expected, k -> VersionedTrieVectors.schemaOutcome(k)))
     }
   }
 
