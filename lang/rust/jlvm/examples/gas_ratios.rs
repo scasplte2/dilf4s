@@ -112,7 +112,8 @@ enum UsageError {
     Rounds(ParseIntError),
     ZeroRounds,
     Read(std::io::Error),
-    Case(usize, CaseError),
+    // boxed: a JLVM error holding a typed decode failure is large
+    Case(usize, Box<CaseError>),
     MissingUnits,
     UnexpectedDedup(Box<Mismatch>),
     Native(CryptoFailure),
@@ -449,7 +450,7 @@ fn run(args: &[String]) -> Result<(), UsageError> {
         .lines()
         .filter(|l| !l.is_empty())
         .enumerate()
-        .map(|(i, l)| case(l).map_err(|e| UsageError::Case(i + 1, e)))
+        .map(|(i, l)| case(l).map_err(|e| UsageError::Case(i + 1, Box::new(e))))
         .collect::<Result<_, _>>()?;
     let b = Bench {
         jlvm: Jlvm::new(Native::new().map_err(UsageError::Native)?),
