@@ -739,3 +739,30 @@ fn the_backend_checks_the_depth_before_the_index() {
     );
     assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1), Ok(false));
 }
+
+/// The backend, called directly, checks the index against the depth before it decodes any element (conformance.md's
+/// decoding order): a sibling not below `r` is never read when the index is outside `[0, 2^depth)`.
+#[test]
+fn the_backend_checks_the_index_before_any_element() {
+    use dilf4s_core::generated::proofs_errors::PoseidonError;
+    use dilf4s_jlvm::{CryptoBackend, CryptoFailure};
+    let native = Native::new().unwrap();
+    let zero = [0u8; 32];
+    let not_below_r =
+        dilf4s_core::hex::decode("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001").unwrap();
+    let cause = |r: Result<bool, CryptoFailure>| r.err().and_then(|f| f.cause().cloned());
+    let position = |position_bits| {
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } })
+    };
+    for sibling in [&not_below_r[..], &zero[..]] {
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(4), &[sibling, &zero], 2)), position(3));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-1), &[sibling, &zero], 2)), position(0));
+    }
+    // not before the root or the leaf either
+    assert_eq!(cause(native.pmt_verify(&not_below_r, &not_below_r, &BigInt::from(4), &[&zero, &zero], 2)), position(3));
+    // within [0, 2^depth) the sibling is decoded, and refused by its own fault
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(3), &[&not_below_r, &zero], 2)),
+        Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } })
+    );
+}

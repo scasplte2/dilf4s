@@ -172,8 +172,8 @@ object DiffFuzzSuite extends IOSuite {
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3432, cases.size)
-        .and(expect.same(3432, res.rows.size))
+        .same(3435, cases.size)
+        .and(expect.same(3435, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>
@@ -347,13 +347,13 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 78,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
         (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 9,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 145,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 149,
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 4,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 3,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
         (CaseSource.Text, JlvmErrorKind.Malformed)         -> 201,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 321,
+        (CaseSource.Form, JlvmErrorKind.Malformed)         -> 329,
         (CaseSource.Form, JlvmErrorKind.Limit)             -> 30
       )
       expect

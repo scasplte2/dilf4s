@@ -186,26 +186,20 @@ impl CryptoBackend for Native {
     }
 
     fn pmt_verify(&self, root: &[u8], leaf: &[u8], index: &BigInt, siblings: &[&[u8]], depth: usize) -> R<bool> {
-        // the verifier's depth and the path's length first, as the library checks them, before any element is read
+        // the verifier's depth and the path's length first, as the library checks them, then the index against the
+        // depth, before any element is read (conformance.md's decoding order)
         pmt::check_depth(siblings.len(), depth).map_err(fail)?;
+        // decided on the borrowed index, before any copy, and never rendered: it may be millions of bits; the cause is
+        // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
+        let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
+        if index.sign() == Sign::Minus || index.bits() > depth_bits {
+            return Err(CryptoFailure::Refused(CryptoCause::PoseidonMerkle {
+                error: pmt::PoseidonMerkleError::Position { position_bits: bit_length(index), depth: depth_bits },
+            }));
+        }
         let fr = |b: &[u8]| poseidon::fr_from_be_bytes(b).map_err(fail);
         let (root, leaf) = (fr(root)?, fr(leaf)?);
         let sibs = siblings.iter().map(|b| fr(b)).collect::<R<Vec<_>>>()?;
-        let count = sibs.len();
-        // decided on the borrowed index, before any copy, and never rendered: it may be millions of bits; the cause is
-        // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
-        let out_of_range = || {
-            CryptoFailure::Refused(CryptoCause::PoseidonMerkle {
-                error: pmt::PoseidonMerkleError::Position {
-                    position_bits: bit_length(index),
-                    depth: u64::try_from(count).unwrap_or(u64::MAX),
-                },
-            })
-        };
-        let fits = u64::try_from(count).is_ok_and(|d| index.bits() <= d);
-        if index.sign() == Sign::Minus || !fits {
-            return Err(out_of_range());
-        }
         let position = index.magnitude().clone();
         let proof = pmt::PoseidonMerkleProof::new(position, sibs).map_err(fail)?;
         pmt::verify_inclusion(leaf, &proof, root, depth).map_err(fail)

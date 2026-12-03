@@ -347,7 +347,8 @@ object OpCoverageCases extends IOApp {
    * `pmt_verify` binds the verifier's depth (zk.md §4). In a depth-2 tree of 5 at 0 and 9 at 1, a path of another
    * length is refused both ways, so an inner node is no leaf; so is the audit's forgery, `R = poseidon(L, Rr)` checked
    * at depth 16 with the one-sibling path `[Rr]` and with `R` itself on the empty path. A depth outside 1..256 is
-   * refused before the path's length, and both before a sibling is read.
+   * refused before the path's length, then the index outside `[0, 2^depth)`, and all three before a sibling is read
+   * (conformance.md's decoding order: an argument's O(1) checks first).
    */
   val poseidonMerkle: List[Case] = {
     def fe(f: Fr): CanonicalValue = CBytes(Bn254.be32(f.value))
@@ -355,8 +356,16 @@ object OpCoverageCases extends IOApp {
     val tree = PoseidonMerkleTree.empty(2).flatMap(_.insertAll(List(BigInt(0) -> l, BigInt(1) -> r))).fixture
     val path = tree.proof(0).fixture.siblings.map(fe)
     val (root, inner) = (fe(tree.root), fe(Poseidon.compress(l, r)))
-    def pmt(name: String, root: CanonicalValue, leaf: CanonicalValue, siblings: Vector[CanonicalValue], depth: CanonicalValue) =
-      probe(s"depth binding: $name", Op.PmtVerify, root, leaf, int(0), a(siblings*), depth)
+    val notBelowR = CBytes(Bn254.be32(Fr.Modulus))
+    def pmt(
+      name:     String,
+      root:     CanonicalValue,
+      leaf:     CanonicalValue,
+      siblings: Vector[CanonicalValue],
+      depth:    CanonicalValue,
+      index:    CanonicalValue = int(0)
+    ) =
+      probe(s"depth binding: $name", Op.PmtVerify, root, leaf, index, a(siblings*), depth)
     List(
       pmt("leaf 0 of a depth-2 tree", root, fe(l), path, int(2)),
       pmt("another leaf at depth 2", root, fe(r), path, int(2)),
@@ -371,6 +380,16 @@ object OpCoverageCases extends IOApp {
       pmt("a 2^100 depth", root, fe(l), path, int(BigInt(1) << 100)),
       pmt("depth 0, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(0)),
       pmt("a shorter path, before a sibling that is not a field element", root, fe(l), Vector(text("x")), int(2)),
+      pmt("a sibling not below r", root, fe(l), Vector(notBelowR, path(1)), int(2)),
+      pmt("an index of 4 at depth 2, before a sibling not below r", root, fe(l), Vector(notBelowR, path(1)), int(2), int(4)),
+      pmt(
+        "an index of -1 at depth 2, before a sibling that is not a field element",
+        root,
+        fe(l),
+        Vector(text("x"), path(1)),
+        int(2),
+        int(-1)
+      ),
       pmt("a depth that is not an integer", root, fe(l), path, text("2"))
     )
   }

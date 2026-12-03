@@ -173,7 +173,8 @@ pub trait CryptoBackend {
     /// Poseidon over BN254 of 1 to 4 canonical 32-byte field elements: the 32-byte digest.
     fn poseidon(&self, inputs: &[&[u8]]) -> core::result::Result<Vec<u8>, CryptoFailure>;
     /// A Poseidon Merkle inclusion proof (canonical field elements, root-first) in a tree of the program's `depth`
-    /// (`1..=256`, which the JLVM has checked the siblings number): an index out of range for the depth is a failure.
+    /// (`1..=256`, which the JLVM has checked the siblings number and the index against): an index out of range for the
+    /// depth is a failure, refused before any element is decoded.
     fn pmt_verify(
         &self,
         root: &[u8],
@@ -439,8 +440,9 @@ fn poseidon(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value
 }
 
 /// `pmt_verify [root, leaf, index, [siblings, root-first], depth]`. The depth is the program's, never the proof's: it
-/// is in `1..=256` (`Depth`), and the path has exactly that many siblings (`DepthMismatch`), both checked before any
-/// sibling is decoded (zk.md section 4).
+/// is in `1..=256` (`Depth`), the path has exactly that many siblings (`DepthMismatch`), and the index is in
+/// `[0, 2^depth)` (`Position`), all checked before any sibling is decoded (zk.md section 4, conformance.md's decoding
+/// order).
 fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [root_v, leaf_v, index_v, siblings_v, depth_v] = args else {
         return Err(JlvmError::arity(op, ArgumentCount::Exactly(5), args.len()));
@@ -475,6 +477,15 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
                 actual: u64::try_from(count).unwrap_or(u64::MAX),
             },
             Role::Siblings,
+        ));
+    }
+    // the index against the program's depth, an argument's O(1) check, before any sibling is decoded; by its cached
+    // bit length, never its digits
+    let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
+    if index.is_negative() || index.bit_length() > depth_bits {
+        return Err(refused(
+            PoseidonMerkleError::Position { position_bits: index.bit_length(), depth: depth_bits },
+            Role::Index,
         ));
     }
     let siblings =

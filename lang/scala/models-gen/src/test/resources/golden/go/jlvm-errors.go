@@ -435,7 +435,7 @@ type JlvmErrorCrypto struct {
 
 	// The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
 	// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
-	// except pmt_verify's depth and path length, which are the Poseidon tree's refusals.
+	// except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
 	Cause core.Optional[JlvmCryptoCause]
 }
 

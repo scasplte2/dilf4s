@@ -175,15 +175,18 @@ a fixed order, the same in every implementation, in three stages:
    checked in their own order (an entry's null value, then its key), and last their weight together against
    `MaxProofWeight` (`TooLarge`, before any is hashed). So `trie_verify` checks the root, the key, then the claim;
    `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds, then the entries; `merkle_verify`
-   the head, then the leaf.
+   the head, then the leaf; `pmt_verify` the depth, the path's length and the index against the depth (`Position`)
+   before any sibling is read as a field element (`jlvm.md` §6).
 2. **The untrusted input's shape.** The record (a proof, head, delta or chunk) is checked whole, as its schema in
    `shared/schemas` states it: any shape fault, the weight cap on a proof included, is the family's malformed kind,
-   `Encoding` or `Malformed`, before any field's meaning is read.
+   `Encoding` or `Malformed`, before any field's meaning is read. A Poseidon proof's siblings not below `r` are such a
+   fault (`field-element` in `poseidon.cddl`).
 3. **Its meaning**, field by field, in this order: a Merkle proof's path digests before its index and sizes; a trie
    proof's records in order, its structure before its root (`InvalidProof` before `RootMismatch`); a Merkle path's
-   length before its root; a Poseidon proof's siblings before its position; the versioned trie's records in the order
-   `versioned-trie.md` §5 gives. A proof's root comparison (`RootMismatch`) comes after its own structure: a
-   well-formed proof of another root. The versioned trie binds its head to the trusted root first, as
+   length before its root; a decoded Poseidon proof's position below `2^depth`, its depth the number of its siblings
+   (`Position`; the record's own field, unlike `pmt_verify`'s index, an argument checked in stage 1); the versioned
+   trie's records in the order `versioned-trie.md` §5 gives. A proof's root comparison (`RootMismatch`) comes after its
+   own structure: a well-formed proof of another root. The versioned trie binds its head to the trusted root first, as
    `versioned-trie.md` §6 rule 1 orders it: it compares the root its head derives with the trusted root
    (`RootMismatch`, component `root`), then verifies the proof's embedded `fixed(1)` top trie against that root (a
    refusal there is `Trie`, caused by the trie's kind), then the top trie's slots `0x00`, `0x01` and `0x02`

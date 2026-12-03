@@ -25,8 +25,9 @@ use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
-    Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, i64_saturating_arg, instance, items,
-    items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg, value,
+    Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, i64_saturating_arg, instance, is_int,
+    items, items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg,
+    value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -1250,10 +1251,14 @@ fn pmt_err<'py>(py: Python<'py>) -> impl Fn(PoseidonMerkleError) -> Fail<'py> {
 fn java_bits<'py>(obj: &Bound<'py, PyAny>) -> Result<u64, Fail<'py>> {
     let py = obj.py();
     let int_type = py.get_type::<pyo3::types::PyInt>();
-    // `int`'s own comparison, never a subclass's
-    let negative: bool = int_type.getattr("__lt__")?.call1((obj, 0))?.extract()?;
-    let magnitude = if negative { int_type.getattr("__invert__")?.call1((obj,))? } else { obj.clone() };
+    let magnitude = if negative(obj)? { int_type.getattr("__invert__")?.call1((obj,))? } else { obj.clone() };
     Ok(int_type.getattr("bit_length")?.call1((magnitude,))?.extract()?)
+}
+
+/// Whether an `int` is negative, by `int`'s own comparison, never a subclass's, and without converting it.
+fn negative<'py>(obj: &Bound<'py, PyAny>) -> Result<bool, Fail<'py>> {
+    let int_type = obj.py().get_type::<pyo3::types::PyInt>();
+    Ok(int_type.getattr("__lt__")?.call1((obj, 0))?.extract()?)
 }
 
 /// A BN254 scalar field element: an `int` in `[0, r)`, else `NonCanonical` with its bit length.
@@ -1324,20 +1329,37 @@ fn pmt_of<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a PoseidonMerkleProof
 
 #[pymethods]
 impl PyPoseidonProof {
-    /// A proof of a position (below `2**depth`) and its siblings, at most `MAX_DEPTH` of them.
+    /// A proof of a position (below `2**depth`) and its siblings, at most `MAX_DEPTH` of them. The position is refused
+    /// against the siblings' number before any sibling is read as a field element.
     #[staticmethod]
     fn of(position: &Bound<'_, PyAny>, siblings: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = position.py();
         call(py, || {
-            let Some(p) = bigint(position, u64::MAX)? else {
+            // the position's type, sign and width by `int`'s own methods: it is converted only once it fits
+            if !is_int(position) {
                 return Err(mismatch(py, "expected an int"));
-            };
-            let Some(p) = p.to_biguint() else {
+            }
+            if negative(position)? {
                 return Err(mismatch(py, "expected a non-negative position"));
+            }
+            let bits = java_bits(position)?;
+            let outside = |depth: usize| {
+                let depth = u64::try_from(depth).unwrap_or(u64::MAX);
+                PoseidonMerkleError::Position { position_bits: bits, depth }.refuse(py)
             };
             // past MAX_DEPTH siblings Rust refuses the depth whatever they are, so they are refused by their count
-            let s = frs_within(siblings, "the siblings", dilf4s_proofs::poseidon::merkle::MAX_DEPTH)?
-                .map_err(|depth| PoseidonMerkleError::Position { position_bits: p.bits(), depth }.refuse(py))?;
+            let items =
+                items_within(siblings, "the siblings", dilf4s_proofs::poseidon::merkle::MAX_DEPTH)?.map_err(outside)?;
+            // each sibling an int (the boundary's type), then the position against their number, an O(1) check, before
+            // any is converted or read as a field element (conformance.md's decoding order)
+            if !items.iter().all(is_int) {
+                return Err(mismatch(py, "expected an int"));
+            }
+            if u64::try_from(items.len()).is_ok_and(|d| bits > d) {
+                return Err(outside(items.len()));
+            }
+            let p = bigint(position, bits)?.and_then(|p| p.to_biguint()).ok_or_else(|| outside(items.len()))?;
+            let s = items.iter().map(fr).collect::<Result<Vec<_>, _>>()?;
             Ok(Bound::new(py, Self(PoseidonMerkleProof::new(p, s).map_err(pmt_err(py))?))?.into_any())
         })
     }

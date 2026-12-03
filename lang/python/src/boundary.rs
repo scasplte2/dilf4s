@@ -424,6 +424,11 @@ fn int<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Option<&'a Bound<'py, PyInt>> {
     if obj.is_instance_of::<PyBool>() { None } else { obj.cast::<PyInt>().ok() }
 }
 
+/// Whether `obj` is an `int` that is not a `bool`: the boundary's type check, without reading the number.
+pub(crate) fn is_int(obj: &Bound<'_, PyAny>) -> bool {
+    int(obj).is_some()
+}
+
 /// A gas limit: an int (else a `TypeMismatch`), and `Err` with the `Limit` message of one a `u64` cannot hold, a
 /// negative one or one past 2**64 - 1 (jlvm.md section 7: any limit outside 0 to 2**53 - 1 is `Limit`).
 pub(crate) fn gas_limit_arg<'py>(obj: &Bound<'py, PyAny>) -> Result<Result<u64, dilf4s_jlvm::LimitReason>, Fail<'py>> {

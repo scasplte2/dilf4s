@@ -455,6 +455,17 @@ def test_a_count_refused_alone_is_refused_before_any_item_is_read() -> None:
     assert of(0, [R] * 257) == Err(pmt_errors.Position(position_bits=0, depth=257))
     assert of(2**300, [R] * 10_000_000) == Err(pmt_errors.Position(position_bits=301, depth=10_000_000))
     assert of(0, [R] * 256) == Err(poseidon_errors.NonCanonical(bits=254)), "within the depth, read"
+
+
+def test_a_proofs_position_is_refused_against_its_depth_before_any_sibling_is_read_as_a_field_element() -> None:
+    """The position against the number of siblings is an O(1) check, so it comes before each sibling's range
+    (conformance.md's decoding order); a sibling that is no `int` at all is the boundary's type check, first."""
+    of = proofs.PoseidonMerkleProof.of
+    assert of(4, [R, R]) == Err(pmt_errors.Position(position_bits=3, depth=2))
+    assert of(2**300, [R, R]) == Err(pmt_errors.Position(position_bits=301, depth=2))
+    assert of(3, [R, R]) == Err(poseidon_errors.NonCanonical(bits=254)), "within [0, 4), the siblings are read"
+    assert of(4, [0, R]) == Err(pmt_errors.Position(position_bits=3, depth=2)), "the first sibling in range"
+    assert of(4, untyped(["x", R])) == Err(canonical.TypeMismatch(reason="expected an int"))
     wrong_pairs = [
         (proofs.bn254_pairing(untyped([(1, 2, 3)])), "expected (G1, G2) pairs"),
         (signing.bls_aggregate_verify(untyped([(1, 2, 3)]), b""), "expected (key, message) pairs"),

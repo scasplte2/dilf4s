@@ -63,8 +63,9 @@ final class ZkOps(engine: Bn254Engine) {
   // ---- pmt_verify [root, leaf, index, [siblings, root-first], depth] -> bool
 
   /**
-   * The depth is the verifier's (zk.md §4): its range is checked before the path's length, and both before a sibling is
-   * read. A path of any other length is refused, so no inner node passes as a leaf.
+   * The depth is the verifier's (zk.md §4): its range is checked before the path's length, then the index against it, and
+   * all three before a sibling is read (conformance.md's decoding order: an argument's O(1) checks first). A path of any
+   * other length is refused, so no inner node passes as a leaf.
    */
   private def pmtVerify(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
@@ -85,8 +86,13 @@ final class ZkOps(engine: Bn254Engine) {
             (),
             poseidonMerkle(op, Role.Siblings, PoseidonMerkleError.DepthMismatch(d.toLong, raw.size.toLong))
           )
-          sibs <- raw.zipWithIndex.traverse { case (v, i) => fr(op, Role.Sibling(i), v) }
           // the index is charged as one element, whatever its size: the error never renders it
+          _ <- Either.cond(
+            index >= 0 && index < (BigInt(1) << d),
+            (),
+            poseidonMerkle(op, Role.Index, PoseidonMerkleError.Position(index.bitLength.toLong, d.toLong))
+          )
+          sibs  <- raw.zipWithIndex.traverse { case (v, i) => fr(op, Role.Sibling(i), v) }
           proof <- PoseidonMerkleProof.from(index, sibs).leftMap(poseidonMerkle(op, Role.Index, _))
         } yield Values.bool(PoseidonMerkleTree.computeRoot(leaf, proof) == root)
       case _ => JlvmError.Arity(op, ArgumentCount.Exactly(5), args.size).asLeft

@@ -16,7 +16,7 @@
  * `bytesView`, uncopied, and measured before the packages copy it, so a fixed-width argument charged per argument (an
  * `ecrecover` signature, a `bls_aggregate_verify` key) is never copied past its width.
  */
-import { BytesValue, MapValue, digestFromBytes, models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { bytesView } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
 import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, Message32, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
@@ -104,6 +104,11 @@ function beToBig(b: Uint8Array): bigint {
 
 function integer(op: CryptoOp, role: Role, v: Value): Out<bigint> {
   return v.kind === "int" ? good(v.value) : bad(expectedKind(op, "integer", v, role));
+}
+
+/** {@link integer}, kept as the value, whose bit length is cached. */
+function intValue(op: CryptoOp, role: Role, v: Value): Out<IntValue> {
+  return v.kind === "int" ? good(v) : bad(expectedKind(op, "integer", v, role));
 }
 
 function array(op: CryptoOp, role: Role, v: Value): Out<readonly Value[]> {
@@ -269,8 +274,8 @@ const I64_MAX = (1n << 63n) - 1n;
 /**
  * `pmt_verify [root, leaf, index, [siblings, root-first], depth]`, `depth` the tree's, which the program trusts, never
  * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`, a
- * depth outside 64 bits saturated), then the number of siblings against it (`DepthMismatch`), before any sibling is
- * decoded; an index out of range for the depth is `Position`.
+ * depth outside 64 bits saturated), then the number of siblings against it (`DepthMismatch`), then the index against it
+ * (`Position`), all before any sibling is decoded (conformance.md's decoding order).
  */
 const pmtVerify: CryptoHandler = (args) => {
   const op = "pmt_verify";
@@ -282,7 +287,7 @@ const pmtVerify: CryptoHandler = (args) => {
   if (!root.ok) return root;
   const leaf = fr(op, "leaf", leafV);
   if (!leaf.ok) return leaf;
-  const index = integer(op, "index", indexV);
+  const index = intValue(op, "index", indexV);
   if (!index.ok) return index;
   const given = array(op, "siblings", siblingsV);
   if (!given.ok) return given;
@@ -294,14 +299,19 @@ const pmtVerify: CryptoHandler = (args) => {
   }
   const depth = Number(asked.value);
   if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: given.value.length } }, "siblings"));
+  // the index is charged as one element, whatever its size: decided and refused by its cached bit length, never its
+  // digits (a non-negative integer is below 2^depth exactly when its bit length is at most depth)
+  const positionBits = index.value.bitLength;
+  if (index.value.value < 0n || positionBits > depth) {
+    return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth } }, "index"));
+  }
   const siblings: poseidon.Fr[] = [];
   for (const [i, v] of given.value.entries()) {
     const x = fr(op, { kind: "Sibling", index: i }, v);
     if (!x.ok) return x;
     siblings.push(x.value);
   }
-  // the index is charged as one element, whatever its size: the refusal carries its bit length, never its digits
-  const proof = poseidon.PoseidonMerkleProof.of(index.value, siblings);
+  const proof = poseidon.PoseidonMerkleProof.of(index.value.value, siblings);
   if (!proof.ok) {
     const error = proof.error;
     return bad(error.kind === "TypeMismatch" ? invalid(op, "PoseidonMerkle", error) : refusal(op, { kind: "PoseidonMerkle", error }, "index"));

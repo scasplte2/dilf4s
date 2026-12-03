@@ -284,6 +284,26 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .and(expect.same(Left(JlvmError.Arity(Op.PmtVerify, ArgumentCount.Exactly(5), 4)), run(Op.PmtVerify, one, one, zero, a())))
   }
 
+  zkTest("pmt_verify: the index's range is checked against the depth before any sibling is read") {
+    import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position
+    import xyz.kd5ujc.core.hash.PoseidonError.NonCanonical
+    val notASibling = JlvmFixtureFailure.value(CanonicalValue.text("not a field element"))
+    val notBelowR = b(Bn254.be32(Fr.Modulus))
+    val notBelowRCause = JlvmError.Crypto(
+      Op.PmtVerify,
+      CryptoReason.Refused(CryptoCause.Poseidon(NonCanonical(Fr.Modulus.bitLength.toLong)), Role.Sibling(0))
+    )
+    val notBytes = JlvmError.Type(Op.PmtVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, Role.Sibling(0)))
+    expect
+      .same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notBelowR, two), CInt(2)))
+      .and(expect.same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notASibling, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notBelowR, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notASibling, two), CInt(2))))
+      // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
+      .and(expect.same(Left(notBelowRCause), run(Op.PmtVerify, one, one, CInt(3), a(notBelowR, two), CInt(2))))
+      .and(expect.same(Left(notBytes), run(Op.PmtVerify, one, one, CInt(0), a(notASibling, two), CInt(2))))
+  }
+
   zkTest("pmt_verify: an index of any size is refused without rendering it") {
     val huge = xyz.kd5ujc.core.canonical.CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect.same(
