@@ -78,6 +78,9 @@ fn signing_verify(
     let py = key.py();
     call(py, || {
         let id = scheme(scheme_name, at(0))?;
+        // every argument's type, then every width, before a buffer is copied: a malformed call copies nothing
+        let lengths = (bytes_len(key, at(1))?, bytes_len(message, at(2))?, bytes_len(signature, at(3))?);
+        id.measure(lengths.0, lengths.1, lengths.2).map_err(crypto(py))?;
         // one buffer passed as more than one argument is copied once
         let mut reads = Reads::default();
         let (k, m, s) = (reads.read(key, at(1))?, reads.read(message, at(2))?, reads.read(signature, at(3))?);

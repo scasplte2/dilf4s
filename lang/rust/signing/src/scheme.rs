@@ -19,9 +19,9 @@ pub struct Encoding {
 }
 
 impl Encoding {
-    /// `bytes` measured against the width, none of them read, or `InvalidEncoding` of the subject.
-    pub fn measure(&self, bytes: &[u8]) -> Result<(), CryptoError> {
-        if bytes.len() == self.width { Ok(()) } else { Err(width(self.subject.clone(), self.width, bytes.len())) }
+    /// A length measured against the width, or `InvalidEncoding` of the subject.
+    pub fn measure(&self, length: usize) -> Result<(), CryptoError> {
+        if length == self.width { Ok(()) } else { Err(width(self.subject.clone(), self.width, length)) }
     }
 }
 
@@ -33,6 +33,9 @@ pub trait Scheme {
     const VERIFYING_KEY: Encoding;
     /// The signature's encoding, which [`Scheme::signature`] measures first.
     const SIGNATURE: Encoding;
+    /// The message's encoding, where the scheme fixes its width (BIP-340's 32 bytes), which [`Scheme::message`]
+    /// measures; `None` for a message of any length.
+    const MESSAGE: Option<Encoding>;
     /// A decoded, valid verifying key.
     type VerifyingKey;
     /// A decoded signature.
@@ -49,13 +52,22 @@ pub trait Scheme {
     /// Verifies decoded values.
     fn verify(key: &Self::VerifyingKey, message: &Self::Message, signature: &Self::Signature) -> bool;
 
+    /// The key's, the message's and the signature's lengths measured in argument order: the refusals
+    /// [`Scheme::verify_bytes`] gives first, so a caller holding buffers it would copy can refuse them uncopied.
+    fn measure(key: usize, message: usize, signature: usize) -> Result<(), CryptoError> {
+        Self::VERIFYING_KEY.measure(key)?;
+        if let Some(m) = &Self::MESSAGE {
+            m.measure(message)?;
+        }
+        Self::SIGNATURE.measure(signature)
+    }
+
     /// Measures the key, the message and the signature, in argument order, then decodes the key, then the signature,
     /// and verifies (`conformance.md` section 5): so a key that is no point with a signature of another width is
     /// refused for the signature's width.
     fn verify_bytes(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
-        Self::VERIFYING_KEY.measure(key)?;
+        Self::measure(key.len(), message.len(), signature.len())?;
         let message = Self::message(message)?;
-        Self::SIGNATURE.measure(signature)?;
         let key = Self::verifying_key(key)?;
         let signature = Self::signature(signature)?;
         Ok(Self::verify(&key, message, &signature))
@@ -80,6 +92,7 @@ macro_rules! scheme {
             const NAME: &'static str = $name;
             const VERIFYING_KEY: Encoding = $encodings.0;
             const SIGNATURE: Encoding = $encodings.1;
+            const MESSAGE: Option<Encoding> = None;
             type VerifyingKey = $vk;
             type Signature = $sig;
             type Message = [u8];
@@ -160,6 +173,7 @@ impl Scheme for Bip340 {
     const NAME: &'static str = "BIP-340";
     const VERIFYING_KEY: Encoding = BIP340.0;
     const SIGNATURE: Encoding = BIP340.1;
+    const MESSAGE: Option<Encoding> = Some(Encoding { subject: CryptoSubject::Bip340Message, width: 32 });
     type VerifyingKey = schnorr::bip340::VerifyingKey;
     type Signature = schnorr::bip340::Signature;
     type Message = [u8; 32];
@@ -171,8 +185,7 @@ impl Scheme for Bip340 {
         Self::Signature::from_bytes(bytes)
     }
     fn message(bytes: &[u8]) -> Result<&[u8; 32], CryptoError> {
-        <&[u8; 32]>::try_from(bytes)
-            .map_err(|_| crate::util::width(crate::error::CryptoSubject::Bip340Message, 32, bytes.len()))
+        <&[u8; 32]>::try_from(bytes).map_err(|_| width(CryptoSubject::Bip340Message, 32, bytes.len()))
     }
     fn verify(key: &Self::VerifyingKey, message: &[u8; 32], signature: &Self::Signature) -> bool {
         schnorr::bip340::verify(key, message, signature)
@@ -234,6 +247,21 @@ impl SchemeId {
     /// The scheme with this name.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
+    /// The lengths measured as [`Scheme::measure`] measures them: the refusals [`SchemeId::verify_bytes`] gives first.
+    pub fn measure(self, key: usize, message: usize, signature: usize) -> Result<(), CryptoError> {
+        match self {
+            Self::Ed25519 => Ed25519::measure(key, message, signature),
+            Self::Ed25519Strict => Ed25519Strict::measure(key, message, signature),
+            Self::Ed25519Libsodium => Ed25519Libsodium::measure(key, message, signature),
+            Self::P256Ecdsa => P256Ecdsa::measure(key, message, signature),
+            Self::Secp256k1Ecdsa => Secp256k1Ecdsa::measure(key, message, signature),
+            Self::Bip340 => Bip340::measure(key, message, signature),
+            Self::TaggedSchnorr => TaggedSchnorr::measure(key, message, signature),
+            Self::Ristretto255Schnorr => Ristretto255Schnorr::measure(key, message, signature),
+            Self::BlsPop => BlsPop::measure(key, message, signature),
+        }
     }
 
     /// Bytes-level verification ([`Scheme::verify_bytes`]): every width in argument order, then the key, then the

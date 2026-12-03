@@ -67,12 +67,30 @@ object SchemeCodec {
     verify: (VerifyingKey[S], M, Signature[S]) => Boolean
   )(key: ByteVector, msg: ByteVector, signature: ByteVector): Either[CryptoError, Boolean] =
     for {
-      _ <- codec.verifyingKeyWidth(key)
-      m <- message(msg)
-      _ <- codec.signatureWidth(signature)
+      m <- measure(codec, message)(key, msg, signature)
       k <- codec.verifyingKey(key)
       s <- codec.signature(signature)
     } yield verify(k, m, s)
+
+  /**
+   * The refusals [[verifyBytes]] gives first: the key's, the message's and the signature's widths, in argument order,
+   * only their sizes read, giving the message as the scheme reads it. A caller that copies its arguments measures views
+   * of them first, so a malformed call copies nothing.
+   */
+  def measure[S, M](codec: SchemeCodec[S], message: ByteVector => Either[CryptoError, M])(
+    key:       ByteVector,
+    msg:       ByteVector,
+    signature: ByteVector
+  ): Either[CryptoError, M] =
+    for {
+      _ <- codec.verifyingKeyWidth(key)
+      m <- message(msg)
+      _ <- codec.signatureWidth(signature)
+    } yield m
+
+  /** [[measure]] for a scheme whose messages have any length. */
+  def measureAny[S](codec: SchemeCodec[S])(key: ByteVector, message: ByteVector, signature: ByteVector): Either[CryptoError, Unit] =
+    measure[S, ByteVector](codec, Right(_))(key, message, signature).void
 
   /** [[verifyBytes]] for a scheme whose messages have any length. */
   def verifyAnyBytes[S](codec: SchemeCodec[S], verifier: Verifier[S])(

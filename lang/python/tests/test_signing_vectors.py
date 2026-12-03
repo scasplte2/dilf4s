@@ -1,7 +1,7 @@
 """`shared/vectors/signing_v1.json` through the Python API: every scheme signs and verifies byte for byte, every verdict
 and refusal, key decoding, BIP-39, SLIP-10, BIP-32, Icarus and path strictness."""
 
-from typing import Final, get_args
+from typing import Final, assert_never, get_args
 
 from dilf4s import Err, Ok
 from dilf4s.errors import (
@@ -102,40 +102,64 @@ def test_every_committed_signature_verifies() -> None:
     assert count == 7 * 3 * 3 + 3
 
 
+def subject_part(s: crypto_subject.CryptoSubject) -> str | None:
+    """The verification part an encoding refusal's subject names; none for a subject verification never reads."""
+    match s:
+        case crypto_subject.VerifyingKey():
+            return "verifyingKey"
+        case crypto_subject.Bip340Message():
+            return "message"
+        case crypto_subject.Signature():
+            return "signature"
+        case (
+            crypto_subject.SigningKey()
+            | crypto_subject.Bip340AuxiliaryRandomness()
+            | crypto_subject.NonceRandomness()
+            | crypto_subject.RistrettoSeed()
+            | crypto_subject.BlsAggregate()
+            | crypto_subject.HashToCurveDst()
+            | crypto_subject.EcrecoverDigest()
+            | crypto_subject.EcrecoverSignature()
+        ):
+            return None
+        case _:
+            assert_never(s)
+
+
 def part(e: crypto.CryptoError | canonical.TypeMismatch) -> str | None:
     """The part a verification refusal names, by its typed subject (an `InvalidKey` is always the key's); none for a
     refusal of no part, a `TypeMismatch` among them, as a row's inputs are bytes."""
     match e:
         case crypto.InvalidKey():
             return "verifyingKey"
-        case crypto.InvalidEncoding(subject=crypto_subject.VerifyingKey()):
-            return "verifyingKey"
-        case crypto.InvalidEncoding(subject=crypto_subject.Bip340Message()):
-            return "message"
-        case crypto.InvalidEncoding(subject=crypto_subject.Signature()):
-            return "signature"
-        case _:
+        case crypto.InvalidEncoding():
+            return subject_part(e.subject)
+        case crypto.BackendFailure() | canonical.TypeMismatch():
             return None
+        case _:
+            assert_never(e)
 
 
 def verdict(c: Json) -> Json:
-    """A verification row's result: with several faults, the first in conformance.md section 5's order."""
+    """A verification row's result: with several faults, the first in conformance.md section 5's order. A malformed
+    key that verifies, or a refusal that names no part, fails the test at once: no row records either."""
+    what = f"{c['scheme']} {c['name']}"
     k, m, s = (bytes.fromhex(c[f]) for f in ("verifyingKey", "message", "signature"))
     match verify(c["scheme"], k, m, s):
-        case Ok(verified) if not isinstance(decode_verifying_key(c["scheme"], k), Ok):
-            return f"a malformed key verified as {verified}"
-        case Ok(True):
-            return "valid"
-        case Ok(False):
-            return "invalid"
+        case Ok(verified):
+            decoded = decode_verifying_key(c["scheme"], k)
+            assert isinstance(decoded, Ok), f"{what}: a key refused as {decoded} verified as {verified}"
+            return "valid" if verified else "invalid"
         case Err(e):
-            return {"part": part(e), "error": as_row(e)}
+            refused = part(e)
+            assert refused is not None, f"{what}: {e} names no part"
+            return {"part": refused, "error": as_row(e)}
 
 
 def test_verification_verdicts() -> None:
     rows = VECTORS["verification"]
     failures(rows, lambda c: differs(f"{c['scheme']} {c['name']}", "verdict", c["result"], verdict(c)))
-    assert len(rows) == 706, f"{len(rows)} verification cases"
+    assert len(rows) == 708, f"{len(rows)} verification cases"
 
 
 def test_verifying_key_decoding() -> None:

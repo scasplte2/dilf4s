@@ -6062,6 +6062,23 @@
       }
     },
     {
+      "scheme" : "P-256-ECDSA",
+      "name" : "key-off-curve-high-s",
+      "verifyingKey" : "020000000000000000000000000000000000000000000000000000000000000001",
+      "message" : "616263",
+      "signature" : "4a05e96304c4da94ed91d8232b1caeba1b42721d7e5240ab4b4e77ee9d11d78e8bec346a02f3f7d163aceb4384fcbd5ed7d5465bb2a4077fbedce8815fe005e4",
+      "result" : {
+        "part" : "verifyingKey",
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
+    },
+    {
       "scheme" : "secp256k1-ECDSA",
       "name" : "valid",
       "verifyingKey" : "036d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
@@ -6291,6 +6308,23 @@
           "kind" : "InvalidKey",
           "reason" : {
             "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
+    },
+    {
+      "scheme" : "secp256k1-ECDSA",
+      "name" : "key-off-curve-high-s",
+      "verifyingKey" : "020000000000000000000000000000000000000000000000000000000000000005",
+      "message" : "616263",
+      "signature" : "5f34abcb03415a546d0e73c127ca3416cd8419ae4a3bf5c2df03218fe786eef4fe00db8f4f4af69069a86452f3ae30e99e2d4bd2d5ffb2f7877f65b8af48f41b",
+      "result" : {
+        "part" : "verifyingKey",
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
             "scheme" : "secp256k1-ECDSA"
           }
         }

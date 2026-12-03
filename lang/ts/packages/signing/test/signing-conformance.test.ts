@@ -41,30 +41,36 @@ interface Adapter {
 
 const m32 = (m: Uint8Array): Message32 => expectOk(Message32.of(m), "32-byte message");
 
+type Part = models.signingVectors.VerificationPart;
+
+/** The part an encoding refusal's subject names; none for a subject verification never reads. */
+const subjectPart = (s: Extract<CryptoError, { kind: "InvalidEncoding" }>["subject"]): Part | undefined => {
+  switch (s.kind) {
+    case "VerifyingKey":
+      return "verifyingKey";
+    case "Bip340Message":
+      return "message";
+    case "Signature":
+      return "signature";
+    case "SigningKey":
+    case "Bip340AuxiliaryRandomness":
+    case "NonceRandomness":
+    case "RistrettoSeed":
+    case "BlsAggregate":
+    case "HashToCurveDst":
+    case "EcrecoverDigest":
+    case "EcrecoverSignature":
+      return undefined;
+  }
+};
+
 /** The part a verification refusal names, by its typed subject (an `InvalidKey` is always the key's). */
-const partOf = (e: CryptoError): models.signingVectors.VerificationPart | undefined => {
+const partOf = (e: CryptoError): Part | undefined => {
   switch (e.kind) {
     case "InvalidKey":
       return "verifyingKey";
     case "InvalidEncoding":
-      switch (e.subject.kind) {
-        case "VerifyingKey":
-          return "verifyingKey";
-        case "Bip340Message":
-          return "message";
-        case "Signature":
-          return "signature";
-        case "SigningKey":
-        case "Bip340AuxiliaryRandomness":
-        case "NonceRandomness":
-        case "RistrettoSeed":
-        case "BlsAggregate":
-        case "HashToCurveDst":
-        case "EcrecoverDigest":
-        case "EcrecoverSignature":
-          return undefined;
-      }
-      return undefined;
+      return subjectPart(e.subject);
     case "BackendFailure":
       return undefined;
   }
@@ -172,31 +178,39 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   }
 
   test("verification verdicts: valid, invalid, or the part refused and its whole error", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(706);
-    const mismatches: string[] = [];
-    const outcomes: { readonly name: string; readonly result: unknown }[] = [];
+    expect(vectors.verification.length).toBe(708);
+    // outcomes no row can record fail the test directly: a TypeMismatch (a row's inputs are bytes), a malformed key
+    // that verifies, or a refusal that names no part
+    const failures: string[] = [];
+    const outcomes: { readonly name: string; readonly result: models.signingVectors.VerificationResult }[] = [];
+    const ed25519Rows: { readonly name: string; readonly result: unknown }[] = [];
+    const bip32Rows: { readonly name: string; readonly result: unknown }[] = [];
     for (const c of vectors.verification) {
+      const name = `${c.scheme}/${c.name}`;
       const a = adapter(c.scheme);
-      const r = a.verifyBytes(h(c.verifyingKey), h(c.message), h(c.signature));
-      // a refusal names its part by its subject: with several faults, the first in conformance.md section 5's order
-      const part = r.ok || r.error.kind === "TypeMismatch" ? undefined : partOf(r.error);
-      const actual: unknown = r.ok
-        ? a.verifyingKey(h(c.verifyingKey)).ok
-          ? r.value
-            ? "valid"
-            : "invalid"
-          : "a malformed key verified"
-        : r.error.kind === "TypeMismatch"
-          ? "invalid"
-          : part === undefined
-            ? "a refusal of no part"
-            : { part, error: r.error };
-      // a vector's inputs are bytes, so a TypeMismatch is a failure of this test, never a verdict
-      if (!r.ok && r.error.kind === "TypeMismatch") mismatches.push(`${c.scheme}/${c.name}: ${describeSchemaReason(r.error.reason)}`);
-      outcomes.push({ name: `${c.scheme}/${c.name}`, result: actual });
+      const [k, m, s] = [h(c.verifyingKey), h(c.message), h(c.signature)];
+      const r = a.verifyBytes(k, m, s);
+      // Ed25519-BIP32's keys and signatures are Ed25519's, verified under ZIP-215: each row gives it the same answer
+      if (c.scheme === "Ed25519") {
+        ed25519Rows.push({ name, result: r });
+        bip32Rows.push({ name, result: ed25519Bip32.verifyBytes(k, m, s) });
+      }
+      if (r.ok) {
+        if (!a.verifyingKey(k).ok) failures.push(`${name}: a malformed key verified as ${String(r.value)}`);
+        outcomes.push({ name, result: r.value ? "valid" : "invalid" });
+      } else if (r.error.kind === "TypeMismatch") {
+        failures.push(`${name}: ${describeSchemaReason(r.error.reason)}`);
+      } else {
+        // a refusal names its part by its subject: with several faults, the first in conformance.md section 5's order
+        const part = partOf(r.error);
+        if (part === undefined) failures.push(`${name}: a refusal that names no part`);
+        else outcomes.push({ name, result: { part, error: r.error } });
+      }
     }
-    expect(mismatches).toEqual([]);
+    expect(failures).toEqual([]);
     expect(outcomes).toEqual(vectors.verification.map((c) => ({ name: `${c.scheme}/${c.name}`, result: c.result })));
+    expect(bip32Rows.length, "Ed25519 (ZIP-215) rows").toBe(211);
+    expect(bip32Rows).toStrictEqual(ed25519Rows);
   });
 
   /** What a `keyRefusals` row's call gives. */

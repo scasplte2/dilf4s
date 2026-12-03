@@ -66,10 +66,17 @@ public class SigningVectorsTest {
   @Test
   void verification() {
     final List<Value.Map> rows = rows(signing, "verification");
-    assertEquals(706, rows.size());
+    assertEquals(708, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
-      final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(hexAt(r, "verifyingKey"), hexAt(r, "message"), hexAt(r, "signature"));
+      final byte[] k = hexAt(r, "verifyingKey");
+      final byte[] m = hexAt(r, "message");
+      final byte[] s = hexAt(r, "signature");
+      final Result<Boolean, CryptoError> got = verifier(scheme(r)).apply(k, m, s);
+      if (scheme(r) == Labels.Scheme.ED25519) {
+        // Ed25519-BIP32's keys and signatures are Ed25519's, verified under ZIP-215: each row gives Icarus the same
+        assertEquals(got, Icarus.verify(k, m, s), what + " through Icarus.verify");
+      }
       final Value result = get(r, "result");
       if (result instanceof Value.Text t) {
         assertEquals(label(Labels.Verdict.values(), t.value()).holds(), ok(got, what), what);

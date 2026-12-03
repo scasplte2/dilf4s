@@ -246,7 +246,8 @@ object SigningRejections {
         sig.take(63),
         MalformedSignature
       ),
-      row[S](scheme, "key-bad-prefix-high-s", ByteVector(0x05) ++ vk.drop(1), abc, be32(r) ++ be32(n - s), MalformedKey)
+      row[S](scheme, "key-bad-prefix-high-s", ByteVector(0x05) ++ vk.drop(1), abc, be32(r) ++ be32(n - s), MalformedKey),
+      row[S](scheme, "key-off-curve-high-s", offCurve(C.verifyingKey, ByteVector(0x02), 33), abc, be32(r) ++ be32(n - s), MalformedKey)
     )
   }
 
