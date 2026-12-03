@@ -73,9 +73,17 @@ pub(crate) enum Module {
     Jlvm,
     JlvmCryptoCause,
     ProofTypes,
+    KesMalformedReason,
+    KesInconsistency,
+    SigmaPropositionReason,
+    GroupDecodeReason,
+    ZkMalformedReason,
+    ZkPointReason,
+    Groth16MalformedReason,
+    Groth16InvalidReason,
 }
 
-const MODULES: usize = 25;
+const MODULES: usize = 33;
 
 impl Module {
     const fn name(self) -> &'static str {
@@ -105,6 +113,14 @@ impl Module {
             Self::Jlvm => "dilf4s.errors.jlvm",
             Self::JlvmCryptoCause => "dilf4s.errors.jlvm_crypto_cause",
             Self::ProofTypes => "dilf4s._proof_types",
+            Self::KesMalformedReason => "dilf4s.errors.kes_malformed_reason",
+            Self::KesInconsistency => "dilf4s.errors.kes_inconsistency",
+            Self::SigmaPropositionReason => "dilf4s.errors.sigma_proposition_reason",
+            Self::GroupDecodeReason => "dilf4s.errors.group_decode_reason",
+            Self::ZkMalformedReason => "dilf4s.errors.zk_malformed_reason",
+            Self::ZkPointReason => "dilf4s.errors.zk_point_reason",
+            Self::Groth16MalformedReason => "dilf4s.errors.groth16_malformed_reason",
+            Self::Groth16InvalidReason => "dilf4s.errors.groth16_invalid_reason",
         }
     }
 
@@ -135,6 +151,14 @@ impl Module {
             Self::Jlvm => 22,
             Self::JlvmCryptoCause => 23,
             Self::ProofTypes => 24,
+            Self::KesMalformedReason => 25,
+            Self::KesInconsistency => 26,
+            Self::SigmaPropositionReason => 27,
+            Self::GroupDecodeReason => 28,
+            Self::ZkMalformedReason => 29,
+            Self::ZkPointReason => 30,
+            Self::Groth16MalformedReason => 31,
+            Self::Groth16InvalidReason => 32,
         }
     }
 }

@@ -1,10 +1,11 @@
 """`merkle_v1.json`, `trie_v1.json`, `poseidon_v1.json`, `zk_v1.json` and `zk_jlvm_v1.json` through the Python API."""
 
-from typing import Final, get_args
+from typing import Final, Literal, get_args
 
 from dilf4s import Err, Ok, Result, Value
 from dilf4s.core import Data, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
 from dilf4s.errors import groth16 as groth16_errors
+from dilf4s.errors import groth16_malformed_reason
 from dilf4s.errors import merkle as merkle_errors
 from dilf4s.errors import poseidon as poseidon_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
@@ -51,7 +52,7 @@ from dilf4s.proofs import (
     trie_verify,
     trie_verify_proof,
 )
-from tests.support import Json, err, failures, kind_of, load, ok, untyped
+from tests.support import Json, err, failures, kind_of, load, ok, refusal, untyped
 
 MERKLE: Final = load("merkle_v1.json")
 TAGGED: Final = ok(MerkleHashing.tagged("SHA-256"), "tagged")
@@ -441,7 +442,7 @@ ZK: Final = load("zk_v1.json")
 
 
 def point_result(r: Ok[bytes] | Err[object]) -> Json:
-    return {"point": r.value.hex()} if isinstance(r, Ok) else {"error": kind_of(r.error)}
+    return {"point": r.value.hex()} if isinstance(r, Ok) else refusal(r.error)
 
 
 def test_bn254_add_mul_and_pairing() -> None:
@@ -454,10 +455,7 @@ def test_bn254_add_mul_and_pairing() -> None:
     assert len(ZK["pairing"]) == 21
     for c in ZK["pairing"]:
         got = bn254_pairing([(bytes.fromhex(p["g1"]), bytes.fromhex(p["g2"])) for p in c["pairs"]])
-        expected = c["result"]
-        assert (
-            (got == Ok(expected["value"])) if "value" in expected else kind_of(err(got, "pairing")) == expected["error"]
-        )
+        assert ({"value": got.value} if isinstance(got, Ok) else refusal(got.error)) == c["result"], c["name"]
 
 
 def test_sp1_groth16() -> None:
@@ -466,16 +464,16 @@ def test_sp1_groth16() -> None:
     assert vk.public_inputs == 5
     for c in ZK["sp1Groth16"]:
         got = sp1_verify(*(bytes.fromhex(c[f]) for f in ("programVKey", "publicValues", "proofBytes")))
-        outcome = "verified" if got == Ok(None) else kind_of(err(got, c["name"]))
+        outcome = "verified" if got == Ok(None) else refusal(err(got, c["name"]))
         assert outcome == c["result"], c["name"]
     assert ok(sp1_hash_public_values(b"any public values"), "hash")[0] & 0xE0 == 0, "below 2**253"
 
 
 def test_every_zk_error_kind_has_a_row() -> None:
     results = [c["result"] for c in ZK["add"] + ZK["mul"] + ZK["pairing"]]
-    pinned = {r["error"] for r in results if "error" in r}
+    pinned = {r["error"]["kind"] for r in results if "error" in r}
     assert set(get_args(zk_errors.ZkErrorKind)) <= pinned
-    sp1 = {c["result"] for c in ZK["sp1Groth16"]}
+    sp1 = {r if isinstance(r, str) else r["error"]["kind"] for r in (c["result"] for c in ZK["sp1Groth16"])}
     assert set(get_args(groth16_errors.Groth16ErrorKind)) | {"verified"} <= sp1
 
 
@@ -486,8 +484,26 @@ def test_a_groth16_key_with_an_identity_point_is_refused() -> None:
     )
     o1, o2 = bytes(64), bytes(128)
     assert isinstance(Groth16VerifyingKey.from_bytes(g1, g2, g2, g2, [g1, g1]), Ok), "finite points make a key"
-    for args in ((o1, g2, g2, g2, [g1, g1]), (g1, o2, g2, g2, [g1, g1]), (g1, g2, g2, g2, [o1, g1])):
-        assert kind_of(err(Groth16VerifyingKey.from_bytes(*args), "identity")) == "Malformed"
+    cases: list[tuple[tuple[bytes, bytes, bytes, bytes, list[bytes]], Literal["alpha", "beta", "ic"], int | None]] = [
+        ((o1, g2, g2, g2, [g1, g1]), "alpha", None),
+        ((g1, o2, g2, g2, [g1, g1]), "beta", None),
+        ((g1, g2, g2, g2, [o1, g1]), "ic", 0),
+        ((g1, g2, g2, g2, [g1, g1, o1]), "ic", 2),
+    ]
+    for args, point, index in cases:
+        assert err(Groth16VerifyingKey.from_bytes(*args), "identity") == groth16_errors.Malformed(
+            reason=groth16_malformed_reason.KeyIdentity(point=point, index=index)
+        ), (point, index)
+    # each distinct point is checked once: a refusal names its first position in the caller's list
+    assert err(Groth16VerifyingKey.from_bytes(g1, g2, g2, g2, [g1, o1, g1, o1]), "repeat") == groth16_errors.Malformed(
+        reason=groth16_malformed_reason.KeyIdentity(point="ic", index=1)
+    )
+    assert err(Groth16VerifyingKey.from_bytes(g1[1:], g2, g2, g2, [g1]), "short alpha") == groth16_errors.Malformed(
+        reason=groth16_malformed_reason.Width(subject="alpha", index=None, expected=64, actual=63)
+    )
+    assert err(Groth16VerifyingKey.from_bytes(g1, g2, g2, g2, [g1, g1[1:]]), "short IC") == groth16_errors.Malformed(
+        reason=groth16_malformed_reason.Width(subject="ic", index=1, expected=64, actual=63)
+    )
 
 
 # ------------------------------------------------------------------------------------------------ zk_jlvm_v1.json

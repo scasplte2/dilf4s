@@ -437,7 +437,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         .same(Right(False), p(leaf, 56))
         .and(expect.same(proposition(PropositionReason.EmptyChildren), p("""{"type": "or", "children": []}""", 24)))
         .and(
-          expect.same(point(PointRole.PublicKey, Secp256k1Group.DecodeError.WrongSize(1, 33)), p("""{"type": "dlog", "pk": "0x02"}""", 56))
+          expect.same(point(PointRole.PublicKey, Secp256k1Group.DecodeError.Width(33, 1)), p("""{"type": "dlog", "pk": "0x02"}""", 56))
         )
         // a single-key map needs "object"
         .and(expect.same(proposition(PropositionReason.Fields(PropositionKind.Dlog, 1)), p("""{"object": {"type": "dlog"}}""", 56)))
@@ -455,11 +455,11 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         )
         .and(
           expect
-            .same(point(PointRole.PublicKey, Secp256k1Group.DecodeError.InvalidPoint), p(s"""{"type": "dlog", "pk": "$offCurve"}""", 56))
+            .same(point(PointRole.PublicKey, Secp256k1Group.DecodeError.NotOnCurve), p(s"""{"type": "dlog", "pk": "$offCurve"}""", 56))
         )
         .and(
           expect.same(
-            point(PointRole.G, Secp256k1Group.DecodeError.InvalidPoint),
+            point(PointRole.G, Secp256k1Group.DecodeError.NotOnCurve),
             p(s"""{"type": "dhtuple", "g": "$offCurve", "h": "$G", "u": "$G", "v": "$G"}""", 56)
           )
         )
@@ -858,8 +858,9 @@ object CryptoOpsSuite extends IOSuite with Checkers {
             )
           )
           .and(
+            // x is not below the field modulus: refused before it is decompressed
             refuses(Op.SchnorrVerify, CBytes(hex"02" ++ ByteVector.high(32)), msg, proof56)(
-              sigmaOf(Op.SchnorrVerify)(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.InvalidPoint))
+              sigmaOf(Op.SchnorrVerify)(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.CoordinateRange))
             )
           )
           .and(

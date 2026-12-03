@@ -32,7 +32,7 @@ object SigmaCanonicalSuite extends SimpleIOSuite {
 
   private def reason(v: CanonicalValue): Either[SigmaError, Unit] = SigmaProp.decode(v).map(_ => ())
 
-  private val invalidPoint = Left(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.InvalidPoint))
+  private val invalidPoint = Left(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.NotOnCurve))
 
   /** `n` children, the first `bad` of them with an off-curve point. */
   private def withBadFirst(n: Int, bad: Int): Vector[CanonicalValue] =
@@ -104,7 +104,7 @@ object SigmaCanonicalSuite extends SimpleIOSuite {
       .and(expect.same(SigmaProp.MaxWeight, at(SigmaProp.MaxWeight - 15).weight))
       .and(
         expect.same(
-          Left(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.WrongSize(SigmaProp.MaxWeight - 15, 33))),
+          Left(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.Width(33, SigmaProp.MaxWeight - 15))),
           reason(at(SigmaProp.MaxWeight - 15))
         )
       )

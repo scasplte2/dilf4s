@@ -28,12 +28,13 @@ from dilf4s.core import (
     json_parse,
     json_render,
 )
-from dilf4s.errors import canonical
+from dilf4s.errors import canonical, groth16_malformed_reason
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import key as key_errors
 from dilf4s.errors import poseidon as poseidon_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import sigma as sigma_errors
+from dilf4s.errors import sigma_proposition_reason as sigma_reasons
 from tests.support import err, kind_of, load, ok, untyped
 
 # ------------------------------------------------------------------------------------------------ strategies
@@ -504,26 +505,22 @@ def test_a_connective_is_refused_as_rust_refuses_it() -> None:
     wide = ok(sigma.and_([leaf] * 255), "255 leaves")
     full = ok(sigma.and_([wide] * 16), "4080 leaves")
     assert full.leaves == 4080
-    too_wide = Err(sigma_errors.InvalidProposition(reason="a connective has at most 255 children"))
+    too_wide = Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Children(max=255)))
     assert sigma.and_([leaf] * 256) == too_wide
     assert sigma.or_([leaf] * 256) == too_wide
-    assert sigma.and_([full, full]) == Err(
-        sigma_errors.InvalidProposition(reason="a proposition has at most 4096 leaves")
-    )
+    assert sigma.and_([full, full]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Leaves(max=4096)))
     assert sigma.threshold(300, [leaf] * 256) == Err(
-        sigma_errors.InvalidProposition(reason="a threshold needs 1 <= k <= 256 children, got k = 300")
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Threshold(k=300, children=256))
     )
     assert ok(sigma.threshold(2, [leaf] * 3), "2 of 3") == ok(sigma.threshold(2, (leaf, leaf, leaf)), "a tuple")
     nest = leaf
     for _ in range(63):
         nest = ok(sigma.and_([nest]), "nested")
     assert nest.depth == 64
-    assert sigma.and_([nest]) == Err(sigma_errors.InvalidProposition(reason="a proposition nests at most 64 deep"))
-    assert sigma.or_([]) == Err(
-        sigma_errors.InvalidProposition(reason="a connective needs at least one child: an empty one holds for anyone")
-    )
+    assert sigma.and_([nest]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Depth(max=64)))
+    assert sigma.or_([]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.EmptyChildren()))
     assert sigma.threshold(0, [full] * 300) == Err(
-        sigma_errors.InvalidProposition(reason="a threshold needs 1 <= k <= 300 children, got k = 0")
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Threshold(k=0, children=300))
     ), "the threshold before the width, as Rust checks them"
 
 
@@ -538,13 +535,15 @@ def test_more_public_inputs_than_the_key_takes_are_refused_by_their_count_unread
     word = b"\x00" * 32
 
     def over(got: int) -> Err[groth16_errors.Malformed]:
-        return Err(groth16_errors.Malformed(reason=f"expected 5 public inputs, got {got}"))
+        return Err(groth16_errors.Malformed(reason=groth16_malformed_reason.InputCount(expected=5, actual=got)))
 
     assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: read, and refused by Rust"
     assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count, in Rust's words"
     assert proofs.groth16_verify(key, proof, untyped([1] * 10_000_000)) == over(10_000_000), "unread"
     assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == Err(
-        groth16_errors.Malformed(reason="a proof is 256 bytes, got 0")
+        groth16_errors.Malformed(
+            reason=groth16_malformed_reason.Width(subject="proof", index=None, expected=256, actual=0)
+        )
     ), "the proof's own checks first, as Rust makes them"
 
 
@@ -614,15 +613,15 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
     run = subprocess.run([sys.executable, "-c", CONSTRAINED], capture_output=True, text=True, check=False)  # noqa: S603
     assert run.returncode == 0, f"aborted ({run.returncode}): {run.stderr[-400:]}"
     assert run.stdout.splitlines() == [
-        "a connective has at most 255 children",
-        "a proposition has at most 4096 leaves",
+        "Children(max=255, kind='Children')",
+        "Leaves(max=4096, kind='Leaves')",
         "expected 2048 distinct words without separators, got 2000000",
-        "expected 5 public inputs, got 2000000",
-        "a connective has at most 255 children",
+        "InputCount(expected=5, actual=2000000, kind='InputCount')",
+        "Children(max=255, kind='Children')",
         "the separator is not one phrases are split on",
         "expected 2048 distinct words without separators, got 2048 (1 distinct)",
         "a digest is 32 bytes, got 1000000",
-        "a G1 point must be 64 bytes, got 1000000",
+        "Width(encoding='g1Point', expected=64, actual=1000000, kind='Width')",
         "a digest is 32 bytes, got 1000000",
         "InvalidExpansion",
         "expected 96 bytes, got 5",
@@ -633,7 +632,7 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
         "<root>: expected map, got null",
         "expected 96 bytes, got 0",
         "expected 96 bytes, got 0",
-        "the key's alpha is the identity",
+        "KeyIdentity(point='alpha', index=None, kind='KeyIdentity')",
         "expected 32 bytes, got 12582912",
         "a digest is 32 bytes, got 16777216",
     ]

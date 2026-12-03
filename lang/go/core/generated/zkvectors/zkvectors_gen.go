@@ -167,7 +167,7 @@ func DecodeZkBoolResult(v core.Value) (ZkBoolResult, error) {
 // the order-r subgroup.
 type ZkFailure struct {
 	// Error is the `error` entry.
-	Error cryptoerrors.ZkErrorKind
+	Error cryptoerrors.ZkError
 }
 
 // EncodeZkFailure is the canonical value of x, encoded at at.
@@ -176,7 +176,7 @@ func EncodeZkFailure(x ZkFailure, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := cryptoerrors.EncodeZkErrorKind(x.Error, inner)
+	f0, err := cryptoerrors.EncodeZkError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -189,14 +189,48 @@ func DecodeZkFailure(v core.Value) (ZkFailure, error) {
 	if err != nil {
 		return ZkFailure{}, err
 	}
-	f0, err := core.Required(f, "error", cryptoerrors.DecodeZkErrorKind)
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeZkError)
 	if err != nil {
 		return ZkFailure{}, err
 	}
 	return ZkFailure{Error: f0}, nil
 }
 
-// ZkGroth16Result is `zk-groth16-result` (shared/schemas/zk-vectors.cddl): a choice of ZkGroth16ResultVerified and ZkGroth16ResultGroth16ErrorKind, each held by value (a pointer to one is no alternative).
+// ZkGroth16Failure is `zk-groth16-failure` (shared/schemas/zk-vectors.cddl).
+//
+// A Groth16 refusal, whole.
+type ZkGroth16Failure struct {
+	// Error is the `error` entry.
+	Error cryptoerrors.Groth16Error
+}
+
+// EncodeZkGroth16Failure is the canonical value of x, encoded at at.
+func EncodeZkGroth16Failure(x ZkGroth16Failure, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeGroth16Error(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeZkGroth16Failure is the ZkGroth16Failure of v.
+func DecodeZkGroth16Failure(v core.Value) (ZkGroth16Failure, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return ZkGroth16Failure{}, err
+	}
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeGroth16Error)
+	if err != nil {
+		return ZkGroth16Failure{}, err
+	}
+	return ZkGroth16Failure{Error: f0}, nil
+}
+
+// ZkGroth16Result is `zk-groth16-result` (shared/schemas/zk-vectors.cddl): a choice of ZkGroth16Failure and ZkGroth16ResultVerified, each held by value (a pointer to one is no alternative).
 //
 // "verified": the proof verifies. Rejected: SP1's framing (selector, exit code, VK root). InvalidProof: a point off
 // the curve, outside the subgroup or the identity, or an input not in Fr.
@@ -207,45 +241,37 @@ type ZkGroth16Result interface {
 // ZkGroth16ResultVerified is the text "verified", an alternative of ZkGroth16Result.
 type ZkGroth16ResultVerified struct{}
 
-// ZkGroth16ResultGroth16ErrorKind is a cryptoerrors.Groth16ErrorKind, an alternative of ZkGroth16Result.
-type ZkGroth16ResultGroth16ErrorKind struct {
-	// Value is the alternative.
-	Value cryptoerrors.Groth16ErrorKind
-}
+func (ZkGroth16Failure) isZkGroth16Result() {}
 
 func (ZkGroth16ResultVerified) isZkGroth16Result() {}
-
-func (ZkGroth16ResultGroth16ErrorKind) isZkGroth16Result() {}
 
 // EncodeZkGroth16Result is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
 func EncodeZkGroth16Result(x ZkGroth16Result, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
+	case ZkGroth16Failure:
+		return EncodeZkGroth16Failure(alt, at)
 	case ZkGroth16ResultVerified:
 		return core.EncodeLiteralText("verified", at)
-	case ZkGroth16ResultGroth16ErrorKind:
-		return cryptoerrors.EncodeGroth16ErrorKind(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("ZkGroth16Result")
 }
 
 // DecodeZkGroth16Result is the alternative of ZkGroth16Result that v is: a record by its keys, a text by itself.
 func DecodeZkGroth16Result(v core.Value) (ZkGroth16Result, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"verified", "Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"verified"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
-		return ZkGroth16ResultVerified{}, nil
-	case 1:
-		return ZkGroth16ResultGroth16ErrorKind{Value: cryptoerrors.Groth16ErrorKindMalformed}, nil
-	case 2:
-		return ZkGroth16ResultGroth16ErrorKind{Value: cryptoerrors.Groth16ErrorKindInvalidProof}, nil
-	case 3:
-		return ZkGroth16ResultGroth16ErrorKind{Value: cryptoerrors.Groth16ErrorKindPairingCheckFailed}, nil
+		rec, err := DecodeZkGroth16Failure(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
 	default:
-		return ZkGroth16ResultGroth16ErrorKind{Value: cryptoerrors.Groth16ErrorKindRejected}, nil
+		return ZkGroth16ResultVerified{}, nil
 	}
 }
 

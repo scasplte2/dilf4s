@@ -131,7 +131,41 @@ func DecodeKesConstruction(v core.Value) (KesConstruction, error) {
 	return core.DecodeTextChoice(v, KesConstruction.Valid)
 }
 
-// KesOutcome is `kes-outcome` (shared/schemas/kes-vectors.cddl): a choice of KesOutcomeAccepted, KesOutcomeRejected and KesOutcomeKesErrorKind, each held by value (a pointer to one is no alternative).
+// KesFailure is `kes-failure` (shared/schemas/kes-vectors.cddl).
+//
+// A KES refusal: its kind and every field of it, normative (conformance.md section 2).
+type KesFailure struct {
+	// Error is the `error` entry.
+	Error cryptoerrors.KesError
+}
+
+// EncodeKesFailure is the canonical value of x, encoded at at.
+func EncodeKesFailure(x KesFailure, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeKesError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeKesFailure is the KesFailure of v.
+func DecodeKesFailure(v core.Value) (KesFailure, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return KesFailure{}, err
+	}
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeKesError)
+	if err != nil {
+		return KesFailure{}, err
+	}
+	return KesFailure{Error: f0}, nil
+}
+
+// KesOutcome is `kes-outcome` (shared/schemas/kes-vectors.cddl): a choice of KesFailure, KesOutcomeAccepted and KesOutcomeRejected, each held by value (a pointer to one is no alternative).
 type KesOutcome interface {
 	isKesOutcome()
 }
@@ -142,51 +176,43 @@ type KesOutcomeAccepted struct{}
 // KesOutcomeRejected is the text "rejected", an alternative of KesOutcome.
 type KesOutcomeRejected struct{}
 
-// KesOutcomeKesErrorKind is a cryptoerrors.KesErrorKind, an alternative of KesOutcome.
-type KesOutcomeKesErrorKind struct {
-	// Value is the alternative.
-	Value cryptoerrors.KesErrorKind
-}
+func (KesFailure) isKesOutcome() {}
 
 func (KesOutcomeAccepted) isKesOutcome() {}
 
 func (KesOutcomeRejected) isKesOutcome() {}
 
-func (KesOutcomeKesErrorKind) isKesOutcome() {}
-
 // EncodeKesOutcome is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
 func EncodeKesOutcome(x KesOutcome, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
+	case KesFailure:
+		return EncodeKesFailure(alt, at)
 	case KesOutcomeAccepted:
 		return core.EncodeLiteralText("accepted", at)
 	case KesOutcomeRejected:
 		return core.EncodeLiteralText("rejected", at)
-	case KesOutcomeKesErrorKind:
-		return cryptoerrors.EncodeKesErrorKind(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("KesOutcome")
 }
 
 // DecodeKesOutcome is the alternative of KesOutcome that v is: a record by its keys, a text by itself.
 func DecodeKesOutcome(v core.Value) (KesOutcome, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"accepted", "rejected", "Malformed", "PeriodOutOfRange", "Exhausted", "InconsistentKey"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"accepted", "rejected"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
-		return KesOutcomeAccepted{}, nil
+		rec, err := DecodeKesFailure(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
 	case 1:
-		return KesOutcomeRejected{}, nil
-	case 2:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindMalformed}, nil
-	case 3:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindPeriodOutOfRange}, nil
-	case 4:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindExhausted}, nil
+		return KesOutcomeAccepted{}, nil
 	default:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindInconsistentKey}, nil
+		return KesOutcomeRejected{}, nil
 	}
 }
 
@@ -357,7 +383,7 @@ func DecodeKesProductParameters(v core.Value) (KesProductParameters, error) {
 // "generate" (the period-0 key of "seed"), "load" (the encoded "key" at "period"), "evolve" (load, then evolve once),
 // "verify" ("signature" on "message" by "verifyingKey" at "period"; its checks run in that order: the key's length,
 // the signature's, then the period). Every check but "parameters" uses valid parameters. The outcome is "accepted"
-// (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError kind.
+// (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError.
 type KesRefusal struct {
 	// Name is the `name` entry.
 	Name string

@@ -11,7 +11,7 @@ import weaver.FunSuite
 object SigmaErrorSuite extends FunSuite {
   test("point decoding preserves its exact cause and role") {
     val inputs = Vector(
-      ByteVector.empty                          -> Secp256k1Group.DecodeError.WrongSize(0, 33),
+      ByteVector.empty                          -> Secp256k1Group.DecodeError.Width(33, 0),
       (ByteVector(4) ++ ByteVector.fill(32)(0)) -> Secp256k1Group.DecodeError.InvalidPrefix(4)
     )
     inputs.foldLeft(success) {
@@ -49,19 +49,21 @@ object SigmaErrorSuite extends FunSuite {
     val accepted = List(
       typeCheckErrors("import xyz.kd5ujc.crypto.sigma.*; SigmaError.InvalidProposition(SigmaError.PropositionReason.EmptyChildren)"),
       typeCheckErrors(
-        "import xyz.kd5ujc.crypto.sigma.*; SigmaError.InvalidPoint(SigmaError.PointRole.G, Secp256k1Group.DecodeError.InvalidPoint)"
+        "import xyz.kd5ujc.crypto.sigma.*; SigmaError.InvalidPoint(SigmaError.PointRole.G, Secp256k1Group.DecodeError.NotOnCurve)"
       )
     )
     expect.same(2, accepted.size).and(expect.same(0, accepted.flatten.size))
   }
 
-  test("string-taking sigma constructors and the generated escape hatch are unavailable") {
+  test("string-taking sigma constructors are unavailable, natively and in the generated wire view") {
     val proposition = typeCheckErrors("xyz.kd5ujc.crypto.sigma.SigmaError.InvalidProposition(\"bad\")")
     val point = typeCheckErrors("xyz.kd5ujc.crypto.sigma.SigmaError.InvalidPoint(\"pk\", \"bad\")")
-    val legacy = typeCheckErrors("xyz.kd5ujc.models.crypto_errors.SigmaError")
+    val viewProposition = typeCheckErrors("xyz.kd5ujc.models.crypto_errors.SigmaError.InvalidProposition(\"bad\")")
+    val viewPoint = typeCheckErrors("xyz.kd5ujc.models.crypto_errors.SigmaError.InvalidPoint(\"pk\", \"bad\")")
     expect
       .same(List(ErrorKind.Typer), proposition.map(_.kind))
       .and(expect.same(List(ErrorKind.Typer, ErrorKind.Typer), point.map(_.kind)))
-      .and(expect.same(List(ErrorKind.Typer), legacy.map(_.kind)))
+      .and(expect.same(List(ErrorKind.Typer), viewProposition.map(_.kind)))
+      .and(expect.same(List(ErrorKind.Typer, ErrorKind.Typer), viewPoint.map(_.kind)))
   }
 }

@@ -4,6 +4,7 @@ import cats.Show
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 
+import org.hyperledger.besu.nativelib.gnark.LibGnarkEIP196
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
 import weaver.IOSuite
@@ -71,7 +72,10 @@ object Bn254Suite extends IOSuite with Checkers {
 
   test("one fault: both engines give the same exact refusal, except what gnark leaves unnamed (a coordinate, a pairing's curve)") { gnark =>
     IO {
-      import ZkError.{Coordinate, Encoding, Group, MalformedReason, PointReason}
+      import ZkError.{Coordinate, Encoding, Group, MalformedReason, Operation, PointReason}
+      // gnark's status for a pair's point off its curve, which it does not place, over one 192-byte pair
+      val offCurveInPairing =
+        PointReason.Backend(Operation.Pairing, LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED, 192)
       def word(x: BigInt) = Bn254.be32(x)
       val g2 = Bn254.encodeG2(Some(Sp1Groth16.VerifyingKey.gamma))
       val offCurve = word(1) ++ word(3)
@@ -94,17 +98,17 @@ object Bn254Suite extends IOSuite with Checkers {
         .and(
           refusals(_.add(nonCanonical, g1))(
             malformed(MalformedReason.NonCanonical(Coordinate.G1X)),
-            malformed(MalformedReason.GnarkNonCanonical)
+            malformed(MalformedReason.Backend(Operation.Add, LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD, 128))
           )
         )
         .and(
           refusals(_.pairing(Vector(g1 -> (word(Bn254.P) ++ g2.drop(32)))))(
             malformed(MalformedReason.NonCanonical(Coordinate.G2XImag)),
-            malformed(MalformedReason.GnarkNonCanonical)
+            malformed(MalformedReason.Backend(Operation.Pairing, LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD, 192))
           )
         )
-        .and(refusals(_.pairing(Vector(offCurve -> g2)))(invalid(PointReason.NotOnCurve(Group.G1)), invalid(PointReason.GnarkNotOnCurve)))
-        .and(refusals(_.pairing(Vector(g1 -> offTwist)))(invalid(PointReason.NotOnCurve(Group.G2)), invalid(PointReason.GnarkNotOnCurve)))
+        .and(refusals(_.pairing(Vector(offCurve -> g2)))(invalid(PointReason.NotOnCurve(Group.G1)), invalid(offCurveInPairing)))
+        .and(refusals(_.pairing(Vector(g1 -> offTwist)))(invalid(PointReason.NotOnCurve(Group.G2)), invalid(offCurveInPairing)))
         // two faults: the reference decodes each argument in turn, gnark checks every width before it reads a point
         .and(
           refusals(_.add(offCurve, g1.drop(1)))(

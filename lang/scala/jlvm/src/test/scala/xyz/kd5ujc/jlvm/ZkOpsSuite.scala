@@ -11,6 +11,7 @@ import xyz.kd5ujc.crypto.zk.{Bn254, Groth16Error, ZkError}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 import io.circe.Json
+import org.hyperledger.besu.nativelib.gnark.LibGnarkEIP196
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
 import weaver.scalacheck.{CheckConfig, Checkers}
@@ -409,6 +410,10 @@ object ZkOpsSuite extends ZkOpsChecks {
 
 object ZkOpsGnarkSuite extends ZkOpsChecks {
   def sharedResource: Resource[IO, ZkOps] = Resource.eval(xyz.kd5ujc.crypto.zk.Bn254Engine.gnark[IO].map(new ZkOps(_)))
-  def nonCanonicalG1X: ZkError.MalformedReason = ZkError.MalformedReason.GnarkNonCanonical
-  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.GnarkNotOnCurve
+  // gnark's statuses, which name neither the coordinate nor the pair's point: an addition reads 128 bytes, the pairing
+  // here one 192-byte pair
+  def nonCanonicalG1X: ZkError.MalformedReason =
+    ZkError.MalformedReason.Backend(ZkError.Operation.Add, LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD, 128)
+  def offCurveInPairing: ZkError.PointReason =
+    ZkError.PointReason.Backend(ZkError.Operation.Pairing, LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED, 192)
 }

@@ -12,7 +12,7 @@ kes-vectors = {
 ; "generate" (the period-0 key of "seed"), "load" (the encoded "key" at "period"), "evolve" (load, then evolve once),
 ; "verify" ("signature" on "message" by "verifyingKey" at "period"; its checks run in that order: the key's length,
 ; the signature's, then the period). Every check but "parameters" uses valid parameters. The outcome is "accepted"
-; (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError kind.
+; (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError.
 kes-refusal = {
   "name": text,
   "check": kes-check,
@@ -29,7 +29,10 @@ kes-refusal = {
 
 kes-check = "parameters" / "generate" / "load" / "evolve" / "verify"
 
-kes-outcome = "accepted" / "rejected" / errors.kes-error-kind
+kes-outcome = "accepted" / "rejected" / kes-failure
+
+; A KES refusal: its kind and every field of it, normative (conformance.md section 2).
+kes-failure = { "error": errors.kes-error }
 
 kes-vector = {
   "construction": kes-construction,

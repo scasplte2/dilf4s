@@ -241,10 +241,10 @@ refusal kind a spec defines must have a row. The gated families, and where their
 | Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v1.json`; the `malformed` sections of `merkle_v1.json` and `trie_v1.json`; the `outcome` of `versioned_trie_v1.json`'s `versionKeys` (`InvalidVersion`, encoding the version and decoding the key alike) and its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex) |
 | signatures and their keys | `CryptoError` | `signing_v1.json`: `keyDecoding` (the kind of each key decoding) and `verification` (the part refused, `verifyingKey` or `signature`, and its kind) |
 | key derivation | `KeyError`, `PathRefusal` | `signing_v1.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation) and `paths` (`InvalidPath`, by refusal) |
-| VRF | `VrfError` | `vrf_v1.json`: `rejections` (verification) and `keyDecoding` (signing keys) |
-| KES | `KesError` | `kes_v1.json`: `refusals` (parameters, generation, loading, evolution, verification) |
-| sigma | `SigmaError` | `sigma_refusals_v1.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v1.json` (whose own verdicts are Ergo's) |
-| zk | `ZkError`, `Groth16Error` | `zk_v1.json` |
+| VRF | `VrfError` | `vrf_v1.json`: `rejections` (verification) and `keyDecoding` (signing keys), each refusal whole (§2) |
+| KES | `KesError` | `kes_v1.json`: `refusals` (parameters, generation, loading, evolution, verification), each refusal whole |
+| sigma | `SigmaError` | `sigma_refusals_v1.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v1.json` (whose own verdicts are Ergo's), each refusal whole |
+| zk | `ZkError`, `Groth16Error` | `zk_v1.json`, each refusal whole |
 | canonical codecs | `CanonicalError` | `canonical_encoding_v1.json`: `json`, `renderRejections` and `cborRejections` (each kind with its normative `limit`), and `limits` (the byte budgets of encoding and rendering: `TooLarge` with its `limit`, or the kind JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v1.json`'s `stateKeys` |
 | state keys | `StateKeyError` | `versioned_trie_v1.json`: `stateKeys`, `stateKeyBytes` and `namespaces` (each kind with its normative `segment`); the `cause` of `refusals_v1.json`'s `Key` rows |
 | JLVM | `JlvmError` and its `Site` (`jlvm-errors.cddl`) | `jlvm_v1.json`: each failing case's `outcome` (`error`, and `op` where the kind has one) |
@@ -260,6 +260,12 @@ Each kind of these families has a row, except the kinds below, which no input re
 | Poseidon tree | `Depth`, `DepthMismatch` | building a tree, or verifying at the verifier's depth (`zk.md` §4), not decoding a proof: `jlvm_v1.json`'s `pmt_verify` rows pin both (`{"poseidonMerkle": "Depth"}`, `{"poseidonMerkle": "DepthMismatch"}`) |
 | signatures | `BackendFailure` | a JVM provider's own failure; no SDK has one |
 | VRF | `HashToCurveFailed` | no input is known that reaches it (TAI: all 256 counters fail, probability about 2^-256) |
+
+Within the families whose rows record the whole error, some reasons have no row by design: zk's `Backend` and
+`BackendFailure` (the reference's gnark engine only; the vectors are the pure engines'), the KES inconsistency
+`Truncated` (the Rust SDK's decoder reports it rather than assume the key's layout; no input reaches it, the key's
+width being checked first), the VRF hash-to-curve reason `pointDecode` (the reference's prover only) and every
+`sigma-prover-error` (only the reference has a prover).
 
 **The gate, in every language.** The reference's `RefusalCoverageSuite` (the verifier families) and
 `CryptoRefusalCoverageSuite` (the others) list each error type's cases through the compiler (`Mirror.SumOf`; the path
@@ -284,8 +290,11 @@ are native:
 - Scala: the kind enums are generated (`xyz.kd5ujc.models.crypto_errors.KesErrorKind`); each family is a native ADT
   in its package (`xyz.kd5ujc.crypto.kes.KesError`) whose `kind` is the generated one. Its cases hold structured
   reasons in place of the schema's text fields: closed enums for what was refused, sizes, positions and bounds, the
-  BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause.
-  The Java binding renders these reasons to its records' text fields;
+  BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause. A family whose
+  schema holds no text (`vrf-error`, `kes-error`, `sigma-error`, `sigma-prover-error`, `zk-error`, `groth16-error`)
+  has its generated wire view (`xyz.kd5ujc.models.crypto_errors.KesError`), onto which the native type projects
+  through its `given WireProjection`; the vectors are written from that view. The Java binding gives these families'
+  reasons as typed records, and renders the others' to its records' text fields;
 - Rust: an enum with a variant per kind, `kind()` returning the kind enum, `Display` and `core::error::Error`
   (`dilf4s_core::generated::crypto_errors`, re-exported by `dilf4s-signing` and `dilf4s-proofs`);
 - TypeScript: a union of readonly object types on `kind` (`models.cryptoErrors`, re-exported by the signing package).

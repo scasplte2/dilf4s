@@ -106,7 +106,7 @@ object ZkErrorSuite extends SimpleIOSuite {
     val proof = Bn254.encodeG1(Some(Bn254.G1(1, 2))) ++ g2 ++ Bn254.encodeG1(Some(Bn254.G1(1, 2)))
     val inputs = Vector.fill(vk.publicInputs)(BigInt(0))
     val detail = new IllegalStateException("native detail")
-    val malformed: ZkError.Malformed = ZkError.Malformed(MalformedReason.GnarkFailure(detail))
+    val malformed: ZkError.Malformed = ZkError.Malformed(MalformedReason.BackendFailure(ZkError.Operation.Pairing, 768, detail))
     val invalid: ZkError.InvalidPoint = ZkError.InvalidPoint(PointReason.NotInSubgroup)
     val retained = (Groth16.verify(refusing(malformed))(vk, proof, inputs), Groth16.verify(refusing(invalid))(vk, proof, inputs)) match {
       case (
@@ -132,22 +132,17 @@ object ZkErrorSuite extends SimpleIOSuite {
     val throwing = Bn254Engine.native((_, _, _, _) => Left[Throwable, Int](thrown).toTry.get)
     def onEach(engine: Bn254Engine) =
       (engine.add(g1, g1), engine.mul(g1, word(2)), engine.pairing(Vector(g1 -> g2)))
-    def all(e: ZkError) = (Left(e), Left(e), Left(e))
     // an addition's input is 128 bytes, a multiplication's 96, one pair 192
-    def pairingOnly(status: Int, pairing: ZkError) =
-      (
-        Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Add, status, 128))),
-        Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Mul, status, 96))),
-        Left(pairing)
-      )
-    val notInField = ZkError.Malformed(MalformedReason.GnarkNonCanonical)
+    def each(f: (ZkError.Operation, Long) => ZkError) =
+      (Left(f(ZkError.Operation.Add, 128)), Left(f(ZkError.Operation.Mul, 96)), Left(f(ZkError.Operation.Pairing, 192)))
+    def backend(status: Int) = each((o, w) => ZkError.Malformed(MalformedReason.Backend(o, status, w)))
     expect
-      .same(all(notInField), onEach(Bn254Engine.native(status(2))))
+      .same(backend(2), onEach(Bn254Engine.native(status(2))))
       .and(
         expect.same(
           (
-            Left(ZkError.InvalidPoint(PointReason.GnarkUnexpected(ZkError.Operation.Add, 3, 128))),
-            Left(ZkError.InvalidPoint(PointReason.GnarkUnexpected(ZkError.Operation.Mul, 3, 96))),
+            Left(ZkError.InvalidPoint(PointReason.Backend(ZkError.Operation.Add, 3, 128))),
+            Left(ZkError.InvalidPoint(PointReason.Backend(ZkError.Operation.Mul, 3, 96))),
             Left(ZkError.InvalidPoint(PointReason.NotInSubgroup))
           ),
           onEach(Bn254Engine.native(status(3)))
@@ -158,45 +153,27 @@ object ZkErrorSuite extends SimpleIOSuite {
           (
             Left(ZkError.InvalidPoint(PointReason.NotOnCurve(Group.G1))),
             Left(ZkError.InvalidPoint(PointReason.NotOnCurve(Group.G1))),
-            Left(ZkError.InvalidPoint(PointReason.GnarkNotOnCurve))
+            Left(ZkError.InvalidPoint(PointReason.Backend(ZkError.Operation.Pairing, 4, 192)))
           ),
           onEach(Bn254Engine.native(status(4)))
         )
       )
-      .and(expect.same(pairingOnly(1, ZkError.Malformed(MalformedReason.GnarkPairingLength(192))), onEach(Bn254Engine.native(status(1)))))
-      .and(expect.same(pairingOnly(5, ZkError.Malformed(MalformedReason.GnarkPairingError)), onEach(Bn254Engine.native(status(5)))))
-      .and(
-        expect.same(
-          (
-            Left(ZkError.Malformed(MalformedReason.GnarkOutputLength(64))),
-            Left(ZkError.Malformed(MalformedReason.GnarkOutputLength(64))),
-            Left(ZkError.Malformed(MalformedReason.GnarkOutputLength(32)))
-          ),
-          onEach(Bn254Engine.native(status(6)))
-        )
-      )
-      .and(
-        expect.same(
-          (
-            Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Add, 99, 128))),
-            Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Mul, 99, 96))),
-            Left(ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Pairing, 99, 192)))
-          ),
-          onEach(Bn254Engine.native(status(99)))
-        )
-      )
-      .and(expect.same(all(ZkError.Malformed(MalformedReason.GnarkFailure(thrown))), onEach(throwing)))
+      .and(expect.same(backend(1), onEach(Bn254Engine.native(status(1)))))
+      .and(expect.same(backend(5), onEach(Bn254Engine.native(status(5)))))
+      .and(expect.same(backend(6), onEach(Bn254Engine.native(status(6)))))
+      .and(expect.same(backend(99), onEach(Bn254Engine.native(status(99)))))
+      .and(expect.same(each((o, w) => ZkError.Malformed(MalformedReason.BackendFailure(o, w, thrown))), onEach(throwing)))
       .and {
         // the native method failing to link is fatal to NonFatal, and still a typed refusal here
         val unlinked = new UnsatisfiedLinkError("no gnark")
         Bn254Engine.native((_, _, _, _) => Left[Throwable, Int](unlinked).toTry.get).add(g1, g1) match {
-          case Left(ZkError.Malformed(MalformedReason.GnarkFailure(retained))) =>
+          case Left(ZkError.Malformed(MalformedReason.BackendFailure(ZkError.Operation.Add, 128, retained))) =>
             expect(retained eq unlinked, "the link failure is the cause")
           case other => failure(s"expected the link failure retained, got $other")
         }
       }
       .and(throwing.add(g1, g1) match {
-        case Left(ZkError.Malformed(MalformedReason.GnarkFailure(retained))) =>
+        case Left(ZkError.Malformed(MalformedReason.BackendFailure(ZkError.Operation.Add, 128, retained))) =>
           expect(retained eq thrown, "the thrown failure is the cause")
         case other => failure(s"expected the thrown failure retained, got $other")
       })
@@ -214,7 +191,10 @@ object ZkErrorSuite extends SimpleIOSuite {
   }
 
   pureTest("each case has its generated kind, and presentation renders the structured reason") {
-    val zk = Vector(ZkError.Malformed(MalformedReason.GnarkNonCanonical), ZkError.InvalidPoint(PointReason.GnarkNotOnCurve))
+    val zk = Vector(
+      ZkError.Malformed(MalformedReason.Backend(ZkError.Operation.Add, 2, 128)),
+      ZkError.InvalidPoint(PointReason.Backend(ZkError.Operation.Pairing, 4, 192))
+    )
     val groth16 = Vector(
       Groth16Error.Malformed(Groth16Error.MalformedReason.EmptyIc),
       Groth16Error.InvalidProof(InvalidReason.Identity(ProofPoint.A)),
@@ -226,20 +206,24 @@ object ZkErrorSuite extends SimpleIOSuite {
       .and(expect.same(Groth16ErrorKind.values.toVector, groth16.map(_.kind)))
       .and(
         expect.same(
-          "gnark: native detail",
-          ZkError.Malformed(MalformedReason.GnarkFailure(new IllegalStateException("native detail"))).message
+          "gnark's pairing of 768 input bytes failed",
+          ZkError
+            .Malformed(MalformedReason.BackendFailure(ZkError.Operation.Pairing, 768, new IllegalStateException("native detail")))
+            .message
         )
-      )
-      .and(
-        expect.same("gnark: the native call failed", ZkError.Malformed(MalformedReason.GnarkFailure(new IllegalStateException())).message)
       )
       .and(
         expect.same(
           "gnark's addition of 128 input bytes returned status 5",
-          ZkError.Malformed(MalformedReason.GnarkUnexpected(ZkError.Operation.Add, 5, 128)).message
+          ZkError.Malformed(MalformedReason.Backend(ZkError.Operation.Add, 5, 128)).message
         )
       )
-      .and(expect.same("gnark refused a 32-byte output buffer", ZkError.Malformed(MalformedReason.GnarkOutputLength(32)).message))
+      .and(
+        expect.same(
+          "gnark's pairing of 192 input bytes refused a point with status 4",
+          ZkError.InvalidPoint(PointReason.Backend(ZkError.Operation.Pairing, 4, 192)).message
+        )
+      )
       .and(
         expect
           .same("G2 x.imag is not a canonical field element", ZkError.Malformed(MalformedReason.NonCanonical(Coordinate.G2XImag)).message)

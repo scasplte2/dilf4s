@@ -46,6 +46,13 @@ A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
 So an `A` off the curve is an invalid proof even when a coordinate of `B` is `≥ p`, and a `B` off the twist even when
 a coordinate of `C` is. `zk_v1.json` pins those two pairs.
 
+Each refusal carries its typed reason (`crypto-errors.cddl`), and `zk_v1.json` pins each whole: a BN254 refusal names
+the encoding and its width, the coordinate not below `p` (`g1X` to `g2YReal`), or the group of a point off its curve,
+or the subgroup; a Groth16 refusal names the input and its width, `A`'s coordinate (step 3), the inputs' count, the
+first input outside `[0, r)` by its position, the identity among `A`, `B` and `C`, or the BN254 refusal met decoding a
+point (step 5), and SP1's framing as `selector`, `exitCode` or `vkRoot`. A verifying key a caller builds is refused for
+an identity point (`KeyIdentity`, an IC point by its position) or an empty `IC`.
+
 ### SP1 (`SP1VerifierGroth16.sol`, circuit v6.1.0)
 
 - **`proofBytes`.** `selector (4) ‖ exitCode ‖ vkRoot ‖ nonce ‖ proof (8 words)`, with selector `4388a21c`.

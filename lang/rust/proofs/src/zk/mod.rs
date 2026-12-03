@@ -25,18 +25,28 @@ pub const WORD_BYTES: usize = 32;
 /// Why a BN254 operation refused its input: a wrong length or a coordinate not below `p` (`Malformed`), or a point off
 /// the curve or twist, or a G2 point outside the order-`r` subgroup (`InvalidPoint`). Generated from
 /// `shared/schemas/crypto-errors.cddl`.
-pub use dilf4s_core::generated::crypto_errors::{ZkError, ZkErrorKind};
+pub use dilf4s_core::generated::crypto_errors::{
+    ZkCoordinate, ZkEncoding, ZkError, ZkErrorKind, ZkGroup, ZkMalformedReason, ZkOperation, ZkPointReason,
+};
 
-fn malformed(reason: &str) -> ZkError {
-    ZkError::Malformed { reason: reason.into() }
+/// A length as an error holds it.
+pub(crate) fn width(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
 }
 
-fn invalid(reason: &str) -> ZkError {
-    ZkError::InvalidPoint { reason: reason.into() }
+/// `Malformed`: `encoding` is `actual` bytes where it is `expected`.
+fn wrong_width(encoding: ZkEncoding, expected: usize, actual: usize) -> ZkError {
+    ZkError::Malformed {
+        reason: ZkMalformedReason::Width { encoding, expected: width(expected), actual: width(actual) },
+    }
 }
 
-fn exact<'a, const N: usize>(bytes: &'a [u8], role: &str) -> Result<&'a [u8; N], ZkError> {
-    bytes.try_into().map_err(|_| malformed(&alloc::format!("{role} must be {N} bytes, got {}", bytes.len())))
+const fn invalid(reason: ZkPointReason) -> ZkError {
+    ZkError::InvalidPoint { reason }
+}
+
+fn exact<const N: usize>(bytes: &[u8], encoding: ZkEncoding) -> Result<&[u8; N], ZkError> {
+    bytes.try_into().map_err(|_| wrong_width(encoding, N, bytes.len()))
 }
 
 /// The four 32-byte words of a 128-byte G2 encoding, or the two of a 64-byte G1 encoding.
@@ -48,8 +58,8 @@ fn words<const N: usize, const W: usize>(bytes: &[u8; N]) -> [&[u8; WORD_BYTES];
     out
 }
 
-fn field(word: &[u8; WORD_BYTES], role: &str) -> Result<Fq, ZkError> {
-    Fq::from_slice(word).map_err(|_| malformed(&alloc::format!("{role} is not a canonical field element")))
+fn field(word: &[u8; WORD_BYTES], coordinate: ZkCoordinate) -> Result<Fq, ZkError> {
+    Fq::from_slice(word).map_err(|_| ZkError::Malformed { reason: ZkMalformedReason::NonCanonical { coordinate } })
 }
 
 /// A field element's canonical 32 bytes, from its two 128-bit limbs (least significant first).
@@ -64,29 +74,33 @@ fn to_word(x: Fq) -> [u8; WORD_BYTES] {
 
 /// A G1 point from its 64 bytes.
 pub fn decode_g1(bytes: &[u8]) -> Result<G1, ZkError> {
-    let [x, y] = words::<G1_BYTES, 2>(exact::<G1_BYTES>(bytes, "a G1 point")?);
-    let (x, y) = (field(x, "G1 x")?, field(y, "G1 y")?);
+    let [x, y] = words::<G1_BYTES, 2>(exact::<G1_BYTES>(bytes, ZkEncoding::G1Point)?);
+    let (x, y) = (field(x, ZkCoordinate::G1X)?, field(y, ZkCoordinate::G1Y)?);
     if x.is_zero() && y.is_zero() {
         Ok(G1::zero())
     } else {
-        AffineG1::new(x, y).map(Into::into).map_err(|_| invalid("G1 point is not on the curve"))
+        AffineG1::new(x, y).map(Into::into).map_err(|_| invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G1 }))
     }
 }
 
 /// A G2 point from its 128 bytes (EIP-197 order).
 pub fn decode_g2(bytes: &[u8]) -> Result<G2, ZkError> {
-    let [xi, xr, yi, yr] = words::<G2_BYTES, 4>(exact::<G2_BYTES>(bytes, "a G2 point")?);
-    let (xi, xr, yi, yr) =
-        (field(xi, "G2 x.imag")?, field(xr, "G2 x.real")?, field(yi, "G2 y.imag")?, field(yr, "G2 y.real")?);
+    let [xi, xr, yi, yr] = words::<G2_BYTES, 4>(exact::<G2_BYTES>(bytes, ZkEncoding::G2Point)?);
+    let (xi, xr, yi, yr) = (
+        field(xi, ZkCoordinate::G2XImag)?,
+        field(xr, ZkCoordinate::G2XReal)?,
+        field(yi, ZkCoordinate::G2YImag)?,
+        field(yr, ZkCoordinate::G2YReal)?,
+    );
     let (x, y) = (Fq2::new(xr, xi), Fq2::new(yr, yi));
     if x.is_zero() && y.is_zero() {
         Ok(G2::zero())
     } else {
         AffineG2::new(x, y).map(Into::into).map_err(|e| {
             if matches!(e, bn::GroupError::NotInSubgroup) {
-                invalid("G2 point is not in the order-r subgroup")
+                invalid(ZkPointReason::NotInSubgroup)
             } else {
-                invalid("G2 point is not on the twist")
+                invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 })
             }
         })
     }
@@ -112,8 +126,8 @@ pub fn add(a: &[u8], b: &[u8]) -> Result<[u8; G1_BYTES], ZkError> {
 /// `k * p`, for any 256-bit `k` (G1 has prime order `r`, so this is `(k mod r) * p`).
 pub fn mul(p: &[u8], k: &[u8]) -> Result<[u8; G1_BYTES], ZkError> {
     let point = decode_g1(p)?;
-    let scalar = bn::arith::U256::from_slice(exact::<WORD_BYTES>(k, "a scalar")?)
-        .map_err(|_| malformed("a scalar must be 32 bytes"))?;
+    let scalar = bn::arith::U256::from_slice(exact::<WORD_BYTES>(k, ZkEncoding::Scalar)?)
+        .map_err(|_| wrong_width(ZkEncoding::Scalar, WORD_BYTES, k.len()))?;
     Ok(encode_g1(point * Fr::new_mul_factor(scalar)))
 }
 

@@ -11,6 +11,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use dilf4s_core::hash::HashAlgorithm;
+use dilf4s_signing::error::SigmaPropositionReason;
 use dilf4s_signing::kes::{CardanoKey, CardanoSumKes, KesProduct, KesSum, ProductKey, SumKey};
 use dilf4s_signing::keys::path::{ChildIndex, HARDENED_OFFSET};
 use dilf4s_signing::keys::unicode15::assigned_text;
@@ -1298,14 +1299,15 @@ fn connective<'py>(
     // proposition cost no memory in proportion to them
     let n = children_count(children)?;
     let k = threshold.map(|k| i64::try_from(k).unwrap_or(i64::MAX));
-    let by_count: Option<String> = if let Some(k) = k
+    let bound = |b: usize| u64::try_from(b).unwrap_or(u64::MAX);
+    let by_count: Option<SigmaPropositionReason> = if let Some(k) = k
         && !usize::try_from(k).is_ok_and(|k| (1..=n).contains(&k))
     {
-        Some(alloc::format!("a threshold needs 1 <= k <= {n} children, got k = {k}"))
+        Some(SigmaPropositionReason::Threshold { k, children: bound(n) })
     } else if n == 0 {
-        Some("a connective needs at least one child: an empty one holds for anyone".into())
+        Some(SigmaPropositionReason::EmptyChildren)
     } else if n > sigma::MAX_CHILDREN {
-        Some(alloc::format!("a connective has at most {} children", sigma::MAX_CHILDREN))
+        Some(SigmaPropositionReason::Children { max: bound(sigma::MAX_CHILDREN) })
     } else {
         None
     };
@@ -1316,9 +1318,9 @@ fn connective<'py>(
     let depth = held.iter().map(|p| p.get().0.depth()).max().unwrap_or(0).saturating_add(1);
     let leaves = held.iter().fold(0usize, |l, p| l.saturating_add(p.get().0.leaves()));
     let refused = if depth > sigma::MAX_DEPTH {
-        Some(alloc::format!("a proposition nests at most {} deep", sigma::MAX_DEPTH))
+        Some(SigmaPropositionReason::Depth { max: bound(sigma::MAX_DEPTH) })
     } else if leaves > sigma::MAX_LEAVES {
-        Some(alloc::format!("a proposition has at most {} leaves", sigma::MAX_LEAVES))
+        Some(SigmaPropositionReason::Leaves { max: bound(sigma::MAX_LEAVES) })
     } else {
         None
     };

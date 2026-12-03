@@ -226,9 +226,9 @@ object SigmaSuite extends SimpleIOSuite with Checkers {
       .same(Right(Secp256k1Group.Generator), Secp256k1Group.decode(g))
       .and(expect.same(Right(Secp256k1Group.Identity), Secp256k1Group.decode(ByteVector.fill(33)(0))))
       .and(expect.same(ByteVector.fill(33)(0), (Secp256k1Group.Generator * Secp256k1Group.Order).bytes))
-      .and(expect.same(Left(Secp256k1Group.DecodeError.WrongSize(65, 33)), Secp256k1Group.decode(uncompressed)))
-      .and(expect.same(Left(Secp256k1Group.DecodeError.InvalidPoint), Secp256k1Group.decode(hex"02" ++ ByteVector.fill(32)(0xff))))
-      .and(expect.same(Left(Secp256k1Group.DecodeError.WrongSize(32, 33)), Secp256k1Group.decode(g.drop(1))))
+      .and(expect.same(Left(Secp256k1Group.DecodeError.Width(33, 65)), Secp256k1Group.decode(uncompressed)))
+      .and(expect.same(Left(Secp256k1Group.DecodeError.CoordinateRange), Secp256k1Group.decode(hex"02" ++ ByteVector.fill(32)(0xff))))
+      .and(expect.same(Left(Secp256k1Group.DecodeError.Width(33, 32)), Secp256k1Group.decode(g.drop(1))))
   }
 
   // ---- Ergo's known-answer vectors (sigmastate 5.0.13, SigningSpecification; cross-checked there with sigma-rust)

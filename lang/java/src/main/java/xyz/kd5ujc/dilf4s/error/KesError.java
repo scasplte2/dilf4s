@@ -42,8 +42,14 @@ public sealed interface KesError
     }
   }
 
-  /** {@code PeriodOutOfRange}. */
-  record PeriodOutOfRange(long period, long total) implements KesError {
+  /**
+   * {@code PeriodOutOfRange}: a period outside {@code [first, total)}.
+   *
+   * @param period the period asked for
+   * @param first the first period allowed: 0, or a key's own period when it is evolved forward
+   * @param total the construction's number of periods
+   */
+  record PeriodOutOfRange(long period, long first, long total) implements KesError {
     @Override
     public Kind kind() {
       return Kind.PERIOD_OUT_OF_RANGE;

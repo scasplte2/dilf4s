@@ -29,15 +29,20 @@ const B2 = G2.CURVE().b;
 export type G1Point = InstanceType<typeof G1>;
 export type G2Point = InstanceType<typeof G2>;
 
-export const malformed = (reason: string): Err<ZkError> => err({ kind: "Malformed", reason });
-const invalid = (reason: string): Err<ZkError> => err({ kind: "InvalidPoint", reason });
+export type ZkEncoding = models.cryptoErrors.ZkEncoding;
+export type ZkCoordinate = models.cryptoErrors.ZkCoordinate;
+
+/** `Malformed`: `encoding` is `actual` bytes where it is `expected`. */
+export const wrongWidth = (encoding: ZkEncoding, expected: number, actual: number): Err<ZkError> =>
+  err({ kind: "Malformed", reason: { kind: "Width", encoding, expected, actual } });
+const invalid = (reason: models.cryptoErrors.ZkPointReason): Err<ZkError> => err({ kind: "InvalidPoint", reason });
 
 /** `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so a longer one is never copied. */
-export function exact(x: unknown, width: number, role: string): Result<Uint8Array, ZkError | TypeMismatch> {
+export function exact(x: unknown, width: number, encoding: ZkEncoding): Result<Uint8Array, ZkError | TypeMismatch> {
   const own = ownCopy(x, width);
   if (own === undefined) return err(NOT_BYTES);
   const got = typeof own === "number" ? own : own.length;
-  return typeof own !== "number" && got === width ? ok(own) : malformed(`${role} must be ${width.toString()} bytes, got ${got.toString()}`);
+  return typeof own !== "number" && got === width ? ok(own) : wrongWidth(encoding, width, got);
 }
 
 /** The `i`th 32-byte word of `bytes`, big-endian. */
@@ -48,10 +53,13 @@ export function word(bytes: Uint8Array, i: number): bigint {
 }
 
 /** The `i`th word of `bytes` as a field element: one `>= p` is malformed, never reduced. */
-export function field(bytes: Uint8Array, i: number, role: string): Result<bigint, ZkError> {
+export function field(bytes: Uint8Array, i: number, coordinate: ZkCoordinate): Result<bigint, ZkError> {
   const x = word(bytes, i);
-  return x < Fp.ORDER ? ok(x) : malformed(`${role} is not a canonical field element`);
+  return x < Fp.ORDER ? ok(x) : err({ kind: "Malformed", reason: { kind: "NonCanonical", coordinate } });
 }
+
+/** Whether the `i`th word of `bytes` is below `p`. */
+export const canonical = (bytes: Uint8Array, i: number): boolean => word(bytes, i) < Fp.ORDER;
 
 /** `-y` modulo `p`, for a canonical `y`. */
 export const negate = (y: bigint): bigint => Fp.neg(y);
@@ -61,34 +69,34 @@ export function g1At(x: bigint, y: bigint): Result<G1Point, ZkError> {
   if (x === 0n && y === 0n) return ok(G1.ZERO);
   // G1 has prime order (cofactor 1): a point on the curve is in the group
   const onCurve = Fp.eql(Fp.sqr(y), Fp.add(Fp.mul(Fp.sqr(x), x), B1));
-  return onCurve ? ok(new G1(x, y, Fp.ONE)) : invalid("G1 point is not on the curve");
+  return onCurve ? ok(new G1(x, y, Fp.ONE)) : invalid({ kind: "NotOnCurve", group: "g1" });
 }
 
 /** A G1 point from 64 checked bytes. */
 export function g1Of(bytes: Uint8Array): Result<G1Point, ZkError> {
-  const x = field(bytes, 0, "G1 x");
+  const x = field(bytes, 0, "g1X");
   if (!x.ok) return x;
-  const y = field(bytes, 1, "G1 y");
+  const y = field(bytes, 1, "g1Y");
   return y.ok ? g1At(x.value, y.value) : y;
 }
 
 /** A G2 point from 128 checked bytes, in EIP-197 order. */
 export function g2Of(bytes: Uint8Array): Result<G2Point, ZkError> {
-  const xi = field(bytes, 0, "G2 x.imag");
+  const xi = field(bytes, 0, "g2XImag");
   if (!xi.ok) return xi;
-  const xr = field(bytes, 1, "G2 x.real");
+  const xr = field(bytes, 1, "g2XReal");
   if (!xr.ok) return xr;
-  const yi = field(bytes, 2, "G2 y.imag");
+  const yi = field(bytes, 2, "g2YImag");
   if (!yi.ok) return yi;
-  const yr = field(bytes, 3, "G2 y.real");
+  const yr = field(bytes, 3, "g2YReal");
   if (!yr.ok) return yr;
   const x = Fp2.create({ c0: xr.value, c1: xi.value });
   const y = Fp2.create({ c0: yr.value, c1: yi.value });
   if (Fp2.is0(x) && Fp2.is0(y)) return ok(G2.ZERO);
-  if (!Fp2.eql(Fp2.sqr(y), Fp2.add(Fp2.mul(Fp2.sqr(x), x), B2))) return invalid("G2 point is not on the twist");
+  if (!Fp2.eql(Fp2.sqr(y), Fp2.add(Fp2.mul(Fp2.sqr(x), x), B2))) return invalid({ kind: "NotOnCurve", group: "g2" });
   // the twist has no point of order 2 (its order is odd), so y is not zero and the constructor accepts it
   const p = new G2(x, y, Fp2.ONE);
-  return p.isTorsionFree() ? ok(p) : invalid("G2 point is not in the order-r subgroup");
+  return p.isTorsionFree() ? ok(p) : invalid({ kind: "NotInSubgroup" });
 }
 
 /** Whether the product of `e(g1, g2)` over checked points is one; no pairs is true. */

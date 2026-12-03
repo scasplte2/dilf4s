@@ -4,13 +4,12 @@
 //! Verification returns `bool`; malformed sizes and out-of-range periods are [`KesError`]s. Key generation,
 //! evolution, signing and loading need the `sign` feature.
 
-use alloc::format;
 use alloc::vec::Vec;
 
 use dilf4s_core::hash::HashAlgorithm;
 
 use crate::ed25519;
-use crate::error::KesError;
+use crate::error::{KesError, KesMalformedReason, KesSubject};
 
 #[cfg(feature = "sign")]
 const SEED_TAG: &str = "dilf4s/kes/seed/v1";
@@ -45,12 +44,27 @@ fn bit(period: u64, level: u32) -> bool {
     period.checked_shr(level).is_some_and(|p| p & 1 == 1)
 }
 
-fn malformed(what: &'static str, expected: usize, got: usize) -> KesError {
-    KesError::Malformed { what: what.into(), reason: format!("expected {expected} bytes, got {got}") }
+/// A length as an error holds it.
+fn width(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
 }
 
+/// `Malformed`: `subject` is `actual` bytes where these parameters' is `expected`.
+fn malformed(subject: KesSubject, expected: usize, actual: usize) -> KesError {
+    KesError::Malformed {
+        reason: KesMalformedReason::Width { subject, expected: width(expected), actual: width(actual) },
+    }
+}
+
+/// `PeriodOutOfRange`: `period` is outside `[first, total)`. The schema holds the caller's period as a signed 64-bit
+/// integer (the reference's `Long`): one past `i64::MAX` is reported as `i64::MAX`, past every `total` too.
+fn out_of_range(period: u64, first: u64, total: u64) -> KesError {
+    KesError::PeriodOutOfRange { period: i64::try_from(period).unwrap_or(i64::MAX), first, total }
+}
+
+/// `period` within `[0, total)`.
 fn check_period(period: u64, total: u64) -> Result<(), KesError> {
-    if period < total { Ok(()) } else { Err(KesError::PeriodOutOfRange { period, total }) }
+    if period < total { Ok(()) } else { Err(out_of_range(period, 0, total)) }
 }
 
 /// The Merkle-tree algorithms over one hash, shared by the sum and product compositions.
@@ -99,8 +113,7 @@ fn hash_ok(hash: HashAlgorithm) -> Result<(), KesError> {
         Ok(())
     } else {
         Err(KesError::Malformed {
-            what: "KES hash".into(),
-            reason: format!("{} has a {}-byte output; at least 32 required", hash.name(), hash.output_size()),
+            reason: KesMalformedReason::HashOutput { output_size: width(hash.output_size()), minimum: 32 },
         })
     }
 }
@@ -118,8 +131,7 @@ impl KesSum {
         hash_ok(hash)?;
         if height > MAX_HEIGHT {
             return Err(KesError::Malformed {
-                what: "KES height".into(),
-                reason: format!("expected 0..30, got {height}"),
+                reason: KesMalformedReason::Height { actual: i64::from(height), max: MAX_HEIGHT },
             });
         }
         Ok(Self { ops: Ops { hash }, height })
@@ -153,10 +165,10 @@ impl KesSum {
     /// Verification of `signature` on `message` at `period` under the root `vk`.
     pub fn verify(&self, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
         if vk.len() != self.ops.n() {
-            return Err(malformed("KES verifying key", self.ops.n(), vk.len()));
+            return Err(malformed(KesSubject::VerifyingKey, self.ops.n(), vk.len()));
         }
         if signature.len() != self.signature_length() {
-            return Err(malformed("KES signature", self.signature_length(), signature.len()));
+            return Err(malformed(KesSubject::Signature, self.signature_length(), signature.len()));
         }
         check_period(period, self.total_periods())?;
         Ok(self.ops.verify(vk, self.height, period, message, signature))
@@ -187,8 +199,11 @@ impl KesProduct {
         hash_ok(hash)?;
         if super_height.saturating_add(sub_height) > MAX_HEIGHT {
             return Err(KesError::Malformed {
-                what: "KES heights".into(),
-                reason: format!("expected heights summing to at most 30, got ({super_height}, {sub_height})"),
+                reason: KesMalformedReason::Heights {
+                    super_height: i64::from(super_height),
+                    sub_height: i64::from(sub_height),
+                    max: MAX_HEIGHT,
+                },
             });
         }
         Ok(Self { ops: Ops { hash }, super_height, sub_height })
@@ -228,10 +243,10 @@ impl KesProduct {
     /// `t_sub` under `subRoot`.
     pub fn verify(&self, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
         if vk.len() != self.ops.n() {
-            return Err(malformed("KES verifying key", self.ops.n(), vk.len()));
+            return Err(malformed(KesSubject::VerifyingKey, self.ops.n(), vk.len()));
         }
         if signature.len() != self.signature_length() {
-            return Err(malformed("KES signature", self.signature_length(), signature.len()));
+            return Err(malformed(KesSubject::Signature, self.signature_length(), signature.len()));
         }
         check_period(period, self.total_periods())?;
         let (super_sig, rest) = signature.split_at(self.ops.signature_length(self.super_height));
@@ -268,8 +283,7 @@ impl CardanoSumKes {
             Ok(Self { depth })
         } else {
             Err(KesError::Malformed {
-                what: "KES depth".into(),
-                reason: format!("expected 0..{}, got {depth}", Self::MAX_DEPTH),
+                reason: KesMalformedReason::Depth { actual: i64::from(depth), max: Self::MAX_DEPTH },
             })
         }
     }
@@ -297,10 +311,10 @@ impl CardanoSumKes {
     /// Verification of `signature` by the root key `vk` at `period` (`verifyKES`).
     pub fn verify(&self, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
         if vk.len() != 32 {
-            return Err(malformed("KES verifying key", 32, vk.len()));
+            return Err(malformed(KesSubject::VerifyingKey, 32, vk.len()));
         }
         if signature.len() != self.signature_length() {
-            return Err(malformed("KES signature", self.signature_length(), signature.len()));
+            return Err(malformed(KesSubject::Signature, self.signature_length(), signature.len()));
         }
         check_period(period, self.total_periods())?;
         Ok(cardano_verify(vk, self.depth, period, message, signature))
@@ -341,7 +355,6 @@ pub use signing::{CardanoKey, ProductKey, SumKey};
 #[cfg(feature = "sign")]
 mod signing {
     use alloc::boxed::Box;
-    use alloc::format;
     use alloc::vec::Vec;
     use core::cmp::Ordering;
     use core::fmt;
@@ -350,19 +363,29 @@ mod signing {
 
     use super::{
         CardanoSumKes, KesProduct, KesSum, Ops, SEED_TAG, blake, cardano_sk_len, check_period, encoded_length, half,
-        malformed, tagged,
+        malformed, out_of_range, tagged,
     };
     use crate::ed25519;
-    use crate::error::KesError;
+    use crate::error::{KesError, KesInconsistency, KesKeyPart, KesSubject, KesTree};
 
     const ZERO32: [u8; 32] = [0; 32];
 
-    fn inconsistent(reason: impl Into<alloc::string::String>) -> KesError {
-        KesError::InconsistentKey { reason: reason.into() }
+    const fn inconsistent(reason: KesInconsistency) -> KesError {
+        KesError::InconsistentKey { reason }
+    }
+
+    /// No input reaches it: the whole key's width is checked before any part is read.
+    const fn truncated(part: KesKeyPart) -> KesError {
+        inconsistent(KesInconsistency::Truncated { part })
+    }
+
+    /// The leaf of `tree` a signature needs is erased.
+    const fn erased_leaf(tree: KesTree) -> KesError {
+        inconsistent(KesInconsistency::ErasedLeaf { tree })
     }
 
     fn seed32(seed: &[u8]) -> Result<Zeroizing<[u8; 32]>, KesError> {
-        seed.try_into().map(Zeroizing::new).map_err(|_| malformed("KES seed", 32, seed.len()))
+        seed.try_into().map(Zeroizing::new).map_err(|_| malformed(KesSubject::Seed, 32, seed.len()))
     }
 
     fn leaf_vk(seed: &[u8; 32]) -> [u8; 32] {
@@ -430,9 +453,7 @@ mod signing {
                                 .as_ref()
                                 .map(|s| self.generate(s, d1))
                                 .filter(|sub| self.root(sub) == *right)
-                                .ok_or_else(|| {
-                                    inconsistent(format!("the right seed at height {d} does not match its root"))
-                                })?,
+                                .ok_or(inconsistent(KesInconsistency::RightSeed { height: d }))?,
                             None,
                         ),
                         Ordering::Greater => (self.evolve(active, d1, period.wrapping_sub(h))?, None),
@@ -442,33 +463,33 @@ mod signing {
             }
         }
 
-        /// A tree of height `d` at `period`: the period says which right seeds are used (zero) and whether the leaf
-        /// may be erased; every stored root is checked against its subtree.
-        fn decode(self, b: &[u8], d: u32, period: u64, leaf_erased: bool) -> Result<Tree, KesError> {
+        /// A tree of height `d` at `period`: the period says which right seeds are used (zero), and `erased` whether
+        /// the leaf must be erased, and in which tree; every stored root is checked against its subtree.
+        fn decode(self, b: &[u8], d: u32, period: u64, erased: Option<KesTree>) -> Result<Tree, KesError> {
             let Some(d1) = d.checked_sub(1) else {
-                let (seed, vk) = b.split_at_checked(32).ok_or_else(|| inconsistent("short leaf"))?;
-                let seed: [u8; 32] = seed.try_into().map_err(|_| inconsistent("short leaf"))?;
-                let vk: [u8; 32] = vk.try_into().map_err(|_| inconsistent("short leaf"))?;
-                return match (leaf_erased, seed == ZERO32) {
-                    (true, true) => Ok(Tree::Leaf { seed: None, vk }),
+                let (seed, vk) = b.split_at_checked(32).ok_or(truncated(KesKeyPart::Leaf))?;
+                let seed: [u8; 32] = seed.try_into().map_err(|_| truncated(KesKeyPart::Leaf))?;
+                let vk: [u8; 32] = vk.try_into().map_err(|_| truncated(KesKeyPart::Leaf))?;
+                return match (erased, seed == ZERO32) {
+                    (Some(_), true) => Ok(Tree::Leaf { seed: None, vk }),
+                    (Some(tree), false) => Err(inconsistent(KesInconsistency::LeafNotErased { tree })),
                     // an active leaf is checked against its key, never by its bytes: a zero seed is a valid seed
-                    (false, _) if leaf_vk(&seed) == vk => Ok(Tree::Leaf { seed: Some(seed), vk }),
-                    _ => Err(inconsistent("leaf seed and verifying key disagree")),
+                    (None, _) if leaf_vk(&seed) == vk => Ok(Tree::Leaf { seed: Some(seed), vk }),
+                    (None, _) => Err(inconsistent(KesInconsistency::LeafKey)),
                 };
             };
             let h = half(d);
             let n = self.n();
-            let (inner, rest) =
-                b.split_at_checked(encoded_length(self, d1)).ok_or_else(|| inconsistent("short node"))?;
-            let (seed, rest) = rest.split_at_checked(32).ok_or_else(|| inconsistent("short node"))?;
-            let (l, r) = rest.split_at_checked(n).ok_or_else(|| inconsistent("short node"))?;
-            let active = self.decode(inner, d1, period.checked_rem(h).unwrap_or(0), leaf_erased)?;
+            let (inner, rest) = b.split_at_checked(encoded_length(self, d1)).ok_or(truncated(KesKeyPart::Node))?;
+            let (seed, rest) = rest.split_at_checked(32).ok_or(truncated(KesKeyPart::Node))?;
+            let (l, r) = rest.split_at_checked(n).ok_or(truncated(KesKeyPart::Node))?;
+            let active = self.decode(inner, d1, period.checked_rem(h).unwrap_or(0), erased)?;
             let pending = period < h;
             if pending == (seed == ZERO32) {
-                return Err(inconsistent(format!("right seed state does not match period {period} at height {d}")));
+                return Err(inconsistent(KesInconsistency::RightSeedState { period, height: d }));
             }
             if self.root(&active) != if pending { l } else { r } {
-                return Err(inconsistent(format!("active subtree root mismatch at height {d}")));
+                return Err(inconsistent(KesInconsistency::ActiveSubtree { height: d }));
             }
             let right_seed = if pending { seed.try_into().ok() } else { None };
             Ok(Tree::Node { active: Box::new(active), right_seed, left: l.to_vec(), right: r.to_vec() })
@@ -559,10 +580,10 @@ mod signing {
         /// Loads an encoded key at `period`, checking every leaf, seed state and stored root.
         pub fn load(&self, raw: &[u8], period: u64) -> Result<SumKey, KesError> {
             if raw.len() != self.key_length() {
-                return Err(malformed("KES key", self.key_length(), raw.len()));
+                return Err(malformed(KesSubject::SigningKey, self.key_length(), raw.len()));
             }
             check_period(period, self.total_periods())?;
-            Ok(SumKey { tree: self.ops.decode(raw, self.height, period, false)?, period })
+            Ok(SumKey { tree: self.ops.decode(raw, self.height, period, None)?, period })
         }
 
         /// The root: fixed for the key's lifetime.
@@ -572,8 +593,7 @@ mod signing {
 
         /// The signature on `message` at the key's period.
         pub fn sign(&self, key: &SumKey, message: &[u8]) -> Result<Vec<u8>, KesError> {
-            sign_tree(&key.tree, self.height, key.period, message)
-                .ok_or_else(|| inconsistent("the active leaf is erased"))
+            sign_tree(&key.tree, self.height, key.period, message).ok_or(erased_leaf(KesTree::Sum))
         }
 
         /// The key for the next period; the last period is `Exhausted`.
@@ -586,7 +606,7 @@ mod signing {
         /// The key at `target` (at or after the key's period), evolving one period at a time.
         pub fn evolve_to(&self, key: &SumKey, target: u64) -> Result<SumKey, KesError> {
             if target < key.period || target >= self.total_periods() {
-                return Err(KesError::PeriodOutOfRange { period: target, total: self.total_periods() });
+                return Err(out_of_range(target, key.period, self.total_periods()));
             }
             let mut k = key.clone();
             while k.period < target {
@@ -634,7 +654,7 @@ mod signing {
             let sub = self.ops.generate(&sub_seed, self.sub_height);
             let sig =
                 sign_tree(super_tree, self.super_height, super_period, &self.ops.product_message(&self.ops.root(&sub)))
-                    .ok_or_else(|| inconsistent("the super leaf is erased"))?;
+                    .ok_or(erased_leaf(KesTree::Super))?;
             Ok(ProductKey {
                 super_tree: erase_active_leaf(super_tree),
                 sub_tree: sub,
@@ -668,8 +688,7 @@ mod signing {
         /// `superSig || subRoot || subSig`.
         pub fn sign(&self, key: &ProductKey, message: &[u8]) -> Result<Vec<u8>, KesError> {
             let t_sub = key.period.checked_rem(self.sub_periods()).unwrap_or(0);
-            let sub = sign_tree(&key.sub_tree, self.sub_height, t_sub, message)
-                .ok_or_else(|| inconsistent("the sub leaf is erased"))?;
+            let sub = sign_tree(&key.sub_tree, self.sub_height, t_sub, message).ok_or(erased_leaf(KesTree::Sub))?;
             Ok(super::super::util::concat(&[&key.super_sig, &self.ops.root(&key.sub_tree), &sub]))
         }
 
@@ -694,7 +713,7 @@ mod signing {
         /// Loads an encoded key at `period`; also checks that `superSig` certifies the sub tree.
         pub fn load(&self, raw: &[u8], period: u64) -> Result<ProductKey, KesError> {
             if raw.len() != self.key_length() {
-                return Err(malformed("KES key", self.key_length(), raw.len()));
+                return Err(malformed(KesSubject::SigningKey, self.key_length(), raw.len()));
             }
             check_period(period, self.total_periods())?;
             let t_sup = period.checked_shr(self.sub_height).unwrap_or(0);
@@ -702,8 +721,8 @@ mod signing {
             let (sup_raw, rest) = raw.split_at(encoded_length(self.ops, self.super_height));
             let (sub_raw, rest) = rest.split_at(encoded_length(self.ops, self.sub_height));
             let (next, sig) = rest.split_at(32);
-            let sup = self.ops.decode(sup_raw, self.super_height, t_sup, true)?;
-            let sub = self.ops.decode(sub_raw, self.sub_height, t_sub, false)?;
+            let sup = self.ops.decode(sup_raw, self.super_height, t_sup, Some(KesTree::Super))?;
+            let sub = self.ops.decode(sub_raw, self.sub_height, t_sub, None)?;
             if !self.ops.verify(
                 &self.ops.root(&sup),
                 self.super_height,
@@ -711,16 +730,16 @@ mod signing {
                 &self.ops.product_message(&self.ops.root(&sub)),
                 sig,
             ) {
-                return Err(inconsistent("the super signature does not certify the sub tree"));
+                return Err(inconsistent(KesInconsistency::UncertifiedSubtree));
             }
-            let next_seed = Zeroizing::new(next.try_into().map_err(|_| inconsistent("short chain seed"))?);
+            let next_seed = Zeroizing::new(next.try_into().map_err(|_| truncated(KesKeyPart::ChainSeed))?);
             Ok(ProductKey { super_tree: sup, sub_tree: sub, next_seed, super_sig: sig.to_vec(), period })
         }
 
         /// The key at `target` (at or after the key's period), evolving one period at a time.
         pub fn evolve_to(&self, key: &ProductKey, target: u64) -> Result<ProductKey, KesError> {
             if target < key.period || target >= self.total_periods() {
-                return Err(KesError::PeriodOutOfRange { period: target, total: self.total_periods() });
+                return Err(out_of_range(target, key.period, self.total_periods()));
             }
             let mut k = key.clone();
             while k.period < target {
@@ -813,7 +832,7 @@ mod signing {
         let Some(d1) = d.checked_sub(1) else {
             return Ok(None);
         };
-        let (inner, r1, vk0, vk1) = parts(sk, d1).ok_or_else(|| inconsistent("short key"))?;
+        let (inner, r1, vk0, vk1) = parts(sk, d1).ok_or(truncated(KesKeyPart::Node))?;
         let h = half(d);
         let next = t.saturating_add(1);
         let rebuild = |inner: Zeroizing<Vec<u8>>, r1: &[u8]| {
@@ -828,7 +847,7 @@ mod signing {
             Ordering::Equal => {
                 let right = cardano_gen(r1, d1);
                 if cardano_vk(&right, d1) != vk1 {
-                    return Err(inconsistent(format!("r1 at depth {d} does not match vk1")));
+                    return Err(inconsistent(KesInconsistency::RightSeed { height: d }));
                 }
                 Ok(Some(rebuild(right, &ZERO32)))
             }
@@ -841,13 +860,13 @@ mod signing {
         let Some(d1) = d.checked_sub(1) else {
             return Ok(());
         };
-        let (inner, r1, vk0, vk1) = parts(sk, d1).ok_or_else(|| inconsistent("short key"))?;
+        let (inner, r1, vk0, vk1) = parts(sk, d1).ok_or(truncated(KesKeyPart::Node))?;
         let h = half(d);
         if (t >= h) != (r1 == ZERO32) {
-            return Err(inconsistent(format!("r1 state does not match period {t} at depth {d}")));
+            return Err(inconsistent(KesInconsistency::RightSeedState { period: t, height: d }));
         }
         if cardano_vk(inner, d1) != if t < h { vk0 } else { vk1 } {
-            return Err(inconsistent(format!("active subtree does not match its vk at depth {d}")));
+            return Err(inconsistent(KesInconsistency::ActiveSubtree { height: d }));
         }
         cardano_check(inner, d1, t.checked_rem(h).unwrap_or(0))
     }
@@ -861,7 +880,7 @@ mod signing {
         /// Loads a raw key at the period the caller knows it to be at.
         pub fn load(&self, raw: &[u8], period: u64) -> Result<CardanoKey, KesError> {
             if raw.len() != self.signing_key_length() {
-                return Err(malformed("KES signing key", self.signing_key_length(), raw.len()));
+                return Err(malformed(KesSubject::SigningKey, self.signing_key_length(), raw.len()));
             }
             check_period(period, self.total_periods())?;
             cardano_check(raw, self.depth, period)?;
@@ -888,7 +907,7 @@ mod signing {
         /// The key at `target` (at or after the key's period), evolving one period at a time.
         pub fn evolve_to(&self, key: &CardanoKey, target: u64) -> Result<CardanoKey, KesError> {
             if target < key.period || target >= self.total_periods() {
-                return Err(KesError::PeriodOutOfRange { period: target, total: self.total_periods() });
+                return Err(out_of_range(target, key.period, self.total_periods()));
             }
             let mut k = key.clone();
             while k.period < target {

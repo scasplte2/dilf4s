@@ -17,7 +17,7 @@ import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { ownCopy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, malformed, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
+import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, pairingIsOne, word, WORD_BYTES, wrongWidth, type G1Point, type G2Point, type ZkError } from "./bn254.js";
 import { expectedAt, readArray, readPair } from "./check.js";
 
 export { G1_BYTES, G2_BYTES, WORD_BYTES, type ZkError } from "./bn254.js";
@@ -27,7 +27,7 @@ const R = bn254.fields.Fr.ORDER;
 
 /** A G1 point from its 64 bytes; anything else is a refusal. */
 function decodeG1(bytes: Uint8Array): Result<G1Point, ZkError | TypeMismatch> {
-  const b = exact(bytes, G1_BYTES, "a G1 point");
+  const b = exact(bytes, G1_BYTES, "g1Point");
   return b.ok ? g1Of(b.value) : b;
 }
 
@@ -43,7 +43,7 @@ export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | 
 export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
   const point = decodeG1(p);
   if (!point.ok) return point;
-  const scalar = exact(k, WORD_BYTES, "a scalar");
+  const scalar = exact(k, WORD_BYTES, "scalar");
   if (!scalar.ok) return scalar;
   // reduced below r, as multiplyUnsafe requires; zero gives the identity
   return ok(encodeG1(point.value.multiplyUnsafe(word(scalar.value, 0) % R)));
@@ -67,9 +67,9 @@ export function pairing(pairs: readonly (readonly [Uint8Array, Uint8Array])[]): 
   if (!given.ok) return given;
   const points: (readonly [G1Point, G2Point])[] = [];
   for (const [a, b] of given.value) {
-    const g1 = typeof a === "number" || a.length !== G1_BYTES ? malformed(`a G1 point must be ${G1_BYTES.toString()} bytes, got ${(typeof a === "number" ? a : a.length).toString()}`) : g1Of(a);
+    const g1 = typeof a === "number" || a.length !== G1_BYTES ? wrongWidth("g1Point", G1_BYTES, typeof a === "number" ? a : a.length) : g1Of(a);
     if (!g1.ok) return g1;
-    const g2 = typeof b === "number" || b.length !== G2_BYTES ? malformed(`a G2 point must be ${G2_BYTES.toString()} bytes, got ${(typeof b === "number" ? b : b.length).toString()}`) : g2Of(b);
+    const g2 = typeof b === "number" || b.length !== G2_BYTES ? wrongWidth("g2Point", G2_BYTES, typeof b === "number" ? b : b.length) : g2Of(b);
     if (!g2.ok) return g2;
     points.push([g1.value, g2.value]);
   }
