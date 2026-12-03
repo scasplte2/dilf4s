@@ -96,7 +96,7 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(excluded).toEqual({ refusal: 237, scope: 2761, longNumber: 36 });
+    expect(excluded).toEqual({ refusal: 240, scope: 2764, longNumber: 36 });
     expect(checked, "cases rerun on machine-built arguments").toBe(401);
   });
 });
