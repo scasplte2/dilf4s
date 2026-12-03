@@ -550,7 +550,7 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
             },
         })
     );
-    // and a depth of 33219 bits is refused by its range, reported saturated to 64 bits, before any sibling is read
+    // and a depth of 33219 bits is refused by its range, named by its bit length, before any sibling is read
     let deep = eval(
         &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", 0, ["{zero}"], {{"var": "n"}}]}}"#),
         &obj(vec![("n", huge)]),
@@ -560,7 +560,9 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         Err(JlvmError::Crypto {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
-                cause: Box::new(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } }),
+                cause: Box::new(CryptoCause::PoseidonMerkle {
+                    error: PoseidonMerkleError::Depth { negative: false, depth_bits: 33219 }
+                }),
                 role: Role::Depth,
             },
         })
@@ -756,7 +758,7 @@ fn the_backend_checks_the_depth_before_the_index() {
     );
     assert_eq!(
         cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[&[0xff; 32]], 0)),
-        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: 0 } })
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { negative: false, depth_bits: 0 } })
     );
     assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1), Ok(false));
 }

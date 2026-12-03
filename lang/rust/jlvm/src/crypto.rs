@@ -491,12 +491,13 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let refused = |error: PoseidonMerkleError, role: Role| {
         JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(CryptoCause::PoseidonMerkle { error }), role })
     };
-    // decided on the borrowed integer, never rendered beyond 64 bits: a depth outside i64 is reported saturated
+    // decided on the borrowed integer, never rendered: a depth out of range is named by its sign and bit length
     let depth = match depth_i.to_usize() {
         Some(d) if (1..=MAX_PMT_DEPTH).contains(&d) => d,
         _ => {
-            let saturated = depth_i.to_i64().unwrap_or(if depth_i.is_negative() { i64::MIN } else { i64::MAX });
-            return Err(refused(PoseidonMerkleError::Depth { depth: saturated }, Role::Depth));
+            let error =
+                PoseidonMerkleError::Depth { negative: depth_i.is_negative(), depth_bits: depth_i.bit_length() };
+            return Err(refused(error, Role::Depth));
         }
     };
     let count = raw.items().len();

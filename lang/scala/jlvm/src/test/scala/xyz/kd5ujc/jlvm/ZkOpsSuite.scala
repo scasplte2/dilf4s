@@ -256,19 +256,20 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(1L, 0L)), run(Op.PmtVerify, rootV, rootV, zero, a(), CInt(1))))
       .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(1L, 2L)), run(Op.PmtVerify, rootV, one, zero, a(two, two), CInt(1))))
       // the depth's range comes before the path's length, which comes before any sibling is read
-      .and(List(0L, -1L, ZkOps.MaxSiblings + 1L).foldMap { d =>
-        expect.same(pmtRefusal(Role.Depth, Depth(d)), run(Op.PmtVerify, rootV, one, zero, a(notASibling), CInt(d)))
+      .and(List((0L, false, 0L), (-1L, true, 0L), (ZkOps.MaxSiblings + 1L, false, 9L)).foldMap {
+        case (d, negative, bits) =>
+          expect.same(pmtRefusal(Role.Depth, Depth(negative, bits)), run(Op.PmtVerify, rootV, one, zero, a(notASibling), CInt(d)))
       })
       .and(
         expect.same(
-          pmtRefusal(Role.Depth, Depth(Long.MaxValue)),
-          // a depth beyond 64 bits is named by the nearest 64-bit value
+          pmtRefusal(Role.Depth, Depth(false, 101L)),
+          // a depth beyond 64 bits is named by its bit length, never by its value
           run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(BigInt(1) << 100))
         )
       )
       .and(
         expect.same(
-          pmtRefusal(Role.Depth, Depth(Long.MinValue)),
+          pmtRefusal(Role.Depth, Depth(true, 100L)),
           run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(-(BigInt(1) << 100)))
         )
       )

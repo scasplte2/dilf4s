@@ -49,7 +49,7 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
       .same(Some(Fr.Zero), z.headOption)
       .and(expect(z.sliding(2).forall { case Vector(a, b) => Poseidon.compress(a, a) == b; case _ => false }))
       .and(expect.same(z.last, tree0.root))
-      .and(expect.same(Left(PoseidonMerkleError.Depth(0L)), PoseidonMerkleTree.empty(0)))
+      .and(expect.same(Left(PoseidonMerkleError.Depth(false, 0L)), PoseidonMerkleTree.empty(0)))
   }
 
   test("inclusion proofs verify, the root is order-independent, and tampering is rejected") {
@@ -113,9 +113,10 @@ object PoseidonMerkleTreeSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(2L, 3L)), PoseidonMerkleTree.verifyInclusion(l, long, t.root, 2)))
       .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(1L, 2L)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, 1)))
       .and(expect.same(Left(PoseidonMerkleError.DepthMismatch(2L, 1L)), PoseidonMerkleTree.verifyAbsence(short, t.root, 2)))
-      // the depth's range is checked before the path's length
-      .and(List(0, -1, PoseidonMerkleTree.MaxDepth + 1, Int.MinValue).foldMap { d =>
-        expect.same(Left(PoseidonMerkleError.Depth(d.toLong)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, d))
+      // the depth's range is checked before the path's length; the refusal names the depth by its sign and bit length
+      .and(List((0, false, 0L), (-1, true, 0L), (PoseidonMerkleTree.MaxDepth + 1, false, 9L), (Int.MinValue, true, 31L)).foldMap {
+        case (d, negative, bits) =>
+          expect.same(Left(PoseidonMerkleError.Depth(negative, bits)), PoseidonMerkleTree.verifyInclusion(l, full, t.root, d))
       })
       .and(
         expect

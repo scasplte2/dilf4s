@@ -141,11 +141,11 @@ public class TypeMismatchTest {
         err(Poseidon.verifyInclusion(BigInteger.ONE, new Poseidon.MerkleProof(BigInteger.ZERO, nullSiblings), BigInteger.ONE, 3), "a path of two for depth 3")
       ),
       () -> assertEquals(
-        new PoseidonMerkleError.Depth(0),
+        new PoseidonMerkleError.Depth(false, 0),
         err(Poseidon.verifyAbsence(new Poseidon.MerkleProof(BigInteger.ZERO, nullSiblings), BigInteger.ONE, 0), "depth 0")
       ),
-      () -> assertEquals(new PoseidonMerkleError.Depth(0), err(Poseidon.treeRoot(0, nullEntries), "a tree of depth 0")),
-      () -> assertEquals(new PoseidonMerkleError.Depth(0), err(Poseidon.treeProof(0, nullEntries, BigInteger.ONE), "a proof in a tree of depth 0")),
+      () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.treeRoot(0, nullEntries), "a tree of depth 0")),
+      () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.treeProof(0, nullEntries, BigInteger.ONE), "a proof in a tree of depth 0")),
       () -> assertEquals(new PoseidonMerkleError.Position(2, 1), err(Poseidon.treeProof(1, nullEntries, BigInteger.TWO), "position 2 of depth 1")),
       () -> assertEquals(
         new MerkleError.IndexOutOfRange(BigInteger.TWO, BigInteger.ONE),

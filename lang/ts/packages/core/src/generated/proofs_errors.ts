@@ -180,9 +180,9 @@ export const MerkleHead: c.Codec<MerkleHead> = c.union<MerkleHead>("MerkleHead",
 /**
  * `merkle-position` (`shared/schemas/proofs-errors.cddl`).
  *
- * A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
- * than 64 bits in TypeScript (a bigint, saturated at the signed 64-bit range before it is held), so every SDK holds it
- * exactly (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+ * A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
+ * and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+ * TypeScript takes a signed 64-bit bigint, as the reference's `Long`, and refuses a wider one at its argument.
  */
 export type MerklePosition = bigint;
 
@@ -355,11 +355,19 @@ export type PoseidonMerkleError =
       /** The depth: the number of siblings, or the tree's depth. */
       readonly depth: number;
     }
-  /** A tree depth outside 1 to PoseidonMaxDepth. */
+  /**
+   * A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
+   * its value (conformance.md section 8).
+   */
   | {
       readonly kind: "Depth";
-      /** The depth asked for, which may be negative. */
-      readonly depth: number;
+      /** Whether the depth asked for is negative. */
+      readonly negative: boolean;
+      /**
+       * The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
+       * BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+       */
+      readonly depthBits: number;
     }
   /** A position that already holds a leaf, where an insertion needs an empty one. */
   | {
@@ -384,7 +392,7 @@ export type PoseidonMerkleError =
 
 export const PoseidonMerkleError: c.Codec<PoseidonMerkleError> = c.family<PoseidonMerkleError>("PoseidonMerkleError", {
   Position: c.record<Extract<PoseidonMerkleError, { readonly kind: "Position" }>>({ kind: c.required("kind", c.literalText("Position")), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)), depth: c.required("depth", c.safeInteger(0n, 9223372036854775807n)) }),
-  Depth: c.record<Extract<PoseidonMerkleError, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), depth: c.required("depth", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
+  Depth: c.record<Extract<PoseidonMerkleError, { readonly kind: "Depth" }>>({ kind: c.required("kind", c.literalText("Depth")), negative: c.required("negative", c.bool), depthBits: c.required("depthBits", c.safeInteger(0n, 9223372036854775807n)) }),
   OccupiedPosition: c.record<Extract<PoseidonMerkleError, { readonly kind: "OccupiedPosition" }>>({ kind: c.required("kind", c.literalText("OccupiedPosition")), positionBits: c.required("positionBits", c.safeInteger(0n, 9223372036854775807n)) }),
   Encoding: c.record<Extract<PoseidonMerkleError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), reason: c.required("reason", c.defer(() => PoseidonEncodingReason)) }),
   DepthMismatch: c.record<Extract<PoseidonMerkleError, { readonly kind: "DepthMismatch" }>>({ kind: c.required("kind", c.literalText("DepthMismatch")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),

@@ -1594,9 +1594,19 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
             reason: TypeReason::Expected { expected: &[ValueKind::Int], actual: ValueKind::Text, role: Role::Depth },
         }
     );
-    assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { depth: 0 }, Role::Depth));
-    assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { depth: 257 }, Role::Depth));
-    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { depth: -1 }, Role::Depth));
+    assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 0 }, Role::Depth));
+    assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 9 }, Role::Depth));
+    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 0 }, Role::Depth));
+    // a depth of any size is named by its sign and bit length, never saturated: 2^100 and -2^100
+    let two_100 = "1267650600228229401496703205376";
+    assert_eq!(
+        pmt(&format!(", {two_100}")),
+        refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 101 }, Role::Depth)
+    );
+    assert_eq!(
+        pmt(&format!(", -{two_100}")),
+        refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 100 }, Role::Depth)
+    );
     assert_eq!(
         pmt(", 2"),
         refused(PoseidonMerkleError::DepthMismatch { expected: 2, actual: 1 }, Role::Siblings),

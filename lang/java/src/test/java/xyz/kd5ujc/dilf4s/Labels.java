@@ -83,6 +83,69 @@ final class Labels {
     }
   }
 
+  /** The literal a proof vector's row writes for an outcome that is no refusal (every refusal is a map). */
+  enum Accepted implements V.Wire {
+    ACCEPTED("accepted");
+
+    private final String wire;
+
+    Accepted(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A check of {@code refusals_v1.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
+  enum RefusalCheck implements V.Wire {
+    VT_VALUE("vt-value"),
+    VT_CHUNK("vt-chunk"),
+    VT_DELTA("vt-delta"),
+    VT_PROOF("vt-proof"),
+    VT_STATE("vt-state"),
+    VT_HISTORICAL("vt-historical"),
+    VT_REPLICA("vt-replica"),
+    VT_COMMIT("vt-commit"),
+    MERKLE_INCLUSION("merkle-inclusion"),
+    MERKLE_CONSISTENCY("merkle-consistency"),
+    TRIE_LOOKUP("trie-lookup"),
+    POSEIDON_PROOF("poseidon-proof"),
+    MERKLE_VERIFY("merkle-verify"),
+    TRIE_VERIFY("trie-verify"),
+    TRIE_PREFIX_VERIFY("trie-prefix-verify");
+
+    private final String wire;
+
+    RefusalCheck(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** A check of {@code versioned_trie_v1.json} {@code versionErrors}. */
+  enum VtVersionCheck implements V.Wire {
+    REPLICA("replica"),
+    HISTORICAL("historical");
+
+    private final String wire;
+
+    VtVersionCheck(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
   /** A versioned-trie proof kind of {@code versioned_trie_v1.json} {@code proofs}. */
   enum VtProof implements V.Wire {
     STATE("state"),

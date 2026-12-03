@@ -3,7 +3,8 @@
 import tracemalloc
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import Final, final, get_args
+from enum import Enum
+from typing import Final, assert_never, final, get_args
 
 import pytest
 
@@ -416,22 +417,34 @@ def test_requested_versions_are_checked_before_the_proof_is_bound() -> None:
     assert vt.verify_versions(other, not_a_proof, good, None, [(short, other)]) == refused, "a claim, before decoding"
 
 
+class VersionCheck(Enum):
+    """A check of `versioned_trie_v1.json`'s `versionErrors`, read from its label once: an unknown label fails."""
+
+    REPLICA = "replica"
+    HISTORICAL = "historical"
+
+
 def version_error(c: Json) -> Json:
     """A row's refusal, under the bytes key of its width: "at" is the version itself, given to the verifier as it is
     (at width 8 the default key's decoding of it is the same version's key), so a version of another width reaches
     the verifier, which refuses it before it binds the proof."""
     vt = ok(VersionedTrie.of(ok(VersionKey.bytes(c["width"]), "key")), "profile")
-    if c["check"] == "replica":
-        replica = ok(Replica.empty(vt), "empty")
-        for d in c["deltas"]:
-            match replica.apply_delta(value_of(d)):
-                case Ok(next_replica):
-                    replica = next_replica
-                case Err(e):
-                    return e
-        return None
-    state = vt.verify_historical_key(bytes.fromhex(c["root"]), value_of(c["proof"]), bytes.fromhex(c["at"]))
-    return state.error if isinstance(state, Err) else None
+    check = VersionCheck(c["check"])
+    match check:
+        case VersionCheck.REPLICA:
+            replica = ok(Replica.empty(vt), "empty")
+            for d in c["deltas"]:
+                match replica.apply_delta(value_of(d)):
+                    case Ok(next_replica):
+                        replica = next_replica
+                    case Err(e):
+                        return e
+            return None
+        case VersionCheck.HISTORICAL:
+            state = vt.verify_historical_key(bytes.fromhex(c["root"]), value_of(c["proof"]), bytes.fromhex(c["at"]))
+            return state.error if isinstance(state, Err) else None
+        case _:
+            assert_never(check)
 
 
 def version_key(first: int, width: int) -> str:
@@ -540,9 +553,29 @@ ANY_INCLUSION: Final = ok(InclusionProof.of(TAGGED, 0, 1, []), "a proof that dec
 ANY_CONSISTENCY: Final = ok(ConsistencyProof.of(TAGGED, 0, 0, []), "a proof that decodes")
 
 
-def mode_of(m: Json | None) -> KeyMode:
-    m = m or {"fixed": 0}
+def mode_of(m: Json) -> KeyMode:
     return ok(KeyMode.fixed(m["fixed"]) if "fixed" in m else KeyMode.variable(m["variable"]), "mode")
+
+
+class Check(Enum):
+    """A check of `refusals_v1.json` (`refusal-check` of refusal-vectors.cddl), read from its label once: an unknown
+    label fails the read."""
+
+    VT_VALUE = "vt-value"
+    VT_CHUNK = "vt-chunk"
+    VT_DELTA = "vt-delta"
+    VT_PROOF = "vt-proof"
+    VT_STATE = "vt-state"
+    VT_HISTORICAL = "vt-historical"
+    VT_REPLICA = "vt-replica"
+    VT_COMMIT = "vt-commit"
+    MERKLE_INCLUSION = "merkle-inclusion"
+    MERKLE_CONSISTENCY = "merkle-consistency"
+    TRIE_LOOKUP = "trie-lookup"
+    POSEIDON_PROOF = "poseidon-proof"
+    MERKLE_VERIFY = "merkle-verify"
+    TRIE_VERIFY = "trie-verify"
+    TRIE_PREFIX_VERIFY = "trie-prefix-verify"
 
 
 FAMILIES: Final[dict[str, object]] = {
@@ -570,7 +603,7 @@ def refused(r: Ok[object] | Err[object]) -> object:
 
 def commit(c: Json) -> object:
     """`vt-commit`: each value's depth and weight alone, then the delta's weight, then each value's measured length."""
-    upserts = [(u["stateKey"], built(u["value"])) for u in c.get("batch", [])]
+    upserts = [(u["stateKey"], built(u["value"])) for u in c["batch"]]
     for k, v in upserts:
         if v.depth > VERSIONED_MAX_VALUE_DEPTH or v.weight > VERSIONED_MAX_VALUE_BYTES:
             r = VT.check_value(k, v)
@@ -590,27 +623,28 @@ def commit(c: Json) -> object:
 
 def run(c: Json) -> object:
     """A case's outcome, by its check (conformance.md section 6): Accepted, or the binding's whole refusal."""
-    match c["check"]:
-        case "vt-value":
+    check = Check(c["check"])
+    match check:
+        case Check.VT_VALUE:
             return refused(VT.check_value(c["stateKey"], built(c["input"])))
-        case "vt-chunk":
+        case Check.VT_CHUNK:
             return refused(VT.decode_chunk(bytes.fromhex(c["chunk"]) if "chunk" in c else bytes(c["zeros"])))
-        case "vt-delta":
+        case Check.VT_DELTA:
             return refused(VT.decode_delta(built(c["input"])))
-        case "vt-proof":
+        case Check.VT_PROOF:
             return refused(VT.decode_proof(built(c["input"])))
-        case "vt-state" | "vt-historical":
+        case Check.VT_STATE | Check.VT_HISTORICAL:
             # the binding parses the caller's root first, then decodes the proof
             proof, root = built(c["input"]), bytes.fromhex(c["root"])
             state = (
                 VT.verify_state(root, proof)
-                if c["check"] == "vt-state"
+                if check is Check.VT_STATE
                 else VT.verify_historical_key(root, proof, c["at"])
             )
             return refused(state.value.lookup(c["stateKey"]) if isinstance(state, Ok) else state)
-        case "vt-replica":
+        case Check.VT_REPLICA:
             replica = ok(Replica.empty(VT), "empty")
-            for d in c.get("inputs", []):
+            for d in c["inputs"]:
                 match replica.apply_delta(built(d)):
                     case Err(e):
                         return e
@@ -618,7 +652,7 @@ def run(c: Json) -> object:
                         replica = next_replica
             return Accepted()
         # cheap checks first: the caller's digests are parsed before the proof is decoded
-        case "merkle-inclusion":
+        case Check.MERKLE_INCLUSION:
             probe = merkle_check_inclusion(
                 TAGGED, bytes.fromhex(c["root"]), bytes.fromhex(c["leafHash"]), ANY_INCLUSION
             )
@@ -630,7 +664,7 @@ def run(c: Json) -> object:
             return refused(
                 merkle_check_inclusion(TAGGED, bytes.fromhex(c["root"]), bytes.fromhex(c["leafHash"]), p.value)
             )
-        case "merkle-consistency":
+        case Check.MERKLE_CONSISTENCY:
             probe = merkle_check_consistency(
                 TAGGED, bytes.fromhex(c["oldRoot"]), bytes.fromhex(c["root"]), ANY_CONSISTENCY
             )
@@ -642,53 +676,53 @@ def run(c: Json) -> object:
             return refused(
                 merkle_check_consistency(TAGGED, bytes.fromhex(c["oldRoot"]), bytes.fromhex(c["root"]), q.value)
             )
-        case "trie-lookup":
-            checked = trie_check(T, mode_of(c.get("mode")), bytes.fromhex(c["root"]), built(c["input"]))
+        case Check.TRIE_LOOKUP:
+            checked = trie_check(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), built(c["input"]))
             if isinstance(checked, Err):
                 return checked.error
             found = checked.value.lookup(bytes.fromhex(c["key"]))
             if isinstance(found, Err):
                 return found.error
             return trie_errors.NotCovered(query="key") if isinstance(found.value, NotCovered) else Accepted()
-        case "poseidon-proof":
+        case Check.POSEIDON_PROOF:
             return refused(PoseidonMerkleProof.decode(built(c["input"])))
-        case "vt-commit":
+        case Check.VT_COMMIT:
             return commit(c)
-        case "merkle-verify":
-            claim = built(c.get("claim", {"leaf": ""}))
-            return refused(merkle_verify(TAGGED, bytes.fromhex(c["root"]), c.get("size", 0), claim, built(c["input"])))
-        case "trie-verify":
+        case Check.MERKLE_VERIFY:
+            claim = built(c["claim"])
+            return refused(merkle_verify(TAGGED, bytes.fromhex(c["root"]), c["size"], claim, built(c["input"])))
+        case Check.TRIE_VERIFY:
             claimed = built(c["claim"]) if "claim" in c else None
             return refused(
                 trie_verify(
                     T,
-                    mode_of(c.get("mode")),
+                    mode_of(c["mode"]),
                     bytes.fromhex(c["root"]),
                     bytes.fromhex(c["key"]),
                     claimed,
                     built(c["input"]),
                 )
             )
-        case "trie-prefix-verify":
-            entries = [(bytes.fromhex(e["key"]), built(e["value"])) for e in c.get("entries", [])]
+        case Check.TRIE_PREFIX_VERIFY:
+            entries = [(bytes.fromhex(e["key"]), built(e["value"])) for e in c["entries"]]
             return refused(
                 trie_prefix_verify(
                     T,
-                    mode_of(c.get("mode")),
+                    mode_of(c["mode"]),
                     bytes.fromhex(c["root"]),
                     bytes.fromhex(c["prefix"]),
                     entries,
                     built(c["input"]),
                 )
             )
-    msg = f"unknown check {c['check']}"
-    raise AssertionError(msg)
+        case _:
+            assert_never(check)
 
 
 def test_every_refusal_case_gives_its_whole_outcome() -> None:
     cases = REFUSALS["cases"]
     assert len(cases) == 80, "refusal cases"
-    assert len({c["check"] for c in cases}) == 15, "a case for every check"
+    assert {Check(c["check"]) for c in cases} == set(Check), "a case for every check"
     rows = [recorded(c["outcome"]) for c in cases]
     families = (
         sum(isinstance(o, Accepted) for o in rows),

@@ -838,8 +838,9 @@ fn version_error<K: At>(key: K, c: &VtVersionErrorCase) -> VersionedTrieError {
         VtVersionCheck::Replica => {
             let mut replica = Replica::empty(vt.clone());
             c.deltas
+                .as_ref()
+                .expect("the deltas")
                 .iter()
-                .flatten()
                 .try_for_each(|d| vt.decode_delta(&value(d)).and_then(|d| replica.apply_delta(&d)))
                 .unwrap_err()
         }

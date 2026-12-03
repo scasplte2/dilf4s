@@ -132,7 +132,8 @@ object ProofFamilyWireSuite extends FunSuite {
     val element = PoseidonError.NonCanonical(255L)
     val cases: List[(PoseidonMerkleError, wire.PoseidonMerkleError)] = List(
       PoseidonMerkleError.Position(3L, 2L)     -> wire.PoseidonMerkleError.Position(3L, 2L),
-      PoseidonMerkleError.Depth(-1L)           -> wire.PoseidonMerkleError.Depth(-1L),
+      PoseidonMerkleError.Depth(true, 0L)      -> wire.PoseidonMerkleError.Depth(true, 0L),
+      PoseidonMerkleError.Depth(false, 101L)   -> wire.PoseidonMerkleError.Depth(false, 101L),
       PoseidonMerkleError.OccupiedPosition(2L) -> wire.PoseidonMerkleError.OccupiedPosition(2L),
       PoseidonMerkleError.Encoding(PoseidonMerkleError.EncodingReason.Canonical(trailing)) -> wire.PoseidonMerkleError.Encoding(
         wire.PoseidonEncodingReason.Value(canonicalValue)

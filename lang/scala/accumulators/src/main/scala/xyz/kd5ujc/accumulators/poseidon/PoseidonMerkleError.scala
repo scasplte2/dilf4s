@@ -13,7 +13,12 @@ export xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind
  */
 enum PoseidonMerkleError {
   case Position(positionBits: Long, depth: Long)
-  case Depth(depth: Long)
+
+  /**
+   * A tree depth outside `1..MaxDepth`: the depth asked for, of any size, by its sign and bit length (Java's
+   * `BigInteger.bitLength`, a negative depth's that of `-d - 1`), never its value. Build it with [[PoseidonMerkleError.depth]].
+   */
+  case Depth(negative: Boolean, depthBits: Long)
   case OccupiedPosition(positionBits: Long)
   case Encoding(reason: PoseidonMerkleError.EncodingReason)
 
@@ -22,7 +27,7 @@ enum PoseidonMerkleError {
 
   def kind: PoseidonMerkleErrorKind = this match {
     case Position(_, _)      => PoseidonMerkleErrorKind.Position
-    case Depth(_)            => PoseidonMerkleErrorKind.Depth
+    case Depth(_, _)         => PoseidonMerkleErrorKind.Depth
     case OccupiedPosition(_) => PoseidonMerkleErrorKind.OccupiedPosition
     case Encoding(_)         => PoseidonMerkleErrorKind.Encoding
     case DepthMismatch(_, _) => PoseidonMerkleErrorKind.DepthMismatch
@@ -32,15 +37,18 @@ enum PoseidonMerkleError {
   def message: String = this match {
     case Position(_, depth) if depth > PoseidonMerkleTree.MaxDepth =>
       s"$depth siblings, more than ${PoseidonMerkleTree.MaxDepth}"
-    case Position(bits, depth)           => s"a position of $bits bits is outside a tree of depth $depth"
-    case Depth(depth)                    => s"depth $depth is outside 1..${PoseidonMerkleTree.MaxDepth}"
-    case OccupiedPosition(bits)          => s"the position of $bits bits holds a leaf"
-    case Encoding(reason)                => reason.message
+    case Position(bits, depth)  => s"a position of $bits bits is outside a tree of depth $depth"
+    case Depth(negative, bits)  => s"a ${if (negative) "negative " else ""}depth of $bits bits is outside 1..${PoseidonMerkleTree.MaxDepth}"
+    case OccupiedPosition(bits) => s"the position of $bits bits holds a leaf"
+    case Encoding(reason)       => reason.message
     case DepthMismatch(expected, actual) => s"$actual siblings, where the depth is $expected"
   }
 }
 
 object PoseidonMerkleError {
+
+  /** The refusal of `depth` asked for, outside `1..MaxDepth`: its sign and bit length, from the caller's integer. */
+  def depth(depth: BigInt): PoseidonMerkleError = Depth(depth.signum < 0, depth.bitLength.toLong)
 
   /**
    * The wire views of the family and its typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native
@@ -64,7 +72,7 @@ object PoseidonMerkleError {
 
   given WireProjection[PoseidonMerkleError, wire.PoseidonMerkleError] = {
     case Position(positionBits, depth)  => wire.PoseidonMerkleError.Position(positionBits, depth)
-    case Depth(depth)                   => wire.PoseidonMerkleError.Depth(depth)
+    case Depth(negative, depthBits)     => wire.PoseidonMerkleError.Depth(negative, depthBits)
     case OccupiedPosition(positionBits) => wire.PoseidonMerkleError.OccupiedPosition(positionBits)
     case Encoding(reason) => wire.PoseidonMerkleError.Encoding(WireProjection[EncodingReason, wire.PoseidonEncodingReason].wire(reason))
     case DepthMismatch(expected, actual) => wire.PoseidonMerkleError.DepthMismatch(expected, actual)

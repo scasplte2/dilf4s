@@ -389,9 +389,18 @@ fn the_verifier_depth_binds_the_proof() {
     );
     assert_eq!(verify_absence(&full, r2, 1), Err(PoseidonMerkleError::DepthMismatch { expected: 1, actual: 2 }));
     // the depth's range is checked first, whatever the path
-    assert_eq!(verify_inclusion(l, &path(0, vec![]), l, 0), Err(PoseidonMerkleError::Depth { depth: 0 }));
-    assert_eq!(verify_inclusion(l, &full, r2, MAX_DEPTH + 1), Err(PoseidonMerkleError::Depth { depth: 257 }));
-    assert_eq!(verify_absence(&full, r2, usize::MAX), Err(PoseidonMerkleError::Depth { depth: i64::MAX }));
+    assert_eq!(
+        verify_inclusion(l, &path(0, vec![]), l, 0),
+        Err(PoseidonMerkleError::Depth { negative: false, depth_bits: 0 })
+    );
+    assert_eq!(
+        verify_inclusion(l, &full, r2, MAX_DEPTH + 1),
+        Err(PoseidonMerkleError::Depth { negative: false, depth_bits: 9 })
+    );
+    assert_eq!(
+        verify_absence(&full, r2, usize::MAX),
+        Err(PoseidonMerkleError::Depth { negative: false, depth_bits: u64::from(usize::BITS) })
+    );
     let zeros = zero_hashes(MAX_DEPTH);
     let deepest =
         PoseidonMerkleProof::new(BigUint::from(0u32), zeros[..MAX_DEPTH].iter().rev().copied().collect()).unwrap();

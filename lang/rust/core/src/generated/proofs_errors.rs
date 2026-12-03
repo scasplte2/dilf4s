@@ -601,9 +601,9 @@ impl core::fmt::Display for MerkleHead {
 
 /// `merkle-position` (`shared/schemas/proofs-errors.cddl`).
 ///
-/// A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
-/// than 64 bits in TypeScript (a bigint, saturated at the signed 64-bit range before it is held), so every SDK holds it
-/// exactly (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+/// A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
+/// and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+/// TypeScript takes a signed 64-bit bigint, as the reference's `Long`, and refuses a wider one at its argument.
 pub type MerklePosition = i128;
 
 /// The codec of [`MerklePosition`].
@@ -1178,10 +1178,14 @@ pub enum PoseidonMerkleError {
         /// The depth: the number of siblings, or the tree's depth.
         depth: u64,
     },
-    /// A tree depth outside 1 to PoseidonMaxDepth.
+    /// A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
+    /// its value (conformance.md section 8).
     Depth {
-        /// The depth asked for, which may be negative.
-        depth: i64,
+        /// Whether the depth asked for is negative.
+        negative: bool,
+        /// The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
+        /// BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+        depth_bits: u64,
     },
     /// A position that already holds a leaf, where an insertion needs an empty one.
     OccupiedPosition {
@@ -1219,7 +1223,7 @@ impl core::fmt::Display for PoseidonMerkleError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Position { position_bits: a0, depth: a1 } => write!(f, "Position (positionBits: {a0}, depth: {a1})"),
-            Self::Depth { depth: a0 } => write!(f, "Depth (depth: {a0})"),
+            Self::Depth { negative: a0, depth_bits: a1 } => write!(f, "Depth (negative: {a0}, depthBits: {a1})"),
             Self::OccupiedPosition { position_bits: a0 } => write!(f, "OccupiedPosition (positionBits: {a0})"),
             Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
             Self::DepthMismatch { expected: a0, actual: a1 } => write!(f, "DepthMismatch (expected: {a0}, actual: {a1})"),
@@ -1238,9 +1242,10 @@ impl c::Model for PoseidonMerkleError {
                 c::field("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
                 c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
-            Self::Depth { depth: a0 } => c::record([
+            Self::Depth { negative: a0, depth_bits: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Depth"), &(), inner)?,
-                c::field("depth", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("depthBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
             Self::OccupiedPosition { position_bits: a0 } => c::record([
                 c::field("kind", &c::LiteralText("OccupiedPosition"), &(), inner)?,
@@ -1267,9 +1272,10 @@ impl c::Model for PoseidonMerkleError {
                 Ok(Self::Position { position_bits: f0, depth: f1 })
             },
             1 => {
-                let fields = c::Fields::of(value, &["kind", "depth"])?;
-                let f0 = fields.required("depth", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
-                Ok(Self::Depth { depth: f0 })
+                let fields = c::Fields::of(value, &["kind", "negative", "depthBits"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("depthBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Depth { negative: f0, depth_bits: f1 })
             },
             2 => {
                 let fields = c::Fields::of(value, &["kind", "positionBits"])?;

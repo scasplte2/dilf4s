@@ -12,6 +12,7 @@ import xyz.kd5ujc.accumulators.versioned._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, Cbor}
 import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.models.proofs_errors.VersionRefusal
 import xyz.kd5ujc.models.versioned_trie_vectors.{VersionedTrieVectors, VtInvalidVersion, VtVersionKey, VtVersionKeyOutcome}
 import xyz.kd5ujc.storage.{Batch, KeyCodec, RawStore}
 
@@ -479,7 +480,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
     }
   }
 
-  test("versionKeys in versioned_trie_v1.json: the JLVM's int_to_bytes [v, 8] is each key, and its top bit the outcome") { jlvm =>
+  test("versionKeys in versioned_trie_v1.json: the JLVM's int_to_bytes [v, 8] is each key, and its top bit the whole outcome") { jlvm =>
     IO(new String(Files.readAllBytes(Paths.get("shared", "vectors", "versioned_trie_v1.json")), UTF_8)).map { text =>
       // the rows read through the generated codec: each outcome is "accepted" or the key's typed decode refusal
       val rows = get(VersionedTrieVectors.codec.decoder.decode(get(CanonicalJson.parse(text)))).versionKeys
@@ -487,17 +488,25 @@ object VersionedTrieProgramsSuite extends IOSuite {
         case VtVersionKeyOutcome.Accepted => true
         case _: VtInvalidVersion          => false
       }
-      // a key whose top bit is set is the refusal's: the version is past 2^63 - 1, and a store never commits it
+      // a key whose top bit is set holds a version past 2^63 - 1, which a store never commits: its decoding is refused
+      // as a 64-bit encoding past the long's maximum, exactly; any other key is accepted
       val topBitClear = """{"<": [{"bytes_to_int": [{"var": "k"}]}, 9223372036854775808]}"""
+      val pastTheLong: VtVersionKeyOutcome = VtInvalidVersion("InvalidVersion", VersionRefusal.EncodedRange(64L, BigInt(Long.MaxValue)))
       expect.same((6, 3), (rows.count(accepted), rows.count(r => !accepted(r)))) |+|
       rows.foldMap { r =>
         val key = ProofFixtures.hex(r.key)
+        val clear = run(jlvm, topBitClear, "k" -> CBytes(key))
+        val outcome = clear.map {
+          case CBool(true) => VtVersionKeyOutcome.Accepted: VtVersionKeyOutcome
+          case _           => pastTheLong
+        }
         expect
           .same(
             Right(CBytes(key)),
             run(jlvm, """{"int_to_bytes": [{"var": "v"}, 8]}""", "v" -> xyz.kd5ujc.core.canonical.CanonicalGens.int(r.version))
           )
-          .and(expect.same(Right(CBool(accepted(r))), run(jlvm, topBitClear, "k" -> CBytes(key))))
+          .and(expect.same(Right(CBool(accepted(r))), clear))
+          .and(expect.same(Right(r.outcome), outcome))
       }
     }
   }

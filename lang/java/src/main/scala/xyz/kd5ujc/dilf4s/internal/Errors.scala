@@ -832,8 +832,8 @@ object Errors {
     e match {
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(positionBits, depth) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Position(positionBits, depth)
-      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Depth(depth) =>
-        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Depth(depth)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Depth(negative, depthBits) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Depth(negative, depthBits)
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.OccupiedPosition(positionBits) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.OccupiedPosition(positionBits)
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(reason) =>

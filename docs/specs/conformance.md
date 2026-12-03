@@ -12,8 +12,9 @@ a refusal is compared across implementations, and how much work may come before 
 
 - Every refusal has a **kind**: the name of its case in the reference's error type (`VersionedTrieError.TooLarge` is
   `TooLarge`). A refusal that wraps another names both, outer first: `Trie.Encoding` is a versioned-trie refusal
-  carrying a trie `Encoding`. A vector records the inner one as the outer one's `cause`, by its family and kind
-  (`{"versionedTrie": "Trie", "cause": {"trie": "Encoding"}}`), never as text.
+  carrying a trie `Encoding`. A vector records the inner one whole, under the outer one's `error`
+  (`{"versionedTrie": {"kind": "Trie", "error": {"kind": "Encoding", "reason": {"kind": "TrailingRecords"}}}}`), never
+  as text.
   The store family's kinds are those of its schema (`shared/schemas/store-errors.cddl`), every reference case among
   them: a backend setting refused at open is `InvalidConfig`, its own kind.
 - Implementations must use the same kinds. A language may spell them its own way (Rust enum variants, TS `kind`
@@ -197,7 +198,8 @@ a fixed order, the same in every implementation, in three stages:
    family's `InvalidLength`, naming the argument's role. Claimed values (a leaf, a value, a listing's entries) are then
    checked in their own order (an entry's null value, then its key), and last their weight together against
    `MaxProofWeight` (`TooLarge`, before any is hashed). So `trie_verify` checks the root, the key, then the claim;
-   `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds, then the entries; `merkle_verify`
+   `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds (a JLVM argument that is not bytes; an
+   SDK's prefix and bounds are bytes, and nothing refuses them), then the entries; `merkle_verify`
    the head, then the leaf; `pmt_verify` the depth, the path's length and the index against the depth (`Position`)
    before any sibling is read as a field element (`jlvm.md` §6); a versioned-trie query the trusted root, then every
    version it names (the version asked, a range's ends, each claimed version) by its version key (`InvalidVersion`),
@@ -532,7 +534,7 @@ outcome, and `"accepted"` means every step succeeded.
 | Check | Arguments | Steps |
 |---|---|---|
 | `vt-value` | `stateKey`, `input` | `checkValue` (versioned-trie.md §4) |
-| `vt-chunk` | `zeros` | decode a snapshot chunk of that many zero bytes |
+| `vt-chunk` | `zeros` or `chunk` | decode a snapshot chunk: `zeros` zero bytes, or the bytes `chunk` |
 | `vt-delta` | `input` | decode a delta |
 | `vt-proof` | `input` | decode a proof |
 | `vt-state` | `root`, `input`, `stateKey` | the root's length (`Malformed`), decode the proof, verify the current state against `root`, look up the key |
@@ -542,10 +544,10 @@ outcome, and `"accepted"` means every step succeeded.
 | `merkle-consistency` | `oldRoot`, `root`, `input` | the old root's length, the root's length, decode the proof, check it |
 | `trie-lookup` | `mode`, `root`, `key`, `input` | the root's length, decode the proof, check it against `root` under `mode`, the key's path, look the key up |
 | `poseidon-proof` | `input` | decode the proof |
-| `merkle-verify` | `root`, `size`, `claim`, `input` | `merkle_verify`: the head (the root's length), the leaf claim's weight, decode the proof, the size, check it (tagged profile) |
+| `merkle-verify` | `root`, `size`, `claim`, `input` | `merkle_verify`: the head (the root's length, then a negative size, `Encoding` `HeadSize`), the leaf claim's weight, decode the proof, the proof's size against the head's (another is `false`), check it (tagged profile) |
 | `trie-verify` | `mode`, `root`, `key`, `claim` (absent: absence), `input` | `trie_verify`: the root's length, the key's path, the claim's weight, decode the proof, check it against `root`, look the key up |
 | `vt-commit` | `batch` | commit the batch at version 1 to an empty store: what each value's depth and weight alone refuse, the weight of the delta it would serve (no parent; the head's version key and both roots at their widths) against `MaxProofWeight`, then each value's `checkValue`. An SDK without a store checks the same, building that delta |
-| `trie-prefix-verify` | `mode`, `root`, `prefix`, `entries`, `input` | `trie_prefix_verify`: the root's length, each entry's key and value, the values' weight together, decode the proof, check it, list the prefix |
+| `trie-prefix-verify` | `mode`, `root`, `prefix`, `entries`, `input` | `trie_prefix_verify`: the root's length, each entry (its null value, then its key), the values' weight together, decode the proof, check it, list the prefix |
 
 Versioned-trie checks use the default version key (8 bytes) and SHA-256.
 
@@ -610,9 +612,9 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | JLVM warning `AmbiguousPath` | `path` | the path, previewed: long paths sharing a preview are one warning |
 | JLVM `Arithmetic` (`cat`, `join`) | `numeratorBits`, `denominatorBits` | a rational with no decimal form by its numerator's and denominator's bit lengths |
 | JLVM `Limit` `GasRange` | `bits` | a caller's gas limit over the maximum, by its bit length |
-| Poseidon `NonCanonical`, `Position`, `OccupiedPosition` | `bits`, `positionBits` (Rust: `position_bits`) | the value's or position's bit length, never the number |
+| Poseidon `NonCanonical`, `Position`, `OccupiedPosition`, `Depth` | `bits`, `positionBits`, `depthBits` (Rust: `position_bits`, `depth_bits`) | the value's, position's or asked depth's bit length (a depth's sign beside it, `negative`), never the number |
 | versioned-trie messages (`NotCovered`, `TooLarge`, `TooDeep`, `Malformed`) | `what`, `reason` | a state key or namespace previewed, in its path-segment form |
-| Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | within the signed 64-bit range, as the reference's `Long`: TypeScript saturates a wider caller value |
+| Merkle `IndexOutOfRange`, `InvalidSizes` | `index`, `size`, `oldSize`, `newSize` (`merkle-position`: Scala `BigInt`, Rust `i128`, TypeScript `bigint`) | the caller's value exactly, bounded by its 64-bit argument type (the reference's `Long`, Rust's and Python's `u64`): TypeScript refuses a bigint outside the signed 64-bit range at its argument (`TypeMismatch`, `int64`), never saturating it |
 | versioned trie `VersionNotIncreasing`, `UnknownVersion`, `CommitRewrite`, `NotRetained`, `VersionConflict` | `head`, `next`, `version`, `expected`, `actual` | a version key's full lowercase hex: at most 2048 characters, the width being the verifier's configuration (below) |
 | trie and versioned-trie `RootMismatch` (wire and text-based SDKs) | `expected` | the trusted root's hex, at the digest's width: a root of any other width is refused first, as the family's malformed kind (trie `Encoding`, versioned-trie `Malformed`; §5, "Decoding order") |
 | Scala Merkle and trie `RootMismatch`, trie `MissingNode` (Scala's versioned-trie `RootMismatch` holds optional bytes, absent as `None`) | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter. Java's `Trie.check` takes the root as bytes of any width: one of another width is `Encoding`, naming the root, before the proof is decoded |

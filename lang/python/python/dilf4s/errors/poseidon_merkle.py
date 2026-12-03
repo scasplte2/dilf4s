@@ -31,13 +31,18 @@ class Position:
 @final
 @dataclass(frozen=True, slots=True)
 class Depth:
-    """A tree depth outside 1 to PoseidonMaxDepth.
+    """A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never
+    by its value (conformance.md section 8).
 
     Attributes:
-        depth: The depth asked for, which may be negative.
+        negative: Whether the depth asked for is negative.
+        depth_bits: The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d
+            - 1 (Java's BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100
+            has 101.
     """
 
-    depth: int
+    negative: bool
+    depth_bits: int
     kind: Literal["Depth"] = field(default="Depth", init=False)
 
 

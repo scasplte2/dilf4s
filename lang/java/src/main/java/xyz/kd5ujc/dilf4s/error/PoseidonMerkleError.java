@@ -25,8 +25,14 @@ public sealed interface PoseidonMerkleError
     }
   }
 
-  /** {@code Depth}. */
-  record Depth(long depth) implements PoseidonMerkleError {
+  /**
+   * {@code Depth}: a tree depth outside {@code 1..MAX_DEPTH}, by the asked depth's sign and bit length ({@code
+   * BigInteger.bitLength}, a negative depth's that of {@code -d - 1}), never its value.
+   *
+   * @param negative whether the depth asked for is negative
+   * @param depthBits its bit length
+   */
+  record Depth(boolean negative, long depthBits) implements PoseidonMerkleError {
     @Override
     public Kind kind() {
       return Kind.DEPTH;

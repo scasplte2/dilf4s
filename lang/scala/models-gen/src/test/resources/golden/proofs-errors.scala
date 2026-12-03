@@ -460,9 +460,9 @@ object MerkleHead {
 }
 
 /**
- * A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
- * than 64 bits in TypeScript (a bigint, saturated at the signed 64-bit range before it is held), so every SDK holds it
- * exactly (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+ * A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
+ * and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+ * TypeScript takes a signed 64-bit bigint, as the reference's `Long`, and refuses a wider one at its argument.
  */
 type MerklePosition = BigInt
 
@@ -906,11 +906,13 @@ object PoseidonMerkleError {
   }
 
   /**
-   * A tree depth outside 1 to PoseidonMaxDepth.
+   * A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
+   * its value (conformance.md section 8).
    *
-   * @param depth The depth asked for, which may be negative.
+   * @param negative Whether the depth asked for is negative.
+   * @param depthBits The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
    */
-  final case class Depth(depth: Long) extends PoseidonMerkleError {
+  final case class Depth(negative: Boolean, depthBits: Long) extends PoseidonMerkleError {
     def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.Depth
   }
 
@@ -953,7 +955,8 @@ object PoseidonMerkleError {
       case a: PoseidonMerkleError.Depth =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "Depth"),
-          Codec.field("depth", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.depth)
+          Codec.field("negative", Codec.bool, a.negative),
+          Codec.field("depthBits", Codec.longIn(0L, 9223372036854775807L), a.depthBits)
         ))
       case a: PoseidonMerkleError.OccupiedPosition =>
         Codec.record(List(
@@ -979,10 +982,11 @@ object PoseidonMerkleError {
             depth <- fields$.required("depth")(using Codec.longIn(0L, 9223372036854775807L).decoder)
           } yield PoseidonMerkleError.Position(positionBits, depth)
         },
-      "Depth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "depth")) { fields$ =>
+      "Depth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "negative", "depthBits")) { fields$ =>
           for {
-            depth <- fields$.required("depth")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
-          } yield PoseidonMerkleError.Depth(depth)
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
+            depthBits <- fields$.required("depthBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonMerkleError.Depth(negative, depthBits)
         },
       "OccupiedPosition" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "positionBits")) { fields$ =>
           for {

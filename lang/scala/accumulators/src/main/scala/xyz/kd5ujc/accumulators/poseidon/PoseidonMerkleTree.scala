@@ -142,7 +142,7 @@ object PoseidonMerkleTree {
         Vector.fill(depth + 1)(TreeMap.empty[BigInt, Fr](using positions)),
         TreeMap.empty(using positions)
       ),
-      PoseidonMerkleError.Depth(depth)
+      PoseidonMerkleError.depth(BigInt(depth))
     )
 
   /** Total: the proof's position fits its depth and every value is a field element, by construction. */
@@ -159,7 +159,7 @@ object PoseidonMerkleTree {
    */
   def verifyInclusion(leaf: Fr, proof: PoseidonMerkleProof, root: Fr, depth: Int): Either[PoseidonMerkleError, Boolean] =
     for {
-      _ <- Either.cond(depth >= 1 && depth <= MaxDepth, (), PoseidonMerkleError.Depth(depth.toLong))
+      _ <- Either.cond(depth >= 1 && depth <= MaxDepth, (), PoseidonMerkleError.depth(BigInt(depth)))
       _ <- Either.cond(proof.depth == depth, (), PoseidonMerkleError.DepthMismatch(depth.toLong, proof.depth.toLong))
     } yield computeRoot(leaf, proof) == root
 

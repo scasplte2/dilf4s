@@ -1,6 +1,7 @@
 """`merkle_v1.json`, `trie_v1.json`, `poseidon_v1.json`, `zk_v1.json` and `zk_jlvm_v1.json` through the Python API."""
 
-from typing import Final, Literal, get_args
+from enum import Enum
+from typing import Final, Literal, assert_never, get_args
 
 from dilf4s import Err, Ok, Result, Value
 from dilf4s.core import Data, Preview, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
@@ -289,13 +290,28 @@ MERKLE_MALFORMED: Final = (
 """The `malformed` rows of `merkle_v1.json`, by name, in order."""
 
 
+class MerkleProofKind(Enum):
+    """The proof a `malformed` row of `merkle_v1.json` decodes, read from its label once: an unknown label fails."""
+
+    INCLUSION = "inclusion"
+    CONSISTENCY = "consistency"
+
+
 def test_merkle_malformed_rows() -> None:
     """Every row is refused exactly as the row records it whole, the reference's refusal (`MerkleVectors.scala`)."""
     assert tuple(c["name"] for c in MERKLE["malformed"]) == MERKLE_MALFORMED, "the malformed rows, and no other"
 
     def check(c: Json) -> Mismatch | None:
         form = value_of(c["cbor"])
-        got = InclusionProof.decode(TAGGED, form) if c["kind"] == "inclusion" else ConsistencyProof.decode(TAGGED, form)
+        kind = MerkleProofKind(c["kind"])
+        got: Ok[object] | Err[object]
+        match kind:
+            case MerkleProofKind.INCLUSION:
+                got = InclusionProof.decode(TAGGED, form)
+            case MerkleProofKind.CONSISTENCY:
+                got = ConsistencyProof.decode(TAGGED, form)
+            case _:
+                assert_never(kind)
         return differs(c["name"], "refusal", Err(wire(merkle_errors.MerkleError, c["error"])), got)
 
     assert failures(MERKLE["malformed"], check) == 12
@@ -584,17 +600,20 @@ def test_poseidon_verifier_depth_binds_the_proof() -> None:
     assert as_leaf == pmt_errors.DepthMismatch(expected=1, actual=0)
     assert err(poseidon_verify_absence(full, root, 1), "longer") == pmt_errors.DepthMismatch(expected=1, actual=2)
     # the depth's range first, whatever the path
-    assert err(poseidon_verify_absence(full, root, 0), "zero") == pmt_errors.Depth(depth=0)
-    assert err(poseidon_verify_absence(full, root, 257), "257") == pmt_errors.Depth(depth=257)
-    assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(depth=-1)
-    assert err(poseidon_verify_absence(full, root, 2**100), "wide") == pmt_errors.Depth(depth=2**63 - 1)
-    assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(depth=-(2**63))
+    assert err(poseidon_verify_absence(full, root, 0), "zero") == pmt_errors.Depth(negative=False, depth_bits=0)
+    assert err(poseidon_verify_absence(full, root, 257), "257") == pmt_errors.Depth(negative=False, depth_bits=9)
+    assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(negative=True, depth_bits=0)
+    assert err(poseidon_verify_absence(full, root, 2**100), "wide") == pmt_errors.Depth(negative=False, depth_bits=101)
+    # the zero hashes' depth, a uint64, by its bit length too, never saturated at 2**63 - 1
+    assert err(poseidon_zero_hashes(257), "zeros 257") == pmt_errors.Depth(negative=False, depth_bits=9)
+    assert err(poseidon_zero_hashes(2**63), "zeros 2**63") == pmt_errors.Depth(negative=False, depth_bits=64)
+    assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(negative=True, depth_bits=100)
     assert poseidon_verify_absence(full, root, untyped("2")) == mismatch(argument("integer", 2)), "the depth: an int"
     assert poseidon_verify_inclusion(0, full, root, untyped(2.0)) == mismatch(argument("integer", 3)), "nor a float"
     # the depth is checked before the leaf, the proof or the root is read
     not_a_proof = untyped("a proof")
-    assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(depth=0)
-    assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(depth=257)
+    assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(negative=False, depth_bits=0)
+    assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(negative=False, depth_bits=9)
     # the path's length comes before the leaf and the root are read
     length_first = err(poseidon_verify_inclusion(FR_MODULUS, short, FR_MODULUS, 2), "length first")
     assert length_first == pmt_errors.DepthMismatch(expected=2, actual=1)

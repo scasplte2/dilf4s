@@ -145,8 +145,9 @@ fn merkle_digest(hex: Option<&String>, subject: MerkleDigestSubject) -> Result<D
 fn commit(c: &RefusalCase) -> Option<Refused> {
     let upserts: Vec<w::VersionedTrieUpsert> = c
         .batch
+        .as_ref()
+        .expect("a batch")
         .iter()
-        .flatten()
         .map(|u| w::VersionedTrieUpsert { k: u.state_key.clone(), v: built(&u.value) })
         .collect();
     let check = |u: &w::VersionedTrieUpsert| check_value(&StateKey::parse(&u.k).unwrap(), &u.v).err();
@@ -195,8 +196,9 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
             let mut replica = Replica::empty(vt.clone());
             versioned(
                 c.inputs
+                    .as_ref()
+                    .expect("the deltas")
                     .iter()
-                    .flatten()
                     .try_for_each(|d| vt.decode_delta(&built(d)).and_then(|d| replica.apply_delta(&d))),
             )
         }
@@ -262,7 +264,7 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<Refused> {
         }
         RefusalCheck::TriePrefixVerify => {
             let entries: Vec<(Vec<u8>, Value)> =
-                c.entries.iter().flatten().map(|e| (bytes(&e.key), built(&e.value))).collect();
+                c.entries.as_ref().expect("the entries").iter().map(|e| (bytes(&e.key), built(&e.value))).collect();
             let claimed: Vec<(&[u8], &Value)> = entries.iter().map(|(k, v)| (k.as_slice(), v)).collect();
             let prefix = bytes(c.prefix.as_ref().expect("a prefix"));
             let root = bytes(c.root.as_ref().expect("a root"));

@@ -252,7 +252,7 @@ describe("each failure carries its typed reason and retained cause, and its wire
 
   it("pmt_verify's depth refusals are PoseidonMerkle's, about the depth, then about the siblings", () => {
     const depth = vector("dilf4s pmt_verify: depth binding: a 2^100 depth");
-    const outside = { kind: "PoseidonMerkle", error: { kind: "Depth", depth: Number((1n << 63n) - 1n) } } as const;
+    const outside = { kind: "PoseidonMerkle", error: { kind: "Depth", negative: false, depthBits: 101 } } as const;
     expect(depth).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Depth" } }, cause: outside });
     const longer = vector("dilf4s pmt_verify: depth binding: a path longer than the depth");
     const mismatch = { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: 1, actual: 2 } } as const;

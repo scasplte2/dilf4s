@@ -328,7 +328,7 @@ final class ProofErrorWire {
   static Map<String, Object> poseidonMerkle(PoseidonMerkleError e) {
     return switch (e) {
       case PoseidonMerkleError.Position x -> kind("Position", "positionBits", x.positionBits(), "depth", x.depth());
-      case PoseidonMerkleError.Depth x -> kind("Depth", "depth", x.depth());
+      case PoseidonMerkleError.Depth x -> kind("Depth", "negative", x.negative(), "depthBits", x.depthBits());
       case PoseidonMerkleError.OccupiedPosition x -> kind("OccupiedPosition", "positionBits", x.positionBits());
       case PoseidonMerkleError.Encoding x -> kind("Encoding", "reason", switch (x.reason()) {
         case PoseidonMerkleError.EncodingReason.Canonical r -> value(notCanonical(r.cause()));

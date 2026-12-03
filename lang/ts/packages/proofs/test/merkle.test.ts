@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { cbor, models, Value, valueCommitment } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle } from "../src/index.js";
-import { bytes, bytesValue, expectErr, expectOk, loadVectors, valueOf, hexOf } from "./vectors.js";
+import { argMismatch, bytes, bytesValue, expectErr, expectOk, loadVectors, valueOf, hexOf } from "./vectors.js";
 
 const vectors = loadVectors("merkle_v1.json", models.merkleVectors.MerkleVectors);
 const tagged = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
@@ -87,29 +87,34 @@ describe("merkle_v1.json", () => {
   });
 });
 
-// conformance.md section 8: a refusal's sizes and indices are 64-bit, as Scala's; a wider value is saturated
+// conformance.md section 8: a refusal's sizes and indices are the caller's own, exactly; a caller's is a signed 64-bit
+// bigint, as the reference's Long, and a wider one is refused at its argument, never saturated
 describe("bounded Merkle refusals", () => {
-  it("a huge index or size is not kept whole", () => {
+  const max = (1n << 63n) - 1n;
+  const int64 = (position: number) => argMismatch("int64", position);
+
+  it("a huge index or size is refused at its argument, never held", () => {
     const huge = 1n << 100_000n;
-    const max = (1n << 63n) - 1n;
-    expect(expectErr(merkle.InclusionProof.of(huge, huge, []), "huge")).toEqual({ kind: "IndexOutOfRange", index: max, size: max });
-    expect(expectErr(merkle.ConsistencyProof.of(-huge, huge, []), "huge")).toEqual({ kind: "InvalidSizes", oldSize: -max - 1n, newSize: max });
+    expect(expectErr(merkle.InclusionProof.of(huge, huge, []), "huge")).toStrictEqual(int64(0));
+    expect(expectErr(merkle.InclusionProof.of(0n, -huge, []), "huge size")).toStrictEqual(int64(1));
+    expect(expectErr(merkle.ConsistencyProof.of(-huge, huge, []), "huge")).toStrictEqual(int64(0));
+    expect(expectErr(merkle.ConsistencyProof.of(0n, huge, []), "huge new size")).toStrictEqual(int64(1));
   });
 
   it("the constructors take sizes up to 2^63 - 1, as Rust's and Scala's", () => {
-    const max = (1n << 63n) - 1n;
     expect(merkle.InclusionProof.of(max - 1n, max, []).ok).toBe(true);
-    expect(expectErr(merkle.InclusionProof.of(max, 1n << 63n, []), "past the range")).toEqual({ kind: "IndexOutOfRange", index: max, size: max });
+    expect(expectErr(merkle.InclusionProof.of(max, max, []), "the index at the size")).toEqual({ kind: "IndexOutOfRange", index: max, size: max });
+    expect(expectErr(merkle.InclusionProof.of(max, 1n << 63n, []), "past the range")).toStrictEqual(int64(1));
     expect(merkle.ConsistencyProof.of(max, max, []).ok).toBe(true);
-    expect(expectErr(merkle.ConsistencyProof.of(0n, 1n << 63n, []), "past the range")).toEqual({ kind: "InvalidSizes", oldSize: 0n, newSize: max });
+    expect(expectErr(merkle.ConsistencyProof.of(0n, 1n << 63n, []), "past the range")).toStrictEqual(int64(1));
   });
 
-  it("a refusal holds a caller's unbounded integer saturated at the signed 64-bit range, never whole", () => {
-    const max = (1n << 63n) - 1n;
-    const wide = expectErr(merkle.InclusionProof.of(1n << 100_000n, -(1n << 100_000n), []), "out of range");
-    expect(wide).toEqual({ kind: "IndexOutOfRange", index: max, size: -max - 1n });
-    const sizes = expectErr(merkle.ConsistencyProof.of(1n << 100_000n, 0n, []), "out of order");
-    expect(sizes).toEqual({ kind: "InvalidSizes", oldSize: max, newSize: 0n });
+  it("a refusal holds the caller's signed 64-bit index and size exactly", () => {
+    const min = -max - 1n;
+    expect(expectErr(merkle.InclusionProof.of(min, max, []), "out of range")).toEqual({ kind: "IndexOutOfRange", index: min, size: max });
+    expect(expectErr(merkle.InclusionProof.of(5n, 3n, []), "past the size")).toEqual({ kind: "IndexOutOfRange", index: 5n, size: 3n });
+    expect(expectErr(merkle.ConsistencyProof.of(max, 0n, []), "out of order")).toEqual({ kind: "InvalidSizes", oldSize: max, newSize: 0n });
+    expect(expectErr(merkle.ConsistencyProof.of(min, 0n, []), "negative")).toEqual({ kind: "InvalidSizes", oldSize: min, newSize: 0n });
   });
 });
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { digestFromBytes, fromHex, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, versioned } from "../src/index.js";
-import { bytes, expectOk, loadVectors, valueOf } from "./vectors.js";
+import { bytes, expectOk, loadVectors, required, valueOf } from "./vectors.js";
 
 type Case = models.refusalVectors.RefusalCase;
 type Check = models.refusalVectors.RefusalCheck;
@@ -90,7 +90,7 @@ function outcomeOf(r: Ran): Outcome | TypeMismatch {
 }
 
 const modeOf = (m: models.refusalVectors.RefusalMode | undefined): trie.KeyMode => {
-  const x = m ?? { fixed: 0n };
+  const x = required(m, "mode");
   return expectOk("fixed" in x ? trie.KeyMode.fixed(Number(x.fixed)) : trie.KeyMode.variable(Number(x.variable)), "mode");
 };
 
@@ -118,14 +118,14 @@ const vtRoot = (e: DigestRefusal): Ran =>
 
 /** The case's result, by its check (conformance.md section 6): its first refusal, or accepted. */
 function run(c: Case, rootOverride?: Uint8Array): Ran {
-  const input = (): Value => built(c.input ?? { leaf: "" });
-  const stateKey = (): versioned.StateKey => expectOk(versioned.StateKey.parse(c.stateKey ?? ""), "state key");
-  const root = (): Uint8Array => rootOverride ?? bytes(c.root ?? "");
+  const input = (): Value => built(required(c.input, "input"));
+  const stateKey = (): versioned.StateKey => expectOk(versioned.StateKey.parse(required(c.stateKey, "stateKey")), "state key");
+  const root = (): Uint8Array => rootOverride ?? bytes(required(c.root, "root"));
   switch (c.check) {
     case "vt-value":
       return vtRan(vt.checkValue(stateKey(), input()));
     case "vt-chunk":
-      return vtRan(vt.decodeChunk(c.chunk === undefined ? new Uint8Array(Number(c.zeros)) : bytes(c.chunk)));
+      return vtRan(vt.decodeChunk(c.chunk === undefined ? new Uint8Array(Number(required(c.zeros, "zeros"))) : bytes(c.chunk)));
     case "vt-delta":
       return vtRan(vt.decodeDelta(input()));
     case "vt-proof":
@@ -143,12 +143,12 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
       if (r !== undefined) return r;
       const p = vt.decodeProof(input());
       if (!p.ok) return vtRan(p);
-      const s = vt.verifyHistoricalKey(root(), p.value, c.at ?? 0n);
+      const s = vt.verifyHistoricalKey(root(), p.value, required(c.at, "at"));
       return vtRan(s.ok ? s.value.lookup(stateKey()) : s);
     }
     case "vt-replica": {
       let replica = expectOk(versioned.Replica.empty(vt), "Replica.empty");
-      for (const d of c.inputs ?? []) {
+      for (const d of required(c.inputs, "inputs")) {
         const delta = vt.decodeDelta(built(d));
         if (!delta.ok) return vtRan(delta);
         const next = replica.applyDelta(delta.value);
@@ -159,17 +159,17 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
     }
     case "merkle-inclusion": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
-      const r = unparsed(root(), merkleDigest({ kind: "Root" })) ?? unparsed(bytes(c.leafHash ?? ""), merkleDigest({ kind: "LeafHash" }));
+      const r = unparsed(root(), merkleDigest({ kind: "Root" })) ?? unparsed(bytes(required(c.leafHash, "leafHash")), merkleDigest({ kind: "LeafHash" }));
       if (r !== undefined) return r;
       const p = merkle.InclusionProof.decode(hashing, input());
-      return merkleRan(p.ok ? merkle.checkInclusion(hashing, root(), bytes(c.leafHash ?? ""), p.value) : p);
+      return merkleRan(p.ok ? merkle.checkInclusion(hashing, root(), bytes(required(c.leafHash, "leafHash")), p.value) : p);
     }
     case "merkle-consistency": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
-      const r = unparsed(bytes(c.oldRoot ?? ""), merkleDigest({ kind: "OldRoot" })) ?? unparsed(root(), merkleDigest({ kind: "NewRoot" }));
+      const r = unparsed(bytes(required(c.oldRoot, "oldRoot")), merkleDigest({ kind: "OldRoot" })) ?? unparsed(root(), merkleDigest({ kind: "NewRoot" }));
       if (r !== undefined) return r;
       const p = merkle.ConsistencyProof.decode(hashing, input());
-      return merkleRan(p.ok ? merkle.checkConsistency(hashing, bytes(c.oldRoot ?? ""), root(), p.value) : p);
+      return merkleRan(p.ok ? merkle.checkConsistency(hashing, bytes(required(c.oldRoot, "oldRoot")), root(), p.value) : p);
     }
     case "trie-lookup": {
       const mode = modeOf(c.mode);
@@ -180,7 +180,7 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
       if (!p.ok) return trieRan(p);
       const verified = trie.check(hashing, mode, root(), p.value);
       if (!verified.ok) return trieRan(verified);
-      const found = verified.value.lookup(bytes(c.key ?? ""));
+      const found = verified.value.lookup(bytes(required(c.key, "key")));
       if (!found.ok) return trieRan(found);
       // the lookup's own NotCovered answer is the check's refusal (trie_verify's for a key)
       return found.value.kind === "notCovered" ? { kind: "refused", family: "trie", error: { kind: "NotCovered", query: "key" } } : ACCEPTED;
@@ -189,7 +189,7 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
       // the reference store's refusals before it writes, reproduced (this SDK has no store): what each value's depth and
       // weight alone refuse, then the weight of the delta it would serve at version 1 (no parent; the head's version
       // key and roots at their widths), `TooLarge` of the delta, then each value's measured length
-      const upserts: models.versionedTrie.VersionedTrieUpsert[] = (c.batch ?? []).map((u) => ({ k: u.stateKey, v: built(u.value) }));
+      const upserts: models.versionedTrie.VersionedTrieUpsert[] = required(c.batch, "batch").map((u) => ({ k: u.stateKey, v: built(u.value) }));
       for (const u of upserts.filter((x) => x.v.depth > versioned.MAX_VALUE_DEPTH || x.v.weight > BigInt(versioned.MAX_VALUE_BYTES))) {
         const deep = vt.checkValue(expectOk(versioned.StateKey.parse(u.k), "state key"), u.v);
         if (!deep.ok) return vtRan(deep);
@@ -205,16 +205,16 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
     }
     case "merkle-verify": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
-      const head = { root: root(), size: c.size ?? 0n };
-      return merkleRan(merkle.merkleVerify(hashing, head, built(c.claim ?? { leaf: "" }), input()));
+      const head = { root: root(), size: required(c.size, "size") };
+      return merkleRan(merkle.merkleVerify(hashing, head, built(required(c.claim, "claim")), input()));
     }
     case "trie-verify": {
       const claim = c.claim === undefined ? null : built(c.claim);
-      return trieRan(trie.trieVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(c.key ?? ""), claim, input()));
+      return trieRan(trie.trieVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.key, "key")), claim, input()));
     }
     case "trie-prefix-verify": {
-      const entries: readonly trie.ClaimedEntry[] = (c.entries ?? []).map((e) => [bytes(e.key), built(e.value)] as const);
-      return trieRan(trie.triePrefixVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(c.prefix ?? ""), entries, input()));
+      const entries: readonly trie.ClaimedEntry[] = required(c.entries, "entries").map((e) => [bytes(e.key), built(e.value)] as const);
+      return trieRan(trie.triePrefixVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(required(c.prefix, "prefix")), entries, input()));
     }
     case "poseidon-proof":
       return poseidonRan(poseidon.PoseidonMerkleProof.decode(input()));
@@ -310,7 +310,7 @@ describe("refusals_v1.json", { timeout: 120_000 }, () => {
     const huge = new Uint8Array(new SharedArrayBuffer(64 << 20));
     for (const c of pinned) {
       expect(c.outcome, `${c.name}: the row refuses its root`).toEqual(rootRefusal(c.check, 31));
-      const long = Uint8Array.from([...bytes(c.root ?? ""), 0, 0]);
+      const long = Uint8Array.from([...bytes(required(c.root, "root")), 0, 0]);
       expect(outcomeOf(run(c, long)), `${c.name}, 33 bytes`).toEqual(rootRefusal(c.check, 33));
       const before = process.memoryUsage().arrayBuffers;
       expect(outcomeOf(run(c, huge)), `${c.name}, 64 MiB`).toEqual(rootRefusal(c.check, huge.length));

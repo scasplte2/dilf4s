@@ -66,10 +66,20 @@ The proof families' rows (`refusals_v1.json`, the `malformed` rows of `merkle_v1
 `versioned_trie_v1.json`'s outcomes, state keys' included) hold each refusal whole, and every SDK compares its own
 refusal with the row whole, with each section's exact row count: Scala through each family's `WireProjection`, Rust
 and TypeScript through the generated codec, Python as its dataclasses (`tests/test_proofs_vectors.py`,
-`tests/test_versioned_vectors.py`), Java as its records (`ProofErrorWire`, in `ProofVectorsTest`; the binding runs the
-`malformed`, `stateKeys`, `namespaces` and `versionKeys` rows, not `refusals_v1.json` or `stateKeyBytes`). Python has
-no call that decodes a version key alone, so its `versionKeys` rows decode the key as a head's version. Writing the
-rows whole exposed no divergence.
+`tests/test_versioned_vectors.py`), Java as its records (`ProofErrorWire`, in `ProofVectorsTest`). Python has no call that decodes a version key alone,
+so its `versionKeys` rows decode the key as a head's version. Writing the rows whole exposed no divergence.
+
+The Java binding runs the rows it has calls for and counts the rest, exactly, by why it leaves them out: of
+`refusals_v1.json`'s 80 cases it runs 52, every case of `vt-proof` (decoded by `VersionedTrie.verifyState` before it
+binds the proof to a root), `vt-state`, `vt-historical`, `trie-lookup`, `poseidon-proof`, `merkle-verify`,
+`trie-verify` and `trie-prefix-verify`, and 7 of the 14 `merkle-inclusion` and `merkle-consistency` cases. It has no
+call for `vt-value`, `vt-chunk`, `vt-delta`, `vt-replica` or `vt-commit` (21 cases). Of the Merkle cases it leaves
+out 7, by exact name (`ProofVectorsTest.MERKLE_GAPS`): 3 it answers `false` (`InvalidProof`, `RootMismatch`), and 4
+whose proof it decodes, in a call of its own, before its verifier is given the caller's mis-sized digest. Scala's
+replay (`lang/scala/accumulators/t/RefusalVectors.scala:1189`) checks each of the 28 left out whole. It takes a state
+key as text, so of the 8 `stateKeyBytes` rows it runs the 5 that are UTF-8 and leaves out the 3 that are not (two
+`NotUtf8`, and one `TooLong`, its length checked first). It names a version by a `long` and has no replica, so of the 8 `versionErrors` rows it runs the one
+historical row at width 8 and leaves out the other 7, by name and recorded refusal.
 
 **SP1 guest.** `rs/zk/host/tests/guest_matches_native.rs` runs families of cases inside an SP1 v6 guest (execute mode
 only) and compares each with native Rust. The Rust cells below say "guest:" for what it covers. The guest is built
@@ -143,7 +153,7 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 |---|---|---|---|
 | `leaves` (8), `leafHashes` (8), `trees` (9): roots, inclusion and consistency proofs, both profiles | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188` | gated, `rs/proofs/tests/merkle.rs:88`. Guest: none (only JLVM `merkle_*` cases) | gated, `ts/proofs/test/merkle.test.ts:31`; tagged roots are built from the fixtures' `leafHashes`, RFC 6962 ones from the raw `leaves`, and the committed inclusion and consistency proofs are decoded and verified against them; Rust checks each raw leaf against its recorded tagged hash (`rs/proofs/tests/merkle.rs:96`), and Scala writes each tagged hash from the raw leaf when it regenerates the vectors (`lang/scala/accumulators/t/merkle/MerkleVectors.scala:159`) |
 | `valueCommitments` (12): `commit(v)` | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:188` | gated, `rs/proofs/tests/merkle.rs:142`; `rs/core/tests/conformance.rs:370` | gated, `ts/proofs/test/merkle.test.ts:74`; `ts/core/test/conformance.test.ts:175` |
-| `malformed` (12): each `MerkleError` whole | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:189`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/merkle.rs:407`. Coverage: `rs/proofs/tests/refusals.rs:399` | gated, `ts/proofs/test/merkle.test.ts:212`. Coverage: `ts/proofs/test/refusals.test.ts:329` |
+| `malformed` (12): each `MerkleError` whole | gated, `lang/scala/accumulators/t/merkle/MerkleVectors.scala:189`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/merkle.rs:407`. Coverage: `rs/proofs/tests/refusals.rs:401` | gated, `ts/proofs/test/merkle.test.ts:212`. Coverage: `ts/proofs/test/refusals.test.ts:329` |
 
 ### `poseidon_v1.json` (`zk.md` §3, §4)
 
@@ -157,7 +167,7 @@ preview, in order, and Scala, Rust, TS and the guest compare them exactly (GAP-1
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `cases` (80): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes, each refusal whole | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1180`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1189`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172`, row families at `:161` | gated, `rs/proofs/tests/refusals.rs:355`. Coverage: `:399` | gated, `ts/proofs/test/refusals.test.ts:286`. Coverage: `:329` |
+| `cases` (80): calls to the 15 checks of `conformance.md` §6, one or more per check, and their outcomes, each refusal whole | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1180`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1189`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172`, row families at `:161` | gated, `rs/proofs/tests/refusals.rs:357`. Coverage: `:401` | gated, `ts/proofs/test/refusals.test.ts:287`. Coverage: `:329` |
 
 The checks are those of `shared/schemas/refusal-vectors.cddl`. There is no `trie-range-verify` check and no
 boolean `merkle-consistency-verify` check, so no shared vector pins the native refusal order of those two entry points.
@@ -220,7 +230,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 | `snapshot`: chunks, restore | gated | gated, `rs/proofs/tests/versioned.rs:214` | gated, `ts/proofs/test/versioned.test.ts:58` |
 | `stateKeys` (33), `stateKeyBytes` (8), `namespaces` (8): each `StateKeyError` whole | gated. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:172` | gated, `rs/proofs/tests/versioned.rs:540`. Coverage: `:581`. Schema outcome (the whole `TypeMismatch`): `rs/core/tests/conformance.rs:378` | gated, `ts/proofs/test/versioned.test.ts:89`, `:100`, `:104`. Coverage: `:108`. Schema outcome: `ts/core/test/conformance.test.ts:181` |
 | `versionKeys` (9): each key's decoding, a key past the cap refused whole (`InvalidVersion`, `EncodedRange`); a version past the cap is refused on encoding as `ValueRange` where an SDK can be given one (Rust, TypeScript, Python), pinned natively | gated | gated, `rs/proofs/tests/versioned.rs:761` | gated, `ts/proofs/test/versioned.test.ts:468` |
-| `versionErrors` (8): full-hex keys at widths 8, 32 and 1024, and at 32 and 1024 a version one byte short against a root the proof does not bind to, refused first (`InvalidVersion`, its `EncodedWidth` reason pinned whole) | gated | gated, `rs/proofs/tests/versioned.rs:890` | gated, `ts/proofs/test/versioned.test.ts:534` |
+| `versionErrors` (8): full-hex keys at widths 8, 32 and 1024, and at 32 and 1024 a version one byte short against a root the proof does not bind to, refused first (`InvalidVersion`, its `EncodedWidth` reason pinned whole) | gated | gated, `rs/proofs/tests/versioned.rs:891` | gated, `ts/proofs/test/versioned.test.ts:538` |
 
 ### `vrf_v1.json` (`vrf.md`)
 
