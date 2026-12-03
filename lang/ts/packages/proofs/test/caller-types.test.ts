@@ -411,8 +411,13 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     expect(decoded).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: decodeError } });
     expect(decoded.ok ? undefined : (decoded.error as versioned.CallerKeyRefused).cause, "the decode error, as given").toBe(decodeError);
     let reasonReads = 0;
+    let kindReads = 0;
+    // a getter that throws, were it run: the refusal comes back all the same, as no property of the error is read
     const unreadError = {
-      kind: "InvalidVersion",
+      get kind(): never {
+        kindReads++;
+        throw new Error("the key's error was read");
+      },
       get reason() {
         reasonReads++;
         return "no";
@@ -434,6 +439,7 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     expect([kept.kind, kept.reason], "CallerKey on the wire").toEqual(["InvalidVersion", { kind: "CallerKey" }]);
     expect(kept.cause, "the key's error, as given").toBe(unreadError);
     expect(reasonReads, "the key's own reason is never read").toBe(0);
+    expect(kindReads, "nor its kind").toBe(0);
     // a key delegating to one of the package's own keys has that key's typed refusal handed on: the exact frozen object
     const inner = expectOk(versioned.VersionKey.bytes(8), "bytes key");
     let given: unknown;
@@ -901,11 +907,17 @@ describe("an object or array a getter revokes while it is read is refused as a T
       "profile",
     );
     expect(revokingResult.root(finalHead)).toEqual(mismatch("expected a version key's result to be a Result of its type"));
+    // a key's own error, even a revocable one, is never read: it is the CallerKey refusal's cause, as given
+    const revocable = revokingAfterFirstRead({ kind: "TypeMismatch", reason: "r" });
     const revokingError = expectOk(
-      versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => ({ ok: false, error: revokingAfterFirstRead({ kind: "TypeMismatch", reason: "r" }) }), decode: (b) => key.decode(b) }),
+      versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => ({ ok: false, error: bad(revocable) }), decode: (b) => key.decode(b) }),
       "profile",
     );
-    expect(revokingError.root(finalHead)).toEqual(mismatch("expected a version key's result to be a Result of its type"));
+    const refused = revokingError.root(finalHead);
+    if (refused.ok) throw new Error("the key refused");
+    const kept = refused.error as versioned.CallerKeyRefused;
+    expect([kept.kind, kept.reason], "CallerKey on the wire").toEqual(["InvalidVersion", { kind: "CallerKey" }]);
+    expect(kept.cause, "the key's error, unread").toBe(revocable);
   });
 });
 

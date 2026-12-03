@@ -10,7 +10,7 @@
  * checked before it is used.
  */
 import { cbor, decodeUtf8, err, isValue, models, ok, Preview, utf8Length, type codec, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { isArrayGuarded, isArrayLength, isRevokedProxy, mint, ownBytes, ownCopy, readGuarded, REVOKED, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
+import { isArrayGuarded, isArrayLength, isRevokedProxy, mint, ownBytes, ownCopy, readGuarded, REVOKED, toHexOf } from "@kd5ujc/dilf4s-core/internal";
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
 import { decodeRefusal, invalidLength } from "./causes.js";
@@ -275,7 +275,13 @@ const invalidVersion = (reason: VersionRefusal): Result<never, VersionedTrieErro
  * of this module's and returns its refusal has that exact object handed on ({@link keyResult}). An object the caller
  * built is never handed on, whatever it holds.
  */
-const KEY_REFUSALS = new WeakMap<object, VersionedTrieError>();
+const KEY_REFUSALS = new WeakMap<object, VersionedRefusal>();
+
+/** A version of the wrong type refused by one of this module's version keys, recorded as the module's own. */
+function keyMismatch(m: TypeMismatch): Result<never, TypeMismatch> {
+  KEY_REFUSALS.set(m, m);
+  return err(m);
+}
 
 /** A refusal of one of this module's version keys: frozen, and recorded as the module's own. */
 function keyRefusal(reason: VersionRefusal): Result<never, VersionedTrieError> {
@@ -285,6 +291,9 @@ function keyRefusal(reason: VersionRefusal): Result<never, VersionedTrieError> {
   KEY_REFUSALS.set(error, error);
   return err(error);
 }
+
+/** What a key of this module refuses a decoded version by, when it is not bytes. */
+const NOT_A_UINT8ARRAY: TypeMismatch = Object.freeze(expected("a Uint8Array"));
 
 /** A key of `actual` bytes where the version key's are `width`. */
 const encodedWidth = (width: number, actual: number): Result<never, VersionedTrieError> => keyRefusal({ kind: "EncodedWidth", expected: width, actual });
@@ -298,7 +307,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
   const key: VersionKey<bigint> = Object.freeze({
     width,
     encode: (v: bigint): C<Uint8Array> => {
-      if (typeof (v as unknown) !== "bigint") return err(NOT_A_BIGINT);
+      if (typeof (v as unknown) !== "bigint") return keyMismatch(NOT_A_BIGINT);
       if (v < 0n || v > max) return keyRefusal({ kind: "ValueRange", negative: v < 0n, bits: bitsOf(v < 0n ? -v : v), maximum: max });
       const out = new Uint8Array(width);
       let x = v;
@@ -311,7 +320,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
     decode: (bytes: Uint8Array): C<bigint> => {
       // within the key's width: longer bytes are refused by their length, uncopied
       const b = ownBytes(bytes, width);
-      if (b === undefined) return err(expected("a Uint8Array"));
+      if (b === undefined) return keyMismatch(NOT_A_UINT8ARRAY);
       const got = typeof b === "number" ? b : b.length;
       if (typeof b === "number" || got !== width) return encodedWidth(width, got);
       let v = 0n;
@@ -354,7 +363,7 @@ function bytesKey(width: number): VersionKey<Uint8Array> {
   const own = (bytes: Uint8Array): C<Uint8Array> => {
     // a version read in longer than the width is kept as its length alone (ownVersion), refused here as the bytes were
     const b = Oversized.is(bytes) ? bytes.length : ownCopy(bytes, width);
-    if (b === undefined) return err(NOT_BYTES);
+    if (b === undefined) return keyMismatch(NOT_BYTES);
     const got = typeof b === "number" ? b : b.length;
     return typeof b === "number" || got !== width ? encodedWidth(width, got) : ok(b);
   };
@@ -378,19 +387,12 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
   }
   if (isOk !== false) return err(bad);
   // a refusal one of this module's own keys created (a caller's key delegating to it) is handed on as it is: that exact
-  // frozen object, found by its identity, so no property of it is read. An error the caller built is never taken for
-  // one of this module's: its kind is read once, and a TypeMismatch's reason, into a refusal of this module's; any other
-  // is the key's own (CallerKey), its error kept as the cause, as given and never read again
+  // frozen object, found by its identity, so no property of it is read. Any other error is the key's own (CallerKey),
+  // kept as the cause exactly as given: none of its properties is read, so none of its code runs
   const e: unknown = readGuarded(r, "error");
-  // asked once: the kind's getter may revoke the error, whose reason is then REVOKED, never taken for absent
-  const isError = isObject(e);
-  const own = isError ? KEY_REFUSALS.get(e) : undefined;
+  if (e === REVOKED) return err(bad);
+  const own = isObject(e) ? KEY_REFUSALS.get(e) : undefined;
   if (own !== undefined) return err(own);
-  const kind: unknown = isError ? readGuarded(e, "kind") : undefined;
-  if (e === REVOKED || kind === REVOKED) return err(bad);
-  const reason: unknown = isError && kind === "TypeMismatch" ? readGuarded(e, "reason") : undefined;
-  if (reason === REVOKED) return err(bad);
-  if (typeof reason === "string") return err(typeMismatch(reason));
   const refused: CallerKeyRefused = { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: e };
   return err(refused);
 }
