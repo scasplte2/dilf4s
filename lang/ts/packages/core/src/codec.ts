@@ -413,6 +413,25 @@ export function matching(pattern: TextPattern): Codec<string> {
   );
 }
 
+/**
+ * Text of `lo` to `hi` UTF-8 bytes matching `pattern` (`(text .size (lo..hi)) .regexp "pattern"`): the size first, so
+ * a text past it is refused by its length before the pattern reads it.
+ */
+export function sizedMatching(pattern: TextPattern, lo: number, hi: number | null): Codec<string> {
+  const sized = sizedText(lo, hi);
+  const matched = matching(pattern);
+  return leafOf(
+    (s, depth) => {
+      const t = sized.encode(s, depth);
+      return t.ok ? matched.encode(s, depth) : t;
+    },
+    (v) => {
+      const d = sized.decode(v);
+      return d.ok ? matched.decode(v) : d;
+    },
+  );
+}
+
 /** Exactly the text `literal`, as its literal type: any other value is refused, as decoding refuses it. */
 export function literalText<S extends string>(literal: S): Codec<S> {
   if (!isString(literal)) return refusing("the schema's literal is not a string", "schemaTextLiteral");

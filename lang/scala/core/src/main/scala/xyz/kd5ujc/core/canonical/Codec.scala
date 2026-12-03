@@ -130,6 +130,19 @@ object Codec {
     )
 
   /**
+   * Text of `lo` to `hi` UTF-8 bytes matching `pattern` (`(text .size (lo..hi)) .regexp "pattern"`): the size first, so
+   * a text past it is refused by its length before the pattern reads it.
+   */
+  def sizedMatching(pattern: scala.util.matching.Regex, lo: Int, hi: Option[Int]): Codec[String] = {
+    val sized = sizedText(lo, hi)
+    val matched = matching(pattern)
+    Codec(
+      s => sized.encode(s).flatMap(_ => matched.encode(s)),
+      (v: CanonicalValue) => sized.decoder.decode(v).flatMap(_ => matched.decoder.decode(v))
+    )
+  }
+
+  /**
    * A preview by its normative fields, `{"head": text, "length": uint}` (conformance.md section 8): decoded only as
    * [[Preview.of]] could have built it ([[Preview.decoded]]), its length at most [[Preview.MaxDecodedLength]].
    */

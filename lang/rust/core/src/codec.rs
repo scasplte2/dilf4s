@@ -505,6 +505,30 @@ impl Codec for Matching {
     }
 }
 
+/// Text of `lo` to `hi` UTF-8 bytes matching `pattern` (`(text .size (lo..hi)) .regexp "pattern"`): the size first,
+/// so a text past it is refused by its length before the pattern reads it.
+#[derive(Clone, Copy, Debug)]
+pub struct SizedMatching {
+    /// The pattern.
+    pub pattern: TextPattern,
+    /// The least length in bytes.
+    pub lo: usize,
+    /// The greatest length in bytes, if bounded.
+    pub hi: Option<usize>,
+}
+
+impl Codec for SizedMatching {
+    type Target = String;
+    fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
+        SizedText { lo: self.lo, hi: self.hi }.encode(value)?;
+        Matching(self.pattern).encode(value)
+    }
+    fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
+        SizedText { lo: self.lo, hi: self.hi }.decode(value)?;
+        Matching(self.pattern).decode(value)
+    }
+}
+
 /// Exactly the text `.0`; the typed value carries nothing, so a record leaves the field out.
 #[derive(Clone, Copy, Debug)]
 pub struct LiteralText(pub &'static str);
