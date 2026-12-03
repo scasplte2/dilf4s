@@ -241,8 +241,12 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
             if not carry:
                 pending.append(line)
             continue
+        # the code ends at a comment or at the line's end: a text left open leaves the rule unread
         code = CODE.match(line)
-        line = code.group(0).strip() if code else line
+        rest = line[code.end() :] if code else line
+        if rest and not rest.startswith(";"):
+            return None
+        line = line[: len(line) - len(rest)].strip()
         line = f"{carry} {line}" if carry else line
         if line.count("[") > line.count("]") or line.endswith(":"):
             carry = line

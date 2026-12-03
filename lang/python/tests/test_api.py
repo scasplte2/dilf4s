@@ -214,6 +214,11 @@ def test_the_generator_reads_a_field_over_lines_and_an_enumeration_behind_an_arr
     with pytest.raises(gen.UnreadFamily) as unread:
         gen.outputs()
     assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a field without its type, never typed as the next"
+    open_text = 'x-error = {\n  "kind": "A", "n": uint, "unterminated\n  //\n  "kind": "B"\n}\n\n'
+    (tmp_path / "x-errors.cddl").write_text(open_text + tail, encoding="utf-8")
+    with pytest.raises(gen.UnreadFamily) as unread:
+        gen.outputs()
+    assert unread.value == gen.UnreadFamily("x-errors", "x-error"), "a text left open, never cut off"
     doubled = 'x-error-kind = "A" / "B"\n\nmode = &(left: 1,, right: 2)\n'
     (tmp_path / "x-errors.cddl").write_text(schema + doubled, encoding="utf-8")
     with pytest.raises(gen.UnknownRule) as unknown:
