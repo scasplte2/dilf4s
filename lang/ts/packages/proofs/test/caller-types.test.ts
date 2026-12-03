@@ -918,6 +918,23 @@ describe("an object or array a getter revokes while it is read is refused as a T
     const kept = refused.error as versioned.CallerKeyRefused;
     expect([kept.kind, kept.reason], "CallerKey on the wire").toEqual(["InvalidVersion", { kind: "CallerKey" }]);
     expect(kept.cause, "the key's error, unread").toBe(revocable);
+    // another API's TypeMismatch a caller's key hands on is the key's own error, whatever was called before: the
+    // package's own keys refuse with objects of their own, never the argument checks' shared ones
+    const sharedMismatch = merkle.InclusionProof.of(bad("1"), 2n, []);
+    if (sharedMismatch.ok) throw new Error("not a bigint");
+    const handingOn = expectOk(
+      versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => bad(sharedMismatch), decode: (b) => key.decode(b) }),
+      "profile",
+    );
+    const before = handingOn.root(finalHead);
+    expect(versioned.VersionKey.long.encode(bad("x")), "the Long key's own mismatch").toEqual(mismatch("expected a bigint"));
+    const after = handingOn.root(finalHead);
+    for (const [r, when] of [[before, "before"], [after, "after"]] as const) {
+      if (r.ok) throw new Error("the key refused");
+      const e = r.error as versioned.CallerKeyRefused;
+      expect([e.kind, e.reason], `CallerKey ${when} the package's key refused a version`).toEqual(["InvalidVersion", { kind: "CallerKey" }]);
+      expect(e.cause, `the other API's error, as given, ${when}`).toBe(sharedMismatch.error);
+    }
   });
 });
 

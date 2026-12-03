@@ -14,7 +14,7 @@ import { isArrayGuarded, isArrayLength, isRevokedProxy, mint, ownBytes, ownCopy,
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
 import { decodeRefusal, invalidLength } from "./causes.js";
-import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredBytes, isObject, isSized, measured, NOT_A_BIGINT, NOT_A_NUMBER, NOT_A_STRING, NOT_BYTES, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
+import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredBytes, isObject, isSized, measured, NOT_A_NUMBER, NOT_A_STRING, NOT_BYTES, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
@@ -277,11 +277,20 @@ const invalidVersion = (reason: VersionRefusal): Result<never, VersionedTrieErro
  */
 const KEY_REFUSALS = new WeakMap<object, VersionedRefusal>();
 
-/** A version of the wrong type refused by one of this module's version keys, recorded as the module's own. */
-function keyMismatch(m: TypeMismatch): Result<never, TypeMismatch> {
+/**
+ * A version-of-the-wrong-type refusal of this module's version keys: an object of their own, never one shared with the
+ * package's argument checks (`NOT_A_BIGINT`), frozen and recorded as theirs once, when this module loads, so what a
+ * caller's key hands on is classified by identity alone, whatever was called before.
+ */
+function keyMismatch(reason: string): TypeMismatch {
+  const m: TypeMismatch = Object.freeze(expected(reason));
   KEY_REFUSALS.set(m, m);
-  return err(m);
+  return m;
 }
+
+/** What this module's keys refuse a version of the wrong type by: a `bigint` for the Long keys, bytes otherwise. */
+const KEY_NOT_A_BIGINT = keyMismatch("a bigint");
+const KEY_NOT_BYTES = keyMismatch("a Uint8Array");
 
 /** A refusal of one of this module's version keys: frozen, and recorded as the module's own. */
 function keyRefusal(reason: VersionRefusal): Result<never, VersionedTrieError> {
@@ -291,9 +300,6 @@ function keyRefusal(reason: VersionRefusal): Result<never, VersionedTrieError> {
   KEY_REFUSALS.set(error, error);
   return err(error);
 }
-
-/** What a key of this module refuses a decoded version by, when it is not bytes. */
-const NOT_A_UINT8ARRAY: TypeMismatch = Object.freeze(expected("a Uint8Array"));
 
 /** A key of `actual` bytes where the version key's are `width`. */
 const encodedWidth = (width: number, actual: number): Result<never, VersionedTrieError> => keyRefusal({ kind: "EncodedWidth", expected: width, actual });
@@ -307,7 +313,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
   const key: VersionKey<bigint> = Object.freeze({
     width,
     encode: (v: bigint): C<Uint8Array> => {
-      if (typeof (v as unknown) !== "bigint") return keyMismatch(NOT_A_BIGINT);
+      if (typeof (v as unknown) !== "bigint") return err(KEY_NOT_A_BIGINT);
       if (v < 0n || v > max) return keyRefusal({ kind: "ValueRange", negative: v < 0n, bits: bitsOf(v < 0n ? -v : v), maximum: max });
       const out = new Uint8Array(width);
       let x = v;
@@ -320,7 +326,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
     decode: (bytes: Uint8Array): C<bigint> => {
       // within the key's width: longer bytes are refused by their length, uncopied
       const b = ownBytes(bytes, width);
-      if (b === undefined) return keyMismatch(NOT_A_UINT8ARRAY);
+      if (b === undefined) return err(KEY_NOT_BYTES);
       const got = typeof b === "number" ? b : b.length;
       if (typeof b === "number" || got !== width) return encodedWidth(width, got);
       let v = 0n;
@@ -363,7 +369,7 @@ function bytesKey(width: number): VersionKey<Uint8Array> {
   const own = (bytes: Uint8Array): C<Uint8Array> => {
     // a version read in longer than the width is kept as its length alone (ownVersion), refused here as the bytes were
     const b = Oversized.is(bytes) ? bytes.length : ownCopy(bytes, width);
-    if (b === undefined) return keyMismatch(NOT_BYTES);
+    if (b === undefined) return err(KEY_NOT_BYTES);
     const got = typeof b === "number" ? b : b.length;
     return typeof b === "number" || got !== width ? encodedWidth(width, got) : ok(b);
   };
