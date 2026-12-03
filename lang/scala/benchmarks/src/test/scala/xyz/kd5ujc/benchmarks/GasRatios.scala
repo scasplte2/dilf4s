@@ -250,19 +250,54 @@ object GasRatios extends IOApp {
   type Refusal = JlvmError | CanonicalError | Cbor.TooLarge
 
   /**
-   * What `task` does once: an evaluation's gas used, or a number read from what the work built (the compiled program's
-   * identity hash, the decoded value's weight, the encoding's length and last byte), so every artifact is built in full
-   * and the batches sum something from each. An input is decoded or parsed (a program also compiled), as a node reads
-   * it; a result's encoded length is measured as the result charge measures it, and then it is encoded, as a node
-   * returns it.
+   * A value's digest, read in O(1) from what it holds: its kind and weight, and its size or its scalar's own content (a
+   * boolean's truth, a number's width and sign, a text's length). So a result's content, not only its existence, reaches
+   * a batch's sum: an evaluation whose value is a boolean cannot drop the comparison that chose it.
+   */
+  private[benchmarks] def digest(v: CanonicalValue): Long =
+    v.weight + (v match {
+      case CanonicalValue.CNull        => 1L
+      case CanonicalValue.CBool(b)     => if (b) 3L else 2L
+      case CanonicalValue.CInt(n)      => 5L + n.bitLength + (if (n.signum < 0) 1L else 0L)
+      case CanonicalValue.CRational(r) => 7L + r.numerator.bitLength + r.denominator.bitLength
+      case CanonicalValue.CText(t)     => 11L + t.length
+      case CanonicalValue.CBytes(b)    => 13L + b.size
+      case CanonicalValue.CArray(vs)   => 17L + vs.size
+      case m: CanonicalValue.CMap      => 19L + m.entries.size
+    })
+
+  /** An evaluation's outcome, digested: its value's [[digest]], or its error's kind. */
+  private[benchmarks] def outcome(result: Either[JlvmError, CanonicalValue]): Long =
+    result.fold(e => 23L + e.kind.ordinal, digest)
+
+  /** A compiled program's digest: its root expression's kind and size, or its literal's [[digest]]. */
+  private[benchmarks] def program(c: Compiled): Long =
+    c.program.expr match {
+      case Expr.Lit(v)          => 29L + digest(v)
+      case Expr.Var(_, _)       => 31L
+      case Expr.VarAt(_, _)     => 37L
+      case Expr.Apply(op, args) => 41L + op.ordinal + args.size
+      case Expr.Spread(op, _)   => 43L + op.ordinal
+      case Expr.Arr(items)      => 47L + items.size
+      case Expr.Obj(fields)     => 53L + fields.size
+    }
+
+  /**
+   * What `task` does once, as a number read from what the work built, so every artifact is built in full and its content
+   * reaches the batches' sum: an evaluation's gas used plus its outcome's digest ([[outcome]]); a compiled program's
+   * identity hash plus its digest ([[program]]); a decoded value's [[digest]]; an encoding's length and last byte. An
+   * input is decoded or parsed (a program also compiled), as a node reads it; a result's encoded length is measured as
+   * the result charge measures it, and then it is encoded, as a node returns it.
    */
   private[benchmarks] def perform(jlvm: Jlvm, task: Task): Either[Refusal, Long] =
     task match {
-      case Task.Evaluation(p, data) => Right(jlvm.evaluate(p, data, Map.empty, unlimited).gasUsed.value)
-      case Task.ProgramText(text)   => Parser.parse(text).flatMap(Compiled(_)).map(System.identityHashCode(_).toLong)
-      case Task.ProgramForm(bytes)  => Parser.decode(bytes).flatMap(Compiled(_)).map(System.identityHashCode(_).toLong)
-      case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(_.weight)
-      case Task.DataText(text)      => JsonSurface.parse(text).map(_.weight)
+      case Task.Evaluation(p, data) =>
+        val o = jlvm.evaluate(p, data, Map.empty, unlimited)
+        Right(o.gasUsed.value + outcome(o.result))
+      case Task.ProgramText(text)   => Parser.parse(text).flatMap(Compiled(_)).map(c => System.identityHashCode(c) + program(c))
+      case Task.ProgramForm(bytes)  => Parser.decode(bytes).flatMap(Compiled(_)).map(c => System.identityHashCode(c) + program(c))
+      case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(digest)
+      case Task.DataText(text)      => JsonSurface.parse(text).map(digest)
       case Task.Result(v) =>
         Cbor
           .encodedLengthWithin(v, Cbor.MaxEncodedBytes)
@@ -274,7 +309,6 @@ object GasRatios extends IOApp {
     perform(jlvm, c.program).flatMap(_ => perform(jlvm, c.baseline)).bimap(Error.Refused(c.c.name, _), _ => ())
 
   final case class Prepared(c: GasCase, program: Task, baseline: Task, dedup: Option[Expectation]) {
-    private def gas(jlvm: Jlvm, t: Task): Either[Error, Long] = perform(jlvm, t).leftMap(Error.Refused(c.name, _))
 
     /**
      * An evaluation's charge is its gas used net of its baseline's, plus `adjust`; any other work's is `adjust`. Outside
@@ -282,13 +316,10 @@ object GasRatios extends IOApp {
      */
     def charged(jlvm: Jlvm): Either[Error, Long] =
       (program, baseline) match {
-        case (Task.Evaluation(_, _), Task.Evaluation(_, _)) =>
-          for {
-            p     <- gas(jlvm, program)
-            b     <- gas(jlvm, baseline)
-            total <- Right(BigInt(p) - BigInt(b) + BigInt(c.adjust))
-            fits  <- Either.cond(total.isValidLong, total.toLong, Error.ChargeRange(c.name))
-          } yield fits
+        case (Task.Evaluation(p, data), Task.Evaluation(b, _)) =>
+          def gas(e: Compiled) = BigInt(jlvm.evaluate(e, data, Map.empty, unlimited).gasUsed.value)
+          val total = gas(p) - gas(b) + BigInt(c.adjust)
+          Either.cond(total.isValidLong, total.toLong, Error.ChargeRange(c.name))
         case _ => Right(c.adjust)
       }
   }
@@ -392,7 +423,7 @@ object GasRatios extends IOApp {
     }
 
   /** `n` runs of `p`, summing what each returns, or the first refusal (none after the preflight: the work is fixed). */
-  private def loop(jlvm: Jlvm, p: Task, n: Int): Either[Refusal, Long] = {
+  private[benchmarks] def loop(jlvm: Jlvm, p: Task, n: Int): Either[Refusal, Long] = {
     @tailrec def go(i: Int, sink: Long): Either[Refusal, Long] =
       if (i >= n) Right(sink)
       else
@@ -432,7 +463,7 @@ object GasRatios extends IOApp {
    * window, so every collection counted against a batch is in its time; one timed but not counted shows in the round's
    * own count as a collection between batches.
    */
-  private def batch(b: Bench, c: Prepared, p: Task, n: Int): IO[Batch] =
+  private[benchmarks] def batch(b: Bench, c: Prepared, p: Task, n: Int): IO[Batch] =
     for {
       start  <- IO.monotonic
       before <- b.collectors.count

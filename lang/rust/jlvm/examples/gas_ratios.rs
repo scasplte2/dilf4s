@@ -36,6 +36,7 @@
 extern crate alloc;
 
 use alloc::collections::BTreeMap;
+use core::cell::Cell;
 use core::num::ParseIntError;
 use std::time::Instant;
 
@@ -46,6 +47,7 @@ use dilf4s_jlvm::{
     Compiled, Config, CryptoFailure, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorKind, Native, Op, Value, decode,
     parse, parse_value,
 };
+use num_bigint::Sign;
 
 /// Each batch of a unit takes at least this many nanoseconds (`GasRatios.Target`).
 const TARGET: f64 = 2.5e5;
@@ -341,10 +343,46 @@ fn xorshift(steps: u32, seed: u64) -> u64 {
     })
 }
 
+/// The evaluator, and the batches' sums added together (`sinks`), printed when the process ends (`GasRatios.Bench`):
+/// every run's result, read from what it built, reaches output, so no run's work is dead.
 struct Bench {
     jlvm: Jlvm<Native>,
     env: BTreeMap<String, Value>,
     config: Config,
+    sinks: Cell<u64>,
+}
+
+/// A value's digest, read in O(1) from what it holds (`GasRatios.digest`): its kind and weight, and its size or its
+/// scalar's own content (a boolean's truth, a number's width and sign, a text's length). So a result's content, not
+/// only its existence, reaches a batch's sum: an evaluation whose value is a boolean cannot drop the comparison that
+/// chose it.
+fn digest(v: &Value) -> u64 {
+    let n = |x: usize| x as u64;
+    v.weight()
+        + match v {
+            Value::Null => 1,
+            Value::Bool(b) => {
+                if *b {
+                    3
+                } else {
+                    2
+                }
+            }
+            Value::Int(i) => 5 + i.as_bigint().bits() + u64::from(i.as_bigint().sign() == Sign::Minus),
+            Value::Rational(r) => 7 + r.numerator_bit_length() + r.denominator_bit_length(),
+            Value::Text(t) => 11 + n(t.as_str().len()),
+            Value::Bytes(b) => 13 + n(b.len()),
+            Value::Array(a) => 17 + n(a.len()),
+            Value::Map(m) => 19 + n(m.len()),
+        }
+}
+
+/// An evaluation's outcome, digested (`GasRatios.outcome`): its value's [`digest`], or its error's kind.
+fn outcome(result: &Result<Value, JlvmError>) -> u64 {
+    match result {
+        Ok(v) => digest(v),
+        Err(e) => 23 + e.kind() as u64,
+    }
 }
 
 /// A case with its batch sizes: its program timed over `n` evaluations, its baseline over `n_base`.
@@ -392,9 +430,10 @@ fn settle() -> f64 {
 }
 
 impl Bench {
-    /// What `task` does once (`GasRatios.perform`): an evaluation's gas used, or a number read from what the work built
-    /// (the decoded value's weight, the encoding's length and last byte), with every artifact passed through
-    /// `black_box`, so each is built in full and the batches sum something from each.
+    /// What `task` does once (`GasRatios.perform`), as a number read from what the work built, with every artifact
+    /// passed through `black_box`, so each is built in full and its content reaches the batches' sum: an evaluation's
+    /// gas used plus its outcome's digest ([`outcome`]); a decoded value's [`digest`]; an encoding's length and last
+    /// byte. A compiled program is `black_box`ed whole: its syntax tree has no O(1) public digest here.
     fn perform(&self, c: &Case, task: &Task) -> Result<u64, Refusal> {
         let compiled = |p: Compiled| {
             core::hint::black_box(&p);
@@ -402,14 +441,15 @@ impl Bench {
         };
         match task {
             Task::Evaluation(p) => {
-                Ok(self.jlvm.evaluate_compiled(p, &c.data, &self.env, &self.config).gas_used.value())
+                let o = core::hint::black_box(self.jlvm.evaluate_compiled(p, &c.data, &self.env, &self.config));
+                Ok(o.gas_used.value().wrapping_add(outcome(&o.result)))
             }
             Task::ProgramText(text) => parse(text).and_then(Compiled::new).map(compiled).map_err(Refusal::Jlvm),
             Task::ProgramForm(bytes) => decode(bytes).and_then(Compiled::new).map(compiled).map_err(Refusal::Jlvm),
             Task::DataEncoding(bytes) => {
-                cbor::decode(bytes).map(|v| core::hint::black_box(v).weight()).map_err(Refusal::Canonical)
+                cbor::decode(bytes).map(|v| digest(&core::hint::black_box(v))).map_err(Refusal::Canonical)
             }
-            Task::DataText(text) => parse_value(text).map(|v| core::hint::black_box(v).weight()).map_err(Refusal::Jlvm),
+            Task::DataText(text) => parse_value(text).map(|v| digest(&core::hint::black_box(v))).map_err(Refusal::Jlvm),
             Task::Result(v) => cbor::encoded_len_within(v, MAX_ENCODED_BYTES)
                 .and_then(|n| {
                     cbor::encode_within(v, MAX_ENCODED_BYTES).map(|e| {
@@ -435,9 +475,10 @@ impl Bench {
     /// adjustment. Outside 64 signed bits it is [`UsageError::ChargeRange`] (`GasRatios.Prepared.charged`).
     fn charged(&self, c: &Case) -> Result<i64, UsageError> {
         match (&c.program, &c.baseline) {
-            (Task::Evaluation(_), Task::Evaluation(_)) => {
-                let gas = |t| self.perform(c, t).map_err(|e| UsageError::Refused(c.name.clone(), e));
-                let total = i128::from(gas(&c.program)?) - i128::from(gas(&c.baseline)?) + i128::from(c.adjust);
+            (Task::Evaluation(p), Task::Evaluation(q)) => {
+                let gas =
+                    |e| i128::from(self.jlvm.evaluate_compiled(e, &c.data, &self.env, &self.config).gas_used.value());
+                let total = gas(p) - gas(q) + i128::from(c.adjust);
                 i64::try_from(total).map_err(|_| UsageError::ChargeRange(c.name.clone()))
             }
             _ => Ok(c.adjust),
@@ -451,9 +492,9 @@ impl Bench {
         let sink = (0..n).try_fold(0u64, |s, _| self.perform(c, p).map(|v| s.wrapping_add(v)));
         let ns = start.elapsed().as_nanos() as f64;
         match sink {
-            Ok(sink) => core::hint::black_box(sink),
+            Ok(sink) => self.sinks.set(self.sinks.get().wrapping_add(core::hint::black_box(sink))),
             Err(e) => panic!("{:?}", UsageError::Refused(c.name.clone(), e)),
-        };
+        }
         Batch { per_eval: ns / n as f64, settle: settle() }
     }
 
@@ -612,6 +653,7 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
             println!("G\t{i}\t{k}\t{}\t{row}", if anchor_first { "AXA" } else { "XAX" });
         }
     }
+    println!("# sink {:016x}", b.sinks.get());
     Ok(())
 }
 
@@ -631,6 +673,7 @@ fn run(args: &[String]) -> Result<(), UsageError> {
         jlvm: Jlvm::new(Native::new().map_err(UsageError::Native)?),
         env: BTreeMap::new(),
         config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V1 },
+        sinks: Cell::new(0),
     };
     let cases: Vec<Case> = text
         .lines()
@@ -666,6 +709,7 @@ mod tests {
             jlvm: Jlvm::new(native),
             env: BTreeMap::new(),
             config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V1 },
+            sinks: Cell::new(0),
         }
     }
 
@@ -730,7 +774,7 @@ mod tests {
         assert!(matches!((&c.program, &c.baseline), (Task::Result(v), Task::Result(Value::Null)) if *v == three));
         assert!(matches!(b.charged(&c), Ok(17)));
         let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
-        assert_eq!(b.perform(&c, &c.program), Ok(3));
+        assert_eq!(b.perform(&c, &c.program), Ok(3 + 17 + 2));
         assert!(matches!(b.charged(&c), Ok(17)));
     }
 
@@ -786,6 +830,67 @@ mod tests {
         let c = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
         assert!(matches!(checked(&b, &c), Ok(Shown::Failed(JlvmErrorKind::Arithmetic))));
         assert_eq!(Shown::Failed(JlvmErrorKind::Arithmetic).render(), "error Arithmetic");
+    }
+
+    #[test]
+    fn every_runs_result_reaches_its_value_and_every_batch_reaches_the_sink() {
+        let b = bench();
+        let eq = |a1: &str| {
+            prepared(
+                &b,
+                &format!(
+                    "eq\t==\t0\t{{\"==\":[{{\"var\":\"a0\"}},{{\"var\":\"a1\"}}]}}\t1\t{{\"a0\":\"abcd\",\"a1\":\"{a1}\"}}\tevaluate"
+                ),
+            )
+        };
+        let gas = |c: &Case| match &c.program {
+            Task::Evaluation(p) => b.jlvm.evaluate_compiled(p, &c.data, &b.env, &b.config).gas_used.value(),
+            _ => panic!("an evaluation"),
+        };
+        let (same, other) = (eq("abcd"), eq("abce"));
+        // equal and unequal texts of one length cost the same gas, and differ in the value each run returns
+        assert_eq!(gas(&same), gas(&other));
+        assert_eq!(b.perform(&same, &same.program), Ok(gas(&same) + 1 + 3));
+        assert_eq!(b.perform(&other, &other.program), Ok(gas(&other) + 1 + 2));
+        let failed = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
+        assert_eq!(b.perform(&failed, &failed.program), Ok(gas(&failed) + 23 + JlvmErrorKind::Arithmetic as u64));
+        // each value's digest: its weight, its kind, and its size or content
+        let values = [
+            "null",
+            "true",
+            "false",
+            "1",
+            "-18446744073709551616",
+            "0.5",
+            "\"abc\"",
+            "\"0x0102\"",
+            "[1,1]",
+            "{\"k\":1}",
+        ];
+        let digests: Vec<_> = values.iter().map(|t| parse_value(t).map(|v| digest(&v))).collect();
+        assert_eq!(
+            digests,
+            [2, 4, 3, 1 + 5 + 1, 2 + 5 + 65 + 1, 2 + 7 + 1 + 2, 4 + 11 + 3, 3 + 13 + 2, 3 + 17 + 2, 4 + 19 + 1].map(Ok)
+        );
+        // a decoded, a parsed and an encoded value, each read from its content
+        for (input, want) in [("f5", 4), ("f4", 3)] {
+            let c = prepared(&b, &io("decode-data", input, "80", "null"));
+            assert_eq!(b.perform(&c, &c.program), Ok(want));
+        }
+        for (input, want) in [("true", 4), ("false", 3)] {
+            let c = prepared(&b, &io("parse-data", input, "[]", "null"));
+            assert_eq!(b.perform(&c, &c.program), Ok(want));
+        }
+        for (input, last) in [("true", 0xf5), ("false", 0xf4)] {
+            let c = prepared(&b, &io("encode-result", input, "null", "{}"));
+            assert_eq!(b.perform(&c, &c.program), Ok(2 + last));
+        }
+        // every run of a batch is summed into the sink: 3 runs of the program, 2 of the baseline
+        let c = prepared(&b, &io("decode-data", "820102", "80", "null"));
+        b.sinks.set(0);
+        b.batch(&c, &c.program, 3);
+        b.batch(&c, &c.baseline, 2);
+        assert_eq!(b.sinks.get(), 3 * (3 + 17 + 2) + 2 * (1 + 17));
     }
 
     /// Why a fixture line is refused before anything runs, as `GasRatiosReferenceSuite.Reason` names it.

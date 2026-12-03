@@ -3,7 +3,7 @@ package xyz.kd5ujc.benchmarks
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
-import cats.effect.IO
+import cats.effect.{IO, Ref}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
@@ -112,7 +112,12 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         )
         .and(expect.same(Right(Right(17L)), prepare(io(Work.DecodeData, "80", "01")).map(_.charged(jlvm))))
         .and(expect.same(Right(Right(17L)), prepare(io(Work.EncodeResult, "[1]", "null", "{}")).map(_.charged(jlvm))))
-        .and(expect.same(Right(Right(3L)), prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.perform(jlvm, p.program))))
+        .and(
+          expect.same(
+            Right(Right(3L + 17L + 2L)),
+            prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.perform(jlvm, p.program))
+          )
+        )
         .and(
           expect.same(
             Left(GasRatios.Error.UnusedData("io", Work.ParseData, Preview.of("{}"))),
@@ -302,6 +307,66 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           case (acc, (name, want, got)) => acc.and(expect(want.isDefined, s"$name: unreadable outcome")).and(expect.same(want, got))
         }
       }
+    }
+  }
+
+  test("every run's result reaches its value, and every batch's sum reaches the sink the process prints") {
+    def eq(a1:   String) = GasCase("eq", "==", "{\"==\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}", "1", s"{\"a0\":\"abcd\",\"a1\":\"$a1\"}", 0L)
+    def io(work: Work, program: String, baseline: String) = GasCase("io", "inputByte", program, baseline, "null", 17L, work)
+    def result(program: String) = GasCase("r", "resultByte", program, "null", "{}", 17L, Work.EncodeResult)
+    Jlvm.load[IO].flatMap { jlvm =>
+      val prepare = GasRatios.prepare(jlvm)
+      def run(c: GasCase): Either[GasRatios.Error, Long] =
+        prepare(c).flatMap(p => GasRatios.perform(jlvm, p.program).leftMap(GasRatios.Error.Refused(c.name, _)))
+      def gas(c: GasCase): Either[GasRatios.Error, Long] =
+        prepare(c).map(p =>
+          p.program match {
+            case Task.Evaluation(e, d) => jlvm.evaluate(e, d, Map.empty, GasRatios.unlimited).gasUsed.value
+            case _                     => -1L
+          }
+        )
+      def compiled(text: String) = Parser.parse(text).flatMap(xyz.kd5ujc.jlvm.Compiled(_)).map(GasRatios.program)
+      def v(json:        String) = xyz.kd5ujc.jlvm.JsonSurface.parse(json).map(GasRatios.digest)
+      val decoded = prepare(io(Work.DecodeData, "820102", "80"))
+      for {
+        sinks <- Ref.of[IO, Long](0L)
+        bench = GasRatios.Bench(jlvm, GasRatios.Collectors(Nil), sinks)
+        p   <- decoded.leftMap(GasRatios.Failure(_)).liftTo[IO]
+        _   <- GasRatios.batch(bench, p, p.program, 3)
+        _   <- GasRatios.batch(bench, p, p.baseline, 2)
+        sum <- sinks.get
+      } yield
+        expect
+          // equal and unequal texts of one length cost the same gas, and differ in the value each run returns
+          .same(gas(eq("abcd")), gas(eq("abce")))
+          .and(expect.same(gas(eq("abcd")).map(_ + 1L + 3L), run(eq("abcd"))))
+          .and(expect.same(gas(eq("abcd")).map(_ + 1L + 2L), run(eq("abce"))))
+          .and(
+            expect.same(
+              gas(GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L)).map(_ + 23L + JlvmErrorKind.Arithmetic.ordinal),
+              run(GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L))
+            )
+          )
+          // each value's digest: its weight, its kind, and its size or content
+          .and(
+            expect.same(
+              Right(List(2L, 4L, 3L, 1L + 5L + 1L, 2L + 5L + 64L + 1L, 2L + 7L + 1L + 2L)),
+              List("null", "true", "false", "1", "-18446744073709551616", "0.5").traverse(v)
+            )
+          )
+          .and(
+            expect.same(
+              Right(List(4L + 11L + 3L, 3L + 13L + 2L, 3L + 17L + 2L, 4L + 19L + 1L)),
+              List("\"abc\"", "\"0x0102\"", "[1,1]", "{\"k\":1}").traverse(v)
+            )
+          )
+          // a decoded, a parsed and an encoded value, and a compiled program, each read from its content
+          .and(expect.same(List(Right(4L), Right(3L)), List("f5", "f4").map(h => run(io(Work.DecodeData, h, "80")))))
+          .and(expect.same(List(Right(4L), Right(3L)), List("true", "false").map(t => run(io(Work.ParseData, t, "[]")))))
+          .and(expect.same(List(Right(29L + 4L), Right(29L + 3L), Right(47L + 2L)), List("true", "false", "[1,2]").map(compiled)))
+          .and(expect.same(List(Right(2L + 0xf5.toByte), Right(2L + 0xf4.toByte)), List("true", "false").map(t => run(result(t)))))
+          // every run of a batch is summed into the sink: 3 runs of the program, 2 of the baseline
+          .and(expect.same(Right(3L * (3L + 17L + 2L) + 2L * (1L + 17L)), Right(sum)))
     }
   }
 
