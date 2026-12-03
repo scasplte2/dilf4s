@@ -396,8 +396,8 @@ Typed reasons reconciled on 2026-12-03 (lane L3; every SDK now gives the same re
   `InvalidVersion` (`Width`, `configured`).
 The proof families' rows hold whole every refusal they exercise (section 1), these among them. `trie_v1.json`'s range
 listings record a proof that does not cover its range as the listing's result (`notCovered`), and the TypeScript and
-Python harnesses assert `NotCovered` (`range`) from those rows; each SDK's own tests pin `NotCovered` (`prefix`) and
-Rust's configured version-key width, which no row reaches.
+Python harnesses assert `NotCovered` (`range`) from those rows. No row reaches `NotCovered` (`prefix`), which Scala's,
+Rust's and TypeScript's own tests pin (Python's do not), or Rust's configured version-key width, which Rust's tests pin.
 
 Reconciled on 2026-12-03 (lane L3b):
 - a Poseidon tree depth outside `1..256` (`Depth`) held the asked depth as a signed 64-bit value, so the JLVM's
