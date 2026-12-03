@@ -507,7 +507,9 @@ it. Under a small-order key, ZIP-215 accepts
 all-zero key. A program that authorises with `ed25519_verify` must therefore use only a key it trusts, never an unset,
 zeroed or caller-supplied one. Use `ed25519_verify_strict` where the key comes from the caller, or where a signature
 must bind one key and one message. Use `ed25519_verify` where every verifier must agree with ZIP-215 consensus
-verification, and the key is known to be honest.
+verification, and the key is known to be honest. Strict verification is not authorization on its own: in either mode,
+a program that authorises by a signature must also bind the key to the authorised signer (fixed in the program, held
+in its trusted state, or authenticated by other means, never accepted on the caller's word alone).
 
 `bls_aggregate_verify` assumes every key carries a proof of possession, checked when the key was admitted. Without
 that check, a rogue key can forge an aggregate.
