@@ -187,7 +187,7 @@ describe("rational width", () => {
     // past the scale bound, refused from the factors, before any digit is produced
     for (const d of [2n ** 33218n, 5n ** 14306n]) {
       const r = expectOk(Value.number(1n, d), "a rational");
-      expect(json.renderWithin(r, json.MAX_RENDER_BYTES)).toEqual({ ok: false, error: { kind: "NotJsonRepresentable", what: "over-long number" } });
+      expect(json.renderWithin(r, json.MAX_RENDER_BYTES)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "NotJsonRepresentable", what: "over-long number" } } });
     }
   });
 });

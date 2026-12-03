@@ -1,5 +1,6 @@
 package xyz.kd5ujc.core.canonical
 
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.{codec_errors => wire}
 import xyz.kd5ujc.test.fixture
 
@@ -73,10 +74,10 @@ object FamilyCodecSuite extends SimpleIOSuite {
       "depth"    -> int(17)
     )
     expect
-      .same(Left(CanonicalError.TypeMismatch(SchemaReason.ArraySize(17, 0, Some(16)))), wire.JsonDecoderPath.codec.encode(path))
+      .same(Left(CanonicalError.TypeMismatch(SchemaReason.ArrayLength(17, 0, Some(16)))), wire.JsonDecoderPath.codec.encode(path))
       .and(
         expect.same(
-          Left(DecodeFailure(List(Preview.of("segments")), DecodeReason.ArrayLength(17, 0, Some(16)))),
+          Left(DecodeFailure(List(PathSegment.Key(Preview.of("segments"))), DecodeReason.ArrayLength(17, 0, Some(16)))),
           wire.JsonDecoderPath.codec.decoder.decode(encoded)
         )
       )
@@ -98,7 +99,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
 
   pureTest("a family is decoded by its kind first: a map, the key, a text, one of the kinds; then the kind's keys and fields") {
     val decode = wire.IntegerBound.codec.decoder.decode
-    val kindAt = List(Preview.of("kind"))
+    val kindAt = List(PathSegment.Key(Preview.of("kind")))
     expect
       .same(Left(DecodeFailure(Nil, DecodeReason.ExpectedType(Vector(ValueKind.Map), ValueKind.Text))), decode(txt("Wide")))
       .and(expect.same(Left(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of("kind")))), decode(map("bits" -> int(1)))))
@@ -130,7 +131,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
         expect.same(
           Left(
             DecodeFailure(
-              List(Preview.of("bits")),
+              List(PathSegment.Key(Preview.of("bits"))),
               DecodeReason.IntegerRange(2, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
             )
           ),
@@ -173,7 +174,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
         expect.same(
           Left(
             DecodeFailure(
-              List(Preview.of("length")),
+              List(PathSegment.Key(Preview.of("length"))),
               DecodeReason.IntegerRange(54, Some(IntegerBound.of(0)), Some(IntegerBound.of(tooLong - 1)))
             )
           ),
@@ -187,7 +188,9 @@ object FamilyCodecSuite extends SimpleIOSuite {
     val pattern = map("kind" -> txt("PatternMismatch"), "pattern" -> CanonicalValue.CBool(true))
     expect
       .same(
-        Left(DecodeFailure(List(Preview.of("pattern")), DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Bool))),
+        Left(
+          DecodeFailure(List(PathSegment.Key(Preview.of("pattern"))), DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.Bool))
+        ),
         wire.SchemaReason.codec.decoder.decode(pattern)
       )
       .and(
@@ -237,7 +240,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
       .same(
         Left(
           DecodeFailure(
-            List(Preview.of("bits")),
+            List(PathSegment.Key(Preview.of("bits"))),
             DecodeReason.IntegerRange(8, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
           )
         ),

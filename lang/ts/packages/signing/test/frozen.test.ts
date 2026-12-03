@@ -227,9 +227,9 @@ describe("the shipped keys module gives no instance's own bytes, nor keeps a cal
       keys.ownVerifyingKey(ed.verifying, "Ed25519"),
       keys.ownSigningKey(ed.signing, "Ed25519"),
       keys.ownSignature(edSignature, "Ed25519"),
-      expectOk(keys.verifyingKeyBytes(ed.verifying, "Ed25519"), "the key's bytes"),
-      expectOk(keys.signingKeyBytes(ed.signing, "Ed25519"), "the secret key's bytes"),
-      expectOk(keys.signatureBytes(edSignature, "Ed25519"), "the signature's bytes"),
+      expectOk(keys.verifyingKeyBytes(ed.verifying, "Ed25519", 0), "the key's bytes"),
+      expectOk(keys.signingKeyBytes(ed.signing, "Ed25519", 0), "the secret key's bytes"),
+      expectOk(keys.signatureBytes(edSignature, "Ed25519", 0), "the signature's bytes"),
       keys.secretBytes(secret, 64),
     ];
     for (const b of given) if (b instanceof Uint8Array) b.fill(0xee);

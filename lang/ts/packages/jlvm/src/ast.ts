@@ -5,7 +5,7 @@
  * one surface and canonical form (jlvm.md section 1).
  */
 import { cbor, DomainTag, models, NullValue, Preview, taggedHash, type CanonicalError, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { compareCodePoints, isAlgorithm } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, compareCodePoints, isAlgorithm, receiverType } from "@kd5ujc/dilf4s-core/internal";
 
 import { limit, malformed, type JlvmError } from "./error.js";
 import { amount } from "./gas.js";
@@ -407,7 +407,7 @@ export class Program {
 
   /** The canonical CBOR encoding; one past `cbor.MAX_ENCODED_BYTES` is a `Limit`. */
   encode(): Result<Uint8Array, JlvmError | TypeMismatch> {
-    if (!this.#made) return { ok: false, error: { kind: "TypeMismatch", reason: "expected a Program this package made" } };
+    if (!this.#made) return { ok: false, error: receiverType("program") };
     const e = cbor.encode(this.#canonical);
     return e.ok ? e : { ok: false, error: limit({ kind: "ProgramEncoding", cause: e.error }) };
   }
@@ -417,14 +417,14 @@ export class Program {
    * A `hash` that is not one of core's algorithms is a `TypeMismatch`.
    */
   id(hash: HashAlgorithm = "SHA-256"): Result<Uint8Array, JlvmError | TypeMismatch> {
-    if (!isAlgorithm(hash)) return { ok: false, error: { kind: "TypeMismatch", reason: "expected a hash algorithm" } };
+    if (!isAlgorithm(hash)) return { ok: false, error: argumentType("hashAlgorithm", 0) };
     const tag = DomainTag.of(PROGRAM_TAG);
     if (!tag.ok) return { ok: false, error: malformed({ kind: "ProgramTag", cause: tag.error }) };
     const e = this.encode();
     if (!e.ok) return e;
     // the algorithm is checked above, so core's refusal of one is not reached; it would be the TypeMismatch above
     const h = taggedHash(hash, tag.value, e.value);
-    return h.ok ? h : { ok: false, error: { kind: "TypeMismatch", reason: "expected a hash algorithm" } };
+    return h.ok ? h : { ok: false, error: argumentType("hashAlgorithm", 0) };
   }
 }
 

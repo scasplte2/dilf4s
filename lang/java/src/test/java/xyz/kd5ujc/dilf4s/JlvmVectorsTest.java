@@ -133,8 +133,8 @@ public class JlvmVectorsTest {
    * the reason only as that message, so the exact message is the reason's payload here.
    */
   private enum SurfaceOmission {
-    NON_TERMINATING_RATIONAL("Canonical(NotJsonRepresentable(NonTerminatingRational))"),
-    OVER_LONG_NUMBER("Canonical(NotJsonRepresentable(OverLongNumber))"),
+    NON_TERMINATING_RATIONAL("Canonical(NotJsonRepresentable(non-terminating rational))"),
+    OVER_LONG_NUMBER("Canonical(NotJsonRepresentable(over-long number))"),
     HEX_TEXT("a value with 0x-hex text has no JSON surface form");
 
     private final String message;

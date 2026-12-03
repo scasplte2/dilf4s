@@ -104,14 +104,16 @@ describe("ecrecover", () => {
     expect(notX.ok ? (notX.value === undefined ? "none" : "some") : kind(notX), `r = ${x.toString()} is no x-coordinate`).toBe("none");
   });
 
-  test("arguments that are not bytes are a TypeMismatch", () => {
+  test("arguments that are not bytes are a TypeMismatch of the argument, the digest's first", () => {
     const sig = sign(sk, digest);
-    expect(kind(ecrecover("00" as never, sig))).toBe("TypeMismatch");
-    expect(kind(ecrecover(digest, [1, 2] as never))).toBe("TypeMismatch");
+    const notBytes = (position: number): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position } } });
+    expect(ecrecover("00" as never, sig)).toStrictEqual(notBytes(0));
+    expect(ecrecover(digest, [1, 2] as never)).toStrictEqual(notBytes(1));
+    expect(ecrecover("00" as never, [1, 2] as never), "both: the digest's").toStrictEqual(notBytes(0));
     const { proxy, revoke } = Proxy.revocable(new Uint8Array(32), {});
     revoke();
-    expect(kind(ecrecover(proxy, sig)), "a revoked Proxy").toBe("TypeMismatch");
-    expect(kind(ecrecover(new Proxy(digest, {}), sig)), "a Proxy of bytes").toBe("TypeMismatch");
+    expect(ecrecover(proxy, sig), "a revoked Proxy").toStrictEqual(notBytes(0));
+    expect(ecrecover(new Proxy(digest, {}), sig), "a Proxy of bytes").toStrictEqual(notBytes(0));
   });
 
   test("bytes are measured by their internal length; another realm's and shared bytes are bytes", () => {

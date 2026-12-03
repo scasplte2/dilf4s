@@ -40,7 +40,7 @@ object CanonicalEmitterSuite extends FunSuite {
   }
 
   test("native error ownership is limited to the exact registered families") {
-    import CanonicalEmitter.NativeErrorFamily
+    import CanonicalEmitter.{NativeErrorFamily, ViewProjection}
     val rules = Vector(
       QName("codec-errors", "canonical-error"),
       QName("jlvm-errors", "jlvm-error"),
@@ -70,6 +70,14 @@ object CanonicalEmitterSuite extends FunSuite {
       .generate(
         Vector(
           "store-errors" -> "store-error-kind = \"Closed\" / \"Other\"\nstore-error = { \"kind\": \"Closed\" // \"kind\": \"Other\" }\n"
+        ),
+        "p"
+      )
+      .map(_.map(_._2).mkString)
+    val written = Main
+      .generate(
+        Vector(
+          "bloom-errors" -> "bloom-error-kind = \"Closed\" / \"Other\"\nbloom-error = { \"kind\": \"Closed\" // \"kind\": \"Other\" }\n"
         ),
         "p"
       )
@@ -120,14 +128,51 @@ object CanonicalEmitterSuite extends FunSuite {
         )
       )
       .and(
+        expect.same(
+          Vector(
+            ViewProjection.Written,
+            ViewProjection.Pending,
+            ViewProjection.Pending,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Pending,
+            ViewProjection.Pending,
+            ViewProjection.Pending,
+            ViewProjection.Pending,
+            ViewProjection.Pending,
+            ViewProjection.Written
+          ),
+          NativeErrorFamily.values.toVector.map(_.projection)
+        )
+      )
+      .and(
+        expect(
+          written.exists(
+            _.contains(
+              " * The wire view of the reference's native `xyz.kd5ujc.core.bloom.BloomError`, which projects onto it through a\n" +
+              " * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.core.bloom.BloomError, BloomError]` (conformance.md section 6).\n"
+            )
+          ),
+          written.map(identity).fixtureAt("a native family's view, its projection written")
+        )
+      )
+      .and(
         expect(
           view.exists(
             _.contains(
-              " * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which projects onto it through a\n" +
-              " * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.storage.StoreError, StoreError]` (conformance.md section 6).\n"
+              " * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which does not project onto it yet (some\n" +
+              " * of its nested types do; conformance.md section 6).\n"
             )
           ),
-          view.map(identity).fixtureAt("a native family's view")
+          view.map(identity).fixtureAt("a native family's view, its projection pending")
         )
       )
       .and(expect(view.exists(_.contains("  lazy val codec: Codec[StoreError] = Codec(")), "a native family's view has its codec (G4)"))

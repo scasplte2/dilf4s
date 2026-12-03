@@ -161,9 +161,9 @@ for good (each generated one reads an exported constant, which no importer can r
 code stays the caller's own (a hand-made leaf's functions, a codec made otherwise, called through its methods), checked
 each time it is called as every caller function is above: one revoked since is refused, never called. What such code
 gives is checked as a `Result` before anything of it is read, in O(1): an object (not a revoked Proxy) whose `ok`, read
-once, is `true` or `false`, then its `value` or `error`, read once (an encode refusal must be an object with a string
-`kind`, and a decode refusal a decode failure, its `reason` a string and its `path` an array of previews, read by
-index). Anything else (`undefined`, a number, `{ ok: "yes" }`) is a `TypeMismatch` when encoding, and a decode failure
+once, is `true` or `false`, then its `value` or `error`, read once (an encode refusal must be a canonical error, its
+`TypeMismatch` holding a schema reason, and a decode refusal a decode failure, its `reason` a decode reason and its
+`path` an array of path segments, read by index). Anything else (`undefined`, a number, `{ ok: "yes" }`) is a `TypeMismatch` when encoding, and a decode failure
 when decoding, never a throw; `toCbor`, `fromCbor`, `fromJson` and `decodeWithin` check a hand-made codec they are
 given in the same way. A codec built from core's combinators alone, as every generated one is, does none of these
 checks. The realm's built-ins

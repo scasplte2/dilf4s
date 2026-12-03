@@ -26,11 +26,11 @@
  */
 import { bitLengthOf } from "./bigint.js";
 import { copyBytes, takeBytes } from "./bytes.js";
-import type { CanonicalError, TypeMismatch } from "./error.js";
+import { argumentType, receiverType, type CanonicalError, type NumberError, type TypeMismatch } from "./error.js";
 import { CANONICAL_MAX_DEPTH, CANONICAL_MAX_DIGITS, CANONICAL_MAX_INTEGER_BITS, CANONICAL_MAX_RATIONAL_BITS, CANONICAL_MAX_WEIGHT } from "./generated/limits.js";
 import { toHexOf } from "./hex.js";
 import { isArrayGuarded, readGuarded } from "./guard.js";
-import { close, isArrayLength, isResult, NOT_A_RESULT, NOT_ITERABLE, openWith, readStep, walksAsArray } from "./iterator.js";
+import { close, isArrayLength, isResult, openWith, readStep, walksAsArray } from "./iterator.js";
 import { KeySet } from "./keyset.js";
 import { Preview } from "./preview.js";
 import { err, ok, type Result } from "./result.js";
@@ -116,20 +116,15 @@ export function isValue(x: unknown): x is Value {
 const depthExceeded: CanonicalError = Object.freeze({ kind: "DepthExceeded", limit: MAX_DEPTH });
 
 // What a caller passes past the types (from JavaScript, or a cast) is checked in O(1) before it is read, and refused as
-// a TypeMismatch naming what was expected, never what was given.
-const expected = (what: string): TypeMismatch => Object.freeze({ kind: "TypeMismatch", reason: `expected ${what}` });
-const notABoolean = expected("a boolean");
-const notABigint = expected("a bigint");
-const notAString = expected("a string");
-const notBytes = expected("a Uint8Array");
-const notAnArray = expected("an array");
-const notEntries = expected("an iterable of [key, value] entries");
-const notAKey = expected("a string key");
-const notAMap = expected("a canonical map");
-const notAValue = expected("a canonical value");
-const notIterable: TypeMismatch = Object.freeze({ kind: "TypeMismatch", reason: NOT_ITERABLE });
-const notAResult: TypeMismatch = Object.freeze({ kind: "TypeMismatch", reason: NOT_A_RESULT });
-const scaleNotInteger: TypeMismatch = Object.freeze({ kind: "TypeMismatch", reason: "the scale is not an integer" });
+// a TypeMismatch naming the host type expected and where (core's `argumentType`), never what was given. Each builder
+// below takes its one argument first.
+const notABoolean = argumentType("boolean", 0);
+const notABigint = argumentType("integer", 0);
+const notAString = argumentType("text", 0);
+const notBytes = argumentType("bytes", 0);
+const notAnArray = argumentType("array", 0);
+const notIterable = argumentType("iterable", 0);
+const notAResult = argumentType("iteratorResult", 0);
 
 /** Node's `util.inspect` hook, so a value prints through {@link inspect}, within its budget. */
 const INSPECT: unique symbol = Symbol.for("nodejs.util.inspect.custom");
@@ -406,10 +401,10 @@ export type RationalTooWide = Extract<CanonicalError, { readonly kind: "Rational
 const tooWide: RationalTooWide = Object.freeze({ kind: "RationalTooWide", limit: MAX_RATIONAL_BITS });
 
 /**
- * Why {@link RationalValue.number} has no value: a zero denominator, an integer or a rational too wide, or a part that
- * is not a `bigint`.
+ * Why {@link RationalValue.number} has no value (`number-error` of `shared/schemas/codec-errors.cddl`): a zero
+ * denominator, an integer or a rational too wide, or a part that is not a `bigint`.
  */
-export type NumberError = { readonly kind: "DivisionByZero" } | RationalTooWide | IntegerTooWide | TypeMismatch;
+export type { NumberError };
 
 /** A rational `n/d` with `d >= 2`, `gcd(|n|, d) = 1` and both within {@link MAX_RATIONAL_BITS}: never an integer. */
 export class RationalValue {
@@ -477,7 +472,8 @@ export class RationalValue {
    * included) is a `TypeMismatch`, checked first.
    */
   static number(numerator: bigint, denominator: bigint): Result<IntValue | RationalValue, NumberError> {
-    if (typeof (numerator as unknown) !== "bigint" || typeof (denominator as unknown) !== "bigint") return err(notABigint);
+    if (typeof (numerator as unknown) !== "bigint") return err(notABigint);
+    if (typeof (denominator as unknown) !== "bigint") return err(argumentType("integer", 1));
     if (denominator === 0n) return err({ kind: "DivisionByZero" });
     const sign = denominator < 0n ? -1n : 1n;
     const [sn, sd] = [sign * numerator, sign * denominator];
@@ -504,7 +500,7 @@ export class RationalValue {
    */
   static decimal(unscaled: bigint, scale: number): Result<IntValue | RationalValue, RationalTooWide | IntegerTooWide | TypeMismatch> {
     if (typeof (unscaled as unknown) !== "bigint") return err(notABigint);
-    if (!Number.isInteger(scale)) return err(scaleNotInteger);
+    if (!Number.isInteger(scale)) return err(argumentType("wholeNumber", 1));
     // a negative scale multiplies: 10^k is wider than every integer from k = CANONICAL_MAX_DIGITS (2^33219 < 10^10000)
     if (scale < 0) return unscaled === 0n ? IntValue.of(0n) : -scale >= CANONICAL_MAX_DIGITS ? err(integerTooWide) : IntValue.of(unscaled * 10n ** BigInt(-scale));
     if (unscaled === 0n) return IntValue.of(0n);
@@ -665,7 +661,7 @@ export class ArrayValue {
     for (let i = 0; i < length; i++) {
       // guarded: an earlier item's read (a Proxy's trap) may have revoked the array, and no value is REVOKED
       const v: unknown = readGuarded(items, i);
-      if (!isValue(v)) return err(expected(`a canonical value at index ${i.toString()}`));
+      if (!isValue(v)) return err(argumentType("value", 0, i));
       kept.push(v);
       deepest = Math.max(deepest, v.depth);
       weight += v.weight;
@@ -681,7 +677,7 @@ export class ArrayValue {
       let [deepest, weight] = [0, 1n];
       for (let i = 0; i < items.length; i++) {
         const v: unknown = items[i];
-        if (!isValue(v)) return err(expected(`a canonical value at index ${i.toString()}`));
+        if (!isValue(v)) return err(argumentType("value", 0, i));
         kept.push(v);
         if (v.depth > deepest) deepest = v.depth;
         weight += v.weight;
@@ -801,7 +797,7 @@ export class MapValue {
   static of(entries: Iterable<readonly [string, Value]>): Result<MapValue, CanonicalError> {
     const given: unknown = entries;
     // an object, or a function, as for...of accepts either
-    if (!isResult(given)) return err(notEntries);
+    if (!isResult(given)) return err(notIterable);
     const method: unknown = Reflect.get(given, Symbol.iterator);
     const seen = new KeySet();
     const kept: Entry[] = [];
@@ -811,7 +807,7 @@ export class MapValue {
         // the length each step, as the array iterator reads it; a Proxy's may be one no array has, never looped up to
         // each read guarded: the iterator method's read, or an entry's, may have revoked the array (a Proxy's trap)
         const length: unknown = readGuarded(given, "length");
-        if (!isArrayLength(length)) return err(notEntries);
+        if (!isArrayLength(length)) return err(notIterable);
         if (i >= length) break;
         const refused = MapValue.#entry(seen, kept, readGuarded(given, i), i);
         if (refused !== undefined) return err(refused);
@@ -841,12 +837,12 @@ export class MapValue {
 
   /** Checks and keeps the `i`th entry read: a `[string, Value]` array (read by index), with a key not seen before. */
   static #entry(seen: KeySet, kept: Entry[], entry: unknown, i: number): CanonicalError | undefined {
-    if (!isArrayGuarded(entry)) return expected(`a [key, value] array at index ${i.toString()}`);
+    if (!isArrayGuarded(entry)) return argumentType("mapEntry", 0, i);
     // guarded: the key's read (a Proxy's trap) may have revoked the entry; neither check takes REVOKED
     const key: unknown = readGuarded(entry, 0);
     const value: unknown = readGuarded(entry, 1);
-    if (typeof key !== "string") return expected(`a string key at index ${i.toString()}`);
-    if (!isValue(value)) return expected(`a canonical value at index ${i.toString()}`);
+    if (typeof key !== "string") return argumentType("text", 0, i);
+    if (!isValue(value)) return argumentType("value", 0, i);
     return MapValue.#add(seen, kept, key, value);
   }
 
@@ -909,9 +905,9 @@ export class MapValue {
    * `DepthExceeded`, since the map would nest one deeper.
    */
   set(key: string, value: Value): Result<MapValue, CanonicalError> {
-    if (!MapValue.#isMinted(this)) return err(notAMap);
-    if (typeof (key as unknown) !== "string") return err(notAKey);
-    if (!isValue(value)) return err(notAValue);
+    if (!MapValue.#isMinted(this)) return err(receiverType("value"));
+    if (typeof (key as unknown) !== "string") return err(notAString);
+    if (!isValue(value)) return err(argumentType("value", 1));
     if (!isWellFormed(key)) return err({ kind: "UnpairedSurrogate" });
     if (value.kind === "null") return ok(this.delete(key));
     if (value.depth >= MAX_DEPTH) return err(depthExceeded);
@@ -999,7 +995,7 @@ export class MapShape {
     const order: (readonly [string, Uint8Array, number])[] = [];
     for (let i = 0; i < keys.length; i++) {
       const key: unknown = keys[i];
-      if (typeof key !== "string") return err(expected(`a string key at index ${i.toString()}`));
+      if (typeof key !== "string") return err(argumentType("text", 0, i));
       if (!isWellFormed(key)) return err({ kind: "UnpairedSurrogate" });
       order.push([key, encodeUtf8(key), i]);
     }
@@ -1017,13 +1013,13 @@ export class MapShape {
    * {@link MapShape.of} did not make, is a `TypeMismatch`; a value that nests too deep for a map is `DepthExceeded`.
    */
   map(values: readonly Value[]): Result<MapValue, CanonicalError> {
-    if (!MapShape.#isMade(this)) return err(expected("a map shape"));
+    if (!MapShape.#isMade(this)) return err(receiverType("mapShape"));
     if (!isArrayGuarded(values)) return err(notAnArray);
     const entries: Entry[] = [];
     for (const [key, utf8, i] of this.#order) {
       const value: unknown = values[i];
       if (value === undefined) continue;
-      if (!isValue(value)) return err(expected(`a canonical value at index ${i.toString()}`));
+      if (!isValue(value)) return err(argumentType("value", 0, i));
       if (value.kind !== "null") entries.push({ key, utf8, value });
     }
     return mapOfSorted(entries);

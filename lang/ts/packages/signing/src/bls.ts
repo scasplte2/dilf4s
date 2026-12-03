@@ -2,7 +2,7 @@
  * BLS12-381, Ethereum consensus profile (`signing.md` 1.6): minimal-pubkey-size (keys in G1, 48 bytes; signatures in
  * G2, 96 bytes), ciphersuite `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_`, over noble's long-signature variant.
  */
-import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { err, ok, type HostType, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
 import { expand, extract } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -10,9 +10,9 @@ import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, type CryptoError } from "./errors.js";
 import { signatureBytes, signingKeyBytes, verifyingKeyBytes } from "./keys.js";
-import { expectedAt, NOT_A_NUMBER, NOT_BYTES, readArray, verdict, viewOf } from "./internal/check.js";
+import { readArray, verdict, viewOf } from "./internal/check.js";
 import type { KeyPair, Signature, SigningKey, VerifyingKey } from "./keys.js";
-import { isArrayGuarded, ownBytes, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isArrayGuarded, ownBytes, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 /** A message copied (kept, or in use while caller code runs): a message has no length bound in the spec. */
 function messageCopy(x: unknown): Uint8Array | undefined {
@@ -125,28 +125,31 @@ function sumG1(keys: readonly Uint8Array[]): G1Point | undefined {
   return acc;
 }
 
-/** A caller's keys: an array of this scheme's `VerifyingKey`s, read by index, each key's own bytes. */
+/** A caller's keys (argument 0): an array of this scheme's `VerifyingKey`s, read by index, each key's own bytes. */
 const keysArg = (keys: unknown): Result<Uint8Array[], TypeMismatch> =>
-  readArray(keys, "an array of BLS12-381-PoP VerifyingKeys", (k, i) => {
-    const b = verifyingKeyBytes(k, NAME);
-    return b.ok ? b : { ok: false, error: expectedAt("a BLS12-381-PoP VerifyingKey", i) };
+  readArray(keys, "array", 0, (k, i) => {
+    const b = verifyingKeyBytes(k, NAME, 0);
+    return b.ok ? b : { ok: false, error: argumentType("verifyingKey", 0, i) };
   });
 
-/** A caller's array of tuples, each read by index: its items checked by `items`, in order, refused by its place. */
-function tuplesArg<T>(x: unknown, what: string, items: (tuple: readonly unknown[]) => T | undefined): Result<T[], TypeMismatch> {
-  return readArray(x, `an array of ${what}`, (t, i) => {
-    const checked = isArrayGuarded(t) ? items(t) : undefined;
-    return checked === undefined ? { ok: false, error: expectedAt(what, i) } : { ok: true, value: checked };
+/**
+ * A caller's array of tuples (argument 0), each read by index: its items checked by `items`, in order, a tuple refused
+ * by its place in the array and the host type of its first item not of its type (`array` for one that is no array).
+ */
+function tuplesArg<T>(x: unknown, items: (tuple: readonly unknown[]) => Result<T, HostType>): Result<T[], TypeMismatch> {
+  return readArray(x, "array", 0, (t, i) => {
+    const checked: Result<T, HostType> = isArrayGuarded(t) ? items(t) : err("array");
+    return checked.ok ? checked : { ok: false, error: argumentType(checked.error, 0, i) };
   });
 }
 
 /** The bytes of a key, message or signature in a tuple: this scheme's key or signature, or a message's plain view. */
 const keyIn = (x: unknown): Uint8Array | undefined => {
-  const b = verifyingKeyBytes(x, NAME);
+  const b = verifyingKeyBytes(x, NAME, 0);
   return b.ok ? b.value : undefined;
 };
 const signatureIn = (x: unknown): Uint8Array | undefined => {
-  const b = signatureBytes(x, NAME);
+  const b = signatureBytes(x, NAME, 0);
   return b.ok ? b.value : undefined;
 };
 
@@ -208,7 +211,7 @@ export interface BlsScheme extends SchemeCodec<typeof NAME>, Verifier<typeof NAM
 /** EIP-2333 `derive_master_SK`: the seed measured by its internal length, and read once, as a copy. */
 function deriveMasterSk(seed: Uint8Array): Result<SigningKey<typeof NAME>, CryptoRefusal> {
   const view = viewOf(seed);
-  if (view === undefined) return err(NOT_BYTES);
+  if (view === undefined) return err(argumentType("bytes", 0));
   return view.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(Uint8Array.from(view)), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: view.length }));
 }
 
@@ -219,9 +222,9 @@ export const blsPop: BlsScheme = Object.freeze({
   verify: checkedVerify(NAME, verifiedMessage, verifyRaw),
   verifyBytes: verifyBytesWith(codec, verifiedMessage, verifyRaw),
   aggregate: (signatures: readonly Signature<typeof NAME>[]) => {
-    const given = readArray(signatures, "an array of BLS12-381-PoP Signatures", (s, i) => {
-      const b = signatureBytes(s, NAME);
-      return b.ok ? b : { ok: false as const, error: expectedAt("a BLS12-381-PoP Signature", i) };
+    const given = readArray(signatures, "array", 0, (s, i) => {
+      const b = signatureBytes(s, NAME, 0);
+      return b.ok ? b : { ok: false as const, error: argumentType("signature", 0, i) };
     });
     if (!given.ok) return given;
     if (given.value.length === 0) return err(invalidEncoding({ kind: "BlsAggregate" }, { kind: "EmptyAggregate" }));
@@ -236,10 +239,10 @@ export const blsPop: BlsScheme = Object.freeze({
   fastAggregateVerify: (keys: readonly VerifyingKey<typeof NAME>[], message: Uint8Array, signature: Signature<typeof NAME>) => {
     // the message copied before the keys are read: their getters (caller code) cannot change what is verified
     const m = messageCopy(message);
-    if (m === undefined) return err(NOT_BYTES);
+    if (m === undefined) return err(argumentType("bytes", 1));
     const ks = keysArg(keys);
     if (!ks.ok) return ks;
-    const sb = signatureBytes(signature, NAME);
+    const sb = signatureBytes(signature, NAME, 2);
     if (!sb.ok) return sb;
     const sum = ks.value.length === 0 ? undefined : sumG1(ks.value);
     const sig = g2(sb.value);
@@ -247,15 +250,16 @@ export const blsPop: BlsScheme = Object.freeze({
     return verdict(attempt(() => sigs.verify(sig.value, sigs.hash(m, SIGNATURE_DST_BYTES), sum)) === true);
   },
   aggregateVerify: (pairs: readonly (readonly [VerifyingKey<typeof NAME>, Uint8Array])[], signature: Signature<typeof NAME>) => {
-    const given = tuplesArg(pairs, "a [VerifyingKey, Uint8Array] pair", (t) => {
+    const given = tuplesArg(pairs, (t): Result<readonly [Uint8Array, Uint8Array], HostType> => {
       // each read guarded (a Proxy's trap may revoke the tuple); copied as read: caller code run by a later read
       // cannot change an earlier message
       const k = keyIn(readGuarded(t, 0));
       const m = messageCopy(readGuarded(t, 1));
-      return k === undefined || m === undefined ? undefined : ([k, m] as const);
+      if (k === undefined) return err("verifyingKey");
+      return m === undefined ? err("bytes") : ok([k, m] as const);
     });
     if (!given.ok) return given;
-    const sb = signatureBytes(signature, NAME);
+    const sb = signatureBytes(signature, NAME, 1);
     if (!sb.ok) return sb;
     const sig = g2(sb.value);
     if (given.value.length === 0 || !sig.ok || sig.value.is0()) return verdict(false);
@@ -268,39 +272,42 @@ export const blsPop: BlsScheme = Object.freeze({
     return verdict(attempt(() => sigs.verifyBatch(sig.value, items)) === true);
   },
   batchVerify: (triples: readonly (readonly [VerifyingKey<typeof NAME>, Uint8Array, Signature<typeof NAME>])[]) => {
-    const given = tuplesArg(triples, "a [VerifyingKey, Uint8Array, Signature] triple", (t) => {
+    const given = tuplesArg(triples, (t): Result<readonly [Uint8Array, Uint8Array, Uint8Array], HostType> => {
       const k = keyIn(readGuarded(t, 0));
       const m = messageCopy(readGuarded(t, 1));
       const s = signatureIn(readGuarded(t, 2));
-      return k === undefined || m === undefined || s === undefined ? undefined : ([k, m, s] as const);
+      if (k === undefined) return err("verifyingKey");
+      if (m === undefined) return err("bytes");
+      return s === undefined ? err("signature") : ok([k, m, s] as const);
     });
     if (!given.ok) return given;
     return verdict(given.value.length > 0 && given.value.every(([k, m, s]) => verifyRaw(k, m, s)));
   },
   popProve: (key: SigningKey<typeof NAME>) => {
-    const k = signingKeyBytes(key, NAME);
+    const k = signingKeyBytes(key, NAME, 0, "blsSigningKey");
     return k.ok ? ok(signatureOf(NAME, signRaw(k.value, publicOf(k.value), POP_DST_BYTES))) : k;
   },
   popVerify: (key: VerifyingKey<typeof NAME>, proof: Signature<typeof NAME>) => {
-    const k = verifyingKeyBytes(key, NAME);
+    const k = verifyingKeyBytes(key, NAME, 0);
     if (!k.ok) return k;
-    const p = signatureBytes(proof, NAME);
+    const p = signatureBytes(proof, NAME, 1);
     return p.ok ? verdict(verifyWith(k.value, k.value, p.value, POP_DST_BYTES)) : p;
   },
   hashToG2: (message: Uint8Array, dst: Uint8Array) => {
     const m = viewOf(message);
     // within its bound: a DST longer than 255 bytes is refused uncopied
     const d = ownBytes(dst, 255);
-    if (m === undefined || d === undefined) return err(NOT_BYTES);
+    if (m === undefined) return err(argumentType("bytes", 0));
+    if (d === undefined) return err(argumentType("bytes", 1));
     if (typeof d === "number" || d.length === 0) return err(invalidEncoding({ kind: "HashToCurveDst" }, { kind: "InvalidDst" }));
     const p = bls12_381.G2.hashToCurve(m, { DST: Uint8Array.from(d) });
     return ok(p.toBytes(false));
   },
   deriveMasterSk,
   deriveChildSk: (parent: SigningKey<typeof NAME>, index: number) => {
-    const k = signingKeyBytes(parent, NAME);
+    const k = signingKeyBytes(parent, NAME, 0, "blsSigningKey");
     if (!k.ok) return k;
-    if (typeof (index as unknown) !== "number") return err(NOT_A_NUMBER);
+    if (typeof (index as unknown) !== "number") return err(argumentType("number", 1));
     return Number.isInteger(index) && index >= 0 && index < 2 ** 32
       ? codec.signingKey(bigToBE(hkdfModR(lamportPublicKey(k.value, index)), 32))
       : err(invalidKey({ kind: "Eip2333Index" }));

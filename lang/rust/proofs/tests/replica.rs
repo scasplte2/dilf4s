@@ -15,6 +15,10 @@
     clippy::too_many_lines,
     reason = "tests fail by panicking, and run with std"
 )]
+#![allow(
+    clippy::result_large_err,
+    reason = "helpers return the generated VersionedTrieError by value, as the verifiers do"
+)]
 
 use std::cell::Cell;
 use std::collections::BTreeMap;

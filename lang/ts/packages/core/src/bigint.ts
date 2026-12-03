@@ -1,4 +1,4 @@
-import type { TypeMismatch } from "./error.js";
+import { argumentType, type TypeMismatch } from "./error.js";
 import { err, ok, type Result } from "./result.js";
 
 /**
@@ -7,7 +7,7 @@ import { err, ok, type Result } from "./result.js";
  * value that is not a `bigint` (from a JavaScript caller, or a cast) is a `TypeMismatch`, never converted.
  */
 export function bitLength(n: bigint): Result<number, TypeMismatch> {
-  return typeof (n as unknown) === "bigint" ? ok(bitLengthOf(n)) : err({ kind: "TypeMismatch", reason: "expected a bigint" });
+  return typeof (n as unknown) === "bigint" ? ok(bitLengthOf(n)) : err(argumentType("integer", 0));
 }
 
 /** {@link bitLength} of a bigint this package holds, unchecked. Internal to this package. */

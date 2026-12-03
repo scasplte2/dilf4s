@@ -19,8 +19,8 @@ const dataOf = (x: unknown): Uint8Array | undefined => {
   return typeof b === "number" ? undefined : b;
 };
 import { checkedLimit } from "./budget.js";
-import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES, type EncodeError } from "./cbor.js";
-import type { TypeMismatch } from "./error.js";
+import { encodeIntoWithin, Feeding, MAX_ENCODED_BYTES } from "./cbor.js";
+import { argumentType, receiverType, type EncodeError, type TypeMismatch } from "./error.js";
 import type { ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind } from "./generated/hash_errors.js";
 import { firstNonDigit, fromHex } from "./hex.js";
 import { isArrayGuarded, readGuarded } from "./guard.js";
@@ -68,22 +68,13 @@ export function isAlgorithm(x: unknown): x is HashAlgorithm {
   }
 }
 
-/** A refusal of an argument of the wrong type (`TypeMismatch`), saying what was expected. */
-export const typeMismatch = (reason: string): TypeMismatch => Object.freeze({ kind: "TypeMismatch", reason });
-
-const NOT_A_STRING = typeMismatch("expected a string");
-const NOT_BYTES = typeMismatch("expected a Uint8Array");
-const NOT_PARTS = typeMismatch("expected an array of Uint8Arrays");
-const NOT_A_TAG = typeMismatch("expected a DomainTag");
-const NOT_A_LENGTH = typeMismatch("the output length is not a number");
-
 /**
  * The refusal of `x` as an algorithm, or `undefined` if it is one: a string that names none is `UnknownAlgorithm` with
- * the name previewed; anything else is a `TypeMismatch`, never read or converted.
+ * the name previewed; anything else is a `TypeMismatch` of the argument at `position`, never read or converted.
  */
-function refuseAlgorithm(x: unknown): Err<AlgorithmError> | undefined {
+function refuseAlgorithm(x: unknown, position = 0): Err<AlgorithmError> | undefined {
   if (isAlgorithm(x)) return undefined;
-  return typeof x === "string" ? err({ kind: "UnknownAlgorithm", name: Preview.of(x) }) : err(NOT_A_STRING);
+  return typeof x === "string" ? err({ kind: "UnknownAlgorithm", name: Preview.of(x) }) : err(argumentType("hashAlgorithm", position));
 }
 
 /** An incremental hash of this package's own (noble's): it throws on input that is not bytes and on a second digest. */
@@ -171,7 +162,6 @@ export interface Hashing {
 /** The key `CheckedHashing`'s constructor takes, private to this module, and the brand it stamps with it. */
 const HASHING_KEY: unique symbol = Symbol("dilf4s hashing");
 const HASHING = mint();
-const NOT_A_HASHING = typeMismatch("expected a Hashing made by startHash or TaggedHash.start");
 
 /**
  * {@link Hashing} over a hash of this package's: the hash itself never meets caller input it would throw on. A
@@ -190,9 +180,9 @@ class CheckedHashing implements Hashing {
 
   /** {@link Hashing.update}: the data checked and read through a plain view; a stream not made here is a `TypeMismatch`. */
   update(data: Uint8Array): Result<Hashing, TypeMismatch> {
-    if (!HASHING.has(this)) return err(NOT_A_HASHING);
+    if (!HASHING.has(this)) return err(receiverType("hashing"));
     const view = dataOf(data);
-    if (view === undefined) return err(NOT_BYTES);
+    if (view === undefined) return err(argumentType("bytes", 0));
     this.#hash.update(view);
     return ok(this);
   }
@@ -232,7 +222,8 @@ export function blockSize(algorithm: HashAlgorithm): Result<number, AlgorithmErr
  * string is a `TypeMismatch`, never converted.
  */
 export function parseHashAlgorithm(name: string): Result<HashAlgorithm, AlgorithmError> {
-  return isAlgorithm(name) ? ok(name) : (refuseAlgorithm(name) ?? err(NOT_A_STRING));
+  if (isAlgorithm(name)) return ok(name);
+  return typeof (name as unknown) === "string" ? err({ kind: "UnknownAlgorithm", name: Preview.of(name) }) : err(argumentType("text", 0));
 }
 
 /**
@@ -246,7 +237,7 @@ export function digestFromBytes(algorithm: HashAlgorithm, bytes: Uint8Array): Re
   const expected = outputSizeOf(algorithm);
   // measured before it is copied: bytes longer are refused uncopied, and the digest returned is the caller's own copy
   const own = ownCopy(bytes, expected);
-  if (own === undefined) return err(NOT_BYTES);
+  if (own === undefined) return err(argumentType("bytes", 1));
   const actual = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && actual === expected ? ok(own) : err({ kind: "InvalidLength", algorithm, expected, actual });
 }
@@ -261,7 +252,7 @@ export function digestFromBytes(algorithm: HashAlgorithm, bytes: Uint8Array): Re
 export function digestFromHex(algorithm: HashAlgorithm, text: string): Result<Uint8Array, HashErrorOf<"InvalidLength" | "InvalidHex" | "UnknownAlgorithm"> | TypeMismatch> {
   const refused = refuseAlgorithm(algorithm);
   if (refused !== undefined) return refused;
-  if (typeof (text as unknown) !== "string") return err(NOT_A_STRING);
+  if (typeof (text as unknown) !== "string") return err(argumentType("text", 1));
   const from = text.startsWith("0x") ? 2 : 0;
   const digits = text.length - from;
   const expected = outputSizeOf(algorithm);
@@ -300,12 +291,12 @@ export function expandMessageXmd(
   const refusedAlgorithm = refuseAlgorithm(algorithm);
   if (refusedAlgorithm !== undefined) return refusedAlgorithm;
   const msg = dataOf(message);
-  if (msg === undefined) return err(NOT_BYTES);
+  if (msg === undefined) return err(argumentType("bytes", 1));
   // a DST of any length: one past 255 bytes is hashed first (RFC 9380 section 5.3.3)
   const dstOwn = ownCopy(dst, UNBOUNDED);
   const own = typeof dstOwn === "number" ? undefined : dstOwn;
-  if (own === undefined) return err(NOT_BYTES);
-  if (typeof (length as unknown) !== "number") return err(NOT_A_LENGTH);
+  if (own === undefined) return err(argumentType("bytes", 2));
+  if (typeof (length as unknown) !== "number") return err(argumentType("number", 3));
   const limit = expansionLimitOf(algorithm);
   const refused = (refusal: ExpansionRefusal) => err<HashErrorOf<"InvalidExpansion">>({ kind: "InvalidExpansion", refusal, algorithm, limit });
   if (own.length === 0) return refused("emptyDst");
@@ -337,12 +328,12 @@ export function hashParts(algorithm: HashAlgorithm, parts: readonly Uint8Array[]
   const refused = refuseAlgorithm(algorithm);
   if (refused !== undefined) return refused;
   const count: unknown = isArrayGuarded(parts) ? parts.length : undefined;
-  if (!isArrayLength(count)) return err(NOT_PARTS);
+  if (!isArrayLength(count)) return err(argumentType("array", 1));
   const h = startHashOf(algorithm);
   for (let i = 0; i < count; i++) {
     // guarded: an earlier part's read (a Proxy's trap) may have revoked the array
     const part = dataOf(readGuarded(parts, i));
-    if (part === undefined) return err(typeMismatch(`expected a Uint8Array at index ${i.toString()}`));
+    if (part === undefined) return err(argumentType("bytes", 1, i));
     h.update(part);
   }
   return ok(h.digest());
@@ -356,7 +347,7 @@ export function digest(algorithm: HashAlgorithm, data: Uint8Array): Result<Uint8
   const refused = refuseAlgorithm(algorithm);
   if (refused !== undefined) return refused;
   const view = dataOf(data);
-  return view === undefined ? err(NOT_BYTES) : ok(digestOf(algorithm, view));
+  return view === undefined ? err(argumentType("bytes", 1)) : ok(digestOf(algorithm, view));
 }
 
 /** The DomainTag grammar of section 4. Without the `m` flag, `$` matches only at the very end, as Java's `matches`. */
@@ -368,7 +359,10 @@ let isTag!: (x: unknown) => x is DomainTag;
 const TAG_KEY: unique symbol = Symbol("dilf4s domain tag");
 const TAG = mint();
 const TAGGED_HASH = mint();
-const NOT_A_TAGGED_HASH = typeMismatch("expected a TaggedHash");
+/** {@link TaggedHash.hash} of a tagged hash `TaggedHash.of` made, the message being argument `position` of the call. */
+let hashAt!: (t: TaggedHash, message: unknown, position: number) => Result<Uint8Array, TypeMismatch>;
+/** {@link TaggedHash.contentWithin} of one `TaggedHash.of` made, the value and limit arguments `at` of the call. */
+let contentAt!: (t: TaggedHash, value: unknown, maxBytes: unknown, at: readonly [number, number]) => Result<Uint8Array, EncodeError>;
 /** The tag a `TaggedHash` built from outside reports: an unbranded tag, holding nothing of the caller's. */
 let NO_TAG!: DomainTag;
 
@@ -399,7 +393,7 @@ export class DomainTag {
    * a `TypeMismatch`, never converted (a regular expression would run its `toString`).
    */
   static of(tag: string): Result<DomainTag, HashErrorOf<"InvalidDomainTag"> | TypeMismatch> {
-    if (typeof (tag as unknown) !== "string") return err(NOT_A_STRING);
+    if (typeof (tag as unknown) !== "string") return err(argumentType("text", 0));
     return DOMAIN_TAG.test(tag) ? ok(new DomainTag(TAG_KEY, tag)) : err({ kind: "InvalidDomainTag", tag: Preview.of(tag) });
   }
 }
@@ -438,7 +432,7 @@ export class TaggedHash {
   static of(algorithm: HashAlgorithm, tag: DomainTag): Result<TaggedHash, AlgorithmError> {
     const refused = refuseAlgorithm(algorithm);
     if (refused !== undefined) return refused;
-    return isTag(tag) ? ok(new TaggedHash(TAG_KEY, algorithm, tag)) : err(NOT_A_TAG);
+    return isTag(tag) ? ok(new TaggedHash(TAG_KEY, algorithm, tag)) : err(argumentType("domainTag", 1));
   }
 
   /**
@@ -447,7 +441,7 @@ export class TaggedHash {
    * hash, as its other methods hash nothing.
    */
   start(): Result<Hashing, TypeMismatch> {
-    return TAGGED_HASH.has(this) ? ok(new CheckedHashing(HASHING_KEY, this.#start())) : err(NOT_A_TAGGED_HASH);
+    return TAGGED_HASH.has(this) ? ok(new CheckedHashing(HASHING_KEY, this.#start())) : err(receiverType("taggedHash"));
   }
 
   /** `start`, bound to this instance: borrowed onto another receiver, it fails at `#tagHash` before anything is hashed. */
@@ -466,12 +460,26 @@ export class TaggedHash {
 
   /** The tagged hash of `message`; what is not a `Uint8Array` is a `TypeMismatch`. Read once, through a plain view. */
   hash(message: Uint8Array): Result<Uint8Array, TypeMismatch> {
-    if (!TAGGED_HASH.has(this)) return err(NOT_A_TAGGED_HASH);
-    const view = dataOf(message);
-    if (view === undefined) return err(NOT_BYTES);
-    const h = this.#start();
-    h.update(view);
-    return ok(h.digest());
+    if (!TAGGED_HASH.has(this)) return err(receiverType("taggedHash"));
+    return hashAt(this, message, 0);
+  }
+
+  static {
+    hashAt = (t, message, position) => {
+      const view = dataOf(message);
+      if (view === undefined) return err(argumentType("bytes", position));
+      const h = t.#start();
+      h.update(view);
+      return ok(h.digest());
+    };
+    contentAt = (t, value, maxBytes, [valueAt, limitAt]) => {
+      const limit = checkedLimit(value, maxBytes, valueAt, limitAt);
+      if (!limit.ok) return limit;
+      // the private factory, never the public `start`: a value's own bytes reach only a hash this package created
+      const h = t.#start();
+      const e = encodeIntoWithin(new Feeding(h), value as Value, limit.value);
+      return e.ok ? ok(h.digest()) : e;
+    };
   }
 
   /**
@@ -480,8 +488,8 @@ export class TaggedHash {
    */
   content(value: Value): Result<Uint8Array, EncodeError> {
     // the receiver checked before anything of it is read: a forged one, null or a revoked Proxy is a TypeMismatch
-    if (!TAGGED_HASH.has(this)) return err(NOT_A_TAGGED_HASH);
-    return this.contentWithin(value, MAX_ENCODED_BYTES);
+    if (!TAGGED_HASH.has(this)) return err(receiverType("taggedHash"));
+    return contentAt(this, value, MAX_ENCODED_BYTES, [0, 1]);
   }
 
   /**
@@ -490,13 +498,8 @@ export class TaggedHash {
    * before anything is hashed), the encoding streamed into the hash: memory as `STAGED_BYTES` states.
    */
   contentWithin(value: Value, maxBytes: number): Result<Uint8Array, EncodeError> {
-    if (!TAGGED_HASH.has(this)) return err(NOT_A_TAGGED_HASH);
-    const limit = checkedLimit(value, maxBytes);
-    if (!limit.ok) return limit;
-    // the private factory, never the public `start`: a value's own bytes reach only a hash this package created
-    const h = this.#start();
-    const e = encodeIntoWithin(new Feeding(h), value, limit.value);
-    return e.ok ? ok(h.digest()) : e;
+    if (!TAGGED_HASH.has(this)) return err(receiverType("taggedHash"));
+    return contentAt(this, value, maxBytes, [0, 1]);
   }
 }
 Object.freeze(TaggedHash);
@@ -505,11 +508,11 @@ Object.freeze(TaggedHash.prototype);
 /** `taggedHash(tag, message)` with `algorithm`, refused as {@link TaggedHash.of} and {@link TaggedHash.hash} refuse. */
 export function taggedHash(algorithm: HashAlgorithm, tag: DomainTag, message: Uint8Array): Result<Uint8Array, AlgorithmError> {
   const t = TaggedHash.of(algorithm, tag);
-  return t.ok ? t.value.hash(message) : t;
+  return t.ok ? hashAt(t.value, message, 2) : t;
 }
 
 /** The content hash of a canonical value with `algorithm`, as {@link TaggedHash.of} and {@link TaggedHash.content}. */
 export function contentHash(algorithm: HashAlgorithm, tag: DomainTag, value: Value): Result<Uint8Array, AlgorithmError | EncodeError> {
   const t = TaggedHash.of(algorithm, tag);
-  return t.ok ? t.value.content(value) : t;
+  return t.ok ? contentAt(t.value, value, MAX_ENCODED_BYTES, [2, 3]) : t;
 }

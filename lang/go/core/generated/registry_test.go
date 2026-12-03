@@ -33,8 +33,8 @@ func TestTheRegistryListsEachModelOnce(t *testing.T) {
 		}
 		seen[m.rule] = true
 	}
-	if len(seen) != 464 {
-		t.Fatalf("%d models, want exactly 464", len(seen))
+	if len(seen) != 473 {
+		t.Fatalf("%d models, want exactly 473", len(seen))
 	}
 }
 

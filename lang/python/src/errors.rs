@@ -8,9 +8,12 @@
 use alloc::vec::Vec;
 
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::codec_errors::{
-    CanonicalError, DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, StateKeyError, UnsupportedItem,
+use dilf4s_core::error::{
+    BuildError, CodecMisuse, DecodeReason, DecodeRefusal, EncodeError, HostType, IntegerBound, JsonDecoderPath,
+    JsonDecoderReason, JsonKind, NumberError, PathSegment, PreviewRefusal, ProfilePattern, RenderError, SchemaReason,
+    ValueKind,
 };
+use dilf4s_core::generated::codec_errors::{CanonicalError, NumberBound, StateKeyError, UnsupportedItem};
 use dilf4s_core::generated::crypto_errors::{
     CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, DerivationReason, EcrecoverError,
     EcrecoverKeyFault, Groth16Error, Groth16InvalidReason, Groth16MalformedReason, GroupDecodeReason, KesError,
@@ -26,28 +29,34 @@ use dilf4s_core::generated::proofs_errors::{
     VtMalformedReason, VtProofQuery, VtSnapshotRefusal,
 };
 use dilf4s_core::generated::store_errors::{StoreConfigReason, StoreCorruptionReason, StoreEncodingReason, StoreError};
-use dilf4s_core::{NumberError, Preview};
+use dilf4s_core::{BigInt, Preview};
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 
-use crate::boundary::{Fail, Module, instance, py_bool, py_int, py_none, py_str, py_tuple};
+use crate::boundary::{Fail, Fault, Module, instance, py_bool, py_int, py_none, py_str, py_tuple};
 
 /// A Rust value as the Python one an error field holds.
 pub(crate) trait Field {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>>;
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault>;
 }
 
 impl Field for String {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         Ok(py_str(py, self))
+    }
+}
+
+impl Field for bool {
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        Ok(py_bool(py, *self))
     }
 }
 
 macro_rules! int_field {
     ($($t:ty),*) => {$(
         impl Field for $t {
-            fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-                self.into_bound_py_any(py)
+            fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+                Ok(self.into_bound_py_any(py)?)
             }
         }
     )*};
@@ -55,51 +64,45 @@ macro_rules! int_field {
 
 int_field!(u64, i64, u32, i32);
 
-impl Field for bool {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        Ok(py_bool(py, *self))
+impl Field for i128 {
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        Ok(py_int(py, &BigInt::from(*self))?)
     }
 }
 
-impl Field for dilf4s_core::BigInt {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        py_int(py, self)
+impl Field for BigInt {
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        Ok(py_int(py, self)?)
+    }
+}
+
+impl Field for Preview {
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        Ok(preview(py, self)?)
+    }
+}
+
+impl<T: Field> Field for Option<T> {
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        self.as_ref().map_or_else(|| Ok(py_none(py)), |v| v.field(py))
     }
 }
 
 /// A bounded array of a schema: a tuple.
 impl<T: Field> Field for Vec<T> {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let items = self.iter().map(|x| x.field(py)).collect::<PyResult<Vec<_>>>()?;
-        py_tuple(py, items)
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let items = self.iter().map(|x| x.field(py)).collect::<Result<Vec<_>, _>>()?;
+        Ok(py_tuple(py, items)?)
     }
 }
 
-impl Field for i128 {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        py_int(py, &dilf4s_core::BigInt::from(*self))
-    }
-}
-
-impl Field for Preview {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        preview(py, self)
-    }
-}
-
-impl<T: Field> Field for Option<T> {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.as_ref().map_or_else(|| Ok(py_none(py)), |v| v.field(py))
-    }
-}
-
-/// A schema's choice of texts (a reason, a refusal, a site): its wire text.
+/// A schema's choice of texts (a reason, a refusal, a site), by its generated encoding: its wire text.
 macro_rules! text_field {
     ($($t:ty),*) => {$(
         impl Field for $t {
-            fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-                let v = self.to_value().map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-                Ok(py_str(py, v.as_str().unwrap_or_default()))
+            fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+                let v = self.to_value().map_err(Fault::Unencoded)?;
+                Ok(crate::value::to_python(py, &v)?)
             }
         }
     )*};
@@ -117,10 +120,11 @@ text_field!(
     dilf4s_core::generated::hash_errors::HashAlgorithm,
     dilf4s_core::generated::proofs_errors::VtRootComponent,
     dilf4s_core::generated::jlvm_errors::JlvmSite,
-    dilf4s_core::generated::codec_errors::ValueKind,
-    dilf4s_core::generated::codec_errors::ProfilePattern,
-    dilf4s_core::generated::codec_errors::PreviewRefusal,
-    dilf4s_core::generated::codec_errors::CodecMisuse,
+    CodecMisuse,
+    HostType,
+    JsonKind,
+    PreviewRefusal,
+    ProfilePattern,
     dilf4s_core::generated::proofs_errors::MerkleProofForm,
     dilf4s_core::generated::proofs_errors::MerkleHead,
     dilf4s_core::generated::proofs_errors::TrieNodeReason,
@@ -137,8 +141,9 @@ text_field!(
     dilf4s_core::generated::store_errors::StoreRecord
 );
 
-// the VRF, KES, sigma, zk and Groth16 families' choices of texts
+// the VRF, KES, sigma, zk and Groth16 families' choices of texts, and a value's kind (which every decode reason names)
 text_field!(
+    ValueKind,
     dilf4s_core::generated::crypto_errors::VrfSubject,
     dilf4s_core::generated::crypto_errors::VrfHashToCurveReason,
     dilf4s_core::generated::crypto_errors::KesSubject,
@@ -166,14 +171,14 @@ pub(crate) fn preview<'py>(py: Python<'py>, p: &Preview) -> PyResult<Bound<'py, 
         &[
             ("head", py_str(py, p.head())),
             ("length", p.length().into_bound_py_any(py)?),
-            ("truncated", pyo3::types::PyBool::new(py, p.is_truncated()).to_owned().into_any()),
+            ("truncated", py_bool(py, p.is_truncated())),
         ],
     )
 }
 
 /// A Rust error as its Python dataclass.
 pub(crate) trait Refusal {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>>;
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault>;
 
     /// The refusal of a call.
     fn refuse<'py>(&self, py: Python<'py>) -> Fail<'py> {
@@ -185,7 +190,7 @@ pub(crate) trait Refusal {
 }
 
 impl<T: Refusal> Field for T {
-    fn field<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn field<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         self.py(py)
     }
 }
@@ -193,12 +198,12 @@ impl<T: Refusal> Field for T {
 /// The kind `$kind` of family module `$module`, with these fields (bound by the match arm, named as in Rust).
 macro_rules! kind {
     ($py:expr, $module:expr, $kind:expr $(, $field:ident)*) => {
-        instance($py, $module, $kind, &[$((stringify!($field), Field::field($field, $py)?)),*])
+        Ok(instance($py, $module, $kind, &[$((stringify!($field), Field::field($field, $py)?)),*])?)
     };
 }
 
 impl Refusal for CanonicalError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Canonical;
         match self {
@@ -221,7 +226,7 @@ impl Refusal for CanonicalError {
 }
 
 impl Refusal for NumberBound {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::NumberBound;
         match self {
@@ -233,7 +238,7 @@ impl Refusal for NumberBound {
 }
 
 impl Refusal for UnsupportedItem {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::UnsupportedItem;
         match self {
@@ -245,10 +250,33 @@ impl Refusal for UnsupportedItem {
     }
 }
 
-// ---- a decoder's refusal, which every proof family's `Value` cause and the store's hold (codec-errors.cddl)
+impl Refusal for SchemaReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::SchemaReason;
+        match self {
+            Self::ScaleBound { actual, maximum } => kind!(py, m, &k, actual, maximum),
+            Self::JsonDecoderRefusal { reason, path } => kind!(py, m, &k, reason, path),
+            Self::IntegerRange { bits, lower, upper } => kind!(py, m, &k, bits, lower, upper),
+            Self::ByteLength { actual, lower, upper }
+            | Self::TextLength { actual, lower, upper }
+            | Self::ArrayLength { actual, lower, upper } => kind!(py, m, &k, actual, lower, upper),
+            Self::PatternMismatch { pattern, actual } => kind!(py, m, &k, pattern, actual),
+            Self::IntegerLiteral { expected, actual_bits } => kind!(py, m, &k, expected, actual_bits),
+            Self::TextLiteral { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::UnknownTextAlternative { actual } => kind!(py, m, &k, actual),
+            Self::UnknownEnumCase { enum_name } => kind!(py, m, &k, enum_name),
+            Self::NoAlternative { choice_name } => kind!(py, m, &k, choice_name),
+            Self::InvalidPreview { refusal } => kind!(py, m, &k, refusal),
+            Self::Misuse { misuse } => kind!(py, m, &k, misuse),
+            Self::ArgumentType { expected, position, element } => kind!(py, m, &k, expected, position, element),
+            Self::ReceiverType { expected } | Self::ValueType { expected } => kind!(py, m, &k, expected),
+        }
+    }
+}
 
 impl Refusal for IntegerBound {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::IntegerBound;
         match self {
@@ -258,8 +286,31 @@ impl Refusal for IntegerBound {
     }
 }
 
+impl Refusal for JsonDecoderReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JsonDecoderReason;
+        match self {
+            Self::WrongType { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::MissingField => kind!(py, m, &k),
+            Self::Custom { reason } => kind!(py, m, &k, reason),
+        }
+    }
+}
+
+impl Refusal for JsonDecoderPath {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JsonDecoderPath;
+        match self {
+            Self::Unnamed => kind!(py, m, &k),
+            Self::Path { segments, depth } => kind!(py, m, &k, segments, depth),
+        }
+    }
+}
+
 impl Refusal for PathSegment {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::PathSegment;
         match self {
@@ -270,7 +321,7 @@ impl Refusal for PathSegment {
 }
 
 impl Refusal for DecodeReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::DecodeReason;
         match self {
@@ -296,7 +347,7 @@ impl Refusal for DecodeReason {
 }
 
 impl Refusal for DecodeRefusal {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::DecodeRefusal;
         match self {
@@ -306,8 +357,53 @@ impl Refusal for DecodeRefusal {
     }
 }
 
+impl Refusal for EncodeError {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::Encode;
+        match self {
+            Self::TooLarge { limit } => kind!(py, m, &k, limit),
+            Self::TypeMismatch { reason } => kind!(py, m, &k, reason),
+        }
+    }
+}
+
+impl Refusal for RenderError {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::Render;
+        match self {
+            Self::Canonical { cause } => kind!(py, m, &k, cause),
+            Self::TooLarge { limit } => kind!(py, m, &k, limit),
+        }
+    }
+}
+
+impl Refusal for NumberError {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::Number;
+        match self {
+            Self::DivisionByZero => kind!(py, m, &k),
+            Self::RationalTooWide { limit } | Self::IntegerTooWide { limit } => kind!(py, m, &k, limit),
+            Self::TypeMismatch { reason } => kind!(py, m, &k, reason),
+        }
+    }
+}
+
+impl Refusal for BuildError {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::Build;
+        match self {
+            Self::Canonical { cause } => kind!(py, m, &k, cause),
+            Self::TooManyCopies { copies, limit } => kind!(py, m, &k, copies, limit),
+        }
+    }
+}
+
 impl Refusal for StateKeyError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::StateKey;
         match self {
@@ -322,7 +418,7 @@ impl Refusal for StateKeyError {
 }
 
 impl Refusal for HashError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Hash;
         match self {
@@ -336,7 +432,7 @@ impl Refusal for HashError {
 }
 
 impl Refusal for CryptoError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Crypto;
         match self {
@@ -348,7 +444,7 @@ impl Refusal for CryptoError {
 }
 
 impl Refusal for CryptoSubject {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::CryptoSubject;
         match self {
@@ -368,7 +464,7 @@ impl Refusal for CryptoSubject {
 }
 
 impl Refusal for CryptoEncodingReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::CryptoEncodingReason;
         match self {
@@ -386,7 +482,7 @@ impl Refusal for CryptoEncodingReason {
 }
 
 impl Refusal for CryptoKeyReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::CryptoKeyReason;
         match self {
@@ -403,7 +499,7 @@ impl Refusal for CryptoKeyReason {
 }
 
 impl Refusal for EcrecoverError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Ecrecover;
         match self {
@@ -415,7 +511,7 @@ impl Refusal for EcrecoverError {
 }
 
 impl Refusal for EcrecoverKeyFault {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::EcrecoverKeyFault;
         match self {
@@ -427,7 +523,7 @@ impl Refusal for EcrecoverKeyFault {
 }
 
 impl Refusal for KeyError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Key;
         match self {
@@ -442,7 +538,7 @@ impl Refusal for KeyError {
 }
 
 impl Refusal for MnemonicReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::MnemonicReason;
         match self {
@@ -454,7 +550,7 @@ impl Refusal for MnemonicReason {
 }
 
 impl Refusal for WordListReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::WordListReason;
         match self {
@@ -466,7 +562,7 @@ impl Refusal for WordListReason {
 }
 
 impl Refusal for DerivationReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::DerivationReason;
         match self {
@@ -485,7 +581,7 @@ impl Refusal for DerivationReason {
 }
 
 impl Refusal for VrfError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Vrf;
         match self {
@@ -502,7 +598,7 @@ impl Refusal for VrfError {
 }
 
 impl Refusal for KesError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Kes;
         match self {
@@ -515,7 +611,7 @@ impl Refusal for KesError {
 }
 
 impl Refusal for KesMalformedReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::KesMalformedReason;
         match self {
@@ -528,7 +624,7 @@ impl Refusal for KesMalformedReason {
 }
 
 impl Refusal for KesInconsistency {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::KesInconsistency;
         match self {
@@ -542,7 +638,7 @@ impl Refusal for KesInconsistency {
 }
 
 impl Refusal for SigmaError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Sigma;
         match self {
@@ -555,7 +651,7 @@ impl Refusal for SigmaError {
 }
 
 impl Refusal for SigmaPropositionReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::SigmaPropositionReason;
         match self {
@@ -563,9 +659,12 @@ impl Refusal for SigmaPropositionReason {
             Self::Depth { max } | Self::Leaves { max } | Self::Children { max } | Self::Weight { max } => {
                 kind!(py, m, &k, max)
             }
-            Self::Threshold { k: threshold, children } => {
-                instance(py, m, &k, &[("k", Field::field(threshold, py)?), ("children", Field::field(children, py)?)])
-            }
+            Self::Threshold { k: threshold, children } => Ok(instance(
+                py,
+                m,
+                &k,
+                &[("k", Field::field(threshold, py)?), ("children", Field::field(children, py)?)],
+            )?),
             Self::EmptyChildren
             | Self::ChildrenArray
             | Self::ThresholdInteger
@@ -578,7 +677,7 @@ impl Refusal for SigmaPropositionReason {
 }
 
 impl Refusal for GroupDecodeReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::GroupDecodeReason;
         match self {
@@ -590,7 +689,7 @@ impl Refusal for GroupDecodeReason {
 }
 
 impl Refusal for ZkError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         match self {
             Self::Malformed { reason } => kind!(py, Module::Zk, &k, reason),
@@ -600,7 +699,7 @@ impl Refusal for ZkError {
 }
 
 impl Refusal for ZkMalformedReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::ZkMalformedReason;
         match self {
@@ -614,7 +713,7 @@ impl Refusal for ZkMalformedReason {
 }
 
 impl Refusal for ZkPointReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::ZkPointReason;
         match self {
@@ -626,7 +725,7 @@ impl Refusal for ZkPointReason {
 }
 
 impl Refusal for Groth16Error {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Groth16;
         match self {
@@ -639,7 +738,7 @@ impl Refusal for Groth16Error {
 }
 
 impl Refusal for Groth16MalformedReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Groth16MalformedReason;
         match self {
@@ -654,7 +753,7 @@ impl Refusal for Groth16MalformedReason {
 }
 
 impl Refusal for Groth16InvalidReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Groth16InvalidReason;
         match self {
@@ -666,7 +765,7 @@ impl Refusal for Groth16InvalidReason {
 }
 
 impl Refusal for MerkleProofReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::MerkleProofReason;
         match self {
@@ -677,7 +776,7 @@ impl Refusal for MerkleProofReason {
 }
 
 impl Refusal for MerkleDigestSubject {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::MerkleDigestSubject;
         match self {
@@ -688,7 +787,7 @@ impl Refusal for MerkleDigestSubject {
 }
 
 impl Refusal for MerkleEncodingReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::MerkleEncodingReason;
         match self {
@@ -701,7 +800,7 @@ impl Refusal for MerkleEncodingReason {
 }
 
 impl Refusal for MerkleError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Merkle;
         match self {
@@ -716,7 +815,7 @@ impl Refusal for MerkleError {
 }
 
 impl Refusal for TrieKeyMode {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::TrieKeyMode;
         match self {
@@ -727,7 +826,7 @@ impl Refusal for TrieKeyMode {
 }
 
 impl Refusal for TrieKeyReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::TrieKeyReason;
         match self {
@@ -741,7 +840,7 @@ impl Refusal for TrieKeyReason {
 }
 
 impl Refusal for TrieProofReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::TrieProofReason;
         match self {
@@ -754,7 +853,7 @@ impl Refusal for TrieProofReason {
 }
 
 impl Refusal for TrieDigestSubject {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::TrieDigestSubject;
         match self {
@@ -766,7 +865,7 @@ impl Refusal for TrieDigestSubject {
 }
 
 impl Refusal for TrieEncodingReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::TrieEncodingReason;
         match self {
@@ -784,7 +883,7 @@ impl Refusal for TrieEncodingReason {
 }
 
 impl Refusal for TrieError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Trie;
         match self {
@@ -801,7 +900,7 @@ impl Refusal for TrieError {
 }
 
 impl Refusal for PoseidonError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Poseidon;
         match self {
@@ -812,7 +911,7 @@ impl Refusal for PoseidonError {
 }
 
 impl Refusal for PoseidonElementSubject {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::PoseidonElementSubject;
         match self {
@@ -823,7 +922,7 @@ impl Refusal for PoseidonElementSubject {
 }
 
 impl Refusal for PoseidonEncodingReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::PoseidonEncodingReason;
         match self {
@@ -834,7 +933,7 @@ impl Refusal for PoseidonEncodingReason {
 }
 
 impl Refusal for PoseidonMerkleError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::PoseidonMerkle;
         match self {
@@ -848,7 +947,7 @@ impl Refusal for PoseidonMerkleError {
 }
 
 impl Refusal for TrustedRoot {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::TrustedRoot;
         match self {
@@ -859,7 +958,7 @@ impl Refusal for TrustedRoot {
 }
 
 impl Refusal for VersionRefusal {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::VersionRefusal;
         match self {
@@ -879,12 +978,12 @@ fn range<'py>(
     k: &str,
     from: &impl Field,
     until: &impl Field,
-) -> PyResult<Bound<'py, PyAny>> {
-    instance(py, m, k, &[("from_", from.field(py)?), ("until", until.field(py)?)])
+) -> Result<Bound<'py, PyAny>, Fault> {
+    Ok(instance(py, m, k, &[("from_", from.field(py)?), ("until", until.field(py)?)])?)
 }
 
 impl Refusal for VtProofQuery {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::VtProofQuery;
         match self {
@@ -901,7 +1000,7 @@ impl Refusal for VtProofQuery {
 }
 
 impl Refusal for VtSnapshotRefusal {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::VtSnapshotRefusal;
         match self {
@@ -922,7 +1021,7 @@ impl Refusal for VtSnapshotRefusal {
 }
 
 impl Refusal for VtMalformedReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::VtMalformedReason;
         match self {
@@ -949,7 +1048,7 @@ impl Refusal for VtMalformedReason {
 }
 
 impl Refusal for VtLimitSubject {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::VtLimitSubject;
         match self {
@@ -961,7 +1060,7 @@ impl Refusal for VtLimitSubject {
 }
 
 impl Refusal for VersionedTrieError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::VersionedTrie;
         match self {
@@ -985,7 +1084,7 @@ impl Refusal for VersionedTrieError {
 }
 
 impl Refusal for StoreEncodingReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::StoreEncodingReason;
         match self {
@@ -1002,7 +1101,7 @@ impl Refusal for StoreEncodingReason {
 }
 
 impl Refusal for StoreCorruptionReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::StoreCorruptionReason;
         match self {
@@ -1024,7 +1123,7 @@ impl Refusal for StoreCorruptionReason {
 }
 
 impl Refusal for StoreConfigReason {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::StoreConfigReason;
         match self {
@@ -1035,7 +1134,7 @@ impl Refusal for StoreConfigReason {
 }
 
 impl Refusal for StoreError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Store;
         match self {
@@ -1052,7 +1151,7 @@ impl Refusal for StoreError {
 }
 
 impl Refusal for JlvmError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::Jlvm;
         match self {
@@ -1069,13 +1168,13 @@ impl Refusal for JlvmError {
 
 /// The native error, through its wire and presentation view: the normative fields and the message it renders.
 impl Refusal for dilf4s_jlvm::JlvmError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         self.view().py(py)
     }
 }
 
 impl Refusal for JlvmCryptoCause {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         let k = self.kind().to_string();
         let m = Module::JlvmCryptoCause;
         match self {
@@ -1090,24 +1189,5 @@ impl Refusal for JlvmCryptoCause {
             Self::Poseidon { error } => kind!(py, m, &k, error),
             Self::PoseidonMerkle { error } => kind!(py, m, &k, error),
         }
-    }
-}
-
-/// `Value.number`'s refusals: the canonical family's two widths, or the SDK's `DivisionByZero`.
-impl Refusal for NumberError {
-    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        match self {
-            Self::DivisionByZero => instance(py, Module::Refusals, "DivisionByZero", &[]),
-            Self::RationalTooWide => CanonicalError::RationalTooWide { limit: dilf4s_core::MAX_RATIONAL_BITS }.py(py),
-            Self::IntegerTooWide => CanonicalError::IntegerTooWide { limit: dilf4s_core::MAX_INTEGER_BITS }.py(py),
-        }
-    }
-}
-
-/// The SDK's `TooLarge`: an encoding, a rendering or a weight over a limit, carrying the limit alone.
-pub(crate) fn too_large(py: Python<'_>, limit: u64) -> Fail<'_> {
-    match limit.into_bound_py_any(py).and_then(|l| instance(py, Module::Refusals, "TooLarge", &[("limit", l)])) {
-        Ok(e) => Fail::Refused(e),
-        Err(e) => Fail::Internal(e),
     }
 }

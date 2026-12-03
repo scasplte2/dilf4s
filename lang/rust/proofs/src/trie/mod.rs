@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use dilf4s_core::codec::ModelError;
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 use num_traits::ToPrimitive;
@@ -42,7 +43,7 @@ pub use dilf4s_core::generated::proofs_errors::{
 
 /// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
 pub(crate) fn undecodable(e: ModelError) -> TrieError {
-    TrieEncodingReason::from(crate::decode_refusal(e)).into()
+    TrieEncodingReason::from(DecodeRefusal::from(e)).into()
 }
 
 /// The longest fixed key, in bytes.

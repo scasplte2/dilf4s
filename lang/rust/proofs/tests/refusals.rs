@@ -11,6 +11,10 @@
     clippy::too_many_lines,
     reason = "tests fail by panicking, and run with std"
 )]
+#![allow(
+    clippy::result_large_err,
+    reason = "helpers return the generated VersionedTrieError by value, as the verifiers do"
+)]
 
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
@@ -20,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::{Step, build, bytes, load};
 use dilf4s_core::Preview;
 use dilf4s_core::codec::{BigInt, DecodeReason, Model, ValueKind};
-use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound, StateKeyError};
+use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound, PathSegment, StateKeyError};
 use dilf4s_core::generated::refusal_vectors::{
     BuiltStep, BuiltValue, MerkleRefusal, PoseidonRefusal, RefusalCase, RefusalCheck, RefusalMode, RefusalOutcome,
     RefusalVectors, TrieRefusal, VtCause, VtKeyCause, VtRefusal, VtTrieCause,
@@ -60,13 +64,6 @@ enum Refused {
     Versioned(VersionedTrieError),
 }
 
-/// A decode cause with its path cleared: the decode path is pinned after `DecodeFailure`'s path is typed (lane L1).
-fn clear_path(cause: &mut DecodeRefusal) {
-    if let DecodeRefusal::Decode { path, .. } = cause {
-        path.clear();
-    }
-}
-
 impl Refused {
     /// The refusal as the vectors record it: its family and that family's kind, and its normative fields.
     fn outcome(&self) -> RefusalOutcome {
@@ -94,22 +91,6 @@ impl Refused {
             }
             Self::Versioned(e) => vt_outcome(e),
         }
-    }
-
-    /// The refusal with its decode cause's path cleared, so a row holding one compares the cause's reason, its depth
-    /// and the outer kinds: the decode path is pinned after `DecodeFailure`'s path is typed (lane L1).
-    fn pathless(mut self) -> Self {
-        match &mut self {
-            Self::Merkle(MerkleError::Encoding { reason: MerkleEncodingReason::Value { cause } })
-            | Self::Trie(TrieError::Encoding { reason: TrieEncodingReason::Value { cause } })
-            | Self::Poseidon(PoseidonMerkleError::Encoding { reason: PoseidonEncodingReason::Value { cause } })
-            | Self::Versioned(
-                VersionedTrieError::Malformed { reason: VtMalformedReason::Value { cause } }
-                | VersionedTrieError::Trie { error: TrieError::Encoding { reason: TrieEncodingReason::Value { cause } } },
-            ) => clear_path(cause),
-            _ => {}
-        }
-        self
     }
 }
 
@@ -319,14 +300,20 @@ fn width(actual: u64) -> HashError {
     HashError::InvalidLength { algorithm: HashAlgorithm::Sha256, expected: 32, actual }
 }
 
-/// A decoder's refusal, at `depth` steps from the root (its path is pinned after `DecodeFailure`'s path is typed).
-fn decode(reason: DecodeReason, depth: u64) -> DecodeRefusal {
-    DecodeRefusal::Decode { reason, path: Vec::new(), depth }
+/// A decoder's refusal, at `path` from the root (its depth the path's length).
+fn decode(reason: DecodeReason, path: Vec<PathSegment>) -> DecodeRefusal {
+    let depth = u64::try_from(path.len()).unwrap();
+    DecodeRefusal::Decode { reason, path, depth }
+}
+
+/// A path step into the map key `k`.
+fn key(k: &str) -> PathSegment {
+    PathSegment::Key { key: Preview::of(k) }
 }
 
 /// The weight cap's refusal, before the input is decoded: at the root.
 fn over_weight() -> DecodeRefusal {
-    decode(DecodeReason::OverWeight { limit: MAX_PROOF_WEIGHT }, 0)
+    decode(DecodeReason::OverWeight { limit: MAX_PROOF_WEIGHT }, vec![])
 }
 
 /// The reference's native refusal of every refusal row (`RefusalVectors.scala`: the `expected` and `versioned` results
@@ -365,8 +352,12 @@ fn expected_refusals(cases: &[RefusalCase]) -> BTreeMap<&'static str, Refused> {
     };
     let trie_too_large = || trie(TrieError::TooLarge { limit: MAX_PROOF_WEIGHT });
     let two_byte_key = || trie(TrieError::InvalidKey { reason: TrieKeyReason::FixedLength { bytes: 1, actual: 2 } });
-    let not_an_array =
-        || decode(DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int }, 1);
+    let not_an_array = |field| {
+        decode(
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int },
+            vec![key(field)],
+        )
+    };
     BTreeMap::from([
         ("value: 2^20 + 1 bytes, measured to the limit (weight 327,681)", value_too_large()),
         ("value: weight 2^21 - 1, refused by weight alone", value_too_large()),
@@ -409,21 +400,20 @@ fn expected_refusals(cases: &[RefusalCase]) -> BTreeMap<&'static str, Refused> {
             "delta precedence: head version 2^63, and an upserted key the grammar refuses: the head first",
             version_2_63(),
         ),
-        // the shape against the meaning: the schema's refusal at the field, its path pinned after DecodeFailure's path
-        // is typed
+        // the shape against the meaning: the schema's refusal at the field
         (
             "proof precedence: head version 2^63, and a top that is not an array: the shape first",
-            vt_value(not_an_array()),
+            vt_value(not_an_array("top")),
         ),
         (
             "delta precedence: head version 2^63, and upserts that are not an array: the shape first",
-            vt_value(not_an_array()),
+            vt_value(not_an_array("upserts")),
         ),
         (
             "chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first",
             vt_value(decode(
                 DecodeReason::ExpectedType { expected: vec![ValueKind::Bytes], actual: ValueKind::Int },
-                3,
+                vec![key("history"), PathSegment::Index { index: 0 }, key("s")],
             )),
         ),
         ("chunk precedence: a history version 2^63 with a 31-byte state root: v first", version_2_63()),
@@ -521,8 +511,7 @@ fn expected_refusals(cases: &[RefusalCase]) -> BTreeMap<&'static str, Refused> {
             "poseidon: position 4 of depth 2",
             Refused::Poseidon(PoseidonMerkleError::Position { position_bits: 3, depth: 2 }),
         ),
-        // a sibling of r is outside the schema's field element, at siblings[1]: its path is pinned after
-        // DecodeFailure's path is typed
+        // a sibling of r is outside the schema's field element, at siblings[1]
         (
             "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
             Refused::Poseidon(PoseidonMerkleError::Encoding {
@@ -533,7 +522,7 @@ fn expected_refusals(cases: &[RefusalCase]) -> BTreeMap<&'static str, Refused> {
                             lower: Some(IntegerBound::Exact { value: BigInt::from(0) }),
                             upper: Some(IntegerBound::Wide { negative: false, bits: 254 }),
                         },
-                        2,
+                        vec![key("siblings"), PathSegment::Index { index: 1 }],
                     ),
                 },
             }),
@@ -614,7 +603,7 @@ fn every_refusal_case_gives_its_kind_and_normative_fields() {
         assert!(start.elapsed().as_secs() < 20, "{}: took {:?}", c.name, start.elapsed());
         let outcome = refused.as_ref().map_or(RefusalOutcome::Accepted, Refused::outcome);
         assert_eq!(outcome, c.outcome, "{}: the row's kind and normative fields", c.name);
-        assert_eq!(refused.map(Refused::pathless), expected.get(c.name.as_str()).cloned(), "{}", c.name);
+        assert_eq!(refused, expected.get(c.name.as_str()).cloned(), "{}", c.name);
     }
 }
 

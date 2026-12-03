@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 
 import { describe, expect, test, vi } from "vitest";
 
-import { digest, models, Preview, type Result } from "@kd5ujc/dilf4s-core";
+import { digest, models, Preview, type HostType, type Result } from "@kd5ujc/dilf4s-core";
 
 import {
   bip32Secp256k1,
@@ -35,7 +35,10 @@ const kind = <T>(r: Result<T, KeyError | { kind: string }>): string => (r.ok ? "
 /** The refusal of a call, whole, or "ok". */
 const refusalOf = <T>(r: Result<T, unknown>): unknown => (r.ok ? "ok" : r.error);
 const derivation = (reason: DerivationReason): KeyError => ({ kind: "InvalidDerivation", reason });
-const mismatch = (reason: string): unknown => ({ kind: "TypeMismatch", reason });
+const mismatch = (expected: HostType, position: number, element?: number): unknown => ({
+  kind: "TypeMismatch",
+  reason: element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element },
+});
 const path = (p: string): readonly ChildIndex[] => expectOk(parsePath(p), p);
 const nfkd = (s: string): string => s.normalize("NFKD");
 
@@ -165,20 +168,20 @@ describe("BIP-39", { timeout: 60_000 }, () => {
     expect(comma.ok ? undefined : comma.error).toEqual({ kind: "InvalidWordList", reason: { kind: "Separator" }, separator: Preview.of(",") });
     // a JavaScript caller's words of the wrong type are refused by their type, never converted or echoed
     const hostile = { toString: (): string => { throw new Error("read"); } };
-    expect(refusalOf(WordList.of({ length: 2048 } as unknown as string[]))).toStrictEqual(mismatch("expected an array of strings"));
-    expect(refusalOf(WordList.of("abandon " as unknown as string[]))).toStrictEqual(mismatch("expected an array of strings"));
+    expect(refusalOf(WordList.of({ length: 2048 } as unknown as string[]))).toStrictEqual(mismatch("array", 0));
+    expect(refusalOf(WordList.of("abandon " as unknown as string[]))).toStrictEqual(mismatch("array", 0));
     const mixed: unknown[] = [...ENGLISH];
     mixed[5] = hostile;
-    expect(refusalOf(WordList.of(mixed as string[]))).toStrictEqual(mismatch("expected a string at index 5"));
+    expect(refusalOf(WordList.of(mixed as string[]))).toStrictEqual(mismatch("text", 0, 5));
     mixed[5] = 7;
-    expect(refusalOf(WordList.of(mixed as string[]))).toStrictEqual(mismatch("expected a string at index 5"));
+    expect(refusalOf(WordList.of(mixed as string[]))).toStrictEqual(mismatch("text", 0, 5));
     expect(refusalOf(WordList.of(["a", "b", "c"]))).toStrictEqual(wordList({ kind: "Count", actual: 3 }));
     const lying = new Proxy([...ENGLISH], { get: (t, k, r): unknown => (k === "length" ? hostile : (Reflect.get(t, k, r) as unknown)) });
-    expect(refusalOf(WordList.of(lying)), "a length that is no size is no array's").toStrictEqual(mismatch("expected an array of strings"));
+    expect(refusalOf(WordList.of(lying)), "a length that is no size is no array's").toStrictEqual(mismatch("array", 0));
     const notText = WordList.of(ENGLISH, 32 as unknown as string);
-    expect(refusalOf(notText), "a separator that is not a string, by its type").toStrictEqual(mismatch("expected a string"));
+    expect(refusalOf(notText), "a separator that is not a string, by its type").toStrictEqual(mismatch("text", 1));
     // every argument's type comes before any rule (conformance.md section 5), then the separator before the count
-    expect(refusalOf(WordList.of(null as unknown as string[], "ab")), "words that are no array").toStrictEqual(mismatch("expected an array of strings"));
+    expect(refusalOf(WordList.of(null as unknown as string[], "ab")), "words that are no array").toStrictEqual(mismatch("array", 0));
     expect(refusalOf(WordList.of(["a", "b"], "ab")), "the separator, then the count").toStrictEqual(wordList({ kind: "Separator" }));
     const two = WordList.of(ENGLISH, "  ");
     expect(refusalOf(two), "a longer one by its length alone").toStrictEqual(wordList({ kind: "Separator" }));

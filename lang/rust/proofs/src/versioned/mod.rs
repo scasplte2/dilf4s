@@ -2,11 +2,17 @@
 //! binds a head to one root, proof decoding and every check of §6, the chunked snapshot reader, and a replica that
 //! follows deltas (§7).
 
+// The refusals are the generated wire family by value (`proofs-errors.cddl`), as every verifier's are. It holds the
+// store's family and a decoder's typed refusal (`decode-refusal`, its `schema-reason` cause included), 128 bytes, built
+// only when an input is refused; boxing it would change every caller's match for no gain on the accepting path.
+#![allow(clippy::result_large_err, reason = "the generated VersionedTrieError and SnapshotError are returned by value")]
+
 use alloc::vec::Vec;
 use core::fmt;
 
 use dilf4s_core::cbor;
 use dilf4s_core::codec::ModelError;
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
@@ -49,7 +55,7 @@ pub fn version_hex(key: &[u8]) -> VersionKeyHex {
 
 /// A record that does not decode or encode: `Malformed`, keeping the codec's refusal.
 pub(crate) fn undecodable(e: ModelError) -> VersionedTrieError {
-    VtMalformedReason::from(crate::decode_refusal(e)).into()
+    VtMalformedReason::from(DecodeRefusal::from(e)).into()
 }
 
 /// A trusted or claimed root as a refusal names it: its hex, at the digest's width.

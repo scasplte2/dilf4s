@@ -3,6 +3,7 @@ package xyz.kd5ujc.accumulators.poseidon
 import xyz.kd5ujc.accumulators.{ProofFixture, ProofInput}
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, IntegerBound, Preview}
 import xyz.kd5ujc.core.hash.{Fr, PoseidonError}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import weaver.FunSuite
 
@@ -28,7 +29,11 @@ object PoseidonMerkleErrorSuite extends FunSuite {
     )
     val bound = DecodeReason.IntegerRange(254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
     expect.same(
-      Left(PoseidonMerkleError.Encoding(EncodingReason.Decode(DecodeFailure(List(Preview.of("siblings"), Preview.of("[1]")), bound)))),
+      Left(
+        PoseidonMerkleError.Encoding(
+          EncodingReason.Decode(DecodeFailure(List(PathSegment.Key(Preview.of("siblings")), PathSegment.Index(1)), bound))
+        )
+      ),
       PoseidonMerkleProof.fromCanonical(wire)
     )
   }

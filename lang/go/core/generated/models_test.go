@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -135,9 +136,9 @@ func TestASchemaViolationNamesTheFailingPath(t *testing.T) {
 	if !errors.As(err, &failure) {
 		t.Fatalf("not a DecodeFailure: %v", err)
 	}
-	path := failure.Path()
-	if len(path) != 2 || path[0].Head() != "leaves" || path[1].Head() != "[0]" {
-		t.Fatalf("path %v", path)
+	want := []core.PathSegment{core.PathSegmentKey{Key: core.PreviewOf("leaves")}, core.PathSegmentIndex{Index: 0}}
+	if path := failure.Path(); !slices.Equal(path, want) {
+		t.Fatalf("path %#v, want %#v", path, want)
 	}
 	if !strings.HasPrefix(failure.Error(), "leaves.[0]: ") {
 		t.Fatalf("message %q", failure.Error())
@@ -169,34 +170,46 @@ func TestUnionsAreToldApartByTypeWhenEncodingAndByKeysWhenDecoding(t *testing.T)
 	if _, err := trievectors.DecodeTrieLookupResult(other); err == nil {
 		t.Fatal("another text decoded")
 	}
-	// a nil choice, and a pointer to an alternative, are no alternative
+	// a nil choice, and a pointer to an alternative, are no alternative: NoAlternative, naming the choice
+	noAlternative := mismatch(core.SchemaReasonNoAlternative{ChoiceName: core.PreviewOf("TrieLookupResult")})
 	for _, x := range []trievectors.TrieLookupResult{nil, &present} {
-		_, err := trievectors.EncodeTrieLookupResult(x, core.Encoding{})
-		var mismatch core.CanonicalErrorTypeMismatch
-		if !errors.As(err, &mismatch) {
-			t.Fatalf("%T encodes: %v", x, err)
+		if _, err := trievectors.EncodeTrieLookupResult(x, core.Encoding{}); err != noAlternative {
+			t.Fatalf("%T encodes: %#v", x, err)
 		}
 	}
 }
 
+// mismatch is the encoders' refusal for reason, comparable with ==.
+func mismatch(reason core.SchemaReason) error { return core.CanonicalErrorTypeMismatch{Reason: reason} }
+
 func TestAnEncoderRefusesWhatItsDecoderWouldReject(t *testing.T) {
 	inclusion := merkle.MerkleInclusion{Index: 1 << 63, Size: 1}
-	if _, err := merkle.EncodeMerkleInclusion(inclusion, core.Encoding{}); err == nil {
-		t.Fatal("tree indices stop at 2^63 - 1")
+	_, err := merkle.EncodeMerkleInclusion(inclusion, core.Encoding{})
+	var outside core.CanonicalErrorTypeMismatch
+	want := core.SchemaReasonIntegerRange{
+		Bits:  64,
+		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
+		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
+	}
+	if !errors.As(err, &outside) || !reflect.DeepEqual(outside.Reason, core.SchemaReason(want)) {
+		t.Fatalf("tree indices stop at 2^63 - 1: %#v", err)
 	}
 	digest := canonicalvectors.CanonicalDigest{Algorithm: "SHA-256", Message: "0A"}
-	if _, err := canonicalvectors.EncodeCanonicalDigest(digest, core.Encoding{}); err == nil {
-		t.Fatal("hex is lowercase")
+	if _, err := canonicalvectors.EncodeCanonicalDigest(digest, core.Encoding{}); err != mismatch(core.SchemaReasonPatternMismatch{Pattern: core.ProfilePatternHex, Actual: core.PreviewOf("0A")}) {
+		t.Fatalf("hex is lowercase: %#v", err)
 	}
 	if _, err := crypto.DecodeEd25519Signature(core.Bytes(make([]byte, 63))); err == nil {
 		t.Fatal("a 63-byte signature decoded")
 	}
 	// a Go string type admits any string by conversion, and an integer type any integer: the encoders check
-	if _, err := jlvm.EncodeJlvmOp(jlvm.JlvmOp("no-such-op"), core.Encoding{}); err == nil {
-		t.Fatal("an operation that is not one encoded")
+	if _, err := jlvm.EncodeJlvmOp(jlvm.JlvmOp("no-such-op"), core.Encoding{}); err != mismatch(core.SchemaReasonUnknownTextAlternative{Actual: core.PreviewOf("no-such-op")}) {
+		t.Fatalf("an operation that is not one encoded: %#v", err)
 	}
-	if _, err := kesvectors.EncodeKesCheck("", core.Encoding{}); err == nil {
-		t.Fatal("the zero text member encoded")
+	if _, err := kesvectors.EncodeKesCheck("", core.Encoding{}); err != mismatch(core.SchemaReasonUnknownTextAlternative{Actual: core.PreviewOf("")}) {
+		t.Fatalf("the zero text member encoded: %#v", err)
+	}
+	if _, err := trie.EncodeTrieChildren(trie.TrieChildren(9), core.Encoding{}); err != mismatch(core.SchemaReasonUnknownEnumCase{EnumName: core.PreviewOf("TrieChildren")}) {
+		t.Fatalf("an integer that is no case encoded: %#v", err)
 	}
 }
 

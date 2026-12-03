@@ -6,7 +6,7 @@
  * program, the data and the bindings (in code-point order of their names) are parsed in that order, the first
  * refusal winning, as the conformance vectors run them.
  */
-import { cbor, DomainTag, digest, hashCommitment, json, models, Preview, taggedHash, toHex, Value, type Result } from "@kd5ujc/dilf4s-core";
+import { cbor, describeSchemaReason, DomainTag, digest, hashCommitment, json, models, Preview, taggedHash, toHex, Value, type Result } from "@kd5ujc/dilf4s-core";
 import {
   Bindings,
   compile,
@@ -335,7 +335,7 @@ export function evaluateCall(given: unknown, cap: number = DEFAULT_GAS_CAP): Too
   const bindings = Bindings.of(env);
   if (!bindings.ok) return result(refused("InvalidArguments", "each binding is named once", { argument: "bindings" }));
   const ran = evaluate(program.value, data.value, { env: bindings.value, gasLimit: limit.value });
-  if (!ran.ok) return result(refused("InvalidArguments", bounded(ran.error.reason), { argument: "arguments" }));
+  if (!ran.ok) return result(refused("InvalidArguments", bounded(describeSchemaReason(ran.error.reason)), { argument: "arguments" }));
   const o = ran.value;
   const statement = statementOf(program.value, data.value, env, limit.value, o);
   if (statement === undefined) return result(refused("OutputTooLarge", "a digest of the call could not be taken", { argument: "arguments" }));

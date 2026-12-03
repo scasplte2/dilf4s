@@ -15,7 +15,6 @@ from dilf4s.errors import state_key as state_key_errors
 from dilf4s.errors import trie as trie_errors
 from dilf4s.errors import trusted_root, version_refusal, vt_limit_subject, vt_malformed_reason, vt_snapshot_refusal
 from dilf4s.errors import versioned_trie as vt_errors
-from dilf4s.errors.canonical import TypeMismatch
 from dilf4s.proofs import (
     MAX_PROOF_WEIGHT,
     VERSIONED_MAX_VALUE_BYTES,
@@ -44,7 +43,7 @@ from dilf4s.proofs import (
     trie_prefix_verify,
     trie_verify,
 )
-from tests.support import Json, built, err, kind_of, load, ok, untyped
+from tests.support import Json, argument, built, err, kind_of, load, mismatch, ok, untyped
 
 VECTORS: Final = load("versioned_trie_v1.json")
 VT: Final = ok(VersionedTrie.of(ok(VersionKey.unsigned_long(VECTORS["width"]), "key"), "SHA-256"), "profile")
@@ -167,15 +166,16 @@ def test_restore_is_bounded_by_the_callers_budget() -> None:
 
 def test_a_budget_limit_is_an_int_up_to_2_53_minus_1() -> None:
     chunks = [bytes.fromhex(c) for c in VECTORS["snapshot"]["chunks"]]
-    over_items = TypeMismatch(reason="expected max_items: an int from 0 to 2**53 - 1")
-    over_bytes = TypeMismatch(reason="expected max_bytes: an int from 0 to 2**53 - 1")
+    # the budget is Replica.restore's arguments 3 (max_items) and 4 (max_bytes)
+    over_items = mismatch(argument("safeSize", 3))
+    over_bytes = mismatch(argument("safeSize", 4))
     for items, size, expected in [
         (2**53, ANY, over_items),
         (ANY, 2**53, over_bytes),
         (-1, ANY, over_items),
         (ANY, "1", over_bytes),
     ]:
-        refusal = err(Replica.restore(VT, FINAL, chunks, items, size), "out of range")  # type: ignore[arg-type]
+        refusal = Replica.restore(VT, FINAL, chunks, items, size)  # type: ignore[arg-type]
         assert refusal == expected, (items, size)
 
 
@@ -234,10 +234,12 @@ def test_restore_takes_a_list_a_tuple_or_an_iterator_and_raises_what_the_iterato
     shapes: list[tuple[bytes, ...] | Iterator[bytes]] = [tuple(chunks), iter(chunks), (c for c in chunks)]
     for shape in shapes:
         assert ok(ok(Replica.restore(VT, FINAL, shape, ANY, ANY), "restores").root(), "root") == ROOT
-    mismatch = TypeMismatch(reason="expected the chunks: a list, a tuple or an iterator")
     for not_a_stream in [set(chunks), {c: c for c in chunks}, chunks[0], range(3)]:
-        refusal = err(Replica.restore(VT, FINAL, not_a_stream, ANY, ANY), "not a stream")  # type: ignore[arg-type]
-        assert refusal == mismatch, type(not_a_stream)
+        refusal = Replica.restore(VT, FINAL, not_a_stream, ANY, ANY)  # type: ignore[arg-type]
+        assert refusal == mismatch(argument("iterable", 2)), type(not_a_stream)
+    # a chunk that is not bytes, by its place in the stream
+    stream = untyped(iter([chunks[0], "x"]))
+    assert Replica.restore(VT, FINAL, stream, ANY, ANY) == mismatch(argument("bytes", 2, 1))
     closed = ConnectionResetError("the stream closed")
 
     def broken() -> Iterator[bytes]:
@@ -306,7 +308,7 @@ def test_an_int_version_no_u64_holds_is_the_keys_refusal_in_its_turn() -> None:
         assert VT.verify_versions(ROOT, not_a_proof, 1, None, [(version, ROOT)]) == refused, "a claim"
         assert VT.verify_version(ROOT[:31], proof, version) == short_root, f"{version}: the root first"
         assert VT.verify_versions(ROOT[:31], proof, 1, None, [(version, ROOT)]) == short_root
-    assert VT.vkey(untyped("1")) == Err(TypeMismatch(reason="expected an int version: the version key is unsignedLong"))
+    assert VT.vkey(untyped("1")) == mismatch(argument("integer", 0)), "a version of an unsigned-long key is an int"
 
 
 def test_claimed_versions_are_checked_one_by_one_their_roots_read_in_turn() -> None:

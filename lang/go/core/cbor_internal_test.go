@@ -84,6 +84,9 @@ func isKind(err error, kind CanonicalErrorKind) bool {
 	return errors.As(err, &ce) && ce.Kind() == kind
 }
 
+// mismatchOf is the TypeMismatch of reason, comparable with == when the reason is.
+func mismatchOf(reason SchemaReason) error { return CanonicalErrorTypeMismatch{Reason: reason} }
+
 // Decoding k maximal rationals runs exactly k gcds, each of parts within the bound: linear in the input (each takes
 // over 8 KiB). A wider part is refused before any gcd.
 func TestDecodingARationalRunsOneGcdOfBoundedParts(t *testing.T) {
@@ -173,12 +176,12 @@ func TestTheIntegerAndRationalBoundsHoldForEitherSign(t *testing.T) {
 		if _, err := Integer(n); !isKind(err, CanonicalErrorKindIntegerTooWide) {
 			t.Errorf("%d bits: %v", bitLength(n), err)
 		}
-		if _, err := Number(new(big.Int).Mul(n, three), three); !isKind(err, CanonicalErrorKindIntegerTooWide) {
-			t.Errorf("%d bits from a ratio: %v", bitLength(n), err)
+		if _, err := Number(new(big.Int).Mul(n, three), three); err != NumberError(NumberErrorIntegerTooWide{Limit: MaxIntegerBits}) {
+			t.Errorf("%d bits from a ratio: %#v", bitLength(n), err)
 		}
 	}
-	if _, err := Number(edge, three); !isKind(err, CanonicalErrorKindRationalTooWide) {
-		t.Errorf("2^33219 / 3: %v", err)
+	if _, err := Number(edge, three); err != NumberError(NumberErrorRationalTooWide{Limit: MaxRationalBits}) {
+		t.Errorf("2^33219 / 3: %#v", err)
 	}
 	if v, err := Number(new(big.Int).Mul(edge, big.NewInt(2)), edge); err != nil || !v.Equal(Int64(2)) {
 		t.Errorf("2^33220 / 2^33219 is 2: %v, %v", v, err)
@@ -186,8 +189,11 @@ func TestTheIntegerAndRationalBoundsHoldForEitherSign(t *testing.T) {
 	if _, ok := RationalOf(edge, three); ok {
 		t.Error("RationalOf accepted a part too wide")
 	}
-	if _, err := Number(one, new(big.Int)); !errors.As(err, new(DivisionByZero)) {
-		t.Errorf("division by zero: %v", err)
+	if _, err := Number(one, new(big.Int)); err != NumberError(NumberErrorDivisionByZero{}) {
+		t.Errorf("division by zero: %#v", err)
+	}
+	if _, err := Number(nil, nil); err != NumberError(NumberErrorDivisionByZero{}) {
+		t.Errorf("a nil denominator is 0: %#v", err)
 	}
 	for _, c := range [][2]int64{{2, 4}, {-3, 6}, {3, -6}, {0, 5}, {6, 3}} {
 		v := must(t)(Number(big.NewInt(c[0]), big.NewInt(c[1])))
@@ -296,6 +302,9 @@ func TestABudgetRefusesAHeavyValueFromItsWeight(t *testing.T) {
 		if !errors.As(err, &tooLarge) || tooLarge.Limit != byteLimit(limit, MaxEncodedBytes) {
 			t.Errorf("within %d: %v", limit, err)
 		}
+		if got := tooLarge.EncodeError(); got != EncodeError(EncodeErrorTooLarge{Limit: uint64(byteLimit(limit, MaxEncodedBytes))}) {
+			t.Errorf("within %d, on the wire: %#v", limit, got)
+		}
 	}
 	if _, err := Encode(v); !errors.As(err, new(TooLarge)) {
 		t.Errorf("Encode: %v", err)
@@ -310,8 +319,11 @@ func TestABudgetRefusesAHeavyValueFromItsWeight(t *testing.T) {
 	if _, err := ContentHash(SHA256, tag, v); !errors.As(err, new(TooLarge)) {
 		t.Errorf("ContentHash: %v", err)
 	}
-	if _, err := RenderJSONWithin(v, MaxRenderBytes); !errors.As(err, new(TooLarge)) {
-		t.Errorf("RenderJSONWithin: %v", err)
+	if _, err := RenderJSONWithin(v, MaxRenderBytes); err != RenderError(RenderErrorTooLarge{Limit: MaxRenderBytes}) {
+		t.Errorf("RenderJSONWithin: %#v", err)
+	}
+	if _, err := RenderJSONWithin(v, -5); err != RenderError(RenderErrorTooLarge{Limit: 0}) {
+		t.Errorf("RenderJSONWithin a negative limit: %#v", err)
 	}
 	// weights saturate, never wrap
 	heavier := v

@@ -60,9 +60,9 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 `vectorcheck` reads the vector files with the model's own strict JSON parser, then checks two files.
 
 **`canonical_encoding_v1.json`:**
-- every `json` row: parse, then encode to canonical CBOR, or refuse with the row's kind;
+- every `json` row: parse, then encode to canonical CBOR, or refuse with the kind of the error the row holds whole;
 - every accepted row's encoding, decoded back to the value;
-- every `cborRejections` row, refused with its kind.
+- every `cborRejections` row, refused with its error's kind.
 
 **`jlvm_v1.json`**, every case in scope:
 - the outcome: the result's canonical CBOR, or the error's kind and `op`;

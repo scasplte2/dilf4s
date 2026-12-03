@@ -58,6 +58,6 @@ describe("rendering", { timeout: 120_000 }, () => {
     expect(expectErr(render(hexText), "0x text")).toMatchObject({ kind: "Malformed" });
     const third = expectOk(fromCanonical(form(expectOk(Value.number(1n, 3n), "1/3"))), "a program of 1/3");
     expect(expectErr(render(third), "1/3")).toMatchObject({ kind: "Malformed" });
-    expect(expectErr(render({} as never), "not a program")).toMatchObject({ kind: "TypeMismatch" });
+    expect(expectErr(render({} as never), "not a program")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "program", position: 0 } });
   });
 });

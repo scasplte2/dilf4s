@@ -5,10 +5,10 @@
  * numbers leave this module (noble's classes and fields stay behind it).
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { argumentType, bytesLength } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { bytesLength } from "@kd5ujc/dilf4s-core/internal";
-import { exactCopy, NOT_BYTES } from "./check.js";
+import { exactCopy } from "./check.js";
 
 /** Why a BN254 operation refused its input (generated from `shared/schemas/crypto-errors.cddl`). */
 export type ZkError = models.cryptoErrors.ZkError;
@@ -39,11 +39,13 @@ const invalid = (reason: models.cryptoErrors.ZkPointReason): Err<ZkError> => err
 
 /**
  * Fixed-width arguments measured by their internal lengths alone, nothing copied: every argument's type, then each
- * width, in argument order (zk.md section 1). An operation copies its arguments only once they all pass.
+ * width, in argument order (zk.md section 1). An operation copies its arguments only once they all pass. Each argument
+ * comes with its position in the caller's call, which names the first one that is not a `Uint8Array`.
  */
-export function measured(args: readonly (readonly [unknown, number, ZkEncoding])[]): Result<undefined, ZkError | TypeMismatch> {
+export function measured(args: readonly (readonly [unknown, number, ZkEncoding, number])[]): Result<undefined, ZkError | TypeMismatch> {
   const lengths = args.map(([x]) => bytesLength(x));
-  if (lengths.some((n) => n === undefined)) return err(NOT_BYTES);
+  const notBytes = args.findIndex((_, i) => lengths[i] === undefined);
+  if (notBytes >= 0) return err(argumentType("bytes", args[notBytes]?.[3] ?? 0));
   for (const [i, [, width, encoding]] of args.entries()) {
     const n = lengths[i] ?? 0;
     if (n !== width) return wrongWidth(encoding, width, n);
@@ -51,10 +53,13 @@ export function measured(args: readonly (readonly [unknown, number, ZkEncoding])
   return ok(undefined);
 }
 
-/** `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so one of another width is never copied. */
-export function exact(x: unknown, width: number, encoding: ZkEncoding): Result<Uint8Array, ZkError | TypeMismatch> {
+/**
+ * `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so one of another width is never copied. What
+ * is not a `Uint8Array` is refused as the argument at `position`.
+ */
+export function exact(x: unknown, width: number, encoding: ZkEncoding, position: number): Result<Uint8Array, ZkError | TypeMismatch> {
   const own = exactCopy(x, width);
-  if (own === undefined) return err(NOT_BYTES);
+  if (own === undefined) return err(argumentType("bytes", position));
   const got = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && got === width ? ok(own) : wrongWidth(encoding, width, got);
 }

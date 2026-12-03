@@ -35,9 +35,11 @@ import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
 import xyz.kd5ujc.dilf4s.error.MerkleError;
+import xyz.kd5ujc.dilf4s.error.NumberError;
 import xyz.kd5ujc.dilf4s.error.PoseidonError;
 import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
 import xyz.kd5ujc.dilf4s.error.RenderError;
+import xyz.kd5ujc.dilf4s.error.SchemaReason;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
 import xyz.kd5ujc.dilf4s.error.StateKeyError;
 import xyz.kd5ujc.dilf4s.error.TrieError;
@@ -104,9 +106,10 @@ public class NeverThrowsTest {
   }
 
   private static final Map<Class<?>, Function<Argument, Object>> NULL_REFUSAL = Map.ofEntries(
-    refusal(CanonicalError.class, a -> new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(a))),
-    refusal(RenderError.class, a -> new RenderError.Canonical(new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(a)))),
-    refusal(EncodeError.class, EncodeError.TypeMismatch::new),
+    refusal(CanonicalError.class, a -> new CanonicalError.TypeMismatch(new SchemaReason.NullArgument(a))),
+    refusal(RenderError.class, a -> new RenderError.Canonical(new CanonicalError.TypeMismatch(new SchemaReason.NullArgument(a)))),
+    refusal(EncodeError.class, a -> new EncodeError.TypeMismatch(new SchemaReason.NullArgument(a))),
+    refusal(NumberError.class, a -> new NumberError.TypeMismatch(new SchemaReason.NullArgument(a))),
     refusal(HashError.class, HashError.TypeMismatch::new),
     refusal(CryptoError.class, CryptoError.TypeMismatch::new),
     refusal(KeyError.class, KeyError.TypeMismatch::new),
@@ -316,7 +319,7 @@ public class NeverThrowsTest {
   }
 
   // the exact sizes of the scan: a method added to the API, or a parameter, changes them
-  private static final int STATIC_METHODS = 234;
+  private static final int STATIC_METHODS = 236;
   private static final long STATIC_NULLS = 334;
   private static final int INSTANCE_CALLS = 77;
   private static final long INSTANCE_NULLS = 13;

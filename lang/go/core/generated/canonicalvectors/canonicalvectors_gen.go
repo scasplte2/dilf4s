@@ -51,15 +51,14 @@ func DecodeCanonicalAlgorithm(v core.Value) (CanonicalAlgorithm, error) {
 }
 
 // CanonicalCborRejection is `canonical-cbor-rejection` (shared/schemas/canonical-vectors.cddl).
+//
+// A refusal: the whole error (conformance.md section 2).
 type CanonicalCborRejection struct {
 	// Cbor is the `cbor` entry.
 	Cbor Hex
 
 	// Error is the `error` entry.
-	Error CanonicalErrorKind
-
-	// Limit is the `limit` entry.
-	Limit core.Optional[uint64]
+	Error core.CanonicalError
 }
 
 // EncodeCanonicalCborRejection is the canonical value of x, encoded at at.
@@ -72,20 +71,16 @@ func EncodeCanonicalCborRejection(x CanonicalCborRejection, at core.Encoding) (c
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := EncodeCanonicalErrorKind(x.Error, inner)
+	f1, err := core.EncodeCanonicalError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.EncodeOptional(x.Limit, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("cbor", f0), core.Req("error", f1), core.Opt("limit", f2))
+	return inner.Record(core.Req("cbor", f0), core.Req("error", f1))
 }
 
 // DecodeCanonicalCborRejection is the CanonicalCborRejection of v.
 func DecodeCanonicalCborRejection(v core.Value) (CanonicalCborRejection, error) {
-	f, err := core.RecordFields(v, "cbor", "error", "limit")
+	f, err := core.RecordFields(v, "cbor", "error")
 	if err != nil {
 		return CanonicalCborRejection{}, err
 	}
@@ -93,15 +88,11 @@ func DecodeCanonicalCborRejection(v core.Value) (CanonicalCborRejection, error) 
 	if err != nil {
 		return CanonicalCborRejection{}, err
 	}
-	f1, err := core.Required(f, "error", DecodeCanonicalErrorKind)
+	f1, err := core.Required(f, "error", core.DecodeCanonicalError)
 	if err != nil {
 		return CanonicalCborRejection{}, err
 	}
-	f2, err := core.OptionalField(f, "limit", core.DecodeUint)
-	if err != nil {
-		return CanonicalCborRejection{}, err
-	}
-	return CanonicalCborRejection{Cbor: f0, Error: f1, Limit: f2}, nil
+	return CanonicalCborRejection{Cbor: f0, Error: f1}, nil
 }
 
 // CanonicalDigest is `canonical-digest` (shared/schemas/canonical-vectors.cddl).
@@ -271,22 +262,6 @@ func DecodeCanonicalDomainTag(v core.Value) (CanonicalDomainTag, error) {
 		return CanonicalDomainTag{}, err
 	}
 	return CanonicalDomainTag{Tag: f0, Outcome: f1}, nil
-}
-
-// CanonicalErrorKind is `canonical-error-kind` (shared/schemas/canonical-vectors.cddl).
-//
-// A kind of CanonicalError (codec-errors.cddl; conformance.md section 1). TypeMismatch, a typed encoder's refusal, is
-// pinned by the "schema" outcome of versioned_trie_v1.json's state keys.
-type CanonicalErrorKind = core.CanonicalErrorKind
-
-// EncodeCanonicalErrorKind is the canonical value of x, encoded at at.
-func EncodeCanonicalErrorKind(x CanonicalErrorKind, at core.Encoding) (core.Value, error) {
-	return core.EncodeCanonicalErrorKind(x, at)
-}
-
-// DecodeCanonicalErrorKind is the CanonicalErrorKind of v.
-func DecodeCanonicalErrorKind(v core.Value) (CanonicalErrorKind, error) {
-	return core.DecodeCanonicalErrorKind(v)
 }
 
 // CanonicalExpansion is `canonical-expansion` (shared/schemas/canonical-vectors.cddl).
@@ -480,7 +455,7 @@ func EncodeCanonicalJsonCase(x CanonicalJsonCase, at core.Encoding) (core.Value,
 
 // DecodeCanonicalJsonCase is the alternative of CanonicalJsonCase that v is: a record by its keys, a text by itself.
 func DecodeCanonicalJsonCase(v core.Value) (CanonicalJsonCase, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"cbor", "contentHash", "json", "render"}, Allowed: []string{"cbor", "contentHash", "json", "render"}}, {Required: []string{"error", "json"}, Allowed: []string{"error", "json", "limit"}}}, []string{})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"cbor", "contentHash", "json", "render"}, Allowed: []string{"cbor", "contentHash", "json", "render"}}, {Required: []string{"error", "json"}, Allowed: []string{"error", "json"}}}, []string{})
 	if err != nil {
 		return nil, err
 	}
@@ -502,17 +477,14 @@ func DecodeCanonicalJsonCase(v core.Value) (CanonicalJsonCase, error) {
 
 // CanonicalJsonRejected is `canonical-json-rejected` (shared/schemas/canonical-vectors.cddl).
 //
-// A refusal: its kind, and "limit" exactly when the kind has one (RationalTooWide, IntegerTooWide: conformance.md
-// section 3). A DuplicateKey's normative preview is pinned by diagnostics_v1.json.
+// A refusal: the whole error (conformance.md section 2). Every character before a refused offset is ASCII, where the
+// SDKs' units for a JSON offset agree (conformance.md section 3).
 type CanonicalJsonRejected struct {
 	// Json is the `json` entry.
 	Json string
 
 	// Error is the `error` entry.
-	Error CanonicalErrorKind
-
-	// Limit is the `limit` entry.
-	Limit core.Optional[uint64]
+	Error core.CanonicalError
 }
 
 // EncodeCanonicalJsonRejected is the canonical value of x, encoded at at.
@@ -525,20 +497,16 @@ func EncodeCanonicalJsonRejected(x CanonicalJsonRejected, at core.Encoding) (cor
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := EncodeCanonicalErrorKind(x.Error, inner)
+	f1, err := core.EncodeCanonicalError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f2, err := core.EncodeOptional(x.Limit, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("json", f0), core.Req("error", f1), core.Opt("limit", f2))
+	return inner.Record(core.Req("json", f0), core.Req("error", f1))
 }
 
 // DecodeCanonicalJsonRejected is the CanonicalJsonRejected of v.
 func DecodeCanonicalJsonRejected(v core.Value) (CanonicalJsonRejected, error) {
-	f, err := core.RecordFields(v, "json", "error", "limit")
+	f, err := core.RecordFields(v, "json", "error")
 	if err != nil {
 		return CanonicalJsonRejected{}, err
 	}
@@ -546,15 +514,11 @@ func DecodeCanonicalJsonRejected(v core.Value) (CanonicalJsonRejected, error) {
 	if err != nil {
 		return CanonicalJsonRejected{}, err
 	}
-	f1, err := core.Required(f, "error", DecodeCanonicalErrorKind)
+	f1, err := core.Required(f, "error", core.DecodeCanonicalError)
 	if err != nil {
 		return CanonicalJsonRejected{}, err
 	}
-	f2, err := core.OptionalField(f, "limit", core.DecodeUint)
-	if err != nil {
-		return CanonicalJsonRejected{}, err
-	}
-	return CanonicalJsonRejected{Json: f0, Error: f1, Limit: f2}, nil
+	return CanonicalJsonRejected{Json: f0, Error: f1}, nil
 }
 
 // CanonicalLimitCase is `canonical-limit-case` (shared/schemas/canonical-vectors.cddl).
@@ -648,6 +612,38 @@ func DecodeCanonicalLimitCase(v core.Value) (CanonicalLimitCase, error) {
 	return CanonicalLimitCase{Name: f0, Encoding: f1, Value: f2, MaxBytes: f3, Outcome: f4, Output: f5}, nil
 }
 
+// CanonicalLimitEncodeRefusal is `canonical-limit-encode-refusal` (shared/schemas/canonical-vectors.cddl).
+type CanonicalLimitEncodeRefusal struct {
+	// EncodeError is the `encodeError` entry.
+	EncodeError core.EncodeError
+}
+
+// EncodeCanonicalLimitEncodeRefusal is the canonical value of x, encoded at at.
+func EncodeCanonicalLimitEncodeRefusal(x CanonicalLimitEncodeRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeEncodeError(x.EncodeError, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("encodeError", f0))
+}
+
+// DecodeCanonicalLimitEncodeRefusal is the CanonicalLimitEncodeRefusal of v.
+func DecodeCanonicalLimitEncodeRefusal(v core.Value) (CanonicalLimitEncodeRefusal, error) {
+	f, err := core.RecordFields(v, "encodeError")
+	if err != nil {
+		return CanonicalLimitEncodeRefusal{}, err
+	}
+	f0, err := core.Required(f, "encodeError", core.DecodeEncodeError)
+	if err != nil {
+		return CanonicalLimitEncodeRefusal{}, err
+	}
+	return CanonicalLimitEncodeRefusal{EncodeError: f0}, nil
+}
+
 // CanonicalLimitEncoding is `canonical-limit-encoding` (shared/schemas/canonical-vectors.cddl).
 type CanonicalLimitEncoding string
 
@@ -681,79 +677,9 @@ func DecodeCanonicalLimitEncoding(v core.Value) (CanonicalLimitEncoding, error) 
 	return core.DecodeTextChoice(v, CanonicalLimitEncoding.Valid)
 }
 
-// CanonicalLimitKind is `canonical-limit-kind` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalLimitKindTooLarge and CanonicalLimitKindCanonicalErrorKind, each held by value (a pointer to one is no alternative).
-type CanonicalLimitKind interface {
-	isCanonicalLimitKind()
-}
-
-// CanonicalLimitKindTooLarge is the text "TooLarge", an alternative of CanonicalLimitKind.
-type CanonicalLimitKindTooLarge struct{}
-
-// CanonicalLimitKindCanonicalErrorKind is a core.CanonicalErrorKind, an alternative of CanonicalLimitKind.
-type CanonicalLimitKindCanonicalErrorKind struct {
-	// Value is the alternative.
-	Value core.CanonicalErrorKind
-}
-
-func (CanonicalLimitKindTooLarge) isCanonicalLimitKind() {}
-
-func (CanonicalLimitKindCanonicalErrorKind) isCanonicalLimitKind() {}
-
-// EncodeCanonicalLimitKind is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
-// a TypeMismatch.
-func EncodeCanonicalLimitKind(x CanonicalLimitKind, at core.Encoding) (core.Value, error) {
-	switch alt := x.(type) {
-	case CanonicalLimitKindTooLarge:
-		return core.EncodeLiteralText("TooLarge", at)
-	case CanonicalLimitKindCanonicalErrorKind:
-		return core.EncodeCanonicalErrorKind(alt.Value, at)
-	}
-	return core.Value{}, core.NoAlternative("CanonicalLimitKind")
-}
-
-// DecodeCanonicalLimitKind is the alternative of CanonicalLimitKind that v is: a record by its keys, a text by itself.
-func DecodeCanonicalLimitKind(v core.Value) (CanonicalLimitKind, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"TooLarge", "UnpairedSurrogate", "DuplicateKey", "RationalTooWide", "IntegerTooWide", "JsonSyntax", "InvalidNumber", "NotJsonRepresentable", "TypeMismatch", "UnexpectedEnd", "TrailingBytes", "DepthExceeded", "NonCanonical", "Unsupported", "InvalidUtf8"})
-	if err != nil {
-		return nil, err
-	}
-	switch i {
-	case 0:
-		return CanonicalLimitKindTooLarge{}, nil
-	case 1:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindUnpairedSurrogate}, nil
-	case 2:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindDuplicateKey}, nil
-	case 3:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindRationalTooWide}, nil
-	case 4:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindIntegerTooWide}, nil
-	case 5:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindJsonSyntax}, nil
-	case 6:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindInvalidNumber}, nil
-	case 7:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindNotJsonRepresentable}, nil
-	case 8:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindTypeMismatch}, nil
-	case 9:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindUnexpectedEnd}, nil
-	case 10:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindTrailingBytes}, nil
-	case 11:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindDepthExceeded}, nil
-	case 12:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindNonCanonical}, nil
-	case 13:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindUnsupported}, nil
-	default:
-		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindInvalidUtf8}, nil
-	}
-}
-
-// CanonicalLimitOutcome is `canonical-limit-outcome` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalLimitRefusal and CanonicalLimitOutcomeAccepted, each held by value (a pointer to one is no alternative).
+// CanonicalLimitOutcome is `canonical-limit-outcome` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalLimitEncodeRefusal, CanonicalLimitRenderRefusal and CanonicalLimitOutcomeAccepted, each held by value (a pointer to one is no alternative).
 //
-// "accepted", or a refusal: its kind, and "limit" exactly when the kind is TooLarge (conformance.md section 3).
+// "accepted", or the whole refusal: cbor.encodeWithin's error for "cbor", json.renderWithin's for "json".
 type CanonicalLimitOutcome interface {
 	isCanonicalLimitOutcome()
 }
@@ -761,7 +687,9 @@ type CanonicalLimitOutcome interface {
 // CanonicalLimitOutcomeAccepted is the text "accepted", an alternative of CanonicalLimitOutcome.
 type CanonicalLimitOutcomeAccepted struct{}
 
-func (CanonicalLimitRefusal) isCanonicalLimitOutcome() {}
+func (CanonicalLimitEncodeRefusal) isCanonicalLimitOutcome() {}
+
+func (CanonicalLimitRenderRefusal) isCanonicalLimitOutcome() {}
 
 func (CanonicalLimitOutcomeAccepted) isCanonicalLimitOutcome() {}
 
@@ -769,8 +697,10 @@ func (CanonicalLimitOutcomeAccepted) isCanonicalLimitOutcome() {}
 // a TypeMismatch.
 func EncodeCanonicalLimitOutcome(x CanonicalLimitOutcome, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
-	case CanonicalLimitRefusal:
-		return EncodeCanonicalLimitRefusal(alt, at)
+	case CanonicalLimitEncodeRefusal:
+		return EncodeCanonicalLimitEncodeRefusal(alt, at)
+	case CanonicalLimitRenderRefusal:
+		return EncodeCanonicalLimitRenderRefusal(alt, at)
 	case CanonicalLimitOutcomeAccepted:
 		return core.EncodeLiteralText("accepted", at)
 	}
@@ -779,13 +709,19 @@ func EncodeCanonicalLimitOutcome(x CanonicalLimitOutcome, at core.Encoding) (cor
 
 // DecodeCanonicalLimitOutcome is the alternative of CanonicalLimitOutcome that v is: a record by its keys, a text by itself.
 func DecodeCanonicalLimitOutcome(v core.Value) (CanonicalLimitOutcome, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"kind"}, Allowed: []string{"kind", "limit"}}}, []string{"accepted"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"encodeError"}, Allowed: []string{"encodeError"}}, {Required: []string{"renderError"}, Allowed: []string{"renderError"}}}, []string{"accepted"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
-		rec, err := DecodeCanonicalLimitRefusal(v)
+		rec, err := DecodeCanonicalLimitEncodeRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 1:
+		rec, err := DecodeCanonicalLimitRenderRefusal(v)
 		if err != nil {
 			return nil, err
 		}
@@ -795,47 +731,36 @@ func DecodeCanonicalLimitOutcome(v core.Value) (CanonicalLimitOutcome, error) {
 	}
 }
 
-// CanonicalLimitRefusal is `canonical-limit-refusal` (shared/schemas/canonical-vectors.cddl).
-type CanonicalLimitRefusal struct {
-	// Kind is the `kind` entry.
-	Kind CanonicalLimitKind
-
-	// Limit is the `limit` entry.
-	Limit core.Optional[uint64]
+// CanonicalLimitRenderRefusal is `canonical-limit-render-refusal` (shared/schemas/canonical-vectors.cddl).
+type CanonicalLimitRenderRefusal struct {
+	// RenderError is the `renderError` entry.
+	RenderError core.RenderError
 }
 
-// EncodeCanonicalLimitRefusal is the canonical value of x, encoded at at.
-func EncodeCanonicalLimitRefusal(x CanonicalLimitRefusal, at core.Encoding) (core.Value, error) {
+// EncodeCanonicalLimitRenderRefusal is the canonical value of x, encoded at at.
+func EncodeCanonicalLimitRenderRefusal(x CanonicalLimitRenderRefusal, at core.Encoding) (core.Value, error) {
 	inner, err := at.Nested()
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := EncodeCanonicalLimitKind(x.Kind, inner)
+	f0, err := core.EncodeRenderError(x.RenderError, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeOptional(x.Limit, inner, core.EncodeUint)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("kind", f0), core.Opt("limit", f1))
+	return inner.Record(core.Req("renderError", f0))
 }
 
-// DecodeCanonicalLimitRefusal is the CanonicalLimitRefusal of v.
-func DecodeCanonicalLimitRefusal(v core.Value) (CanonicalLimitRefusal, error) {
-	f, err := core.RecordFields(v, "kind", "limit")
+// DecodeCanonicalLimitRenderRefusal is the CanonicalLimitRenderRefusal of v.
+func DecodeCanonicalLimitRenderRefusal(v core.Value) (CanonicalLimitRenderRefusal, error) {
+	f, err := core.RecordFields(v, "renderError")
 	if err != nil {
-		return CanonicalLimitRefusal{}, err
+		return CanonicalLimitRenderRefusal{}, err
 	}
-	f0, err := core.Required(f, "kind", DecodeCanonicalLimitKind)
+	f0, err := core.Required(f, "renderError", core.DecodeRenderError)
 	if err != nil {
-		return CanonicalLimitRefusal{}, err
+		return CanonicalLimitRenderRefusal{}, err
 	}
-	f1, err := core.OptionalField(f, "limit", core.DecodeUint)
-	if err != nil {
-		return CanonicalLimitRefusal{}, err
-	}
-	return CanonicalLimitRefusal{Kind: f0, Limit: f1}, nil
+	return CanonicalLimitRenderRefusal{RenderError: f0}, nil
 }
 
 // CanonicalModelCase is `canonical-model-case` (shared/schemas/canonical-vectors.cddl).
@@ -894,13 +819,13 @@ func DecodeCanonicalModelCase(v core.Value) (CanonicalModelCase, error) {
 
 // CanonicalRenderRejection is `canonical-render-rejection` (shared/schemas/canonical-vectors.cddl).
 //
-// A value with a CBOR form whose JSON form would exceed the bounds of section 3, so rendering it fails.
+// A value with a CBOR form whose JSON form would exceed the bounds of section 3, so rendering it fails: the whole error.
 type CanonicalRenderRejection struct {
 	// Cbor is the `cbor` entry.
 	Cbor Hex
 
 	// Error is the `error` entry.
-	Error CanonicalErrorKind
+	Error core.RenderError
 }
 
 // EncodeCanonicalRenderRejection is the canonical value of x, encoded at at.
@@ -913,7 +838,7 @@ func EncodeCanonicalRenderRejection(x CanonicalRenderRejection, at core.Encoding
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := EncodeCanonicalErrorKind(x.Error, inner)
+	f1, err := core.EncodeRenderError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -930,7 +855,7 @@ func DecodeCanonicalRenderRejection(v core.Value) (CanonicalRenderRejection, err
 	if err != nil {
 		return CanonicalRenderRejection{}, err
 	}
-	f1, err := core.Required(f, "error", DecodeCanonicalErrorKind)
+	f1, err := core.Required(f, "error", core.DecodeRenderError)
 	if err != nil {
 		return CanonicalRenderRejection{}, err
 	}

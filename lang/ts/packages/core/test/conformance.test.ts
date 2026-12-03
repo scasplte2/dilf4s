@@ -7,11 +7,6 @@ import { expectOk, loadVectors, hexOf } from "./vectors.js";
 const vectors = loadVectors("canonical_encoding_v1.json", models.canonicalVectors.CanonicalVectors);
 const stateKeys = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
 
-/** A refusal as a row records it: its kind, and its normative limit when it has one (conformance.md section 3). */
-const refusal = (e: CanonicalError): { error: string; limit?: bigint } =>
-  e.kind === "RationalTooWide" || e.kind === "IntegerTooWide" ? { error: e.kind, limit: BigInt(e.limit) } : { error: e.kind };
-const row = (c: { readonly error: string; readonly limit?: bigint }): { error: string; limit?: bigint } =>
-  c.limit === undefined ? { error: c.error } : { error: c.error, limit: c.limit };
 const merkle = loadVectors("merkle_v1.json", models.merkleVectors.MerkleVectors);
 const tag = expectOk(DomainTag.of(vectors.contentHashTag), "the content hash tag is a domain tag");
 const contentAlgorithm = known(vectors.contentHashAlgorithm);
@@ -20,6 +15,14 @@ const bytes = (hex: string): Uint8Array => expectOk(fromHex(hex), "hex");
 describe("canonical_encoding_v1.json", () => {
   const accepted = vectors.json.flatMap((c) => ("cbor" in c ? [c] : []));
   const rejected = vectors.json.flatMap((c) => ("error" in c ? [c] : []));
+
+  test("the refusal corpus has exactly the rows each table below runs: none dropped, none added unseen", () => {
+    expect(rejected, "JSON refusals").toHaveLength(67);
+    expect(accepted, "JSON accepted").toHaveLength(71);
+    expect(vectors.cborRejections, "CBOR refusals").toHaveLength(62);
+    expect(vectors.renderRejections, "render refusals").toHaveLength(3);
+    expect(vectors.limits, "limit rows").toHaveLength(19);
+  });
 
   it.each(accepted.map((c) => [c.json.slice(0, 60), c] as const))("JSON %s encodes, hashes and renders as the reference does", (_, c) => {
     const value = expectOk(json.parse(c.json), "parses");
@@ -30,16 +33,21 @@ describe("canonical_encoding_v1.json", () => {
     expect(hexOf(expectOk(cbor.encode(decoded), "encodes")), "decode then encode is the identity").toBe(c.cbor);
   });
 
-  it.each(rejected.map((c) => [c.json.slice(0, 60), c] as const))("JSON %s is rejected with the reference's error kind", (_, c) => {
+  it.each(rejected.map((c) => [c.json.slice(0, 60), c] as const))("JSON %s is rejected with the reference's whole error", (_, c) => {
     const r = json.parse(c.json);
-    expect(r.ok ? "accepted" : refusal(r.error)).toEqual(row(c));
+    // the whole error, every field: the row's decoder gives an absent optional field as an `undefined` property, which
+    // toEqual reads as absent (toStrictEqual would not)
+    expect(r.ok ? "accepted" : r.error).toEqual(c.error);
   });
 
   it("the byte-order mark rows reach the parser with their mark (no decoder stripped it)", () => {
     // TextDecoder drops a leading U+FEFF by default: the rows hold it inside a string, and this checks it arrived
     const marked = rejected.filter((c) => c.json.charCodeAt(0) === 0xfeff);
     expect(marked.map((c) => c.json)).toEqual(["﻿1", "﻿{}"]);
-    expect(marked.map((c) => c.error)).toEqual(["JsonSyntax", "JsonSyntax"]);
+    expect(marked.map((c) => c.error)).toStrictEqual([
+      { kind: "JsonSyntax", offset: 0, reason: "expectedValue" },
+      { kind: "JsonSyntax", offset: 0, reason: "expectedValue" },
+    ]);
   });
 
   it.each(vectors.model.map((c) => [c.value, c] as const))("model value %s decodes, re-encodes and hashes", (_, c) => {
@@ -56,31 +64,34 @@ describe("canonical_encoding_v1.json", () => {
   it.each(vectors.limits.map((c) => [`${c.name} within ${c.maxBytes.toString()}`, c] as const))("%s: the reference's outcome", (_, c) => {
     const v = expectOk(cbor.decode(bytes(c.value)), "decodes");
     const max = Number(c.maxBytes);
-    const r: Result<string, json.RenderError> =
-      c.encoding === "cbor" ? ((e) => (e.ok ? { ok: true, value: hexOf(e.value) } : e))(cbor.encodeWithin(v, max)) : json.renderWithin(v, max);
-    const outcome = r.ok ? "accepted" : r.error.kind === "TooLarge" ? { kind: "TooLarge", limit: BigInt(r.error.limit) } : { kind: r.error.kind };
-    expect(outcome).toEqual(c.outcome);
-    expect(r.ok ? r.value : undefined).toBe(c.output);
+    // the whole refusal, as the row holds it: cbor.encodeWithin's EncodeError, or json.renderWithin's RenderError
     if (c.encoding === "cbor") {
+      const e = cbor.encodeWithin(v, max);
+      expect(e.ok ? "accepted" : { encodeError: e.error }).toEqual(c.outcome);
+      expect(e.ok ? hexOf(e.value) : undefined).toBe(c.output);
       const measured = cbor.encodedLengthWithin(v, max);
-      expect(measured).toEqual(r.ok ? { ok: true, value: r.value.length / 2 } : r);
+      expect(measured).toStrictEqual(e.ok ? { ok: true, value: e.value.length } : e);
+    } else {
+      const r = json.renderWithin(v, max);
+      expect(r.ok ? "accepted" : { renderError: r.error }).toEqual(c.outcome);
+      expect(r.ok ? r.value : undefined).toBe(c.output);
     }
   });
 
-  it.each(vectors.renderRejections.map((c) => [c.cbor.slice(0, 40), c] as const))("CBOR %s does not render to JSON", (_, c) => {
+  it.each(vectors.renderRejections.map((c) => [c.cbor.slice(0, 40), c] as const))("CBOR %s does not render to JSON, with the reference's whole error", (_, c) => {
     const v = expectOk(cbor.decode(bytes(c.cbor)), "decodes");
     const r = json.renderWithin(v, json.MAX_RENDER_BYTES);
-    expect(r.ok ? "rendered" : r.error.kind === "TooLarge" ? "TooLarge" : refusal(r.error)).toEqual(row(c));
+    expect(r.ok ? "rendered" : r.error).toEqual(c.error);
   });
 
-  it.each(vectors.cborRejections.map((c) => [c.cbor.slice(0, 40), c] as const))("CBOR %s is rejected with the reference's error kind", (_, c) => {
+  it.each(vectors.cborRejections.map((c) => [c.cbor.slice(0, 40), c] as const))("CBOR %s is rejected with the reference's whole error", (_, c) => {
     const r = cbor.decode(bytes(c.cbor));
-    expect(r.ok ? "accepted" : refusal(r.error)).toEqual(row(c));
+    expect(r.ok ? "accepted" : r.error).toEqual(c.error);
   });
 
   test("coverage (conformance.md section 6): every CanonicalError kind has a row", () => {
     // a Record over the SDK's kinds: a kind added to CanonicalError does not compile until it is listed here
-    const coverage: Record<CanonicalError["kind"], models.canonicalVectors.CanonicalErrorKind> = {
+    const coverage: Record<CanonicalError["kind"], models.codecErrors.CanonicalErrorKind> = {
       UnpairedSurrogate: "UnpairedSurrogate",
       DuplicateKey: "DuplicateKey",
       RationalTooWide: "RationalTooWide",
@@ -97,10 +108,11 @@ describe("canonical_encoding_v1.json", () => {
       InvalidUtf8: "InvalidUtf8",
     };
     // and every kind the schema names is one of the SDK's
-    const toSdk = (k: models.canonicalVectors.CanonicalErrorKind): CanonicalError["kind"] => k;
+    const toSdk = (k: models.codecErrors.CanonicalErrorKind): CanonicalError["kind"] => k;
     expect(toSdk("TypeMismatch")).toBe("TypeMismatch");
-    const typed = stateKeys.stateKeys.flatMap((c) => (c.schema === "TypeMismatch" ? ["TypeMismatch"] : []));
-    const pinned = new Set<string>([...rejected.map((c) => c.error), ...vectors.renderRejections.map((c) => c.error), ...vectors.cborRejections.map((c) => c.error), ...typed]);
+    const typed = stateKeys.stateKeys.flatMap((c) => (c.schema === "accepted" ? [] : [c.schema.error.kind]));
+    const rendered = vectors.renderRejections.flatMap((c) => (c.error.kind === "Canonical" ? [c.error.cause.kind] : []));
+    const pinned = new Set<string>([...rejected.map((c) => c.error.kind), ...rendered, ...vectors.cborRejections.map((c) => c.error.kind), ...typed]);
     expect(Object.values(coverage).filter((k) => !pinned.has(k))).toEqual([]);
   });
 
@@ -162,11 +174,16 @@ function known(name: string): HashAlgorithm {
 
 describe("versioned_trie_v1.json state keys", () => {
   const { StateKey } = models.versionedTrie;
+  test("exactly 33 state-key rows, 21 of them refused by the schema", () => {
+    expect(stateKeys.stateKeys).toHaveLength(33);
+    expect(stateKeys.stateKeys.filter((c) => c.schema !== "accepted")).toHaveLength(21);
+  });
   it.each(stateKeys.stateKeys.map((c) => [JSON.stringify(c.key).slice(0, 40), c] as const))("state key %s matches the schema pattern as the reference does", (_, c) => {
     const decoded = StateKey.decode(expectOk(Value.text(c.key), "text"));
     expect(decoded.ok).toBe(c.schema === "accepted");
+    // the encoder's whole refusal, as the row holds it (a TypeMismatch of the state-key pattern)
     const encoded = StateKey.encode(c.key);
-    expect(encoded.ok ? "accepted" : encoded.error.kind, "the encoder agrees, refusing as TypeMismatch").toBe(c.schema);
+    expect(encoded.ok ? "accepted" : { error: encoded.error }, "the encoder agrees, refusing with the row's whole error").toEqual(c.schema);
   });
 });
 

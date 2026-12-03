@@ -1,21 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { describeFailure, err, json, models, type Result, type Value } from "../src/index.js";
+import { describeFailure, err, json, models, Preview, type CanonicalError, type DecodeFailure, type Result, type Value } from "../src/index.js";
 import type { Codec } from "../src/codec.js";
 import { expectOk, readVectors, vectorFiles } from "./vectors.js";
 
+/** Why a vector file did not round-trip: its decoding's failure, or its re-encoding's refusal, each typed. */
+type RoundTripError = { readonly kind: "Decode"; readonly failure: DecodeFailure } | { readonly kind: "Encode"; readonly cause: CanonicalError };
+
 /** Decodes `value` with `codec` and encodes it back. */
-function roundTrip<T>(codec: Codec<T>): (value: Value) => Result<Value, string> {
+function roundTrip<T>(codec: Codec<T>): (value: Value) => Result<Value, RoundTripError> {
   return (value) => {
     const decoded = codec.decode(value);
-    if (!decoded.ok) return err(describeFailure(decoded.error));
+    if (!decoded.ok) return err({ kind: "Decode", failure: decoded.error });
     const again = codec.encode(decoded.value);
-    return again.ok ? again : err(again.error.kind);
+    return again.ok ? again : err({ kind: "Encode", cause: again.error });
   };
 }
 
 /** Every vector file and the generated type of its schema (shared/schemas/<name>-vectors.cddl). */
-const schemas: Readonly<Record<string, (value: Value) => Result<Value, string>>> = {
+const schemas: Readonly<Record<string, (value: Value) => Result<Value, RoundTripError>>> = {
   "canonical_encoding_v1.json": roundTrip(models.canonicalVectors.CanonicalVectors),
   "diagnostics_v1.json": roundTrip(models.diagnosticVectors.DiagnosticVectors),
   "jlvm_v1.json": roundTrip(models.jlvmVectors.JlvmVectors),
@@ -48,6 +51,8 @@ describe("the generated models hold every vector file", { timeout: 60_000 }, () 
   it("a schema violation names the failing path", () => {
     const bad = readVectors("merkle_v1.json").replace(/"leaves"\s*:\s*\[\s*"/, '"leaves": ["zz');
     const decoded = models.merkleVectors.MerkleVectors.decode(expectOk(json.parse(bad), "canonical JSON"));
+    // the path typed, a key then an index, and its presentation
+    expect(decoded.ok ? "decoded" : decoded.error.path).toStrictEqual([{ kind: "Key", key: Preview.of("leaves") }, { kind: "Index", index: 0 }]);
     expect(decoded.ok ? "decoded" : describeFailure(decoded.error)).toMatch(/^leaves\.\[0\]: /);
   });
 

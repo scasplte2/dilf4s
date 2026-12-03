@@ -4,20 +4,34 @@ import { isArrayLength } from "./iterator.js";
 import { isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
 
 import type {
+  BuildError,
   CanonicalError,
   CanonicalErrorKind,
   CodecMisuse,
   DecodeReason,
   DecodeReasonKind,
+  DecodeRefusal,
+  EncodeError,
+  HostType,
   IntegerBound,
+  JsonDecoderPath,
+  JsonDecoderPathKind,
+  JsonDecoderReason,
+  JsonDecoderReasonKind,
+  JsonKind,
   JsonSyntaxReason,
   NonCanonicalReason,
   NotJson,
   NumberBound,
   NumberBoundKind,
+  NumberError,
   PathSegment,
+  PathSegmentKind,
   PreviewRefusal,
   ProfilePattern,
+  RenderError,
+  SchemaReason,
+  SchemaReasonKind,
   UnsupportedItem,
   UnsupportedItemKind,
   ValueKind,
@@ -37,8 +51,23 @@ export type { CanonicalError, CanonicalErrorKind, JsonSyntaxReason, NonCanonical
 export type { CodecMisuse, DecodeReason, DecodeReasonKind, IntegerBound, PathSegment, PreviewRefusal, ProfilePattern, ValueKind };
 
 /**
- * The refusal of an argument that is not of its static type (a JavaScript caller's, or one cast past the types), found
- * in O(1) before it is read: `CanonicalError`'s `TypeMismatch`. `reason` says what was expected, never what was given.
+ * Why a value is outside its schema, or an argument outside its host type (`schema-reason`): `TypeMismatch`'s reason,
+ * and its parts. A host case names what the call takes there ({@link HostType}), never what it was given.
+ */
+export type { HostType, JsonDecoderPath, JsonDecoderReason, JsonKind, SchemaReason, SchemaReasonKind };
+
+/**
+ * The codec families of `shared/schemas/codec-errors.cddl` this SDK's functions return: an encoding past a limit
+ * (`EncodeError`), a JSON rendering past one (`RenderError`, a canonical refusal nested as its cause), a number that is
+ * no canonical number (`NumberError`), a built value that does not build (`BuildError`), and bytes or text refused as a
+ * typed model, as the wire holds it (`DecodeRefusal`).
+ */
+export type { BuildError, DecodeRefusal, EncodeError, NumberError, RenderError };
+
+/**
+ * The refusal of a value outside its schema, or of an argument that is not of its static type (a JavaScript caller's,
+ * or one cast past the types), found in O(1) before it is read: `CanonicalError`'s `TypeMismatch`. `reason` says what
+ * was expected, never what was given.
  */
 export type TypeMismatch = Extract<CanonicalError, { readonly kind: "TypeMismatch" }>;
 
@@ -46,19 +75,70 @@ export type TypeMismatch = Extract<CanonicalError, { readonly kind: "TypeMismatc
  * A value whose canonical CBOR, commitment or JSON is longer than a limit, found without producing more than the limit.
  * It carries the limit only: how far past it the value goes is never measured (docs/specs/conformance.md).
  */
-export interface TooLarge {
-  readonly kind: "TooLarge";
-  /** The limit, in bytes. */
-  readonly limit: number;
+export type TooLarge = Extract<EncodeError, { readonly kind: "TooLarge" }>;
+
+/**
+ * `x`, every plain object and array in it frozen, however deep (a refusal's tree: its previews are frozen when made).
+ * Iterative, over the few levels a refusal nests, until the worklist is empty (an `undefined` part ends nothing). Only
+ * for a tree this package built (a literal, or a reader's copy): it reads every enumerable property, so it is never
+ * given a caller's object, whose getters it would run and whose cycles it would follow.
+ */
+function deepFrozen<T>(x: T): T {
+  const todo: unknown[] = [x];
+  while (todo.length > 0) {
+    const v = todo.pop();
+    if (typeof v !== "object" || v === null || !(Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype)) continue;
+    Object.freeze(v);
+    const parts: readonly unknown[] = Object.values(v);
+    todo.push(...parts);
+  }
+  return x;
 }
 
 /**
- * Why a canonical value is not the expected type, and where: `path` runs from the root (map keys and `[i]`). A key may
- * be the caller's, so each segment is a {@link Preview}; `reason` is typed (`decode-reason` of
- * `shared/schemas/codec-errors.cddl`, the same in every SDK) and quotes caller input only through a preview.
+ * A `TypeMismatch` of `reason`, frozen throughout: a reason this SDK built (never a caller's object, which the public
+ * `codec.typeMismatch` copies first).
+ */
+export const typeMismatch = (reason: SchemaReason): TypeMismatch => deepFrozen({ kind: "TypeMismatch", reason });
+
+/**
+ * The refusal of the argument at `position` (from 0, a method's receiver not counted) that is not `expected`; with
+ * `element`, of that element of an array or iterable argument (from 0), the argument itself being one.
+ */
+export const argumentType = (expected: HostType, position: number, element?: number): TypeMismatch =>
+  typeMismatch(element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element });
+
+/** The refusal of a method's receiver that is not `expected`: an object posing as one this SDK made. */
+export const receiverType = (expected: HostType): TypeMismatch => typeMismatch({ kind: "ReceiverType", expected });
+
+/** The refusal of a part of a typed value an encoder walks that is not `expected`, the host type its codec takes. */
+export const valueType = (expected: HostType): TypeMismatch => typeMismatch({ kind: "ValueType", expected });
+
+/** The encode side of a codec used against its contract (`Misuse`): the decode side's `Misuse` of the same member. */
+export const misused = (misuse: CodecMisuse): TypeMismatch => typeMismatch({ kind: "Misuse", misuse });
+
+/**
+ * `e`, the refusal of a call made on the caller's behalf whose one argument a refusal can name is the caller's argument
+ * `position`: an `ArgumentType` of it names `position` (its expected type and element kept), any other refusal is `e`.
+ * Read by its typed kind alone.
+ */
+export const rebased = (e: CanonicalError, position: number): CanonicalError =>
+  e.kind === "TypeMismatch" && e.reason.kind === "ArgumentType" ? keepGiven(e, argumentType(e.reason.expected, position, e.reason.element)) : e;
+
+/** A path step to the value at map key `key`, previewed (it may be the caller's). */
+export const keySegment = (key: string): PathSegment => ({ kind: "Key", key: Preview.of(key) });
+
+/** A path step to the array element at `index`. */
+export const indexSegment = (index: number): PathSegment => ({ kind: "Index", index });
+
+/**
+ * Why a canonical value is not the expected type, and where: `path` runs from the root, a step a map key (previewed, as
+ * it may be the caller's) or an array index, so a key `"[3]"` and the index 3 are distinct steps; `reason` is typed
+ * (`decode-reason` of `shared/schemas/codec-errors.cddl`, the same in every SDK) and quotes caller input only through a
+ * preview.
  */
 export interface DecodeFailure {
-  readonly path: readonly Preview[];
+  readonly path: readonly PathSegment[];
   readonly reason: DecodeReason;
   /**
    * TypeScript only: a hand-made codec's own `Canonical` cause, as it gave it (an `Error` keeps its identity, stack and
@@ -68,14 +148,23 @@ export interface DecodeFailure {
   readonly cause?: unknown;
 }
 
-export function decodeFailure(reason: DecodeReason, path: readonly string[] = []): DecodeFailure {
-  return { path: path.map((p) => Preview.of(p)), reason };
+export function decodeFailure(reason: DecodeReason, path: readonly PathSegment[] = []): DecodeFailure {
+  return { path: [...path], reason };
 }
 
-/** `failure`, one level further down, its retained cause kept. */
-export function at(failure: DecodeFailure, segment: string): DecodeFailure {
-  return placed(failure, [Preview.of(segment), ...failure.path]);
+/** `failure`, one level further down (under `segment`), its retained cause kept. */
+export function at(failure: DecodeFailure, segment: PathSegment): DecodeFailure {
+  return placed(failure, [segment, ...failure.path]);
 }
+
+/** The most path steps a {@link DecodeRefusal} holds: the rest are counted in its `depth`. */
+export const MAX_REFUSAL_PATH = 16;
+
+/**
+ * `failure` as the wire holds it (`decode-refusal`'s `Decode`): its reason, the first {@link MAX_REFUSAL_PATH} steps of
+ * its path, and the whole path's length. The retained cause, which no other SDK has, is not part of it.
+ */
+export const refusalOf = (failure: DecodeFailure): DecodeRefusal => ({ kind: "Decode", reason: failure.reason, path: failure.path.slice(0, MAX_REFUSAL_PATH), depth: failure.path.length });
 
 /**
  * The retained cause of each failure this package built with one, by the failure object: a failure's own `cause`
@@ -85,7 +174,7 @@ export function at(failure: DecodeFailure, segment: string): DecodeFailure {
 const retained = new WeakMap<object, unknown>();
 
 /** A failure at `path` for `reason`, keeping `cause` beside it (and in {@link retained}). Internal to this package. */
-export function withCause(path: readonly Preview[], reason: DecodeReason, cause: unknown): DecodeFailure {
+export function withCause(path: readonly PathSegment[], reason: DecodeReason, cause: unknown): DecodeFailure {
   const failure: DecodeFailure = { path, reason, cause };
   retained.set(failure, cause);
   return failure;
@@ -99,8 +188,48 @@ export function retainedCause(failure: object): { readonly cause: unknown } | un
   return retained.has(failure) ? { cause: retained.get(failure) } : undefined;
 }
 
+/**
+ * The refusal each hand-made encoder gave, by the validated snapshot this package made of it (see {@link givenRefusal}):
+ * keyed by identity, as {@link retained} is, so no property of either is read to find it.
+ */
+const givenRefusals = new WeakMap<object, object>();
+
+/**
+ * A hand-made encoder's refusal `given`, read once as a canonical refusal ({@link readCanonicalError}) into a frozen
+ * snapshot that keeps `given` beside it, or `undefined` when it is none. A snapshot this package made carries the
+ * refusal it kept forward, so the one kept is the first hand-made encoder's. Internal to this package.
+ */
+export function snapshotRefusal(given: unknown): CanonicalError | undefined {
+  const snapshot = readCanonicalError(given);
+  return snapshot === undefined || typeof given !== "object" || given === null ? undefined : keeping(given, deepFrozen(snapshot));
+}
+
+/** `snapshot`, with `given` kept beside it: the refusal `given` kept, when it is a snapshot of this package's. */
+function keeping<E extends CanonicalError>(given: object, snapshot: E): E {
+  givenRefusals.set(snapshot, givenRefusals.get(given) ?? given);
+  return snapshot;
+}
+
+/**
+ * `to`, a refusal remade from `from` (its argument renamed, say), with the refusal as given kept beside `from` kept
+ * beside `to` too, so a remapping never loses it. Internal to this SDK's packages.
+ */
+export function keepGiven<E extends CanonicalError>(from: CanonicalError, to: E): E {
+  const kept = givenRefusals.get(from);
+  if (kept !== undefined) givenRefusals.set(to, kept);
+  return to;
+}
+
+/**
+ * The object a hand-made encoder (a `leaf`'s function, a codec made otherwise) gave for refusal `e`, as it gave it (an
+ * `Error` keeps its identity, stack and chain), when `e` is the validated snapshot this package made of it; `undefined`
+ * for every other refusal (anything else, a JavaScript caller's primitive included). Found by `e`'s identity: no
+ * property of it is read. Nothing reads it but the caller.
+ */
+export const givenRefusal = (e: CanonicalError): object | undefined => givenRefusals.get(e);
+
 /** `failure` at `path`: its reason, and its retained cause when this package retained one. Internal to this package. */
-export function placed(failure: DecodeFailure, path: readonly Preview[]): DecodeFailure {
+export function placed(failure: DecodeFailure, path: readonly PathSegment[]): DecodeFailure {
   const kept = retainedCause(failure);
   return kept === undefined ? { path, reason: failure.reason } : withCause(path, failure.reason, kept.cause);
 }
@@ -108,11 +237,14 @@ export function placed(failure: DecodeFailure, path: readonly Preview[]): Decode
 /** What {@link describeFailure} gives for something that is not a {@link DecodeFailure}. */
 export const NOT_A_FAILURE = "<not a decode failure>";
 
+/** A path as text: `<root>` when empty, else its steps joined by `.`, a key as its preview's short form, an index as `[i]`. */
+export const describePath = (path: readonly PathSegment[]): string =>
+  path.length === 0 ? "<root>" : path.map((s) => (s.kind === "Key" ? s.key.short() : `[${s.index.toString()}]`)).join(".");
+
 /**
- * `failure` as text: its path from the root (`<root>` when empty), then its reason ({@link describeReason}). Something
+ * `failure` as text: its path from the root ({@link describePath}), then its reason ({@link describeReason}). Something
  * that is not a `DecodeFailure` (from a JavaScript caller, or a cast) is {@link NOT_A_FAILURE}: its path must be an array
- * of previews and its reason a decode reason ({@link readReason}), each read once, the path by index and its length
- * once.
+ * of path segments ({@link readSegments}) and its reason a decode reason ({@link readReason}), each read once.
  */
 export function describeFailure(failure: DecodeFailure): string {
   const given: unknown = failure;
@@ -120,15 +252,9 @@ export function describeFailure(failure: DecodeFailure): string {
   const path: unknown = Reflect.get(given, "path");
   // guarded, as is each segment's read: a getter run by an earlier read may have revoked what is read next
   const reason = readReason(readGuarded(given, "reason"));
-  const length: unknown = isArrayGuarded(path) ? (path as readonly unknown[]).length : undefined;
-  if (!isArrayLength(length) || reason === undefined) return NOT_A_FAILURE;
-  const segments: Preview[] = [];
-  for (let i = 0; i < length; i++) {
-    const p: unknown = readGuarded(path as readonly unknown[], i);
-    if (!isPreview(p)) return NOT_A_FAILURE;
-    segments.push(p);
-  }
-  return `${segments.length === 0 ? "<root>" : segments.map((p) => p.short()).join(".")}: ${describeReason(reason)}`;
+  const segments = readSegments(path);
+  if (segments === undefined || reason === undefined) return NOT_A_FAILURE;
+  return `${describePath(segments)}: ${describeReason(reason)}`;
 }
 
 /** What each misuse of a codec says (the reason a TypeScript caller's schema or argument gives, never an input's). */
@@ -148,8 +274,10 @@ const MISUSE: Readonly<Record<CodecMisuse, string>> = {
   weightBudget: "the weight budget is not a bigint",
   notAResult: "a hand-made codec gave what is not a Result",
   notACodec: "the schema's codec is not a codec",
-  circularCodec: "the codec refers to itself without reading a container",
+  circularCodec: "the codec refers to itself without reading or writing a container",
   noDecoder: "a codec without a decoder",
+  noEncoder: "a codec without an encoder",
+  encodedNotAValue: "a hand-made codec's encoder gave what is not a canonical value",
 };
 
 /** An end of a range as text: exact, or a wider one by its sign and bit length; none for an unbounded end. */
@@ -192,11 +320,167 @@ export function describeReason(reason: DecodeReason): string {
     case "OverWeight":
       return `the value weighs over ${reason.limit.toString()}`;
     case "Canonical":
-      return `not canonical: ${reason.cause.kind}`;
+      return `not canonical: ${describeCanonicalKind(reason.cause)}`;
     case "Misuse":
       return MISUSE[reason.misuse];
   }
 }
+
+/** A canonical refusal by its kind, a `TypeMismatch` with its reason ({@link describeSchemaReason}). */
+const describeCanonicalKind = (cause: CanonicalError): string => (cause.kind === "TypeMismatch" ? `TypeMismatch (${describeSchemaReason(cause.reason)})` : cause.kind);
+
+/** A JSON decoder's reason as text. */
+const describeJsonDecoderReason = (r: JsonDecoderReason): string => {
+  switch (r.kind) {
+    case "WrongType":
+      return `expected ${r.expected.toString()}, got ${r.actual}`;
+    case "MissingField":
+      return "a required field is missing";
+    case "Custom":
+      return r.reason.toString();
+  }
+};
+
+/** Where a JSON decoder refused, as text: unnamed, or its path, the steps past the first 16 counted. */
+const describeJsonDecoderPath = (p: JsonDecoderPath): string =>
+  p.kind === "Unnamed" ? "" : ` at ${describePath(p.segments)}${p.depth > p.segments.length ? ` (${(p.depth - p.segments.length).toString()} steps more)` : ""}`;
+
+/**
+ * `reason` as text, the presentation of a schema reason (`TypeMismatch`'s): what does not fit, never the value, and a
+ * host case by the host type expected and where. Nothing reads it back.
+ */
+export function describeSchemaReason(reason: SchemaReason): string {
+  switch (reason.kind) {
+    case "ScaleBound":
+      return `the scale bound ${reason.actual.toString()} is not an integer from 0 to ${reason.maximum.toString()}`;
+    case "JsonDecoderRefusal":
+      return `JSON decoder refusal: ${describeJsonDecoderReason(reason.reason)}${describeJsonDecoderPath(reason.path)}`;
+    case "IntegerRange":
+      return `integer of ${reason.bits.toString()} bits outside ${bound(reason.lower)}..${bound(reason.upper)}`;
+    case "ByteLength":
+      return `byte string of ${reason.actual.toString()} bytes, expected ${reason.lower.toString()}..${upTo(reason.upper)}`;
+    case "TextLength":
+      return `text of ${reason.actual.toString()} UTF-8 bytes, expected ${reason.lower.toString()}..${upTo(reason.upper)}`;
+    case "ArrayLength":
+      return `array of ${reason.actual.toString()} elements, expected ${reason.lower.toString()}..${upTo(reason.upper)}`;
+    case "PatternMismatch":
+      return `${reason.actual.toString()} does not match ${reason.pattern}`;
+    case "IntegerLiteral":
+      return `expected ${bound(reason.expected)}, got an integer of ${reason.actualBits.toString()} bits`;
+    case "TextLiteral":
+      return `expected ${reason.expected.toString()}, got ${reason.actual.toString()}`;
+    case "UnknownTextAlternative":
+      return `${reason.actual.toString()} is not an alternative`;
+    case "UnknownEnumCase":
+      return `not a case of ${reason.enumName.short()}`;
+    case "NoAlternative":
+      return `no alternative of ${reason.choiceName.short()} fits`;
+    case "InvalidPreview":
+      return `not a preview: ${reason.refusal}`;
+    case "Misuse":
+      return MISUSE[reason.misuse];
+    case "ArgumentType":
+      return `argument ${reason.position.toString()}${reason.element === undefined ? "" : `, element ${reason.element.toString()},`} is not ${HOST_TYPES[reason.expected]}`;
+    case "ReceiverType":
+      return `the receiver is not ${HOST_TYPES[reason.expected]}`;
+    case "ValueType":
+      return `a part of the value is not ${HOST_TYPES[reason.expected]}`;
+  }
+}
+
+/** Each host type as text: a presentation, never read back. */
+const HOST_TYPES: Readonly<Record<HostType, string>> = Object.freeze({
+  boolean: "a boolean",
+  integer: "a bigint",
+  natural: "a bigint from 0",
+  number: "a number",
+  wholeNumber: "a number with an integer value",
+  int64: "a number with an integer value from -2^63 to 2^63 - 1",
+  safeSize: "a whole number from 0 to 2^53 - 1",
+  uint32: "an integer from 0 to 2^32 - 1",
+  uint64: "an integer from 0 to 2^64 - 1",
+  text: "a string",
+  scalarText: "a string without unpaired surrogates",
+  character: "one character",
+  bytes: "a Uint8Array",
+  function: "a function",
+  array: "an array",
+  iterable: "an iterable",
+  iteratorResult: "an iterator's step result (an object)",
+  record: "an object of named fields",
+  map: "a map",
+  mapEntry: "a [key, value] array",
+  options: "an options object",
+  value: "a canonical value",
+  rational: "a RationalValue",
+  mapShape: "a MapShape",
+  preview: "a Preview",
+  hashAlgorithm: "a hash algorithm's name",
+  domainTag: "a DomainTag",
+  hashState: "a hash state",
+  hashing: "a Hashing made by startHash or TaggedHash.start",
+  taggedHash: "a TaggedHash",
+  buildStep: "a built-value step",
+  callerResult: "a result of the type the function must give",
+  signatureScheme: "a signature scheme's name",
+  signingScheme: "a signing scheme's name",
+  vrfSuite: "a VRF suite's name",
+  signingKey: "a SigningKey",
+  blsSigningKey: "a BLS12-381-PoP SigningKey",
+  verifyingKey: "a verifying key",
+  signature: "a signature",
+  vrfProof: "a VRF proof",
+  extendedKey: "an extended key",
+  childIndex: "a child index",
+  secret: "a secret",
+  randomness: "a source of randomness",
+  noRandomness: "no randomness",
+  mnemonic: "a mnemonic",
+  wordList: "a word list",
+  message32: "a 32-byte message",
+  kesSum: "a sum KES key",
+  kesProduct: "a product KES key",
+  cardanoSumKes: "a Cardano sum KES key",
+  kesKey: "a KES key of its construction",
+  sigmaProposition: "a sigma proposition",
+  groth16VerifyingKey: "a Groth16 verifying key",
+  fr: "a BN254 scalar field element",
+  pointPair: "a pair of curve points' bytes",
+  merkleHashing: "a Merkle tree's hashing",
+  merkleHead: "a Merkle head",
+  inclusionProof: "an inclusion proof",
+  consistencyProof: "a consistency proof",
+  proofOfAlgorithm: "a proof of the hashing's algorithm",
+  poseidonMerkleProof: "a Poseidon Merkle proof",
+  positionedLeaf: "a [position, leaf] pair",
+  keyMode: "a trie's key mode",
+  trieHashing: "a trie's hashing",
+  segment: "a trie key segment",
+  trieProof: "a trie proof",
+  verifiedTrieProof: "a verified trie proof",
+  trieRecord: "a trie record",
+  trieEntry: "a trie entry",
+  keyValue: "a [key, value] trie pair",
+  keyValueHash: "a [key, valueHash] pair",
+  stateKey: "a state key",
+  stateNamespace: "a state namespace",
+  versionKey: "a version key",
+  versionedTrie: "a versioned trie",
+  versionedHead: "a versioned head",
+  versionedTrieProof: "a versioned-trie proof",
+  versionRoot: "a [version, root] pair",
+  stateEntry: "a [stateKey, value] pair",
+  verifiedState: "a verified state",
+  snapshotChunk: "a snapshot chunk",
+  snapshotReader: "a snapshot reader",
+  snapshot: "a snapshot",
+  delta: "a delta",
+  replica: "a replica",
+  program: "a Program",
+  programOrCompiled: "a Program or a Compiled program",
+  bindings: "host Bindings",
+  gasSchedule: "a published gas schedule",
+} satisfies Record<HostType, string>);
 
 // ------------------------------------------------------------------------------------------------ reading a reason
 
@@ -236,6 +520,8 @@ const NON_CANONICAL_REASONS = membersOf({
 const NOT_JSON = membersOf({ bytes: true, "non-terminating rational": true, "over-long number": true } satisfies Record<NotJson, true>);
 const PREVIEW_REFUSALS = membersOf({ headTooLong: true, lengthBelowHead: true, headNotFull: true } satisfies Record<PreviewRefusal, true>);
 const MISUSES = Object.freeze(Object.keys(MISUSE));
+const HOST_TYPE_MEMBERS = Object.freeze(Object.keys(HOST_TYPES));
+const JSON_KINDS = membersOf({ null: true, boolean: true, number: true, string: true, array: true, object: true } satisfies Record<JsonKind, true>);
 
 /** A size: a safe integer from 0. */
 const isSize = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
@@ -373,6 +659,190 @@ function optionalField<T>(x: object, key: string, read: (v: unknown) => T | unde
   return read(v) ?? null;
 }
 
+/** A path step (`path-segment`): a map key, as a codec writes a preview, or an array index, a size. */
+const PATH_SEGMENT: Readonly<Record<PathSegmentKind, (x: object) => PathSegment | undefined>> = Object.freeze<Record<PathSegmentKind, (x: object) => PathSegment | undefined>>({
+  Key: (x: object) => {
+    const key = field(x, "key");
+    return isWirePreview(key) ? { kind: "Key", key } : undefined;
+  },
+  Index: (x: object) => {
+    const index = field(x, "index");
+    return isSize(index) ? { kind: "Index", index } : undefined;
+  },
+});
+
+/**
+ * `x` as a path, a fresh array of fresh steps, or `undefined` when it is not one: an array (read by index, its length
+ * once, each step once and read as {@link PATH_SEGMENT} reads one) of at most `max` steps. Internal to this package.
+ */
+export function readSegments(x: unknown, max: number = Number.MAX_SAFE_INTEGER): readonly PathSegment[] | undefined {
+  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  if (!isArrayLength(length) || length > max) return undefined;
+  const out: PathSegment[] = [];
+  for (let i = 0; i < length; i++) {
+    const s = readFamily(readGuarded(x as readonly unknown[], i), PATH_SEGMENT);
+    if (s === undefined) return undefined;
+    out.push(s);
+  }
+  return out;
+}
+
+/** A JSON decoder's reason (`json-decoder-reason`), each kind's fields read into a snapshot. */
+const JSON_DECODER_REASON: Readonly<Record<JsonDecoderReasonKind, (x: object) => JsonDecoderReason | undefined>> = Object.freeze<
+  Record<JsonDecoderReasonKind, (x: object) => JsonDecoderReason | undefined>
+>({
+  WrongType: (x: object) => {
+    const expected = field(x, "expected");
+    if (!isWirePreview(expected)) return undefined;
+    const actual = field(x, "actual");
+    return member(actual, JSON_KINDS) ? { kind: "WrongType", expected, actual: actual as JsonKind } : undefined;
+  },
+  MissingField: () => ({ kind: "MissingField" }),
+  Custom: (x: object) => {
+    const reason = field(x, "reason");
+    return isWirePreview(reason) ? { kind: "Custom", reason } : undefined;
+  },
+});
+
+/** Where a JSON decoder refused (`json-decoder-path`): unnamed, or at most 16 steps and the whole path's length. */
+const JSON_DECODER_PATH: Readonly<Record<JsonDecoderPathKind, (x: object) => JsonDecoderPath | undefined>> = Object.freeze<
+  Record<JsonDecoderPathKind, (x: object) => JsonDecoderPath | undefined>
+>({
+  Unnamed: () => ({ kind: "Unnamed" }),
+  Path: (x: object) => {
+    const segments = readSegments(field(x, "segments"), MAX_REFUSAL_PATH);
+    if (segments === undefined) return undefined;
+    const depth = field(x, "depth");
+    return isSize(depth) ? { kind: "Path", segments, depth } : undefined;
+  },
+});
+
+/** A size field of a length reason: `actual`, `lower`, then an optional `upper`, each read before the next. */
+function lengthFields(x: object): { readonly actual: number; readonly lower: number; readonly upper?: number } | undefined {
+  const actual = field(x, "actual");
+  if (!isSize(actual)) return undefined;
+  const lower = field(x, "lower");
+  if (!isSize(lower)) return undefined;
+  const upper = optionalField(x, "upper", sizeOf);
+  if (upper === null) return undefined;
+  return { actual, lower, ...(upper === undefined ? {} : { upper }) };
+}
+
+/** The host type a host case expects, read once: one of {@link HOST_TYPES}' keys, or `undefined`. */
+const hostTypeOf = (x: object): HostType | undefined => {
+  const expected = field(x, "expected");
+  return member(expected, HOST_TYPE_MEMBERS) ? (expected as HostType) : undefined;
+};
+
+/**
+ * A schema reason (`schema-reason`, `TypeMismatch`'s): each kind with its fields, read into a snapshot in the schema's
+ * order, each of its type before the next is read. Keyed by the generated kinds, so a kind added to the schema does
+ * not compile until it is read here.
+ */
+const SCHEMA_REASON: Readonly<Record<SchemaReasonKind, (x: object) => SchemaReason | undefined>> = Object.freeze<Record<SchemaReasonKind, (x: object) => SchemaReason | undefined>>({
+  ScaleBound: (x: object) => {
+    const actual = field(x, "actual");
+    if (!isInt32(actual)) return undefined;
+    const maximum = field(x, "maximum");
+    return isInt32(maximum) ? { kind: "ScaleBound", actual, maximum } : undefined;
+  },
+  JsonDecoderRefusal: (x: object) => {
+    const reason = readFamily(field(x, "reason"), JSON_DECODER_REASON);
+    if (reason === undefined) return undefined;
+    const path = readFamily(field(x, "path"), JSON_DECODER_PATH);
+    return path === undefined ? undefined : { kind: "JsonDecoderRefusal", reason, path };
+  },
+  IntegerRange: (x: object) => {
+    const bits = field(x, "bits");
+    if (!isSize(bits)) return undefined;
+    const lower = optionalField(x, "lower", readBound);
+    if (lower === null) return undefined;
+    const upper = optionalField(x, "upper", readBound);
+    if (upper === null) return undefined;
+    return { kind: "IntegerRange", bits, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) };
+  },
+  ByteLength: (x: object) => {
+    const f = lengthFields(x);
+    return f === undefined ? undefined : { kind: "ByteLength", ...f };
+  },
+  TextLength: (x: object) => {
+    const f = lengthFields(x);
+    return f === undefined ? undefined : { kind: "TextLength", ...f };
+  },
+  ArrayLength: (x: object) => {
+    const f = lengthFields(x);
+    return f === undefined ? undefined : { kind: "ArrayLength", ...f };
+  },
+  PatternMismatch: (x: object) => {
+    const pattern = field(x, "pattern");
+    if (!member(pattern, PATTERNS)) return undefined;
+    const actual = field(x, "actual");
+    return isWirePreview(actual) ? { kind: "PatternMismatch", pattern: pattern as ProfilePattern, actual } : undefined;
+  },
+  IntegerLiteral: (x: object) => {
+    const expected = readBound(field(x, "expected"));
+    if (expected === undefined) return undefined;
+    const actualBits = field(x, "actualBits");
+    return isSize(actualBits) ? { kind: "IntegerLiteral", expected, actualBits } : undefined;
+  },
+  TextLiteral: (x: object) => {
+    const expected = field(x, "expected");
+    if (!isWirePreview(expected)) return undefined;
+    const actual = field(x, "actual");
+    return isWirePreview(actual) ? { kind: "TextLiteral", expected, actual } : undefined;
+  },
+  UnknownTextAlternative: (x: object) => {
+    const actual = field(x, "actual");
+    return isWirePreview(actual) ? { kind: "UnknownTextAlternative", actual } : undefined;
+  },
+  UnknownEnumCase: (x: object) => {
+    const enumName = field(x, "enumName");
+    return isWirePreview(enumName) ? { kind: "UnknownEnumCase", enumName } : undefined;
+  },
+  NoAlternative: (x: object) => {
+    const choiceName = field(x, "choiceName");
+    return isWirePreview(choiceName) ? { kind: "NoAlternative", choiceName } : undefined;
+  },
+  InvalidPreview: (x: object) => {
+    const refusal = field(x, "refusal");
+    return member(refusal, PREVIEW_REFUSALS) ? { kind: "InvalidPreview", refusal: refusal as PreviewRefusal } : undefined;
+  },
+  Misuse: (x: object) => {
+    const misuse = field(x, "misuse");
+    return member(misuse, MISUSES) ? { kind: "Misuse", misuse: misuse as CodecMisuse } : undefined;
+  },
+  ArgumentType: (x: object) => {
+    const expected = hostTypeOf(x);
+    if (expected === undefined) return undefined;
+    const position = field(x, "position");
+    if (!isSize(position)) return undefined;
+    const element = optionalField(x, "element", sizeOf);
+    if (element === null) return undefined;
+    return { kind: "ArgumentType", expected, position, ...(element === undefined ? {} : { element }) };
+  },
+  ReceiverType: (x: object) => {
+    const expected = hostTypeOf(x);
+    return expected === undefined ? undefined : { kind: "ReceiverType", expected };
+  },
+  ValueType: (x: object) => {
+    const expected = hostTypeOf(x);
+    return expected === undefined ? undefined : { kind: "ValueType", expected };
+  },
+});
+
+/**
+ * `x` as a schema reason, a fresh copy of what was read, or `undefined` when it is not one (see {@link SCHEMA_REASON}).
+ * Internal to this package: a caller codec's `TypeMismatch` is read through it.
+ */
+export const readSchemaReason = (x: unknown): SchemaReason | undefined => readFamily(x, SCHEMA_REASON);
+
+/**
+ * `x` as a canonical refusal (`canonical-error`), a fresh copy of what was read, or `undefined` when it is not one: its
+ * kind one of the family's, each of that kind's fields of its type (see {@link CANONICAL_ERROR}). Internal to this
+ * package: a hand-made encoder's refusal is read through it.
+ */
+export const readCanonicalError = (x: unknown): CanonicalError | undefined => readFamily(x, CANONICAL_ERROR);
+
 /**
  * A canonical refusal (`canonical-error`): each kind with its fields, read into a snapshot in the schema's order and
  * each of its type before the next is read (closed choices from their lists, previews as a codec writes them, nested
@@ -414,8 +884,8 @@ const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => Canoni
     return member(what, NOT_JSON) ? { kind: "NotJsonRepresentable", what: what as NotJson } : undefined;
   },
   TypeMismatch: (x: object) => {
-    const reason = field(x, "reason");
-    return typeof reason === "string" ? { kind: "TypeMismatch", reason } : undefined;
+    const reason = readFamily(field(x, "reason"), SCHEMA_REASON);
+    return reason === undefined ? undefined : { kind: "TypeMismatch", reason };
   },
   UnexpectedEnd: withOffset("UnexpectedEnd"),
   TrailingBytes: withOffset("TrailingBytes"),

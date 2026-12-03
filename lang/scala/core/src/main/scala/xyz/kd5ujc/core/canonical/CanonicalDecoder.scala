@@ -3,18 +3,40 @@ package xyz.kd5ujc.core.canonical
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.models.codec_errors.CodecMisuse
+import xyz.kd5ujc.models.codec_errors.{CodecMisuse, PathSegment}
 
 import scodec.bits.ByteVector
 
 /**
- * Why a canonical value is not an `A`, and where: `path` runs from the root (map keys and `[i]` array indices). A key
- * may be the caller's, so each segment is a [[Preview]]: the path holds at most `MaxDepth` of them, however long the
- * keys. `reason` quotes caller input only through a [[Preview]] (docs/specs/conformance.md §8).
+ * Why a canonical value is not an `A`, and where: `path` runs from the root, each step a map key (previewed: it may be
+ * the caller's) or an array index ([[PathSegment]]), so a key `"[3]"` and the index 3 are told apart; the path holds at
+ * most `MaxDepth` steps, however long the keys. `reason` quotes caller input only through a [[Preview]]
+ * (docs/specs/conformance.md §8).
  */
-final case class DecodeFailure(path: List[Preview], reason: DecodeReason) {
-  def at(segment: String): DecodeFailure = copy(path = Preview.of(segment) :: path)
-  def message: String = s"${if (path.isEmpty) "<root>" else path.map(_.short).mkString(".")}: ${reason.message}"
+final case class DecodeFailure(path: List[PathSegment], reason: DecodeReason) {
+
+  /** This failure one level further down, under `segment`. */
+  def at(segment: PathSegment): DecodeFailure = copy(path = segment :: path)
+
+  /** This failure under the map key `key`, previewed. */
+  def atKey(key: String): DecodeFailure = at(PathSegment.Key(Preview.of(key)))
+
+  /** This failure under the array index `index`. */
+  def atIndex(index: Int): DecodeFailure = at(PathSegment.Index(index.toLong))
+
+  def message: String = s"${if (path.isEmpty) "<root>" else path.map(DecodeFailure.short).mkString(".")}: ${reason.message}"
+}
+
+object DecodeFailure {
+
+  /** The most path segments a decode refusal's wire form keeps (`decode-refusal` in `codec-errors.cddl`). */
+  val MaxWirePath: Int = 16
+
+  /** A segment as a message shows it: a key's short preview, an index as `[i]`. */
+  def short(segment: PathSegment): String = segment match {
+    case PathSegment.Key(key)     => key.short
+    case PathSegment.Index(index) => s"[$index]"
+  }
 }
 
 /**
@@ -88,16 +110,16 @@ object CanonicalDecoder {
     case CArray(values) =>
       if (values.size < min || max.exists(values.size > _))
         fail(DecodeReason.ArrayLength(values.size, min, max))
-      else values.zipWithIndex.traverse { case (v, i) => D.decode(v).leftMap(_.at(s"[$i]")) }
+      else values.zipWithIndex.traverse { case (v, i) => D.decode(v).leftMap(_.atIndex(i)) }
     case other => expected(ValueKind.Array, other)
   }
 
   /** The fields of a map with exactly the given keys allowed; unknown keys are rejected. */
   final class Fields private[CanonicalDecoder] (entries: CanonicalEntries[CanonicalValue]) {
     def required[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, A] =
-      entries.get(key).toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key)))).flatMap(v => D.decode(v).leftMap(_.at(key)))
+      entries.get(key).toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of(key)))).flatMap(v => D.decode(v).leftMap(_.atKey(key)))
     def optional[A](key: String)(implicit D: CanonicalDecoder[A]): Either[DecodeFailure, Option[A]] =
-      entries.get(key).traverse(v => D.decode(v).leftMap(_.at(key)))
+      entries.get(key).traverse(v => D.decode(v).leftMap(_.atKey(key)))
   }
 
   /**
@@ -130,10 +152,13 @@ object CanonicalDecoder {
         case None => fail(DecodeReason.MissingKey(Preview.of("kind")))
         case Some(CText(k)) =>
           kinds.collectFirst { case (`k`, d) => d }
-            .toRight(DecodeFailure(List(Preview.of("kind")), DecodeReason.UnknownTextAlternative(Preview.of(k))))
+            .toRight(DecodeFailure(List(PathSegment.Key(Preview.of("kind"))), DecodeReason.UnknownTextAlternative(Preview.of(k))))
             .flatMap(_.decode(v))
         case Some(other) =>
-          DecodeFailure(List(Preview.of("kind")), DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))).asLeft
+          DecodeFailure(
+            List(PathSegment.Key(Preview.of("kind"))),
+            DecodeReason.ExpectedType(Vector(ValueKind.Text), ValueKind.of(other))
+          ).asLeft
       }
     case other => expected(ValueKind.Map, other)
   }

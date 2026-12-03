@@ -5,7 +5,6 @@ from typing import Final, get_args
 
 from dilf4s import Err, Ok
 from dilf4s.errors import (
-    canonical,
     crypto,
     crypto_encoding_reason,
     crypto_key_reason,
@@ -31,30 +30,44 @@ from dilf4s.signing import (
     parse_path,
     verify,
 )
-from tests.support import Json, err, failures, is_scheme, is_signer, kind_of, load, ok, untyped, wire
+from tests.support import (
+    Json,
+    Mismatch,
+    argument,
+    as_row,
+    differs,
+    err,
+    failures,
+    is_scheme,
+    is_signer,
+    load,
+    mismatch,
+    ok,
+    untyped,
+)
 
 VECTORS: Final = load("signing_v1.json")
 RANDOMISED: Final = {"BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr"}
 
 
-def check_key(scheme: str, k: Json, aux: bytes) -> str | None:
+def check_key(scheme: str, k: Json, aux: bytes) -> Mismatch | None:
     """One key of one scheme: the derived key pair, then every signature re-signed and verified."""
     signer, verifier = scheme, scheme
     assert is_signer(signer), scheme
     assert is_scheme(verifier), scheme
     sk = ok(SigningKey.from_seed(signer, bytes.fromhex(k["seed"])), f"{scheme} from seed")
-    if sk.to_bytes().hex() != k["signingKey"]:
-        return f"{scheme} signing key: expected {k['signingKey']}, got {sk.to_bytes().hex()}"
+    if (bad := differs(scheme, "signing key", k["signingKey"], sk.to_bytes().hex())) is not None:
+        return bad
     vk = ok(sk.verifying_key(), f"{scheme} verifying key")
-    if vk.hex() != k["verifyingKey"]:
-        return f"{scheme} verifying key: expected {k['verifyingKey']}, got {vk.hex()}"
+    if (bad := differs(scheme, "verifying key", k["verifyingKey"], vk.hex())) is not None:
+        return bad
     for s in k["signatures"]:
         m = bytes.fromhex(s["message"])
         sig = ok(sk.sign(m, aux if scheme in RANDOMISED else None), f"{scheme} sign {s['message']}")
-        if sig.hex() != s["signature"]:
-            return f"{scheme} signature on {s['message']}: expected {s['signature']}, got {sig.hex()}"
-        if verify(verifier, vk, m, sig) != Ok(True):
-            return f"{scheme} does not verify {s['message']}"
+        if (bad := differs(scheme, f"signature on {s['message']}", s["signature"], sig.hex())) is not None:
+            return bad
+        if (bad := differs(scheme, f"verifies {s['message']}", Ok(True), verify(verifier, vk, m, sig))) is not None:
+            return bad
     return None
 
 
@@ -64,7 +77,7 @@ def test_every_scheme_signs_and_verifies_byte_for_byte() -> None:
     for s in VECTORS["signing"]:
         scheme: str = s["scheme"]
 
-        def check(k: Json, scheme: str = scheme) -> str | None:
+        def check(k: Json, scheme: str = scheme) -> Mismatch | None:
             return check_key(scheme, k, aux)
 
         count += failures(s["keys"], check)
@@ -98,12 +111,12 @@ def verdict(c: Json) -> Json:
             return "invalid"
         case Err(e):
             part = "verifyingKey" if isinstance(key_alone, Err) else "signature"
-            return {"part": part, "error": wire(e)}
+            return {"part": part, "error": as_row(e)}
 
 
 def test_verification_verdicts() -> None:
     rows = VECTORS["verification"]
-    failures(rows, lambda c: None if verdict(c) == c["result"] else f"{c['scheme']} {c['name']}: {verdict(c)}")
+    failures(rows, lambda c: differs(f"{c['scheme']} {c['name']}", "verdict", c["result"], verdict(c)))
     assert len(rows) == 678, f"{len(rows)} verification cases"
 
 
@@ -111,10 +124,10 @@ def test_verifying_key_decoding() -> None:
     assert len(VECTORS["keyDecoding"]) == 105, "every keyDecoding row is a signing key's or a verifying key's"
     rows = [c for c in VECTORS["keyDecoding"] if c["part"] == "verifyingKey"]
 
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = decode_verifying_key(c["scheme"], bytes.fromhex(c["bytes"]))
-        got = "accepted" if isinstance(r, Ok) else {"error": wire(r.error)}
-        return None if got == c["result"] else f"{c['scheme']} {c['name']}: expected {c['result']}, got {got}"
+        got = "accepted" if isinstance(r, Ok) else {"error": as_row(r.error)}
+        return differs(f"{c['scheme']} {c['name']}", "decoding", c["result"], got)
 
     assert failures(rows, check) == 57
 
@@ -122,10 +135,10 @@ def test_verifying_key_decoding() -> None:
 def test_signing_key_decoding() -> None:
     rows = [c for c in VECTORS["keyDecoding"] if c["part"] == "signingKey"]
 
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = SigningKey.from_bytes(c["scheme"], bytes.fromhex(c["bytes"]))
-        got = "accepted" if isinstance(r, Ok) else {"error": wire(r.error)}
-        return None if got == c["result"] else f"{c['scheme']} {c['name']}: expected {c['result']}, got {got}"
+        got = "accepted" if isinstance(r, Ok) else {"error": as_row(r.error)}
+        return differs(f"{c['scheme']} {c['name']}", "decoding", c["result"], got)
 
     assert failures(rows, check) == 48
 
@@ -210,10 +223,10 @@ def test_slip10_bip32_and_icarus_derivations() -> None:
 def test_path_strictness() -> None:
     rows = VECTORS["paths"]
 
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         parsed = parse_path(c["path"])
-        got: Json = {"indices": list(parsed.value)} if isinstance(parsed, Ok) else {"error": wire(parsed.error)}
-        return None if got == c["result"] else f"path {c['path'][:40]!r}: expected {c['result']}, got {got}"
+        got: Json = {"indices": list(parsed.value)} if isinstance(parsed, Ok) else {"error": as_row(parsed.error)}
+        return differs(c["path"][:40], "path", c["result"], got)
 
     assert failures(rows, check) == 54
     refused = [c["result"]["error"] for c in rows if "error" in c["result"]]
@@ -257,12 +270,10 @@ def key_call(c: Json) -> object:
 def test_key_derivation_refusals() -> None:
     rows = VECTORS["keyRefusals"]
 
-    def check(c: Json) -> str | None:
+    def check(c: Json) -> Mismatch | None:
         r = key_call(c)
-        if not isinstance(r, Err):
-            return f"{c['check']} {c['name']}: accepted, expected {c['error']}"
-        got = wire(r.error)
-        return None if got == c["error"] else f"{c['check']} {c['name']}: expected {c['error']}, got {got}"
+        got = as_row(r.error) if isinstance(r, Err) else "accepted"
+        return differs(f"{c['check']} {c['name']}", "refusal", c["error"], got)
 
     assert failures(rows, check) == 23
     pinned = {c["error"]["kind"] for c in rows}
@@ -274,8 +285,11 @@ def test_key_derivation_refusals() -> None:
 def test_the_scheme_names_are_the_vectors() -> None:
     assert {c["scheme"] for c in VECTORS["verification"]} == set(SCHEMES), "every scheme has verification rows"
     assert {c["scheme"] for c in VECTORS["keyDecoding"] if c["part"] == "signingKey"} == set(SIGNERS), "every signer"
-    assert err(verify(untyped("Ed448"), b"", b"", b""), "an unknown scheme").kind == "TypeMismatch"
-    assert err(SigningKey.from_seed(untyped("Ed448"), bytes(32)), "an unknown signer").kind == "TypeMismatch"
+    assert verify(untyped("Ed448"), b"", b"", b"") == mismatch(argument("signatureScheme", 0)), "an unknown scheme"
+    assert verify(untyped(1), b"", b"", b"") == mismatch(argument("signatureScheme", 0)), "no name"
+    signer = argument("signingScheme", 0)
+    assert SigningKey.from_seed(untyped("Ed448"), bytes(32)) == mismatch(signer), "an unknown signer"
+    assert SigningKey.from_bytes(untyped("Ed25519ph"), bytes(32)) == mismatch(signer), "an unknown signer's key"
 
 
 def test_a_mnemonic_holding_a_surrogate_is_refused_never_repaired() -> None:
@@ -292,7 +306,8 @@ def test_a_mnemonic_holding_a_surrogate_is_refused_never_repaired() -> None:
     )
     # the phrase is checked before the passphrase's text, as in every SDK
     assert err(mnemonic_to_seed(spoiled, "\ud800", words), "both spoiled") == unassigned
-    assert kind_of(err(mnemonic_to_seed(phrase, 7, words), "a passphrase that is not a str")) == "TypeMismatch"  # type: ignore[arg-type]
+    passphrase = mismatch(argument("text", 1))
+    assert mnemonic_to_seed(phrase, 7, words) == passphrase, "a passphrase that is not a str"  # type: ignore[arg-type]
     assert err(WordList.of(["abandon\ud800", *[f"w{i}" for i in range(2047)]], " "), "a spoiled word") == (
         key.InvalidWordList(word_list_reason.UnassignedCodePoint(0), None)
     )
@@ -338,9 +353,12 @@ def test_public_derivation_checks_its_arguments_in_order() -> None:
     # every argument's host type comes first, whatever the others' rules: a short key beside a bool index, a str chain
     # code or a str key
     for public_child in (bip32_public_child, icarus_public_child):
-        for args in ((b"", b"", untyped(True)), (b"", untyped("cc"), 0), (untyped("key"), b"", 0)):
-            refusal = err(public_child(*args), f"{public_child.__name__}{args!r}")
-            assert isinstance(refusal, canonical.TypeMismatch), f"{public_child.__name__}{args!r}: {refusal!r}"
+        for args, expected in (
+            ((b"", b"", untyped(True)), argument("childIndex", 2)),
+            ((b"", untyped("cc"), 0), argument("bytes", 1)),
+            ((untyped("key"), b"", 0), argument("bytes", 0)),
+        ):
+            assert public_child(*args) == mismatch(expected), f"{public_child.__name__}{args!r}"
     assert err(bip32_public_child(vk[:32], b"", hardened), "a short key first") == derivation(
         derivation_reason.Crypto(
             crypto.InvalidEncoding(crypto_subject.VerifyingKey("secp256k1-ECDSA"), crypto_encoding_reason.Width(33, 32))
@@ -377,8 +395,8 @@ def test_a_child_index_outside_32_bits_is_out_of_range() -> None:
         assert err(root.child(index), f"child {index}") == out_of_range
         assert err(bip32_public_child(vk, cc, index), f"public child {index}") == out_of_range
     for index in (untyped("1"), untyped(1.0), untyped(True)):
-        assert isinstance(err(root.child(index), f"child {index!r}"), canonical.TypeMismatch)
-        assert isinstance(err(bip32_public_child(vk, cc, index), f"public child {index!r}"), canonical.TypeMismatch)
+        assert root.child(index) == mismatch(argument("childIndex", 0)), f"child {index!r}"
+        assert bip32_public_child(vk, cc, index) == mismatch(argument("childIndex", 2)), f"public child {index!r}"
 
 
 def test_a_signature_checks_its_widths_in_argument_order() -> None:
@@ -412,9 +430,8 @@ def test_a_separator_is_read_by_its_own_code_points() -> None:
 
     english = [f"w{i}" for i in range(2048)]
     # every argument's host type before any rule, then the separator before the count
-    assert err(WordList.of(untyped(None), "ab"), "words that are no list") == canonical.TypeMismatch(
-        reason="expected the words: a list or a tuple"
-    )
+    assert WordList.of(untyped(None), "ab") == mismatch(argument("array", 0)), "words that are no list"
+    assert WordList.of(["a", "b"], untyped(1)) == mismatch(argument("text", 1)), "a separator that is no str"
     assert err(WordList.of(["a", "b"], "ab"), "the separator, then the count") == key.InvalidWordList(
         word_list_reason.Separator(), None
     )

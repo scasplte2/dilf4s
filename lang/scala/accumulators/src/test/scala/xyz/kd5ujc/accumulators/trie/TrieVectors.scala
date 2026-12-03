@@ -9,6 +9,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.core.canonical.{CanonicalValue, DecodeFailure, DecodeReason, Preview}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import io.circe.Json
 import io.circe.syntax._
@@ -163,7 +164,10 @@ object TrieVectors {
         arrayOf(Vector(record("s" -> seg(0, ByteVector.empty), "c" -> CanonicalValue.CInt(0)))),
         // no children is no children code at all: the schema refuses it before the branch invariant is read
         EncodingReason.Decode(
-          DecodeFailure(List(Preview.of("[0]"), Preview.of("c")), DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 0))
+          DecodeFailure(
+            List(PathSegment.Index(0), PathSegment.Key(Preview.of("c"))),
+            DecodeReason.UnknownEnumInteger(Preview.of("TrieChildren"), 0)
+          )
         )
       ),
       refusedByDecoder(

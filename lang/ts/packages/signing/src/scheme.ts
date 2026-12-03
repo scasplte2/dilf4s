@@ -7,11 +7,11 @@
  * check, then its scheme): a key of another scheme is refused, not verified under rules it was not decoded by.
  */
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 
 import { lengthError, type CryptoError, type CryptoSubject } from "./errors.js";
 import { ownSignature, ownSigningKey, ownVerifyingKey, Signature, SigningKey, VerifyingKey, type KeyPair, type SchemeName } from "./keys.js";
-import { expected, NOT_BYTES, signedOf, verdict, viewOf } from "./internal/check.js";
+import { movedTo, signedOf, verdict, viewOf } from "./internal/check.js";
 import { INTERNAL } from "./internal/token.js";
 
 /** A scheme's refusal, or an argument of the wrong type. */
@@ -58,17 +58,18 @@ export const signatureOf = <S extends SchemeName>(scheme: S, bytes: Uint8Array):
  * length before anything is copied (bytes of another length are refused unread), then copied once from their own
  * memory, so the bytes a decoder validates are the bytes it keeps, whatever another thread or a subclass does.
  */
-export function sized(subject: CryptoSubject, expected: number, bytes: Uint8Array): Result<Uint8Array, CryptoRefusal> {
+export function sized(subject: CryptoSubject, expected: number, bytes: Uint8Array, position = 0): Result<Uint8Array, CryptoRefusal> {
   // measured before it is copied: bytes longer are refused uncopied, shorter ones once copied (they are short)
   const own = ownCopy(bytes, expected);
-  if (own === undefined) return err(NOT_BYTES);
+  if (own === undefined) return err(argumentType("bytes", position));
   const got = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && got === expected ? ok(own) : err(lengthError(subject, expected, got));
 }
 
 /**
  * How a verification reads its message: `read` gives the message as the scheme checks it, or `undefined` when it is
- * not of its type, refused then as `refusal`. Nothing is allocated for a message that passes but what `read` makes.
+ * not of its type, refused then as `refusal`: the message is argument 1 of every call that reads one (`sign`, `verify`,
+ * `verifyBytes`). Nothing is allocated for a message that passes but what `read` makes.
  */
 export interface MessageReader<M> {
   readonly read: (m: unknown) => M | undefined;
@@ -76,7 +77,7 @@ export interface MessageReader<M> {
 }
 
 /** A message to verify, as a plain view (see `viewOf`); what is not a `Uint8Array` is a `TypeMismatch`. */
-export const verifiedMessage: MessageReader<Uint8Array> = Object.freeze({ read: viewOf, refusal: NOT_BYTES });
+export const verifiedMessage: MessageReader<Uint8Array> = Object.freeze({ read: viewOf, refusal: argumentType("bytes", 1) });
 
 /** A verification over the scheme's key, message and signature bytes, each already checked. */
 export type RawVerify<M> = (key: Uint8Array, message: M, signature: Uint8Array) => boolean;
@@ -92,8 +93,8 @@ export function checkedVerify<S extends SchemeName, M>(
   raw: RawVerify<M>,
 ): (key: VerifyingKey<S>, message: unknown, signature: Signature<S>) => Result<boolean, TypeMismatch> {
   // shared refusals, frozen: one a caller changed would answer every later call
-  const notKey = Object.freeze(err(expected(`a ${scheme} VerifyingKey`)));
-  const notSignature = Object.freeze(err(expected(`a ${scheme} Signature`)));
+  const notKey = Object.freeze(err(argumentType("verifyingKey", 0)));
+  const notSignature = Object.freeze(err(argumentType("signature", 2)));
   const notMessage = Object.freeze(err(messages.refusal));
   return (key, message, signature) => {
     const k = ownVerifyingKey(key, scheme);
@@ -117,18 +118,20 @@ export function verifyBytesWith<S extends SchemeName, M>(
     if (m === undefined) return notMessage;
     const k = codec.verifyingKey(key);
     if (!k.ok) return k;
-    const s = codec.signature(signature);
+    // the signature's decoder takes it first: here it is argument 2
+    const s = movedTo(codec.signature(signature), 2);
     if (!s.ok) return s;
     // the decoded key and signature are this scheme's own: their bytes are read, never copied again
     const kb = ownVerifyingKey(k.value, codec.name);
     const sb = ownSignature(s.value, codec.name);
-    return kb === undefined || sb === undefined ? err(expected(`a ${codec.name} key and signature`)) : verdict(raw(kb, m, sb));
+    if (kb === undefined) return err(argumentType("verifyingKey", 0));
+    return sb === undefined ? err(argumentType("signature", 2)) : verdict(raw(kb, m, sb));
   };
 }
 
 /** `publicKey` for a scheme: the key must be this scheme's `SigningKey`; `of` maps its own bytes to the public key's. */
 export function checkedPublicKey<S extends SchemeName>(scheme: S, of: (secret: Uint8Array) => Uint8Array): (key: SigningKey<S>) => Result<VerifyingKey<S>, TypeMismatch> {
-  const notKey = Object.freeze(err(expected(`a ${scheme} SigningKey`)));
+  const notKey = Object.freeze(err(argumentType("signingKey", 0)));
   return (key) => {
     const k = ownSigningKey(key, scheme);
     return k === undefined ? notKey : ok(verifyingKeyOf(scheme, of(k)));
@@ -140,8 +143,8 @@ export function checkedPublicKey<S extends SchemeName>(scheme: S, of: (secret: U
  * instance's own), and the message is copied once (see `signedOf`): the two allocations a passing check makes.
  */
 export function checkedSign<S extends SchemeName>(scheme: S, raw: (secret: Uint8Array, message: Uint8Array) => Uint8Array): (key: SigningKey<S>, message: Uint8Array) => Result<Signature<S>, TypeMismatch> {
-  const notKey = Object.freeze(err(expected(`a ${scheme} SigningKey`)));
-  const notMessage = Object.freeze(err(NOT_BYTES));
+  const notKey = Object.freeze(err(argumentType("signingKey", 0)));
+  const notMessage = Object.freeze(err(argumentType("bytes", 1)));
   return (key, message) => {
     const k = ownSigningKey(key, scheme);
     if (k === undefined) return notKey;

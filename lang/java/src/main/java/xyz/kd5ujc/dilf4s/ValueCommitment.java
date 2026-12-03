@@ -38,6 +38,6 @@ public final class ValueCommitment {
    */
   public static Result<byte[], EncodeError> bytesWithin(Value value, long maxBytes) {
     return Args.of(VALUE, value)
-      .then(EncodeError.TypeMismatch::new, () -> Hashes.commitment(Wrap.scala(value), maxBytes));
+      .then(Wrap::nullEncode, () -> Hashes.commitment(Wrap.scala(value), maxBytes));
   }
 }

@@ -251,7 +251,7 @@ public final class Hashing {
    */
   public static Result<Digest, EncodeError> contentHashWithin(Algorithm algorithm, DomainTag tag, Value value, long maxBytes) {
     return Args.of(ALGORITHM, algorithm).and(TAG, tag).and(VALUE, value)
-      .then(EncodeError.TypeMismatch::new, () -> Hashes.taggedValue(algorithm, tag.scala, Wrap.scala(value), maxBytes).map(b -> new Digest(algorithm, b)));
+      .then(Wrap::nullEncode, () -> Hashes.taggedValue(algorithm, tag.scala, Wrap.scala(value), maxBytes).map(b -> new Digest(algorithm, b)));
   }
 
   /**

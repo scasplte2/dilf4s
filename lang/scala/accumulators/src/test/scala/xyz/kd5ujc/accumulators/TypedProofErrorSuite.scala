@@ -180,28 +180,49 @@ object TypedProofErrorSuite extends FunSuite {
     }
   }
 
-  test("the generated kinds remain, as a positive control for the absent family types") {
+  test("the generated kinds and the families' whole wire views exist, now that decode-refusal holds no free text") {
     val accepted = List(
       typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.MerkleErrorKind"),
       typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.TrieErrorKind"),
       typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind"),
-      typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.VersionedTrieErrorKind")
+      typeCheckErrors("type Kept = xyz.kd5ujc.models.proofs_errors.VersionedTrieErrorKind"),
+      typeCheckErrors("type View = xyz.kd5ujc.models.proofs_errors.MerkleError"),
+      typeCheckErrors("type View = xyz.kd5ujc.models.proofs_errors.TrieError"),
+      typeCheckErrors("type View = xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError"),
+      typeCheckErrors("type View = xyz.kd5ujc.models.proofs_errors.VersionedTrieError")
     )
-    expect.same(4, accepted.size).and(expect.same(List.empty, accepted.flatten))
+    expect.same(8, accepted.size).and(expect.same(List.empty, accepted.flatten))
   }
 
-  test("generated string error families cannot bypass native errors") {
+  test("the generated families hold typed reasons, so no text reaches them in place of a native error") {
     val rejected = List(
       typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.MerkleError.InvalidProof("bad")"""),
       typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.TrieError.InvalidKey("bad")"""),
       typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.Encoding("bad")"""),
-      typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.VersionedTrieError.Malformed("bad")"""),
-      // the generated family types themselves are gone, not merely retyped: each name fails in type position
-      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.MerkleError"),
-      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.TrieError"),
-      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError"),
-      typeCheckErrors("type Gone = xyz.kd5ujc.models.proofs_errors.VersionedTrieError")
+      typeCheckErrors("""xyz.kd5ujc.models.proofs_errors.VersionedTrieError.Malformed("bad")""")
     )
-    rejected.foldLeft(expect.same(8, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+    rejected.foldLeft(expect.same(4, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+  }
+
+  test("no proof or store family projects onto its whole view yet, as the generated views say") {
+    // the generated views say so (ViewProjection.Pending); each probe flips when its family's projection is written
+    val absent = List(
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.merkle.MerkleError, xyz.kd5ujc.models.proofs_errors.MerkleError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.trie.TrieError, xyz.kd5ujc.models.proofs_errors.TrieError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError, xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.versioned.VersionedTrieError, xyz.kd5ujc.models.proofs_errors.VersionedTrieError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.storage.StoreError, xyz.kd5ujc.models.store_errors.StoreError]]"
+      )
+    )
+    absent.foldLeft(expect.same(5, absent.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 }

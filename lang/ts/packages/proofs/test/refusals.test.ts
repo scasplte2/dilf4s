@@ -246,6 +246,7 @@ const LONG_MAX = (1n << 63n) - 1n;
 const VERSION_2_63: versioned.VersionedTrieError = { kind: "InvalidVersion", reason: { kind: "EncodedRange", bits: 64, maximum: LONG_MAX } };
 const OVER_WEIGHT: models.codecErrors.DecodeRefusal = { kind: "Decode", reason: { kind: "OverWeight", limit: MAX_PROOF_WEIGHT }, path: [], depth: 0 };
 const key = (k: string): models.codecErrors.PathSegment => ({ kind: "Key", key: Preview.of(k) });
+const index = (i: number): models.codecErrors.PathSegment => ({ kind: "Index", index: i });
 
 const vtRefused = (error: versioned.VersionedTrieError): Refused => ({ kind: "refused", family: "versionedTrie", error });
 const merkleRefused = (error: merkle.MerkleError): Refused => ({ kind: "refused", family: "merkle", error });
@@ -286,7 +287,7 @@ const EXPECTED: Readonly<Record<string, Refused>> = {
   }),
   "chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first": vtRefused({
     kind: "Malformed",
-    reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["bytes"], actual: "int" }, path: [key("history"), key("[0]"), key("s")], depth: 3 } },
+    reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["bytes"], actual: "int" }, path: [key("history"), index(0), key("s")], depth: 3 } },
   }),
   "chunk precedence: a history version 2^63 with a 31-byte state root: v first": vtRefused(VERSION_2_63),
   "proof: a top trie with a trailing record": vtRefused({ kind: "Trie", error: { kind: "Encoding", reason: { kind: "TrailingRecords" } } }),
@@ -325,7 +326,7 @@ const EXPECTED: Readonly<Record<string, Refused>> = {
         kind: "Decode",
         // r - 1 is past 128 bits: the bound is held by its sign and bit length
         reason: { kind: "IntegerRange", bits: 254, lower: { kind: "Exact", value: 0n }, upper: { kind: "Wide", negative: false, bits: 254 } },
-        path: [key("siblings"), key("[1]")],
+        path: [key("siblings"), index(1)],
         depth: 2,
       },
     },
@@ -350,42 +351,6 @@ const EXPECTED: Readonly<Record<string, Refused>> = {
   "commit: a batch whose delta would weigh 2^24 + 1, refused before anything is written": vtRefused({ kind: "TooLarge", subject: { kind: "Delta" }, limit: WEIGHT_CAP }),
 };
 
-/**
- * The rows whose refusal holds a decode cause with a path: compared by the cause's reason and the outer kinds. The
- * decode path is pinned after DecodeFailure's path is typed (its segments are previews until then, so an index and a
- * key alike are a `Key`).
- */
-const DECODE_PATH_PENDING: ReadonlySet<string> = new Set([
-  "proof precedence: head version 2^63, and a top that is not an array: the shape first",
-  "delta precedence: head version 2^63, and upserts that are not an array: the shape first",
-  "chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first",
-  "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
-]);
-
-type DecodeRefusal = models.codecErrors.DecodeRefusal;
-
-/** A decode cause with its path and depth dropped; any other cause as it is. */
-const pathless = (cause: DecodeRefusal): unknown => (cause.kind === "Decode" ? { kind: "Decode", reason: cause.reason } : cause);
-
-/** The decode cause a refusal holds with a path, if any, by each family's structure. */
-function decodeCause(r: Refused): DecodeRefusal | undefined {
-  const e = r.error;
-  if (r.family === "versionedTrie" && e.kind === "Malformed" && e.reason.kind === "Value") return e.reason.cause;
-  const inner = r.family === "versionedTrie" ? (e.kind === "Trie" ? e.error : undefined) : e;
-  return inner?.kind === "Encoding" && inner.reason.kind === "Value" ? inner.reason.cause : undefined;
-}
-
-/** `r` with its decode cause's path dropped: the outer kinds and fields, and the cause's reason. */
-function withoutDecodePath(r: Ran): unknown {
-  if (r.kind !== "refused") return r;
-  const cause = decodeCause(r);
-  if (cause === undefined) return r;
-  const e = r.error;
-  const value = { kind: "Value", cause: pathless(cause) };
-  if (r.family === "versionedTrie" && e.kind === "Trie") return { kind: r.kind, family: r.family, error: { kind: "Trie", error: { kind: "Encoding", reason: value } } };
-  return { kind: r.kind, family: r.family, error: { kind: e.kind, reason: value } };
-}
-
 describe("refusals_v1.json", { timeout: 120_000 }, () => {
   it("has a case for every check", () => {
     expect(vectors.cases.length, "the corpus's cases").toBe(80);
@@ -395,12 +360,8 @@ describe("refusals_v1.json", { timeout: 120_000 }, () => {
   it("pins exactly the corpus's refusal rows, whole", () => {
     const refusals = vectors.cases.filter((c) => c.outcome !== "accepted").map((c) => c.name);
     expect(Object.keys(EXPECTED).sort(), "the rows pinned").toEqual([...refusals].sort());
-    const withPath = Object.entries(EXPECTED).flatMap(([name, r]) => {
-      const cause = decodeCause(r);
-      return cause?.kind === "Decode" && cause.path.length > 0 ? [name] : [];
-    });
-    expect(withPath.sort(), "the rows compared by their decode reason").toEqual([...DECODE_PATH_PENDING].sort());
   });
+
 
   for (const c of vectors.cases) {
     it(c.name, () => {
@@ -408,9 +369,7 @@ describe("refusals_v1.json", { timeout: 120_000 }, () => {
       const got = run(c);
       expect(outcomeOf(got), "the vector's outcome").toEqual(c.outcome);
       if (c.outcome !== "accepted") {
-        const want = EXPECTED[c.name];
-        if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(got), "the refusal, but its decode path").toEqual(withoutDecodePath(want ?? ACCEPTED));
-        else expect(got, "the refusal").toEqual(want);
+        expect(got, "the refusal").toEqual(EXPECTED[c.name]);
       }
       expect(performance.now() - start, "bounded work").toBeLessThan(20_000);
     });

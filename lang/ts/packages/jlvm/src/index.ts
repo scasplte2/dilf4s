@@ -15,8 +15,8 @@
  * Library functions never throw: every failure is a typed result, and an argument of the wrong type (from JavaScript,
  * or a cast) is a `TypeMismatch`, checked before it is read.
  */
-import { isValue, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { isValue, type HostType, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { argumentType, isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { decodeProgram, fromCanonicalValue, isProgram, Program } from "./ast.js";
 import { Bindings, isBindings } from "./bindings.js";
@@ -30,7 +30,7 @@ import { compile as compileNode, type Node } from "./node.js";
 import { renderProgram } from "./render.js";
 import { parseData, parseProgram } from "./surface.js";
 
-export { Bindings, isBindings } from "./bindings.js";
+export { Bindings, isBindings, type BindingsError, type DuplicateName } from "./bindings.js";
 export { MAX_CANONICAL_WEIGHT, MAX_PROGRAM_DEPTH, MAX_PROGRAM_SIZE, MAX_SURFACE_DEPTH, PROGRAM_TAG, Program, VERSION } from "./ast.js";
 export type {
   ArgumentCount,
@@ -66,11 +66,12 @@ export { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, 
 export { MAX_EXPONENT, MAX_INT_BYTES } from "./ops.js";
 export { MAX_NUMBER_BITS, MAX_RESULT_WEIGHT } from "./values.js";
 
-const notA = (what: string): { readonly ok: false; readonly error: TypeMismatch } => ({ ok: false, error: { kind: "TypeMismatch", reason: `expected ${what}` } });
+/** The refusal of the argument at `position` that is not `what`. */
+const notA = (what: HostType, position: number): { readonly ok: false; readonly error: TypeMismatch } => ({ ok: false, error: argumentType(what, position) });
 
 /** Parses a program from its JSON surface text (jlvm.md section 1). Text that is not a string is a `TypeMismatch`. */
 export function parse(text: string): Result<Program, JlvmError | TypeMismatch> {
-  return typeof (text as unknown) === "string" ? parseProgram(text) : notA("program text");
+  return typeof (text as unknown) === "string" ? parseProgram(text) : notA("text", 0);
 }
 
 /**
@@ -78,7 +79,7 @@ export function parse(text: string): Result<Program, JlvmError | TypeMismatch> {
  * that is not a string is a `TypeMismatch`.
  */
 export function parseValue(text: string): Result<Value, JlvmError | TypeMismatch> {
-  return typeof (text as unknown) === "string" ? parseData(text) : notA("value text");
+  return typeof (text as unknown) === "string" ? parseData(text) : notA("text", 0);
 }
 
 /**
@@ -87,12 +88,12 @@ export function parseValue(text: string): Result<Value, JlvmError | TypeMismatch
  * a {@link Program} is a `TypeMismatch`.
  */
 export function render(program: Program): Result<string, JlvmError | TypeMismatch> {
-  return isProgram(program) ? renderProgram(program) : notA("a Program");
+  return isProgram(program) ? renderProgram(program) : notA("program", 0);
 }
 
 /** The program a canonical form (`shared/schemas/jlvm.cddl`) denotes; something that is not a canonical value is a `TypeMismatch`. */
 export function fromCanonical(value: Value): Result<Program, JlvmError | TypeMismatch> {
-  return isValue(value) ? fromCanonicalValue(value) : notA("a canonical value");
+  return isValue(value) ? fromCanonicalValue(value) : notA("value", 0);
 }
 
 /** The program a canonical CBOR encoding denotes; bytes that are not a `Uint8Array` are a `TypeMismatch`. */
@@ -143,7 +144,7 @@ const isCompiled = (x: unknown): x is Compiled => typeof x === "object" && x !==
  * `Malformed`, found before any gas is used. Something that is not a {@link Program} is a `TypeMismatch`.
  */
 export function compile(program: Program): Result<Compiled, JlvmError | TypeMismatch> {
-  if (!isProgram(program)) return notA("a Program");
+  if (!isProgram(program)) return notA("program", 0);
   const root = compileNode(program);
   return root.ok ? { ok: true, value: makeCompiled(program, root.value) } : root;
 }
@@ -182,20 +183,20 @@ const SCHEDULES: readonly GasSchedule[] = [SCHEDULE_V1];
  * is compiled (jlvm.md section 7).
  */
 export function evaluate(program: Program | Compiled, data: Value, options: EvaluateOptions = {}): Result<Outcome, TypeMismatch> {
-  if (!isProgram(program) && !isCompiled(program)) return notA("a Program or a Compiled program");
-  if (!isValue(data)) return notA("the data as a canonical value");
+  if (!isProgram(program) && !isCompiled(program)) return notA("programOrCompiled", 0);
+  if (!isValue(data)) return notA("value", 1);
   const given: unknown = options;
   // an object, read once per field, each read guarded: a revoked Proxy (or one a getter revoked meanwhile) is refused
-  if (typeof given !== "object" || given === null || isRevokedProxy(given)) return notA("evaluation options");
+  if (typeof given !== "object" || given === null || isRevokedProxy(given)) return notA("options", 2);
   const bindings: unknown = readGuarded(given, "env");
   const limit: unknown = readGuarded(given, "gasLimit");
   const chosen: unknown = readGuarded(given, "schedule");
   const gasLimit = limit === undefined ? DEFAULT_GAS_LIMIT : limit;
   const schedule = chosen === undefined ? LATEST_SCHEDULE : chosen;
-  if (bindings !== undefined && !isBindings(bindings) && (!isValue(bindings) || bindings.kind !== "map")) return notA("the host bindings as Bindings or a canonical map");
-  if (typeof gasLimit !== "number" || !Number.isInteger(gasLimit)) return notA("a gas limit as a whole number");
+  if (bindings !== undefined && !isBindings(bindings) && (!isValue(bindings) || bindings.kind !== "map")) return notA("bindings", 2);
+  if (typeof gasLimit !== "number" || !Number.isInteger(gasLimit)) return notA("wholeNumber", 2);
   const published = SCHEDULES.find((s) => s === schedule);
-  if (published === undefined) return notA("a published gas schedule");
+  if (published === undefined) return notA("gasSchedule", 2);
   // a limit outside [0, 2^53 - 1] is Limit, as in every language, checked before the program is compiled: a negative
   // one (a host's arithmetic gone below zero), or one over the maximum, named by its bit length
   if (gasLimit < 0) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError({ kind: "NegativeGas", requested: gasLimit }) }, warnings: [] } };

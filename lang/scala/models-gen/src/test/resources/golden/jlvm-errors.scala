@@ -3,6 +3,223 @@ package xyz.kd5ujc.models.jlvm_errors
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}
 
+/**
+ * `jlvm-crypto-cause` (`shared/schemas/jlvm-errors.cddl`): an error family, by kind ([[JlvmCryptoCauseKind]]).
+ *
+ * The refusal a Crypto error wraps (conformance.md section 1): the family that refused, and its typed error.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.jlvm.CryptoCause`, which does not project onto it yet (some
+ * of its nested types do; conformance.md section 6).
+ */
+sealed trait JlvmCryptoCause extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: JlvmCryptoCauseKind
+}
+
+object JlvmCryptoCause {
+  /**
+   * A signature scheme's key or signature decoding.
+   *
+   * @param error The refusal.
+   */
+  final case class Signing(error: xyz.kd5ujc.models.crypto_errors.CryptoError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Signing
+  }
+
+  /**
+   * A sigma proposition or proof.
+   *
+   * @param error The refusal.
+   */
+  final case class Sigma(error: xyz.kd5ujc.models.crypto_errors.SigmaError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Sigma
+  }
+
+  /**
+   * A BN254 point or scalar.
+   *
+   * @param error The refusal.
+   */
+  final case class Zk(error: xyz.kd5ujc.models.crypto_errors.ZkError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Zk
+  }
+
+  /**
+   * A Groth16 proof or verifying key.
+   *
+   * @param error The refusal.
+   */
+  final case class Groth16(error: xyz.kd5ujc.models.crypto_errors.Groth16Error) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Groth16
+  }
+
+  /**
+   * A VRF proof or key.
+   *
+   * @param error The refusal.
+   */
+  final case class Vrf(error: xyz.kd5ujc.models.crypto_errors.VrfError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Vrf
+  }
+
+  /**
+   * A digest or hash input.
+   *
+   * @param error The refusal.
+   */
+  final case class Hash(error: xyz.kd5ujc.models.hash_errors.HashError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Hash
+  }
+
+  /**
+   * A Merkle proof, or claims over the proof weight (merkle_verify, merkle_consistency_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class Merkle(error: xyz.kd5ujc.models.proofs_errors.MerkleError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Merkle
+  }
+
+  /**
+   * A trie proof, a key the mode refuses, or claims over the proof weight (trie_verify, trie_prefix_verify,
+   * trie_range_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class Trie(error: xyz.kd5ujc.models.proofs_errors.TrieError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Trie
+  }
+
+  /**
+   * A BN254 scalar field element that is not canonical (poseidon, pmt_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class Poseidon(error: xyz.kd5ujc.models.proofs_errors.PoseidonError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Poseidon
+  }
+
+  /**
+   * A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+   * (pmt_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class PoseidonMerkle(error: xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.PoseidonMerkle
+  }
+
+  lazy val codec: Codec[JlvmCryptoCause] = Codec(
+    {
+      case a: JlvmCryptoCause.Signing =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Signing"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Sigma =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Sigma"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Zk =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Zk"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Groth16 =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Groth16"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Error.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Vrf =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Vrf"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Hash =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Hash"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Merkle =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Merkle"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Trie =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Trie"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Poseidon =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Poseidon"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.PoseidonMerkle =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "PoseidonMerkle"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.codec), a.error)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmCryptoCause](
+      "Signing" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec).decoder)
+          } yield JlvmCryptoCause.Signing(error)
+        },
+      "Sigma" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec).decoder)
+          } yield JlvmCryptoCause.Sigma(error)
+        },
+      "Zk" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkError.codec).decoder)
+          } yield JlvmCryptoCause.Zk(error)
+        },
+      "Groth16" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Error.codec).decoder)
+          } yield JlvmCryptoCause.Groth16(error)
+        },
+      "Vrf" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfError.codec).decoder)
+          } yield JlvmCryptoCause.Vrf(error)
+        },
+      "Hash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec).decoder)
+          } yield JlvmCryptoCause.Hash(error)
+        },
+      "Merkle" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleError.codec).decoder)
+          } yield JlvmCryptoCause.Merkle(error)
+        },
+      "Trie" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec).decoder)
+          } yield JlvmCryptoCause.Trie(error)
+        },
+      "Poseidon" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec).decoder)
+          } yield JlvmCryptoCause.Poseidon(error)
+        },
+      "PoseidonMerkle" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.codec).decoder)
+          } yield JlvmCryptoCause.PoseidonMerkle(error)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[JlvmCryptoCause] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[JlvmCryptoCause] = codec.decoder
+}
+
 enum JlvmCryptoCauseKind(val wire: String) {
   case Signing extends JlvmCryptoCauseKind("Signing")
   case Sigma extends JlvmCryptoCauseKind("Sigma")
@@ -14,6 +231,9 @@ enum JlvmCryptoCauseKind(val wire: String) {
   case Trie extends JlvmCryptoCauseKind("Trie")
   case Poseidon extends JlvmCryptoCauseKind("Poseidon")
   case PoseidonMerkle extends JlvmCryptoCauseKind("PoseidonMerkle")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object JlvmCryptoCauseKind {
@@ -38,6 +258,9 @@ enum JlvmErrorKind(val wire: String) {
   case Crypto extends JlvmErrorKind("Crypto")
   case Limit extends JlvmErrorKind("Limit")
   case OutOfGas extends JlvmErrorKind("OutOfGas")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object JlvmErrorKind {

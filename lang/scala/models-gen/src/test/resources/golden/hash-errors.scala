@@ -11,7 +11,7 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}
 type DigestHex = String
 
 object DigestHex {
-  lazy val codec: Codec[DigestHex] = Codec.sizedMatching("([0-9a-f]{2})*".r, 0, Some(128))
+  lazy val codec: Codec[DigestHex] = Codec.sizedMatching(xyz.kd5ujc.core.canonical.TextPattern.Hex, 0, Some(128))
 }
 
 /**
@@ -21,6 +21,9 @@ object DigestHex {
 enum ExpansionRefusal(val wire: String) {
   case EmptyDst extends ExpansionRefusal("emptyDst")
   case OutputLength extends ExpansionRefusal("outputLength")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ExpansionRefusal {
@@ -55,6 +58,9 @@ enum HashAlgorithm(val wire: String) {
   case Blake2b256 extends HashAlgorithm("BLAKE2b-256")
   /** BLAKE2b-512 (RFC 7693). */
   case Blake2b512 extends HashAlgorithm("BLAKE2b-512")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object HashAlgorithm {
@@ -179,6 +185,9 @@ enum HashErrorKind(val wire: String) {
   case InvalidDomainTag extends HashErrorKind("InvalidDomainTag")
   case InvalidExpansion extends HashErrorKind("InvalidExpansion")
   case UnknownAlgorithm extends HashErrorKind("UnknownAlgorithm")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object HashErrorKind {

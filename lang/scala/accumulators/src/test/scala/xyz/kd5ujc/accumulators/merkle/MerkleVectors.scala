@@ -8,6 +8,7 @@ import cats.effect.{ExitCode, IO, IOApp}
 import xyz.kd5ujc.accumulators.{ProofFixture, ValueCommitment}
 import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, DecodeFailure, DecodeReason, IntegerBound, Preview}
 import xyz.kd5ujc.core.hash.{HashError, Sha256}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.merkle_vectors.MerkleProofKind
 
 import io.circe.Json
@@ -68,7 +69,7 @@ object MerkleVectors {
     MerkleError.Encoding(
       MerkleError.EncodingReason.Decode(
         DecodeFailure(
-          List(Preview.of(field)),
+          List(PathSegment.Key(Preview.of(field))),
           DecodeReason.IntegerRange(bits, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(BigInt(Long.MaxValue))))
         )
       )

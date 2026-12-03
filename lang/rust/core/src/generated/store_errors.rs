@@ -380,10 +380,10 @@ impl StoreCorruptionReason {
 impl core::fmt::Display for StoreCorruptionReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Width { record: a0, actual: a1, expected: a2 } => write!(f, "Width (record: {a0:?}, actual: {a1}, expected: {a2})"),
+            Self::Width { record: a0, actual: a1, expected: a2 } => write!(f, "Width (record: {a0}, actual: {a1}, expected: {a2})"),
             Self::VersionRecordCount { actual: a0, expected: a1 } => write!(f, "VersionRecordCount (actual: {a0}, expected: {a1})"),
-            Self::Value { context: a0, cause: a1 } => write!(f, "Value (context: {a0:?}, cause: {a1:?})"),
-            Self::Hash { error: a0 } => write!(f, "Hash (error: {a0:?})"),
+            Self::Value { context: a0, cause: a1 } => write!(f, "Value (context: {a0}, cause: {a1})"),
+            Self::Hash { error: a0 } => write!(f, "Hash (error: {a0})"),
             Self::TrieBranchInvariant => f.write_str("TrieBranchInvariant"),
             Self::NodeHashMismatch { expected: a0, computed: a1 } => write!(f, "NodeHashMismatch (expected: {a0}, computed: {a1})"),
             Self::MissingPerfectNode { level: a0, index: a1 } => write!(f, "MissingPerfectNode (level: {a0}, index: {a1})"),
@@ -712,10 +712,10 @@ impl core::fmt::Display for StoreEncodingReason {
             Self::InvalidUtf8 => f.write_str("InvalidUtf8"),
             Self::UnterminatedComponent => f.write_str("UnterminatedComponent"),
             Self::InvalidEscape => f.write_str("InvalidEscape"),
-            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
-            Self::Hash { error: a0 } => write!(f, "Hash (error: {a0:?})"),
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0})"),
+            Self::Hash { error: a0 } => write!(f, "Hash (error: {a0})"),
             Self::EncodedSize { limit: a0 } => write!(f, "EncodedSize (limit: {a0})"),
-            Self::StateKey { error: a0 } => write!(f, "StateKey (error: {a0:?})"),
+            Self::StateKey { error: a0 } => write!(f, "StateKey (error: {a0})"),
             Self::NamespaceCharacters { actual: a0, maximum: a1 } => write!(f, "NamespaceCharacters (actual: {a0}, maximum: {a1})"),
             Self::NamespaceBytes { name: a0, minimum: a1, maximum: a2 } => write!(f, "NamespaceBytes (name: {a0}, minimum: {a1}, maximum: {a2})"),
         }
@@ -993,14 +993,14 @@ impl StoreError {
 impl core::fmt::Display for StoreError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Encoding { context: a0, reason: a1 } => write!(f, "Encoding (context: {a0:?}, reason: {a1:?})"),
+            Self::Encoding { context: a0, reason: a1 } => write!(f, "Encoding (context: {a0}, reason: {a1})"),
             Self::NotFound { key_bytes: a0, prefix: a1 } => write!(f, "NotFound (keyBytes: {a0}, prefix: {a1})"),
             Self::VersionConflict { expected: a0, actual: a1 } => write!(f, "VersionConflict (expected: {a0}, actual: {a1})"),
             Self::UnknownVersion { requested: a0, latest: a1 } => write!(f, "UnknownVersion (requested: {a0}, latest: {a1})"),
             Self::Pruned { requested: a0, floor: a1 } => write!(f, "Pruned (requested: {a0}, floor: {a1})"),
-            Self::Backend { operation: a0 } => write!(f, "Backend (operation: {a0:?})"),
-            Self::Corrupt { reason: a0 } => write!(f, "Corrupt (reason: {a0:?})"),
-            Self::InvalidConfig { reason: a0 } => write!(f, "InvalidConfig (reason: {a0:?})"),
+            Self::Backend { operation: a0 } => write!(f, "Backend (operation: {a0})"),
+            Self::Corrupt { reason: a0 } => write!(f, "Corrupt (reason: {a0})"),
+            Self::InvalidConfig { reason: a0 } => write!(f, "InvalidConfig (reason: {a0})"),
         }
     }
 }

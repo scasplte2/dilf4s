@@ -431,41 +431,54 @@ impl c::Model for VtProof {
 }
 
 /// `vt-schema-outcome` (`shared/schemas/versioned-trie-vectors.cddl`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VtSchemaOutcome {
+    /// A [`VtSchemaRefusal`].
+    VtSchemaRefusal(VtSchemaRefusal),
     /// The text `accepted`.
     Accepted,
-    /// The text `TypeMismatch`.
-    TypeMismatch,
 }
 
 impl c::Model for VtSchemaOutcome {
-    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::VtSchemaRefusal(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
-            Self::TypeMismatch => Ok(c::Value::text("TypeMismatch")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["accepted", "TypeMismatch"])? {
-            0 => Ok(Self::Accepted),
-            _ => Ok(Self::TypeMismatch),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["accepted"])? {
+            0 => <VtSchemaRefusal as c::Model>::from_value(value).map(Self::VtSchemaRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
 
 impl VtSchemaOutcome {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 2] = [Self::Accepted, Self::TypeMismatch];
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::Accepted];
 }
 
-impl core::fmt::Display for VtSchemaOutcome {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Accepted => f.write_str("accepted"),
-            Self::TypeMismatch => f.write_str("TypeMismatch"),
-        }
+/// `vt-schema-refusal` (`shared/schemas/versioned-trie-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtSchemaRefusal {
+    /// The `error` entry.
+    pub error: super::codec_errors::CanonicalError,
+}
+
+impl c::Model for VtSchemaRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
+        Ok(Self { error: f0 })
     }
 }
 
@@ -501,8 +514,8 @@ impl c::Model for VtSnapshot {
 /// `vt-state-key` (`shared/schemas/versioned-trie-vectors.cddl`).
 ///
 /// A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
-/// "accepted", or TypeMismatch, the typed encoder's CanonicalError; its decoder refuses the same texts), and the
-/// outcome of the full grammar of section 2, with its length and segment limits ("outcome").
+/// "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the same texts), and
+/// the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtStateKey {
     /// The `key` entry.

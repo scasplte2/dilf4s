@@ -1,12 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { codec, describeFailure, json, MAX_DEPTH, Value, type Result } from "../src/index.js";
+import { codec, describeFailure, json, MAX_DEPTH, Preview, Value, type HostType, type Result, type SchemaReason } from "../src/index.js";
 import type { Codec } from "../src/codec.js";
 import { boolValue, expectOk, int } from "./vectors.js";
 
 const { defer, leaf, optional, record, required, textMap, uint, union, alternative, vector } = codec;
 
 /** The native stack's depth here: every frame, with the trace limit lifted for these tests. */
+/** A refused encoding, and why. */
+const mismatched = (reason: SchemaReason): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
+/** A part of the value encoded that is not `expected`, the host type its codec takes. */
+const notA = (expected: HostType): unknown => mismatched({ kind: "ValueType", expected });
+
 const stackDepth = (): number => (new Error().stack ?? "").split("\n").length;
 
 /** A leaf that writes and reads an integer, noting the native stack's depth each time it runs. */
@@ -157,8 +162,13 @@ describe("what the walks read and refuse", () => {
   });
 
   it("encoding refuses the first field in schema order, and a vector's size before its parts", () => {
-    expect(Inner.encode({ x: -1n, y: -2n })).toMatchObject({ ok: false, error: { kind: "TypeMismatch", reason: "integer of 0 bits outside 0..18446744073709551615" } });
-    expect(Outer.encode({ list: [{ x: 1n }, { x: 2n }, { x: -1n }], byName: new Map() })).toMatchObject({ ok: false, error: { reason: "array of 3 elements outside the schema size" } });
+    const uintEnds = { lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 64n) - 1n } } as const;
+    // x before y: -1 has Java's bit length 0
+    expect(Inner.encode({ x: -1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 0, ...uintEnds }));
+    expect(Inner.encode({ x: 1n, y: -2n })).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 1, ...uintEnds }));
+    // the vector's size, before its third element is read
+    expect(Outer.encode({ list: [{ x: 1n }, { x: 2n }, { x: -1n }], byName: new Map() })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 3, lower: 0, upper: 2 }));
+    expect(record<{ readonly l: readonly bigint[] }>({ l: required("l", vector(uint, 2, null)) }).encode({ l: [1n] })).toStrictEqual(mismatched({ kind: "ArrayLength", actual: 1, lower: 2 }));
   });
 
   it("a union tells its alternatives apart, and refuses what fits none without throwing", () => {
@@ -175,9 +185,11 @@ describe("what the walks read and refuse", () => {
     const NoText: Codec<A | B> = union<A | B>("NoText", [alternative(A, [["a"], ["a"]], [["a"], ["a"]]), alternative(B, [["b"], ["b"]], [["b"], ["b"]])], []);
     expect(expectOk(U.decode(expectOk(U.encode({ b: 2n }), "b")), "decodes")).toEqual({ b: 2n });
     expect(expectOk(U.decode(expectOk(U.encode("none"), "text")), "decodes")).toBe("none");
-    expect(U.encode({ a: 1n, b: 2n })).toMatchObject({ ok: false, error: { reason: "no alternative of U fits" } });
+    expect(U.encode({ a: 1n, b: 2n })).toStrictEqual(mismatched({ kind: "NoAlternative", choiceName: Preview.of("U") }));
+    // a text that is none of the texts
+    expect(U.encode("some" as U)).toStrictEqual(mismatched({ kind: "UnknownTextAlternative", actual: Preview.of("some") }));
     // a text where no text alternative exists (outside the type): a refusal, never a TypeError
-    expect(NoText.encode("a" as unknown as A)).toMatchObject({ ok: false, error: { reason: "no alternative of NoText fits" } });
+    expect(NoText.encode("a" as unknown as A)).toStrictEqual(mismatched({ kind: "NoAlternative", choiceName: Preview.of("NoText") }));
     expect(U.decode(boolValue(true))).toEqual({ ok: false, error: { path: [], reason: { kind: "ExpectedType", expected: ["map", "text"], actual: "bool" } } });
     expect(decoded(U.decode(boolValue(true)))).toBe("<root>: expected map or text, got bool");
   });
@@ -246,14 +258,15 @@ describe("what the walks read and refuse", () => {
     // a codec spread from uint, its methods replaced to refuse zero: its shape is still uint's
     const nonZero: Codec<bigint> = {
       ...uint,
-      encode: (n, depth) => (n === 0n ? codec.typeMismatch("zero") : uint.encode(n, depth)),
+      encode: (n, depth) => (n === 0n ? codec.typeMismatch({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 1n } }) : uint.encode(n, depth)),
       decode: (v) => (v.kind === "int" && v.value === 0n ? codec.decodeFailure({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 1n } }) : uint.decode(v)),
     };
     const many = vector(nonZero, 0, null);
-    expect(many.encode([1n, 0n])).toMatchObject({ ok: false, error: { reason: "zero" } });
+    const zero = mismatched({ kind: "IntegerRange", bits: 0, lower: { kind: "Exact", value: 1n } });
+    expect(many.encode([1n, 0n])).toStrictEqual(zero);
     expect(decoded(many.decode(array([int(1n), int(0n)])))).toBe("[1]: integer of 0 bits outside 1..");
     const inRecord = record<{ readonly n: bigint }>({ n: required("n", nonZero) });
-    expect(inRecord.encode({ n: 0n })).toMatchObject({ ok: false, error: { reason: "zero" } });
+    expect(inRecord.encode({ n: 0n })).toStrictEqual(zero);
     expect(decoded(defer(() => nonZero).decode(int(0n)))).toBe("<root>: integer of 0 bits outside 1..");
   });
 
@@ -308,8 +321,9 @@ describe("what the walks read and refuse", () => {
 
   it("a reference to itself, through no container, is refused instead of looping", () => {
     const loop: Codec<bigint> = defer(() => loop);
-    expect(loop.encode(1n)).toMatchObject({ ok: false, error: { kind: "TypeMismatch", reason: "the codec refers to itself without writing a container" } });
-    expect(decoded(loop.decode(int(1n)))).toBe("<root>: the codec refers to itself without reading a container");
+    expect(loop.encode(1n)).toStrictEqual(mismatched({ kind: "Misuse", misuse: "circularCodec" }));
+    expect(loop.decode(int(1n))).toStrictEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "circularCodec" } } });
+    expect(decoded(loop.decode(int(1n)))).toBe("<root>: the codec refers to itself without reading or writing a container");
   });
 
   it("the compiler checks a record's fields against its type", () => {
@@ -328,33 +342,45 @@ describe("what the walks read and refuse", () => {
     // this compiles: if Codec's variance changes, this line fails to typecheck, and the change is a deliberate one
     const cast = record<{ readonly a: string }>({ a: required<string>("a", codec.literalText("x")) });
     // at run time the literal codec still refuses any value but its literal, as its decoder does
-    expect(cast.encode({ a: "y" })).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: 'expected "x"' } });
+    expect(cast.encode({ a: "y" })).toStrictEqual(mismatched({ kind: "TextLiteral", expected: Preview.of("x"), actual: Preview.of("y") }));
     const v = expectOk(cast.encode({ a: "x" }), "its literal");
     expect(expectOk(json.renderWithin(v, json.MAX_RENDER_BYTES), "renders")).toBe('{"a":"x"}');
   });
 
   it("a value that does not match its static type is refused, never thrown on (a JavaScript caller, a cast)", () => {
     const bad = (x: unknown): never => x as never;
-    const mismatch = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
-    // leaves
-    expect(codec.bool.encode(bad(1))).toEqual(mismatch("expected a boolean"));
-    expect(uint.encode(bad(5))).toEqual(mismatch("expected a bigint"));
-    expect(codec.bytes.encode(bad("00ff"))).toEqual(mismatch("expected a Uint8Array"));
-    expect(codec.text.encode(bad(7))).toEqual(mismatch("expected a string"));
-    expect(codec.matching("0|[1-9][0-9]*").encode(bad(7))).toEqual(mismatch("expected a string"));
-    expect(codec.literalText("x").encode(bad(7))).toEqual(mismatch('expected "x"'));
-    expect(codec.literalInt(7n).encode(bad(7))).toEqual(mismatch("expected 7"));
-    expect(codec.literalInt(7n).encode(bad(8n))).toEqual(mismatch("expected 7"));
-    expect(codec.intEnum("E", [["a", 1n]] as const).encode(bad(1))).toEqual(mismatch("expected a E label"));
-    expect(codec.any.encode(bad({ kind: "int" }))).toEqual(mismatch("expected a canonical value"));
-    expect(codec.oneOfText(bad(1), ["a"])).toEqual(mismatch("expected a string"));
+    // leaves: a part of the value not of the host type the codec takes, at the root or nested: never an argument
+    expect(codec.bool.encode(bad(1))).toStrictEqual(notA("boolean"));
+    expect(codec.vector(codec.bool, 0, null).encode(bad([true, "yes"]))).toStrictEqual(notA("boolean"));
+    expect(codec.record<{ readonly b: boolean }>({ b: codec.required("b", codec.bool) }).encode(bad({ b: null }))).toStrictEqual(notA("boolean"));
+    expect(uint.encode(bad(5))).toStrictEqual(notA("integer"));
+    expect(codec.bytes.encode(bad("00ff"))).toStrictEqual(notA("bytes"));
+    expect(codec.text.encode(bad(7))).toStrictEqual(notA("text"));
+    expect(codec.matching("0|[1-9][0-9]*").encode(bad(7))).toStrictEqual(notA("text"));
+    expect(codec.literalText("x").encode(bad(7))).toStrictEqual(notA("text"));
+    expect(codec.literalInt(7n).encode(bad(7))).toStrictEqual(notA("integer"));
+    // a value of the host type, other than the literal: the literal and the integer's bit length
+    expect(codec.literalInt(7n).encode(bad(8n))).toStrictEqual(mismatched({ kind: "IntegerLiteral", expected: { kind: "Exact", value: 7n }, actualBits: 4 }));
+    expect(codec.intEnum("E", [["a", 1n]] as const).encode(bad(1))).toStrictEqual(notA("text"));
+    expect(codec.intEnum("E", [["a", 1n]] as const).encode(bad("b"))).toStrictEqual(mismatched({ kind: "UnknownEnumCase", enumName: Preview.of("E") }));
+    expect(codec.any.encode(bad({ kind: "int" }))).toStrictEqual(notA("value"));
+    expect(codec.oneOfText(bad(1), ["a"])).toStrictEqual(notA("text"));
+    expect(codec.safeInteger(0n, 10n).encode(bad(1.5))).toStrictEqual(notA("wholeNumber"));
+    expect(codec.safeInteger(0n, 10n).encode(11)).toStrictEqual(mismatched({ kind: "IntegerRange", bits: 4, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: 10n } }));
+    expect(codec.preview.encode(bad("a"))).toStrictEqual(notA("preview"));
+    expect(codec.sizedBytes(2, 3).encode(Uint8Array.of(1))).toStrictEqual(mismatched({ kind: "ByteLength", actual: 1, lower: 2, upper: 3 }));
+    expect(codec.sizedText(0, 1).encode("é")).toStrictEqual(mismatched({ kind: "TextLength", actual: 2, lower: 0, upper: 1 }));
+    expect(codec.matching("0|[1-9][0-9]*").encode("01")).toStrictEqual(mismatched({ kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") }));
+    // the encoder's payload is the decoder's for the same text, the text previewed
+    const decodedPattern = codec.matching("0|[1-9][0-9]*").decode(expectOk(Value.text("01"), "text"));
+    expect(decodedPattern.ok ? undefined : decodedPattern.error.reason).toStrictEqual({ kind: "PatternMismatch", pattern: "0|[1-9][0-9]*", actual: Preview.of("01") });
     // containers and records
-    expect(vector(uint, 0, null).encode(bad("ab"))).toEqual(mismatch("expected an array"));
-    expect(textMap(uint).encode(bad(5))).toEqual(mismatch("expected a map"));
-    expect(textMap(uint).encode(bad(new Map([[1, 1n]])))).toEqual(mismatch("expected a text map key (a string)"));
+    expect(vector(uint, 0, null).encode(bad("ab"))).toStrictEqual(notA("array"));
+    expect(textMap(uint).encode(bad(5))).toStrictEqual(notA("map"));
+    expect(textMap(uint).encode(bad(new Map([[1, 1n]])))).toStrictEqual(notA("text"));
     const r = record<{ readonly a: bigint }>({ a: required("a", uint) });
-    for (const x of [null, undefined, 5, "a"]) expect(r.encode(bad(x)), String(x)).toEqual(mismatch("expected a record"));
-    expect(r.encode(bad({}))).toEqual(mismatch("expected a bigint"));
+    for (const x of [null, undefined, 5, "a"]) expect(r.encode(bad(x)), String(x)).toStrictEqual(notA("record"));
+    expect(r.encode(bad({}))).toStrictEqual(notA("integer"));
     expect(codec.hasFields(bad(null), [], [], ["a"])).toBe(false);
     // decoding something that is not a canonical value
     for (const x of [null, undefined, 5, { kind: "map" }]) {
@@ -365,14 +391,14 @@ describe("what the walks read and refuse", () => {
     }
     expect(codec.decodeWithin(r, Value.null, bad(10))).toEqual({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse: "weightBudget" } } });
     // rendering
-    expect(json.renderWithin(bad(null), 100)).toEqual(mismatch("expected a canonical value"));
-    expect(json.renderWithin(Value.null, bad("100"))).toEqual(mismatch("the byte limit is not a number"));
+    expect(json.renderWithin(bad(null), 100)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "value", position: 0 } } } });
+    expect(json.renderWithin(Value.null, bad("100"))).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "number", position: 1 } } } });
   });
 
   it("a map key that is not text is refused, and the map's iterator is closed, as for...of closes it for a throw", () => {
     const log: string[] = [];
     const m = { [Symbol.iterator]: () => logged("keys", [[1, 1n]], log) } as unknown as ReadonlyMap<string, bigint>;
-    expect(textMap(uint).encode(m)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a text map key (a string)" } });
+    expect(textMap(uint).encode(m)).toStrictEqual(notA("text"));
     expect(log).toEqual(["return-keys"]);
   });
 
@@ -475,15 +501,14 @@ describe("closing iterators as for...of does", () => {
     for (const [i, entry] of [5, null, "ab", new Set(["a", 1n])].entries()) {
       const log: string[] = [];
       const m = iterable<bigint>(() => logged("map", [entry], log));
-      expect(textMap(uint).encode(m), `entry ${i.toString()}`).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a map entry (a [key, value] array)" } });
+      expect(textMap(uint).encode(m), `entry ${i.toString()}`).toStrictEqual(notA("mapEntry"));
       expect(log, `entry ${i.toString()}`).toEqual(["return-map"]);
     }
   });
 
   it("an iterable whose iterator for...of could not open is refused before anything is read, its method read once", () => {
-    const notOpened = "expected an iterable (its Symbol.iterator, iterator or next is not of the protocol's type)";
     const broken = [{}, { [Symbol.iterator]: 5 }, { [Symbol.iterator]: () => 5 }, { [Symbol.iterator]: () => ({ next: 5 }) }];
-    for (const m of broken) expect(textMap(uint).encode(m as unknown as ReadonlyMap<string, bigint>)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: notOpened } });
+    for (const m of broken) expect(textMap(uint).encode(m as unknown as ReadonlyMap<string, bigint>)).toStrictEqual(notA("iterable"));
     const traps: string[] = [];
     const watched = new Proxy(new Map([["a", 1n]]), {
       has: (t, name) => {
@@ -502,7 +527,7 @@ describe("closing iterators as for...of does", () => {
 
   it("a return that is not a function is skipped, as an absent one is", () => {
     const it = { next: () => ({ done: false, value: [1, 1n] }), return: 5 };
-    expect(textMap(uint).encode(iterable(() => it as unknown as Iterator<unknown>))).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a text map key (a string)" } });
+    expect(textMap(uint).encode(iterable(() => it as unknown as Iterator<unknown>))).toStrictEqual(notA("text"));
   });
 
   it("any truthy done ends the walk", () => {
@@ -517,7 +542,8 @@ describe("closing iterators as for...of does", () => {
     const R: Codec<R> = vector(defer(() => R), 0, null);
     const deep = Array.from({ length: 200_000 }).reduce<R>((v) => [v], []);
     for (const depth of [-200_010, -1, 0.5, Number.NaN, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY, 2 ** 53]) {
-      expect(R.encode(deep, depth), String(depth)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the depth is not a safe integer from 0" } });
+      // the depth is encode's second argument
+      expect(R.encode(deep, depth), String(depth)).toStrictEqual(mismatched({ kind: "ArgumentType", expected: "safeSize", position: 1 }));
     }
     expect(R.encode(deep)).toEqual({ ok: false, error: { kind: "DepthExceeded", limit: MAX_DEPTH } });
     expect(R.encode(deep, MAX_DEPTH)).toEqual({ ok: false, error: { kind: "DepthExceeded", limit: MAX_DEPTH } });
@@ -578,10 +604,7 @@ describe("closing iterators as for...of does", () => {
         },
       };
       const inner = iterable<bigint>(() => bad);
-      expect(nested(uint).encode(iterable(() => logged("outer", [["i", inner]], log))), String(result)).toEqual({
-        ok: false,
-        error: { kind: "TypeMismatch", reason: "an iterator's next() gave a result that is not an object" },
-      });
+      expect(nested(uint).encode(iterable(() => logged("outer", [["i", inner]], log))), String(result)).toStrictEqual(notA("iteratorResult"));
       expect(log).toEqual(["return-outer"]);
     }
   });
@@ -607,18 +630,19 @@ describe("a vector is read by index", () => {
     const converted: string[] = [];
     for (const length of ["1", { valueOf: () => converted.push("valueOf") }, Symbol("length")]) {
       const proxy = new Proxy([1n], { get: (t, name) => (name === "length" ? length : (Reflect.get(t, name) as unknown)) });
-      expect(vector(uint, 0, null).encode(proxy)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected an array" } });
+      expect(vector(uint, 0, null).encode(proxy)).toStrictEqual(notA("array"));
     }
     expect(converted).toEqual([]);
   });
 
-  it("a hand-made codec that gives a non-value is refused where it is, by its place", () => {
+  it("a hand-made codec that gives a non-value is refused wherever it is placed, the root too, as a misused codec", () => {
     const five: Codec<bigint> = { ...uint, encode: () => ({ ok: true, value: 5 as unknown as Value }) };
     expect(five.encode(1n).ok, "the codec itself").toBe(true);
-    const at = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason: `a codec gave a non-value ${reason}` } });
-    expect(record<{ readonly a: bigint }>({ a: required("a", five) }).encode({ a: 1n })).toEqual(at('for the field "a"'));
-    expect(vector(five, 0, null).encode([1n])).toEqual(at("for an element of an array"));
-    expect(textMap(five).encode(new Map([["k", 1n]]))).toEqual(at("for a value of a text map"));
-    expect(vector(defer(() => five), 0, null).encode([1n])).toEqual(at("for an element of an array"));
+    const refused = mismatched({ kind: "Misuse", misuse: "encodedNotAValue" });
+    expect(record<{ readonly a: bigint }>({ a: required("a", five) }).encode({ a: 1n }), "a record's field").toStrictEqual(refused);
+    expect(vector(five, 0, null).encode([1n]), "an array's element").toStrictEqual(refused);
+    expect(textMap(five).encode(new Map([["k", 1n]])), "a text map's value").toStrictEqual(refused);
+    expect(vector(defer(() => five), 0, null).encode([1n]), "behind a reference").toStrictEqual(refused);
+    expect(defer(() => five).encode(1n), "at the root").toStrictEqual(refused);
   });
 });

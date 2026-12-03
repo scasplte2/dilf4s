@@ -6,6 +6,7 @@ import scala.annotation.tailrec
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.{CArray, CMap, EmptyMap}
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, DecodeFailure, DecodeReason, Preview}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.{jlvm => W}
 
 /**
@@ -107,9 +108,9 @@ private[jlvm] object CanonicalForm {
       field(form, "expr")
         .toRight(DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of("expr"))))
         .flatMap(e =>
-          fold[(CanonicalValue, List[Preview]), W.JlvmExpr, W.JlvmExpr, DecodeFailure](e -> List(Preview.of("expr")))(opened)((w, xs) =>
-            withParts(w, xs).asRight
-          )
+          fold[(CanonicalValue, List[PathSegment]), W.JlvmExpr, W.JlvmExpr, DecodeFailure](e -> List(PathSegment.Key(Preview.of("expr"))))(
+            opened
+          )((w, xs) => withParts(w, xs).asRight)
         )
     }
 
@@ -119,15 +120,17 @@ private[jlvm] object CanonicalForm {
    * One node, read by the generated decoder with its sub-expressions hollowed; a refusal gets the node's path from the
    * root (`at`, innermost first). Its sub-expressions follow, each with its own path, in the decoder's order.
    */
-  private def opened(at: (CanonicalValue, List[Preview])): Either[DecodeFailure, (W.JlvmExpr, Vector[(CanonicalValue, List[Preview])])] = {
+  private def opened(
+    at: (CanonicalValue, List[PathSegment])
+  ): Either[DecodeFailure, (W.JlvmExpr, Vector[(CanonicalValue, List[PathSegment])])] = {
     val (v, path) = at
-    def under(key: String): List[Preview] = Preview.of(key) :: path
-    def items(key: String): Vector[(CanonicalValue, List[Preview])] =
+    def under(key: String): List[PathSegment] = PathSegment.Key(Preview.of(key)) :: path
+    def items(key: String): Vector[(CanonicalValue, List[PathSegment])] =
       field(v, key) match {
-        case Some(CArray(xs)) => xs.zipWithIndex.map { case (x, i) => x -> (Preview.of(s"[$i]") :: under(key)) }
+        case Some(CArray(xs)) => xs.zipWithIndex.map { case (x, i) => x -> (PathSegment.Index(i.toLong) :: under(key)) }
         case _                => Vector.empty
       }
-    def one(key: String): Vector[(CanonicalValue, List[Preview])] = field(v, key).toVector.map(_ -> under(key))
+    def one(key: String): Vector[(CanonicalValue, List[PathSegment])] = field(v, key).toVector.map(_ -> under(key))
     W.JlvmExpr.codec.decoder
       .decode(hollowed(v, Places))
       .bimap(
@@ -140,7 +143,7 @@ private[jlvm] object CanonicalForm {
             case W.JlvmArray(_)     => items("arr")
             case W.JlvmMap(_) =>
               field(v, "map") match {
-                case Some(CMap(fields)) => fields.toVector.map { case (k, x) => x -> (Preview.of(k) :: under("map")) }
+                case Some(CMap(fields)) => fields.toVector.map { case (k, x) => x -> (PathSegment.Key(Preview.of(k)) :: under("map")) }
                 case _                  => Vector.empty
               }
             case _ => Vector.empty

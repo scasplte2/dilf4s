@@ -25,6 +25,7 @@ import xyz.kd5ujc.core.canonical.{
 }
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.{Digest, Fr, HashError, Sha256}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.refusal_vectors.{
   MerkleRefusal,
   PoseidonRefusal,
@@ -552,7 +553,9 @@ object RefusalVectors {
         "head version 2^63, and a top that is not an array: the shape first",
         edit(badHeadV(s.absent3), "top")(_ => int(1)),
         VersionedTrieError.Malformed(
-          MalformedReason.Decode(DecodeFailure(List(Preview.of("top")), DecodeReason.ExpectedType(Vector(ValueKind.Array), ValueKind.Int)))
+          MalformedReason.Decode(
+            DecodeFailure(List(PathSegment.Key(Preview.of("top"))), DecodeReason.ExpectedType(Vector(ValueKind.Array), ValueKind.Int))
+          )
         )
       ),
       delta("head version 2^63, and upserts that are not an array: the shape first", badHeadV(edit(withParent, "upserts")(_ => int(1)))),
@@ -893,7 +896,7 @@ object RefusalVectors {
             PoseidonMerkleError.Encoding(
               PoseidonMerkleError.EncodingReason.Decode(
                 DecodeFailure(
-                  List(Preview.of("siblings"), Preview.of("[1]")),
+                  List(PathSegment.Key(Preview.of("siblings")), PathSegment.Index(1)),
                   DecodeReason.IntegerRange(254, Some(IntegerBound.of(BigInt(0))), Some(IntegerBound.of(Fr.Modulus - 1)))
                 )
               )
