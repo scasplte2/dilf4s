@@ -115,7 +115,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         .and(
           expect.same(
             Right(Right(3L + 17L + 2L)),
-            prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.perform(jlvm, p.program))
+            prepare(io(Work.DecodeData, "820102", "80")).map(p => GasRatios.once(jlvm, p.program).map(_._2))
           )
         )
         .and(
@@ -310,14 +310,16 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     }
   }
 
-  test("every run's result reaches its value, and every batch's sum reaches the sink the process prints") {
+  test("every run's whole result is consumed and its content read, and every batch's sum reaches the sink") {
     def eq(a1:   String) = GasCase("eq", "==", "{\"==\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}", "1", s"{\"a0\":\"abcd\",\"a1\":\"$a1\"}", 0L)
     def io(work: Work, program: String, baseline: String) = GasCase("io", "inputByte", program, baseline, "null", 17L, work)
     def result(program: String) = GasCase("r", "resultByte", program, "null", "{}", 17L, Work.EncodeResult)
+    val divide = GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L)
     Jlvm.load[IO].flatMap { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
-      def run(c: GasCase): Either[GasRatios.Error, Long] =
-        prepare(c).flatMap(p => GasRatios.perform(jlvm, p.program).leftMap(GasRatios.Error.Refused(c.name, _)))
+      // what one run built, and the number read from it
+      def once(c: GasCase): Either[GasRatios.Error, (AnyRef, Long)] =
+        prepare(c).flatMap(p => GasRatios.once(jlvm, p.program).leftMap(GasRatios.Error.Refused(c.name, _)))
       def gas(c: GasCase): Either[GasRatios.Error, Long] =
         prepare(c).map(p =>
           p.program match {
@@ -327,24 +329,31 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         )
       def compiled(text: String) = Parser.parse(text).flatMap(xyz.kd5ujc.jlvm.Compiled(_)).map(GasRatios.program)
       def v(json:        String) = xyz.kd5ujc.jlvm.JsonSurface.parse(json).map(GasRatios.digest)
-      val decoded = prepare(io(Work.DecodeData, "820102", "80"))
+      val truths: List[Either[GasRatios.Error, (AnyRef, Long)]] = List(Right((CanonicalValue.True, 4L)), Right((CanonicalValue.False, 3L)))
+      val decodedTruths = List("f5", "f4").map(h => once(io(Work.DecodeData, h, "80")))
+      val parsedTruths = List("true", "false").map(t => once(io(Work.ParseData, t, "[]")))
+      val encodings: List[Either[GasRatios.Error, (AnyRef, Long)]] =
+        List(Right((ByteVector(0xf5), 2L + 0xf5.toByte)), Right((ByteVector(0xf4), 2L + 0xf4.toByte)))
+      val encodedTruths = List("true", "false").map(t => once(result(t)))
       for {
         sinks <- Ref.of[IO, Long](0L)
         bench = GasRatios.Bench(jlvm, GasRatios.Collectors(Nil), sinks)
-        p   <- decoded.leftMap(GasRatios.Failure(_)).liftTo[IO]
-        _   <- GasRatios.batch(bench, p, p.program, 3)
-        _   <- GasRatios.batch(bench, p, p.baseline, 2)
-        sum <- sinks.get
+        p      <- prepare(io(Work.DecodeData, "820102", "80")).leftMap(GasRatios.Failure(_)).liftTo[IO]
+        first  <- GasRatios.batch(bench, p, p.program, 3)
+        second <- GasRatios.batch(bench, p, p.baseline, 2)
+        sum    <- sinks.get
       } yield
         expect
-          // equal and unequal texts of one length cost the same gas, and differ in the value each run returns
+          // equal and unequal texts of one length cost the same gas; each run keeps its boolean whole and reads its truth
           .same(gas(eq("abcd")), gas(eq("abce")))
-          .and(expect.same(gas(eq("abcd")).map(_ + 1L + 3L), run(eq("abcd"))))
-          .and(expect.same(gas(eq("abcd")).map(_ + 1L + 2L), run(eq("abce"))))
+          .and(expect.same(gas(eq("abcd")).map(g => (CanonicalValue.True, g + 1L + 3L)), once(eq("abcd"))))
+          .and(expect.same(gas(eq("abcd")).map(g => (CanonicalValue.False, g + 1L + 2L)), once(eq("abce"))))
           .and(
             expect.same(
-              gas(GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L)).map(_ + 23L + JlvmErrorKind.Arithmetic.ordinal),
-              run(GasCase("e", "/", "{\"/\":[1,0]}", "1", "null", 0L))
+              gas(divide).map(g =>
+                (JlvmError.Arithmetic(Op.Div, ArithmeticReason.DivisionByZero), g + 23L + JlvmErrorKind.Arithmetic.ordinal)
+              ),
+              once(divide)
             )
           )
           // each value's digest: its weight, its kind, and its size or content
@@ -360,13 +369,20 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               List("\"abc\"", "\"0x0102\"", "[1,1]", "{\"k\":1}").traverse(v)
             )
           )
-          // a decoded, a parsed and an encoded value, and a compiled program, each read from its content
-          .and(expect.same(List(Right(4L), Right(3L)), List("f5", "f4").map(h => run(io(Work.DecodeData, h, "80")))))
-          .and(expect.same(List(Right(4L), Right(3L)), List("true", "false").map(t => run(io(Work.ParseData, t, "[]")))))
+          // a decoded, a parsed and an encoded value, and a compiled program, each kept whole and read from its content
+          .and(expect.same(truths, decodedTruths))
+          .and(expect.same(truths, parsedTruths))
           .and(expect.same(List(Right(29L + 4L), Right(29L + 3L), Right(47L + 2L)), List("true", "false", "[1,2]").map(compiled)))
-          .and(expect.same(List(Right(2L + 0xf5.toByte), Right(2L + 0xf4.toByte)), List("true", "false").map(t => run(result(t)))))
-          // every run of a batch is summed into the sink: 3 runs of the program, 2 of the baseline
-          .and(expect.same(Right(3L * (3L + 17L + 2L) + 2L * (1L + 17L)), Right(sum)))
+          .and(expect.same(encodings, encodedTruths))
+          // a loop sums every run; every batch's sum reaches the sink
+          .and(expect.same(Right(1L + 2L + 3L + 4L), GasRatios.loop(4)(i => Right(i + 1L))))
+          .and(
+            expect.same(
+              Left(CanonicalError.TrailingBytes(1L)),
+              GasRatios.loop(4)(i => if (i < 2) Right(1L) else Left(CanonicalError.TrailingBytes(i.toLong - 1L)))
+            )
+          )
+          .and(expect.same(first.sink + second.sink, sum))
     }
   }
 

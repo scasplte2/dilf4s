@@ -34,7 +34,8 @@ gas; any other work is charged its adjustment, schedule v2's charge for the diff
 the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple. Every case's work
 is run once before anything is timed, and refused with its typed cause if it does not complete. Each run returns a
 number read from what it built (an evaluation's gas plus an O(1) digest of its value's content or its error's kind, a
-decoded value's digest, an encoding's length and last byte, a compiled program's digest), every batch's sum is added
+decoded value's digest, an encoding's length and last byte, a compiled program's digest), and consumes the artifact whole
+(the JVM reads its identity hash, which needs the object itself; Rust passes it through `black_box`), every batch's sum is added
 into one total, and both harnesses print it (`# sink`) when they are done, so no run's work, nor its result, is dead. `harness-cases.tsv` holds case
 lines with their exact outcomes and charges, which both harnesses' tests read (`GasRatiosReferenceSuite`,
 `cargo test -p dilf4s-jlvm --example gas_ratios`).

@@ -270,6 +270,13 @@ object GasRatios extends IOApp {
   private[benchmarks] def outcome(result: Either[JlvmError, CanonicalValue]): Long =
     result.fold(e => 23L + e.kind.ordinal, digest)
 
+  /**
+   * `artifact` consumed whole: its identity hash, which needs the object itself, so neither it nor anything it holds can
+   * be left unbuilt (the JVM cannot scalar-replace an object whose identity is read). With [[digest]] or [[program]] it
+   * makes a run's whole result, not only its size and content summary, reach the batches' sum.
+   */
+  private def consumed(artifact: AnyRef): Long = System.identityHashCode(artifact).toLong
+
   /** A compiled program's digest: its root expression's kind and size, or its literal's [[digest]]. */
   private[benchmarks] def program(c: Compiled): Long =
     c.program.expr match {
@@ -284,24 +291,29 @@ object GasRatios extends IOApp {
 
   /**
    * What `task` does once, as a number read from what the work built, so every artifact is built in full and its content
-   * reaches the batches' sum: an evaluation's gas used plus its outcome's digest ([[outcome]]); a compiled program's
-   * identity hash plus its digest ([[program]]); a decoded value's [[digest]]; an encoding's length and last byte. An
+   * reaches the batches' sum: the whole artifact, [[consumed]], plus a number read from it ([[once]]): an evaluation's
+   * gas used plus its outcome's digest ([[outcome]]); a compiled program's digest ([[program]]); a decoded value's
+   * [[digest]]; an encoding's length and last byte. An
    * input is decoded or parsed (a program also compiled), as a node reads it; a result's encoded length is measured as
    * the result charge measures it, and then it is encoded, as a node returns it.
    */
   private[benchmarks] def perform(jlvm: Jlvm, task: Task): Either[Refusal, Long] =
+    once(jlvm, task).map { case (artifact, read) => consumed(artifact) + read }
+
+  /** One run of `task`: what it built, which [[perform]] consumes whole, and the number [[perform]] reads from it. */
+  private[benchmarks] def once(jlvm: Jlvm, task: Task): Either[Refusal, (AnyRef, Long)] =
     task match {
       case Task.Evaluation(p, data) =>
         val o = jlvm.evaluate(p, data, Map.empty, unlimited)
-        Right(o.gasUsed.value + outcome(o.result))
-      case Task.ProgramText(text)   => Parser.parse(text).flatMap(Compiled(_)).map(c => System.identityHashCode(c) + program(c))
-      case Task.ProgramForm(bytes)  => Parser.decode(bytes).flatMap(Compiled(_)).map(c => System.identityHashCode(c) + program(c))
-      case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(digest)
-      case Task.DataText(text)      => JsonSurface.parse(text).map(digest)
+        Right((o.result.fold(identity[AnyRef], identity[AnyRef]), o.gasUsed.value + outcome(o.result)))
+      case Task.ProgramText(text)   => Parser.parse(text).flatMap(Compiled(_)).map(c => (c, program(c)))
+      case Task.ProgramForm(bytes)  => Parser.decode(bytes).flatMap(Compiled(_)).map(c => (c, program(c)))
+      case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(v => (v, digest(v)))
+      case Task.DataText(text)      => JsonSurface.parse(text).map(v => (v, digest(v)))
       case Task.Result(v) =>
         Cbor
           .encodedLengthWithin(v, Cbor.MaxEncodedBytes)
-          .flatMap(n => Cbor.encode(v).map(b => n + b.size + b.lastOption.fold(0L)(_.toLong)))
+          .flatMap(n => Cbor.encode(v).map(b => (b, n + b.size + b.lastOption.fold(0L)(_.toLong))))
     }
 
   /** Both of a case's tasks completed once, before any is timed: a refused task would time its refusal. */
@@ -316,9 +328,9 @@ object GasRatios extends IOApp {
      */
     def charged(jlvm: Jlvm): Either[Error, Long] =
       (program, baseline) match {
-        case (Task.Evaluation(p, data), Task.Evaluation(b, _)) =>
-          def gas(e: Compiled) = BigInt(jlvm.evaluate(e, data, Map.empty, unlimited).gasUsed.value)
-          val total = gas(p) - gas(b) + BigInt(c.adjust)
+        case (Task.Evaluation(p, pd), Task.Evaluation(b, bd)) =>
+          def gas(e: Compiled, data: CanonicalValue) = BigInt(jlvm.evaluate(e, data, Map.empty, unlimited).gasUsed.value)
+          val total = gas(p, pd) - gas(b, bd) + BigInt(c.adjust)
           Either.cond(total.isValidLong, total.toLong, Error.ChargeRange(c.name))
         case _ => Right(c.adjust)
       }
@@ -422,12 +434,15 @@ object GasRatios extends IOApp {
       case _ => preflight(jlvm, c).leftMap(Failure(_)).liftTo[IO].as(Shown.Ok)
     }
 
-  /** `n` runs of `p`, summing what each returns, or the first refusal (none after the preflight: the work is fixed). */
-  private[benchmarks] def loop(jlvm: Jlvm, p: Task, n: Int): Either[Refusal, Long] = {
+  /**
+   * `n` runs (`run`, given each run's number), summing what each returns, or the first refusal (none after the preflight:
+   * the work is fixed).
+   */
+  private[benchmarks] def loop(n: Int)(run: Int => Either[Refusal, Long]): Either[Refusal, Long] = {
     @tailrec def go(i: Int, sink: Long): Either[Refusal, Long] =
       if (i >= n) Right(sink)
       else
-        perform(jlvm, p) match {
+        run(i) match {
           case Right(v) => go(i + 1, sink + v)
           case Left(e)  => Left(e)
         }
@@ -467,7 +482,7 @@ object GasRatios extends IOApp {
     for {
       start  <- IO.monotonic
       before <- b.collectors.count
-      run    <- IO(loop(b.jlvm, p, n))
+      run    <- IO(loop(n)(_ => perform(b.jlvm, p)))
       after  <- b.collectors.count
       end    <- IO.monotonic
       sink   <- run.leftMap(e => Failure(Error.Refused(c.c.name, e))).liftTo[IO]
