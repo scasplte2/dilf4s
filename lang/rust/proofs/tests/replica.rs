@@ -23,7 +23,9 @@ use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::trie::{BRANCH_TAG, LEAF_TAG, root_from_entries};
 use dilf4s_proofs::versioned::VersionedTrieErrorKind;
-use dilf4s_proofs::versioned::{Delta, Head, Replica, Snapshot, StateKey, U64Key, VersionKey, VersionedTrie};
+use dilf4s_proofs::versioned::{
+    Delta, Head, Replica, Snapshot, SnapshotBudget, StateKey, U64Key, VersionKey, VersionedTrie,
+};
 
 thread_local! {
     static NODE_HASHES: Cell<u64> = const { Cell::new(0) };
@@ -68,6 +70,12 @@ impl Hasher for Counted {
 
 type H = Counted;
 type Vt = VersionedTrie<U64Key, H>;
+
+/// A budget no snapshot here reaches.
+const ANY: SnapshotBudget = match SnapshotBudget::new(SnapshotBudget::MAX_LIMIT, SnapshotBudget::MAX_LIMIT) {
+    Ok(b) => b,
+    Err(_) => panic!("the largest budget is in range"),
+};
 
 /// The node hashes `f` makes.
 fn counting<A>(f: impl FnOnce() -> A) -> (A, u64) {
@@ -233,7 +241,7 @@ fn incremental_roots_equal_a_full_rebuild_for_every_delta() {
             // a replica restored from the snapshot here is the same replica
             if step % 7 == 0 {
                 let head = model.head.clone().unwrap();
-                let restored = Replica::from_snapshot(vt.clone(), head, &model.snapshot(&vt, &roots)).unwrap();
+                let restored = Replica::from_snapshot(&vt, head, ANY, &model.snapshot(&vt, &roots)).unwrap();
                 assert_eq!(restored.root().unwrap(), replica.root().unwrap());
                 assert_eq!(entries(&restored), expected);
             }
@@ -261,7 +269,7 @@ fn seeded(vt: &Vt, keys: &[StateKey]) -> (Replica<U64Key, H>, Model) {
     let upserts: Vec<(StateKey, Value)> = keys.iter().enumerate().map(|(i, k)| (k.clone(), Value::int(i))).collect();
     let (delta, model) = Model::new().delta(vt, 1, &upserts, &[]);
     let roots = BTreeMap::from([(vt.vkey(&1).unwrap(), delta.head.state_root.clone())]);
-    let replica = Replica::from_snapshot(vt.clone(), delta.head, &model.snapshot(vt, &roots)).unwrap();
+    let replica = Replica::from_snapshot(vt, delta.head, ANY, &model.snapshot(vt, &roots)).unwrap();
     (replica, model)
 }
 

@@ -182,7 +182,7 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
       } yield (heads, snap, d, now)
     }) {
       case (heads, snap, d, now) =>
-        val seeded = Replica.fromSnapshot(heads.last, snap)
+        val seeded = Replica.fromSnapshot(heads.last, SnapshotBudget.Largest, snap)
         expect
           .same(Right(Some(heads.last)), seeded.map(_.head))
           .and(expect.same(Right(now), seeded.flatMap(Replica.applyDelta(_, d)).map(_.head)))
@@ -214,24 +214,29 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
         })
         val reordered = snap.copy(history = snap.history.reverse)
         val repeated = snap.copy(entries = snap.entries ++ snap.entries.take(1))
-        expect(Replica.fromSnapshot(other, snap).isLeft, "another trusted head")
+        expect(Replica.fromSnapshot(other, SnapshotBudget.Largest, snap).isLeft, "another trusted head")
           .and(
             expect.same(
               Left(VersionedTrieError.RootMismatch(VtRootComponent.State, Some(trusted.stateRoot.bytes), Some(tamperedStateRoot.bytes))),
-              Replica.fromSnapshot(trusted, tamperedEntry).map(_ => ())
+              Replica.fromSnapshot(trusted, SnapshotBudget.Largest, tamperedEntry).map(_ => ())
             )
           )
-          .and(expect.same(Replica.fromSnapshot(trusted, snap).map(_.head), Replica.fromSnapshot(trusted, claimsOther).map(_.head)))
+          .and(
+            expect.same(
+              Replica.fromSnapshot(trusted, SnapshotBudget.Largest, snap).map(_.head),
+              Replica.fromSnapshot(trusted, SnapshotBudget.Largest, claimsOther).map(_.head)
+            )
+          )
           .and(
             expect.same(
               Left(
                 VersionedTrieError.RootMismatch(VtRootComponent.History, Some(trusted.historyRoot.bytes), Some(forgedHistoryRoot.bytes))
               ),
-              Replica.fromSnapshot(trusted, forgedHistory).map(_ => ())
+              Replica.fromSnapshot(trusted, SnapshotBudget.Largest, forgedHistory).map(_ => ())
             )
           )
-          .and(expect(Replica.fromSnapshot(trusted, reordered).isLeft, "history out of order"))
-          .and(expect(Replica.fromSnapshot(trusted, repeated).isLeft, "a repeated entry"))
+          .and(expect(Replica.fromSnapshot(trusted, SnapshotBudget.Largest, reordered).isLeft, "history out of order"))
+          .and(expect(Replica.fromSnapshot(trusted, SnapshotBudget.Largest, repeated).isLeft, "a repeated entry"))
     }
   }
 
@@ -241,7 +246,7 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
         fresh.flatMap(s => (commitAll(s._2, steps), snapshotOf(s._2), s._2.proveHead).tupled)
       }) {
         case (heads, snap, proof) =>
-          val replica = Replica.fromSnapshot(heads.last, snap)
+          val replica = Replica.fromSnapshot(heads.last, SnapshotBudget.Largest, snap)
           expect
             .same(heads.map(h => h.version -> h.stateRoot), snap.history)
             .and(expect.same(Right(Some(get(VersionedTrie.root(heads.last)))), replica.flatMap(_.root)))
@@ -260,7 +265,7 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
       fresh.flatMap(s => (commitAll(s._2, List(3L -> Batch.put(key("a/b"), int(1)))), snapshotOf(s._2)).tupled)
     }) {
       case (heads, snap) =>
-        val replica = get(Replica.fromSnapshot(heads.last, snap))
+        val replica = get(Replica.fromSnapshot(heads.last, SnapshotBudget.Largest, snap))
         val stateProof = get(replica.state.prove(List(key("a/b").bytes, key("a/c").bytes)))
         val proof = VersionedTrieProof(heads.last, get(VersionedTrie.topProof(heads.last)), None, None, Some(stateProof))
         val state = VersionedTrieVerifier.verifyState(get(VersionedTrie.root(heads.last)), proof)
@@ -286,7 +291,7 @@ object ReplicaSuite extends SimpleIOSuite with Checkers {
     }) {
       case (heads, early, evicted, snap, resumed, head) =>
         val lagging = follow(empty, early).map(_.last)
-        val reseeded = Replica.fromSnapshot(heads.last, snap)
+        val reseeded = Replica.fromSnapshot(heads.last, SnapshotBudget.Largest, snap)
         expect
           .same(Left(VersionedTrieError.NotRetained(versionHex(vk(3L)))), evicted)
           .and(expect(lagging.isRight, "the replica followed up to version 2"))

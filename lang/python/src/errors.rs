@@ -412,6 +412,13 @@ impl Refusal for JlvmError {
     }
 }
 
+/// The native error, through its wire and presentation view: the normative fields and the message it renders.
+impl Refusal for dilf4s_jlvm::JlvmError {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.view().py(py)
+    }
+}
+
 impl Refusal for JlvmCryptoCause {
     fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let k = self.kind().to_string();

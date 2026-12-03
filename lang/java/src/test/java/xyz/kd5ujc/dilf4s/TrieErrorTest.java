@@ -12,6 +12,7 @@ import xyz.kd5ujc.dilf4s.error.TrieError;
 
 final class TrieErrorTest {
   private static final Hashing.Algorithm SHA256 = Hashing.Algorithm.SHA_256;
+  private static final String ROOT_WIDTH = "root: InvalidLength(Sha256,32,%d)";
 
   private static Value.Map named(List<Value.Map> rows, String name) {
     final List<Value.Map> found = rows.stream().filter(r -> str(r, "name").equals(name)).toList();
@@ -20,30 +21,30 @@ final class TrieErrorTest {
   }
 
   @Test
-  void checkNamesATrustedRootOfAnotherWidthByItsLength() throws IOException {
+  void checkRefusesATrustedRootOfAnotherWidthFirst() throws IOException {
     final Value.Map fixture = named(rows(file("trie_v1.json"), "fixtures"), "fixed-2");
     final Trie.KeyMode mode = ok(Trie.fixed(2), "fixed");
     final String root = str(fixture, "root");
     final Value proof = cbor(str(map(get(fixture, "proof")), "cbor"));
-    assertEquals(new TrieError.RootMismatch("a root of 0 bytes", root), err(Trie.check(SHA256, mode, new byte[0], proof), "an empty root"));
-    assertEquals(new TrieError.RootMismatch("a root of 31 bytes", root), err(Trie.check(SHA256, mode, new byte[31], proof), "a short root"));
-    assertEquals(new TrieError.RootMismatch("a root of 33 bytes", root), err(Trie.check(SHA256, mode, new byte[33], proof), "a long root"));
+    assertEquals(new TrieError.Encoding(ROOT_WIDTH.formatted(0)), err(Trie.check(SHA256, mode, new byte[0], proof), "an empty root"));
+    assertEquals(new TrieError.Encoding(ROOT_WIDTH.formatted(31)), err(Trie.check(SHA256, mode, new byte[31], proof), "a short root"));
+    assertEquals(new TrieError.Encoding(ROOT_WIDTH.formatted(33)), err(Trie.check(SHA256, mode, new byte[33], proof), "a long root"));
     assertEquals(new TrieError.RootMismatch("00".repeat(32), root), err(Trie.check(SHA256, mode, new byte[32], proof), "another root"));
   }
 
   @Test
-  void checkRefusesTheProofBeforeARootOfAnotherWidth() throws IOException {
+  void checkRefusesARootOfAnotherWidthBeforeTheProof() throws IOException {
     final List<Value.Map> malformed = rows(file("trie_v1.json"), "malformed");
     final Value.Map undecodable = named(malformed, "trailing-record");
     final Value.Map unstructured = named(malformed, "fixed-leaf-too-short");
     final byte[] wide = new byte[33];
     final Trie.KeyMode variable1 = ok(Trie.variable(1), "variable");
     final Trie.KeyMode fixed2 = ok(Trie.fixed(2), "fixed");
-    assertEquals(new TrieError.Encoding("trailing proof records"),
+    assertEquals(new TrieError.Encoding(ROOT_WIDTH.formatted(33)),
       err(Trie.check(SHA256, variable1, wide, cbor(str(undecodable, "cbor"))), "an undecodable proof, a wide root"));
     assertEquals(new TrieError.Encoding("trailing proof records"),
       err(Trie.check(SHA256, variable1, hexAt(undecodable, "root"), cbor(str(undecodable, "cbor"))), "an undecodable proof, its own root"));
-    assertEquals(new TrieError.InvalidProof("leaf ends at bit 8, invalid for Fixed(2)"),
+    assertEquals(new TrieError.Encoding(ROOT_WIDTH.formatted(33)),
       err(Trie.check(SHA256, fixed2, wide, cbor(str(unstructured, "cbor"))), "an unstructured proof, a wide root"));
     assertEquals(new TrieError.InvalidProof("leaf ends at bit 8, invalid for Fixed(2)"),
       err(Trie.check(SHA256, fixed2, hexAt(unstructured, "root"), cbor(str(unstructured, "cbor"))), "an unstructured proof, its own root"));

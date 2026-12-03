@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.RenderError;
 import xyz.kd5ujc.dilf4s.internal.Values;
@@ -39,7 +41,8 @@ public final class Json {
    * @return the value, or the refusal
    */
   public static Result<Value, CanonicalError> parse(String text, int maxScale) {
-    return text == null ? Result.err(Wrap.nullArgument("the text")) : Values.parse(text, maxScale).map(Wrap::of);
+    return Args.of(TEXT, text)
+      .then(Wrap::nullCanonical, () -> Values.parse(text, maxScale).map(Wrap::of));
   }
 
   /**
@@ -61,8 +64,7 @@ public final class Json {
    * @return the text, or the refusal
    */
   public static Result<String, RenderError> renderWithin(Value value, long maxBytes) {
-    return value == null
-      ? Result.err(new RenderError.Canonical(Wrap.nullArgument("a value")))
-      : Values.render(Wrap.scala(value), maxBytes);
+    return Args.of(VALUE, value)
+      .then(a -> new RenderError.Canonical(Wrap.nullCanonical(a)), () -> Values.render(Wrap.scala(value), maxBytes));
   }
 }

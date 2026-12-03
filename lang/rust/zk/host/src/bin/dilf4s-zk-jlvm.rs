@@ -73,7 +73,7 @@ async fn execute(args: &[String]) -> Result<(), String> {
     let run = execute_call(&call).await?;
     println!("exit code {}, {} cycles, gas {:?}", run.exit_code, run.cycles(), run.report.gas());
     if run.exit_code == 0 {
-        let s = decode_statement(&run.public_values)?;
+        let s = decode_statement(&run.public_values).map_err(|e| format!("{e}"))?;
         println!("statement {:?}", vector::statement_hex(&s));
         println!("public values {}", dilf4s_core::hex::encode(&run.public_values));
     }

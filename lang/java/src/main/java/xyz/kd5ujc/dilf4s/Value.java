@@ -1,9 +1,10 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.math.BigInteger;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -85,7 +86,8 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
    * @return the value, or the refusal
    */
   static Result<Value.Int, CanonicalError> integer(BigInteger value) {
-    return value == null ? Result.err(Wrap.nullArgument("the integer")) : Values.ofBigInteger(value).map(Int::new);
+    return Args.of(VALUE, value)
+      .then(Wrap::nullCanonical, () -> Values.ofBigInteger(value).map(Int::new));
   }
 
   /**
@@ -98,9 +100,8 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
    * @return the value, or the refusal
    */
   static Result<Value, CanonicalError> number(BigInteger numerator, BigInteger denominator) {
-    return numerator == null || denominator == null
-      ? Result.err(Wrap.nullArgument("a numerator and a denominator"))
-      : Values.number(numerator, denominator).map(Wrap::of);
+    return Args.of(NUMERATOR, numerator).and(DENOMINATOR, denominator)
+      .then(Wrap::nullCanonical, () -> Values.number(numerator, denominator).map(Wrap::of));
   }
 
   /**
@@ -110,7 +111,8 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
    * @return the value, or the refusal
    */
   static Result<Value.Text, CanonicalError> text(String value) {
-    return value == null ? Result.err(Wrap.nullArgument("the text")) : Values.text(value).map(Text::new);
+    return Args.of(VALUE, value)
+      .then(Wrap::nullCanonical, () -> Values.text(value).map(Text::new));
   }
 
   /**
@@ -120,7 +122,8 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
    * @return the value, or {@code TypeMismatch} for a null array
    */
   static Result<Value.Bytes, CanonicalError> bytes(byte[] value) {
-    return value == null ? Result.err(Wrap.nullArgument("the bytes")) : Result.ok(new Bytes(Values.bytes(value)));
+    return Args.of(VALUE, value)
+      .then(Wrap::nullCanonical, () -> Result.ok(new Bytes(Values.bytes(value))));
   }
 
   /**
@@ -130,9 +133,8 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
    * @return the value, or the refusal
    */
   static Result<Value.Array, CanonicalError> array(List<? extends Value> items) {
-    return items == null || items.stream().anyMatch(Objects::isNull)
-      ? Result.err(Wrap.nullArgument("the items"))
-      : Values.array(items.stream().map(Wrap::scala).toList()).map(Array::new);
+    return Args.of(ITEMS, items).each(ITEMS, items)
+      .then(Wrap::nullCanonical, () -> Values.array(items.stream().map(Wrap::scala).toList()).map(Array::new));
   }
 
   /**
@@ -145,10 +147,9 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
    * @return the value, or the refusal
    */
   static Result<Value.Map, CanonicalError> map(java.util.Map<String, ? extends Value> entries) {
-    return entries == null || entries.entrySet().stream().anyMatch(e -> e == null || e.getKey() == null || e.getValue() == null)
-      ? Result.err(Wrap.nullArgument("the entries"))
-      : Values.map(entries.entrySet().stream().map(e -> java.util.Map.entry(e.getKey(), Wrap.scala(e.getValue()))).toList())
-        .map(Map::new);
+    return Args.of(ENTRIES, entries).entries(ENTRIES, entries)
+      .then(Wrap::nullCanonical, () -> Values.map(entries.entrySet().stream().map(e -> java.util.Map.entry(e.getKey(), Wrap.scala(e.getValue()))).toList())
+          .map(Map::new));
   }
 
   /** The null value. */
@@ -533,9 +534,8 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
      * @return the new map, or the refusal (a key with an unpaired surrogate, nesting past {@link #MAX_DEPTH})
      */
     public Result<Value.Map, CanonicalError> with(String key, Value value) {
-      return key == null || value == null
-        ? Result.err(Wrap.nullArgument("a key and a value"))
-        : Values.updated(scala, key, Wrap.scala(value)).map(Map::new);
+      return Args.of(KEY, key).and(VALUE, value)
+        .then(Wrap::nullCanonical, () -> Values.updated(scala, key, Wrap.scala(value)).map(Map::new));
     }
 
     /**
@@ -545,7 +545,8 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
      * @return the new map, or the refusal of a key with an unpaired surrogate
      */
     public Result<Value.Map, CanonicalError> without(String key) {
-      return key == null ? Result.err(Wrap.nullArgument("the key")) : Values.removed(scala, key).map(Map::new);
+      return Args.of(KEY, key)
+        .then(Wrap::nullCanonical, () -> Values.removed(scala, key).map(Map::new));
     }
 
     @Override

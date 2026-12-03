@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
 
@@ -27,9 +29,8 @@ public final class Ristretto255 {
    * @return whether it verifies, or the refusal of a malformed key or signature
    */
   public static Result<Boolean, CryptoError> verify(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a key, a message and a signature"))
-      : Signatures.ristrettoVerify(verifyingKey, message, signature);
+    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoVerify(verifyingKey, message, signature));
   }
 
   /**
@@ -47,9 +48,8 @@ public final class Ristretto255 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(byte[] signingKey, byte[] message, byte[] randomness) {
-    return signingKey == null || message == null || randomness == null
-      ? Result.err(Wrap.nullArgument("a key, a message and randomness"))
-      : Signatures.ristrettoSign(signingKey, message, randomness);
+    return Args.of(SIGNING_KEY, signingKey).and(MESSAGE, message).and(RANDOMNESS, randomness)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoSign(signingKey, message, randomness));
   }
 
   /**
@@ -59,7 +59,8 @@ public final class Ristretto255 {
    * @return the verifying key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(byte[] signingKey) {
-    return signingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.ristrettoPublicKey(signingKey);
+    return Args.of(SIGNING_KEY, signingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoPublicKey(signingKey));
   }
 
   /**
@@ -69,7 +70,8 @@ public final class Ristretto255 {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> fromSeed(byte[] seed) {
-    return seed == null ? Result.err(Wrap.nullArgument("a seed")) : Signatures.ristrettoFromSeed(seed);
+    return Args.of(SEED, seed)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoFromSeed(seed));
   }
 
   /**
@@ -79,6 +81,7 @@ public final class Ristretto255 {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> checkVerifyingKey(byte[] verifyingKey) {
-    return verifyingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.ristrettoCheckKey(verifyingKey);
+    return Args.of(VERIFYING_KEY, verifyingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoCheckKey(verifyingKey));
   }
 }

@@ -149,7 +149,8 @@ state (a consensus round, for example) previews it, and commits the preview it s
 Retention is node-local policy: it never changes a root.
 
 **Restore.** A store can start from a snapshot instead of from its first commit. Restore takes a head the caller
-already trusts and a snapshot, checks the snapshot against it (§7), and writes it into an **empty** store in one
+already trusts, a reader budget and a snapshot, checks the snapshot against it within the budget (§7), and writes
+it, only once both roots are rebuilt, into an **empty** store in one
 compare-and-write; a store that is not empty is refused. The restored store is then exactly the store that committed
 every version of the snapshot's history and pruned through its head `V_b`, byte for byte except each part's
 generation (§10), which counts the mutations that got it there:
@@ -255,8 +256,9 @@ order, then each removed key; a head's `v`, `s`, then `h`; a history chunk's ver
 Every check is against a trusted root `R` and the configured width `w`. "Not covered" (a proof that reaches a stub
 where the query needs an answer) is an error, never a negative answer.
 
-1. **Binding.** The head's top trie must hash to `R`, and the proof's top trie must verify against `R` with slots
-   `0x00`, `0x01` and `0x02` present and holding the head's values.
+1. **Binding.** In this order: the head's top trie must hash to `R` (`RootMismatch`, component `root`), then the
+   proof's top trie must verify against `R`, then its slots `0x00`, `0x01` and `0x02` must be present and hold the
+   head's values (`conformance.md` §5, "Decoding order").
 2. **Current state.** No `at`; the state part verifies against `stateRoot`. A key is present with `valueHash(commit(x))`,
    or absent. A namespace or range listing is complete.
 3. **Version `u`.** `at.v = vkey(u)`. The history part verifies against `historyRoot`, and `vkey(u)` is either present
@@ -291,6 +293,17 @@ Transport is out of scope; these are the data and the checks.
 
   Once the history reaches the trusted version, the entries must rebuild the trusted state root, and the versions
   the trusted history root. A snapshot that ends earlier is truncated.
+- **Reader budget.** A receiver reads a snapshot within a budget it chooses: a maximum number of items and a maximum
+  number of bytes, each a total over the state and the history together. A state entry counts one item and the
+  length of its key plus the length of its value's canonical CBOR; a history entry counts one item and the length of
+  its version key plus the length of its state root. Both limits are integers from 0 to 2^53 − 1, and the totals are
+  exact. A chunk that would take a total over its limit is refused before anything in it is kept, with the resource
+  (items or bytes), the limit and the total the chunk would reach; on the wire this is `TooLarge` with that limit. A
+  chunk's bytes are first decoded (its wire form, which holds 1 to 1024 items, rule 4, and keys, versions and roots of
+  their sizes) and the chunk placed (which kind may come next, rules 1 and 3); then come the item total, its entries'
+  other rules (2 or 3), and last the byte total. A caller's chunk given already decoded may be refused by its item
+  count and the item total, from its length alone, before it is placed. A receiver never sees an entry of a snapshot before both roots are rebuilt and match: reading ends in
+  the replica, or the restored store, never in the entries alone.
 - **Replica.** A replica starts empty, or from a snapshot checked as above. A replica
   applies a delta only if the delta's parent is its head, its version is greater, no key is both written and removed,
   and the head it recomputes (state root, then history root with the new version) is the delta's head. A refused

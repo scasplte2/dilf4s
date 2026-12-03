@@ -20,21 +20,19 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use dilf4s_core::codec::{self as c, Model as _, ValueKind};
+use dilf4s_core::codec::{self as c, Model as _};
 use dilf4s_core::value::{Entries, Map};
 use dilf4s_core::{DecodeFailure, Value, cbor};
 
 use crate::ast::{Expr, MAX_CANONICAL_WEIGHT, MAX_SIZE, Program, VarRef, canonical_error, size};
-use crate::error::{JlvmError, Raise};
+use crate::error::{FormKey, JlvmError, LimitReason, MalformedReason, Raise, ValueKind};
 use crate::op::Op;
 
 /// The program a canonical form denotes (`Parser.fromCanonical`), its refusals in the normative order (see the
 /// [module documentation](self)).
 pub fn from_canonical(form: &Value) -> Result<Program, JlvmError> {
     if form.weight() > MAX_CANONICAL_WEIGHT {
-        return Err(JlvmError::limit(alloc::format!(
-            "the form weighs more than any program's, {MAX_CANONICAL_WEIGHT}"
-        )));
+        return Err(JlvmError::limit(LimitReason::CanonicalWeight(MAX_CANONICAL_WEIGHT)));
     }
     let expr = root(form)?;
     read(expr)?;
@@ -47,15 +45,15 @@ pub fn decode(bytes: &[u8]) -> Result<Program, JlvmError> {
 }
 
 fn not_a_program(failure: &DecodeFailure) -> JlvmError {
-    JlvmError::malformed(alloc::format!("not a canonical program: {failure}"))
+    JlvmError::malformed(MalformedReason::Decode(failure.clone()))
 }
 
-fn missing(key: &str) -> JlvmError {
-    not_a_program(&c::missing(key))
+fn missing(key: FormKey) -> JlvmError {
+    JlvmError::malformed(MalformedReason::FormKey(key))
 }
 
-fn expected(what: ValueKind, value: &Value) -> JlvmError {
-    not_a_program(&c::expected(what, value))
+fn expected(expected: ValueKind, value: &Value) -> JlvmError {
+    JlvmError::malformed(MalformedReason::FormKind { expected, actual: ValueKind::of(value) })
 }
 
 /// The expression of a `jlvm-program`: a map of exactly `jlvm`, which is 1, and `expr` (as `JlvmProgram::from_value`).
@@ -63,7 +61,7 @@ fn root(form: &Value) -> Result<&Value, JlvmError> {
     let fields = c::Fields::of(form, &["jlvm", "expr"]).map_err(|e| not_a_program(&e))?;
     fields.required("jlvm", &c::LiteralInt(1)).map_err(|e| not_a_program(&e.at("jlvm")))?;
     match form {
-        Value::Map(m) => m.get("expr").ok_or_else(|| missing("expr")),
+        Value::Map(m) => m.get(FormKey::Expr.as_str()).ok_or_else(|| missing(FormKey::Expr)),
         other => Err(expected(ValueKind::Map, other)),
     }
 }
@@ -124,19 +122,19 @@ fn items(v: &Value) -> Result<&[Value], JlvmError> {
 fn node(v: &Value) -> Result<Node<'_>, JlvmError> {
     let shape = c::select(v, &ALTERNATIVES, &[]).map_err(|e| not_a_program(&e))?;
     let Value::Map(m) = v else { return Err(expected(ValueKind::Map, v)) };
-    let field = |key: &str| m.get(key).ok_or_else(|| missing(key));
+    let field = |key: FormKey| m.get(key.as_str()).ok_or_else(|| missing(key));
     match shape {
         Shape::Null => Ok(Node::Null),
-        Shape::Lit => field("lit").map(Node::Lit),
-        Shape::Var => match field("var")? {
+        Shape::Lit => field(FormKey::Lit).map(Node::Lit),
+        Shape::Var => match field(FormKey::Var)? {
             Value::Text(t) => Ok(Node::Var(t.as_str(), m.get("default"))),
             other => Err(expected(ValueKind::Text, other)),
         },
-        Shape::VarAt => field("path").map(|p| Node::VarAt(p, m.get("default"))),
-        Shape::Apply => Ok(Node::Apply(op(field("op")?)?, items(field("args")?)?)),
-        Shape::Spread => Ok(Node::Spread(op(field("spread")?)?, field("arg")?)),
-        Shape::Arr => items(field("arr")?).map(Node::Arr),
-        Shape::Map => match field("map")? {
+        Shape::VarAt => field(FormKey::Path).map(|p| Node::VarAt(p, m.get("default"))),
+        Shape::Apply => Ok(Node::Apply(op(field(FormKey::Op)?)?, items(field(FormKey::Args)?)?)),
+        Shape::Spread => Ok(Node::Spread(op(field(FormKey::Spread)?)?, field(FormKey::Arg)?)),
+        Shape::Arr => items(field(FormKey::Arr)?).map(Node::Arr),
+        Shape::Map => match field(FormKey::Map)? {
             Value::Map(fields) => Ok(Node::Map(fields)),
             other => Err(expected(ValueKind::Map, other)),
         },
@@ -210,7 +208,7 @@ impl<'v> Building<'v> {
 fn only(built: Vec<Expr>) -> Result<Box<Expr>, JlvmError> {
     <[Expr; 1]>::try_from(built)
         .map(|[x]| Box::new(x))
-        .map_err(|b| JlvmError::malformed(alloc::format!("{} sub-expressions where the form has one", b.len())))
+        .map_err(|b| JlvmError::malformed(MalformedReason::SubexpressionCount(b.len())))
 }
 
 /// The expression of a node whose sub-expressions are built. A map's fields are kept in code-point order of their
@@ -252,14 +250,14 @@ fn build(expr: &Value, opened: &Cell<u64>) -> Result<Expr, JlvmError> {
         let e = finish(node, built)?;
         seen = seen.saturating_add(size(&e));
         if seen > MAX_SIZE {
-            return Err(JlvmError::limit(alloc::format!("the program is larger than {MAX_SIZE}")));
+            return Err(JlvmError::limit(LimitReason::ProgramSize(MAX_SIZE)));
         }
         match todo.last_mut() {
             Some(parent) => parent.built.push(e),
             None => return Ok(e),
         }
     }
-    Err(JlvmError::malformed("the form has no expression"))
+    Err(JlvmError::malformed(MalformedReason::EmptyForm))
 }
 
 #[cfg(test)]
@@ -384,7 +382,7 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shared/vectors/jlvm_v1.json");
         let text = std::fs::read_to_string(path).unwrap();
         let v = JlvmVectors::from_value(&json::parse(&text).unwrap()).unwrap();
-        let programs = programs::read(&v, |text| crate::parse(text).map_err(|e| alloc::format!("{:?}", e.kind())));
+        let programs = programs::read(&v, |text| crate::parse(text).map_err(|e| e.kind()));
         let aliases =
             v.aliases.iter().flat_map(|a| [&a.program, &a.own]).map(|text| crate::parse(text).unwrap()).collect();
         (programs, aliases)

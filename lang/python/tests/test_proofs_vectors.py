@@ -8,10 +8,12 @@ from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import merkle as merkle_errors
 from dilf4s.errors import poseidon as poseidon_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
+from dilf4s.errors import trie as trie_errors
 from dilf4s.errors import zk as zk_errors
 from dilf4s.jlvm import Outcome, evaluate, parse, parse_value
 from dilf4s.proofs import (
     FR_MODULUS,
+    MAX_PROOF_WEIGHT,
     Absent,
     ConsistencyProof,
     Groth16VerifyingKey,
@@ -26,6 +28,7 @@ from dilf4s.proofs import (
     bn254_add,
     bn254_mul,
     bn254_pairing,
+    merkle_check_consistency,
     merkle_check_inclusion,
     merkle_consistency_verify,
     merkle_head,
@@ -42,8 +45,10 @@ from dilf4s.proofs import (
     sp1_hash_public_values,
     sp1_verify,
     trie_check,
+    trie_prefix_verify,
     trie_range_verify,
     trie_root,
+    trie_verify,
     trie_verify_proof,
 )
 from tests.support import Json, err, failures, kind_of, load, ok, untyped
@@ -558,3 +563,42 @@ def test_each_pinned_proof_verifies_under_the_guests_key_and_only_for_its_public
         assert ok(run(vkey, other), "evaluate").result == Ok(false), "other public values"
         key = vkey[:31] + bytes([vkey[31] ^ 1])
         assert ok(run(key, public), "evaluate").result == Ok(false), "another key"
+
+
+def test_caller_arguments_are_checked_before_the_proof() -> None:
+    """Cheap checks first (conformance.md, decoding order): a root of the wrong width is `Encoding` naming the root,
+    before the claim, the key, the entries or the proof is read."""
+    tree = next(t for t in MERKLE["trees"] if t["size"] == 5)
+    hashes = [bytes.fromhex(h) for h in MERKLE["leafHashes"][:5]]
+    root = ok(merkle_root(TAGGED, hashes), "root")
+    proof = value_of(tree["inclusion"][0])
+    heavy = ok(Value.bytes(bytes(MAX_PROOF_WEIGHT)), "a leaf over the cap")
+    merkle_root_refusal = Err(merkle_errors.Encoding(reason="root: a digest is 32 bytes, got 31"))
+    assert merkle_verify(TAGGED, root[:31], 5, heavy, proof) == merkle_root_refusal, "the head before the leaf"
+    decoded = ok(InclusionProof.decode(TAGGED, proof), "proof")
+    assert merkle_check_inclusion(TAGGED, root[:31], hashes[0][:31], decoded) == merkle_root_refusal, "root first"
+    assert merkle_check_inclusion(TAGGED, root, hashes[0][:31], decoded) == Err(
+        merkle_errors.Encoding(reason="leaf hash: a digest is 32 bytes, got 31")
+    ), "then the leaf hash"
+    q = ok(ConsistencyProof.of(TAGGED, 1, 5, []), "consistency")
+    assert merkle_check_consistency(TAGGED, root[:31], root[:30], q) == Err(
+        merkle_errors.Encoding(reason="old root: a digest is 32 bytes, got 31")
+    ), "the old root first"
+    assert merkle_check_consistency(TAGGED, root, root[:30], q) == Err(
+        merkle_errors.Encoding(reason="new root: a digest is 32 bytes, got 30")
+    ), "then the new root"
+
+    trie_root_refusal = Err(
+        trie_errors.Encoding(reason="root: InvalidLength (algorithm: Sha256, expected: 32, actual: 31)")
+    )
+    mode = ok(KeyMode.fixed(1), "mode")
+    not_a_proof = ok(Value.int(1), "not a proof")
+    assert trie_check(T, mode, root[:31], not_a_proof) == trie_root_refusal, "trie check: the root before the proof"
+    assert trie_verify(T, mode, root[:31], b"\x01\x02", heavy, not_a_proof) == trie_root_refusal, "verify: root first"
+    assert trie_verify(T, mode, root, b"\x01\x02", heavy, not_a_proof) == Err(
+        trie_errors.InvalidKey(reason="fixed(1) mode needs 1-byte keys, got 2")
+    ), "then the key"
+    assert trie_verify(T, mode, root, b"\x01", heavy, not_a_proof) == Err(
+        trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
+    ), "then the claim, before the proof"
+    assert trie_prefix_verify(T, mode, root[:31], b"", [(b"\x01", heavy)], not_a_proof) == trie_root_refusal

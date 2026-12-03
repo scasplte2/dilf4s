@@ -469,6 +469,13 @@ pub fn merkle_consistency_verify<H: Hasher, M: MerkleHashing<H>>(
     new: &TreeHead<H>,
     proof: &Value,
 ) -> Result<bool, MerkleError> {
+    // the heads first (cheap checks first, conformance.md): a size past the tree-index range (2^63 - 1) is malformed
+    if i64::try_from(old.size).is_err() {
+        return Err(encoding("oldHead.size is a tree size"));
+    }
+    if i64::try_from(new.size).is_err() {
+        return Err(encoding("newHead.size is a tree size"));
+    }
     let p = ConsistencyProof::<H>::from_value(proof)?;
     if p.old_size != old.size || p.new_size != new.size {
         return Ok(false);

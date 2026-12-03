@@ -264,6 +264,13 @@ object ProofOpsSuite extends IOSuite {
             call(f.jlvm, Op.MerkleVerify, head, a, proof, text("rfc6962"))
           )
         )
+        // the leaf's kind is an argument's shape: checked before the proof is decoded
+        .and(
+          expect.same(
+            Left(JlvmError.Type(Op.MerkleVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, Role.Rfc6962Leaf))),
+            call(f.jlvm, Op.MerkleVerify, head, a, junk, text("rfc6962"))
+          )
+        )
         .and(expect.same(Right(True), claim(bytes)))
         .and(expect.same(Right(False), claim(a)))
         .and(
@@ -508,6 +515,35 @@ object ProofOpsSuite extends IOSuite {
               case _                          => false
             },
             "a text root is a type error"
+          )
+        )
+    }
+  }
+
+  test("trie proof operations check the root's width before the key, the prefix or bounds, the entries and the proof") { f =>
+    IO {
+      val fx = fixture(f, "fixed-2")
+      val md = m("fixed" -> CInt(2))
+      val short = CBytes(ByteVector(1, 2, 3))
+      val badKey = CBytes(hex("000102"))
+      val badEntries = a(a(badKey, CBytes(ByteVector(1))))
+      def rootWidth(op: Op) =
+        Left(
+          JlvmError.Crypto(
+            op,
+            CryptoReason.Refused(CryptoCause.Hash(HashError.InvalidLength(xyz.kd5ujc.core.hash.HashAlgorithm.Sha256, 32L, 3L)), Role.Root)
+          )
+        )
+      // a key the mode refuses, a prefix or bound that is not bytes, and a proof that does not decode: the root first
+      expect
+        .same(rootWidth(Op.TrieVerify), call(f.jlvm, Op.TrieVerify, md, short, badKey, CNull, junk))
+        .and(expect.same(rootWidth(Op.TriePrefixVerify), call(f.jlvm, Op.TriePrefixVerify, md, short, CNull, badEntries, junk)))
+        .and(expect.same(rootWidth(Op.TrieRangeVerify), call(f.jlvm, Op.TrieRangeVerify, md, short, CNull, CNull, badEntries, junk)))
+        // with a root of the digest's width, the key before the proof
+        .and(
+          expect.same(
+            trieRefused(Op.TrieVerify, TrieError.InvalidKey(TrieError.KeyReason.FixedLength(2, 3L))),
+            call(f.jlvm, Op.TrieVerify, md, rootOf(fx), badKey, CNull, junk)
           )
         )
     }

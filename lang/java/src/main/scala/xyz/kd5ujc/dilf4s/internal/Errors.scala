@@ -99,7 +99,10 @@ object Errors {
         )
       case xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable(what) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.NotJsonRepresentable(notJson(what))
-      case xyz.kd5ujc.core.canonical.CanonicalError.TypeMismatch(reason) => new xyz.kd5ujc.dilf4s.error.TypeMismatch(reason.message)
+      case xyz.kd5ujc.core.canonical.CanonicalError.TypeMismatch(reason) =>
+        new xyz.kd5ujc.dilf4s.error.CanonicalError.TypeMismatch(
+          new xyz.kd5ujc.dilf4s.error.CanonicalError.Mismatch.Schema(schemaReason(reason))
+        )
       case xyz.kd5ujc.core.canonical.CanonicalError.UnexpectedEnd(offset) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.UnexpectedEnd(offset)
       case xyz.kd5ujc.core.canonical.CanonicalError.TrailingBytes(offset) =>
@@ -113,6 +116,87 @@ object Errors {
       case xyz.kd5ujc.core.canonical.CanonicalError.InvalidUtf8(offset) =>
         new xyz.kd5ujc.dilf4s.error.CanonicalError.InvalidUtf8(offset)
     }
+
+  def schemaReason(r: xyz.kd5ujc.core.canonical.SchemaReason): xyz.kd5ujc.dilf4s.error.SchemaReason =
+    r match {
+      case xyz.kd5ujc.core.canonical.SchemaReason.ScaleBound(actual, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.ScaleBound(actual, maximum)
+      case xyz.kd5ujc.core.canonical.SchemaReason.JsonDecoderRefusal(reason, path) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderRefusal(
+          jsonDecoderReason(reason),
+          path.fold(java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath]())(p =>
+            java.util.Optional.of(jsonDecoderPath(p))
+          )
+        )
+      case xyz.kd5ujc.core.canonical.SchemaReason.IntegerRange(actualBits, minimum, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerRange(actualBits, integerBound(minimum), integerBound(maximum))
+      case xyz.kd5ujc.core.canonical.SchemaReason.ByteSize(actual, minimum, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.ByteSize(
+          actual,
+          minimum,
+          maximum.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
+        )
+      case xyz.kd5ujc.core.canonical.SchemaReason.TextSize(actual, minimum, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.TextSize(
+          actual,
+          minimum,
+          maximum.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
+        )
+      case xyz.kd5ujc.core.canonical.SchemaReason.ArraySize(actual, minimum, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.ArraySize(
+          actual,
+          minimum,
+          maximum.fold(java.util.OptionalInt.empty())(java.util.OptionalInt.of)
+        )
+      case xyz.kd5ujc.core.canonical.SchemaReason.PatternMismatch(pattern) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.PatternMismatch(preview(pattern))
+    }
+
+  def jsonDecoderReason(r: xyz.kd5ujc.core.canonical.JsonDecoderReason): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderReason =
+    r match {
+      case xyz.kd5ujc.core.canonical.JsonDecoderReason.WrongType(expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderReason.WrongType(preview(expected), jsonKind(actual))
+      case xyz.kd5ujc.core.canonical.JsonDecoderReason.MissingField =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderReason.MissingField()
+      case xyz.kd5ujc.core.canonical.JsonDecoderReason.Custom(reason) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderReason.Custom(preview(reason))
+    }
+
+  def jsonKind(k: xyz.kd5ujc.core.canonical.JsonKind): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind =
+    k match {
+      case xyz.kd5ujc.core.canonical.JsonKind.Null    => xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind.NULL
+      case xyz.kd5ujc.core.canonical.JsonKind.Boolean => xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind.BOOLEAN
+      case xyz.kd5ujc.core.canonical.JsonKind.Number  => xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind.NUMBER
+      case xyz.kd5ujc.core.canonical.JsonKind.String  => xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind.STRING
+      case xyz.kd5ujc.core.canonical.JsonKind.Array   => xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind.ARRAY
+      case xyz.kd5ujc.core.canonical.JsonKind.Object  => xyz.kd5ujc.dilf4s.error.SchemaReason.JsonKind.OBJECT
+    }
+
+  def jsonDecoderPath(p: xyz.kd5ujc.core.canonical.JsonDecoderPath): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath =
+    new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonDecoderPath(
+      java.util.List.of(p.segments.map(jsonPathSegment)*),
+      p.depth
+    )
+
+  def jsonPathSegment(s: xyz.kd5ujc.core.canonical.JsonPathSegment): xyz.kd5ujc.dilf4s.error.SchemaReason.JsonPathSegment =
+    s match {
+      case xyz.kd5ujc.core.canonical.JsonPathSegment.Key(name) =>
+        new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonPathSegment.Key(preview(name))
+      case xyz.kd5ujc.core.canonical.JsonPathSegment.Index(index) => new xyz.kd5ujc.dilf4s.error.SchemaReason.JsonPathSegment.Index(index)
+    }
+
+  /** A range's end, if it has one. */
+  def integerBound(
+    b: Option[xyz.kd5ujc.core.canonical.IntegerBound]
+  ): java.util.Optional[xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerBound] =
+    b.fold(java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerBound]())(end =>
+      java.util.Optional.of(end match {
+        case e: xyz.kd5ujc.core.canonical.IntegerBound.Exact =>
+          new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerBound.Exact(e.value.bigInteger)
+        case xyz.kd5ujc.core.canonical.IntegerBound.Wide(negative, bits) =>
+          new xyz.kd5ujc.dilf4s.error.SchemaReason.IntegerBound.Wide(negative, bits)
+      })
+    )
 
   def numberBound(e: xyz.kd5ujc.models.codec_errors.NumberBound): xyz.kd5ujc.dilf4s.error.NumberBound =
     e match {
@@ -417,13 +501,6 @@ object Errors {
       case xyz.kd5ujc.accumulators.trie.TrieError.NotCovered(query) => new xyz.kd5ujc.dilf4s.error.TrieError.NotCovered(query.label)
       case xyz.kd5ujc.accumulators.trie.TrieError.TooLarge(limit)   => new xyz.kd5ujc.dilf4s.error.TrieError.TooLarge(limit)
     }
-
-  /**
-   * A trusted trie root whose width is not the digest's, against a proof whose root is `computed`: it is named by its
-   * length, never rendered or copied (docs/specs/conformance.md §8).
-   */
-  def trieRootWidth[H](length: Int, computed: xyz.kd5ujc.core.hash.Digest[H]): xyz.kd5ujc.dilf4s.error.TrieError =
-    new xyz.kd5ujc.dilf4s.error.TrieError.RootMismatch(s"a root of $length bytes", computed.bytes.toHex)
 
   def stateKeyError(e: xyz.kd5ujc.models.codec_errors.StateKeyError): xyz.kd5ujc.dilf4s.error.StateKeyError =
     e match {

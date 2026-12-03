@@ -579,18 +579,19 @@ function headArg(h: Profile, head: unknown, what: string): Result<HeadArg, TypeM
   return typeof size === "bigint" ? ok({ root, size }) : err(NOT_A_BIGINT);
 }
 
-/** A caller's head checked: a tree size and a root of the profile's size, narrowed to bytes; or `Encoding`. */
+/** A caller's head checked: a root of the profile's size, narrowed to bytes, then a tree size; or `Encoding` (root first). */
 function checkHead(h: Profile, what: string, head: HeadArg): Result<MerkleHead, MerkleError> {
-  if (!withinIndex(head.size)) return err({ kind: "Encoding", reason: `${what}.size of ${bitsOf(head.size).toString()} bits is not a tree size` });
   const root = head.root;
-  return isSized(root, h.size) ? ok({ root, size: head.size }) : unsized(h, `${what}.root`, root);
+  if (!isSized(root, h.size)) return unsized(h, `${what}.root`, root);
+  return withinIndex(head.size) ? ok({ root, size: head.size }) : err({ kind: "Encoding", reason: `${what}.size of ${bitsOf(head.size).toString()} bits is not a tree size` });
 }
 
 /**
  * The JLVM's `merkle_verify [head, leaf, proof]`: whether `leaf` is in the tree of the trusted `head`, with the proof as
  * its canonical value. The leaf is a value for the tagged profile and raw bytes for RFC 6962. A proof whose size is not
  * the head's is `false`: a smaller tree's root can satisfy a proof that claims a larger size (merkle.md section 3).
- * Every argument's type is checked first (the head's fields read once each), then the head, then the leaf's weight.
+ * Every argument's type is checked first (the head's fields read once each), then the head (its root's width, then its
+ * size), then the leaf's weight, all before the proof is decoded (cheap checks first, conformance.md section 5).
  */
 export function merkleVerify<L>(hashing: MerkleHashing<L>, head: MerkleHead, leaf: L, proof: Value): Result<boolean, Refusal> {
   const h = profileArg(hashing);

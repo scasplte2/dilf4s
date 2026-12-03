@@ -113,8 +113,25 @@ fn built(b: &BuiltValue) -> Value {
     build(&b.leaf, &steps)
 }
 
-fn digest(hex: Option<&String>) -> Digest<H> {
-    Digest::from_slice(&bytes(hex.expect("a digest"))).unwrap()
+/// A caller's versioned-trie root, parsed before the proof is decoded: one of the wrong width is the family's
+/// `Malformed`.
+fn vt_root(hex: Option<&String>) -> Result<Digest<H>, RefusalOutcome> {
+    Digest::from_slice(&bytes(hex.expect("a root"))).map_err(|_| {
+        RefusalOutcome::VtRefusal(VtRefusal {
+            versioned_trie: VersionedTrieErrorKind::Malformed,
+            cause: None,
+            limit: None,
+            depth: None,
+            component: None,
+        })
+    })
+}
+
+/// A caller's Merkle digest, parsed before the proof is decoded: one of the wrong width is the family's `Encoding`, as
+/// `merkle-verify`'s head is.
+fn merkle_digest(hex: Option<&String>) -> Result<Digest<H>, RefusalOutcome> {
+    Digest::from_slice(&bytes(hex.expect("a digest")))
+        .map_err(|_| RefusalOutcome::MerkleRefusal(MerkleRefusal { merkle: MerkleErrorKind::Encoding, limit: None }))
 }
 
 /// `vt-commit`: the weight of the delta it would serve at version 1 (no parent; the head's version key and roots at
@@ -153,7 +170,6 @@ fn commit(c: &RefusalCase) -> Option<RefusalOutcome> {
 fn run(vt: &Vt, c: &RefusalCase) -> Option<RefusalOutcome> {
     let input = || built(c.input.as_ref().expect("an input"));
     let state_key = || StateKey::parse(c.state_key.as_deref().expect("a state key")).unwrap();
-    let root = || digest(c.root.as_ref());
     match c.check {
         RefusalCheck::VtValue => check_value(&state_key(), &input()).err().map(|e| versioned(&e)),
         RefusalCheck::VtChunk => {
@@ -163,16 +179,23 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<RefusalOutcome> {
         }
         RefusalCheck::VtDelta => vt.decode_delta(&input()).err().map(|e| versioned(&e)),
         RefusalCheck::VtProof => vt.decode_proof(&input()).err().map(|e| versioned(&e)),
+        // cheap checks first: the caller's root is parsed before the proof is decoded, a wrong width `Malformed`
         RefusalCheck::VtState => {
-            let answer = vt.decode_proof(&input()).and_then(|p| {
-                let root = root();
-                vt.verify_state(&root, &p).and_then(|s| s.lookup(&state_key())).map(drop)
-            });
+            let root = match vt_root(c.root.as_ref()) {
+                Ok(r) => r,
+                Err(refused) => return Some(refused),
+            };
+            let answer = vt
+                .decode_proof(&input())
+                .and_then(|p| vt.verify_state(&root, &p).and_then(|s| s.lookup(&state_key())).map(drop));
             answer.err().map(|e| versioned(&e))
         }
         RefusalCheck::VtHistorical => {
+            let root = match vt_root(c.root.as_ref()) {
+                Ok(r) => r,
+                Err(refused) => return Some(refused),
+            };
             let answer = vt.decode_proof(&input()).and_then(|p| {
-                let root = root();
                 let at = c.at.expect("at");
                 vt.verify_historical_key(&root, &p, &at).and_then(|s| s.lookup(&state_key())).map(drop)
             });
@@ -187,17 +210,26 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<RefusalOutcome> {
                 .err()
                 .map(|e| versioned(&e))
         }
+        // cheap checks first: the caller's digests are parsed before the proof is decoded, a wrong width `Encoding`
         RefusalCheck::MerkleInclusion => {
             let tagged = Tagged::<H>::new();
+            let (root, leaf_hash) = match (merkle_digest(c.root.as_ref()), merkle_digest(c.leaf_hash.as_ref())) {
+                (Ok(r), Ok(l)) => (r, l),
+                (Err(refused), _) | (_, Err(refused)) => return Some(refused),
+            };
             InclusionProof::<H>::from_value(&input())
-                .and_then(|p| merkle::check_inclusion(&tagged, &root(), &digest(c.leaf_hash.as_ref()), &p))
+                .and_then(|p| merkle::check_inclusion(&tagged, &root, &leaf_hash, &p))
                 .err()
                 .map(|e| merkle_kind(&e))
         }
         RefusalCheck::MerkleConsistency => {
             let tagged = Tagged::<H>::new();
+            let (old_root, root) = match (merkle_digest(c.old_root.as_ref()), merkle_digest(c.root.as_ref())) {
+                (Ok(o), Ok(r)) => (o, r),
+                (Err(refused), _) | (_, Err(refused)) => return Some(refused),
+            };
             ConsistencyProof::<H>::from_value(&input())
-                .and_then(|p| merkle::check_consistency(&tagged, &digest(c.old_root.as_ref()), &root(), &p))
+                .and_then(|p| merkle::check_consistency(&tagged, &old_root, &root, &p))
                 .err()
                 .map(|e| merkle_kind(&e))
         }
@@ -205,8 +237,9 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<RefusalOutcome> {
             let mode = mode_of(c.mode.as_ref());
             let key = bytes(c.key.as_ref().expect("a key"));
             let hashing = TrieHashing::<H>::new();
-            let answer = TrieProof::<H>::from_value(&input()).and_then(|p| {
-                let verified = p.check(&hashing, mode, &root())?;
+            let answer = trie::root_of::<H>(&bytes(c.root.as_ref().expect("a root"))).and_then(|root| {
+                let p = TrieProof::<H>::from_value(&input())?;
+                let verified = p.check(&hashing, mode, &root)?;
                 mode.path(&key)?;
                 match verified.lookup(&key) {
                     Lookup::NotCovered => Err(TrieError::NotCovered { what: "the key".into() }),
@@ -261,7 +294,7 @@ fn run(vt: &Vt, c: &RefusalCase) -> Option<RefusalOutcome> {
 fn every_refusal_case_gives_its_kind_and_normative_fields() {
     let v: RefusalVectors = load("refusals_v1.json");
     let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
-    assert_eq!(v.cases.len(), 66, "refusal cases");
+    assert_eq!(v.cases.len(), 80, "refusal cases");
     for c in &v.cases {
         let expected = match &c.outcome {
             RefusalOutcome::Accepted => None,

@@ -2,7 +2,7 @@
 
 use dilf4s_core::Value;
 
-use crate::error::{JlvmError, Raise as _};
+use crate::error::{JlvmError, LimitReason, Raise as _};
 use crate::io_charges::IoCharges;
 use crate::op::Op;
 use crate::values;
@@ -478,10 +478,8 @@ impl GasLimit {
 
     /// The refusal of a limit over [`GasLimit::MAX`], which names the limit by its bit length.
     pub(crate) fn refusal(self) -> Option<JlvmError> {
-        (self.0 > Self::MAX.0).then(|| {
-            let bits = u64::BITS.saturating_sub(self.0.value().leading_zeros());
-            JlvmError::limit(alloc::format!("a gas limit of {bits} bits is over 2^53 - 1"))
-        })
+        (self.0 > Self::MAX.0)
+            .then(|| JlvmError::limit(LimitReason::GasRange { requested: self.0.value(), max: Self::MAX.0.value() }))
     }
 }
 

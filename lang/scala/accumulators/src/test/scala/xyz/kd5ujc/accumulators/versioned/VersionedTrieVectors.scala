@@ -565,7 +565,9 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
       )
       val chunks = get(json.hcursor.downField("snapshot").downField("chunks").as[List[String]])
         .traverse(c => VersionedTrieWire.decodeChunk[Long, H](get(ByteVector.fromHexDescriptive(c))))
-      attempt(implicit h => fresh.flatMap(s => s._2.restoreFrom(trusted, fs2.Stream.emits(get(chunks))) >> s._2.head)).map { restored =>
+      attempt(implicit h =>
+        fresh.flatMap(s => s._2.restoreFrom(trusted, SnapshotBudget.Largest, fs2.Stream.emits(get(chunks))) >> s._2.head)
+      ).map { restored =>
         expect
           .same(Right(Some(trusted)), restored)
           .and(expect.same(Right(get(json.hcursor.get[String]("root"))), restored.map(_.fold("")(hd => get(VersionedTrie.root(hd)).hex))))
