@@ -1647,19 +1647,15 @@ fn groth16_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>, inputs: &Bou
             .0;
         let p = bytes(proof)?;
         let (n, m) = (k.public_inputs(), count(inputs, "the public inputs")?);
-        if m > n {
-            // Rust checks the proof, then the inputs' count, before it reads an input: more than the key takes are
-            // refused by their count, unread, after the proof's own checks (made by Rust over n + 1 zero words,
-            // as many as the key's points bound)
+        // zk.md section 2's order: the proof's own checks, then the inputs' number (refused by the count, before any
+        // input is read), then each input's width, before Rust reads them
+        groth16::check_proof(&p).map_err(groth16_err(py))?;
+        if m != n {
             let width = |c: usize| u64::try_from(c).unwrap_or(u64::MAX);
-            let over = Groth16Error::Malformed {
+            return Err(Groth16Error::Malformed {
                 reason: Groth16MalformedReason::InputCount { expected: width(n), actual: width(m) },
-            };
-            let refusal = match groth16::verify(k, &p, &vec![[0u8; 32]; n.saturating_add(1)]) {
-                Err(Groth16Error::Malformed { reason: Groth16MalformedReason::InputCount { .. } }) | Ok(()) => over,
-                Err(e) => e,
-            };
-            return Err(refusal.refuse(py));
+            }
+            .refuse(py));
         }
         let words = items(inputs, "the public inputs")?
             .iter()

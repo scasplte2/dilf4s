@@ -141,6 +141,7 @@ final class ErrorWire {
         case SigmaError.GroupDecodeReason.InvalidPrefix x -> kind("InvalidPrefix", "actual", (long) x.actual());
         case SigmaError.GroupDecodeReason.CoordinateRange c -> kind("CoordinateRange");
         case SigmaError.GroupDecodeReason.NotOnCurve n -> kind("NotOnCurve");
+        case SigmaError.GroupDecodeReason.ForeignPoint f -> kind("NotOnCurve");
         case SigmaError.GroupDecodeReason.NonCanonicalEncoding n -> kind("NonCanonicalEncoding");
       });
       case SigmaError.ProofLength l -> kind("ProofLength", "expected", l.expected(), "actual", l.actual());

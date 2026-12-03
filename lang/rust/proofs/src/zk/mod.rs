@@ -74,7 +74,12 @@ fn to_word(x: Fq) -> [u8; WORD_BYTES] {
 
 /// A G1 point from its 64 bytes.
 pub fn decode_g1(bytes: &[u8]) -> Result<G1, ZkError> {
-    let [x, y] = words::<G1_BYTES, 2>(exact::<G1_BYTES>(bytes, ZkEncoding::G1Point)?);
+    g1_of(exact::<G1_BYTES>(bytes, ZkEncoding::G1Point)?)
+}
+
+/// A G1 point from bytes of its width: its coordinates canonical, then on the curve.
+fn g1_of(bytes: &[u8; G1_BYTES]) -> Result<G1, ZkError> {
+    let [x, y] = words::<G1_BYTES, 2>(bytes);
     let (x, y) = (field(x, ZkCoordinate::G1X)?, field(y, ZkCoordinate::G1Y)?);
     if x.is_zero() && y.is_zero() {
         Ok(G1::zero())
@@ -85,7 +90,12 @@ pub fn decode_g1(bytes: &[u8]) -> Result<G1, ZkError> {
 
 /// A G2 point from its 128 bytes (EIP-197 order).
 pub fn decode_g2(bytes: &[u8]) -> Result<G2, ZkError> {
-    let [xi, xr, yi, yr] = words::<G2_BYTES, 4>(exact::<G2_BYTES>(bytes, ZkEncoding::G2Point)?);
+    g2_of(exact::<G2_BYTES>(bytes, ZkEncoding::G2Point)?)
+}
+
+/// A G2 point from bytes of its width: its coordinates canonical, then on the twist, then in the subgroup.
+fn g2_of(bytes: &[u8; G2_BYTES]) -> Result<G2, ZkError> {
+    let [xi, xr, yi, yr] = words::<G2_BYTES, 4>(bytes);
     let (xi, xr, yi, yr) = (
         field(xi, ZkCoordinate::G2XImag)?,
         field(xr, ZkCoordinate::G2XReal)?,
@@ -96,12 +106,14 @@ pub fn decode_g2(bytes: &[u8]) -> Result<G2, ZkError> {
     if x.is_zero() && y.is_zero() {
         Ok(G2::zero())
     } else {
-        AffineG2::new(x, y).map(Into::into).map_err(|e| {
-            if matches!(e, bn::GroupError::NotInSubgroup) {
-                invalid(ZkPointReason::NotInSubgroup)
-            } else {
-                invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 })
-            }
+        AffineG2::new(x, y).map(Into::into).map_err(|e| match e {
+            bn::GroupError::NotOnCurve => invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 }),
+            bn::GroupError::NotInSubgroup => invalid(ZkPointReason::NotInSubgroup),
+            // SP1's patch of the crate, which only the guest's workspace builds (for the zkVM), adds a refusal of its
+            // precompiles' byte inputs that `AffineG2::new` never gives: its two field elements' only refusals are the
+            // two above
+            #[cfg(target_os = "zkvm")]
+            bn::GroupError::InvalidInputLength => invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 }),
         })
     }
 }
@@ -117,24 +129,40 @@ pub fn encode_g1(p: G1) -> [u8; G1_BYTES] {
     out
 }
 
-/// `a + b`.
+/// `a + b`. Both widths are checked before either point is decoded (zk.md section 1).
 pub fn add(a: &[u8], b: &[u8]) -> Result<[u8; G1_BYTES], ZkError> {
-    let (p, q) = (decode_g1(a)?, decode_g1(b)?);
+    let (a, b) = (exact::<G1_BYTES>(a, ZkEncoding::G1Point)?, exact::<G1_BYTES>(b, ZkEncoding::G1Point)?);
+    let (p, q) = (g1_of(a)?, g1_of(b)?);
     Ok(encode_g1(p + q))
 }
 
-/// `k * p`, for any 256-bit `k` (G1 has prime order `r`, so this is `(k mod r) * p`).
+/// `k * p`, for any 256-bit `k` (G1 has prime order `r`, so this is `(k mod r) * p`). Both widths are checked before
+/// the point is decoded (zk.md section 1).
 pub fn mul(p: &[u8], k: &[u8]) -> Result<[u8; G1_BYTES], ZkError> {
-    let point = decode_g1(p)?;
-    let scalar = bn::arith::U256::from_slice(exact::<WORD_BYTES>(k, ZkEncoding::Scalar)?)
-        .map_err(|_| wrong_width(ZkEncoding::Scalar, WORD_BYTES, k.len()))?;
-    Ok(encode_g1(point * Fr::new_mul_factor(scalar)))
+    let (p, k) = (exact::<G1_BYTES>(p, ZkEncoding::G1Point)?, exact::<WORD_BYTES>(k, ZkEncoding::Scalar)?);
+    let point = g1_of(p)?;
+    Ok(encode_g1(point * Fr::new_mul_factor(scalar_of(k))))
 }
 
-/// Whether the product of `e(g1, g2)` over the pairs is one; no pairs is true. Every point is decoded and checked
-/// before any pairing is computed.
+/// A 32-byte big-endian scalar as the library's 256-bit integer (two 128-bit limbs, least significant first).
+fn scalar_of(k: &[u8; WORD_BYTES]) -> bn::arith::U256 {
+    let mut limbs = [0u128; 2];
+    for (limb, half) in limbs.iter_mut().zip(k.as_chunks::<16>().0) {
+        *limb = u128::from_be_bytes(*half);
+    }
+    let [high, low] = limbs;
+    bn::arith::U256([low, high])
+}
+
+/// Whether the product of `e(g1, g2)` over the pairs is one; no pairs is true. Every pair's widths are checked, in
+/// order, before any point is decoded; then every point is decoded and checked, in order, before any pairing is
+/// computed (zk.md section 1).
 pub fn pairing(pairs: &[(&[u8], &[u8])]) -> Result<bool, ZkError> {
-    let points = pairs.iter().map(|(a, b)| Ok((decode_g1(a)?, decode_g2(b)?))).collect::<Result<Vec<_>, ZkError>>()?;
+    let sized = pairs
+        .iter()
+        .map(|(a, b)| Ok((exact::<G1_BYTES>(a, ZkEncoding::G1Point)?, exact::<G2_BYTES>(b, ZkEncoding::G2Point)?)))
+        .collect::<Result<Vec<_>, ZkError>>()?;
+    let points = sized.into_iter().map(|(a, b)| Ok((g1_of(a)?, g2_of(b)?))).collect::<Result<Vec<_>, ZkError>>()?;
     // e(O, Q) = e(P, O) = 1, so pairs with an identity drop out of the product
     let live: Vec<(G1, G2)> = points.into_iter().filter(|(p, q)| !p.is_zero() && !q.is_zero()).collect();
     Ok(live.is_empty() || bn::pairing_batch(&live) == Gt::one())

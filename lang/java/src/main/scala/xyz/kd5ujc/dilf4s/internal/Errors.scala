@@ -493,7 +493,8 @@ object Errors {
       case Secp256k1Group.DecodeError.Width(expected, actual) => new J.GroupDecodeReason.Width(expected, actual)
       case Secp256k1Group.DecodeError.InvalidPrefix(actual)   => new J.GroupDecodeReason.InvalidPrefix(actual)
       case Secp256k1Group.DecodeError.CoordinateRange         => new J.GroupDecodeReason.CoordinateRange()
-      case Secp256k1Group.DecodeError.NotOnCurve              => new J.GroupDecodeReason.NotOnCurve()
+      case Secp256k1Group.DecodeError.NotOnCurve(cause)       => new J.GroupDecodeReason.NotOnCurve(cause)
+      case Secp256k1Group.DecodeError.ForeignPoint            => new J.GroupDecodeReason.ForeignPoint()
       case Secp256k1Group.DecodeError.NonCanonicalEncoding    => new J.GroupDecodeReason.NonCanonicalEncoding()
     }
     e match {

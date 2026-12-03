@@ -1,9 +1,10 @@
 package xyz.kd5ujc.dilf4s.internal
 
 import xyz.kd5ujc.crypto.kes.KesError
+import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError}
 import xyz.kd5ujc.crypto.vrf.{Vrf, VrfError}
 import xyz.kd5ujc.crypto.zk.{Groth16Error, ZkError}
-import xyz.kd5ujc.dilf4s.error.{Groth16Error => JGroth16, KesError => JKes, VrfError => JVrf, ZkError => JZk}
+import xyz.kd5ujc.dilf4s.error.{Groth16Error => JGroth16, KesError => JKes, SigmaError => JSigma, VrfError => JVrf, ZkError => JZk}
 import xyz.kd5ujc.models.crypto_errors.{Groth16ErrorKind, KesErrorKind, VrfErrorKind, ZkErrorKind}
 
 import weaver.FunSuite
@@ -121,6 +122,23 @@ object VrfKesZkErrorAdapterSuite extends FunSuite {
       .and(expect.same(malformed.map(m => (m._1.what, m._1.message)), malformed.map(m => (m._2.what, m._2.message))))
       .and(expect.same(inconsistent.map(i => new JKes.InconsistentKey(i._2)), inconsistentJava))
       .and(expect.same(inconsistent.map(_._1.message), inconsistent.map(_._2.message)))
+  }
+
+  test("a sigma point the decoder refuses keeps the decoder's refusal as its cause; a foreign point stays apart") {
+    val thrown = new IllegalArgumentException("Invalid point compression")
+    val offCurve = Errors.sigmaError(SigmaError.InvalidPoint(SigmaError.PointRole.U, Secp256k1Group.DecodeError.NotOnCurve(thrown)))
+    val foreign = Errors.sigmaError(SigmaError.InvalidPoint(SigmaError.PointRole.G, Secp256k1Group.DecodeError.ForeignPoint))
+    expect
+      .same(new JSigma.InvalidPoint(JSigma.PointRole.G, new JSigma.GroupDecodeReason.ForeignPoint()), foreign)
+      .and(offCurve match {
+        case p: JSigma.InvalidPoint =>
+          p.reason match {
+            case n: JSigma.GroupDecodeReason.NotOnCurve =>
+              expect.same(JSigma.PointRole.U, p.role).and(expect(n.cause eq thrown, "the decoder's refusal, retained"))
+            case other => failure(s"expected NotOnCurve, got $other")
+          }
+        case other => failure(s"expected InvalidPoint, got $other")
+      })
   }
 
   test("all BN254 and Groth16 cases retain Java record kinds and render their structured reasons") {

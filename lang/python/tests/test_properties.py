@@ -2,6 +2,7 @@
 caller buffers copied once, and refusals decided as the Rust SDK decides them."""
 
 import inspect
+import json
 import subprocess
 import sys
 import threading
@@ -30,6 +31,7 @@ from dilf4s.core import (
 )
 from dilf4s.errors import canonical, groth16_malformed_reason
 from dilf4s.errors import groth16 as groth16_errors
+from dilf4s.errors import kes as kes_errors
 from dilf4s.errors import key as key_errors
 from dilf4s.errors import poseidon as poseidon_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
@@ -537,20 +539,48 @@ def test_more_public_inputs_than_the_key_takes_are_refused_by_their_count_unread
     def over(got: int) -> Err[groth16_errors.Malformed]:
         return Err(groth16_errors.Malformed(reason=groth16_malformed_reason.InputCount(expected=5, actual=got)))
 
-    assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: read, and refused by Rust"
-    assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count, in Rust's words"
+    assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: refused by the count"
+    assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count"
     assert proofs.groth16_verify(key, proof, untyped([1] * 10_000_000)) == over(10_000_000), "unread"
-    assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == Err(
+    no_proof = Err(
         groth16_errors.Malformed(
             reason=groth16_malformed_reason.Width(subject="proof", index=None, expected=256, actual=0)
         )
-    ), "the proof's own checks first, as Rust makes them"
+    )
+    assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == no_proof, "the proof's own checks first"
+    # then the inputs' number, refused by the count before any input's width is read, then each input's width
+    assert proofs.groth16_verify(key, b"", [b""]) == no_proof, "the proof before an input's width"
+    assert proofs.groth16_verify(key, proof, [b""]) == over(1), "the count before an input's width"
+    assert proofs.groth16_verify(key, proof, [word] * 4 + [b"\x00"]) == Err(
+        groth16_errors.Malformed(reason=groth16_malformed_reason.Width(subject="input", index=4, expected=32, actual=1))
+    ), "an input's width, by its position"
+
+
+def test_a_kes_period_is_the_callers_signed_integer() -> None:
+    """A period outside the construction's, negative too, is refused naming it as given, as the reference's `Long`."""
+    kes = ok(signing.Kes.sum("BLAKE2b-256", 2), "sum")
+    key = ok(kes.generate(bytes(32)), "key")
+    out_of_range = kes_errors.PeriodOutOfRange
+    assert kes.load(key.to_bytes(), -1) == Err(out_of_range(period=-1, first=0, total=4))
+    assert kes.verify(key.verifying_key(), -(2**63), b"", bytes(kes.signature_length)) == Err(
+        out_of_range(period=-(2**63), first=0, total=4)
+    )
+    assert key.evolve_to(-1) == Err(out_of_range(period=-1, first=0, total=4))
+    assert kind_of(err(key.evolve_to(2**63), "past 64 bits")) == "TypeMismatch"
 
 
 CONSTRAINED: Final = """
+import dataclasses
+import json
 import resource
 from fractions import Fraction
 from dilf4s import Value, core, proofs, signing
+
+def typed(x):
+    # a typed reason as its fields, a nested reason the same way: compared as a value, never as its rendering
+    if dataclasses.is_dataclass(x):
+        return {f.name: typed(getattr(x, f.name)) for f in dataclasses.fields(x)}
+    return x
 
 def mapped():
     with open("/proc/self/status", encoding="ascii") as status:
@@ -603,7 +633,7 @@ for result in (
     signing.verify("Ed25519", one, one, one),
     trie.branch_hash(0, b"", hashes, hashes, hashes),
 ):
-    print(getattr(result.error, "reason", result.error.kind))
+    print(json.dumps(typed(getattr(result.error, "reason", result.error.kind))))
 """
 
 
@@ -612,16 +642,16 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
     """Each argument is allocated, then the process may map only 32 MiB more: refusing it must not copy it."""
     run = subprocess.run([sys.executable, "-c", CONSTRAINED], capture_output=True, text=True, check=False)  # noqa: S603
     assert run.returncode == 0, f"aborted ({run.returncode}): {run.stderr[-400:]}"
-    assert run.stdout.splitlines() == [
-        "Children(max=255, kind='Children')",
-        "Leaves(max=4096, kind='Leaves')",
+    assert [json.loads(line) for line in run.stdout.splitlines()] == [
+        {"max": 255, "kind": "Children"},
+        {"max": 4096, "kind": "Leaves"},
         "expected 2048 distinct words without separators, got 2000000",
-        "InputCount(expected=5, actual=2000000, kind='InputCount')",
-        "Children(max=255, kind='Children')",
+        {"expected": 5, "actual": 2000000, "kind": "InputCount"},
+        {"max": 255, "kind": "Children"},
         "the separator is not one phrases are split on",
         "expected 2048 distinct words without separators, got 2048 (1 distinct)",
         "a digest is 32 bytes, got 1000000",
-        "Width(encoding='g1Point', expected=64, actual=1000000, kind='Width')",
+        {"encoding": "g1Point", "expected": 64, "actual": 1000000, "kind": "Width"},
         "a digest is 32 bytes, got 1000000",
         "InvalidExpansion",
         "expected 96 bytes, got 5",
@@ -632,7 +662,7 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
         "<root>: expected map, got null",
         "expected 96 bytes, got 0",
         "expected 96 bytes, got 0",
-        "KeyIdentity(point='alpha', index=None, kind='KeyIdentity')",
+        {"point": "alpha", "index": None, "kind": "KeyIdentity"},
         "expected 32 bytes, got 12582912",
         "a digest is 32 bytes, got 16777216",
     ]

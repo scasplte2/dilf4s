@@ -96,14 +96,14 @@ fn refusal_outcome(c: &KesRefusal) -> Option<KesOutcome> {
 fn keyed(kes: &Kes, check: KesCheck, seed: &[u8], key: &[u8], period: u64) -> Option<KesOutcome> {
     Some(match (kes, check) {
         (Kes::Sum(k), KesCheck::Generate) => outcome(k.generate(seed)),
-        (Kes::Sum(k), KesCheck::Load) => outcome(k.load(key, period)),
-        (Kes::Sum(k), _) => outcome(k.load(key, period).and_then(|key| k.evolve(&key))),
+        (Kes::Sum(k), KesCheck::Load) => outcome(k.load(key, at(period))),
+        (Kes::Sum(k), _) => outcome(k.load(key, at(period)).and_then(|key| k.evolve(&key))),
         (Kes::Product(k), KesCheck::Generate) => outcome(k.generate(seed)),
-        (Kes::Product(k), KesCheck::Load) => outcome(k.load(key, period)),
-        (Kes::Product(k), _) => outcome(k.load(key, period).and_then(|key| k.evolve(&key))),
+        (Kes::Product(k), KesCheck::Load) => outcome(k.load(key, at(period))),
+        (Kes::Product(k), _) => outcome(k.load(key, at(period)).and_then(|key| k.evolve(&key))),
         (Kes::Cardano(k), KesCheck::Generate) => outcome(k.generate(seed)),
-        (Kes::Cardano(k), KesCheck::Load) => outcome(k.load(key, period)),
-        (Kes::Cardano(k), _) => outcome(k.load(key, period).and_then(|key| k.evolve(&key))),
+        (Kes::Cardano(k), KesCheck::Load) => outcome(k.load(key, at(period))),
+        (Kes::Cardano(k), _) => outcome(k.load(key, at(period)).and_then(|key| k.evolve(&key))),
     })
 }
 
@@ -153,7 +153,13 @@ fn every_kes_error_kind_has_a_row() {
     }
 }
 
+/// A vector's period as the API takes one: the caller's signed integer.
+fn at(period: u64) -> i64 {
+    i64::try_from(period).unwrap()
+}
+
 fn verify(kes: &Kes, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
+    let period = at(period);
     match kes {
         Kes::Sum(k) => k.verify(vk, period, message, signature),
         Kes::Product(k) => k.verify(vk, period, message, signature),
@@ -216,11 +222,11 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                     assert_eq!(key.period(), p.period);
                     assert_eq!(hex::encode(&k.key_bytes(&key)), p.key, "sum key at {}", p.period);
                     assert_eq!(hex::encode(&k.sign(&key, &message).unwrap()), p.signature, "sum sig at {}", p.period);
-                    let loaded = k.load(&bytes(&p.key), p.period).unwrap();
+                    let loaded = k.load(&bytes(&p.key), at(p.period)).unwrap();
                     assert_eq!(hex::encode(&k.sign(&loaded, &message).unwrap()), p.signature);
                     assert_eq!(k.verifying_key(&loaded), k.verifying_key(&key));
                     if p.period != last {
-                        assert!(k.load(&bytes(&p.key), p.period + 1).is_err(), "loads only at its period");
+                        assert!(k.load(&bytes(&p.key), at(p.period + 1)).is_err(), "loads only at its period");
                         key = k.evolve(&key).unwrap();
                     }
                 }
@@ -238,10 +244,10 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                         "product sig at {}",
                         p.period
                     );
-                    let loaded = k.load(&bytes(&p.key), p.period).unwrap();
+                    let loaded = k.load(&bytes(&p.key), at(p.period)).unwrap();
                     assert_eq!(hex::encode(&k.sign(&loaded, &message).unwrap()), p.signature);
                     if p.period != last {
-                        assert!(k.load(&bytes(&p.key), p.period + 1).is_err(), "loads only at its period");
+                        assert!(k.load(&bytes(&p.key), at(p.period + 1)).is_err(), "loads only at its period");
                         key = k.evolve(&key).unwrap();
                     }
                 }
@@ -254,10 +260,10 @@ fn keys_signatures_loading_and_evolution_byte_for_byte() {
                     assert_eq!(key.period(), p.period);
                     assert_eq!(hex::encode(&key.to_bytes()), p.key, "cardano key at {}", p.period);
                     assert_eq!(hex::encode(&k.sign(&key, &message)), p.signature, "cardano sig at {}", p.period);
-                    let loaded = k.load(&bytes(&p.key), p.period).unwrap();
+                    let loaded = k.load(&bytes(&p.key), at(p.period)).unwrap();
                     assert_eq!(hex::encode(&k.sign(&loaded, &message)), p.signature);
                     if p.period != last {
-                        assert!(k.load(&bytes(&p.key), p.period + 1).is_err(), "loads only at its period");
+                        assert!(k.load(&bytes(&p.key), at(p.period + 1)).is_err(), "loads only at its period");
                         key = k.evolve(&key).unwrap();
                     }
                 }
@@ -342,8 +348,11 @@ fn cardano_sum6_observations() {
         .iter()
         .filter_map(|o| {
             let (root, period, msg, sig) = mutate(&originals[&o[0]], &o[1]);
-            let verdict =
-                if CardanoSumKes::SUM6.verify(&root, period, &msg, &sig) == Ok(true) { "VERIFIED" } else { "REJECTED" };
+            let verdict = if CardanoSumKes::SUM6.verify(&root, at(period), &msg, &sig) == Ok(true) {
+                "VERIFIED"
+            } else {
+                "REJECTED"
+            };
             (verdict != o[2]).then(|| format!("{} {}: expected {}, got {verdict}", o[0], o[1], o[2]))
         })
         .collect();
@@ -378,6 +387,15 @@ fn cardano_keys_load_at_their_period_and_layouts_match() {
     assert_eq!(
         sum6.load(&k0.to_bytes(), 64).unwrap_err(),
         KesError::PeriodOutOfRange { period: 64, first: 0, total: 64 }
+    );
+    // a negative period is the caller's integer as given, as the reference's Long is
+    assert_eq!(
+        sum6.load(&k0.to_bytes(), -1).unwrap_err(),
+        KesError::PeriodOutOfRange { period: -1, first: 0, total: 64 }
+    );
+    assert_eq!(
+        sum6.verify(&[0; 32], i64::MIN, &[], &[0; 448]),
+        Err(KesError::PeriodOutOfRange { period: i64::MIN, first: 0, total: 64 })
     );
     // evolving forward, the first period allowed is the key's own
     assert_eq!(sum6.evolve_to(&k40, 39).unwrap_err(), KesError::PeriodOutOfRange { period: 39, first: 40, total: 64 });

@@ -446,13 +446,13 @@ def point_result(r: Ok[bytes] | Err[object]) -> Json:
 
 
 def test_bn254_add_mul_and_pairing() -> None:
-    assert len(ZK["add"]) == 20
+    assert len(ZK["add"]) == 21
     for c in ZK["add"]:
         assert point_result(bn254_add(bytes.fromhex(c["a"]), bytes.fromhex(c["b"]))) == c["result"], c["name"]
-    assert len(ZK["mul"]) == 23
+    assert len(ZK["mul"]) == 24
     for c in ZK["mul"]:
         assert point_result(bn254_mul(bytes.fromhex(c["point"]), bytes.fromhex(c["scalar"]))) == c["result"], c["name"]
-    assert len(ZK["pairing"]) == 21
+    assert len(ZK["pairing"]) == 22
     for c in ZK["pairing"]:
         got = bn254_pairing([(bytes.fromhex(p["g1"]), bytes.fromhex(p["g2"])) for p in c["pairs"]])
         assert ({"value": got.value} if isinstance(got, Ok) else refusal(got.error)) == c["result"], c["name"]

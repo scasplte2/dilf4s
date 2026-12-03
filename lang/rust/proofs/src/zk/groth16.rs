@@ -110,8 +110,16 @@ fn in_fr(x: &[u8; WORD_BYTES]) -> bool {
     x < &R
 }
 
-/// Verifies `proof` for `inputs` (each 32 bytes big-endian, below `r`) under `vk`.
-pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> Result<(), Groth16Error> {
+/// A proof that passed its own checks: `-A`'s encoding, and `B`'s and `C`'s bytes, not yet decoded.
+struct Parsed<'a> {
+    neg_a: [u8; G1_BYTES],
+    b: &'a [u8],
+    c: &'a [u8],
+}
+
+/// A proof's own checks, in zk.md section 2's order: its width, an identity among `A`, `B` and `C`, then `A`'s
+/// coordinates canonical (negating `A` needs them).
+fn parse(proof: &[u8]) -> Result<Parsed<'_>, Groth16Error> {
     let proof: &[u8; PROOF_BYTES] =
         proof.try_into().map_err(|_| wrong_width(Groth16Subject::Proof, PROOF_BYTES, proof.len()))?;
     let (a, rest) = proof.split_at(G1_BYTES);
@@ -121,8 +129,20 @@ pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> R
             return Err(invalid(Groth16InvalidReason::Identity { point }));
         }
     }
-    // A's coordinates are read before the inputs are checked, as negating A needs them
-    let a = decode_coordinates(a)?;
+    Ok(Parsed { neg_a: decode_coordinates(a)?, b, c })
+}
+
+/// A proof's own checks (zk.md section 2, steps 1 to 3), which come before any input is read: its width, an identity
+/// among `A`, `B` and `C`, and `A`'s coordinates canonical. A binding that reads the inputs itself (their number, then
+/// each one's width) makes these first, as [`verify`] does.
+pub fn check_proof(proof: &[u8]) -> Result<(), Groth16Error> {
+    parse(proof).map(|_| ())
+}
+
+/// Verifies `proof` for `inputs` (each 32 bytes big-endian, below `r`) under `vk`.
+pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> Result<(), Groth16Error> {
+    // the proof's own checks before the inputs': negating A needs A's coordinates
+    let Parsed { neg_a: a, b, c } = parse(proof)?;
     if inputs.len() != vk.public_inputs() {
         return Err(malformed(Groth16MalformedReason::InputCount {
             expected: width(vk.public_inputs()),

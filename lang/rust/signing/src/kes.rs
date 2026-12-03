@@ -56,15 +56,19 @@ fn malformed(subject: KesSubject, expected: usize, actual: usize) -> KesError {
     }
 }
 
-/// `PeriodOutOfRange`: `period` is outside `[first, total)`. The schema holds the caller's period as a signed 64-bit
-/// integer (the reference's `Long`): one past `i64::MAX` is reported as `i64::MAX`, past every `total` too.
-fn out_of_range(period: u64, first: u64, total: u64) -> KesError {
-    KesError::PeriodOutOfRange { period: i64::try_from(period).unwrap_or(i64::MAX), first, total }
+/// A caller's period (a signed 64-bit integer, the reference's `Long`) within `[first, total)`, as the key's, or
+/// `PeriodOutOfRange` naming it as given.
+fn period_in(period: i64, first: u64, total: u64) -> Result<u64, KesError> {
+    u64::try_from(period).ok().filter(|p| *p >= first && *p < total).ok_or(KesError::PeriodOutOfRange {
+        period,
+        first,
+        total,
+    })
 }
 
-/// `period` within `[0, total)`.
-fn check_period(period: u64, total: u64) -> Result<(), KesError> {
-    if period < total { Ok(()) } else { Err(out_of_range(period, 0, total)) }
+/// A caller's period within `[0, total)`.
+fn check_period(period: i64, total: u64) -> Result<u64, KesError> {
+    period_in(period, 0, total)
 }
 
 /// The Merkle-tree algorithms over one hash, shared by the sum and product compositions.
@@ -163,14 +167,14 @@ impl KesSum {
     }
 
     /// Verification of `signature` on `message` at `period` under the root `vk`.
-    pub fn verify(&self, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
+    pub fn verify(&self, vk: &[u8], period: i64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
         if vk.len() != self.ops.n() {
             return Err(malformed(KesSubject::VerifyingKey, self.ops.n(), vk.len()));
         }
         if signature.len() != self.signature_length() {
             return Err(malformed(KesSubject::Signature, self.signature_length(), signature.len()));
         }
-        check_period(period, self.total_periods())?;
+        let period = check_period(period, self.total_periods())?;
         Ok(self.ops.verify(vk, self.height, period, message, signature))
     }
 }
@@ -241,14 +245,14 @@ impl KesProduct {
 
     /// Verification: `superSig` over `productHash(subRoot)` at `t_sup` under `vk`, then `subSig` over the message at
     /// `t_sub` under `subRoot`.
-    pub fn verify(&self, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
+    pub fn verify(&self, vk: &[u8], period: i64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
         if vk.len() != self.ops.n() {
             return Err(malformed(KesSubject::VerifyingKey, self.ops.n(), vk.len()));
         }
         if signature.len() != self.signature_length() {
             return Err(malformed(KesSubject::Signature, self.signature_length(), signature.len()));
         }
-        check_period(period, self.total_periods())?;
+        let period = check_period(period, self.total_periods())?;
         let (super_sig, rest) = signature.split_at(self.ops.signature_length(self.super_height));
         let (sub_root, sub_sig) = rest.split_at(self.ops.n());
         let t_sup = period.checked_shr(self.sub_height).unwrap_or(0);
@@ -309,14 +313,14 @@ impl CardanoSumKes {
     }
 
     /// Verification of `signature` by the root key `vk` at `period` (`verifyKES`).
-    pub fn verify(&self, vk: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
+    pub fn verify(&self, vk: &[u8], period: i64, message: &[u8], signature: &[u8]) -> Result<bool, KesError> {
         if vk.len() != 32 {
             return Err(malformed(KesSubject::VerifyingKey, 32, vk.len()));
         }
         if signature.len() != self.signature_length() {
             return Err(malformed(KesSubject::Signature, self.signature_length(), signature.len()));
         }
-        check_period(period, self.total_periods())?;
+        let period = check_period(period, self.total_periods())?;
         Ok(cardano_verify(vk, self.depth, period, message, signature))
     }
 }
@@ -363,7 +367,7 @@ mod signing {
 
     use super::{
         CardanoSumKes, KesProduct, KesSum, Ops, SEED_TAG, blake, cardano_sk_len, check_period, encoded_length, half,
-        malformed, out_of_range, tagged,
+        malformed, period_in, tagged,
     };
     use crate::ed25519;
     use crate::error::{KesError, KesInconsistency, KesKeyPart, KesSubject, KesTree};
@@ -578,11 +582,11 @@ mod signing {
         }
 
         /// Loads an encoded key at `period`, checking every leaf, seed state and stored root.
-        pub fn load(&self, raw: &[u8], period: u64) -> Result<SumKey, KesError> {
+        pub fn load(&self, raw: &[u8], period: i64) -> Result<SumKey, KesError> {
             if raw.len() != self.key_length() {
                 return Err(malformed(KesSubject::SigningKey, self.key_length(), raw.len()));
             }
-            check_period(period, self.total_periods())?;
+            let period = check_period(period, self.total_periods())?;
             Ok(SumKey { tree: self.ops.decode(raw, self.height, period, None)?, period })
         }
 
@@ -604,10 +608,8 @@ mod signing {
         }
 
         /// The key at `target` (at or after the key's period), evolving one period at a time.
-        pub fn evolve_to(&self, key: &SumKey, target: u64) -> Result<SumKey, KesError> {
-            if target < key.period || target >= self.total_periods() {
-                return Err(out_of_range(target, key.period, self.total_periods()));
-            }
+        pub fn evolve_to(&self, key: &SumKey, target: i64) -> Result<SumKey, KesError> {
+            let target = period_in(target, key.period, self.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
                 k = self.evolve(&k)?;
@@ -711,11 +713,11 @@ mod signing {
         }
 
         /// Loads an encoded key at `period`; also checks that `superSig` certifies the sub tree.
-        pub fn load(&self, raw: &[u8], period: u64) -> Result<ProductKey, KesError> {
+        pub fn load(&self, raw: &[u8], period: i64) -> Result<ProductKey, KesError> {
             if raw.len() != self.key_length() {
                 return Err(malformed(KesSubject::SigningKey, self.key_length(), raw.len()));
             }
-            check_period(period, self.total_periods())?;
+            let period = check_period(period, self.total_periods())?;
             let t_sup = period.checked_shr(self.sub_height).unwrap_or(0);
             let t_sub = period.checked_rem(self.sub_periods()).unwrap_or(0);
             let (sup_raw, rest) = raw.split_at(encoded_length(self.ops, self.super_height));
@@ -737,10 +739,8 @@ mod signing {
         }
 
         /// The key at `target` (at or after the key's period), evolving one period at a time.
-        pub fn evolve_to(&self, key: &ProductKey, target: u64) -> Result<ProductKey, KesError> {
-            if target < key.period || target >= self.total_periods() {
-                return Err(out_of_range(target, key.period, self.total_periods()));
-            }
+        pub fn evolve_to(&self, key: &ProductKey, target: i64) -> Result<ProductKey, KesError> {
+            let target = period_in(target, key.period, self.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
                 k = self.evolve(&k)?;
@@ -878,11 +878,11 @@ mod signing {
         }
 
         /// Loads a raw key at the period the caller knows it to be at.
-        pub fn load(&self, raw: &[u8], period: u64) -> Result<CardanoKey, KesError> {
+        pub fn load(&self, raw: &[u8], period: i64) -> Result<CardanoKey, KesError> {
             if raw.len() != self.signing_key_length() {
                 return Err(malformed(KesSubject::SigningKey, self.signing_key_length(), raw.len()));
             }
-            check_period(period, self.total_periods())?;
+            let period = check_period(period, self.total_periods())?;
             cardano_check(raw, self.depth, period)?;
             Ok(CardanoKey { tree: Zeroizing::new(raw.to_vec()), period })
         }
@@ -905,10 +905,8 @@ mod signing {
         }
 
         /// The key at `target` (at or after the key's period), evolving one period at a time.
-        pub fn evolve_to(&self, key: &CardanoKey, target: u64) -> Result<CardanoKey, KesError> {
-            if target < key.period || target >= self.total_periods() {
-                return Err(out_of_range(target, key.period, self.total_periods()));
-            }
+        pub fn evolve_to(&self, key: &CardanoKey, target: i64) -> Result<CardanoKey, KesError> {
+            let target = period_in(target, key.period, self.total_periods())?;
             let mut k = key.clone();
             while k.period < target {
                 k = self.evolve(&k)?;

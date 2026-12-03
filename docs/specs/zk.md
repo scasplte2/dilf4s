@@ -19,6 +19,11 @@ BN254 is byte-compatible with the EVM precompiles (EIP-196/197).
   must be on the twist `y² = x³ + 3/(9+i)` **and** in the order-`r` subgroup (`r·Q = O`).
 - **Pairing.** The optimal ate pairing; a product of pairings is checked with one final exponentiation.
 
+**Order.** An operation with several faults is refused for the first met: every argument's width first (addition's
+two points, multiplication's point then scalar, each pair's G1 then G2 point in order), then each point in the same
+order, whole: its coordinates below `p`, then on its curve, then for G2 in the subgroup. So a point off the curve
+beside an argument of the wrong width is refused for the width. `zk_v1.json` pins one such row per operation.
+
 ## 2. Groth16
 
 A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.

@@ -28,8 +28,8 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use unicode_normalization::UnicodeNormalization as _;
 
 use crate::boundary::{
-    Answer, Fail, Reads, bytes, bytes_len, call, count, items, mismatch, name, py_bool, py_bytes, py_none, py_str,
-    py_tuple, py_u64, tuple_of, u32_arg, u64_arg, usize_arg, value,
+    Answer, Fail, Reads, bytes, bytes_len, call, count, i64_arg, items, mismatch, name, py_bool, py_bytes, py_none,
+    py_str, py_tuple, py_u64, tuple_of, u32_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -1115,7 +1115,7 @@ impl PyKes {
         call(py, || {
             let mut reads = Reads::default();
             let k = reads.read(key)?;
-            let t = u64_arg(period, "the period")?;
+            let t = i64_arg(period, "the period")?;
             let (m, s) = (reads.read(message)?, reads.read(signature)?);
             let (k, m, s) = (reads.get(&k), reads.get(&m), reads.get(&s));
             let verdict = match &self.0 {
@@ -1146,7 +1146,7 @@ impl PyKes {
     fn load(&self, raw: &Bound<'_, PyAny>, period: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = raw.py();
         call(py, || {
-            let (r, t) = (bytes(raw)?, u64_arg(period, "the period")?);
+            let (r, t) = (bytes(raw)?, i64_arg(period, "the period")?);
             let e = kes_error(py);
             let key = match &self.0 {
                 Construction::Sum(x) => KesSecret::Sum(x.load(&r, t).map_err(e)?),
@@ -1217,7 +1217,7 @@ impl PyKesKey {
     fn evolve_to(&self, target: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = target.py();
         call(py, || {
-            let t = u64_arg(target, "the target period")?;
+            let t = i64_arg(target, "the target period")?;
             self.evolved(py, Some(t))
         })
     }
@@ -1228,7 +1228,7 @@ impl PyKesKey {
 }
 
 impl PyKesKey {
-    fn evolved<'py>(&self, py: Python<'py>, target: Option<u64>) -> Answer<'py> {
+    fn evolved<'py>(&self, py: Python<'py>, target: Option<i64>) -> Answer<'py> {
         let e = kes_error(py);
         let key = match (&self.scheme, &self.key) {
             (Construction::Sum(s), KesSecret::Sum(k)) => {

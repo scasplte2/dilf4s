@@ -23,6 +23,7 @@ use dilf4s_core::codec::Model as _;
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::JlvmSite;
 use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmErrorKind, JlvmOutcome, JlvmValue};
+use dilf4s_core::generated::kes_vectors::KesCheck;
 use dilf4s_core::generated::signing_vectors::SigningVectors;
 use dilf4s_core::json;
 use dilf4s_zk_cases::vectors::{self, Expect, Named, Shows};
@@ -223,17 +224,28 @@ async fn bn254_and_groth16() {
     let cases = vectors::bn254().unwrap();
     // each section of zk_v1.json counted apart, by the case it becomes
     let count = |pick: fn(&Case) -> bool| cases.iter().filter(|n| pick(&n.case)).count();
-    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 20, "bn254: additions");
-    assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 23, "bn254: multiplications");
-    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 21, "bn254: pairings");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 21, "bn254: additions");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 24, "bn254: multiplications");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 22, "bn254: pairings");
     assert_eq!(count(|c| matches!(c, Case::Sp1Groth16 { .. })), 18, "bn254: SP1 Groth16 rows");
-    assert_eq!(cases.len(), 82, "bn254: every row is a case");
+    assert_eq!(cases.len(), 85, "bn254: every row is a case");
     check("bn254", cases, &[SyscallCode::BN254_FP_ADD, SyscallCode::BN254_FP_MUL, SyscallCode::BN254_FP2_MUL]).await;
 }
 
 #[tokio::test]
 async fn kes() {
-    check("kes", vectors::kes().unwrap(), &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
+    let cases = vectors::kes().unwrap();
+    assert_eq!(cases.len(), 50, "kes: 18 period signatures, 24 verify rows and 8 refused parameters rows");
+    // the refusal rows the guest cannot run, counted by check: they need `sign`, or leave nothing to verify
+    let outside = vectors::kes_outside_guest().unwrap();
+    let by = |check: KesCheck| outside.iter().filter(|(c, _)| *c == check).count();
+    assert_eq!(
+        [by(KesCheck::Generate), by(KesCheck::Load), by(KesCheck::Evolve), by(KesCheck::Parameters)],
+        [6, 19, 6, 4],
+        "kes: rows outside the guest, by check"
+    );
+    assert_eq!(outside.len(), 35, "kes: 35 of the 67 refusal rows are outside the guest");
+    check("kes", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
 #[tokio::test]

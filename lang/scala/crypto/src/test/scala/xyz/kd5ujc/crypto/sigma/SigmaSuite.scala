@@ -624,6 +624,19 @@ object SigmaSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Right(true), Sigma.check(dlog(sk1), handProof(dlog(sk1), BigInt(sk1)), msg)))
   }
 
+  pureTest("a mirror-built dlog of another curve's point is a foreign point; x of no point keeps the decoder's refusal") {
+    val foreign = mirrorDlog.fromProduct(Tuple1(GroupElement(CustomNamedCurves.getByName("secp256r1").getG)))
+    expect
+      .same(
+        Left(SigmaError.InvalidPoint(SigmaError.PointRole.PublicKey, Secp256k1Group.DecodeError.ForeignPoint)),
+        Sigma.check(foreign, ByteVector.fill(56)(1), msg)
+      )
+      .and(Secp256k1Group.decode(ByteVector(2) ++ ByteVector.fill(31)(0) :+ 5.toByte) match {
+        case Left(Secp256k1Group.DecodeError.NotOnCurve(cause)) => expect.same(classOf[IllegalArgumentException], cause.getClass)
+        case other                                              => failure(s"expected BouncyCastle's refusal of x = 5, got $other")
+      })
+  }
+
   pureTest("a mirror-built empty connective is rejected by the verifier and the prover; so is a bad threshold") {
     val empty = mirrorAnd.fromProduct(Tuple1(Vector.empty[SigmaProp]))
     val emptyProof = Sigma.challenge(Sigma.fiatShamir(empty, Vector.empty), msg)

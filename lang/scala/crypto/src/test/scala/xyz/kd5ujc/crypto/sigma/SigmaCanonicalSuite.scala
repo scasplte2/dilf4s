@@ -5,7 +5,7 @@ import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.crypto.sigma.SigmaError.{PointRole, PropositionKind, PropositionReason}
 
 import scodec.bits.ByteVector
-import weaver.SimpleIOSuite
+import weaver.{Expectations, SimpleIOSuite}
 
 /**
  * The order in which `SigmaProp.decode` refuses a proposition (docs/specs/sigma.md §3), as the Rust SDK's
@@ -32,7 +32,12 @@ object SigmaCanonicalSuite extends SimpleIOSuite {
 
   private def reason(v: CanonicalValue): Either[SigmaError, Unit] = SigmaProp.decode(v).map(_ => ())
 
-  private val invalidPoint = Left(SigmaError.InvalidPoint(PointRole.PublicKey, Secp256k1Group.DecodeError.NotOnCurve))
+  /** `pk` off the curve, refused for it with BouncyCastle's own refusal retained as the cause. */
+  private def invalidPoint(result: Either[SigmaError, Unit]): Expectations = result match {
+    case Left(SigmaError.InvalidPoint(role, Secp256k1Group.DecodeError.NotOnCurve(cause))) =>
+      expect.same(PointRole.PublicKey, role).and(expect.same(classOf[IllegalArgumentException], cause.getClass))
+    case other => failure(s"expected pk off the curve with the decoder's refusal, got $other")
+  }
 
   /** `n` children, the first `bad` of them with an off-curve point. */
   private def withBadFirst(n: Int, bad: Int): Vector[CanonicalValue] =
@@ -55,15 +60,15 @@ object SigmaCanonicalSuite extends SimpleIOSuite {
       .and(expect.same(tooWide, reason(threshold(0, withBadFirst(256, 1)))))
       .and(expect.same(tooWide, reason(threshold(1, withBadFirst(256, 1)))))
       // within the width, the children are decoded before the connective's other checks
-      .and(expect.same(invalidPoint, reason(connective("and", withBadFirst(255, 1)))))
-      .and(expect.same(invalidPoint, reason(threshold(0, withBadFirst(2, 1)))))
+      .and(invalidPoint(reason(connective("and", withBadFirst(255, 1)))))
+      .and(invalidPoint(reason(threshold(0, withBadFirst(2, 1)))))
       .and(expect.same(Left(SigmaError.InvalidProposition(PropositionReason.EmptyChildren)), reason(connective("and", Vector.empty))))
   }
 
   pureTest("the 4097th leaf is refused before its points are decoded") {
     expect
       .same(Right(()), reason(grouped(16, 255, dlog(generator))))
-      .and(expect.same(invalidPoint, reason(grouped(32, 128, dlog(offCurve)))))
+      .and(invalidPoint(reason(grouped(32, 128, dlog(offCurve)))))
       .and(expect.same(Right(()), reason(grouped(32, 128, dlog(generator)))))
       .and(expect.same(tooMany, reason(grouped(17, 241, dlog(generator)))))
       .and(expect.same(tooMany, reason(grouped(17, 241, dlog(offCurve)))))
@@ -80,7 +85,7 @@ object SigmaCanonicalSuite extends SimpleIOSuite {
     def chain(leaf: CanonicalValue) = (1 to SigmaProp.MaxDepth).foldLeft(leaf)((c, _) => connective("and", Vector(c)))
     expect
       .same(Left(SigmaError.InvalidProposition(PropositionReason.Depth(64))), reason(chain(dlog(generator))))
-      .and(expect.same(invalidPoint, reason(chain(dlog(offCurve)))))
+      .and(invalidPoint(reason(chain(dlog(offCurve)))))
   }
 
   /**

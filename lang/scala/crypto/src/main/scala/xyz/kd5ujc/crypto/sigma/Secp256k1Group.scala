@@ -40,8 +40,14 @@ object Secp256k1Group {
     /** `x` is not below the field modulus. */
     case CoordinateRange
 
-    /** `x` is not the x-coordinate of a point of secp256k1 (or a point built around the constructor is not one). */
-    case NotOnCurve
+    /** `x` is not the x-coordinate of a point of secp256k1: BouncyCastle refused to decompress it, its refusal retained. */
+    case NotOnCurve(cause: Throwable)
+
+    /**
+     * An element built around the constructor (a product mirror) whose point is not one of secp256k1's; on the wire,
+     * `NotOnCurve`. Bytes never decode to one.
+     */
+    case ForeignPoint
 
     /** The point decoded re-encodes to other bytes: a check of the decoder's own result. */
     case NonCanonicalEncoding
@@ -50,7 +56,8 @@ object Secp256k1Group {
       case Width(expected, actual) => s"a group element is $expected bytes, got $actual"
       case InvalidPrefix(_)        => "a group element is compressed: prefix 02 or 03"
       case CoordinateRange         => "not a point of secp256k1: x is not below the field modulus"
-      case NotOnCurve              => "not a point of secp256k1"
+      case NotOnCurve(_)           => "not a point of secp256k1"
+      case ForeignPoint            => "not a point of secp256k1"
       case NonCanonicalEncoding    => "not the canonical encoding of a point"
     }
   }
@@ -62,7 +69,8 @@ object Secp256k1Group {
       case Width(expected, actual) => wire.GroupDecodeReason.Width(expected, actual)
       case InvalidPrefix(actual)   => wire.GroupDecodeReason.InvalidPrefix(actual)
       case CoordinateRange         => wire.GroupDecodeReason.CoordinateRange
-      case NotOnCurve              => wire.GroupDecodeReason.NotOnCurve
+      case NotOnCurve(_)           => wire.GroupDecodeReason.NotOnCurve
+      case ForeignPoint            => wire.GroupDecodeReason.NotOnCurve
       case NonCanonicalEncoding    => wire.GroupDecodeReason.NonCanonicalEncoding
     }
   }
@@ -97,7 +105,7 @@ object Secp256k1Group {
     else
       Either
         .catchNonFatal(curve.getCurve.decodePoint(b.toArray).normalize())
-        .leftMap(_ => DecodeError.NotOnCurve)
+        .leftMap(DecodeError.NotOnCurve(_))
         .map(GroupElement(_))
         .filterOrElse(_.bytes == b, DecodeError.NonCanonicalEncoding)
 

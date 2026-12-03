@@ -335,12 +335,7 @@ pub fn kes() -> Result<Vec<Named>, Error> {
             out.push(named(format!("kes {i} period {}", p.period), case, Expect::Output(Output::Bool(true))));
         }
     }
-    let in_guest = |c: &&KesRefusal| match c.check {
-        KesCheck::Verify => true,
-        KesCheck::Parameters => c.outcome != KesOutcome::Accepted,
-        KesCheck::Generate | KesCheck::Load | KesCheck::Evolve => false,
-    };
-    for c in v.refusals.iter().filter(in_guest) {
+    for c in v.refusals.iter().filter(|c| in_guest(c)) {
         let expect = match &c.outcome {
             KesOutcome::Accepted => Expect::Output(Output::Bool(true)),
             KesOutcome::Rejected => Expect::Output(Output::Bool(false)),
@@ -357,6 +352,23 @@ pub fn kes() -> Result<Vec<Named>, Error> {
         out.push(named(format!("kes refusal {:?} {:?} {}", c.construction, c.check, c.name), case, expect));
     }
     Ok(out)
+}
+
+/// Whether the guest runs a `kes_v1.json` refusal row: a verification, or parameters that are refused.
+fn in_guest(c: &KesRefusal) -> bool {
+    match c.check {
+        KesCheck::Verify => true,
+        KesCheck::Parameters => c.outcome != KesOutcome::Accepted,
+        KesCheck::Generate | KesCheck::Load | KesCheck::Evolve => false,
+    }
+}
+
+/// The `kes_v1.json` refusal rows the guest does not run, each by its check and name: generating, loading and evolving
+/// need the `sign` feature, which the guest does not link, and accepted parameters leave nothing to verify. Native
+/// tests (`lang/rust/signing/tests/kes_vectors.rs`) check each one's outcome.
+pub fn kes_outside_guest() -> Result<Vec<(KesCheck, String)>, Error> {
+    let v: KesVectors = load("kes_v1.json")?;
+    Ok(v.refusals.iter().filter(|c| !in_guest(c)).map(|c| (c.check, c.name.clone())).collect())
 }
 
 /// Every call of `sigma_refusals_v1.json`: the proposition's canonical CBOR, its proof and message, by kind.

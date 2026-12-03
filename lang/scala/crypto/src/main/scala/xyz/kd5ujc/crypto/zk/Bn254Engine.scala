@@ -29,18 +29,25 @@ object Bn254Engine {
   private def width(b: ByteVector, n: Long, encoding: ZkError.Encoding): Either[ZkError, ByteVector] =
     Either.cond(b.size == n, b, ZkError.Malformed(ZkError.MalformedReason.Width(encoding, n, b.size)))
 
-  /** The pure-Scala implementation ([[Bn254]]): the reference the native engine is checked against. Slow. */
+  /**
+   * The pure-Scala implementation ([[Bn254]]): the reference the native engine is checked against. Slow. Every
+   * argument's width is checked before any point is decoded (docs/specs/zk.md section 1), as the gnark engine must.
+   */
   val reference: Bn254Engine = new Bn254Engine {
     def add(a: ByteVector, b: ByteVector): Either[ZkError, ByteVector] =
-      (Bn254.decodeG1(a), Bn254.decodeG1(b)).mapN((p, q) => Bn254.encodeG1(Bn254.addG1(p, q)))
+      (width(a, 64, ZkError.Encoding.G1Point), width(b, 64, ZkError.Encoding.G1Point)).tupled.flatMap {
+        case (x, y) => (Bn254.decodeG1(x), Bn254.decodeG1(y)).mapN((p, q) => Bn254.encodeG1(Bn254.addG1(p, q)))
+      }
 
     def mul(p: ByteVector, k: ByteVector): Either[ZkError, ByteVector] =
-      (Bn254.decodeG1(p), width(k, 32, ZkError.Encoding.Scalar)).mapN((q, s) =>
-        Bn254.encodeG1(Bn254.mulG1(q, BigInt(1, s.toArray).mod(Bn254.R)))
-      )
+      (width(p, 64, ZkError.Encoding.G1Point), width(k, 32, ZkError.Encoding.Scalar)).tupled.flatMap {
+        case (x, s) => Bn254.decodeG1(x).map(q => Bn254.encodeG1(Bn254.mulG1(q, BigInt(1, s.toArray).mod(Bn254.R))))
+      }
 
     def pairing(pairs: Vector[(ByteVector, ByteVector)]): Either[ZkError, Boolean] =
-      pairs.traverse { case (g1, g2) => (Bn254.decodeG1(g1), Bn254.decodeG2(g2)).tupled }.map(Bn254.pairingProductIsOne)
+      pairs.traverse { case (g1, g2) => (width(g1, 64, ZkError.Encoding.G1Point), width(g2, 128, ZkError.Encoding.G2Point)).tupled }
+        .flatMap(_.traverse { case (g1, g2) => (Bn254.decodeG1(g1), Bn254.decodeG2(g2)).tupled })
+        .map(Bn254.pairingProductIsOne)
   }
 
   /**

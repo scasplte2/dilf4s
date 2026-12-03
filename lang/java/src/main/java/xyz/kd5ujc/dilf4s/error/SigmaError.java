@@ -272,6 +272,7 @@ public sealed interface SigmaError
       GroupDecodeReason.InvalidPrefix,
       GroupDecodeReason.CoordinateRange,
       GroupDecodeReason.NotOnCurve,
+      GroupDecodeReason.ForeignPoint,
       GroupDecodeReason.NonCanonicalEncoding {
 
     /**
@@ -292,8 +293,18 @@ public sealed interface SigmaError
     /** {@code x} is not below the field modulus. */
     record CoordinateRange() implements GroupDecodeReason {}
 
-    /** {@code x} is not the x-coordinate of a point of secp256k1. */
-    record NotOnCurve() implements GroupDecodeReason {}
+    /**
+     * {@code x} is not the x-coordinate of a point of secp256k1: the decoder refused to decompress it.
+     *
+     * @param cause the decoder's refusal, retained
+     */
+    record NotOnCurve(Throwable cause) implements GroupDecodeReason {}
+
+    /**
+     * An element built around the reference's constructor whose point is not one of secp256k1's; on the wire, {@code
+     * NotOnCurve}. Bytes never decode to one.
+     */
+    record ForeignPoint() implements GroupDecodeReason {}
 
     /** The point decoded re-encodes to other bytes. */
     record NonCanonicalEncoding() implements GroupDecodeReason {}

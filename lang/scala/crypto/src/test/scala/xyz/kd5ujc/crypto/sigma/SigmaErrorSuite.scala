@@ -2,8 +2,9 @@ package xyz.kd5ujc.crypto.sigma
 
 import scala.compiletime.testing.{ErrorKind, typeCheckErrors}
 
-import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind, WireProjection}
 import xyz.kd5ujc.crypto.sigma.SigmaError.{PointRole, PropositionReason}
+import xyz.kd5ujc.models.crypto_errors
 
 import scodec.bits.ByteVector
 import weaver.FunSuite
@@ -22,6 +23,13 @@ object SigmaErrorSuite extends FunSuite {
         } yield SigmaProp.decode(value)
         acc.and(expect.same(Right(Left(SigmaError.InvalidPoint(PointRole.PublicKey, cause))), result))
     }
+  }
+
+  test("a decoder's refusal and a foreign point are both NotOnCurve on the wire; the cause stays native") {
+    val view = WireProjection[Secp256k1Group.DecodeError, crypto_errors.GroupDecodeReason]
+    expect
+      .same(crypto_errors.GroupDecodeReason.NotOnCurve, view.wire(Secp256k1Group.DecodeError.NotOnCurve(new IllegalArgumentException)))
+      .and(expect.same(crypto_errors.GroupDecodeReason.NotOnCurve, view.wire(Secp256k1Group.DecodeError.ForeignPoint)))
   }
 
   test("proposition refusals distinguish identity, wrong field type and threshold bounds") {
@@ -49,7 +57,7 @@ object SigmaErrorSuite extends FunSuite {
     val accepted = List(
       typeCheckErrors("import xyz.kd5ujc.crypto.sigma.*; SigmaError.InvalidProposition(SigmaError.PropositionReason.EmptyChildren)"),
       typeCheckErrors(
-        "import xyz.kd5ujc.crypto.sigma.*; SigmaError.InvalidPoint(SigmaError.PointRole.G, Secp256k1Group.DecodeError.NotOnCurve)"
+        "import xyz.kd5ujc.crypto.sigma.*; SigmaError.InvalidPoint(SigmaError.PointRole.G, Secp256k1Group.DecodeError.ForeignPoint)"
       )
     )
     expect.same(2, accepted.size).and(expect.same(0, accepted.flatten.size))

@@ -280,7 +280,7 @@ public class ProofVectorsTest {
   @Test
   void zk() throws IOException {
     final Value.Map z = file("zk_v1.json");
-    assertEquals(List.of(20, 23, 21, 18), Stream.of("add", "mul", "pairing", "sp1Groth16").map(s -> rows(z, s).size()).toList());
+    assertEquals(List.of(21, 24, 22, 18), Stream.of("add", "mul", "pairing", "sp1Groth16").map(s -> rows(z, s).size()).toList());
     assertAll(Stream.of(
       rows(z, "add").stream().map(r -> (Executable) () -> point(r, Zk.add(hexAt(r, "a"), hexAt(r, "b")))),
       rows(z, "mul").stream().map(r -> (Executable) () -> point(r, Zk.mul(hexAt(r, "point"), hexAt(r, "scalar")))),

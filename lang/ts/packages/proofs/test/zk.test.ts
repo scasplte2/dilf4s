@@ -32,17 +32,17 @@ const ZERO128 = new Uint8Array(128);
 
 describe("zk_v1.json", { timeout: 120_000 }, () => {
   it("every add row", () => {
-    expect(vectors.add.length).toBe(20);
+    expect(vectors.add.length).toBe(21);
     for (const c of vectors.add) expect(outcome(zk.add(bytes(c.a), bytes(c.b))), c.name).toEqual(c.result);
   });
 
   it("every mul row", () => {
-    expect(vectors.mul.length).toBe(23);
+    expect(vectors.mul.length).toBe(24);
     for (const c of vectors.mul) expect(outcome(zk.mul(bytes(c.point), bytes(c.scalar))), c.name).toEqual(c.result);
   });
 
   it("every pairing row", () => {
-    expect(vectors.pairing.length).toBe(21);
+    expect(vectors.pairing.length).toBe(22);
     for (const c of vectors.pairing) {
       const pairs = c.pairs.map((p) => [bytes(p.g1), bytes(p.g2)] as const);
       expect(outcome(zk.pairing(pairs)), c.name).toEqual(c.result);

@@ -479,6 +479,15 @@ pub(crate) fn u64_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<u64, F
         .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from 0 to 2**64 - 1")))
 }
 
+/// An integer that fits 64 bits, signed: for an argument the callee refuses by its value, as the reference's `Long`
+/// is (a KES period); one wider is a `TypeMismatch`.
+pub(crate) fn i64_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<i64, Fail<'py>> {
+    let py = obj.py();
+    int(obj)
+        .and_then(|n| n.extract::<i64>().ok())
+        .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from -2**63 to 2**63 - 1")))
+}
+
 /// A non-negative integer that fits 32 bits.
 pub(crate) fn u32_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<u32, Fail<'py>> {
     let py = obj.py();

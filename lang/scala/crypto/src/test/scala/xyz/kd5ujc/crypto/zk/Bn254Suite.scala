@@ -109,16 +109,11 @@ object Bn254Suite extends IOSuite with Checkers {
         )
         .and(refusals(_.pairing(Vector(offCurve -> g2)))(invalid(PointReason.NotOnCurve(Group.G1)), invalid(offCurveInPairing)))
         .and(refusals(_.pairing(Vector(g1 -> offTwist)))(invalid(PointReason.NotOnCurve(Group.G2)), invalid(offCurveInPairing)))
-        // two faults: the reference decodes each argument in turn, gnark checks every width before it reads a point
+        // two faults: both engines check every width before they read a point (zk.md section 1)
+        .and(same(_.add(offCurve, g1.drop(1)))(malformed(MalformedReason.Width(Encoding.G1Point, 64, 63))))
+        .and(same(_.mul(offCurve, word(2).drop(1)))(malformed(MalformedReason.Width(Encoding.Scalar, 32, 31))))
         .and(
-          refusals(_.add(offCurve, g1.drop(1)))(
-            invalid(PointReason.NotOnCurve(Group.G1)),
-            malformed(MalformedReason.Width(Encoding.G1Point, 64, 63))
-          )
-        )
-        .and(
-          refusals(_.pairing(Vector(offCurve -> g2, g1 -> g2.drop(1))))(
-            invalid(PointReason.NotOnCurve(Group.G1)),
+          same(_.pairing(Vector(offCurve -> g2, g1 -> g2.drop(1))))(
             malformed(MalformedReason.Width(Encoding.G2Point, 128, 127))
           )
         )

@@ -97,6 +97,13 @@ object ZkVectors {
       add("a 63-byte point", g1.drop(1), g1, malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))),
       add("a coordinate equal to p", nonCanonical, g1, malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X))),
       add("a point off the curve", g1, offCurve, invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))),
+      // both widths before either point is decoded
+      add(
+        "a point off the curve, then a 63-byte point",
+        offCurve,
+        g1.drop(1),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))
+      ),
       add("the identity and G", ByteVector.low(64), g1, Right(g1))
     )
 
@@ -107,6 +114,13 @@ object ZkVectors {
     List(
       mul("a 31-byte scalar", g1, word(2).drop(1), malformed(ZkError.MalformedReason.Width(ZkError.Encoding.Scalar, 32, 31))),
       mul("a point off the curve", offCurve, word(2), invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))),
+      // the scalar's width before the point is decoded
+      mul(
+        "a point off the curve and a 31-byte scalar",
+        offCurve,
+        word(2).drop(1),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.Scalar, 32, 31))
+      ),
       mul("r times G is the identity", g1, word(Bn254.R), Right(ByteVector.low(64))),
       // G has order r, so 2^256 - 1 multiplies it as its residue, 5 r below it
       mul(
@@ -131,7 +145,17 @@ object ZkVectors {
       pairing("a G2 point off the twist", Vector(g1 -> offTwist), invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G2))),
       pairing("a G2 point outside the subgroup", Vector(g1 -> nonSubgroup), invalid(ZkError.PointReason.NotInSubgroup)),
       pairing("a G1 point off the curve", Vector(offCurve -> g2), invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))),
-      pairing("a 127-byte G2 point", Vector(g1 -> g2.drop(1)), malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G2Point, 128, 127)))
+      pairing(
+        "a 127-byte G2 point",
+        Vector(g1 -> g2.drop(1)),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G2Point, 128, 127))
+      ),
+      // every pair's widths before any point is decoded
+      pairing(
+        "a G1 point off the curve, then a 127-byte G2 point",
+        Vector(offCurve -> g2, g1 -> g2.drop(1)),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G2Point, 128, 127))
+      )
     )
 
   // ---- SP1 Groth16

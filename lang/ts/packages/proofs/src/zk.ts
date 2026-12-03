@@ -25,26 +25,29 @@ export * as groth16 from "./groth16.js";
 
 const R = bn254.fields.Fr.ORDER;
 
-/** A G1 point from its 64 bytes; anything else is a refusal. */
-function decodeG1(bytes: Uint8Array): Result<G1Point, ZkError | TypeMismatch> {
-  const b = exact(bytes, G1_BYTES, "g1Point");
-  return b.ok ? g1Of(b.value) : b;
-}
-
-/** `a + b` (EIP-196 `ECADD`): `a` decoded first. */
+/** `a + b` (EIP-196 `ECADD`): both widths before either point is decoded (zk.md section 1), then `a`, then `b`. */
 export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const p = decodeG1(a);
+  const x = exact(a, G1_BYTES, "g1Point");
+  if (!x.ok) return x;
+  const y = exact(b, G1_BYTES, "g1Point");
+  if (!y.ok) return y;
+  const p = g1Of(x.value);
   if (!p.ok) return p;
-  const q = decodeG1(b);
+  const q = g1Of(y.value);
   return q.ok ? ok(encodeG1(p.value.add(q.value))) : q;
 }
 
-/** `k * p` (EIP-196 `ECMUL`), for any 256-bit `k`: G1 has prime order `r`, so this is `(k mod r) * p`. */
+/**
+ * `k * p` (EIP-196 `ECMUL`), for any 256-bit `k`: G1 has prime order `r`, so this is `(k mod r) * p`. Both widths are
+ * checked before the point is decoded (zk.md section 1).
+ */
 export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const point = decodeG1(p);
-  if (!point.ok) return point;
+  const x = exact(p, G1_BYTES, "g1Point");
+  if (!x.ok) return x;
   const scalar = exact(k, WORD_BYTES, "scalar");
   if (!scalar.ok) return scalar;
+  const point = g1Of(x.value);
+  if (!point.ok) return point;
   // reduced below r, as multiplyUnsafe requires; zero gives the identity
   return ok(encodeG1(point.value.multiplyUnsafe(word(scalar.value, 0) % R)));
 }
@@ -65,11 +68,18 @@ export function pairing(pairs: readonly (readonly [Uint8Array, Uint8Array])[]): 
     return b === undefined ? err(expectedAt("a [Uint8Array, Uint8Array] pair", i)) : ok([a, b] as const);
   });
   if (!given.ok) return given;
-  const points: (readonly [G1Point, G2Point])[] = [];
+  // every pair's widths, in order, before any point is decoded (zk.md section 1)
+  const sized: (readonly [Uint8Array, Uint8Array])[] = [];
   for (const [a, b] of given.value) {
-    const g1 = typeof a === "number" || a.length !== G1_BYTES ? wrongWidth("g1Point", G1_BYTES, typeof a === "number" ? a : a.length) : g1Of(a);
+    if (typeof a === "number" || a.length !== G1_BYTES) return wrongWidth("g1Point", G1_BYTES, typeof a === "number" ? a : a.length);
+    if (typeof b === "number" || b.length !== G2_BYTES) return wrongWidth("g2Point", G2_BYTES, typeof b === "number" ? b : b.length);
+    sized.push([a, b]);
+  }
+  const points: (readonly [G1Point, G2Point])[] = [];
+  for (const [a, b] of sized) {
+    const g1 = g1Of(a);
     if (!g1.ok) return g1;
-    const g2 = typeof b === "number" || b.length !== G2_BYTES ? wrongWidth("g2Point", G2_BYTES, typeof b === "number" ? b : b.length) : g2Of(b);
+    const g2 = g2Of(b);
     if (!g2.ok) return g2;
     points.push([g1.value, g2.value]);
   }

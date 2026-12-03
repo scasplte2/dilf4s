@@ -69,7 +69,7 @@ object SigmaProp {
    */
   private def statementPoint(field: PointRole, p: GroupElement): Either[SigmaError, GroupElement] =
     Either
-      .cond(Secp256k1Group.isPoint(p), p, SigmaError.InvalidPoint(field, Secp256k1Group.DecodeError.NotOnCurve): SigmaError)
+      .cond(Secp256k1Group.isPoint(p), p, SigmaError.InvalidPoint(field, Secp256k1Group.DecodeError.ForeignPoint): SigmaError)
       .filterOrElse(!_.isIdentity, invalid(PropositionReason.Identity(field)))
 
   private def invalid(reason: PropositionReason): SigmaError = SigmaError.InvalidProposition(reason)

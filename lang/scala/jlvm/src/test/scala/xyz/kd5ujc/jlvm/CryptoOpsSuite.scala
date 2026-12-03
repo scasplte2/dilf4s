@@ -433,6 +433,20 @@ object CryptoOpsSuite extends IOSuite with Checkers {
       import SigmaError.{PointRole, PropositionKind, PropositionReason}
       def proposition(r: PropositionReason) = sigmaRefusal(Op.SigmaVerify)(SigmaError.InvalidProposition(r))
       def point(role:    PointRole, e: Secp256k1Group.DecodeError) = sigmaRefusal(Op.SigmaVerify)(SigmaError.InvalidPoint(role, e))
+      // x of no point: refused for it, with BouncyCastle's own refusal retained as the cause
+      def noPoint(role: PointRole, result: Either[JlvmError, CanonicalValue]) = result match {
+        case Left(
+              JlvmError.Crypto(
+                Op.SigmaVerify,
+                JlvmError.CryptoReason.Refused(
+                  CryptoCause.Sigma(SigmaError.InvalidPoint(r, Secp256k1Group.DecodeError.NotOnCurve(cause))),
+                  JlvmError.Role.Argument
+                )
+              )
+            ) =>
+          expect.same(role, r).and(expect.same(classOf[IllegalArgumentException], cause.getClass))
+        case other => failure(s"expected $role off the curve with the decoder's refusal, got $other")
+      }
       expect
         .same(Right(False), p(leaf, 56))
         .and(expect.same(proposition(PropositionReason.EmptyChildren), p("""{"type": "or", "children": []}""", 24)))
@@ -453,16 +467,8 @@ object CryptoOpsSuite extends IOSuite with Checkers {
             p(s"""{"type": "dlog", "pk": "$G", "children": [$leaf]}""", 56)
           )
         )
-        .and(
-          expect
-            .same(point(PointRole.PublicKey, Secp256k1Group.DecodeError.NotOnCurve), p(s"""{"type": "dlog", "pk": "$offCurve"}""", 56))
-        )
-        .and(
-          expect.same(
-            point(PointRole.G, Secp256k1Group.DecodeError.NotOnCurve),
-            p(s"""{"type": "dhtuple", "g": "$offCurve", "h": "$G", "u": "$G", "v": "$G"}""", 56)
-          )
-        )
+        .and(noPoint(PointRole.PublicKey, p(s"""{"type": "dlog", "pk": "$offCurve"}""", 56)))
+        .and(noPoint(PointRole.G, p(s"""{"type": "dhtuple", "g": "$offCurve", "h": "$G", "u": "$G", "v": "$G"}""", 56)))
         .and(expect.same(proposition(PropositionReason.UnknownType), p(s"""{"type": "xor", "children": [$leaf]}""", 56)))
         .and(expect.same(proposition(PropositionReason.Threshold(0, 1)), p(s"""{"type": "threshold", "k": 0, "children": [$leaf]}""", 80)))
         .and(expect.same(proposition(PropositionReason.Threshold(2, 1)), p(s"""{"type": "threshold", "k": 2, "children": [$leaf]}""", 32)))

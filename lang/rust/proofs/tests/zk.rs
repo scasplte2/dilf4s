@@ -39,7 +39,7 @@ fn point(r: Result<[u8; 64], ZkError>) -> ZkPointResult {
 #[test]
 fn add() {
     let v = vectors();
-    assert_eq!(v.add.len(), 20);
+    assert_eq!(v.add.len(), 21);
     for c in v.add {
         assert_eq!(point(zk::add(&bytes(&c.a), &bytes(&c.b))), c.result, "{}", c.name);
     }
@@ -48,7 +48,7 @@ fn add() {
 #[test]
 fn mul() {
     let v = vectors();
-    assert_eq!(v.mul.len(), 23);
+    assert_eq!(v.mul.len(), 24);
     for c in v.mul {
         assert_eq!(point(zk::mul(&bytes(&c.point), &bytes(&c.scalar))), c.result, "{}", c.name);
     }
@@ -57,7 +57,7 @@ fn mul() {
 #[test]
 fn pairing() {
     let v = vectors();
-    assert_eq!(v.pairing.len(), 21);
+    assert_eq!(v.pairing.len(), 22);
     for c in v.pairing {
         let owned: Vec<(Vec<u8>, Vec<u8>)> = c.pairs.iter().map(|p| (bytes(&p.g1), bytes(&p.g2))).collect();
         let pairs: Vec<(&[u8], &[u8])> = owned.iter().map(|(a, b)| (a.as_slice(), b.as_slice())).collect();
