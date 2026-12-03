@@ -1,4 +1,4 @@
-;# import jlvm-vectors as jv
+;# import zk-jlvm as zk
 ; Schema of shared/vectors/zk_jlvm_v1.json (conformance vectors for docs/specs/zk-jlvm.md). Each call is a row of
 ; jlvm_v1.json, by name, with its program and data as JSON surface text, its host bindings (each JSON surface text)
 ; and its gas limit; its statement (zk-jlvm.cddl, with digests as hex); and the public values the SP1 guest commits
@@ -38,7 +38,7 @@ zk-jlvm-statement-hex = {
   "outcome": zk-jlvm-outcome-hex,
 }
 
-zk-jlvm-outcome-hex = zk-jlvm-result-hex / jv.jlvm-error
+zk-jlvm-outcome-hex = zk-jlvm-result-hex / zk.zk-jlvm-error
 
 zk-jlvm-result-hex = { "result": hex }
 

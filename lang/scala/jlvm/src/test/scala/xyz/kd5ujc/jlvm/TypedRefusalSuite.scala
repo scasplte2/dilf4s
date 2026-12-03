@@ -152,8 +152,14 @@ object TypedRefusalSuite extends FunSuite {
 
   test("path parsing returns an exact structured refusal") {
     expect
-      .same(Left(JlvmError.Malformed(MalformedReason.EmptyPathSegment(Preview.of("a..b")))), VarRef.parse("a..b"))
-      .and(expect.same(Left(JlvmError.Malformed(MalformedReason.EmptyBindingName(Preview.of("$")))), VarRef.parse("$")))
+      .same(Left(PathRefusal.EmptyPathSegment(Preview.of("a..b"))), VarRef.parse("a..b"))
+      .and(expect.same(Left(PathRefusal.EmptyBindingName(Preview.of("$"))), VarRef.parse("$")))
+      .and(
+        expect.same(
+          Left(JlvmError.Malformed(MalformedReason.VarPath(PathRefusal.EmptyBindingName(Preview.of("$"))))),
+          VarRef.parsed("$")
+        )
+      )
   }
 
   test("canonical input failures retain their cause") {

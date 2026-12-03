@@ -219,7 +219,7 @@ object ProofOpsSuite extends IOSuite {
         )
         .and(
           expect.same(
-            Left(JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(Role.Head))),
+            Left(JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(TreeHead.Head))),
             call(f.jlvm, Op.MerkleVerify, m("root" -> CBytes(ByteVector(1))), CBytes(leaves(2)), proof)
           )
         )
@@ -282,14 +282,14 @@ object ProofOpsSuite extends IOSuite {
         // a mode of the right shape but an impossible width is the trie's own key refusal, with the width and its limit
         .and(
           expect.same(
-            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(0, 1024))))),
+            Left(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.KeyReason.FixedWidth(0, 1024)))),
             call(f.jlvm, Op.TrieVerify, m("fixed" -> CInt(0)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
           )
         )
         .and(
           expect.same(
             Left(
-              JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.InvalidKey(TrieError.KeyReason.VariableWidth(65536, 65535))))
+              JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.KeyReason.VariableWidth(65536, 65535)))
             ),
             call(f.jlvm, Op.TrieVerify, m("variable" -> CInt(65536)), CBytes(trie.root.bytes), CBytes(key), bytes, trieProof)
           )

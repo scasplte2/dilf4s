@@ -635,7 +635,7 @@ object JlvmVectorsSuite extends IOSuite {
                 )
               )
             ),
-            Left(JlvmError.Malformed(JlvmError.MalformedReason.EmptyPathSegment(Preview.of("a..b")))),
+            Left(JlvmError.Malformed(JlvmError.MalformedReason.VarPath(JlvmError.PathRefusal.EmptyPathSegment(Preview.of("a..b"))))),
             Left(JlvmError.Limit(JlvmError.LimitReason.ProgramSize(Program.MaxSize))),
             Right(())
           ),

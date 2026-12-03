@@ -1,65 +1,72 @@
 ;# import jlvm as jlvm
+;# import codec-errors as codec
 ;# import crypto-errors as crypto
 ;# import hash-errors as hash
 ;# import proofs-errors as proofs
 ; The JLVM's error family (docs/specs/jlvm.md section 3; conformance.md sections 1 and 6), defined as crypto-errors.cddl
 ; defines the crypto families: `jlvm-error` is a choice of maps, each led by a distinct "kind" literal, and
-; `jlvm-error-kind` lists the same kinds in the same order. The reference and the Rust SDK evaluate programs with it as
-; their error type (Scala `xyz.kd5ujc.jlvm.JlvmError`, Rust `dilf4s_jlvm::JlvmError`); the TypeScript SDK, which has no
-; evaluator, gets the type and its kinds. Each family has the generated codec every model has.
+; `jlvm-error-kind` lists the same kinds in the same order. The reference projects its native error onto it (Scala
+; `xyz.kd5ujc.jlvm.JlvmError`), the Rust SDK's native error has it as its view (`dilf4s_jlvm::JlvmError::view`), the
+; TypeScript SDK's native error as its wire form (`toWire`). Each family has the generated codec every model has.
 
-; A parse or evaluation failure, reported with the gas it used. The kind, the `op` of the operation-level kinds and a
-; Crypto error's `cause` (its family and that family's kind) are normative (jlvm.md section 3); messages, the cause's
-; own fields and `required` are not.
+; Every reason is typed: which check failed, which part of the program or of an operation's arguments, and the sizes
+; and bounds involved, in the order jlvm.md and conformance.md section 5 ("Decoding order") check them. Sizes, counts,
+; indexes and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`). Caller input is
+; described by its kind, size, position or bit length, or held as a preview, never as itself (conformance.md section 8).
+; A few reasons are an evaluator's own faults, never an input's: no conforming evaluator gives one for any program, and
+; no vector records one (each says so).
+
+; A parse or evaluation failure, reported with the gas it used. Every field is normative (jlvm.md section 3) and the
+; vectors record the whole error; the SP1 statement commits only the kind, the `op` and the cause's family and kind
+; (zk-jlvm.md).
 jlvm-error = {
-  ; Not a program of this language version: bad JSON, an unknown operation (its name previewed in the message), a
-  ; malformed var, an unbound `$name`, too deep or too large.
+  ; Not a program of this language version.
   "kind": "Malformed",
-  ; What was wrong.
-  "message": text //
+  ; Why.
+  "reason": jlvm-malformed-reason //
   ; An operation received a value of the wrong kind.
   "kind": "Type",
-  ; Where it arose (normative).
+  ; Where it arose.
   "op": jlvm-site,
-  ; What was wrong.
-  "message": text //
+  ; Why.
+  "reason": jlvm-type-reason //
   ; An operation received the wrong number of arguments.
   "kind": "Arity",
-  ; Where it arose (normative).
+  ; Where it arose.
   "op": jlvm-site,
-  ; What was wrong.
-  "message": text //
+  ; The counts it takes.
+  "expected": jlvm-argument-count,
+  ; The count it received.
+  "actual": uint .le 9223372036854775807 //
   ; Division by zero, an exponent out of range, a non-terminating rational where text is required.
   "kind": "Arithmetic",
-  ; Where it arose (normative).
+  ; Where it arose.
   "op": jlvm-site,
-  ; What was wrong.
-  "message": text //
+  ; Why.
+  "reason": jlvm-arithmetic-reason //
   ; A value of the right kind outside the operation's domain: malformed hex, an empty separator, a wide integer.
   "kind": "Domain",
-  ; Where it arose (normative).
+  ; Where it arose.
   "op": jlvm-site,
-  ; What was wrong.
-  "message": text //
+  ; Why.
+  "reason": jlvm-domain-reason //
   ; Malformed cryptographic input (a well-formed but invalid proof is false, not an error).
   "kind": "Crypto",
-  ; Where it arose (normative).
+  ; Where it arose.
   "op": jlvm-site,
-  ; What was wrong.
-  "message": text,
-  ; The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
-  ; kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
-  ; except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
+  ; Why: a family's refusal of an argument (Refused), or the operation's own check of its arguments' shape.
+  "reason": jlvm-crypto-reason,
+  ; The typed refusal of the cryptographic family the operation called: present exactly when the reason is Refused;
+  ; absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
+  ; pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
   ? "cause": jlvm-crypto-cause //
-  ; A resource bound: value depth or size, program depth or size.
+  ; A resource bound: value depth or size, program depth or size, a gas limit.
   "kind": "Limit",
-  ; What was wrong.
-  "message": text //
-  ; The gas limit was reached.
+  ; Which bound.
+  "reason": jlvm-limit-reason //
+  ; The gas limit was reached. The gas the evaluation would have needed is informative (jlvm.md section 3), so it is
+  ; no field here: each SDK's native error may keep it.
   "kind": "OutOfGas",
-  ; The gas the evaluation would have used with the refused charge (saturating), summed only as far as it takes to
-  ; pass the limit: informative.
-  "required": uint .le 9223372036854775807,
   ; The limit.
   "available": uint .le 9223372036854775807
 }
@@ -69,6 +76,497 @@ jlvm-error-kind = "Malformed" / "Type" / "Arity" / "Arithmetic" / "Domain" / "Cr
 ; Where an operation-level error arose: an operation, by its own wire name (never an alias), or `var`, the read of a
 ; computed path (jlvm.md section 4.1).
 jlvm-site = jlvm.jlvm-op / "var"
+
+; The argument counts an operation or a special form takes.
+jlvm-argument-count = {
+  ; Exactly this many.
+  "kind": "Exactly",
+  ; The count.
+  "count": uint .le 9223372036854775807 //
+  ; From `min` to `max`, inclusive.
+  "kind": "Between",
+  ; The fewest.
+  "min": uint .le 9223372036854775807,
+  ; The most.
+  "max": uint .le 9223372036854775807 //
+  ; At least `min`.
+  "kind": "AtLeast",
+  ; The fewest.
+  "min": uint .le 9223372036854775807
+}
+
+jlvm-argument-count-kind = "Exactly" / "Between" / "AtLeast"
+
+; Why a text or a canonical form is not a program of this language version (jlvm.md section 1), or why a value has no
+; JSON surface form (`render`).
+jlvm-malformed-reason = {
+  ; The strict JSON parser refused the text, or the CBOR decoder the encoding (a depth past the bound is Limit
+  ; CanonicalDepth instead).
+  "kind": "Canonical",
+  ; The refusal.
+  "cause": codec.canonical-error //
+  ; A value with no JSON rendering within the rendering bound.
+  "kind": "Render",
+  ; The refusal.
+  "cause": codec.render-error //
+  ; A canonical form that is not a program's (jlvm.cddl's jlvm-program): the generated decoder's refusal and where.
+  "kind": "Decode",
+  ; Why.
+  "reason": codec.decode-reason,
+  ; Where: the first 16 steps from the form's root.
+  "path": [0*16 codec.path-segment],
+  ; The whole path's number of steps.
+  "depth": uint .le 9223372036854775807 //
+  ; Text that is not JSON at all.
+  "kind": "NotJson" //
+  ; A value holding text that reads as `0x` hex, which would read back as bytes: it has no JSON surface form.
+  "kind": "HexTextSurface" //
+  ; A form's node without its sub-expression: an evaluator's own fault, never an input's.
+  "kind": "MissingSubexpression" //
+  ; `object` given other than an object.
+  "kind": "ObjectShape" //
+  ; A `var` path that is not text, an integer, or an expression computing one.
+  "kind": "VarPathShape" //
+  ; `var` given other than a path, or `[path, default]`.
+  "kind": "VarArguments" //
+  ; An object or array `var` default that is not quoted with `literal`.
+  "kind": "UnquotedDefault" //
+  ; A `var` path that does not parse.
+  "kind": "VarPath",
+  ; Why.
+  "refusal": jlvm-path-refusal //
+  ; A `var` path with no text form (it would read back as another path): rendering a program's surface.
+  "kind": "UnspellablePath",
+  ; The path, previewed.
+  "path": hash.preview //
+  ; A null `var` default.
+  "kind": "NullDefault" //
+  ; A spread of an operation that does not spread its argument.
+  "kind": "SpreadUnsupported",
+  ; The operation.
+  "op": jlvm.jlvm-op //
+  ; A spread given an argument list.
+  "kind": "SpreadArgumentList",
+  ; The operation.
+  "op": jlvm.jlvm-op //
+  ; A spread whose argument is always of a kind that is not an array.
+  "kind": "SpreadKind",
+  ; The operation.
+  "op": jlvm.jlvm-op,
+  ; The argument's kind.
+  "actual": codec.value-kind //
+  ; A data path starting with a name `let` binds.
+  "kind": "BindingShadow",
+  ; The path, previewed.
+  "path": hash.preview,
+  ; The bound name, previewed.
+  "name": hash.preview //
+  ; An object literal's keys that are not a map's.
+  "kind": "ObjectKey",
+  ; The refusal.
+  "cause": codec.canonical-error //
+  ; A special form given the wrong number of arguments.
+  "kind": "FormArguments",
+  ; The form.
+  "op": jlvm.jlvm-op,
+  ; The counts it takes.
+  "expected": jlvm-argument-count,
+  ; The count it received.
+  "actual": uint .le 9223372036854775807 //
+  ; A name `let` cannot bind: empty, holding '.', or starting with '$'.
+  "kind": "BindingName",
+  ; The name, previewed.
+  "name": hash.preview //
+  ; A `let` binding that is not `[name, expression]`.
+  "kind": "BindingShape" //
+  ; `let` given other than `[bindings, body]`.
+  "kind": "BindingsShape" //
+  ; `let` binding a name twice.
+  "kind": "DuplicateBinding" //
+  ; A `$name` read with nothing bound to it and no default.
+  "kind": "UnboundBinding",
+  ; The name, previewed.
+  "name": hash.preview //
+  ; An operation dispatched where it has no handler: an evaluator's own fault, never an input's.
+  "kind": "UnsupportedOperation",
+  ; The operation.
+  "op": jlvm.jlvm-op,
+  ; The dispatcher.
+  "form": jlvm-operation-form //
+  ; An array whose first element reads as a call.
+  "kind": "ArrayCall",
+  ; The name it starts with.
+  "call": jlvm-call-name //
+  ; An operation of metakit's that this language removed.
+  "kind": "RemovedOperation",
+  ; Which.
+  "op": jlvm-removed-op //
+  ; A single-key object whose key names no operation.
+  "kind": "UnknownOperation",
+  ; The key, previewed.
+  "name": hash.preview
+}
+
+jlvm-malformed-reason-kind =
+  "Canonical" / "Render" / "Decode" / "NotJson" / "HexTextSurface" / "MissingSubexpression" / "ObjectShape" /
+  "VarPathShape" / "VarArguments" / "UnquotedDefault" / "VarPath" / "UnspellablePath" / "NullDefault" /
+  "SpreadUnsupported" / "SpreadArgumentList" / "SpreadKind" / "BindingShadow" / "ObjectKey" / "FormArguments" /
+  "BindingName" / "BindingShape" / "BindingsShape" / "DuplicateBinding" / "UnboundBinding" / "UnsupportedOperation" /
+  "ArrayCall" / "RemovedOperation" / "UnknownOperation"
+
+; Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
+jlvm-path-refusal = {
+  ; An empty segment.
+  "kind": "EmptyPathSegment",
+  ; The path, previewed.
+  "path": hash.preview //
+  ; A path starting `$` with an empty binding name.
+  "kind": "EmptyBindingName",
+  ; The path, previewed.
+  "path": hash.preview
+}
+
+jlvm-path-refusal-kind = "EmptyPathSegment" / "EmptyBindingName"
+
+; The dispatcher an operation has no handler in.
+jlvm-operation-form = "strict" / "lookup"
+
+; A name of metakit's that is no operation of this language, each with its replacement (jlvm.md section 8).
+jlvm-removed-op = "prove_dlog_verify" / "prove_dhtuple_verify" / "mpt_verify" / "mpt_prefix_verify" / "smt_verify" / "noop"
+
+; A name heading an array that reads as a call: an operation (as it was spelled: its own name or an alias), `var`, or a
+; removed name.
+jlvm-call-name = {
+  ; An operation.
+  "kind": "Operation",
+  ; The operation.
+  "op": jlvm.jlvm-op,
+  ; Its spelling, previewed.
+  "name": hash.preview //
+  ; `var`.
+  "kind": "Variable" //
+  ; A removed name.
+  "kind": "Removed",
+  ; Which.
+  "op": jlvm-removed-op
+}
+
+jlvm-call-name-kind = "Operation" / "Variable" / "Removed"
+
+; Why an operation's argument is of the wrong kind.
+jlvm-type-reason = {
+  ; One of `expected`, in the order the operation lists them, got `actual`.
+  "kind": "Expected",
+  ; The kinds it takes.
+  "expected": [1*8 codec.value-kind],
+  ; The kind it received.
+  "actual": codec.value-kind,
+  ; Which argument, or which part of one.
+  "role": jlvm-role //
+  ; Two values that do not order.
+  "kind": "Ordering",
+  ; The left one's kind.
+  "left": codec.value-kind,
+  ; The right one's kind.
+  "right": codec.value-kind //
+  ; A value with no length.
+  "kind": "Length",
+  ; Its kind.
+  "actual": codec.value-kind //
+  ; A value with no text rendering.
+  "kind": "TextRendering",
+  ; Its kind.
+  "actual": codec.value-kind //
+  ; A membership test of these kinds.
+  "kind": "Membership",
+  ; The needle's kind.
+  "needle": codec.value-kind,
+  ; The haystack's kind.
+  "haystack": codec.value-kind //
+  ; A text result that is not well-formed text.
+  "kind": "ResultText",
+  ; The refusal.
+  "cause": codec.canonical-error //
+  ; A trie entry that is not `[key, value]` with a value.
+  "kind": "Entry"
+}
+
+jlvm-type-reason-kind = "Expected" / "Ordering" / "Length" / "TextRendering" / "Membership" / "ResultText" / "Entry"
+
+; Which argument, or which part of one, a refusal is about.
+jlvm-role = {
+  ; An operation's argument, with no more specific role.
+  "kind": "Argument" //
+  ; A key.
+  "kind": "Key" //
+  ; An array of keys.
+  "kind": "Keys" //
+  ; A trie key mode.
+  "kind": "Mode" //
+  ; Claimed trie entries.
+  "kind": "Entries" //
+  ; A trie prefix.
+  "kind": "Prefix" //
+  ; A trie range's lower bound.
+  "kind": "From" //
+  ; A trie range's upper bound.
+  "kind": "Until" //
+  ; A root.
+  "kind": "Root" //
+  ; A leaf.
+  "kind": "Leaf" //
+  ; An RFC 6962 leaf.
+  "kind": "Rfc6962Leaf" //
+  ; A Merkle tree head.
+  "kind": "Head",
+  ; Which head.
+  "head": jlvm-tree-head //
+  ; A Merkle tree head's root.
+  "kind": "HeadRoot",
+  ; Which head.
+  "head": jlvm-tree-head //
+  ; A leaf index.
+  "kind": "Index" //
+  ; A sibling list.
+  "kind": "Siblings" //
+  ; A Poseidon Merkle tree's depth.
+  "kind": "Depth" //
+  ; A Groth16 verifying key.
+  "kind": "Vkey" //
+  ; Groth16 public values.
+  "kind": "PublicValues" //
+  ; A proof.
+  "kind": "Proof" //
+  ; A VRF public key.
+  "kind": "PublicKey" //
+  ; A VRF input.
+  "kind": "Alpha" //
+  ; A BN254 sum's first point.
+  "kind": "A" //
+  ; A BN254 sum's second point.
+  "kind": "B" //
+  ; A BN254 product's point.
+  "kind": "Point" //
+  ; A BN254 product's scalar.
+  "kind": "Scalar" //
+  ; A BN254 sum.
+  "kind": "Sum" //
+  ; A BN254 pairing.
+  "kind": "Pairing" //
+  ; A Poseidon input.
+  "kind": "Input",
+  ; Its index, from 0.
+  "index": uint .le 9223372036854775807 //
+  ; A sibling.
+  "kind": "Sibling",
+  ; Its index, from 0.
+  "index": uint .le 9223372036854775807 //
+  ; A pairing's pair.
+  "kind": "Pair",
+  ; Its index, from 0.
+  "index": uint .le 9223372036854775807 //
+  ; A pair's G1 point.
+  "kind": "PairG1",
+  ; The pair's index, from 0.
+  "index": uint .le 9223372036854775807 //
+  ; A pair's G2 point.
+  "kind": "PairG2",
+  ; The pair's index, from 0.
+  "index": uint .le 9223372036854775807 //
+  ; A computed `var` path.
+  "kind": "Path" //
+  ; A computed path's segment.
+  "kind": "Segment" //
+  ; A spread's argument.
+  "kind": "Spread"
+}
+
+jlvm-role-kind =
+  "Argument" / "Key" / "Keys" / "Mode" / "Entries" / "Prefix" / "From" / "Until" / "Root" / "Leaf" / "Rfc6962Leaf" /
+  "Head" / "HeadRoot" / "Index" / "Siblings" / "Depth" / "Vkey" / "PublicValues" / "Proof" / "PublicKey" / "Alpha" /
+  "A" / "B" / "Point" / "Scalar" / "Sum" / "Pairing" / "Input" / "Sibling" / "Pair" / "PairG1" / "PairG2" / "Path" /
+  "Segment" / "Spread"
+
+; A trusted Merkle tree head's argument: merkle_verify's head, merkle_consistency_verify's old or new head.
+jlvm-tree-head = "head" / "oldHead" / "newHead"
+
+; Why an arithmetic operation has no result.
+jlvm-arithmetic-reason = {
+  ; Division by zero.
+  "kind": "DivisionByZero" //
+  ; An exponent that is not an integer in `-limit..limit`.
+  "kind": "ExponentRange",
+  ; The bound.
+  "limit": uint .le 9223372036854775807 //
+  ; A rational with no finite decimal form, by its numerator's and denominator's bit lengths.
+  "kind": "NonTerminatingDecimal",
+  ; The numerator's bit length.
+  "numeratorBits": uint .le 9223372036854775807,
+  ; The denominator's bit length.
+  "denominatorBits": uint .le 9223372036854775807
+}
+
+jlvm-arithmetic-reason-kind = "DivisionByZero" / "ExponentRange" / "NonTerminatingDecimal"
+
+; Why a value of the right kind is outside an operation's domain.
+jlvm-domain-reason = {
+  ; An empty `split` separator.
+  "kind": "EmptySeparator" //
+  ; Text that is not `0x` and lowercase hex of whole bytes.
+  "kind": "InvalidHex" //
+  ; A negative integer where an unsigned one is required.
+  "kind": "NegativeInteger" //
+  ; An integer path segment wider than 64 bits.
+  "kind": "PathSegmentWidth" //
+  ; A Merkle profile other than "rfc6962".
+  "kind": "MerkleProfile" //
+  ; A trie key mode that is not `{"fixed": n}` or `{"variable": max}`.
+  "kind": "TrieModeShape" //
+  ; A trie key mode whose width the trie refuses: a fixed length outside 1 to TrieMaxFixedKeyBytes, or a variable limit
+  ; outside 0 to TrieMaxVariableKeyBytes (trie.md section 1).
+  "kind": "TrieMode",
+  ; The trie's reason (FixedWidth or VariableWidth).
+  "reason": proofs.trie-key-reason //
+  ; A width outside `0..max`.
+  "kind": "IntegerWidth",
+  ; The largest width.
+  "max": uint .le 9223372036854775807 //
+  ; An integer that does not fit in this many bytes.
+  "kind": "IntegerDoesNotFit",
+  ; The width, in bytes.
+  "width": uint .le 9223372036854775807 //
+  ; A computed `var` path that does not parse.
+  "kind": "ComputedPath",
+  ; Why.
+  "refusal": jlvm-path-refusal
+}
+
+jlvm-domain-reason-kind =
+  "EmptySeparator" / "InvalidHex" / "NegativeInteger" / "PathSegmentWidth" / "MerkleProfile" / "TrieModeShape" /
+  "TrieMode" / "IntegerWidth" / "IntegerDoesNotFit" / "ComputedPath"
+
+; Why a cryptographic operation's input is malformed.
+jlvm-crypto-reason = {
+  ; The family the operation called refused an argument (the error's `cause`).
+  "kind": "Refused",
+  ; Which argument.
+  "role": jlvm-role //
+  ; An operation with no cryptographic handler: an evaluator's own fault, never an input's.
+  "kind": "Unavailable" //
+  ; ecrecover's signature recovers no key.
+  "kind": "NoRecoveredKey" //
+  ; An argument of the wrong width.
+  "kind": "ByteWidth",
+  ; Which argument.
+  "role": jlvm-role,
+  ; The width it takes, in bytes.
+  "expected": uint .le 9223372036854775807,
+  ; Its width, in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; More pairing pairs than the bound.
+  "kind": "PairCount",
+  ; The bound.
+  "max": uint .le 9223372036854775807,
+  ; The count.
+  "actual": uint .le 9223372036854775807 //
+  ; A pair that is not `[g1, g2]`.
+  "kind": "PairWidth",
+  ; The pair's index, from 0.
+  "index": uint .le 9223372036854775807,
+  ; Its element count.
+  "actual": uint .le 9223372036854775807 //
+  ; A tree head whose size is not a tree size.
+  "kind": "TreeSize",
+  ; Which head.
+  "head": jlvm-tree-head //
+  ; A tree head that is not `{root, size}`.
+  "kind": "TreeHead",
+  ; Which head.
+  "head": jlvm-tree-head
+}
+
+jlvm-crypto-reason-kind =
+  "Refused" / "Unavailable" / "NoRecoveredKey" / "ByteWidth" / "PairCount" / "PairWidth" / "TreeSize" / "TreeHead"
+
+; What builds a value that a weight or canonical-form bound refused.
+jlvm-construct = {
+  ; An operation's result.
+  "kind": "Operation",
+  ; The operation.
+  "op": jlvm.jlvm-op //
+  ; An array literal.
+  "kind": "ArrayLiteral" //
+  ; An object literal.
+  "kind": "ObjectLiteral"
+}
+
+jlvm-construct-kind = "Operation" / "ArrayLiteral" / "ObjectLiteral"
+
+; Which resource bound refused (jlvm.md sections 1, 2 and 7).
+jlvm-limit-reason = {
+  ; An operand or a result past the number bound.
+  "kind": "NumberBits",
+  ; The operation.
+  "op": jlvm.jlvm-op,
+  ; The bound, in bits.
+  "max": uint .le 9223372036854775807 //
+  ; A result past the value weight bound.
+  "kind": "ValueWeight",
+  ; What built it.
+  "construct": jlvm-construct,
+  ; The bound.
+  "max": uint .le 9223372036854775807 //
+  ; A result the canonical value model refused (its depth, a duplicate key, a number past its bounds).
+  "kind": "Canonical",
+  ; What built it.
+  "construct": jlvm-construct,
+  ; The refusal.
+  "cause": codec.canonical-error //
+  ; A value whose encoding passes the bytes an equality or sort key may hold.
+  "kind": "ValueEncoding",
+  ; The operation.
+  "op": jlvm.jlvm-op,
+  ; The bound, in bytes.
+  "max": uint .le 9223372036854775807 //
+  ; A negative gas limit (a binding's caller can write one).
+  "kind": "NegativeGas" //
+  ; A gas limit past the largest, by its bit length.
+  "kind": "GasRange",
+  ; The limit's bit length.
+  "bits": uint .le 9223372036854775807,
+  ; The largest limit.
+  "max": uint .le 9223372036854775807 //
+  ; A program whose JSON surface nests too deep.
+  "kind": "SurfaceDepth",
+  ; Its depth.
+  "actual": uint .le 9223372036854775807,
+  ; The bound.
+  "max": uint .le 9223372036854775807 //
+  ; A program larger than the size bound.
+  "kind": "ProgramSize",
+  ; The bound.
+  "max": uint .le 9223372036854775807 //
+  ; A program deeper than the depth bound.
+  "kind": "ProgramDepth",
+  ; The bound.
+  "max": uint .le 9223372036854775807 //
+  ; A program deeper than its canonical form allows.
+  "kind": "CanonicalDepth",
+  ; The bound, in levels.
+  "max": uint .le 9223372036854775807 //
+  ; A canonical form heavier than any program's.
+  "kind": "CanonicalWeight",
+  ; The bound.
+  "max": uint .le 9223372036854775807 //
+  ; A program whose canonical encoding is past the encoding bound.
+  "kind": "ProgramEncoding",
+  ; The bound, in bytes.
+  "max": uint .le 9223372036854775807
+}
+
+jlvm-limit-reason-kind =
+  "NumberBits" / "ValueWeight" / "Canonical" / "ValueEncoding" / "NegativeGas" / "GasRange" / "SurfaceDepth" /
+  "ProgramSize" / "ProgramDepth" / "CanonicalDepth" / "CanonicalWeight" / "ProgramEncoding"
 
 ; The refusal a Crypto error wraps (conformance.md section 1): the family that refused, and its typed error.
 jlvm-crypto-cause = {

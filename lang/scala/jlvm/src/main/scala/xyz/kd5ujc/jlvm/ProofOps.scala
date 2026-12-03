@@ -80,16 +80,20 @@ object ProofOps {
 
   // ---- Merkle trees (merkle.md)
 
-  private def head(op: Op, what: Role)(v: CanonicalValue): Either[JlvmError, (Digest[H], Long)] =
+  private def head(op: Op, what: TreeHead)(v: CanonicalValue): Either[JlvmError, (Digest[H], Long)] =
     v match {
-      case CMap(m) if m.size == 2 && m.contains("root") && m.contains("size") =>
-        (
-          m.get("root").toRight(crypto(op)(CryptoReason.MissingHeadRoot(what))).flatMap(digest(op, Role.HeadRoot(what))),
-          m.get("size") match {
-            case scala.Some(CInt(n)) if n >= 0 && n.isValidLong => n.toLong.asRight
-            case _                                              => crypto(op)(CryptoReason.TreeSize(what)).asLeft
-          }
-        ).tupled
+      case CMap(m) if m.size == 2 =>
+        (m.get("root"), m.get("size")) match {
+          case (scala.Some(root), scala.Some(size)) =>
+            (
+              digest(op, Role.HeadRoot(what))(root),
+              size match {
+                case CInt(n) if n >= 0 && n.isValidLong => n.toLong.asRight
+                case _                                  => crypto(op)(CryptoReason.TreeSize(what)).asLeft
+              }
+            ).tupled
+          case _ => crypto(op)(CryptoReason.TreeHead(what)).asLeft
+        }
       case _ => crypto(op)(CryptoReason.TreeHead(what)).asLeft
     }
 
@@ -133,7 +137,7 @@ object ProofOps {
     args match {
       case h +: leaf +: proof +: rest =>
         (
-          head(op, Role.Head)(h),
+          head(op, TreeHead.Head)(h),
           profile(op, rest)
         ).tupled.flatMap {
           case (hd, pr @ (_, kindOk, _)) =>
@@ -156,8 +160,8 @@ object ProofOps {
       case o +: n +: proof +: rest =>
         // the heads and the profile, then the proof: it is not decoded once an argument is refused
         (
-          head(op, Role.OldHead)(o),
-          head(op, Role.NewHead)(n),
+          head(op, TreeHead.OldHead)(o),
+          head(op, TreeHead.NewHead)(n),
           profile(op, rest)
         ).tupled.flatMap {
           case (oh, nh, pr) =>
@@ -179,9 +183,9 @@ object ProofOps {
       case CMap(m) =>
         m.toList match {
           case List(("fixed", CInt(n))) if n.isValidInt =>
-            KeyMode.fixed(n.toInt).leftMap(e => JlvmError.Domain(op, DomainReason.TrieMode(e)))
+            KeyMode.fixedWidth(n.toInt).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
           case List(("variable", CInt(n))) if n.isValidInt =>
-            KeyMode.variable(n.toInt).leftMap(e => JlvmError.Domain(op, DomainReason.TrieMode(e)))
+            KeyMode.variableWidth(n.toInt).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
           case _ => JlvmError.Domain(op, DomainReason.TrieModeShape).asLeft
         }
       case other => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Map), ValueKind.of(other), Role.Mode)).asLeft

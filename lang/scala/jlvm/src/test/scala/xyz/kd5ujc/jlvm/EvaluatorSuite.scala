@@ -38,8 +38,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
   private def ok(json: String): Either[JlvmError, CanonicalValue] = Right(value(json))
 
   check("computed path errors preserve the original typed path refusal") {
-    val cause = JlvmError.Malformed(JlvmError.MalformedReason.EmptyPathSegment(Preview.of("a..b")))
-    expect.same(Left(JlvmError.Domain(Site.Var, JlvmError.DomainReason.ComputedPath(cause))), result("""{"var":{"literal":"a..b"}}"""))
+    val refusal = JlvmError.PathRefusal.EmptyPathSegment(Preview.of("a..b"))
+    expect.same(Left(JlvmError.Domain(Site.Var, JlvmError.DomainReason.ComputedPath(refusal))), result("""{"var":{"literal":"a..b"}}"""))
   }
 
   // ---- values

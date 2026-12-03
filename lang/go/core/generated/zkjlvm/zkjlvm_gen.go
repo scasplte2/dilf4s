@@ -5,25 +5,303 @@ package zkjlvm
 
 import (
 	"github.com/scasplte2/dilf4s/lang/go/core"
-	"github.com/scasplte2/dilf4s/lang/go/core/generated/jlvmvectors"
+	"github.com/scasplte2/dilf4s/lang/go/core/generated/cryptoerrors"
+	"github.com/scasplte2/dilf4s/lang/go/core/generated/jlvmerrors"
+	"github.com/scasplte2/dilf4s/lang/go/core/generated/proofserrors"
 )
 
-// ZkJlvmOutcome is `zk-jlvm-outcome` (shared/schemas/zk-jlvm.cddl): a choice of ZkJlvmResult and ZkJlvmOutcomeJlvmError, each held by value (a pointer to one is no alternative).
+// ZkJlvmCause is `zk-jlvm-cause` (shared/schemas/zk-jlvm.cddl): a choice of ZkJlvmSigningCause, ZkJlvmSigmaCause, ZkJlvmZkCause, ZkJlvmGroth16Cause, ZkJlvmVrfCause, ZkJlvmHashCause, ZkJlvmMerkleCause, ZkJlvmTrieCause, ZkJlvmPoseidonCause and ZkJlvmPoseidonMerkleCause, each held by value (a pointer to one is no alternative).
 //
-// A value by its digest, or an error by its kind and normative fields, as jlvm_v1.json records it (jlvm.md section 3).
+// The refusal a Crypto error wraps (jlvm-errors.cddl `jlvm-crypto-cause`): its family, as the one key, and that family's
+// kind.
+type ZkJlvmCause interface {
+	isZkJlvmCause()
+}
+
+func (ZkJlvmSigningCause) isZkJlvmCause() {}
+
+func (ZkJlvmSigmaCause) isZkJlvmCause() {}
+
+func (ZkJlvmZkCause) isZkJlvmCause() {}
+
+func (ZkJlvmGroth16Cause) isZkJlvmCause() {}
+
+func (ZkJlvmVrfCause) isZkJlvmCause() {}
+
+func (ZkJlvmHashCause) isZkJlvmCause() {}
+
+func (ZkJlvmMerkleCause) isZkJlvmCause() {}
+
+func (ZkJlvmTrieCause) isZkJlvmCause() {}
+
+func (ZkJlvmPoseidonCause) isZkJlvmCause() {}
+
+func (ZkJlvmPoseidonMerkleCause) isZkJlvmCause() {}
+
+// EncodeZkJlvmCause is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
+// a TypeMismatch.
+func EncodeZkJlvmCause(x ZkJlvmCause, at core.Encoding) (core.Value, error) {
+	switch alt := x.(type) {
+	case ZkJlvmSigningCause:
+		return EncodeZkJlvmSigningCause(alt, at)
+	case ZkJlvmSigmaCause:
+		return EncodeZkJlvmSigmaCause(alt, at)
+	case ZkJlvmZkCause:
+		return EncodeZkJlvmZkCause(alt, at)
+	case ZkJlvmGroth16Cause:
+		return EncodeZkJlvmGroth16Cause(alt, at)
+	case ZkJlvmVrfCause:
+		return EncodeZkJlvmVrfCause(alt, at)
+	case ZkJlvmHashCause:
+		return EncodeZkJlvmHashCause(alt, at)
+	case ZkJlvmMerkleCause:
+		return EncodeZkJlvmMerkleCause(alt, at)
+	case ZkJlvmTrieCause:
+		return EncodeZkJlvmTrieCause(alt, at)
+	case ZkJlvmPoseidonCause:
+		return EncodeZkJlvmPoseidonCause(alt, at)
+	case ZkJlvmPoseidonMerkleCause:
+		return EncodeZkJlvmPoseidonMerkleCause(alt, at)
+	}
+	return core.Value{}, core.NoAlternative("ZkJlvmCause")
+}
+
+// DecodeZkJlvmCause is the alternative of ZkJlvmCause that v is: a record by its keys, a text by itself.
+func DecodeZkJlvmCause(v core.Value) (ZkJlvmCause, error) {
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"signing"}, Allowed: []string{"signing"}}, {Required: []string{"sigma"}, Allowed: []string{"sigma"}}, {Required: []string{"zk"}, Allowed: []string{"zk"}}, {Required: []string{"groth16"}, Allowed: []string{"groth16"}}, {Required: []string{"vrf"}, Allowed: []string{"vrf"}}, {Required: []string{"hash"}, Allowed: []string{"hash"}}, {Required: []string{"merkle"}, Allowed: []string{"merkle"}}, {Required: []string{"trie"}, Allowed: []string{"trie"}}, {Required: []string{"poseidon"}, Allowed: []string{"poseidon"}}, {Required: []string{"poseidonMerkle"}, Allowed: []string{"poseidonMerkle"}}}, []string{})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		rec, err := DecodeZkJlvmSigningCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 1:
+		rec, err := DecodeZkJlvmSigmaCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 2:
+		rec, err := DecodeZkJlvmZkCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 3:
+		rec, err := DecodeZkJlvmGroth16Cause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 4:
+		rec, err := DecodeZkJlvmVrfCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 5:
+		rec, err := DecodeZkJlvmHashCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 6:
+		rec, err := DecodeZkJlvmMerkleCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 7:
+		rec, err := DecodeZkJlvmTrieCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 8:
+		rec, err := DecodeZkJlvmPoseidonCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		rec, err := DecodeZkJlvmPoseidonMerkleCause(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	}
+}
+
+// ZkJlvmError is `zk-jlvm-error` (shared/schemas/zk-jlvm.cddl).
+//
+// "op" is present exactly for the kinds Type, Arity, Arithmetic, Domain and Crypto: the wire name of the operation that
+// refused (jlvm.cddl), or "var" for the read of a computed path. "cause" is present exactly when a Crypto error wraps a
+// cryptographic family's refusal (jlvm.md section 3).
+type ZkJlvmError struct {
+	// Error is the `error` entry.
+	Error jlvmerrors.JlvmErrorKind
+
+	// Op is the `op` entry.
+	Op core.Optional[jlvmerrors.JlvmSite]
+
+	// Cause is the `cause` entry.
+	Cause core.Optional[ZkJlvmCause]
+}
+
+// EncodeZkJlvmError is the canonical value of x, encoded at at.
+func EncodeZkJlvmError(x ZkJlvmError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := jlvmerrors.EncodeJlvmErrorKind(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.EncodeOptional(x.Op, inner, jlvmerrors.EncodeJlvmSite)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := core.EncodeOptional(x.Cause, inner, EncodeZkJlvmCause)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0), core.Opt("op", f1), core.Opt("cause", f2))
+}
+
+// DecodeZkJlvmError is the ZkJlvmError of v.
+func DecodeZkJlvmError(v core.Value) (ZkJlvmError, error) {
+	f, err := core.RecordFields(v, "error", "op", "cause")
+	if err != nil {
+		return ZkJlvmError{}, err
+	}
+	f0, err := core.Required(f, "error", jlvmerrors.DecodeJlvmErrorKind)
+	if err != nil {
+		return ZkJlvmError{}, err
+	}
+	f1, err := core.OptionalField(f, "op", jlvmerrors.DecodeJlvmSite)
+	if err != nil {
+		return ZkJlvmError{}, err
+	}
+	f2, err := core.OptionalField(f, "cause", DecodeZkJlvmCause)
+	if err != nil {
+		return ZkJlvmError{}, err
+	}
+	return ZkJlvmError{Error: f0, Op: f1, Cause: f2}, nil
+}
+
+// ZkJlvmGroth16Cause is `zk-jlvm-groth16-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmGroth16Cause struct {
+	// Groth16 is the `groth16` entry.
+	Groth16 cryptoerrors.Groth16ErrorKind
+}
+
+// EncodeZkJlvmGroth16Cause is the canonical value of x, encoded at at.
+func EncodeZkJlvmGroth16Cause(x ZkJlvmGroth16Cause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeGroth16ErrorKind(x.Groth16, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("groth16", f0))
+}
+
+// DecodeZkJlvmGroth16Cause is the ZkJlvmGroth16Cause of v.
+func DecodeZkJlvmGroth16Cause(v core.Value) (ZkJlvmGroth16Cause, error) {
+	f, err := core.RecordFields(v, "groth16")
+	if err != nil {
+		return ZkJlvmGroth16Cause{}, err
+	}
+	f0, err := core.Required(f, "groth16", cryptoerrors.DecodeGroth16ErrorKind)
+	if err != nil {
+		return ZkJlvmGroth16Cause{}, err
+	}
+	return ZkJlvmGroth16Cause{Groth16: f0}, nil
+}
+
+// ZkJlvmHashCause is `zk-jlvm-hash-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmHashCause struct {
+	// Hash is the `hash` entry.
+	Hash core.HashErrorKind
+}
+
+// EncodeZkJlvmHashCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmHashCause(x ZkJlvmHashCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeHashErrorKind(x.Hash, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("hash", f0))
+}
+
+// DecodeZkJlvmHashCause is the ZkJlvmHashCause of v.
+func DecodeZkJlvmHashCause(v core.Value) (ZkJlvmHashCause, error) {
+	f, err := core.RecordFields(v, "hash")
+	if err != nil {
+		return ZkJlvmHashCause{}, err
+	}
+	f0, err := core.Required(f, "hash", core.DecodeHashErrorKind)
+	if err != nil {
+		return ZkJlvmHashCause{}, err
+	}
+	return ZkJlvmHashCause{Hash: f0}, nil
+}
+
+// ZkJlvmMerkleCause is `zk-jlvm-merkle-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmMerkleCause struct {
+	// Merkle is the `merkle` entry.
+	Merkle proofserrors.MerkleErrorKind
+}
+
+// EncodeZkJlvmMerkleCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmMerkleCause(x ZkJlvmMerkleCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := proofserrors.EncodeMerkleErrorKind(x.Merkle, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("merkle", f0))
+}
+
+// DecodeZkJlvmMerkleCause is the ZkJlvmMerkleCause of v.
+func DecodeZkJlvmMerkleCause(v core.Value) (ZkJlvmMerkleCause, error) {
+	f, err := core.RecordFields(v, "merkle")
+	if err != nil {
+		return ZkJlvmMerkleCause{}, err
+	}
+	f0, err := core.Required(f, "merkle", proofserrors.DecodeMerkleErrorKind)
+	if err != nil {
+		return ZkJlvmMerkleCause{}, err
+	}
+	return ZkJlvmMerkleCause{Merkle: f0}, nil
+}
+
+// ZkJlvmOutcome is `zk-jlvm-outcome` (shared/schemas/zk-jlvm.cddl): a choice of ZkJlvmResult and ZkJlvmError, each held by value (a pointer to one is no alternative).
+//
+// A value by its digest, or an error by its kind, its `op` and its cause's family and kind: what a proof commits of an
+// error (jlvm.md section 3). The vectors record the whole typed error; a statement never does, so refining a reason
+// never changes what a proof commits.
 type ZkJlvmOutcome interface {
 	isZkJlvmOutcome()
 }
 
-// ZkJlvmOutcomeJlvmError is a jlvmvectors.JlvmError, an alternative of ZkJlvmOutcome.
-type ZkJlvmOutcomeJlvmError struct {
-	// Value is the alternative.
-	Value jlvmvectors.JlvmError
-}
-
 func (ZkJlvmResult) isZkJlvmOutcome() {}
 
-func (ZkJlvmOutcomeJlvmError) isZkJlvmOutcome() {}
+func (ZkJlvmError) isZkJlvmOutcome() {}
 
 // EncodeZkJlvmOutcome is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
@@ -31,8 +309,8 @@ func EncodeZkJlvmOutcome(x ZkJlvmOutcome, at core.Encoding) (core.Value, error) 
 	switch alt := x.(type) {
 	case ZkJlvmResult:
 		return EncodeZkJlvmResult(alt, at)
-	case ZkJlvmOutcomeJlvmError:
-		return jlvmvectors.EncodeJlvmError(alt.Value, at)
+	case ZkJlvmError:
+		return EncodeZkJlvmError(alt, at)
 	}
 	return core.Value{}, core.NoAlternative("ZkJlvmOutcome")
 }
@@ -51,12 +329,76 @@ func DecodeZkJlvmOutcome(v core.Value) (ZkJlvmOutcome, error) {
 		}
 		return rec, nil
 	default:
-		rec, err := jlvmvectors.DecodeJlvmError(v)
+		rec, err := DecodeZkJlvmError(v)
 		if err != nil {
 			return nil, err
 		}
-		return ZkJlvmOutcomeJlvmError{Value: rec}, nil
+		return rec, nil
 	}
+}
+
+// ZkJlvmPoseidonCause is `zk-jlvm-poseidon-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmPoseidonCause struct {
+	// Poseidon is the `poseidon` entry.
+	Poseidon proofserrors.PoseidonErrorKind
+}
+
+// EncodeZkJlvmPoseidonCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmPoseidonCause(x ZkJlvmPoseidonCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := proofserrors.EncodePoseidonErrorKind(x.Poseidon, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("poseidon", f0))
+}
+
+// DecodeZkJlvmPoseidonCause is the ZkJlvmPoseidonCause of v.
+func DecodeZkJlvmPoseidonCause(v core.Value) (ZkJlvmPoseidonCause, error) {
+	f, err := core.RecordFields(v, "poseidon")
+	if err != nil {
+		return ZkJlvmPoseidonCause{}, err
+	}
+	f0, err := core.Required(f, "poseidon", proofserrors.DecodePoseidonErrorKind)
+	if err != nil {
+		return ZkJlvmPoseidonCause{}, err
+	}
+	return ZkJlvmPoseidonCause{Poseidon: f0}, nil
+}
+
+// ZkJlvmPoseidonMerkleCause is `zk-jlvm-poseidon-merkle-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmPoseidonMerkleCause struct {
+	// PoseidonMerkle is the `poseidonMerkle` entry.
+	PoseidonMerkle proofserrors.PoseidonMerkleErrorKind
+}
+
+// EncodeZkJlvmPoseidonMerkleCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmPoseidonMerkleCause(x ZkJlvmPoseidonMerkleCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := proofserrors.EncodePoseidonMerkleErrorKind(x.PoseidonMerkle, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("poseidonMerkle", f0))
+}
+
+// DecodeZkJlvmPoseidonMerkleCause is the ZkJlvmPoseidonMerkleCause of v.
+func DecodeZkJlvmPoseidonMerkleCause(v core.Value) (ZkJlvmPoseidonMerkleCause, error) {
+	f, err := core.RecordFields(v, "poseidonMerkle")
+	if err != nil {
+		return ZkJlvmPoseidonMerkleCause{}, err
+	}
+	f0, err := core.Required(f, "poseidonMerkle", proofserrors.DecodePoseidonMerkleErrorKind)
+	if err != nil {
+		return ZkJlvmPoseidonMerkleCause{}, err
+	}
+	return ZkJlvmPoseidonMerkleCause{PoseidonMerkle: f0}, nil
 }
 
 // ZkJlvmResult is `zk-jlvm-result` (shared/schemas/zk-jlvm.cddl).
@@ -91,6 +433,70 @@ func DecodeZkJlvmResult(v core.Value) (ZkJlvmResult, error) {
 		return ZkJlvmResult{}, err
 	}
 	return ZkJlvmResult{Result: f0}, nil
+}
+
+// ZkJlvmSigmaCause is `zk-jlvm-sigma-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmSigmaCause struct {
+	// Sigma is the `sigma` entry.
+	Sigma cryptoerrors.SigmaErrorKind
+}
+
+// EncodeZkJlvmSigmaCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmSigmaCause(x ZkJlvmSigmaCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeSigmaErrorKind(x.Sigma, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("sigma", f0))
+}
+
+// DecodeZkJlvmSigmaCause is the ZkJlvmSigmaCause of v.
+func DecodeZkJlvmSigmaCause(v core.Value) (ZkJlvmSigmaCause, error) {
+	f, err := core.RecordFields(v, "sigma")
+	if err != nil {
+		return ZkJlvmSigmaCause{}, err
+	}
+	f0, err := core.Required(f, "sigma", cryptoerrors.DecodeSigmaErrorKind)
+	if err != nil {
+		return ZkJlvmSigmaCause{}, err
+	}
+	return ZkJlvmSigmaCause{Sigma: f0}, nil
+}
+
+// ZkJlvmSigningCause is `zk-jlvm-signing-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmSigningCause struct {
+	// Signing is the `signing` entry.
+	Signing cryptoerrors.CryptoErrorKind
+}
+
+// EncodeZkJlvmSigningCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmSigningCause(x ZkJlvmSigningCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeCryptoErrorKind(x.Signing, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("signing", f0))
+}
+
+// DecodeZkJlvmSigningCause is the ZkJlvmSigningCause of v.
+func DecodeZkJlvmSigningCause(v core.Value) (ZkJlvmSigningCause, error) {
+	f, err := core.RecordFields(v, "signing")
+	if err != nil {
+		return ZkJlvmSigningCause{}, err
+	}
+	f0, err := core.Required(f, "signing", cryptoerrors.DecodeCryptoErrorKind)
+	if err != nil {
+		return ZkJlvmSigningCause{}, err
+	}
+	return ZkJlvmSigningCause{Signing: f0}, nil
 }
 
 // ZkJlvmStatement is `zk-jlvm-statement` (shared/schemas/zk-jlvm.cddl).
@@ -208,6 +614,102 @@ func DecodeZkJlvmStatement(v core.Value) (ZkJlvmStatement, error) {
 		return ZkJlvmStatement{}, err
 	}
 	return ZkJlvmStatement{Language: f1, Schedule: f2, Program: f3, Input: f4, Bindings: f5, GasLimit: f6, GasUsed: f7, Outcome: f8}, nil
+}
+
+// ZkJlvmTrieCause is `zk-jlvm-trie-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmTrieCause struct {
+	// Trie is the `trie` entry.
+	Trie proofserrors.TrieErrorKind
+}
+
+// EncodeZkJlvmTrieCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmTrieCause(x ZkJlvmTrieCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := proofserrors.EncodeTrieErrorKind(x.Trie, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("trie", f0))
+}
+
+// DecodeZkJlvmTrieCause is the ZkJlvmTrieCause of v.
+func DecodeZkJlvmTrieCause(v core.Value) (ZkJlvmTrieCause, error) {
+	f, err := core.RecordFields(v, "trie")
+	if err != nil {
+		return ZkJlvmTrieCause{}, err
+	}
+	f0, err := core.Required(f, "trie", proofserrors.DecodeTrieErrorKind)
+	if err != nil {
+		return ZkJlvmTrieCause{}, err
+	}
+	return ZkJlvmTrieCause{Trie: f0}, nil
+}
+
+// ZkJlvmVrfCause is `zk-jlvm-vrf-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmVrfCause struct {
+	// Vrf is the `vrf` entry.
+	Vrf cryptoerrors.VrfErrorKind
+}
+
+// EncodeZkJlvmVrfCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmVrfCause(x ZkJlvmVrfCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeVrfErrorKind(x.Vrf, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("vrf", f0))
+}
+
+// DecodeZkJlvmVrfCause is the ZkJlvmVrfCause of v.
+func DecodeZkJlvmVrfCause(v core.Value) (ZkJlvmVrfCause, error) {
+	f, err := core.RecordFields(v, "vrf")
+	if err != nil {
+		return ZkJlvmVrfCause{}, err
+	}
+	f0, err := core.Required(f, "vrf", cryptoerrors.DecodeVrfErrorKind)
+	if err != nil {
+		return ZkJlvmVrfCause{}, err
+	}
+	return ZkJlvmVrfCause{Vrf: f0}, nil
+}
+
+// ZkJlvmZkCause is `zk-jlvm-zk-cause` (shared/schemas/zk-jlvm.cddl).
+type ZkJlvmZkCause struct {
+	// Zk is the `zk` entry.
+	Zk cryptoerrors.ZkErrorKind
+}
+
+// EncodeZkJlvmZkCause is the canonical value of x, encoded at at.
+func EncodeZkJlvmZkCause(x ZkJlvmZkCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeZkErrorKind(x.Zk, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("zk", f0))
+}
+
+// DecodeZkJlvmZkCause is the ZkJlvmZkCause of v.
+func DecodeZkJlvmZkCause(v core.Value) (ZkJlvmZkCause, error) {
+	f, err := core.RecordFields(v, "zk")
+	if err != nil {
+		return ZkJlvmZkCause{}, err
+	}
+	f0, err := core.Required(f, "zk", cryptoerrors.DecodeZkErrorKind)
+	if err != nil {
+		return ZkJlvmZkCause{}, err
+	}
+	return ZkJlvmZkCause{Zk: f0}, nil
 }
 
 // encodeBytes32 is the byte string holding a copy of x.
