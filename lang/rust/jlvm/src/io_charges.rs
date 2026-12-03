@@ -1,5 +1,6 @@
 //! Schedule v2's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
-//! "Inputs and results"). Provisional: priced from the red-team's measurements pending the calibration campaign.
+//! "Inputs and results"). Provisional until schedule v2 activates: priced from the hosted-runner calibration campaign of
+//! 2026-12-02.
 
 use dilf4s_core::Value;
 
@@ -9,8 +10,10 @@ use crate::gas::{GCD_LIMBS, Gas};
 /// The rates. Each is taken before the work it pays for, from a size known before that work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IoCharges {
-    /// Per byte of an input as given (a program's text or canonical form, the data's encoding).
-    pub input_byte: Gas,
+    /// Per byte of the program as given (its text or canonical form): read, then compiled.
+    pub program_byte: Gas,
+    /// Per byte of the data's encoding as given: read only.
+    pub data_byte: Gas,
     /// Per unit of `(GCD_LIMBS + floor(n/8) + floor(d/8))^2` of each non-integer rational decoded, for its parts'
     /// payload lengths `n` and `d` in bytes.
     pub input_rational_limbs2: Gas,
@@ -21,19 +24,26 @@ pub struct IoCharges {
 }
 
 impl IoCharges {
-    /// Schedule v2's (`IoCharges.V2`): the red-team's worst measured ns per unit over the schedule's ns per gas, at the
-    /// higher backend, rounded up.
+    /// Schedule v2's (`IoCharges.V2`): the highest JVM process's gas per unit in the hosted-runner campaign of
+    /// 2026-12-02, rounded up (the JVM is the higher backend for each).
     pub const V2: Self = Self {
-        input_byte: Gas::new(331),
-        input_rational_limbs2: Gas::new(13),
-        literal_exponent: Gas::new(19),
-        result_byte: Gas::new(11),
+        program_byte: Gas::new(208),
+        data_byte: Gas::new(49),
+        input_rational_limbs2: Gas::new(3),
+        literal_exponent: Gas::new(6),
+        result_byte: Gas::new(44),
     };
 
-    /// An input of `bytes` bytes.
+    /// A program of `bytes` bytes, as text or canonical form.
     #[must_use]
-    pub const fn input(&self, bytes: u64) -> Gas {
-        self.input_byte.times(bytes)
+    pub const fn program(&self, bytes: u64) -> Gas {
+        self.program_byte.times(bytes)
+    }
+
+    /// Data whose encoding is `bytes` bytes.
+    #[must_use]
+    pub const fn data(&self, bytes: u64) -> Gas {
+        self.data_byte.times(bytes)
     }
 
     /// A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes.
@@ -131,7 +141,7 @@ mod tests {
         let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).len()).unwrap_or(u64::MAX);
         assert_eq!(v1.result, Ok(data.clone()));
         assert_eq!(v2.result, Ok(data));
-        assert_eq!(v2.gas_used.value(), v1.gas_used.value() + 11 * bytes);
+        assert_eq!(v2.gas_used.value(), v1.gas_used.value() + 44 * bytes);
     }
 
     #[test]
@@ -139,12 +149,12 @@ mod tests {
         let data = doubled(12);
         let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V1), run(r#"{"var":""}"#, &data, WITH_IO));
         let limit = GasLimit::DEFAULT.0.value();
-        let payable = (limit - v1.gas_used.value()) / 11;
+        let payable = (limit - v1.gas_used.value()) / 44;
         assert_eq!(v1.result, Ok(data.clone()));
         assert!(dilf4s_core::cbor::encoded_len_within(&data, usize::try_from(payable).unwrap_or(usize::MAX)).is_err());
         assert_eq!(
             v2.result,
-            Err(JlvmError::OutOfGas { required: v1.gas_used.value() + 11 * (payable + 1), available: limit })
+            Err(JlvmError::OutOfGas { required: v1.gas_used.value() + 44 * (payable + 1), available: limit })
         );
         assert_eq!(v2.gas_used.value(), limit);
     }
@@ -155,15 +165,15 @@ mod tests {
         let used = run(r#"{"var":""}"#, &data, GasSchedule::V1).gas_used.value();
         let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).len()).unwrap_or(u64::MAX);
         assert!(data.weight() < bytes, "the weight fits under the budget, so the length is measured");
-        let exact = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 11 * bytes);
-        let short = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 11 * bytes - 1);
+        let exact = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 44 * bytes);
+        let short = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 44 * bytes - 1);
         assert_eq!(exact.result, Ok(data));
-        assert_eq!(exact.gas_used.value(), used + 11 * bytes);
+        assert_eq!(exact.gas_used.value(), used + 44 * bytes);
         assert_eq!(
             short.result,
-            Err(JlvmError::OutOfGas { required: used + 11 * bytes, available: used + 11 * bytes - 1 })
+            Err(JlvmError::OutOfGas { required: used + 44 * bytes, available: used + 44 * bytes - 1 })
         );
-        assert_eq!(short.gas_used.value(), used + 11 * bytes - 1);
+        assert_eq!(short.gas_used.value(), used + 44 * bytes - 1);
     }
 
     #[test]

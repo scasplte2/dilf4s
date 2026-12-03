@@ -560,7 +560,7 @@ object JlvmVectorsSuite extends IOSuite {
           "metakit gas oog: sigma_verify dlog at 90004",
           "dilf4s gas boundary: nested + at its cost 286",
           "dilf4s gas boundary: var lookup at its cost 74",
-          "dilf4s gas boundary: map callback at its cost 1360"
+          "dilf4s gas boundary: map callback at its cost 1375"
         )
         val read = GasSchedule.V1.varAccess.value + GasSchedule.V1.perPathSegment.value
         def named(name: String): Option[Outcome] = in.cases.find(_.name == name).map(JlvmVectors.run(jlvm, _))

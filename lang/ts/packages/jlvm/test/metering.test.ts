@@ -8,6 +8,7 @@
 import { ArrayValue, MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
+import { compared, sized } from "../src/gas.js";
 import { DEFAULT_GAS_LIMIT, evaluate, parse, parseValue, SCHEDULE_V1, type Outcome } from "../src/index.js";
 import { expectOk } from "./vectors.js";
 
@@ -82,6 +83,25 @@ describe("metering", { timeout: 120_000 }, () => {
     expect(Value.equals(valueOf(o), int(1n << 4000n))).toBe(true);
     const accumulators = Array.from({ length: 3999 }, (_, i) => 1 + Math.floor((i + 1) / 64)).reduce((a, b) => a + b, 0);
     expect(o.gasUsed).toBeGreaterThanOrEqual(S.costs["*"].perUnit * accumulators);
+  });
+
+  it("min and max pay 1 per unit of the accumulator's weight for each comparison after the first", () => {
+    // a wide rational stays the accumulator (the largest for max, the smallest for min): each operand after it adds its
+    // literal, its size charge and one comparison, which pays the operation's own rate on it and not <'s rational rate
+    const wide = (sign: bigint): V => expectOk(Value.number(((1n << 4000n) + 1n) * sign, 3n), "a wide rational");
+    const [largest, smallest] = [wide(1n), wide(-1n)];
+    const data = obj([
+      ["max", largest],
+      ["min", smallest],
+    ]);
+    const run = (op: "min" | "max", ones: number): number => evaluated(`{"${op}": [{"var": "${op}"}${", 1".repeat(ones)}]}`, data).gasUsed;
+    const step = (op: "min" | "max", acc: V): number => S.literal + sized(S, op, [int(1)]) + compared(S, op, acc);
+    expect(compared(S, "max", largest)).toBe(Number(largest.weight));
+    expect(compared(S, "min", smallest)).toBe(Number(smallest.weight));
+    expect(compared(S, "max", largest)).toBe(sized(S, "<", [largest]) - 14 * Number(largest.weight));
+    expect(run("max", 3) - run("max", 2)).toBe(step("max", largest));
+    expect(run("min", 3) - run("min", 2)).toBe(step("min", smallest));
+    expect(run("max", 1) - run("max", 0)).toBe(S.literal + sized(S, "max", [int(1)]));
   });
 
   it("unique and intersect cost the same for colliding strings", () => {

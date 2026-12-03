@@ -7,7 +7,7 @@ import { cbor, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_GAS_LIMIT, GAS_CAP, SCHEDULE_V1, type GasSchedule } from "../src/gas.js";
-import { exponentCharge, inputCharge, IO_CHARGES_V2, parse, rationalCharge, resultCharge, type IoCharges } from "../src/index.js";
+import { dataCharge, exponentCharge, IO_CHARGES_V2, parse, programCharge, rationalCharge, resultCharge, type IoCharges } from "../src/index.js";
 import { run, type Ran } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { expectOk, readRepoFile } from "./vectors.js";
@@ -18,7 +18,8 @@ const END = "<!-- io-charges: end -->";
 function render(io: IoCharges): string {
   const rates = (
     [
-      ["inputByte", io.inputByte],
+      ["programByte", io.programByte],
+      ["dataByte", io.dataByte],
       ["inputRationalLimbs2", io.inputRationalLimbs2],
       ["literalExponent", io.literalExponent],
       ["resultByte", io.resultByte],
@@ -41,31 +42,35 @@ describe("schedule v2's input and result charges", () => {
     expect(Object.isFrozen(IO_CHARGES_V2)).toBe(true);
   });
 
-  it("charge an input per byte", () => {
-    expect(inputCharge(IO_CHARGES_V2, 0)).toBe(0);
-    expect(inputCharge(IO_CHARGES_V2, -1)).toBe(0);
-    expect(inputCharge(IO_CHARGES_V2, 4096)).toBe(331 * 4096);
-    expect(inputCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+  it("charge a program and the data per byte, each at its own rate", () => {
+    expect(programCharge(IO_CHARGES_V2, 0)).toBe(0);
+    expect(programCharge(IO_CHARGES_V2, -1)).toBe(0);
+    expect(programCharge(IO_CHARGES_V2, 4096)).toBe(208 * 4096);
+    expect(programCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(dataCharge(IO_CHARGES_V2, 0)).toBe(0);
+    expect(dataCharge(IO_CHARGES_V2, -1)).toBe(0);
+    expect(dataCharge(IO_CHARGES_V2, 4096)).toBe(49 * 4096);
+    expect(dataCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
   });
 
   it("charge a rational per squared limb, from its parts' lengths", () => {
     // a maximal rational: two 33,219-bit parts, 4,153 bytes each, 519 limbs each
-    expect(rationalCharge(IO_CHARGES_V2, 4153, 4153)).toBe(13 * 1046 * 1046);
-    expect(rationalCharge(IO_CHARGES_V2, 1, 7)).toBe(13 * 64);
-    expect(rationalCharge(IO_CHARGES_V2, 8, 0)).toBe(13 * 81);
-    expect(rationalCharge(IO_CHARGES_V2, -1, -8)).toBe(13 * 64);
+    expect(rationalCharge(IO_CHARGES_V2, 4153, 4153)).toBe(3 * 1046 * 1046);
+    expect(rationalCharge(IO_CHARGES_V2, 1, 7)).toBe(3 * 64);
+    expect(rationalCharge(IO_CHARGES_V2, 8, 0)).toBe(3 * 81);
+    expect(rationalCharge(IO_CHARGES_V2, -1, -8)).toBe(3 * 64);
     expect(rationalCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
   });
 
   it("charge literals per unit of exponent magnitude", () => {
-    expect(exponentCharge(IO_CHARGES_V2, 503 * 9999)).toBe(19 * 503 * 9999);
+    expect(exponentCharge(IO_CHARGES_V2, 503 * 9999)).toBe(6 * 503 * 9999);
     expect(exponentCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
     expect(exponentCharge(IO_CHARGES_V2, -1)).toBe(0);
   });
 
   it("charge a result per byte of its encoding", () => {
-    expect(resultCharge(IO_CHARGES_V2, 1)).toBe(11);
-    expect(resultCharge(IO_CHARGES_V2, 165_000_000)).toBe(11 * 165_000_000);
+    expect(resultCharge(IO_CHARGES_V2, 1)).toBe(44);
+    expect(resultCharge(IO_CHARGES_V2, 165_000_000)).toBe(44 * 165_000_000);
     expect(resultCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
     expect(resultCharge(IO_CHARGES_V2, -1)).toBe(0);
   });
@@ -94,16 +99,16 @@ describe("a schedule with input and result charges", () => {
     const bytes = expectOk(cbor.encode(data), "the encoding").length;
     expect(v1.result).toEqual({ ok: true, value: data });
     expect(v2.result).toEqual({ ok: true, value: data });
-    expect(v2.used).toBe(v1.used + 11 * bytes);
+    expect(v2.used).toBe(v1.used + 44 * bytes);
   });
 
   it("refuses a shared result the gas left cannot pay for as OutOfGas, one byte past it", () => {
     const data = doubled(12);
     const [v1, v2] = [ran('{"var":""}', data, SCHEDULE_V1), ran('{"var":""}', data, withIo)];
-    const payable = Math.floor((limit - v1.used) / 11);
+    const payable = Math.floor((limit - v1.used) / 44);
     expect(v1.result).toEqual({ ok: true, value: data });
     expect(cbor.encodedLengthWithin(data, payable).ok).toBe(false);
-    expect(v2.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: v1.used + 11 * (payable + 1), available: limit } });
+    expect(v2.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: v1.used + 44 * (payable + 1), available: limit } });
     expect(v2.used).toBe(limit);
   });
 
@@ -112,12 +117,12 @@ describe("a schedule with input and result charges", () => {
     const used = ran('{"var":""}', data, SCHEDULE_V1).used;
     const bytes = expectOk(cbor.encode(data), "the encoding").length;
     expect(data.weight < BigInt(bytes)).toBe(true);
-    const exact = ran('{"var":""}', data, withIo, used + 11 * bytes);
-    const short = ran('{"var":""}', data, withIo, used + 11 * bytes - 1);
+    const exact = ran('{"var":""}', data, withIo, used + 44 * bytes);
+    const short = ran('{"var":""}', data, withIo, used + 44 * bytes - 1);
     expect(exact.result).toEqual({ ok: true, value: data });
-    expect(exact.used).toBe(used + 11 * bytes);
-    expect(short.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: used + 11 * bytes, available: used + 11 * bytes - 1 } });
-    expect(short.used).toBe(used + 11 * bytes - 1);
+    expect(exact.used).toBe(used + 44 * bytes);
+    expect(short.result).toEqual({ ok: false, error: { kind: "OutOfGas", required: used + 44 * bytes, available: used + 44 * bytes - 1 } });
+    expect(short.used).toBe(used + 44 * bytes - 1);
   });
 
   it("charges a failure nothing for its result", () => {

@@ -273,6 +273,13 @@ impl GasSchedule {
         self.per_unit(Op::Split).times(path.weight())
     }
 
+    /// `min`'s or `max`'s charge on its accumulator before each comparison after the first (`GasSchedule.compared`): the
+    /// operation's own rate on it (1 per unit of weight), without the further rates its operands pay.
+    pub fn compared(&self, op: Op, accumulator: &Value) -> Gas {
+        let c = self.cost(op);
+        Gas::new(c.per_unit).times(c.unit.units(accumulator))
+    }
+
     /// Rendering numbers as decimal text (`cat`, `join`): `rendering` per unit of `(RENDER_LIMBS + floor(bits/64))^2`, for the
     /// bits of each expansion.
     pub fn rendered<'v>(&self, numbers: impl IntoIterator<Item = &'v Value>) -> Gas {
@@ -382,8 +389,8 @@ const fn v1(op: Op) -> OpCost {
         Op::Mul => c(40, 10, Weight).plus(7, RationalLimbs2).plus(40, Elements),
         Op::Div => c(340, 2, Weight).plus(9, Limbs2),
         Op::Mod => c(340, 2, Weight).plus(9, Limbs2).plus(8, RationalLimbs2),
-        Op::Min => c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
-        Op::Max => c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
+        Op::Min => c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
+        Op::Max => c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
         Op::Abs => c(60, 0, None).plus(2, RationalLimbs2),
         Op::Round => c(60, 8, Weight),
         Op::RoundHalfUp => c(140, 8, Weight),
@@ -391,7 +398,7 @@ const fn v1(op: Op) -> OpCost {
         Op::Ceil => c(60, 8, Weight),
         // priced at its worst case, a 4096-bit rational result
         Op::Pow => c(20000, 0, None),
-        Op::Map => c(40, 15, Elements),
+        Op::Map => c(40, 18, Elements),
         Op::Filter => c(40, 15, Elements),
         Op::Reduce => c(40, 8, Elements),
         Op::All => c(40, 8, Elements),
@@ -402,9 +409,9 @@ const fn v1(op: Op) -> OpCost {
         Op::Merge => c(210, 8, Weight).merging_maps(12, 2),
         Op::In => c(70, 1, Weight).plus(1, Elements),
         // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
-        // keys' bytes); both arrays for intersect. Provisional, from the dedup campaign's fit
-        Op::Intersect => c(50, 310, Elements).plus(2, Weight),
-        Op::Unique => c(60, 520, Elements).plus(2, Weight),
+        // keys' bytes); both arrays for intersect. Provisional: the cost per element grows with the array's size
+        Op::Intersect => c(50, 450, Elements).plus(2, Weight),
+        Op::Unique => c(60, 540, Elements).plus(2, Weight),
         Op::Slice => c(120, 7, Elements),
         Op::Reverse => c(55, 12, Elements),
         Op::Flatten => c(70, 7, Weight),
@@ -438,7 +445,8 @@ const fn v1(op: Op) -> OpCost {
         Op::Sha3_256 => c(130, 1, Weight),
         Op::Keccak256 => c(150, 1, Weight),
         Op::Blake2b256 => c(115, 1, Weight),
-        Op::Ed25519Verify | Op::Ed25519VerifyStrict => c(20000, 1, Weight),
+        Op::Ed25519Verify => c(20000, 1, Weight),
+        Op::Ed25519VerifyStrict => c(21000, 1, Weight),
         Op::Secp256k1Verify => c(7200, 1, Weight),
         Op::Bip340Verify => c(9000, 1, Weight),
         Op::Ecrecover => c(32500, 0, None),
