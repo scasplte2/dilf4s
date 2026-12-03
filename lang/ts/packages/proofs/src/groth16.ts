@@ -15,7 +15,7 @@
  * inputs, one scalar each. **Public data only**: the arithmetic is variable time.
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { digestOf, mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { digestOf, isBytes, mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { pippenger } from "@noble/curves/abstract/curve.js";
 import { bn254 } from "@noble/curves/bn254.js";
 
@@ -299,13 +299,16 @@ function hashPublicValues(publicValues: Uint8Array): Result<bigint, TypeMismatch
 }
 
 /**
- * The SP1 checks, in the reference's order (Rust `zk/groth16.rs` lines 219-239): `programVKey`'s and `proofBytes`'
- * widths, the selector, the exit code and the VK root, then the proof for the public inputs `[programVKey,
- * sha256(publicValues) mod 2^253, exitCode, vkRoot, nonce]`.
+ * The SP1 checks, in the reference's order (Rust `zk/groth16.rs`, `sp1::verify_with`): `programVKey`'s and
+ * `proofBytes`' widths (measured, so `publicValues` is not read when one is refused), the selector, the exit code and
+ * the VK root, then the proof for the public inputs `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot,
+ * nonce]`.
  */
-function sp1Check(points: Points, program: Measured, publicValues: Uint8Array, framed: Measured): Result<undefined, Groth16Error> {
+function sp1Check(points: Points, program: Measured, publicValues: unknown, framed: Measured): Result<undefined, Groth16Error | TypeMismatch> {
   if (typeof program === "number" || program.length !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, lengthOf(program));
   if (typeof framed === "number" || framed.length !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, lengthOf(framed));
+  const values = bytesArg(publicValues);
+  if (!values.ok) return values;
   const selector = framed.subarray(0, 4).reduce((n, x) => n * 256 + x, 0);
   if (selector !== SELECTOR) return rejected("selector");
   const header = framed.subarray(4, HEADER_BYTES);
@@ -313,22 +316,21 @@ function sp1Check(points: Points, program: Measured, publicValues: Uint8Array, f
   if (exitCode !== 0n) return rejected("exitCode");
   if (vkRoot !== VK_ROOT) return rejected("vkRoot");
   const proof = parse(framed.subarray(HEADER_BYTES));
-  return proof.ok ? check(points, proof.value, [word(program, 0), digestInput(publicValues), exitCode, vkRoot, nonce]) : proof;
+  return proof.ok ? check(points, proof.value, [word(program, 0), digestInput(values.value), exitCode, vkRoot, nonce]) : proof;
 }
 
 /**
  * Verifies an SP1 Groth16 proof that the program with key `programVKey` (32 bytes) committed `publicValues`, under
- * `vk` (built by {@link verifyingKey}). Each argument is read once, through core's byte boundary, before any is checked;
- * no caller code runs while they are in use.
+ * `vk` (built by {@link verifyingKey}). Every argument's type is checked first; the two widths are measured before
+ * `publicValues` is read, so a refusal of a width copies nothing; each argument is read once, through core's byte
+ * boundary, and no caller code runs while they are in use.
  */
 function verifyWith(vk: VerifyingKey, programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array): Result<undefined, Groth16Error | TypeMismatch> {
   if (!isKey(vk)) return err(NOT_A_KEY);
   const program = ownBytes(programVKey, WORD_BYTES);
-  if (program === undefined) return err(NOT_BYTES);
-  const values = bytesArg(publicValues);
-  if (!values.ok) return values;
+  if (program === undefined || !isBytes(publicValues)) return err(NOT_BYTES);
   const framed = ownBytes(proofBytes, SP1_PROOF_BYTES);
-  return framed === undefined ? err(NOT_BYTES) : sp1Check(pointsOf(vk), program, values.value, framed);
+  return framed === undefined ? err(NOT_BYTES) : sp1Check(pointsOf(vk), program, publicValues, framed);
 }
 
 /** {@link verifyWith} under the key {@link verifyingKey} builds, for this call alone. */
