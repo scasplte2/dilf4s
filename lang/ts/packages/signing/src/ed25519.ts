@@ -89,7 +89,8 @@ export interface Ed25519Scheme extends SchemeCodec<"Ed25519">, Verifier<"Ed25519
 }
 
 /** An Ed25519 verifying key that is no curve point (Ed25519-BIP32's verifying keys are Ed25519's). */
-const NOT_A_POINT = invalidKey({ kind: "NotAPoint", scheme: "Ed25519" });
+/** Shared by every refusal of a key that is no point, so frozen whole. */
+const NOT_A_POINT = Object.freeze(invalidKey(Object.freeze({ kind: "NotAPoint", scheme: "Ed25519" })));
 
 const edCodec = Object.freeze<SchemeCodec<"Ed25519">>({
   name: "Ed25519",

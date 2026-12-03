@@ -20,8 +20,10 @@ WordListReasonKind: TypeAlias = Literal[
 @final
 @dataclass(frozen=True, slots=True)
 class Separator:
-    """A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. One that is not one code
-    point is refused by its length, before it is read, and InvalidWordList names it only when it is one code point.
+    """A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. Text that is not one
+    Unicode scalar value is refused in O(1) (by its stored length and at most two UTF-16 units in TypeScript, by its
+    stored code-point count and then its one code point in Python), and InvalidWordList names the separator only when
+    it is one scalar value.
     """
 
     kind: Literal["Separator"] = field(default="Separator", init=False)

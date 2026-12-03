@@ -1527,8 +1527,8 @@ type DerivationReason interface {
 	isDerivationReason()
 }
 
-// A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31); in Python, whose
-// indices are serialized, hardened from 2^31, an int outside [0, 2^32)).
+// A child index that is not an integer in [0, 2^31) (the reference's and TypeScript's indices, hardening apart; in
+// Python, whose indices are serialized, hardened from 2^31, an int outside [0, 2^32)).
 type DerivationReasonIndexRange struct{}
 
 // Kind is DerivationReasonKindIndexRange.
@@ -4068,8 +4068,10 @@ type WordListReason interface {
 	isWordListReason()
 }
 
-// A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. One that is not one code point
-// is refused by its length, before it is read, and InvalidWordList names it only when it is one code point.
+// A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. Text that is not one Unicode
+// scalar value is refused in O(1) (by its stored length and at most two UTF-16 units in TypeScript, by its stored
+// code-point count and then its one code point in Python), and InvalidWordList names the separator only when it is one
+// scalar value.
 type WordListReasonSeparator struct{}
 
 // Kind is WordListReasonKindSeparator.

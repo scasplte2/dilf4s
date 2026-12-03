@@ -411,6 +411,11 @@ def test_a_separator_is_read_by_its_own_code_points() -> None:
             raise NotImplementedError
 
     english = [f"w{i}" for i in range(2048)]
+    # every argument's host type before any rule, then the separator before the count
+    assert isinstance(err(WordList.of(untyped(None), "ab"), "words that are no list"), canonical.TypeMismatch)
+    assert err(WordList.of(["a", "b"], "ab"), "the separator, then the count") == key.InvalidWordList(
+        word_list_reason.Separator(), None
+    )
     assert err(WordList.of(english, Short(" a")), "two code points") == key.InvalidWordList(
         word_list_reason.Separator(), None
     )

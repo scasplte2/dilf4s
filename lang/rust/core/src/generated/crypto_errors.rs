@@ -993,8 +993,8 @@ impl core::fmt::Display for CryptoSubjectKind {
 /// code's length, then the index's hardening, then the key's point; then the derivation itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DerivationReason {
-    /// A child index of 2^31 or more (in TypeScript, also a number that is not an integer in \[0, 2^31); in Python, whose
-    /// indices are serialized, hardened from 2^31, an int outside \[0, 2^32)).
+    /// A child index that is not an integer in \[0, 2^31) (the reference's and TypeScript's indices, hardening apart; in
+    /// Python, whose indices are serialized, hardened from 2^31, an int outside \[0, 2^32)).
     IndexRange,
     /// A SLIP-10 or BIP32 seed that is not 16 to 64 bytes.
     SeedLength {
@@ -2716,8 +2716,10 @@ impl core::fmt::Display for VrfErrorKind {
 /// each word's code points in order, then (normalised) the words together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WordListReason {
-    /// A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. One that is not one code point
-    /// is refused by its length, before it is read, and InvalidWordList names it only when it is one code point.
+    /// A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. Text that is not one Unicode
+    /// scalar value is refused in O(1) (by its stored length and at most two UTF-16 units in TypeScript, by its stored
+    /// code-point count and then its one code point in Python), and InvalidWordList names the separator only when it is one
+    /// scalar value.
     Separator,
     /// Not 2048 words.
     Count {

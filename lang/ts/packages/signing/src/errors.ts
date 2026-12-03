@@ -18,6 +18,18 @@ export type CryptoError = models.cryptoErrors.CryptoError;
  */
 export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & { readonly cause: unknown };
 
+/**
+ * A Schnorr signer's own failure once its arguments passed, with what noble's signer threw kept beside it as `cause`
+ * (TypeScript only, as {@link BackendFailure}'s): BIP-340's zero nonce when `k'` is confirmed zero, else the signer's
+ * `BackendFailure`.
+ */
+export type SignerFailure =
+  | { readonly kind: "InvalidKey"; readonly reason: { readonly kind: "ZeroNonce" }; readonly cause: unknown }
+  | BackendFailure;
+
+/** A `CryptoError` of kind `InvalidEncoding`. */
+export type InvalidEncoding = Extract<CryptoError, { readonly kind: "InvalidEncoding" }>;
+
 /** What refused bytes were read as: a scheme's key or signature, or another input of a scheme's operation. */
 export type CryptoSubject = models.cryptoErrors.CryptoSubject;
 
@@ -63,9 +75,9 @@ export type KesError = models.cryptoErrors.KesError;
 /** Malformed sigma input (`sigma.md` section 6); a well-formed proof that fails is `false`, never one of these. */
 export type SigmaError = models.cryptoErrors.SigmaError;
 
-export const invalidEncoding = (subject: CryptoSubject, reason: CryptoEncodingReason): CryptoError => ({ kind: "InvalidEncoding", subject, reason });
+export const invalidEncoding = (subject: CryptoSubject, reason: CryptoEncodingReason): InvalidEncoding => ({ kind: "InvalidEncoding", subject, reason });
 export const invalidKey = (reason: CryptoKeyReason): CryptoError => ({ kind: "InvalidKey", reason });
-export const lengthError = (subject: CryptoSubject, expected: number, actual: number): CryptoError =>
+export const lengthError = (subject: CryptoSubject, expected: number, actual: number): InvalidEncoding =>
   invalidEncoding(subject, { kind: "Width", expected, actual });
 
 /** A scheme's signing key, verifying key or signature, as a refusal's subject. */

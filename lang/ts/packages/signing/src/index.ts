@@ -15,6 +15,7 @@ export type {
   BackendFailure,
   CryptoEncodingReason,
   CryptoError,
+  InvalidEncoding,
   CryptoKeyReason,
   CryptoSubject,
   DerivationReason,
@@ -26,6 +27,7 @@ export type {
   PassphraseReason,
   PathRefusal,
   SigmaError,
+  SignerFailure,
   SigningScheme,
   VrfError,
   WordListReason,
@@ -39,7 +41,7 @@ export type { KesRefusal } from "./kes.js";
 
 export { ed25519, ed25519Bip32, type Ed25519Bip32Scheme, type Ed25519Scheme } from "./ed25519.js";
 export { p256Ecdsa, secp256k1Ecdsa, type EcdsaScheme, type EcdsaSchemeName } from "./ecdsa.js";
-export { bip340, Message32, taggedSchnorr, type Bip340Scheme, type TaggedSchnorrScheme } from "./schnorr.js";
+export { bip340, Message32, taggedSchnorr, type Bip340Scheme, type SchnorrSignRefusal, type TaggedSchnorrScheme } from "./schnorr.js";
 export { ristretto255Schnorr, type Ristretto255Scheme } from "./ristretto255.js";
 export { blsPop, POP_DST, SIGNATURE_DST, type BlsScheme } from "./bls.js";
 export { ECRECOVER_ADDRESS_BYTES, ECRECOVER_DIGEST_BYTES, ecrecover, ECRECOVER_SIGNATURE_BYTES } from "./ecrecover.js";

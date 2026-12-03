@@ -632,6 +632,9 @@ impl PyWordList {
     fn of(words: &Bound<'_, PyAny>, separator: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = words.py();
         call(py, || {
+            // each argument's host type first, in argument order (a list or tuple, its size held by the object; then
+            // a str), before the separator's rule and then the count's
+            let n = count(words, "the words")?;
             let sep = match separator.filter(|s| !s.is_none()) {
                 None => ' ',
                 Some(s) => {
@@ -660,7 +663,6 @@ impl PyWordList {
                     }
                 }
             };
-            let n = count(words, "the words")?;
             // the separator as Rust refuses it (given no words), at every count, before any word is read or copied;
             // then the count, in Rust's words and order
             match bip39::WordList::new(Vec::new(), sep) {

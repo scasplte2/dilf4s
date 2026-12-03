@@ -236,9 +236,12 @@ Entropy is 16, 20, 24, 28 or 32 bytes. Each mnemonic word encodes 11 bits of `en
 - **Parsing:** NFKD-normalise, split on ASCII whitespace (U+0009–000D, U+0020) and U+3000, and look each word up in the
   2048-word list.
 - **Word lists:** a caller's 2048 words are NFKD-normalised, and must be distinct, non-empty and free of separators
-  (`InvalidWordList`). A list is checked in this order: the separator its phrases are joined with (`Separator`: one
-  ASCII whitespace character or U+3000; text that is not one code point is refused by its length), the count (`Count`), each word's code points (`UnassignedCodePoint`, naming the first such word by position), then the
-  normalised words together (`InvalidWords`).
+  (`InvalidWordList`). The arguments' host types come first (words that are not a list, a separator that is not
+  text); then the list is checked in this order: the separator its phrases are joined with (`Separator`: one ASCII
+  whitespace character or U+3000; text that is not one Unicode scalar value is refused in O(1), by its stored length
+  and at most its first two UTF-16 units in TypeScript, by its stored code-point count and then its one code point in
+  Python), the count (`Count`), each word's code points (`UnassignedCodePoint`, naming the first such word by
+  position), then the normalised words together (`InvalidWords`).
 - **Rejected:** wrong word counts, unknown words and checksum mismatches are all errors. A phrase is checked in this
   order (`InvalidMnemonic`): its code points (`UnassignedCodePoint`), then, normalised and split, its word count
   (`WordCount`), each word's membership in the list (`UnknownWord`, naming the first unknown word by position) and the

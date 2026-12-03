@@ -16,8 +16,8 @@ import {
   signatureSubject,
   signingKeySubject,
   verifyingKeySubject,
-  type BackendFailure,
-  type CryptoError,
+  type InvalidEncoding,
+  type SignerFailure,
 } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { attempt, attemptKeeping } from "./internal/attempt.js";
@@ -128,14 +128,17 @@ function schnorrCodec<S extends SchnorrName>(name: S): SchemeCodec<S> {
   };
 }
 
-const NOT_AUX_BYTES: Err<CryptoRefusal> = Object.freeze(err(NOT_BYTES));
+const NOT_AUX_BYTES: Err<TypeMismatch> = Object.freeze(err(NOT_BYTES));
+
+/** Why a Schnorr signature was refused: an argument's type, the randomness's width, or the signer's own failure. */
+export type SchnorrSignRefusal = TypeMismatch | InvalidEncoding | SignerFailure;
 
 /**
  * The caller's 32 bytes of auxiliary randomness, measured by their internal length and copied from their own memory
  * (the copy itself, no wrapper around it), or the refusal: `TypeMismatch` for what is not bytes, `InvalidEncoding` for
  * another length.
  */
-function auxOf(aux: unknown): Uint8Array | Err<CryptoRefusal> {
+function auxOf(aux: unknown): Uint8Array | Err<TypeMismatch | InvalidEncoding> {
   const own = ownCopy(aux, 32);
   if (own === undefined) return NOT_AUX_BYTES;
   const got = typeof own === "number" ? own : own.length;
@@ -169,7 +172,7 @@ function signWith<S extends SchnorrName, E>(
   digest: (m: Uint8Array) => Uint8Array,
   auxIn: unknown,
   aux: (x: unknown) => Uint8Array | Err<E>,
-): Result<Signature<S>, TypeMismatch | CryptoError | E> {
+): Result<Signature<S>, TypeMismatch | SignerFailure | E> {
   const k = ownSigningKey(key, name);
   if (k === undefined) return NOT_A_KEY[name];
   if (!messages.is(message)) return err(messages.refusal);
@@ -182,10 +185,6 @@ function signWith<S extends SchnorrName, E>(
   return signed.ok ? ok(signatureOf(name, signed.value)) : signRefusal(k, m32, a, signed.thrown);
 }
 
-/** BIP-340's zero nonce: no input is known to reach it (probability about 2^-256); other randomness signs. */
-const ZERO_NONCE: Err<CryptoError> = Object.freeze(err(invalidKey({ kind: "ZeroNonce" })));
-
-
 /** BIP-340's `k' = int(hash/nonce(t || bytes(P) || m)) mod n` for a valid secret key. Exported for its tests. */
 export function bip340Nonce(key: Uint8Array, message32: Uint8Array, aux: Uint8Array): bigint {
   const { Fn, BASE } = schnorr.Point;
@@ -197,23 +196,25 @@ export function bip340Nonce(key: Uint8Array, message32: Uint8Array, aux: Uint8Ar
 }
 
 /**
- * Why noble's signer refused a checked key, message and randomness, `thrown` being what it threw: BIP-340's "fail if
- * k' = 0" when `k'` is confirmed zero; otherwise the signer's own failure (it also refuses a signature it made whose
- * `s` is 0, which BIP-340 accepts), `thrown` kept as its cause. The confirmation is itself guarded: if it fails, the
- * signer's failure stands. Exported for its tests.
+ * Why noble's signer refused a checked key, message and randomness, `thrown` being what it threw, kept as the cause
+ * either way: BIP-340's "fail if k' = 0" when `k'` is confirmed zero (no input is known to reach it: probability about
+ * 2^-256); otherwise the signer's own failure (it also refuses a signature it made whose `s` is 0, which BIP-340
+ * accepts). The confirmation is itself guarded: if it fails, the signer's failure stands. Exported for its tests.
  */
-export function signRefusal(key: Uint8Array, message32: Uint8Array, aux: Uint8Array, thrown: unknown): Err<CryptoError> {
+export function signRefusal(key: Uint8Array, message32: Uint8Array, aux: Uint8Array, thrown: unknown): Err<SignerFailure> {
   const nonce = attemptKeeping(() => bip340Nonce(key, message32, aux));
-  if (nonce.ok && nonce.value === 0n) return ZERO_NONCE;
-  const failure: BackendFailure = { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown };
+  const failure: SignerFailure =
+    nonce.ok && nonce.value === 0n
+      ? { kind: "InvalidKey", reason: { kind: "ZeroNonce" }, cause: thrown }
+      : { kind: "BackendFailure", operation: "secp256k1SignSchnorr", cause: thrown };
   return err(failure);
 }
 
 export interface Bip340Scheme extends SchemeCodec<"BIP-340">, Verifier<"BIP-340", Message32>, SeedDerivation<"BIP-340"> {
   /** With caller-supplied 32-byte auxiliary randomness (known answers, external RNGs). */
-  readonly sign: (key: SigningKey<"BIP-340">, message: Message32, aux: Uint8Array) => Result<Signature<"BIP-340">, CryptoRefusal>;
+  readonly sign: (key: SigningKey<"BIP-340">, message: Message32, aux: Uint8Array) => Result<Signature<"BIP-340">, SchnorrSignRefusal>;
   /** With fresh auxiliary randomness from `@noble/hashes` `randomBytes`. */
-  readonly signRandom: (key: SigningKey<"BIP-340">, message: Message32) => Result<Signature<"BIP-340">, CryptoRefusal>;
+  readonly signRandom: (key: SigningKey<"BIP-340">, message: Message32) => Result<Signature<"BIP-340">, TypeMismatch | SignerFailure>;
 }
 
 const bip340Codec = schnorrCodec("BIP-340");
@@ -236,9 +237,9 @@ export interface TaggedSchnorrScheme
     Verifier<"secp256k1-tagged-Schnorr">,
     SeedDerivation<"secp256k1-tagged-Schnorr"> {
   /** With caller-supplied 32-byte auxiliary randomness; arguments of the wrong type are a `TypeMismatch`. */
-  readonly sign: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array, aux: Uint8Array) => Result<Signature<"secp256k1-tagged-Schnorr">, CryptoRefusal>;
+  readonly sign: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array, aux: Uint8Array) => Result<Signature<"secp256k1-tagged-Schnorr">, SchnorrSignRefusal>;
   /** With fresh auxiliary randomness from `@noble/hashes` `randomBytes`. */
-  readonly signRandom: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array) => Result<Signature<"secp256k1-tagged-Schnorr">, CryptoRefusal>;
+  readonly signRandom: (key: SigningKey<"secp256k1-tagged-Schnorr">, message: Uint8Array) => Result<Signature<"secp256k1-tagged-Schnorr">, TypeMismatch | SignerFailure>;
 }
 
 const taggedCodec = schnorrCodec("secp256k1-tagged-Schnorr");

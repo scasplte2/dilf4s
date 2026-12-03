@@ -79,20 +79,20 @@ export class WordList {
   }
 
   /**
-   * A list from 2048 words (each NFKD-normalised here); `separator` joins phrases (U+3000 for Japanese). Checked in
-   * this order: the separator, the count, each word's code points, then the normalised words together
-   * (`InvalidWordList`). A separator that is not a string, words that are not an array, or a word that is not a string,
-   * is a `TypeMismatch`.
+   * A list from 2048 words (each NFKD-normalised here); `separator` joins phrases (U+3000 for Japanese). Words that are
+   * not an array, then a separator that is not a string, are a `TypeMismatch`; then, in this order, the separator, the
+   * count, each word's code points, then the normalised words together (`InvalidWordList`). A word that is not a
+   * string is a `TypeMismatch` when it is read.
    */
   static of(words: readonly string[], separator = " "): Result<WordList, Bip39Refusal> {
-    // the separator joins generated phrases, so it must be one that parsing splits on
-    // a JavaScript caller's separator that is not a string is refused by its type, unread
+    // each argument's type first, in argument order, in O(1) and unread: a JavaScript caller's words that are not an
+    // array, then a separator that is not a string
+    if (!isArrayGuarded(words)) return err(expected("an array of strings"));
     if (typeof (separator as unknown) !== "string") return err(NOT_A_STRING);
-    // a separator is one code point: any other text is refused by its length, before it is read, and named by no preview
+    // the separator joins generated phrases, so it must be one that parsing splits on. It is one code point: other text
+    // is refused by its length and at most its first two units, and named by no preview
     if (!oneCodePoint(separator)) return err(invalidWordList({ kind: "Separator" }));
     if (!SEPARATORS.test(separator)) return err({ kind: "InvalidWordList", reason: { kind: "Separator" }, separator: Preview.of(separator) });
-    // a JavaScript caller's words that are not an array are refused by their type, in O(1) and unread
-    if (!isArrayGuarded(words)) return err(expected("an array of strings"));
     // the count is checked before any word is normalised, read once and written only as a number (a Proxy's array
     // could answer anything): never the caller's text
     const count: unknown = words.length;

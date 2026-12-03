@@ -32,7 +32,9 @@ export type KeyRefusal = KeyError | TypeMismatch;
 const invalid = (reason: DerivationReason): KeyError => ({ kind: "InvalidDerivation", reason });
 /** A derived key its scheme refuses, kept whole. */
 const refused = (error: CryptoError): KeyError => invalid({ kind: "Crypto", error });
-const INDEX_RANGE = invalid({ kind: "IndexRange" });
+/** A refusal shared by every call that gives it, so frozen whole: no caller can change what the next one is given. */
+const shared = (reason: DerivationReason): KeyError => Object.freeze({ kind: "InvalidDerivation", reason: Object.freeze(reason) });
+const INDEX_RANGE = shared({ kind: "IndexRange" });
 const HARDENED = 0x80000000;
 
 const INDEX = mint();
@@ -301,9 +303,9 @@ export const slip10Ed25519 = Object.freeze({
 const BITCOIN_SEED = utf8ToBytes("Bitcoin seed");
 const N = secp256k1.Point.Fn.ORDER;
 /** An index whose `I[0:32]` is not below `n` (BIP32): the caller moves to the next index. */
-const TWEAK_RANGE = invalid({ kind: "TweakRange" });
+const TWEAK_RANGE = shared({ kind: "TweakRange" });
 /** A key that is zero, or a public child that is the identity (BIP32): the caller moves to the next index. */
-const ZERO_KEY = invalid({ kind: "ZeroKey" });
+const ZERO_KEY = shared({ kind: "ZeroKey" });
 
 /** A scalar below `n` as a signing key: only zero is refused. */
 function scalarKey(d: bigint): Result<SigningKey<"secp256k1-ECDSA">, KeyError> {

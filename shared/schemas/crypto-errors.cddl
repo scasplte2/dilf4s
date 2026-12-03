@@ -295,8 +295,10 @@ mnemonic-reason-kind = "UnassignedCodePoint" / "RuntimeUnicode" / "WordCount" / 
 ; Why a caller's BIP-39 word list is refused (signing.md section 2.1), checked in this order: the separator, the count,
 ; each word's code points in order, then (normalised) the words together.
 word-list-reason = {
-  ; A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. One that is not one code point
-  ; is refused by its length, before it is read, and InvalidWordList names it only when it is one code point.
+  ; A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. Text that is not one Unicode
+  ; scalar value is refused in O(1) (by its stored length and at most two UTF-16 units in TypeScript, by its stored
+  ; code-point count and then its one code point in Python), and InvalidWordList names the separator only when it is one
+  ; scalar value.
   "kind": "Separator" //
   ; Not 2048 words.
   "kind": "Count",
@@ -329,8 +331,8 @@ passphrase-reason = "unassignedCodePoint" / "runtimeUnicode" / "loneSurrogate"
 ; derived, in argument order (conformance.md section 5): a seed's or root's length; for public derivation the chain
 ; code's length, then the index's hardening, then the key's point; then the derivation itself.
 derivation-reason = {
-  ; A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31); in Python, whose
-  ; indices are serialized, hardened from 2^31, an int outside [0, 2^32)).
+  ; A child index that is not an integer in [0, 2^31) (the reference's and TypeScript's indices, hardening apart; in
+  ; Python, whose indices are serialized, hardened from 2^31, an int outside [0, 2^32)).
   "kind": "IndexRange" //
   ; A SLIP-10 or BIP32 seed that is not 16 to 64 bytes.
   "kind": "SeedLength",

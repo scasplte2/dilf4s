@@ -177,6 +177,9 @@ describe("BIP-39", { timeout: 60_000 }, () => {
     expect(refusalOf(WordList.of(lying)), "a length that is no size is no array's").toStrictEqual(mismatch("expected an array of strings"));
     const notText = WordList.of(ENGLISH, 32 as unknown as string);
     expect(refusalOf(notText), "a separator that is not a string, by its type").toStrictEqual(mismatch("expected a string"));
+    // every argument's type comes before any rule (conformance.md section 5), then the separator before the count
+    expect(refusalOf(WordList.of(null as unknown as string[], "ab")), "words that are no array").toStrictEqual(mismatch("expected an array of strings"));
+    expect(refusalOf(WordList.of(["a", "b"], "ab")), "the separator, then the count").toStrictEqual(wordList({ kind: "Separator" }));
     const two = WordList.of(ENGLISH, "  ");
     expect(refusalOf(two), "a longer one by its length alone").toStrictEqual(wordList({ kind: "Separator" }));
     // one code point is one character, a supplementary one included: refused as no separator, previewed
@@ -228,6 +231,14 @@ describe("paths", { timeout: 60_000 }, () => {
     expect(refusalOf(ChildIndex.soft(2 ** 31))).toStrictEqual(derivation({ kind: "IndexRange" }));
     expect(refusalOf(ChildIndex.hardened(-1))).toStrictEqual(derivation({ kind: "IndexRange" }));
     expect(refusalOf(ChildIndex.soft(1.5))).toStrictEqual(derivation({ kind: "IndexRange" }));
+    // a refusal shared by every call that gives it is frozen whole: no caller changes what the next one is given
+    const first = ChildIndex.soft(-1);
+    expect(first.ok).toBe(false);
+    if (!first.ok && first.error.kind === "InvalidDerivation") {
+      expect(Reflect.set(first.error.reason, "kind", "ZeroKey"), "its reason").toBe(false);
+      expect(Reflect.set(first.error, "reason", { kind: "ZeroKey" }), "the error").toBe(false);
+    }
+    expect(refusalOf(ChildIndex.soft(-2))).toStrictEqual(derivation({ kind: "IndexRange" }));
   });
 
   // the same boundary and the same reasons as Scala's KeyDerivationSuite

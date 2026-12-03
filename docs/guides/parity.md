@@ -308,7 +308,7 @@ precompile example and an invalid recovery ID (`rs/zk/cases/src/vectors.rs:189`,
   `BackendFailure` (`hkdfExpand`, `ecdsaSign`); BIP-340's zero nonce is `InvalidKey` `ZeroNonce`. No input is known to
   reach any of them.
 - TypeScript refuses a word-list separator, word array or word of the wrong type as `TypeMismatch`, as every other
-  argument, not as `InvalidWordList`; a separator is one code point in TypeScript and Python alike (TypeScript counted
+  argument, not as `InvalidWordList`, and (as Python) checks both arguments' types before the separator's rule; a separator is one code point in TypeScript and Python alike (TypeScript counted
   UTF-16 units), and any other text is `Separator` without a preview. An Icarus passphrase holding a lone surrogate is
   `InvalidPassphrase` `loneSurrogate` in the reference, TypeScript and Python (the reference substituted `?`,
   TypeScript gave `InvalidDerivation`, Python a `TypeMismatch`).
