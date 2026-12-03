@@ -641,6 +641,27 @@
       }
     },
     {
+      "name" : "negative-period",
+      "check" : "verify",
+      "construction" : "dilf4s-sum",
+      "parameters" : {
+        "hash" : "BLAKE2b-256",
+        "height" : 2
+      },
+      "verifyingKey" : "7df240135c02ad5b484386ceb3389b48929cf3e16d64f875d77d4f443ff3bebb",
+      "message" : "6b6573",
+      "signature" : "80d1845172ead44c96b4ac81da1e5787c51cffd417eca0ee735174de1900172e61d0aceae7e1586ae5eac1ad953414607ec57ba02354bf59df3fc1323c3ae39db458136d8db2ce23b4622802b04c238be5746a4b0ffafe6da5d9f328c4bac805c6578fad155c904d6453705a2f25fafbd63e57473c6c91ae74901ecaac5ab70be8d6cbfbd4cdb2483fd67fee34a2f9667ec6f59ba1c082d0e407ca7dab05ada3",
+      "period" : -1,
+      "outcome" : {
+        "error" : {
+          "first" : 0,
+          "kind" : "PeriodOutOfRange",
+          "period" : -1,
+          "total" : 4
+        }
+      }
+    },
+    {
       "name" : "short-key-short-signature-past-the-last-period",
       "check" : "verify",
       "construction" : "dilf4s-sum",
@@ -1004,6 +1025,28 @@
       }
     },
     {
+      "name" : "negative-period",
+      "check" : "verify",
+      "construction" : "dilf4s-product",
+      "parameters" : {
+        "hash" : "BLAKE2b-256",
+        "superHeight" : 1,
+        "subHeight" : 2
+      },
+      "verifyingKey" : "eb6f536403199e8ae5795b88dc84c5201762bd56d88a294f699999f5f03e9a1b",
+      "message" : "6b6573",
+      "signature" : "1018354a5397800d7cd1768a5055b55434f13079f8e1b1c8cb8af3de4333e29498814a1a83245f603ebde88bb6a401b90ce63d847ce62df93776e03ebb7cca481ba8712ab18eb688b1bc7330e0d241e99befb9931312a8d09f705aa088bd7b044d2303e2b2c63cbc68bd59721bc03c19fdc4cc3153956e3210fe4960541c495cbd8964d4e4ac5f9b0509de837964ac6ff6f1f10e238af8a6e2dfb554b74695a9e9c167ac64453d8a21cc2e42219a1a5b4e91ff62fe2e25db8f8e9b4d0a2950823869a19e54f9b893ce37053ab2f2c9af9a4c509e848ab1114a6bb52bac1581f1af9d58837f1ad65a27f0384a5c2dbc2847a35e7d6dc804551b4a950a7e57bb05e57089290191c294fee03468551b49b50a63315f139c4be4b1d50edb445d1f272376cf13bf187bbbba1dc63d46d168ddb121a023fbbdc3375048ec927602625b",
+      "period" : -1,
+      "outcome" : {
+        "error" : {
+          "first" : 0,
+          "kind" : "PeriodOutOfRange",
+          "period" : -1,
+          "total" : 8
+        }
+      }
+    },
+    {
       "name" : "short-key-short-signature-past-the-last-period",
       "check" : "verify",
       "construction" : "dilf4s-product",
@@ -1332,6 +1375,26 @@
           "first" : 0,
           "kind" : "PeriodOutOfRange",
           "period" : 4,
+          "total" : 4
+        }
+      }
+    },
+    {
+      "name" : "negative-period",
+      "check" : "verify",
+      "construction" : "cardano-sum",
+      "parameters" : {
+        "depth" : 2
+      },
+      "verifyingKey" : "a8d2054c49ecae30db583e634ac86e0e1a4b4e5fc317eb627599e8a8cef25821",
+      "message" : "6b6573",
+      "signature" : "34c794995c3ad663a5f3aae58334b4a1449bdaf6f7325b0ffc322894dbb62aea2ac24d9b82e3f00f89726f85642d8bfda846d1a80867f071fcb54283814f3f0abd7c6e24f30e3a1d29f4f30d7a2ba201b991d934aecab8a4f9ade9bf4ef394b9a1d71a2ce243c6611ecdfa028fa2e84ca7b9dbe754a77cfc35bd572e4c9cc120da7c11e2dd4fdfa532be5bce77b20057f0e95556baaa2c57c455c2f9794d8509baa9499626ab634df89821d1b2db347a11615e0e6dd296ada2774149e3da2a3f",
+      "period" : -1,
+      "outcome" : {
+        "error" : {
+          "first" : 0,
+          "kind" : "PeriodOutOfRange",
+          "period" : -1,
           "total" : 4
         }
       }

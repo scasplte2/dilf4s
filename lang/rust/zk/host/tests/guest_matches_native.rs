@@ -235,7 +235,7 @@ async fn bn254_and_groth16() {
 #[tokio::test]
 async fn kes() {
     let cases = vectors::kes().unwrap();
-    assert_eq!(cases.len(), 50, "kes: 18 period signatures, 24 verify rows and 8 refused parameters rows");
+    assert_eq!(cases.len(), 53, "kes: 18 period signatures, 27 verify rows and 8 refused parameters rows");
     // the refusal rows the guest cannot run, counted by check: they need `sign`, or leave nothing to verify
     let outside = vectors::kes_outside_guest().unwrap();
     let by = |check: KesCheck| outside.iter().filter(|(c, _)| *c == check).count();
@@ -244,7 +244,7 @@ async fn kes() {
         [6, 19, 6, 4],
         "kes: rows outside the guest, by check"
     );
-    assert_eq!(outside.len(), 35, "kes: 35 of the 67 refusal rows are outside the guest");
+    assert_eq!(outside.len(), 35, "kes: 35 of the 70 refusal rows are outside the guest");
     check("kes", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 

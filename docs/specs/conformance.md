@@ -192,7 +192,10 @@ a fixed order, the same in every implementation, in three stages:
    `MaxProofWeight` (`TooLarge`, before any is hashed). So `trie_verify` checks the root, the key, then the claim;
    `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds, then the entries; `merkle_verify`
    the head, then the leaf; `pmt_verify` the depth, the path's length and the index against the depth (`Position`)
-   before any sibling is read as a field element (`jlvm.md` §6).
+   before any sibling is read as a field element (`jlvm.md` §6). BN254's operations check every argument's width
+   (addition's two points, multiplication's point then scalar, each pair's G1 then G2 point) before any point is
+   decoded, and Groth16 makes the proof's own checks (its width, an identity among `A`, `B` and `C`, `A`'s
+   coordinates) before the inputs' number, each input's width and its field membership (`zk.md` §1 and §2 Order).
 2. **The untrusted input's shape.** The record (a proof, head, delta or chunk) is checked whole, as its schema in
    `shared/schemas` states it: any shape fault, the weight cap on a proof included, is the family's malformed kind,
    `Encoding` or `Malformed`, before any field's meaning is read. A Poseidon proof's siblings not below `r` are such a

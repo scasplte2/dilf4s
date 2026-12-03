@@ -201,6 +201,8 @@ object KesVectors {
       verify("short-key", o.vk.dropRight(1), 1L, message, sig1, shortVk),
       verify("short-signature", o.vk, 1L, message, sig1.dropRight(1), shortSignature),
       verify("past-the-last-period", o.vk, o.total, message, sig1, pastTheEnd),
+      // a period is the caller's signed integer, named as given
+      verify("negative-period", o.vk, -1L, message, sig1, Left(KesError.PeriodOutOfRange(-1L, 0, o.total))),
       // the key's length, then the signature's, then the period
       verify("short-key-short-signature-past-the-last-period", o.vk.dropRight(1), o.total, message, sig1.dropRight(1), shortVk),
       verify("short-signature-past-the-last-period", o.vk, o.total, message, sig1.dropRight(1), shortSignature)

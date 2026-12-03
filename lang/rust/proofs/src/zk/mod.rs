@@ -49,6 +49,29 @@ fn exact<const N: usize>(bytes: &[u8], encoding: ZkEncoding) -> Result<&[u8; N],
     bytes.try_into().map_err(|_| wrong_width(encoding, N, bytes.len()))
 }
 
+/// An argument's width, from its length alone.
+fn sized(actual: usize, expected: usize, encoding: ZkEncoding) -> Result<(), ZkError> {
+    if actual == expected { Ok(()) } else { Err(wrong_width(encoding, expected, actual)) }
+}
+
+/// [`add`]'s widths from the arguments' lengths alone, in its order (zk.md section 1): a binding that copies its
+/// arguments measures them with this first, so a refusal of a width copies nothing.
+pub fn add_widths(a: usize, b: usize) -> Result<(), ZkError> {
+    sized(a, G1_BYTES, ZkEncoding::G1Point).and_then(|()| sized(b, G1_BYTES, ZkEncoding::G1Point))
+}
+
+/// [`mul`]'s widths from the arguments' lengths alone, in its order: the point's, then the scalar's.
+pub fn mul_widths(p: usize, k: usize) -> Result<(), ZkError> {
+    sized(p, G1_BYTES, ZkEncoding::G1Point).and_then(|()| sized(k, WORD_BYTES, ZkEncoding::Scalar))
+}
+
+/// [`pairing`]'s widths from each pair's lengths alone, in its order: each pair's G1 point, then its G2 point.
+pub fn pairing_widths(pairs: impl IntoIterator<Item = (usize, usize)>) -> Result<(), ZkError> {
+    pairs.into_iter().try_for_each(|(a, b)| {
+        sized(a, G1_BYTES, ZkEncoding::G1Point).and_then(|()| sized(b, G2_BYTES, ZkEncoding::G2Point))
+    })
+}
+
 /// The four 32-byte words of a 128-byte G2 encoding, or the two of a 64-byte G1 encoding.
 fn words<const N: usize, const W: usize>(bytes: &[u8; N]) -> [&[u8; WORD_BYTES]; W] {
     let mut out = [&[0u8; WORD_BYTES]; W];

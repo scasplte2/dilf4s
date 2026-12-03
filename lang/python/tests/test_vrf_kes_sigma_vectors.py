@@ -134,7 +134,7 @@ def test_kes_refusals_whole() -> None:
     rows = KES["refusals"]
     assert (
         failures(rows, lambda c: None if refusal_outcome(c) == c["outcome"] else f"{c['name']}: {refusal_outcome(c)}")
-        == 67
+        == 70
     )
     outcomes = {row_kind(c["outcome"]) for c in rows}
     assert {"accepted", "rejected", *get_args(kes_errors.KesErrorKind)} <= outcomes, "every outcome has a row"

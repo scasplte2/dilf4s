@@ -128,8 +128,8 @@ pub enum Case {
         scheme: KesScheme,
         /// The verifying key.
         key: Vec<u8>,
-        /// The period.
-        period: u64,
+        /// The period: the caller's signed integer, as the vector gives it.
+        period: i64,
         /// The message.
         message: Vec<u8>,
         /// The signature.
@@ -181,10 +181,8 @@ fn kes_height(h: u64) -> u32 {
     u32::try_from(h).unwrap_or(u32::MAX)
 }
 
-fn kes_verify(scheme: &KesScheme, key: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Outcome {
+fn kes_verify(scheme: &KesScheme, key: &[u8], period: i64, message: &[u8], signature: &[u8]) -> Outcome {
     let hash = |name: &str| HashAlgorithm::from_name(name).map_err(debug);
-    // a vector's period (unsigned, at most 2^30 in every row) as the caller's signed integer
-    let period = i64::try_from(period).unwrap_or(i64::MAX);
     match scheme {
         KesScheme::Sum { hash: h, height } => kes::KesSum::new(hash(h)?, kes_height(*height))
             .and_then(|k| k.verify(key, period, message, signature))

@@ -108,7 +108,7 @@ function refusalOutcome(c: models.kesVectors.KesRefusal): models.kesVectors.KesO
 
 describe("kes_v1.json refusals", { timeout: 60_000 }, () => {
   test("every row's call gives its outcome, whole (issue #92: heights that wrap as 32-bit sums among them)", () => {
-    expect(vectors.refusals.length).toBe(67);
+    expect(vectors.refusals.length).toBe(70);
     for (const c of vectors.refusals) expect(refusalOutcome(c), `${c.construction} ${c.check} ${c.name}`).toEqual(c.outcome);
   });
 

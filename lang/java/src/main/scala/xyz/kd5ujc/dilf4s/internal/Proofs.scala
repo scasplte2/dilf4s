@@ -872,15 +872,25 @@ object Proofs {
 
   private val engine: Bn254Engine = Bn254Engine.reference
 
-  def bn254Add(a: Array[Byte], b: Array[Byte]): Result[Array[Byte], JZkError] = zk(engine.add(bv(a), bv(b)).map(_.toArray))
-  def bn254Mul(p: Array[Byte], k: Array[Byte]): Result[Array[Byte], JZkError] = zk(engine.mul(bv(p), bv(k)).map(_.toArray))
+  // each width is measured before an argument is copied (docs/specs/zk.md section 1), so a refusal of one copies nothing
+  def bn254Add(a: Array[Byte], b: Array[Byte]): Result[Array[Byte], JZkError] =
+    zk(Bn254Engine.addWidths(a.length.toLong, b.length.toLong) >> engine.add(bv(a), bv(b)).map(_.toArray))
 
-  def bn254Pairing(pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]): Result[java.lang.Boolean, JZkError] =
-    zk(engine.pairing(pairs.asScala.toVector.map(e => bv(e.getKey) -> bv(e.getValue))).map(java.lang.Boolean.valueOf))
+  def bn254Mul(p: Array[Byte], k: Array[Byte]): Result[Array[Byte], JZkError] =
+    zk(Bn254Engine.mulWidths(p.length.toLong, k.length.toLong) >> engine.mul(bv(p), bv(k)).map(_.toArray))
+
+  def bn254Pairing(pairs: java.util.List[java.util.Map.Entry[Array[Byte], Array[Byte]]]): Result[java.lang.Boolean, JZkError] = {
+    val asked = pairs.asScala.toVector.map(e => e.getKey -> e.getValue)
+    zk(
+      Bn254Engine.pairingWidths(asked.map { case (a, b) => a.length.toLong -> b.length.toLong }) >>
+      engine.pairing(asked.map { case (a, b) => bv(a) -> bv(b) }).map(java.lang.Boolean.valueOf)
+    )
+  }
 
   def sp1Verify(programVKey: Array[Byte], publicValues: Array[Byte], proof: Array[Byte]): Result[Verified, JGroth16Error] =
     Values.result(
-      Sp1Groth16.verify(engine)(bv(programVKey), bv(publicValues), bv(proof)).bimap(Errors.groth16Error, _ => Verified.VERIFIED)
+      (Sp1Groth16.widths(programVKey.length.toLong, proof.length.toLong) >>
+      Sp1Groth16.verify(engine)(bv(programVKey), bv(publicValues), bv(proof))).bimap(Errors.groth16Error, _ => Verified.VERIFIED)
     )
 
   def sp1HashPublicValues(publicValues: Array[Byte]): java.math.BigInteger = Sp1Groth16.hashPublicValues(bv(publicValues)).bigInteger

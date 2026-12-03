@@ -221,7 +221,7 @@ impl c::Model for KesParameters {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KesPeriod {
     /// The `period` entry.
-    pub period: u64,
+    pub period: KesPeriodNumber,
     /// The `key` entry.
     pub key: Hex,
     /// The `signature` entry.
@@ -232,7 +232,7 @@ impl c::Model for KesPeriod {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         let inner = c::nested(depth)?;
         c::record([
-            c::field("period", &c::UINT, &self.period, inner)?,
+            c::field("period", &KES_PERIOD_NUMBER, &self.period, inner)?,
             c::field("key", &HEX, &self.key, inner)?,
             c::field("signature", &HEX, &self.signature, inner)?,
         ])
@@ -240,12 +240,21 @@ impl c::Model for KesPeriod {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["period", "key", "signature"])?;
-        let f0 = fields.required("period", &c::UINT)?;
+        let f0 = fields.required("period", &KES_PERIOD_NUMBER)?;
         let f1 = fields.required("key", &HEX)?;
         let f2 = fields.required("signature", &HEX)?;
         Ok(Self { period: f0, key: f1, signature: f2 })
     }
 }
+
+/// `kes-period-number` (`shared/schemas/kes-vectors.cddl`).
+///
+/// A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
+/// outside the construction's periods (kes.md).
+pub type KesPeriodNumber = i64;
+
+/// The codec of [`KesPeriodNumber`].
+pub const KES_PERIOD_NUMBER: c::I64In = c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 };
 
 /// `kes-product-parameters` (`shared/schemas/kes-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,7 +314,7 @@ pub struct KesRefusal {
     /// The `signature` entry.
     pub signature: Option<Hex>,
     /// The `period` entry.
-    pub period: Option<u64>,
+    pub period: Option<KesPeriodNumber>,
     /// The `outcome` entry.
     pub outcome: KesOutcome,
 }
@@ -323,7 +332,7 @@ impl c::Model for KesRefusal {
             c::optional_field("verifyingKey", &HEX, self.verifying_key.as_ref(), inner)?,
             c::optional_field("message", &HEX, self.message.as_ref(), inner)?,
             c::optional_field("signature", &HEX, self.signature.as_ref(), inner)?,
-            c::optional_field("period", &c::UINT, self.period.as_ref(), inner)?,
+            c::optional_field("period", &KES_PERIOD_NUMBER, self.period.as_ref(), inner)?,
             c::field("outcome", &c::ModelOf::<KesOutcome>::NEW, &self.outcome, inner)?,
         ])
     }
@@ -339,7 +348,7 @@ impl c::Model for KesRefusal {
         let f6 = fields.optional("verifyingKey", &HEX)?;
         let f7 = fields.optional("message", &HEX)?;
         let f8 = fields.optional("signature", &HEX)?;
-        let f9 = fields.optional("period", &c::UINT)?;
+        let f9 = fields.optional("period", &KES_PERIOD_NUMBER)?;
         let f10 = fields.required("outcome", &c::ModelOf::<KesOutcome>::NEW)?;
         Ok(Self { name: f0, check: f1, construction: f2, parameters: f3, seed: f4, key: f5, verifying_key: f6, message: f7, signature: f8, period: f9, outcome: f10 })
     }

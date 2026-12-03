@@ -1486,18 +1486,22 @@ fn groth16_err<'py>(py: Python<'py>) -> impl Fn(Groth16Error) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-/// EIP-196 `ECADD` of two 64-byte G1 points.
+/// EIP-196 `ECADD` of two 64-byte G1 points. Both widths are measured before either buffer is copied.
 #[pyfunction]
 fn bn254_add(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = a.py();
-    call(py, || Ok(py_bytes(py, &zk::add(&bytes(a)?, &bytes(b)?).map_err(zk_err(py))?)))
+    call(py, || {
+        zk::add_widths(bytes_len(a)?, bytes_len(b)?).map_err(zk_err(py))?;
+        Ok(py_bytes(py, &zk::add(&bytes(a)?, &bytes(b)?).map_err(zk_err(py))?))
+    })
 }
 
-/// EIP-196 `ECMUL` of a 64-byte G1 point by a 32-byte scalar.
+/// EIP-196 `ECMUL` of a 64-byte G1 point by a 32-byte scalar. Both widths are measured before either buffer is copied.
 #[pyfunction]
 fn bn254_mul(point: &Bound<'_, PyAny>, scalar: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = point.py();
     call(py, || {
+        zk::mul_widths(bytes_len(point)?, bytes_len(scalar)?).map_err(zk_err(py))?;
         let (p, k) = (bytes(point)?, bytes(scalar)?);
         Ok(py_bytes(py, &py.detach(|| zk::mul(&p, &k)).map_err(zk_err(py))?))
     })
@@ -1509,16 +1513,18 @@ fn bn254_mul(point: &Bound<'_, PyAny>, scalar: &Bound<'_, PyAny>) -> PyResult<Py
 fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = pairs.py();
     call(py, || {
-        // each pair checked in order, none copied; then read once each (shared buffers once in all)
+        // each pair checked in order and measured, none copied; every width before any is read (zk.md section 1);
+        // then read once each (shared buffers once in all)
         let parts = items(pairs, "the pairs")?
             .iter()
             .map(|p| {
                 let [a, b] = tuple_of::<2>(p, "a pair", "expected (G1, G2) pairs")?;
-                bytes_len(&a)?;
-                bytes_len(&b)?;
-                Ok([a, b])
+                let widths = (bytes_len(&a)?, bytes_len(&b)?);
+                Ok(([a, b], widths))
             })
             .collect::<Result<Vec<_>, Fail<'_>>>()?;
+        zk::pairing_widths(parts.iter().map(|(_, w)| *w)).map_err(zk_err(py))?;
+        let parts: Vec<_> = parts.into_iter().map(|(p, _)| p).collect();
         let mut reads = Reads::default();
         let held =
             parts.iter().map(|[a, b]| Ok((reads.read(a)?, reads.read(b)?))).collect::<Result<Vec<_>, Fail<'_>>>()?;
@@ -1645,10 +1651,12 @@ fn groth16_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>, inputs: &Bou
             .map_err(|_| mismatch(py, "expected a dilf4s.proofs.Groth16VerifyingKey"))?
             .get()
             .0;
-        let p = bytes(proof)?;
+        // both arguments' types first; then zk.md section 2's order: the proof's width (measured, so a refusal copies
+        // nothing) and its own checks, the inputs' number (refused by the count, before any input is read), then each
+        // input's width, before Rust reads them
+        bytes_len(proof)?;
         let (n, m) = (k.public_inputs(), count(inputs, "the public inputs")?);
-        // zk.md section 2's order: the proof's own checks, then the inputs' number (refused by the count, before any
-        // input is read), then each input's width, before Rust reads them
+        let p = fixed::<{ groth16::PROOF_BYTES }>(proof, Groth16Subject::Proof, None)?;
         groth16::check_proof(&p).map_err(groth16_err(py))?;
         if m != n {
             let width = |c: usize| u64::try_from(c).unwrap_or(u64::MAX);
@@ -1677,6 +1685,9 @@ fn sp1_verify(
 ) -> PyResult<Py<PyAny>> {
     let py = program_vkey.py();
     call(py, || {
+        // every argument's type, then the two widths, measured so a refusal copies nothing; then each read once
+        let (k, _, p) = (bytes_len(program_vkey)?, bytes_len(public_values)?, bytes_len(proof)?);
+        groth16::sp1::widths(k, p).map_err(groth16_err(py))?;
         let mut reads = Reads::default();
         let (k, v, p) = (reads.read(program_vkey)?, reads.read(public_values)?, reads.read(proof)?);
         let (k, v, p) = (reads.get(&k), reads.get(&v), reads.get(&p));

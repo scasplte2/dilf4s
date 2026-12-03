@@ -608,6 +608,8 @@ vt, version = proofs.VersionedTrie.of(proofs.VersionKey.bytes(1024).value).value
 claims, keyed, keys = [(version, bytes(32))] * 100_000, [(g1, b"")] * 300_000, [g1] * 300_000
 points, one = [bytes(64)] * 1_000_000, bytearray(12 * 2**20)
 hashes = bytes(16 * 2**20)
+# mutable buffers, which a call copies once read: their widths must be refused before
+wide_a, wide_b = bytearray(20 * 2**20), bytearray(20 * 2**20)
 resource.setrlimit(resource.RLIMIT_AS, (mapped() + 32 * 2**20, resource.getrlimit(resource.RLIMIT_AS)[1]))
 for result in (
     sigma.and_(wide),
@@ -632,6 +634,11 @@ for result in (
     proofs.Groth16VerifyingKey.from_bytes(bytes(64), bytes(128), bytes(128), bytes(128), points),
     signing.verify("Ed25519", one, one, one),
     trie.branch_hash(0, b"", hashes, hashes, hashes),
+    proofs.bn254_add(wide_a, wide_b),
+    proofs.bn254_mul(wide_a, wide_b),
+    proofs.bn254_pairing([(bytes(64), wide_a), (bytes(64), wide_b)]),
+    proofs.groth16_verify(key, wide_a, []),
+    proofs.sp1_verify(wide_a, b"", wide_b),
 ):
     print(json.dumps(typed(getattr(result.error, "reason", result.error.kind))))
 """
@@ -665,6 +672,11 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
         {"point": "alpha", "index": None, "kind": "KeyIdentity"},
         "expected 32 bytes, got 12582912",
         "a digest is 32 bytes, got 16777216",
+        {"encoding": "g1Point", "expected": 64, "actual": 20971520, "kind": "Width"},
+        {"encoding": "g1Point", "expected": 64, "actual": 20971520, "kind": "Width"},
+        {"encoding": "g2Point", "expected": 128, "actual": 20971520, "kind": "Width"},
+        {"subject": "proof", "index": None, "expected": 256, "actual": 20971520, "kind": "Width"},
+        {"subject": "programVKey", "index": None, "expected": 32, "actual": 20971520, "kind": "Width"},
     ]
 
 

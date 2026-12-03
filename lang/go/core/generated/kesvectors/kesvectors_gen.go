@@ -272,7 +272,7 @@ func DecodeKesParameters(v core.Value) (KesParameters, error) {
 // KesPeriod is `kes-period` (shared/schemas/kes-vectors.cddl).
 type KesPeriod struct {
 	// Period is the `period` entry.
-	Period uint64
+	Period KesPeriodNumber
 
 	// Key is the `key` entry.
 	Key Hex
@@ -287,7 +287,7 @@ func EncodeKesPeriod(x KesPeriod, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.EncodeUint(x.Period, inner)
+	f0, err := EncodeKesPeriodNumber(x.Period, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -308,7 +308,7 @@ func DecodeKesPeriod(v core.Value) (KesPeriod, error) {
 	if err != nil {
 		return KesPeriod{}, err
 	}
-	f0, err := core.Required(f, "period", core.DecodeUint)
+	f0, err := core.Required(f, "period", DecodeKesPeriodNumber)
 	if err != nil {
 		return KesPeriod{}, err
 	}
@@ -321,6 +321,22 @@ func DecodeKesPeriod(v core.Value) (KesPeriod, error) {
 		return KesPeriod{}, err
 	}
 	return KesPeriod{Period: f0, Key: f1, Signature: f2}, nil
+}
+
+// KesPeriodNumber is `kes-period-number` (shared/schemas/kes-vectors.cddl).
+//
+// A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
+// outside the construction's periods (kes.md).
+type KesPeriodNumber = int64
+
+// EncodeKesPeriodNumber is the canonical value of x, encoded at at.
+func EncodeKesPeriodNumber(x KesPeriodNumber, at core.Encoding) (core.Value, error) {
+	return core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(x, at)
+}
+
+// DecodeKesPeriodNumber is the KesPeriodNumber of v.
+func DecodeKesPeriodNumber(v core.Value) (KesPeriodNumber, error) {
+	return core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode(v)
 }
 
 // KesProductParameters is `kes-product-parameters` (shared/schemas/kes-vectors.cddl).
@@ -413,7 +429,7 @@ type KesRefusal struct {
 	Signature core.Optional[Hex]
 
 	// Period is the `period` entry.
-	Period core.Optional[uint64]
+	Period core.Optional[KesPeriodNumber]
 
 	// Outcome is the `outcome` entry.
 	Outcome KesOutcome
@@ -461,7 +477,7 @@ func EncodeKesRefusal(x KesRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.EncodeOptional(x.Period, inner, core.EncodeUint)
+	f9, err := core.EncodeOptional(x.Period, inner, EncodeKesPeriodNumber)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -514,7 +530,7 @@ func DecodeKesRefusal(v core.Value) (KesRefusal, error) {
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f9, err := core.OptionalField(f, "period", core.DecodeUint)
+	f9, err := core.OptionalField(f, "period", DecodeKesPeriodNumber)
 	if err != nil {
 		return KesRefusal{}, err
 	}

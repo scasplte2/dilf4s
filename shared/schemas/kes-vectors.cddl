@@ -23,9 +23,13 @@ kes-refusal = {
   ? "verifyingKey": hex,
   ? "message": hex,
   ? "signature": hex,
-  ? "period": uint,
+  ? "period": kes-period-number,
   "outcome": kes-outcome,
 }
+
+; A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
+; outside the construction's periods (kes.md).
+kes-period-number = -9223372036854775808..9223372036854775807
 
 kes-check = "parameters" / "generate" / "load" / "evolve" / "verify"
 
@@ -53,6 +57,6 @@ kes-product-parameters = { "hash": text, "superHeight": uint, "subHeight": uint 
 
 kes-cardano-parameters = { "depth": uint }
 
-kes-period = { "period": uint, "key": hex, "signature": hex }
+kes-period = { "period": kes-period-number, "key": hex, "signature": hex }
 
 hex = text .regexp "([0-9a-f]{2})*"

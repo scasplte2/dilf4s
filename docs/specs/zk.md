@@ -44,12 +44,15 @@ A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
 1. the proof's width;
 2. an identity among `A`, `B` and `C`, in that order;
 3. `A`'s coordinates canonical;
-4. the number of inputs, then an input outside `[0, r)`;
+4. the number of inputs; then, where a binding reads the inputs as bytes, every input's width (32 bytes), in order;
+   then an input outside `[0, r)`, the first by its position;
 5. the points `A`, `B` and `C`, in that order, each whole: its coordinates canonical (malformed), then on its curve,
    then for `B` in the subgroup (invalid proof).
 
 So an `A` off the curve is an invalid proof even when a coordinate of `B` is `≥ p`, and a `B` off the twist even when
-a coordinate of `C` is. `zk_v1.json` pins those two pairs.
+a coordinate of `C` is. `zk_v1.json` pins those two pairs. Every width (the proof's, each input's, SP1's program key's
+and framed proof's, each BN254 argument's) is measured before its bytes are copied or read, so a refusal of a width
+costs nothing in proportion to the argument.
 
 Each refusal carries its typed reason (`crypto-errors.cddl`), and `zk_v1.json` pins each whole: a BN254 refusal names
 the encoding and its width, the coordinate not below `p` (`g1X` to `g2YReal`), or the group of a point off its curve,

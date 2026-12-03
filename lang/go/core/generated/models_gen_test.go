@@ -225,6 +225,7 @@ func models() []modelCodec {
 		model("kes-vectors:kes-outcome", kesvectors.DecodeKesOutcome, kesvectors.EncodeKesOutcome),
 		model("kes-vectors:kes-parameters", kesvectors.DecodeKesParameters, kesvectors.EncodeKesParameters),
 		model("kes-vectors:kes-period", kesvectors.DecodeKesPeriod, kesvectors.EncodeKesPeriod),
+		model("kes-vectors:kes-period-number", kesvectors.DecodeKesPeriodNumber, kesvectors.EncodeKesPeriodNumber),
 		model("kes-vectors:kes-product-parameters", kesvectors.DecodeKesProductParameters, kesvectors.EncodeKesProductParameters),
 		model("kes-vectors:kes-refusal", kesvectors.DecodeKesRefusal, kesvectors.EncodeKesRefusal),
 		model("kes-vectors:kes-sum-parameters", kesvectors.DecodeKesSumParameters, kesvectors.EncodeKesSumParameters),

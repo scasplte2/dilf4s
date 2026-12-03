@@ -57,16 +57,26 @@ export const KesParameters: c.Codec<KesParameters> = c.union<KesParameters>("Kes
 
 /** `kes-period` (`shared/schemas/kes-vectors.cddl`). */
 export interface KesPeriod {
-  readonly period: bigint;
+  readonly period: KesPeriodNumber;
   readonly key: Hex;
   readonly signature: Hex;
 }
 
 export const KesPeriod: c.Codec<KesPeriod> = c.record<KesPeriod>({
-  period: c.required("period", c.uint),
+  period: c.required("period", c.defer(() => KesPeriodNumber)),
   key: c.required("key", c.defer(() => Hex)),
   signature: c.required("signature", c.defer(() => Hex)),
 });
+
+/**
+ * `kes-period-number` (`shared/schemas/kes-vectors.cddl`).
+ *
+ * A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
+ * outside the construction's periods (kes.md).
+ */
+export type KesPeriodNumber = bigint;
+
+export const KesPeriodNumber: c.Codec<KesPeriodNumber> = c.intRange(-9223372036854775808n, 9223372036854775807n);
 
 /** `kes-product-parameters` (`shared/schemas/kes-vectors.cddl`). */
 export interface KesProductParameters {
@@ -100,7 +110,7 @@ export interface KesRefusal {
   readonly verifyingKey?: Hex;
   readonly message?: Hex;
   readonly signature?: Hex;
-  readonly period?: bigint;
+  readonly period?: KesPeriodNumber;
   readonly outcome: KesOutcome;
 }
 
@@ -114,7 +124,7 @@ export const KesRefusal: c.Codec<KesRefusal> = c.record<KesRefusal>({
   verifyingKey: c.optional("verifyingKey", c.defer(() => Hex)),
   message: c.optional("message", c.defer(() => Hex)),
   signature: c.optional("signature", c.defer(() => Hex)),
-  period: c.optional("period", c.uint),
+  period: c.optional("period", c.defer(() => KesPeriodNumber)),
   outcome: c.required("outcome", c.defer(() => KesOutcome)),
 });
 

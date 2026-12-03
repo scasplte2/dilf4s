@@ -249,6 +249,18 @@ pub mod sp1 {
         verify_with(&verifying_key()?, program_vkey, public_values, proof_bytes)
     }
 
+    /// [`verify_with`]'s widths from the arguments' lengths alone, in its order: the program key's, then the framed
+    /// proof's. A binding that copies its arguments measures them with this first, so a refusal copies nothing.
+    pub fn widths(program_vkey: usize, proof_bytes: usize) -> Result<(), Groth16Error> {
+        if program_vkey != WORD_BYTES {
+            return Err(wrong_width(Groth16Subject::ProgramVKey, WORD_BYTES, program_vkey));
+        }
+        if proof_bytes != PROOF_BYTES {
+            return Err(wrong_width(Groth16Subject::ProofBytes, PROOF_BYTES, proof_bytes));
+        }
+        Ok(())
+    }
+
     /// [`verify`] under a key already built by [`verifying_key`].
     pub fn verify_with(
         vk: &VerifyingKey,
@@ -256,6 +268,7 @@ pub mod sp1 {
         public_values: &[u8],
         proof_bytes: &[u8],
     ) -> Result<(), Groth16Error> {
+        widths(program_vkey.len(), proof_bytes.len())?;
         let program: &[u8; WORD_BYTES] = program_vkey
             .try_into()
             .map_err(|_| wrong_width(Groth16Subject::ProgramVKey, WORD_BYTES, program_vkey.len()))?;

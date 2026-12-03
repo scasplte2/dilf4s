@@ -26,8 +26,26 @@ trait Bn254Engine {
 
 object Bn254Engine {
 
+  private def sized(actual: Long, n: Long, encoding: ZkError.Encoding): Either[ZkError, Unit] =
+    Either.cond(actual == n, (), ZkError.Malformed(ZkError.MalformedReason.Width(encoding, n, actual)))
+
   private def width(b: ByteVector, n: Long, encoding: ZkError.Encoding): Either[ZkError, ByteVector] =
-    Either.cond(b.size == n, b, ZkError.Malformed(ZkError.MalformedReason.Width(encoding, n, b.size)))
+    sized(b.size, n, encoding).as(b)
+
+  /**
+   * [[Bn254Engine.add]]'s widths from the arguments' lengths alone, in every engine's order (docs/specs/zk.md section 1):
+   * a binding that copies its arguments measures them with this first, so a refusal of a width copies nothing.
+   */
+  def addWidths(a: Long, b: Long): Either[ZkError, Unit] =
+    sized(a, 64, ZkError.Encoding.G1Point) >> sized(b, 64, ZkError.Encoding.G1Point)
+
+  /** [[Bn254Engine.mul]]'s widths from the arguments' lengths alone: the point's, then the scalar's. */
+  def mulWidths(p: Long, k: Long): Either[ZkError, Unit] =
+    sized(p, 64, ZkError.Encoding.G1Point) >> sized(k, 32, ZkError.Encoding.Scalar)
+
+  /** [[Bn254Engine.pairing]]'s widths from each pair's lengths alone: each pair's G1 point, then its G2 point, in order. */
+  def pairingWidths(pairs: Vector[(Long, Long)]): Either[ZkError, Unit] =
+    pairs.traverse_ { case (g1, g2) => sized(g1, 64, ZkError.Encoding.G1Point) >> sized(g2, 128, ZkError.Encoding.G2Point) }
 
   /**
    * The pure-Scala implementation ([[Bn254]]): the reference the native engine is checked against. Slow. Every

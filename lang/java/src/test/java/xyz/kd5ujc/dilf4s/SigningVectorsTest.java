@@ -389,7 +389,7 @@ public class SigningVectorsTest {
     }));
     final List<Value.Map> refusals = rows(kes, "refusals");
     assertEquals(
-      Map.of(Labels.KesCheck.PARAMETERS, 12L, Labels.KesCheck.GENERATE, 6L, Labels.KesCheck.LOAD, 19L, Labels.KesCheck.EVOLVE, 6L, Labels.KesCheck.VERIFY, 24L),
+      Map.of(Labels.KesCheck.PARAMETERS, 12L, Labels.KesCheck.GENERATE, 6L, Labels.KesCheck.LOAD, 19L, Labels.KesCheck.EVOLVE, 6L, Labels.KesCheck.VERIFY, 27L),
       refusals.stream().collect(Collectors.groupingBy(r -> label(Labels.KesCheck.values(), str(r, "check")), Collectors.counting())),
       "the refusal rows of each check"
     );
