@@ -866,11 +866,11 @@ the hosted-runner calibration campaign of 2026-12-02, at the highest JVM process
 each), rounded up:
 - `unique`: 1,048,575 integers, 539.6 an element (the fit: 538 an element and 1.37 per unit of weight);
 - `intersect`: the same integers, 446 an element over both arrays;
-- `min` and `max`: a spread of 10,000 ones, 52.6 gas an operand for `min` and 52.2 for `max`, all of the case's work
-  included (charged 48.0 an operand before, 53.0 now); a 4096-bit rational accumulator of `max` against 999 smaller
-  4096-bit rationals, 1,436 gas a comparison on average. That case's charge net of its baseline, the operands' charges
-  included, averages about 3,928 a comparison under `<`'s rates on the accumulator, and about 2,115 under 1 per unit
-  of its weight;
+- `min` and `max`: a spread of 10,000 ones, 52.6 gas an operand for `min` and 52.2 for `max`, net of the baseline that
+  reads the array (charged 48.0 an operand before, 53.0 now, on the same basis); a 4096-bit rational accumulator of
+  `max` against 999 smaller 4096-bit rationals, 1,436 gas a comparison on average. That case's charge net of its
+  baseline, the operands' charges included, averages about 3,928 a comparison under `<`'s rates on the accumulator,
+  and about 2,115 under 1 per unit of its weight;
 - `map`: 4000 literal bodies at 1.06 times their charge under the former 15 an element, in one process (every other
   at most 0.74); the per-element rate also pays the running weight bound;
 - `ed25519_verify_strict`: a ground challenge, 20,835 gas.
