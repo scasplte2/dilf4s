@@ -102,8 +102,8 @@ object SharedValueSuite extends SimpleIOSuite {
     expect
       .same(k.bytes.size + VersionedTrie.MaxValueBytes + 1 + 16, Snapshot.entryBytes(k, doubled))
       .and(expect.same(3, chunks.size))
-      .and(expect(tooLarge(ofK, VersionedTrie.MaxValueBytes)(Snapshot.read(head, chunks))))
-      .and(expect(tooLarge(ofK, VersionedTrie.MaxValueBytes)(Replica.fromSnapshot(head, snapshot))))
+      .and(expect(tooLarge(ofK, VersionedTrie.MaxValueBytes)(Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(chunks)))))
+      .and(expect(tooLarge(ofK, VersionedTrie.MaxValueBytes)(Replica.fromSnapshot(head, SnapshotBudget.Largest, snapshot))))
   }
 
   pureTest("a delta upserting it is refused") {

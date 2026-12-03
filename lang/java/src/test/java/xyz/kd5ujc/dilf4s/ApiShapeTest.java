@@ -77,7 +77,8 @@ public class ApiShapeTest {
   @Test
   void noForeignTypeInThePublicApi() throws Exception {
     final List<Class<?>> classes = Api.publicClasses();
-    assertTrue(classes.size() >= 150, classes.size() + " public classes found");
+    // exact: a public class added to the API, or removed, changes it
+    assertEquals(366, classes.size(), "public classes found");
     final List<String> leaks = classes.stream().flatMap(ApiShapeTest::signatures).toList();
     assertEquals(List.of(), leaks, "types outside the API in its public signatures");
   }

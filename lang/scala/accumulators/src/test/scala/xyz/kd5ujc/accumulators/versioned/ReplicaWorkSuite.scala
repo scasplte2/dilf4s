@@ -126,7 +126,7 @@ object ReplicaWorkSuite extends SimpleIOSuite with Checkers {
         failure,
         {
           case (r, m) =>
-            val restored = m.head.traverse(h => Replica.fromSnapshot(h, m.snapshot))
+            val restored = m.head.traverse(h => Replica.fromSnapshot(h, SnapshotBudget.Largest, m.snapshot))
             expect.same(Right(Some(r)), restored).and(expect.same(m.state.toList, r.values.toList))
         }
       )
@@ -187,7 +187,7 @@ object ReplicaWorkSuite extends SimpleIOSuite with Checkers {
     val (_, m) = start.delta(1L, keys.zipWithIndex.map { case (k, i) => k -> int(i) }, Nil)
     (
       get(
-        Replica.fromSnapshotIn[Long, H](get(m.head.toRight(FixtureIssue.MissingHead)), m.snapshot, order)(
+        Replica.fromSnapshotIn[Long, H](get(m.head.toRight(FixtureIssue.MissingHead)), SnapshotBudget.Largest, m.snapshot, order)(
           using VersionKey.long,
           hashing
         )

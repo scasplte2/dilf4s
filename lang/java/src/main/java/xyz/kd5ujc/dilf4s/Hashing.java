@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.security.MessageDigest;
 import java.util.HexFormat;
 
@@ -67,7 +69,8 @@ public final class Hashing {
    * @return the algorithm, or the refusal
    */
   public static Result<Algorithm, HashError> algorithm(String name) {
-    return name == null ? Result.err(Wrap.nullArgument("a name")) : Hashes.named(name);
+    return Args.of(NAME, name)
+      .then(HashError.TypeMismatch::new, () -> Hashes.named(name));
   }
 
   /** A digest of one algorithm: digests of different algorithms are never equal. Its bytes are copied in and out. */
@@ -136,9 +139,8 @@ public final class Hashing {
    * @return the digest, or the refusal
    */
   public static Result<Digest, HashError> digestFromBytes(Algorithm algorithm, byte[] bytes) {
-    return algorithm == null || bytes == null
-      ? Result.err(Wrap.nullArgument("an algorithm and bytes"))
-      : Hashes.fromBytes(algorithm, bytes).map(b -> new Digest(algorithm, b));
+    return Args.of(ALGORITHM, algorithm).and(BYTES, bytes)
+      .then(HashError.TypeMismatch::new, () -> Hashes.fromBytes(algorithm, bytes).map(b -> new Digest(algorithm, b)));
   }
 
   /**
@@ -149,9 +151,8 @@ public final class Hashing {
    * @return the digest, or the refusal ({@code InvalidLength}, {@code InvalidHex})
    */
   public static Result<Digest, HashError> digestFromHex(Algorithm algorithm, String hex) {
-    return algorithm == null || hex == null
-      ? Result.err(Wrap.nullArgument("an algorithm and hex"))
-      : Hashes.fromHex(algorithm, hex).map(b -> new Digest(algorithm, b));
+    return Args.of(ALGORITHM, algorithm).and(HEX, hex)
+      .then(HashError.TypeMismatch::new, () -> Hashes.fromHex(algorithm, hex).map(b -> new Digest(algorithm, b)));
   }
 
   /**
@@ -162,17 +163,16 @@ public final class Hashing {
    * @return the digest, or {@code TypeMismatch} for a null argument
    */
   public static Result<Digest, HashError> digest(Algorithm algorithm, byte[] data) {
-    return algorithm == null || data == null
-      ? Result.err(Wrap.nullArgument("an algorithm and bytes"))
-      : Result.ok(new Digest(algorithm, Hashes.digest(algorithm, data)));
+    return Args.of(ALGORITHM, algorithm).and(DATA, data)
+      .then(HashError.TypeMismatch::new, () -> Result.ok(new Digest(algorithm, Hashes.digest(algorithm, data))));
   }
 
   /** A versioned domain-separation tag, e.g. {@code dilf4s/mpt/leaf/v1}: valid by construction ({@link #domainTag}). */
   public static final class DomainTag {
-    private final String value;
+    final xyz.kd5ujc.core.hash.DomainTag scala;
 
-    private DomainTag(String value) {
-      this.value = value;
+    private DomainTag(xyz.kd5ujc.core.hash.DomainTag scala) {
+      this.scala = scala;
     }
 
     /**
@@ -181,22 +181,22 @@ public final class Hashing {
      * @return the tag's text
      */
     public String value() {
-      return value;
+      return scala.value();
     }
 
     @Override
     public boolean equals(Object other) {
-      return other instanceof DomainTag t && t.value.equals(value);
+      return other instanceof DomainTag t && t.value().equals(value());
     }
 
     @Override
     public int hashCode() {
-      return value.hashCode();
+      return value().hashCode();
     }
 
     @Override
     public String toString() {
-      return value;
+      return value();
     }
   }
 
@@ -209,7 +209,8 @@ public final class Hashing {
    * @return the tag, or the refusal
    */
   public static Result<DomainTag, HashError> domainTag(String tag) {
-    return tag == null ? Result.err(Wrap.nullArgument("a tag")) : Hashes.domainTag(tag).map(DomainTag::new);
+    return Args.of(TAG, tag)
+      .then(HashError.TypeMismatch::new, () -> Hashes.domainTag(tag).map(DomainTag::new));
   }
 
   /**
@@ -221,9 +222,8 @@ public final class Hashing {
    * @return the digest, or {@code TypeMismatch} for a null argument
    */
   public static Result<Digest, HashError> taggedHash(Algorithm algorithm, DomainTag tag, byte[] message) {
-    return algorithm == null || tag == null || message == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a tag and a message"))
-      : Hashes.taggedHash(algorithm, tag.value, message).map(b -> new Digest(algorithm, b));
+    return Args.of(ALGORITHM, algorithm).and(TAG, tag).and(MESSAGE, message)
+      .then(HashError.TypeMismatch::new, () -> Result.ok(new Digest(algorithm, Hashes.taggedHash(algorithm, tag.scala, message))));
   }
 
   /**
@@ -250,9 +250,8 @@ public final class Hashing {
    * @return the digest, or {@code TooLarge}
    */
   public static Result<Digest, EncodeError> contentHashWithin(Algorithm algorithm, DomainTag tag, Value value, long maxBytes) {
-    return algorithm == null || tag == null || value == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a tag and a value"))
-      : Hashes.taggedValue(algorithm, tag.value, Wrap.scala(value), maxBytes).map(b -> new Digest(algorithm, b));
+    return Args.of(ALGORITHM, algorithm).and(TAG, tag).and(VALUE, value)
+      .then(EncodeError.TypeMismatch::new, () -> Hashes.taggedValue(algorithm, tag.scala, Wrap.scala(value), maxBytes).map(b -> new Digest(algorithm, b)));
   }
 
   /**
@@ -262,7 +261,8 @@ public final class Hashing {
    * @return the limit, or {@code TypeMismatch} for a null algorithm
    */
   public static Result<Long, HashError> expansionLimit(Algorithm algorithm) {
-    return algorithm == null ? Result.err(Wrap.nullArgument("an algorithm")) : Result.ok(Hashes.expansionLimit(algorithm));
+    return Args.of(ALGORITHM, algorithm)
+      .then(HashError.TypeMismatch::new, () -> Result.ok(Hashes.expansionLimit(algorithm)));
   }
 
   /**
@@ -276,8 +276,7 @@ public final class Hashing {
    * @return the bytes, or the refusal
    */
   public static Result<byte[], HashError> expandMessageXmd(Algorithm algorithm, byte[] message, byte[] dst, long length) {
-    return algorithm == null || message == null || dst == null
-      ? Result.err(Wrap.nullArgument("an algorithm, a message and a DST"))
-      : Hashes.expand(algorithm, message, dst, length);
+    return Args.of(ALGORITHM, algorithm).and(MESSAGE, message).and(DST, dst)
+      .then(HashError.TypeMismatch::new, () -> Hashes.expand(algorithm, message, dst, length));
   }
 }

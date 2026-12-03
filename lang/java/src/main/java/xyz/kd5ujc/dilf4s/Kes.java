@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.util.Arrays;
 
 import xyz.kd5ujc.dilf4s.error.KesError;
@@ -92,9 +94,9 @@ public final class Kes {
     }
   }
 
-  private static boolean malformed(Construction c) {
+  /** Whether a construction (checked present before) lacks its hash. */
+  private static boolean unhashed(Construction c) {
     return switch (c) {
-      case null -> true;
       case Construction.Sum s -> s.hash() == null;
       case Construction.Product p -> p.hash() == null;
       case Construction.CardanoSum d -> false;
@@ -108,9 +110,8 @@ public final class Kes {
    * @return its shape, or {@code Malformed}
    */
   public static Result<Shape, KesError> shape(Construction construction) {
-    return malformed(construction)
-      ? Result.err(Wrap.nullArgument("a construction"))
-      : Signatures.kesShape(construction).map(s -> new Shape(s[0], s[1], s[2]));
+    return Args.of(CONSTRUCTION, construction).parts(CONSTRUCTION, () -> unhashed(construction))
+      .then(KesError.TypeMismatch::new, () -> Signatures.kesShape(construction).map(s -> new Shape(s[0], s[1], s[2])));
   }
 
   /**
@@ -124,9 +125,12 @@ public final class Kes {
    * @return the verdict, or the refusal ({@code Malformed}, {@code PeriodOutOfRange})
    */
   public static Result<Boolean, KesError> verify(Construction construction, byte[] verifyingKey, long period, byte[] message, byte[] signature) {
-    return malformed(construction) || verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a construction, a key, a message and a signature"))
-      : Signatures.kesVerify(construction, verifyingKey, period, message, signature);
+    return Args.of(CONSTRUCTION, construction)
+      .and(VERIFYING_KEY, verifyingKey)
+      .and(MESSAGE, message)
+      .and(SIGNATURE, signature)
+      .parts(CONSTRUCTION, () -> unhashed(construction))
+      .then(KesError.TypeMismatch::new, () -> Signatures.kesVerify(construction, verifyingKey, period, message, signature));
   }
 
   /**
@@ -137,9 +141,8 @@ public final class Kes {
    * @return the key, or the refusal
    */
   public static Result<Key, KesError> generate(Construction construction, byte[] seed) {
-    return malformed(construction) || seed == null
-      ? Result.err(Wrap.nullArgument("a construction and a seed"))
-      : Signatures.kesGenerate(construction, seed);
+    return Args.of(CONSTRUCTION, construction).and(SEED, seed).parts(CONSTRUCTION, () -> unhashed(construction))
+      .then(KesError.TypeMismatch::new, () -> Signatures.kesGenerate(construction, seed));
   }
 
   /**
@@ -151,9 +154,12 @@ public final class Kes {
    * @return the signature, or the refusal
    */
   public static Result<byte[], KesError> sign(Construction construction, Key key, byte[] message) {
-    return malformed(construction) || key == null || key.key == null || message == null
-      ? Result.err(Wrap.nullArgument("a construction, a key and a message"))
-      : Signatures.kesSign(construction, key.key, key.period, message);
+    return Args.of(CONSTRUCTION, construction)
+      .and(KEY, key)
+      .and(MESSAGE, message)
+      .parts(CONSTRUCTION, () -> unhashed(construction))
+      .parts(KEY, () -> key.key == null)
+      .then(KesError.TypeMismatch::new, () -> Signatures.kesSign(construction, key.key, key.period, message));
   }
 
   /**
@@ -164,9 +170,11 @@ public final class Kes {
    * @return the evolved key, or the refusal
    */
   public static Result<Key, KesError> evolve(Construction construction, Key key) {
-    return malformed(construction) || key == null || key.key == null
-      ? Result.err(Wrap.nullArgument("a construction and a key"))
-      : Signatures.kesEvolve(construction, key.key, key.period);
+    return Args.of(CONSTRUCTION, construction)
+      .and(KEY, key)
+      .parts(CONSTRUCTION, () -> unhashed(construction))
+      .parts(KEY, () -> key.key == null)
+      .then(KesError.TypeMismatch::new, () -> Signatures.kesEvolve(construction, key.key, key.period));
   }
 
   /**
@@ -178,8 +186,7 @@ public final class Kes {
    * @return the key, or the refusal
    */
   public static Result<Key, KesError> load(Construction construction, byte[] key, long period) {
-    return malformed(construction) || key == null
-      ? Result.err(Wrap.nullArgument("a construction and a key"))
-      : Signatures.kesLoad(construction, key, period);
+    return Args.of(CONSTRUCTION, construction).and(KEY, key).parts(CONSTRUCTION, () -> unhashed(construction))
+      .then(KesError.TypeMismatch::new, () -> Signatures.kesLoad(construction, key, period));
   }
 }

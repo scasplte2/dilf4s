@@ -92,8 +92,8 @@ async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode],
     assert!(failures.is_empty(), "{family}: {} failures:\n{}", failures.len(), failures.join("\n"));
 }
 
-fn scheme(names: &'static [&'static str]) -> impl Fn(&str) -> bool {
-    move |s| names.contains(&s)
+fn scheme(kinds: &'static [VectorScheme]) -> impl Fn(&str) -> bool {
+    move |s| kinds.contains(&VectorScheme::from_name(s))
 }
 
 /// `signing_v1.json`, decoded into its generated type.
@@ -161,8 +161,7 @@ async fn ed25519() {
         .collect();
     assert_eq!(rows, 627, "ed25519: verification rows under the three rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
-    let keep = scheme(&["Ed25519", "Ed25519-strict", "Ed25519-libsodium"]);
-    let cases = vectors::signatures(keep).unwrap();
+    let cases = vectors::signatures(|s: &str| VectorScheme::from_name(s).is_ed25519()).unwrap();
     assert_eq!(cases.len(), 636, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
@@ -187,20 +186,22 @@ async fn ristretto255() {
 
 #[tokio::test]
 async fn secp256k1() {
-    let cases = vectors::signatures(scheme(&["secp256k1-ECDSA", "BIP-340", "secp256k1-tagged-Schnorr"])).unwrap();
+    let cases =
+        vectors::signatures(scheme(&[VectorScheme::Secp256k1Ecdsa, VectorScheme::Bip340, VectorScheme::TaggedSchnorr]))
+            .unwrap();
     check("secp256k1", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE, SyscallCode::SHA_COMPRESS])
         .await;
 }
 
 #[tokio::test]
 async fn p256() {
-    let cases = vectors::signatures(scheme(&["P-256-ECDSA"])).unwrap();
+    let cases = vectors::signatures(scheme(&[VectorScheme::P256Ecdsa])).unwrap();
     check("p256", cases, &[SyscallCode::SECP256R1_ADD, SyscallCode::SECP256R1_DOUBLE]).await;
 }
 
 #[tokio::test]
 async fn bls() {
-    let cases = vectors::signatures(scheme(&["BLS12-381-PoP"])).unwrap();
+    let cases = vectors::signatures(scheme(&[VectorScheme::BlsPop])).unwrap();
     check("bls", cases, &[SyscallCode::BLS12381_FP_MUL, SyscallCode::BLS12381_FP2_MUL]).await;
 }
 

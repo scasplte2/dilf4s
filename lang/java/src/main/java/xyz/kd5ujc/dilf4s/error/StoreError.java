@@ -12,46 +12,50 @@ public sealed interface StoreError
     StoreError.Corrupt,
     StoreError.InvalidConfig {
 
-  /** The kind, as the schema and the vectors name it. */
-  String kind();
+  /**
+   * The kind.
+   *
+   * @return the kind, whose {@link Kind#wire()} is the name the schema and the vectors give it
+   */
+  Kind kind();
 
   /** {@code Encoding}. */
   record Encoding(String context, String reason) implements StoreError {
     @Override
-    public String kind() {
-      return "Encoding";
+    public Kind kind() {
+      return Kind.ENCODING;
     }
   }
 
   /** {@code NotFound}. */
   record NotFound(long keyBytes, Preview prefix) implements StoreError {
     @Override
-    public String kind() {
-      return "NotFound";
+    public Kind kind() {
+      return Kind.NOT_FOUND;
     }
   }
 
   /** {@code VersionConflict}. */
   record VersionConflict(long expected, long actual) implements StoreError {
     @Override
-    public String kind() {
-      return "VersionConflict";
+    public Kind kind() {
+      return Kind.VERSION_CONFLICT;
     }
   }
 
   /** {@code UnknownVersion}. */
   record UnknownVersion(long requested, long latest) implements StoreError {
     @Override
-    public String kind() {
-      return "UnknownVersion";
+    public Kind kind() {
+      return Kind.UNKNOWN_VERSION;
     }
   }
 
   /** {@code Pruned}. */
   record Pruned(long requested, long floor) implements StoreError {
     @Override
-    public String kind() {
-      return "Pruned";
+    public Kind kind() {
+      return Kind.PRUNED;
     }
   }
 
@@ -63,8 +67,8 @@ public sealed interface StoreError
    */
   record Backend(BackendOperation operation, Throwable cause) implements StoreError {
     @Override
-    public String kind() {
-      return "Backend";
+    public Kind kind() {
+      return Kind.BACKEND;
     }
 
     /**
@@ -81,16 +85,16 @@ public sealed interface StoreError
   /** {@code Corrupt}. */
   record Corrupt(String reason) implements StoreError {
     @Override
-    public String kind() {
-      return "Corrupt";
+    public Kind kind() {
+      return Kind.CORRUPT;
     }
   }
 
   /** A backend refused to open with a setting it cannot honour; its kind is the backend's, {@code Backend}. */
   record InvalidConfig(ConfigReason reason) implements StoreError {
     @Override
-    public String kind() {
-      return "Backend";
+    public Kind kind() {
+      return Kind.BACKEND;
     }
 
     /**
@@ -198,6 +202,39 @@ public sealed interface StoreError
       public String message() {
         return actual + " is below the minimum " + minimum;
       }
+    }
+  }
+
+  /** The kinds of {@code StoreError}, in the order the schema lists them. */
+  enum Kind {
+    /** {@code Encoding}. */
+    ENCODING("Encoding"),
+    /** {@code NotFound}. */
+    NOT_FOUND("NotFound"),
+    /** {@code VersionConflict}. */
+    VERSION_CONFLICT("VersionConflict"),
+    /** {@code UnknownVersion}. */
+    UNKNOWN_VERSION("UnknownVersion"),
+    /** {@code Pruned}. */
+    PRUNED("Pruned"),
+    /** {@code Backend}. */
+    BACKEND("Backend"),
+    /** {@code Corrupt}. */
+    CORRUPT("Corrupt");
+
+    private final String wire;
+
+    Kind(String wire) {
+      this.wire = wire;
+    }
+
+    /**
+     * The kind's name as the schema and the vectors write it: for presentation and the wire, never to branch on.
+     *
+     * @return the wire name
+     */
+    public String wire() {
+      return wire;
     }
   }
 }

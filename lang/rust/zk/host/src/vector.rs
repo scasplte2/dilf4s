@@ -159,7 +159,7 @@ pub fn expected(
     committed: Option<&ZkJlvmVectors>,
     proofs: &[(String, Vec<u8>)],
 ) -> Result<ZkJlvmVectors, String> {
-    let jlvm = dilf4s_zk_cases::call::jlvm()?;
+    let jlvm = dilf4s_zk_cases::call::jlvm().map_err(|e| format!("the JLVM backend: {e}"))?;
     let calls = calls()?
         .into_iter()
         .map(|(row, call)| {
@@ -276,7 +276,9 @@ pub fn check_public_values(v: &ZkJlvmVectors) -> Vec<String> {
     v.calls
         .iter()
         .filter_map(|c| {
-            let decoded = hex::decode(&c.public_values).map_err(|e| format!("{e}")).and_then(|b| decode_statement(&b));
+            let decoded = hex::decode(&c.public_values)
+                .map_err(|e| format!("{e}"))
+                .and_then(|b| decode_statement(&b).map_err(|e| format!("{e}")));
             match decoded {
                 Ok(s) if statement_hex(&s) == c.statement => None,
                 Ok(s) => Some(format!("{}: the public values decode to {s:?}, not the file's statement", c.name)),

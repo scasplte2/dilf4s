@@ -116,6 +116,29 @@ object TrieErrorSuite extends FunSuite {
       )
   }
 
+  test("the JLVM claim checks take the caller's arguments in order, the root's width first, before the proof") {
+    val junk = CanonicalValue.CNull
+    val badKey = hex"000102"
+    expect
+      .same(
+        Left(TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Root, short))),
+        TrieProofs.verifyClaim[Sha256](fixed2, ByteVector.fill(31)(0), badKey, None, junk)
+      )
+      .and(
+        expect.same(
+          Left(TrieError.Encoding(EncodingReason.InvalidDigest(DigestSubject.Root, short))),
+          TrieProofs
+            .verifyPrefixClaims[Sha256](fixed2, ByteVector.fill(31)(0), ByteVector.empty, List(badKey -> CanonicalValue.CNull), junk)
+        )
+      )
+      .and(
+        expect.same(
+          Left(TrieError.InvalidKey(TrieError.KeyReason.FixedLength(2, 3L))),
+          TrieProofs.verifyClaim[Sha256](fixed2, trie.root.bytes, badKey, None, junk)
+        )
+      )
+  }
+
   test("a branch past the mode's keys and a lazy segment are refused by their own reasons") {
     val branch = ProofNode.PBranch[Sha256](BitVector.low(16), None, Some(ProofNode.Stub(value(1))), Some(ProofNode.Stub(value(2))))
     val leaf = ProofNode.PLeaf[Sha256](BitVector.low(40), value(1))

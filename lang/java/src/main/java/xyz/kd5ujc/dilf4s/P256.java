@@ -1,5 +1,7 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
 
@@ -19,9 +21,8 @@ public final class P256 {
    * @return whether it verifies, or the refusal of a malformed key or signature
    */
   public static Result<Boolean, CryptoError> verify(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a key, a message and a signature"))
-      : Signatures.p256Verify(verifyingKey, message, signature);
+    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.p256Verify(verifyingKey, message, signature));
   }
 
   /**
@@ -32,9 +33,8 @@ public final class P256 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(byte[] signingKey, byte[] message) {
-    return signingKey == null || message == null
-      ? Result.err(Wrap.nullArgument("a key and a message"))
-      : Signatures.p256Sign(signingKey, message);
+    return Args.of(SIGNING_KEY, signingKey).and(MESSAGE, message)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.p256Sign(signingKey, message));
   }
 
   /**
@@ -44,7 +44,8 @@ public final class P256 {
    * @return the compressed verifying key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(byte[] signingKey) {
-    return signingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.p256PublicKey(signingKey);
+    return Args.of(SIGNING_KEY, signingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.p256PublicKey(signingKey));
   }
 
   /**
@@ -54,7 +55,8 @@ public final class P256 {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> fromSeed(byte[] seed) {
-    return seed == null ? Result.err(Wrap.nullArgument("a seed")) : Signatures.p256FromSeed(seed);
+    return Args.of(SEED, seed)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.p256FromSeed(seed));
   }
 
   /**
@@ -64,6 +66,7 @@ public final class P256 {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> checkVerifyingKey(byte[] verifyingKey) {
-    return verifyingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.p256CheckKey(verifyingKey);
+    return Args.of(VERIFYING_KEY, verifyingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.p256CheckKey(verifyingKey));
   }
 }

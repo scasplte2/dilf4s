@@ -4,17 +4,38 @@
 //! length, an undecodable proof, a key invalid for the mode, a structurally invalid proof) is an error, and so is a
 //! proof that does not reach the query (`TrieError::NotCovered`): it establishes neither answer.
 //!
-//! Claimed values together, and the proof, are each bounded by [`crate::MAX_PROOF_WEIGHT`] before anything is hashed
-//! or decoded (claims first, as `TooLarge`; the proof as `Encoding`), so the work is bounded whatever the arguments
-//! share (docs/specs/conformance.md section 5).
+//! Cheap checks first (docs/specs/conformance.md, decoding order): each caller argument's own shape, in parameter
+//! order, before the proof is decoded or anything is hashed. The root's width comes first (`Encoding`, naming the
+//! root), then the key or the claimed entries (`InvalidKey`, `Encoding` for a null value), then the claimed values'
+//! weight together (`TooLarge`, bounded by [`crate::MAX_PROOF_WEIGHT`]); then the proof's decoding, bounded by the same
+//! weight (`Encoding`); then its structure and root. So the work is bounded whatever the arguments share
+//! (docs/specs/conformance.md section 5).
 
-use dilf4s_core::hash::{Digest, Hasher};
+use core::fmt;
+
+use dilf4s_core::hash::{Digest, HashError, Hasher};
 use dilf4s_core::value::Value;
 
 use super::{KeyMode, Listing, Lookup, TrieError, TrieHashing, TrieProof, encoding};
 
-fn root<H: Hasher>(bytes: &[u8]) -> Result<Digest<H>, TrieError> {
-    Digest::<H>::from_slice(bytes).map_err(encoding)
+/// A caller's digest argument that is not a digest of the hash, by which argument it is.
+enum Argument {
+    /// The trusted root.
+    Root(HashError),
+}
+
+impl fmt::Display for Argument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Root(e) => write!(f, "root: {e}"),
+        }
+    }
+}
+
+/// A caller's trusted root: a digest of `H`, or `Encoding` naming the root with the hash's expected and actual widths.
+/// Every trie verifier parses it first, before any other argument and before the proof is decoded.
+pub fn root_of<H: Hasher>(bytes: &[u8]) -> Result<Digest<H>, TrieError> {
+    Digest::<H>::from_slice(bytes).map_err(|e| encoding(Argument::Root(e)))
 }
 
 /// The claims' weight, checked before any is hashed.
@@ -54,9 +75,9 @@ pub fn trie_verify<H: Hasher>(
     value: &Value,
     proof: &Value,
 ) -> Result<bool, TrieError> {
+    let r = root_of::<H>(root_bytes)?;
     let path = mode.path(key)?;
     within((*value != Value::Null).then(|| value.weight()))?;
-    let r = root::<H>(root_bytes)?;
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
     match v.lookup_bits(&path) {
@@ -76,8 +97,8 @@ pub fn trie_prefix_verify<H: Hasher>(
     entries: &[(&[u8], &Value)],
     proof: &Value,
 ) -> Result<bool, TrieError> {
+    let r = root_of::<H>(root_bytes)?;
     let claimed = claimed(hashing, mode, entries)?;
-    let r = root::<H>(root_bytes)?;
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
     listing(v.lists_prefix(prefix, &claimed))
@@ -94,8 +115,8 @@ pub fn trie_range_verify<H: Hasher>(
     entries: &[(&[u8], &Value)],
     proof: &Value,
 ) -> Result<bool, TrieError> {
+    let r = root_of::<H>(root_bytes)?;
     let claimed = claimed(hashing, mode, entries)?;
-    let r = root::<H>(root_bytes)?;
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
     listing(v.lists_range(from, until, &claimed))

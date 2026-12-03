@@ -1,7 +1,8 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import java.util.List;
-import java.util.Objects;
 
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
@@ -17,10 +18,6 @@ import xyz.kd5ujc.dilf4s.internal.Signatures;
 public final class Secp256k1 {
   private Secp256k1() {}
 
-  private static boolean any(Object... xs) {
-    return java.util.Arrays.stream(xs).anyMatch(Objects::isNull);
-  }
-
   /**
    * ECDSA verification.
    *
@@ -31,9 +28,8 @@ public final class Secp256k1 {
    * @return whether it verifies, or the refusal of a malformed key or signature
    */
   public static Result<Boolean, CryptoError> ecdsaVerify(Backends backends, byte[] verifyingKey, byte[] message, byte[] signature) {
-    return any(backends, verifyingKey, message, signature)
-      ? Result.err(Wrap.nullArgument("backends, a key, a message and a signature"))
-      : Signatures.ecdsaVerify(backends.secp256k1, verifyingKey, message, signature);
+    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ecdsaVerify(backends.secp256k1, verifyingKey, message, signature));
   }
 
   /**
@@ -45,9 +41,8 @@ public final class Secp256k1 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> ecdsaSign(Backends backends, byte[] signingKey, byte[] message) {
-    return any(backends, signingKey, message)
-      ? Result.err(Wrap.nullArgument("backends, a key and a message"))
-      : Signatures.ecdsaSign(backends.secp256k1, signingKey, message);
+    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey).and(MESSAGE, message)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ecdsaSign(backends.secp256k1, signingKey, message));
   }
 
   /**
@@ -58,7 +53,8 @@ public final class Secp256k1 {
    * @return the key, or the refusal
    */
   public static Result<byte[], CryptoError> ecdsaPublicKey(Backends backends, byte[] signingKey) {
-    return any(backends, signingKey) ? Result.err(Wrap.nullArgument("backends and a key")) : Signatures.ecdsaPublicKey(backends.secp256k1, signingKey);
+    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ecdsaPublicKey(backends.secp256k1, signingKey));
   }
 
   /**
@@ -69,7 +65,8 @@ public final class Secp256k1 {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> ecdsaFromSeed(Backends backends, byte[] seed) {
-    return any(backends, seed) ? Result.err(Wrap.nullArgument("backends and a seed")) : Signatures.ecdsaFromSeed(backends.secp256k1, seed);
+    return Args.of(BACKENDS, backends).and(SEED, seed)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ecdsaFromSeed(backends.secp256k1, seed));
   }
 
   /**
@@ -80,7 +77,8 @@ public final class Secp256k1 {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> ecdsaCheckVerifyingKey(Backends backends, byte[] verifyingKey) {
-    return any(backends, verifyingKey) ? Result.err(Wrap.nullArgument("backends and a key")) : Signatures.ecdsaCheckKey(backends.secp256k1, verifyingKey);
+    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ecdsaCheckKey(backends.secp256k1, verifyingKey));
   }
 
   /**
@@ -93,9 +91,8 @@ public final class Secp256k1 {
    * @return whether it verifies, or the refusal
    */
   public static Result<Boolean, CryptoError> bip340Verify(Backends backends, byte[] verifyingKey, byte[] message, byte[] signature) {
-    return any(backends, verifyingKey, message, signature)
-      ? Result.err(Wrap.nullArgument("backends, a key, a message and a signature"))
-      : Signatures.bip340Verify(backends.secp256k1, verifyingKey, message, signature);
+    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.bip340Verify(backends.secp256k1, verifyingKey, message, signature));
   }
 
   /**
@@ -108,9 +105,8 @@ public final class Secp256k1 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> bip340Sign(Backends backends, byte[] signingKey, byte[] message, byte[] aux) {
-    return any(backends, signingKey, message, aux)
-      ? Result.err(Wrap.nullArgument("backends, a key, a message and randomness"))
-      : Signatures.bip340Sign(backends.secp256k1, signingKey, message, aux);
+    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey).and(MESSAGE, message).and(AUX, aux)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.bip340Sign(backends.secp256k1, signingKey, message, aux));
   }
 
   /**
@@ -121,7 +117,8 @@ public final class Secp256k1 {
    * @return the key, or the refusal
    */
   public static Result<byte[], CryptoError> schnorrPublicKey(Backends backends, byte[] signingKey) {
-    return any(backends, signingKey) ? Result.err(Wrap.nullArgument("backends and a key")) : Signatures.bip340PublicKey(backends.secp256k1, signingKey);
+    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.bip340PublicKey(backends.secp256k1, signingKey));
   }
 
   /**
@@ -132,7 +129,8 @@ public final class Secp256k1 {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> schnorrFromSeed(Backends backends, byte[] seed) {
-    return any(backends, seed) ? Result.err(Wrap.nullArgument("backends and a seed")) : Signatures.bip340FromSeed(backends.secp256k1, seed);
+    return Args.of(BACKENDS, backends).and(SEED, seed)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.bip340FromSeed(backends.secp256k1, seed));
   }
 
   /**
@@ -143,7 +141,8 @@ public final class Secp256k1 {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> schnorrCheckVerifyingKey(Backends backends, byte[] verifyingKey) {
-    return any(backends, verifyingKey) ? Result.err(Wrap.nullArgument("backends and a key")) : Signatures.bip340CheckKey(backends.secp256k1, verifyingKey);
+    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.bip340CheckKey(backends.secp256k1, verifyingKey));
   }
 
   /**
@@ -156,9 +155,8 @@ public final class Secp256k1 {
    * @return whether it verifies, or the refusal
    */
   public static Result<Boolean, CryptoError> taggedVerify(Backends backends, byte[] verifyingKey, byte[] message, byte[] signature) {
-    return any(backends, verifyingKey, message, signature)
-      ? Result.err(Wrap.nullArgument("backends, a key, a message and a signature"))
-      : Signatures.taggedVerify(backends.secp256k1, verifyingKey, message, signature);
+    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.taggedVerify(backends.secp256k1, verifyingKey, message, signature));
   }
 
   /**
@@ -171,9 +169,8 @@ public final class Secp256k1 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> taggedSign(Backends backends, byte[] signingKey, byte[] message, byte[] aux) {
-    return any(backends, signingKey, message, aux)
-      ? Result.err(Wrap.nullArgument("backends, a key, a message and randomness"))
-      : Signatures.taggedSign(backends.secp256k1, signingKey, message, aux);
+    return Args.of(BACKENDS, backends).and(SIGNING_KEY, signingKey).and(MESSAGE, message).and(AUX, aux)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.taggedSign(backends.secp256k1, signingKey, message, aux));
   }
 
   /**
@@ -185,9 +182,8 @@ public final class Secp256k1 {
    * @return the key, or the refusal
    */
   public static Result<Signing.ExtendedKey, KeyError> bip32(Backends backends, byte[] seed, List<Signing.ChildIndex> path) {
-    return any(backends, seed, path) || path.stream().anyMatch(Objects::isNull)
-      ? Result.err(Wrap.nullArgument("backends, a seed and a path"))
-      : Signatures.bip32Derive(backends.secp256k1, seed, List.copyOf(path));
+    return Args.of(BACKENDS, backends).and(SEED, seed).and(PATH, path).each(PATH, path)
+      .then(KeyError.TypeMismatch::new, () -> Signatures.bip32Derive(backends.secp256k1, seed, List.copyOf(path)));
   }
 
   /**
@@ -200,8 +196,7 @@ public final class Secp256k1 {
    * @return the child, or the refusal
    */
   public static Result<Signing.PublicChild, KeyError> bip32PublicChild(Backends backends, byte[] verifyingKey, byte[] chainCode, Signing.ChildIndex index) {
-    return any(backends, verifyingKey, chainCode, index)
-      ? Result.err(Wrap.nullArgument("backends, a key, a chain code and an index"))
-      : Signatures.bip32PublicChild(backends.secp256k1, verifyingKey, chainCode, index);
+    return Args.of(BACKENDS, backends).and(VERIFYING_KEY, verifyingKey).and(CHAIN_CODE, chainCode).and(INDEX, index)
+      .then(KeyError.TypeMismatch::new, () -> Signatures.bip32PublicChild(backends.secp256k1, verifyingKey, chainCode, index));
   }
 }

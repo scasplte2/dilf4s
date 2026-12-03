@@ -6,6 +6,7 @@
 //! cites the reference line it ports, so the order of charges (which decides the gas of an out-of-gas run) can be read
 //! off side by side. The driver keeps the continuations on a `Vec`; nothing recurses on the program or the data.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -17,13 +18,16 @@ use dilf4s_core::value::{Array, MapShape, Text};
 
 use crate::ast::VarRef;
 use crate::crypto::{self, CryptoBackend};
-use crate::error::{JlvmError, Raise, Site};
+use crate::error::{
+    ArgumentCount, Construct, DomainReason, JlvmError, LimitReason, MalformedReason, OperationForm, Raise, Role, Site,
+    ValueKind,
+};
 use crate::gas::{Gas, GasSchedule};
 use crate::node::{self, Iteration, Logical, Node, Segments};
 use crate::op::Op;
 use crate::ops::{self, Joining};
 use crate::ratio::Ratio;
-use crate::values::{self, at, kind, path_segments, segment_count, truthy};
+use crate::values::{self, at, path_segments, segment_count, truthy};
 
 /// Lint findings recorded during evaluation. They never change a result or its gas.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -526,7 +530,7 @@ impl<'a> Machine<'a> {
             Then::Lookup { path, default, scope } => self.lookup(path.get(), default, &scope),
             Then::ParsePath { text, default, scope } => match VarRef::parse(&text) {
                 Ok(r) => self.read(PathRef::Owned(r), default, scope),
-                Err(e) => Step::Fail(JlvmError::domain(Site::Var, alloc::format!("{e}"))),
+                Err(e) => Step::Fail(JlvmError::domain(Site::Var, DomainReason::ComputedPath(Box::new(e)))),
             },
             Then::SegmentPath { segments, default, scope } => {
                 match segments.items().iter().map(segment).collect::<Result<Vec<_>, _>>() {
@@ -614,10 +618,9 @@ impl<'a> Machine<'a> {
                     };
                     Step::Charge(g, Then::SegmentPath { segments: ss, default, scope })
                 }
-                other => Step::Fail(JlvmError::type_error(
-                    Site::Var,
-                    alloc::format!("a computed path is text or an array of segments, got {}", kind(&other)),
-                )),
+                other => {
+                    Step::Fail(JlvmError::expected(Site::Var, Role::Path, &[ValueKind::Text, ValueKind::Array], &other))
+                }
             },
             Kont::All { args, i, mut acc, scope, then } => {
                 acc.push(v);
@@ -640,10 +643,7 @@ impl<'a> Machine<'a> {
                     };
                     Step::Charge(g, Then::OperateOn { op, array: a })
                 }
-                other => Step::Fail(JlvmError::type_error(
-                    op,
-                    alloc::format!("a spread argument is an array, got {}", kind(&other)),
-                )),
+                other => Step::Fail(JlvmError::expected(op, Role::Spread, &[ValueKind::Array], &other)),
             },
             Kont::CondTest { branches, j, otherwise, scope } => {
                 if truthy(&v) {
@@ -682,11 +682,9 @@ impl<'a> Machine<'a> {
                 }
                 Value::Null => match dilf4s_core::value::Array::new(Vec::new()) {
                     Ok(empty) => self.proceed(then, empty),
-                    Err(e) => Step::Fail(JlvmError::limit(alloc::format!("{e}"))),
+                    Err(cause) => Step::Fail(JlvmError::limit(LimitReason::Canonical { at: op.into(), cause })),
                 },
-                other => {
-                    Step::Fail(JlvmError::type_error(op, alloc::format!("expected an array, got {}", kind(&other))))
-                }
+                other => Step::Fail(JlvmError::expected(op, Role::Argument, &[ValueKind::Array], &other)),
             },
             Kont::QuorumMin { vs, body, scope } => match values::integer(Op::Some, &v) {
                 Ok(n) => {
@@ -802,10 +800,7 @@ impl<'a> Machine<'a> {
                 Some(v) => Step::Done(or_default(at(v, path))),
                 None => match default {
                     Some(d) => Step::Done(d.clone()),
-                    None => Step::Fail(JlvmError::malformed(alloc::format!(
-                        "the binding {} is not bound",
-                        Preview::of(name)
-                    ))),
+                    None => Step::Fail(JlvmError::malformed(MalformedReason::UnboundBinding(Preview::of(name)))),
                 },
             },
         }
@@ -823,12 +818,12 @@ impl<'a> Machine<'a> {
 
     fn all_done(&self, then: AllThen<'a>, vs: Vec<Value>, scope: Scope<'a>) -> Step<'a> {
         match then {
-            AllThen::Array => result(values::array("array", vs)),
+            AllThen::Array => result(values::array(Construct::ArrayLiteral, vs)),
             AllThen::Object(shape) => result(
                 shape
                     .map(&vs)
-                    .map_err(|e| JlvmError::limit(alloc::format!("object: {e}")))
-                    .and_then(|m| values::bounded("object", Value::Map(m))),
+                    .map_err(|cause| JlvmError::limit(LimitReason::Canonical { at: Construct::ObjectLiteral, cause }))
+                    .and_then(|m| values::bounded(Construct::ObjectLiteral, Value::Map(m))),
             ),
             AllThen::Strict(op) => Step::Charge(self.sized(op, &vs), Then::Operate { op, vs }),
             // each key is a path parsed at run time, and searches every enclosing frame: both paid before resolving
@@ -1016,7 +1011,7 @@ impl<'a> Machine<'a> {
             );
         }
         match kind {
-            Iteration::Map => result(values::array(kind.op().wire(), acc)),
+            Iteration::Map => result(values::array(kind.op(), acc)),
             Iteration::Filter => {
                 let mut keep = picked.into_iter().peekable();
                 let kept = vs
@@ -1026,7 +1021,7 @@ impl<'a> Machine<'a> {
                     .filter(|(j, _)| keep.next_if_eq(j).is_some())
                     .map(|(_, v)| v.clone())
                     .collect();
-                result(values::array(kind.op().wire(), kept))
+                result(values::array(kind.op(), kept))
             }
             Iteration::All => Step::Done(Value::Bool(!vs.is_empty())),
             Iteration::None => Step::Done(Value::Bool(true)),
@@ -1088,12 +1083,10 @@ fn accumulating<'a>(scope: &Scope<'a>, vs: &Elements, i: usize, acc: Value) -> S
 fn segment(v: &Value) -> Result<String, JlvmError> {
     match v {
         Value::Text(t) => Ok(String::from(t.as_str())),
-        Value::Int(i) => values::small_integer_text(i)
-            .ok_or_else(|| JlvmError::domain(Site::Var, "an integer path segment must fit in 64 bits")),
-        other => Err(JlvmError::type_error(
-            Site::Var,
-            alloc::format!("a path segment is text or an integer, got {}", kind(other)),
-        )),
+        Value::Int(i) => {
+            values::small_integer_text(i).ok_or_else(|| JlvmError::domain(Site::Var, DomainReason::PathSegmentWidth))
+        }
+        other => Err(JlvmError::expected(Site::Var, Role::Segment, &[ValueKind::Text, ValueKind::Int], other)),
     }
 }
 
@@ -1118,7 +1111,7 @@ fn lookups(op: Op, args: &[Value], absent: impl Fn(&[String]) -> bool) -> Result
         list.iter()
             .map(|k| match k {
                 Value::Text(t) => Ok(String::from(t.as_str())),
-                other => Err(JlvmError::type_error(op, alloc::format!("a key is a string path, got {}", kind(other)))),
+                other => Err(JlvmError::expected(op, Role::Key, &[ValueKind::Text], other)),
             })
             .collect()
     };
@@ -1129,7 +1122,7 @@ fn lookups(op: Op, args: &[Value], absent: impl Fn(&[String]) -> bool) -> Result
             .collect()
     };
     match op {
-        Op::Missing => values::array(op.wire(), missing(keys(args)?)),
+        Op::Missing => values::array(op, missing(keys(args)?)),
         Op::MissingSome => match args {
             [min, ks @ Value::Array(_)] => {
                 let n = values::integer(op, min)?.clone();
@@ -1138,13 +1131,15 @@ fn lookups(op: Op, args: &[Value], absent: impl Fn(&[String]) -> bool) -> Result
                 let gone = missing(all);
                 let present = total.saturating_sub(len_u64(gone.len()));
                 if dilf4s_core::BigInt::from(present) >= n {
-                    values::array(op.wire(), Vec::new())
+                    values::array(op, Vec::new())
                 } else {
-                    values::array(op.wire(), gone)
+                    values::array(op, gone)
                 }
             }
-            _ => Err(JlvmError::arity(op, "takes [minimum, [keys]]")),
+            _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
         },
-        other => Err(JlvmError::malformed(alloc::format!("{} is not a lookup", other.wire()))),
+        other => {
+            Err(JlvmError::malformed(MalformedReason::UnsupportedOperation { op: other, form: OperationForm::Lookup }))
+        }
     }
 }

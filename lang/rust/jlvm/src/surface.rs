@@ -14,8 +14,8 @@ use core::cell::Cell;
 use dilf4s_core::{CanonicalError, Preview, Value, json};
 
 use crate::ast::{Expr, Program, VarRef, canonical_error};
-use crate::error::{JlvmError, Raise};
-use crate::op::{Op, OpClass, call_name, removed};
+use crate::error::{CallName, JlvmError, MalformedReason as M, Raise, RemovedOp};
+use crate::op::{Op, OpClass};
 use crate::values::from_canonical_json;
 
 /// A JSON node of text the strict parser has accepted, with its source span.
@@ -68,7 +68,7 @@ impl Json<'_> {
 
     /// The canonical value of this JSON, with `0x`-hex strings as bytes (`JsonSurface.value`).
     fn value(&self, r: &Spans) -> Result<Value, JlvmError> {
-        r.read(self.span).and_then(from_canonical_json).map_err(|e| JlvmError::malformed(alloc::format!("{e}")))
+        r.read(self.span).and_then(from_canonical_json).map_err(|e| JlvmError::malformed(M::Canonical(e)))
     }
 }
 
@@ -146,7 +146,7 @@ fn tree<'t>(text: &'t str, r: &Spans) -> Option<Json<'t>> {
 fn strict(text: &str, depth_is_limit: bool) -> Result<Value, JlvmError> {
     json::parse(text).map_err(|e| match e {
         e @ CanonicalError::DepthExceeded { .. } if depth_is_limit => canonical_error(e),
-        other => JlvmError::malformed(alloc::format!("{other}")),
+        other => JlvmError::malformed(M::Canonical(other)),
     })
 }
 
@@ -158,7 +158,7 @@ pub fn parse(text: &str) -> Result<Program, JlvmError> {
 /// [`parse`], telling `r` of each span read back.
 pub(crate) fn parse_counted(text: &str, r: &Spans) -> Result<Program, JlvmError> {
     strict(text, true)?;
-    let j = tree(text, r).ok_or_else(|| JlvmError::malformed("not JSON"))?;
+    let j = tree(text, r).ok_or(JlvmError::malformed(M::NotJson))?;
     let expr = from_json(&j, r)?;
     drop(j);
     Program::from(expr)
@@ -167,11 +167,11 @@ pub(crate) fn parse_counted(text: &str, r: &Spans) -> Result<Program, JlvmError>
 /// Parses input data or a host binding from JSON surface text (`JsonSurface.parse`): the strict parser, then `0x`-hex
 /// strings as bytes.
 pub fn parse_value(text: &str) -> Result<Value, JlvmError> {
-    strict(text, false).and_then(|v| from_canonical_json(v).map_err(|e| JlvmError::malformed(alloc::format!("{e}"))))
+    strict(text, false).and_then(|v| from_canonical_json(v).map_err(|e| JlvmError::malformed(M::Canonical(e))))
 }
 
-fn malformed<A>(m: impl Into<String>) -> Result<A, JlvmError> {
-    Err(JlvmError::malformed(m))
+fn malformed<A>(reason: M) -> Result<A, JlvmError> {
+    Err(JlvmError::malformed(reason))
 }
 
 /// Recursion is bounded by the strict parser's depth bound (256), which the text has passed.
@@ -189,17 +189,8 @@ fn from_json(j: &Json<'_>, r: &Spans) -> Result<Expr, JlvmError> {
 
 /// An array headed by a call's name is rejected, so text shaped like a call is never read as data by accident.
 fn array(items: &[Json<'_>], r: &Spans) -> Result<Expr, JlvmError> {
-    match items.first().and_then(|j| j.as_str(r)).filter(|s| call_name(s)) {
-        Some(name) => {
-            let call = removed(&name).map_or_else(
-                || alloc::format!("write the call as {{\"{name}\": [...]}}"),
-                |hint| alloc::format!("\"{name}\" is not an operation: {hint}"),
-            );
-            malformed(alloc::format!(
-                "an array may not start with \"{name}\", which reads as a call: {call}; quote data as \
-                 {{\"literal\": [...]}}, or start it with {{\"literal\": \"{name}\"}}"
-            ))
-        }
+    match items.first().and_then(|j| j.as_str(r)).and_then(|s| CallName::parse(&s)) {
+        Some(call) => malformed(M::ArrayCall(call)),
         None => elements(items, r),
     }
 }
@@ -240,16 +231,13 @@ fn single(key: &String, arg: &Json<'_>, r: &Spans) -> Result<Expr, JlvmError> {
         "var" => variable(arg, r),
         "object" => match &arg.kind {
             Kind::Obj(fields) => map_expr(fields.iter().map(|(k, x)| (k, x)), r),
-            _ => malformed("object takes an object: {\"object\": {key: expression, ...}}"),
+            _ => malformed(M::ObjectShape),
         },
         data if data.starts_with('_') => map_expr(core::iter::once((key, arg)), r),
-        name => match (removed(name), Op::from_name(name)) {
-            (Some(hint), _) => malformed(alloc::format!("\"{name}\" is not an operation: {hint}")),
+        name => match (RemovedOp::from_name(name), Op::from_name(name)) {
+            (Some(removed), _) => malformed(M::RemovedOperation(removed)),
             (None, Some(op)) => operation(op, arg, r),
-            (None, None) => malformed(alloc::format!(
-                "unknown operation {}: write single-key data as {{\"object\": {{...}}}} or {{\"literal\": {{...}}}}",
-                Preview::of(name)
-            )),
+            (None, None) => malformed(M::UnknownOperation(Preview::of(name))),
         },
     }
 }
@@ -279,7 +267,7 @@ fn path(j: &Json<'_>, default: Option<Value>, r: &Spans) -> Result<Expr, JlvmErr
         Kind::Obj(_) => from_json(j, r).map(|p| Expr::VarAt(Box::new(p), default)),
         // a literal array here is the path's segments, not code, so it is exempt from the array check
         Kind::Arr(items) => elements(items, r).map(|p| Expr::VarAt(Box::new(p), default)),
-        _ => malformed("a var path is text, an integer, or an expression computing one"),
+        _ => malformed(M::VarPathShape),
     }
 }
 
@@ -291,7 +279,7 @@ fn variable(arg: &Json<'_>, r: &Spans) -> Result<Expr, JlvmError> {
                 let d = default_value(d, r)?;
                 path(p, Some(d).filter(|v| *v != Value::Null), r)
             }
-            _ => malformed("var takes a path, or [path, default]"),
+            _ => malformed(M::VarArguments),
         },
         _ => path(arg, None, r),
     }
@@ -302,13 +290,9 @@ fn default_value(j: &Json<'_>, r: &Spans) -> Result<Value, JlvmError> {
     match &j.kind {
         Kind::Obj(fields) => match fields.as_slice() {
             [(k, x)] if k == "literal" => x.value(r),
-            _ => {
-                malformed("a var default is a literal value: quote an object or array default with {\"literal\": ...}")
-            }
+            _ => malformed(M::UnquotedDefault),
         },
-        Kind::Arr(_) => {
-            malformed("a var default is a literal value: quote an object or array default with {\"literal\": ...}")
-        }
+        Kind::Arr(_) => malformed(M::UnquotedDefault),
         _ => j.value(r),
     }
 }

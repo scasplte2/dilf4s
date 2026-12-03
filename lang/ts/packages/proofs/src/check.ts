@@ -107,8 +107,13 @@ export function readArray<T, E>(x: unknown, what: string, item: (v: unknown, i: 
   if (!isArrayLength(length)) return err(expected(what));
   const outside = bound?.(length);
   if (outside !== undefined) return err(outside);
+  return readArrayItems(x, what, item, 0, length);
+}
+
+/** Reads a range of an array whose length has already been checked. */
+export function readArrayItems<T, E>(x: readonly unknown[], what: string, item: (v: unknown, i: number) => Result<T, E>, start: number, end: number): Result<T[], E | TypeMismatch> {
   const out: T[] = [];
-  for (let i = 0; i < length; i++) {
+  for (let i = start; i < end; i++) {
     // guarded: an earlier read (the length's, an item's: a Proxy's trap) may have revoked the array
     const v: unknown = readGuarded(x, i);
     if (v === REVOKED) return err(expected(what));

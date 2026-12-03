@@ -327,7 +327,7 @@ pub enum Body {
 
 /// A `Crypto` error's normative cause as `Family.Kind` (`Sigma.InvalidPoint`), as [`vectors`] renders a row's.
 fn cause(e: &JlvmError) -> Option<String> {
-    let JlvmError::Crypto { cause: Some(c), .. } = e else { return None };
+    let c = e.cause()?;
     let kind = match c {
         dilf4s_jlvm::CryptoCause::Signing { error } => error.kind().to_string(),
         dilf4s_jlvm::CryptoCause::Sigma { error } => error.kind().to_string(),
