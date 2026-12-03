@@ -27,7 +27,10 @@
 //   - no goroutines, and no package-level variables: every value is immutable once built, so it is safe to share.
 //
 // Every error is one of the generated families' kinds (a value of a struct type implementing CanonicalError,
-// StateKeyError or HashError), a DecodeFailure, a TooLarge or a DivisionByZero, checkable with errors.As.
+// StateKeyError or HashError), a DecodeFailure (its Reason a kind of the generated DecodeReason), a TooLarge or a
+// DivisionByZero, checkable with errors.As. Every generated family has a codec too (EncodeX, DecodeX): a map of its
+// "kind" and that kind's fields, its kind read first (KindOf), a preview by its normative fields (EncodePreview,
+// DecodePreview).
 //
 // Regenerate the generated files with
 // tools/sbt "modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go".

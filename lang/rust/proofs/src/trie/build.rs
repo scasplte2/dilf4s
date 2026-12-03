@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use dilf4s_core::hash::{Digest, Hasher};
 
-use super::{KeyMode, TrieError, TrieHashing};
+use super::{KeyMode, TrieError, TrieHashing, TrieNodeReason};
 use crate::bits::Bits;
 
 enum Work<H: Hasher> {
@@ -45,7 +45,7 @@ pub fn root_from_sorted<H: Hasher>(
     }
     let mut work = alloc::vec![Work::Build { lo: 0, hi: es.len(), offset: 0 }];
     let mut results: Vec<Digest<H>> = Vec::new();
-    let missing = || TrieError::InvalidNode { reason: alloc::string::String::from("builder state") };
+    let missing = || TrieError::InvalidNode { reason: TrieNodeReason::BuilderState };
     while let Some(w) = work.pop() {
         match w {
             Work::Build { lo, hi, offset } => {

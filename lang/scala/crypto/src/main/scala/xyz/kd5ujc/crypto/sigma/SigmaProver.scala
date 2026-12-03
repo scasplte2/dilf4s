@@ -6,7 +6,9 @@ import cats.Functor
 import cats.effect.std.SecureRandom
 import cats.syntax.all._
 
+import xyz.kd5ujc.core.canonical.WireProjection
 import xyz.kd5ujc.core.hash.{Blake2b256, Hasher}
+import xyz.kd5ujc.models.{crypto_errors => wire}
 
 import scodec.bits.ByteVector
 
@@ -27,6 +29,10 @@ import scodec.bits.ByteVector
  */
 object SigmaProver {
 
+  /**
+   * Why the prover refused (docs/specs/sigma.md section 7). It projects onto its generated wire view, `sigma-prover-error`
+   * ([[Error.wireProjection]]); [[message]] renders it for presentation only.
+   */
   enum Error {
     case InvalidProposition(cause: SigmaError)
     case InvalidChildren(cause: ChildPoint.Error)
@@ -46,6 +52,24 @@ object SigmaProver {
       case ExpectedRealNode(path)                        => s"a simulated node at $path reached real commitment construction"
       case UnexpectedRealChild(index)                    => s"simulated node child $index has no simulated challenge"
       case InvalidRealChildCount(path, expected, actual) => s"a real node at $path needs $expected real children, got $actual"
+    }
+  }
+
+  object Error {
+
+    /** The wire view of a refusal (conformance.md section 6). */
+    given wireProjection: WireProjection[Error, wire.SigmaProverError] = {
+      case InvalidProposition(cause) =>
+        wire.SigmaProverError.InvalidProposition(WireProjection[SigmaError, wire.SigmaError].wire(cause))
+      case InvalidChildren(ChildPoint.Error.TooManyChildren(actual, limit)) =>
+        wire.SigmaProverError.InvalidChildren(actual.toLong, limit.toLong)
+      case UnsatisfiedProposition         => wire.SigmaProverError.UnsatisfiedProposition
+      case InvalidChallengeLength(actual) => wire.SigmaProverError.InvalidChallengeLength(Gf2_192.Size.toLong, actual)
+      case MissingWitness(path)           => wire.SigmaProverError.MissingWitness(path)
+      case ExpectedRealNode(path)         => wire.SigmaProverError.ExpectedRealNode(path)
+      case UnexpectedRealChild(index)     => wire.SigmaProverError.UnexpectedRealChild(index)
+      case InvalidRealChildCount(path, expected, actual) =>
+        wire.SigmaProverError.InvalidRealChildCount(path, expected, actual)
     }
   }
 

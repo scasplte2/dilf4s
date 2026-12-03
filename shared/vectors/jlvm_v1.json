@@ -565,7 +565,7 @@
         "json" : "5",
         "cbor" : "05"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -577,7 +577,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -589,7 +589,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -601,7 +601,7 @@
         "json" : "-1",
         "cbor" : "20"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -733,7 +733,7 @@
         "json" : "[2,4,6]",
         "cbor" : "83020406"
       },
-      "gasUsed" : 872,
+      "gasUsed" : 881,
       "warnings" : [
       ]
     },
@@ -973,7 +973,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 2072,
+      "gasUsed" : 2912,
       "warnings" : [
       ]
     },
@@ -985,7 +985,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 1406,
+      "gasUsed" : 1966,
       "warnings" : [
       ]
     },
@@ -997,7 +997,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 2787,
+      "gasUsed" : 2887,
       "warnings" : [
       ]
     },
@@ -1009,7 +1009,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 1701,
+      "gasUsed" : 1761,
       "warnings" : [
       ]
     },
@@ -1741,7 +1741,7 @@
         "json" : "[1,2,\"fizz\",4,\"buzz\",\"fizz\",7,8,\"fizz\",\"buzz\",11,\"fizz\",13,14,\"fizzbuzz\"]",
         "cbor" : "8f01026466697a7a046462757a7a6466697a7a07086466697a7a6462757a7a0b6466697a7a0d0e6866697a7a62757a7a"
       },
-      "gasUsed" : 20922,
+      "gasUsed" : 20967,
       "warnings" : [
       ]
     },
@@ -1789,7 +1789,7 @@
         "json" : "[2,4,6,8,10]",
         "cbor" : "85020406080a"
       },
-      "gasUsed" : 1379,
+      "gasUsed" : 1394,
       "warnings" : [
       ]
     },
@@ -2521,7 +2521,7 @@
         "json" : "3",
         "cbor" : "03"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -2533,7 +2533,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -2664,7 +2664,7 @@
         "json" : "[2.2,4.4,6.6,8.8,11]",
         "cbor" : "85d81e820b05d81e821605d81e82182105d81e82182c050b"
       },
-      "gasUsed" : 3669,
+      "gasUsed" : 3684,
       "warnings" : [
       ]
     },
@@ -2856,7 +2856,7 @@
         "json" : "[1,2,\"fizz\",4,\"buzz\",\"fizz\",7,8,\"fizz\",\"buzz\",11,\"fizz\",13,14,\"fizzbuzz\",16,17,\"fizz\",19,\"buzz\",\"fizz\",22,23,\"fizz\",\"buzz\",26,\"fizz\",28,29,\"fizzbuzz\"]",
         "cbor" : "981e01026466697a7a046462757a7a6466697a7a07086466697a7a6462757a7a0b6466697a7a0d0e6866697a7a62757a7a10116466697a7a136462757a7a6466697a7a16176466697a7a6462757a7a181a6466697a7a181c181d6866697a7a62757a7a"
       },
-      "gasUsed" : 41730,
+      "gasUsed" : 41820,
       "warnings" : [
       ]
     },
@@ -3336,7 +3336,7 @@
         "json" : "[1,2,3,4]",
         "cbor" : "8401020304"
       },
-      "gasUsed" : 3873,
+      "gasUsed" : 4013,
       "warnings" : [
       ]
     },
@@ -3348,7 +3348,7 @@
         "json" : "[\"a\",\"b\",\"c\"]",
         "cbor" : "83616161626163"
       },
-      "gasUsed" : 2797,
+      "gasUsed" : 2897,
       "warnings" : [
       ]
     },
@@ -3840,7 +3840,7 @@
         "json" : "[4,3,2,1]",
         "cbor" : "8404030201"
       },
-      "gasUsed" : 3636,
+      "gasUsed" : 3756,
       "warnings" : [
       ]
     },
@@ -4236,7 +4236,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 1050,
+      "gasUsed" : 1470,
       "warnings" : [
       ]
     },
@@ -4248,7 +4248,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 1050,
+      "gasUsed" : 1470,
       "warnings" : [
       ]
     },
@@ -4332,7 +4332,7 @@
         "json" : "[3,1,2]",
         "cbor" : "83030102"
       },
-      "gasUsed" : 3330,
+      "gasUsed" : 3450,
       "warnings" : [
       ]
     },
@@ -4344,7 +4344,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 2072,
+      "gasUsed" : 2912,
       "warnings" : [
       ]
     },
@@ -4356,7 +4356,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 2405,
+      "gasUsed" : 3385,
       "warnings" : [
       ]
     },
@@ -5025,7 +5025,7 @@
         "json" : "3",
         "cbor" : "03"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -5037,7 +5037,7 @@
         "json" : "1",
         "cbor" : "01"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 184,
       "warnings" : [
       ]
     },
@@ -5673,7 +5673,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 3330,
+      "gasUsed" : 3450,
       "warnings" : [
       ]
     },
@@ -5697,7 +5697,7 @@
         "json" : "[2,4,6]",
         "cbor" : "83020406"
       },
-      "gasUsed" : 873,
+      "gasUsed" : 882,
       "warnings" : [
       ]
     },
@@ -6069,7 +6069,7 @@
         "json" : "[10,20,30]",
         "cbor" : "830a14181e"
       },
-      "gasUsed" : 1077,
+      "gasUsed" : 1086,
       "warnings" : [
       ]
     },
@@ -6633,7 +6633,7 @@
         "json" : "[\"Alice (30)\",\"Bob (25)\"]",
         "cbor" : "826a416c696365202833302968426f622028323529"
       },
-      "gasUsed" : 1020,
+      "gasUsed" : 1026,
       "warnings" : [
       ]
     },
@@ -6753,7 +6753,7 @@
         "json" : "[2,3,4]",
         "cbor" : "83020304"
       },
-      "gasUsed" : 836,
+      "gasUsed" : 845,
       "warnings" : [
       ]
     },
@@ -7108,7 +7108,7 @@
         "json" : "[2,3,4,5,6]",
         "cbor" : "850203040506"
       },
-      "gasUsed" : 1360,
+      "gasUsed" : 1375,
       "warnings" : [
       ]
     },
@@ -8982,7 +8982,7 @@
         "json" : "{\"effects\":[{\"data\":\"0x\",\"kind\":\"call\",\"to\":\"0x0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b\",\"value\":5}],\"state\":{\"nonce\":1,\"owners\":[\"0xe6b3367318c5e11a6eed3cd0d850ec06a02e9b90\",\"0xa9f161a2badd44f3fe45b91a044a9484b72f1dc4\",\"0x6b7f55f60b4c55ea1e8ec52a07f17b3c4ca648dd\"],\"threshold\":2,\"wallet\":\"0x7777777777777777777777777777777777777777\"}}",
         "cbor" : "a2657374617465a4656e6f6e636501666f776e6572738354e6b3367318c5e11a6eed3cd0d850ec06a02e9b9054a9f161a2badd44f3fe45b91a044a9484b72f1dc4546b7f55f60b4c55ea1e8ec52a07f17b3c4ca648dd6677616c6c6574547777777777777777777777777777777777777777697468726573686f6c6402676566666563747381a462746f540b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b646461746140646b696e646463616c6c6576616c756505"
       },
-      "gasUsed" : 72038,
+      "gasUsed" : 72084,
       "warnings" : [
       ]
     },
@@ -8994,7 +8994,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 71284,
+      "gasUsed" : 71330,
       "warnings" : [
       ]
     },
@@ -9006,7 +9006,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 70722,
+      "gasUsed" : 70748,
       "warnings" : [
       ]
     },
@@ -9018,7 +9018,7 @@
         "error" : "Crypto",
         "op" : "ecrecover"
       },
-      "gasUsed" : 36461,
+      "gasUsed" : 36464,
       "warnings" : [
       ]
     },
@@ -9042,7 +9042,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 70162,
+      "gasUsed" : 70168,
       "warnings" : [
       ]
     },
@@ -9087,7 +9087,7 @@
         "json" : "{\"effects\":[{\"amount\":1000,\"kind\":\"mint\",\"to\":\"lp2\"}],\"state\":{\"lp\":{\"lp1\":1000000,\"lp2\":1000},\"reserve0\":1001000,\"reserve1\":4004000,\"totalSupply\":1001000}}",
         "cbor" : "a2657374617465a4626c70a2636c70311a000f4240636c70321903e86872657365727665301a000f46286872657365727665311a003d18a06b746f74616c537570706c791a000f4628676566666563747381a362746f636c7032646b696e64646d696e7466616d6f756e741903e8"
       },
-      "gasUsed" : 5944,
+      "gasUsed" : 5954,
       "warnings" : [
       ]
     },
@@ -9314,7 +9314,7 @@
         "json" : "{\"effects\":[],\"state\":{\"epoch\":1,\"epochLength\":60,\"lastUpdate\":60,\"minDatapoints\":3,\"oracles\":[\"0x026a245bf6dc698504c89a20cfded60853152b695336c28063b61c65cbd269e6b4\",\"0x03d30199d74fb5a22d47b6e054e2f378cedacffcb89904a61d75d0dbd407143e65\",\"0x021697ffa6fd9de627c077e3d2fe541084ce13300b0bec1146f95ae57f0d0bd6a5\",\"0x031be68a5a028f2601d0e80d468c344ba331d611b96c358b6032e8b4da0547fc11\"],\"pool\":\"0x0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"rate\":100}}",
         "cbor" : "a2657374617465a764706f6f6c58200a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a647261746518646565706f636801676f7261636c6573845821026a245bf6dc698504c89a20cfded60853152b695336c28063b61c65cbd269e6b4582103d30199d74fb5a22d47b6e054e2f378cedacffcb89904a61d75d0dbd407143e655821021697ffa6fd9de627c077e3d2fe541084ce13300b0bec1146f95ae57f0d0bd6a55821031be68a5a028f2601d0e80d468c344ba331d611b96c358b6032e8b4da0547fc116a6c617374557064617465183c6b65706f63684c656e677468183c6d6d696e44617461706f696e747303676566666563747380"
       },
-      "gasUsed" : 201446,
+      "gasUsed" : 201550,
       "warnings" : [
       ]
     },
@@ -9329,7 +9329,7 @@
         "json" : "{\"reject\":\"one datapoint per oracle\"}",
         "cbor" : "a16672656a65637478186f6e652064617461706f696e7420706572206f7261636c65"
       },
-      "gasUsed" : 149898,
+      "gasUsed" : 149976,
       "warnings" : [
       ]
     },
@@ -9380,7 +9380,7 @@
         "json" : "{\"reject\":\"minting stablecoins would take the reserve ratio below 400%\"}",
         "cbor" : "a16672656a656374783b6d696e74696e6720737461626c65636f696e7320776f756c642074616b6520746865207265736572766520726174696f2062656c6f772034303025"
       },
-      "gasUsed" : 7314,
+      "gasUsed" : 7334,
       "warnings" : [
       ]
     },
@@ -9392,7 +9392,7 @@
         "json" : "{\"effects\":[{\"amount\":10,\"kind\":\"burnReserve\"},{\"amount\":10058720,\"kind\":\"pay\"}],\"state\":{\"defaultReservePrice\":1000000,\"feePercent\":2,\"reserve\":1336341280,\"reserveCoins\":990,\"stable\":160}}",
         "cbor" : "a2657374617465a566737461626c6518a067726573657276651a4fa6f3206a66656550657263656e74026c72657365727665436f696e731903de7364656661756c745265736572766550726963651a000f4240676566666563747382a2646b696e646b6275726e5265736572766566616d6f756e740aa2646b696e646370617966616d6f756e741a00997be0"
       },
-      "gasUsed" : 10079,
+      "gasUsed" : 10099,
       "warnings" : [
       ]
     },
@@ -9482,7 +9482,7 @@
         "json" : "{\"effects\":[{\"amount\":40,\"kind\":\"transfer\",\"to\":\"0x0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c\"}],\"state\":{\"k\":2,\"nonce\":1,\"signers\":[\"0x02463b3d9f662621fb1b4be8fbbe2520125a216cdfc9dae3debcba4850c690d45b\",\"0x032b22efda32491a9e0294339ca3da761f7d36cfc8814c1b29ca731921025ff695\",\"0x02f16f804244e46e2a09232d4aff3b59976b98fac14328a2d1a32496b49998f247\"],\"treasury\":\"0x7e7e7e7e7e7e7e7e\"}}",
         "cbor" : "a2657374617465a4616b02656e6f6e636501677369676e65727383582102463b3d9f662621fb1b4be8fbbe2520125a216cdfc9dae3debcba4850c690d45b5821032b22efda32491a9e0294339ca3da761f7d36cfc8814c1b29ca731921025ff695582102f16f804244e46e2a09232d4aff3b59976b98fac14328a2d1a32496b49998f247687472656173757279487e7e7e7e7e7e7e7e676566666563747381a362746f540c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c646b696e64687472616e7366657266616d6f756e741828"
       },
-      "gasUsed" : 151040,
+      "gasUsed" : 151049,
       "warnings" : [
       ]
     },
@@ -9494,7 +9494,7 @@
         "json" : "{\"reject\":\"k of the committee must sign this spend at this nonce\"}",
         "cbor" : "a16672656a65637478356b206f662074686520636f6d6d6974746565206d757374207369676e2074686973207370656e642061742074686973206e6f6e6365"
       },
-      "gasUsed" : 150377,
+      "gasUsed" : 150386,
       "warnings" : [
       ]
     },
@@ -9692,27 +9692,27 @@
       ]
     },
     {
-      "name" : "dilf4s gas boundary: map callback at its cost 1360",
+      "name" : "dilf4s gas boundary: map callback at its cost 1375",
       "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
       "data" : "{}",
-      "gasLimit" : 1360,
+      "gasLimit" : 1375,
       "outcome" : {
         "json" : "[2,3,4,5,6]",
         "cbor" : "850203040506"
       },
-      "gasUsed" : 1360,
+      "gasUsed" : 1375,
       "warnings" : [
       ]
     },
     {
-      "name" : "dilf4s gas boundary: map callback one short, 1359",
+      "name" : "dilf4s gas boundary: map callback one short, 1374",
       "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
       "data" : "{}",
-      "gasLimit" : 1359,
+      "gasLimit" : 1374,
       "outcome" : {
         "error" : "OutOfGas"
       },
-      "gasUsed" : 1359,
+      "gasUsed" : 1374,
       "warnings" : [
       ]
     },
@@ -15702,7 +15702,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 140,
+      "gasUsed" : 145,
       "warnings" : [
       ]
     },
@@ -15714,7 +15714,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 140,
+      "gasUsed" : 145,
       "warnings" : [
       ]
     },
@@ -15726,7 +15726,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 140,
+      "gasUsed" : 145,
       "warnings" : [
       ]
     },
@@ -15738,7 +15738,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 174,
       "warnings" : [
       ]
     },
@@ -15750,7 +15750,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 142,
+      "gasUsed" : 147,
       "warnings" : [
       ]
     },
@@ -15762,7 +15762,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 141,
+      "gasUsed" : 146,
       "warnings" : [
       ]
     },
@@ -15774,7 +15774,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 177,
+      "gasUsed" : 187,
       "warnings" : [
       ]
     },
@@ -15786,7 +15786,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 143,
+      "gasUsed" : 148,
       "warnings" : [
       ]
     },
@@ -15798,7 +15798,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 250,
+      "gasUsed" : 260,
       "warnings" : [
       ]
     },
@@ -15810,7 +15810,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 250,
+      "gasUsed" : 260,
       "warnings" : [
       ]
     },
@@ -15822,7 +15822,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 250,
+      "gasUsed" : 260,
       "warnings" : [
       ]
     },
@@ -15834,7 +15834,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 308,
+      "gasUsed" : 318,
       "warnings" : [
       ]
     },
@@ -15846,7 +15846,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 254,
+      "gasUsed" : 264,
       "warnings" : [
       ]
     },
@@ -15858,7 +15858,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 252,
+      "gasUsed" : 262,
       "warnings" : [
       ]
     },
@@ -15870,7 +15870,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 324,
+      "gasUsed" : 344,
       "warnings" : [
       ]
     },
@@ -15882,7 +15882,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 256,
+      "gasUsed" : 266,
       "warnings" : [
       ]
     },
@@ -15894,7 +15894,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 360,
+      "gasUsed" : 375,
       "warnings" : [
       ]
     },
@@ -15906,7 +15906,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 360,
+      "gasUsed" : 375,
       "warnings" : [
       ]
     },
@@ -15918,7 +15918,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 361,
+      "gasUsed" : 376,
       "warnings" : [
       ]
     },
@@ -15930,7 +15930,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 477,
+      "gasUsed" : 464,
       "warnings" : [
       ]
     },
@@ -15942,7 +15942,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 366,
+      "gasUsed" : 381,
       "warnings" : [
       ]
     },
@@ -15954,7 +15954,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 363,
+      "gasUsed" : 378,
       "warnings" : [
       ]
     },
@@ -15966,7 +15966,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 471,
+      "gasUsed" : 501,
       "warnings" : [
       ]
     },
@@ -15978,7 +15978,7 @@
         "error" : "Type",
         "op" : "min"
       },
-      "gasUsed" : 369,
+      "gasUsed" : 384,
       "warnings" : [
       ]
     },
@@ -16002,7 +16002,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 140,
+      "gasUsed" : 145,
       "warnings" : [
       ]
     },
@@ -16014,7 +16014,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 140,
+      "gasUsed" : 145,
       "warnings" : [
       ]
     },
@@ -16026,7 +16026,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 140,
+      "gasUsed" : 145,
       "warnings" : [
       ]
     },
@@ -16038,7 +16038,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 169,
+      "gasUsed" : 174,
       "warnings" : [
       ]
     },
@@ -16050,7 +16050,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 142,
+      "gasUsed" : 147,
       "warnings" : [
       ]
     },
@@ -16062,7 +16062,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 141,
+      "gasUsed" : 146,
       "warnings" : [
       ]
     },
@@ -16074,7 +16074,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 177,
+      "gasUsed" : 187,
       "warnings" : [
       ]
     },
@@ -16086,7 +16086,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 143,
+      "gasUsed" : 148,
       "warnings" : [
       ]
     },
@@ -16098,7 +16098,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 250,
+      "gasUsed" : 260,
       "warnings" : [
       ]
     },
@@ -16110,7 +16110,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 250,
+      "gasUsed" : 260,
       "warnings" : [
       ]
     },
@@ -16122,7 +16122,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 250,
+      "gasUsed" : 260,
       "warnings" : [
       ]
     },
@@ -16134,7 +16134,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 308,
+      "gasUsed" : 318,
       "warnings" : [
       ]
     },
@@ -16146,7 +16146,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 254,
+      "gasUsed" : 264,
       "warnings" : [
       ]
     },
@@ -16158,7 +16158,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 252,
+      "gasUsed" : 262,
       "warnings" : [
       ]
     },
@@ -16170,7 +16170,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 324,
+      "gasUsed" : 344,
       "warnings" : [
       ]
     },
@@ -16182,7 +16182,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 256,
+      "gasUsed" : 266,
       "warnings" : [
       ]
     },
@@ -16194,7 +16194,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 360,
+      "gasUsed" : 375,
       "warnings" : [
       ]
     },
@@ -16206,7 +16206,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 360,
+      "gasUsed" : 375,
       "warnings" : [
       ]
     },
@@ -16218,7 +16218,7 @@
         "json" : "7",
         "cbor" : "07"
       },
-      "gasUsed" : 361,
+      "gasUsed" : 376,
       "warnings" : [
       ]
     },
@@ -16230,7 +16230,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 477,
+      "gasUsed" : 464,
       "warnings" : [
       ]
     },
@@ -16242,7 +16242,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 366,
+      "gasUsed" : 381,
       "warnings" : [
       ]
     },
@@ -16254,7 +16254,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 363,
+      "gasUsed" : 378,
       "warnings" : [
       ]
     },
@@ -16266,7 +16266,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 471,
+      "gasUsed" : 501,
       "warnings" : [
       ]
     },
@@ -16278,7 +16278,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 369,
+      "gasUsed" : 384,
       "warnings" : [
       ]
     },
@@ -18261,7 +18261,7 @@
         "json" : "[[1,2],[1,2]]",
         "cbor" : "82820102820102"
       },
-      "gasUsed" : 336,
+      "gasUsed" : 342,
       "warnings" : [
       ]
     },
@@ -20999,7 +20999,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 436,
+      "gasUsed" : 576,
       "warnings" : [
       ]
     },
@@ -21011,7 +21011,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 436,
+      "gasUsed" : 576,
       "warnings" : [
       ]
     },
@@ -21023,7 +21023,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 436,
+      "gasUsed" : 576,
       "warnings" : [
       ]
     },
@@ -21035,7 +21035,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 438,
+      "gasUsed" : 578,
       "warnings" : [
       ]
     },
@@ -21047,7 +21047,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 440,
+      "gasUsed" : 580,
       "warnings" : [
       ]
     },
@@ -21059,7 +21059,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 438,
+      "gasUsed" : 578,
       "warnings" : [
       ]
     },
@@ -21071,7 +21071,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 750,
+      "gasUsed" : 1030,
       "warnings" : [
       ]
     },
@@ -21083,7 +21083,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 442,
+      "gasUsed" : 582,
       "warnings" : [
       ]
     },
@@ -21095,7 +21095,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 822,
+      "gasUsed" : 1102,
       "warnings" : [
       ]
     },
@@ -21107,7 +21107,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 822,
+      "gasUsed" : 1102,
       "warnings" : [
       ]
     },
@@ -21119,7 +21119,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 822,
+      "gasUsed" : 1102,
       "warnings" : [
       ]
     },
@@ -21131,7 +21131,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 826,
+      "gasUsed" : 1106,
       "warnings" : [
       ]
     },
@@ -21143,7 +21143,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 830,
+      "gasUsed" : 1110,
       "warnings" : [
       ]
     },
@@ -21155,7 +21155,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 826,
+      "gasUsed" : 1106,
       "warnings" : [
       ]
     },
@@ -21167,7 +21167,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 1450,
+      "gasUsed" : 2010,
       "warnings" : [
       ]
     },
@@ -21179,7 +21179,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 834,
+      "gasUsed" : 1114,
       "warnings" : [
       ]
     },
@@ -21191,7 +21191,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1208,
+      "gasUsed" : 1628,
       "warnings" : [
       ]
     },
@@ -21203,7 +21203,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1208,
+      "gasUsed" : 1628,
       "warnings" : [
       ]
     },
@@ -21215,7 +21215,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1208,
+      "gasUsed" : 1628,
       "warnings" : [
       ]
     },
@@ -21227,7 +21227,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1214,
+      "gasUsed" : 1634,
       "warnings" : [
       ]
     },
@@ -21239,7 +21239,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1220,
+      "gasUsed" : 1640,
       "warnings" : [
       ]
     },
@@ -21251,7 +21251,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1214,
+      "gasUsed" : 1634,
       "warnings" : [
       ]
     },
@@ -21263,7 +21263,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 2150,
+      "gasUsed" : 2990,
       "warnings" : [
       ]
     },
@@ -21275,7 +21275,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1226,
+      "gasUsed" : 1646,
       "warnings" : [
       ]
     },
@@ -21299,7 +21299,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 656,
+      "gasUsed" : 676,
       "warnings" : [
       ]
     },
@@ -21311,7 +21311,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 656,
+      "gasUsed" : 676,
       "warnings" : [
       ]
     },
@@ -21323,7 +21323,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 656,
+      "gasUsed" : 676,
       "warnings" : [
       ]
     },
@@ -21335,7 +21335,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 658,
+      "gasUsed" : 678,
       "warnings" : [
       ]
     },
@@ -21347,7 +21347,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 660,
+      "gasUsed" : 680,
       "warnings" : [
       ]
     },
@@ -21359,7 +21359,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 658,
+      "gasUsed" : 678,
       "warnings" : [
       ]
     },
@@ -21371,7 +21371,7 @@
         "json" : "[1,2]",
         "cbor" : "820102"
       },
-      "gasUsed" : 1180,
+      "gasUsed" : 1220,
       "warnings" : [
       ]
     },
@@ -21383,7 +21383,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 662,
+      "gasUsed" : 682,
       "warnings" : [
       ]
     },
@@ -21395,7 +21395,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1252,
+      "gasUsed" : 1292,
       "warnings" : [
       ]
     },
@@ -21407,7 +21407,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1252,
+      "gasUsed" : 1292,
       "warnings" : [
       ]
     },
@@ -21419,7 +21419,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1252,
+      "gasUsed" : 1292,
       "warnings" : [
       ]
     },
@@ -21431,7 +21431,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1256,
+      "gasUsed" : 1296,
       "warnings" : [
       ]
     },
@@ -21443,7 +21443,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1260,
+      "gasUsed" : 1300,
       "warnings" : [
       ]
     },
@@ -21455,7 +21455,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1256,
+      "gasUsed" : 1296,
       "warnings" : [
       ]
     },
@@ -21467,7 +21467,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 2300,
+      "gasUsed" : 2380,
       "warnings" : [
       ]
     },
@@ -21479,7 +21479,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1264,
+      "gasUsed" : 1304,
       "warnings" : [
       ]
     },
@@ -21491,7 +21491,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1848,
+      "gasUsed" : 1908,
       "warnings" : [
       ]
     },
@@ -21503,7 +21503,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1848,
+      "gasUsed" : 1908,
       "warnings" : [
       ]
     },
@@ -21515,7 +21515,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1848,
+      "gasUsed" : 1908,
       "warnings" : [
       ]
     },
@@ -21527,7 +21527,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1854,
+      "gasUsed" : 1914,
       "warnings" : [
       ]
     },
@@ -21539,7 +21539,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1860,
+      "gasUsed" : 1920,
       "warnings" : [
       ]
     },
@@ -21551,7 +21551,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1854,
+      "gasUsed" : 1914,
       "warnings" : [
       ]
     },
@@ -21563,7 +21563,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 3420,
+      "gasUsed" : 3540,
       "warnings" : [
       ]
     },
@@ -21575,7 +21575,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1866,
+      "gasUsed" : 1926,
       "warnings" : [
       ]
     },
@@ -31789,7 +31789,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20000,
+      "gasUsed" : 21000,
       "warnings" : [
       ]
     },
@@ -31801,7 +31801,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20075,
+      "gasUsed" : 21075,
       "warnings" : [
       ]
     },
@@ -31813,7 +31813,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20075,
+      "gasUsed" : 21075,
       "warnings" : [
       ]
     },
@@ -31825,7 +31825,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20075,
+      "gasUsed" : 21075,
       "warnings" : [
       ]
     },
@@ -31837,7 +31837,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20076,
+      "gasUsed" : 21076,
       "warnings" : [
       ]
     },
@@ -31849,7 +31849,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20077,
+      "gasUsed" : 21077,
       "warnings" : [
       ]
     },
@@ -31861,7 +31861,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20076,
+      "gasUsed" : 21076,
       "warnings" : [
       ]
     },
@@ -31873,7 +31873,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20077,
+      "gasUsed" : 21077,
       "warnings" : [
       ]
     },
@@ -31885,7 +31885,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20078,
+      "gasUsed" : 21078,
       "warnings" : [
       ]
     },
@@ -31897,7 +31897,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20150,
+      "gasUsed" : 21150,
       "warnings" : [
       ]
     },
@@ -31909,7 +31909,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20150,
+      "gasUsed" : 21150,
       "warnings" : [
       ]
     },
@@ -31921,7 +31921,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20150,
+      "gasUsed" : 21150,
       "warnings" : [
       ]
     },
@@ -31933,7 +31933,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20152,
+      "gasUsed" : 21152,
       "warnings" : [
       ]
     },
@@ -31945,7 +31945,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20154,
+      "gasUsed" : 21154,
       "warnings" : [
       ]
     },
@@ -31957,7 +31957,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20152,
+      "gasUsed" : 21152,
       "warnings" : [
       ]
     },
@@ -31969,7 +31969,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20154,
+      "gasUsed" : 21154,
       "warnings" : [
       ]
     },
@@ -31981,7 +31981,7 @@
         "error" : "Arity",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20156,
+      "gasUsed" : 21156,
       "warnings" : [
       ]
     },
@@ -31993,7 +31993,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20225,
+      "gasUsed" : 21225,
       "warnings" : [
       ]
     },
@@ -32005,7 +32005,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20225,
+      "gasUsed" : 21225,
       "warnings" : [
       ]
     },
@@ -32017,7 +32017,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20225,
+      "gasUsed" : 21225,
       "warnings" : [
       ]
     },
@@ -32029,7 +32029,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20228,
+      "gasUsed" : 21228,
       "warnings" : [
       ]
     },
@@ -32041,7 +32041,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20231,
+      "gasUsed" : 21231,
       "warnings" : [
       ]
     },
@@ -32056,7 +32056,7 @@
           "signing" : "InvalidEncoding"
         }
       },
-      "gasUsed" : 20228,
+      "gasUsed" : 21228,
       "warnings" : [
       ]
     },
@@ -32068,7 +32068,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20231,
+      "gasUsed" : 21231,
       "warnings" : [
       ]
     },
@@ -32080,7 +32080,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20234,
+      "gasUsed" : 21234,
       "warnings" : [
       ]
     },
@@ -38542,7 +38542,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 20339,
+      "gasUsed" : 21339,
       "warnings" : [
       ]
     },
@@ -38554,7 +38554,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 20339,
+      "gasUsed" : 21339,
       "warnings" : [
       ]
     },
@@ -38569,7 +38569,7 @@
           "signing" : "InvalidEncoding"
         }
       },
-      "gasUsed" : 20338,
+      "gasUsed" : 21338,
       "warnings" : [
       ]
     },
@@ -38581,7 +38581,7 @@
         "error" : "Type",
         "op" : "ed25519_verify_strict"
       },
-      "gasUsed" : 20307,
+      "gasUsed" : 21307,
       "warnings" : [
       ]
     },
@@ -38963,6 +38963,51 @@
         }
       },
       "gasUsed" : 45370,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: a sibling not below r",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":0,\"a3\":[\"0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":2}",
+      "outcome" : {
+        "error" : "Crypto",
+        "op" : "pmt_verify",
+        "cause" : {
+          "poseidon" : "NonCanonical"
+        }
+      },
+      "gasUsed" : 56370,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: an index of 4 at depth 2, before a sibling not below r",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":4,\"a3\":[\"0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":2}",
+      "outcome" : {
+        "error" : "Crypto",
+        "op" : "pmt_verify",
+        "cause" : {
+          "poseidonMerkle" : "Position"
+        }
+      },
+      "gasUsed" : 56370,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: an index of -1 at depth 2, before a sibling that is not a field element",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":-1,\"a3\":[\"x\",\"0x0000000000000000000000000000000000000000000000000000000000000009\"],\"a4\":2}",
+      "outcome" : {
+        "error" : "Crypto",
+        "op" : "pmt_verify",
+        "cause" : {
+          "poseidonMerkle" : "Position"
+        }
+      },
+      "gasUsed" : 56370,
       "warnings" : [
       ]
     },
@@ -40194,7 +40239,7 @@
         "json" : "[[1]]",
         "cbor" : "818101"
       },
-      "gasUsed" : 436,
+      "gasUsed" : 442,
       "warnings" : [
       ]
     },
@@ -40206,7 +40251,7 @@
         "json" : "[[null]]",
         "cbor" : "8181f6"
       },
-      "gasUsed" : 436,
+      "gasUsed" : 442,
       "warnings" : [
       ]
     },
@@ -40218,7 +40263,7 @@
         "json" : "[[1]]",
         "cbor" : "818101"
       },
-      "gasUsed" : 872,
+      "gasUsed" : 878,
       "warnings" : [
       ]
     },
@@ -40230,7 +40275,7 @@
         "json" : "[[1]]",
         "cbor" : "818101"
       },
-      "gasUsed" : 446,
+      "gasUsed" : 452,
       "warnings" : [
       ]
     },
@@ -40242,7 +40287,7 @@
         "json" : "[[[\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkc\"]]]",
         "cbor" : "81818178466b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b63"
       },
-      "gasUsed" : 1379,
+      "gasUsed" : 1385,
       "warnings" : [
       ]
     },
@@ -40266,7 +40311,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 20326,
+      "gasUsed" : 21326,
       "warnings" : [
       ]
     },
@@ -40290,7 +40335,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 20326,
+      "gasUsed" : 21326,
       "warnings" : [
       ]
     },
@@ -40314,7 +40359,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 20326,
+      "gasUsed" : 21326,
       "warnings" : [
       ]
     },
@@ -40338,7 +40383,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 20326,
+      "gasUsed" : 21326,
       "warnings" : [
       ]
     },
@@ -40362,7 +40407,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 20326,
+      "gasUsed" : 21326,
       "warnings" : [
       ]
     },
@@ -41031,7 +41076,7 @@
       "outcome" : {
         "cbor" : "d81e82c2585810000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003040c258585000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f121"
       },
-      "gasUsed" : 5424,
+      "gasUsed" : 5434,
       "warnings" : [
       ]
     },
@@ -41042,7 +41087,7 @@
       "outcome" : {
         "cbor" : "d81e82c2585810000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003039c25858300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000090ad"
       },
-      "gasUsed" : 5424,
+      "gasUsed" : 5434,
       "warnings" : [
       ]
     },
@@ -41388,7 +41433,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 4294967936,
+      "gasUsed" : 4294967956,
       "warnings" : [
       ]
     },
@@ -41526,7 +41571,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 4294968104,
+      "gasUsed" : 4294968384,
       "warnings" : [
       ]
     },
@@ -41666,7 +41711,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 4294968416,
+      "gasUsed" : 4294968836,
       "warnings" : [
       ]
     },
@@ -41805,7 +41850,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 4294968416,
+      "gasUsed" : 4294968836,
       "warnings" : [
       ]
     },
@@ -42154,7 +42199,7 @@
         "json" : "0.0000000000000000000000000000000000000000000000000000000000000000000001267650600228229401496703205376",
         "cbor" : "d81e8201c2581e01249ad2594c37ceb0b2784c4ce0bf38ace408e211a7caab24308a82e8f1"
       },
-      "gasUsed" : 1321,
+      "gasUsed" : 1201,
       "warnings" : [
       ]
     },
@@ -42166,7 +42211,7 @@
         "json" : "13182040934309431001038897942365913631840191610932727690928034502417569281128344551079752123172122033140940756480716823038446817694240581281731062452512184038544674444386888956328970642771993930036586552924249514488832183389415832375620009284922608946111038578754077913265440918583125586050431647284603636490823850007826811672468900210689104488089485347192152708820119765006125944858397761874669301278745233504796586994514054435217053803732703240283400815926169348364799472716094576894007243168662568886603065832486830606125017643356469732407252874567217733694824236675323341755681839221954693820456072020253884371226826844858636194212875139566587445390068014747975813971748114770439248826688667129237954128555841874460665729630492658600179338272579110020881228767361200603478973120168893997574353727653998969223092798255701666067972698906236921628764772837915526086464389161570534616956703744840502975279094087587298968423516531626090898389351449020056851221079048966718878943309232071978575639877208621237040940126912767610658141079378758043403611425454744180577150855204937163460902512732551260539639221457005977247266676344018155647509515396711351487546062479444592779055555421362722504575706910949377",
         "cbor" : "c25901f5010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
       },
-      "gasUsed" : 1297,
+      "gasUsed" : 1317,
       "warnings" : [
       ]
     },
@@ -42178,7 +42223,7 @@
         "json" : "2.5",
         "cbor" : "d81e820502"
       },
-      "gasUsed" : 410,
+      "gasUsed" : 374,
       "warnings" : [
       ]
     },
@@ -42190,7 +42235,7 @@
         "error" : "Type",
         "op" : "max"
       },
-      "gasUsed" : 341,
+      "gasUsed" : 361,
       "warnings" : [
       ]
     },
@@ -42214,7 +42259,7 @@
         "json" : "[7,7]",
         "cbor" : "820707"
       },
-      "gasUsed" : 400,
+      "gasUsed" : 406,
       "warnings" : [
       ]
     },
@@ -42226,7 +42271,7 @@
         "json" : "[[7,7],[7,null]]",
         "cbor" : "828207078207f6"
       },
-      "gasUsed" : 1096,
+      "gasUsed" : 1114,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42246,7 +42291,7 @@
         "json" : "[7]",
         "cbor" : "8107"
       },
-      "gasUsed" : 401,
+      "gasUsed" : 404,
       "warnings" : [
       ]
     },
@@ -42258,7 +42303,7 @@
         "json" : "[[\"zz\"]]",
         "cbor" : "8181627a7a"
       },
-      "gasUsed" : 438,
+      "gasUsed" : 441,
       "warnings" : [
       ]
     },
@@ -42364,7 +42409,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 342,
+      "gasUsed" : 351,
       "warnings" : [
       ]
     },
@@ -42580,7 +42625,7 @@
         "json" : "[2]",
         "cbor" : "8102"
       },
-      "gasUsed" : 233,
+      "gasUsed" : 236,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42600,7 +42645,7 @@
         "json" : "[2]",
         "cbor" : "8102"
       },
-      "gasUsed" : 225,
+      "gasUsed" : 228,
       "warnings" : [
       ]
     },
@@ -42612,7 +42657,7 @@
         "json" : "[2,3]",
         "cbor" : "820203"
       },
-      "gasUsed" : 352,
+      "gasUsed" : 358,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42632,7 +42677,7 @@
         "json" : "[5]",
         "cbor" : "8105"
       },
-      "gasUsed" : 455,
+      "gasUsed" : 458,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42660,7 +42705,7 @@
         "json" : "[2]",
         "cbor" : "8102"
       },
-      "gasUsed" : 253,
+      "gasUsed" : 256,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42680,7 +42725,7 @@
         "json" : "[5]",
         "cbor" : "8105"
       },
-      "gasUsed" : 477,
+      "gasUsed" : 480,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -42700,7 +42745,7 @@
         "json" : "[65]",
         "cbor" : "811841"
       },
-      "gasUsed" : 12969,
+      "gasUsed" : 12972,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",
@@ -43224,7 +43269,7 @@
         "error" : "Type",
         "op" : "+"
       },
-      "gasUsed" : 331,
+      "gasUsed" : 334,
       "warnings" : [
         {
           "kind" : "AmbiguousPath",

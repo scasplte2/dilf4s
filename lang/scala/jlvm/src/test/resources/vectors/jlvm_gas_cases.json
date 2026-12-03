@@ -80,16 +80,16 @@
    "gasLimit": 73
   },
   {
-   "name": "dilf4s gas boundary: map callback at its cost 1360",
+   "name": "dilf4s gas boundary: map callback at its cost 1375",
    "program": "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
    "data": "{}",
-   "gasLimit": 1360
+   "gasLimit": 1375
   },
   {
-   "name": "dilf4s gas boundary: map callback one short, 1359",
+   "name": "dilf4s gas boundary: map callback one short, 1374",
    "program": "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
    "data": "{}",
-   "gasLimit": 1359
+   "gasLimit": 1374
   }
  ]
 }

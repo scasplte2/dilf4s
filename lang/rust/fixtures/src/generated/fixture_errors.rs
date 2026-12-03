@@ -56,6 +56,56 @@ impl core::fmt::Display for Failure {
 
 impl core::error::Error for Failure {}
 
+impl c::Model for Failure {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Broken { what: a0, size: a1, limit: a2 } => c::record([
+                c::field("kind", &c::LiteralText("Broken"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+                c::field("size", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::optional_field("limit", &c::U32In { lo: 0, hi: 1024 }, a2.as_ref(), inner)?,
+            ]),
+            Self::Gone => c::record([
+                c::field("kind", &c::LiteralText("Gone"), &(), inner)?,
+            ]),
+            Self::Refused { why: a0, r#type: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Refused"), &(), inner)?,
+                c::field("why", &c::ModelOf::<Why>::NEW, a0, inner)?,
+                c::field("type", &c::Text, a1, inner)?,
+            ]),
+            Self::Unknown { name: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Unknown"), &(), inner)?,
+                c::field("name", &c::Previewed, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Broken", "Gone", "Refused", "Unknown"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "what", "size", "limit"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                let f1 = fields.required("size", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.optional("limit", &c::U32In { lo: 0, hi: 1024 })?;
+                Ok(Self::Broken { what: f0, size: f1, limit: f2 })
+            },
+            1 => c::Fields::of(value, &["kind"]).map(|_| Self::Gone),
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "why", "type"])?;
+                let f0 = fields.required("why", &c::ModelOf::<Why>::NEW)?;
+                let f1 = fields.required("type", &c::Text)?;
+                Ok(Self::Refused { why: f0, r#type: f1 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "name"])?;
+                let f0 = fields.required("name", &c::Previewed)?;
+                Ok(Self::Unknown { name: f0 })
+            },
+        }
+    }
+}
+
 /// `failure-kind` (`shared/schemas/fixture-errors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FailureKind {
@@ -81,11 +131,10 @@ impl c::Model for FailureKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Broken", "Gone", "Refused", "Unknown"])? {
-            c::Alternative::Text(0) => Ok(Self::Broken),
-            c::Alternative::Text(1) => Ok(Self::Gone),
-            c::Alternative::Text(2) => Ok(Self::Refused),
-            c::Alternative::Text(3) => Ok(Self::Unknown),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Broken),
+            1 => Ok(Self::Gone),
+            2 => Ok(Self::Refused),
+            _ => Ok(Self::Unknown),
         }
     }
 }
@@ -125,12 +174,11 @@ impl c::Model for Outcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["fine", "Broken", "Gone", "Refused", "Unknown"])? {
-            c::Alternative::Text(0) => Ok(Self::Fine),
-            c::Alternative::Text(1) => Ok(Self::FailureKind(FailureKind::Broken)),
-            c::Alternative::Text(2) => Ok(Self::FailureKind(FailureKind::Gone)),
-            c::Alternative::Text(3) => Ok(Self::FailureKind(FailureKind::Refused)),
-            c::Alternative::Text(4) => Ok(Self::FailureKind(FailureKind::Unknown)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Fine),
+            1 => Ok(Self::FailureKind(FailureKind::Broken)),
+            2 => Ok(Self::FailureKind(FailureKind::Gone)),
+            3 => Ok(Self::FailureKind(FailureKind::Refused)),
+            _ => Ok(Self::FailureKind(FailureKind::Unknown)),
         }
     }
 }
@@ -168,9 +216,8 @@ impl c::Model for Why {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["early", "late"])? {
-            c::Alternative::Text(0) => Ok(Self::Early),
-            c::Alternative::Text(1) => Ok(Self::Late),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Early),
+            _ => Ok(Self::Late),
         }
     }
 }

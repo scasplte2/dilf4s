@@ -10,55 +10,65 @@ pub type Hex = String;
 /// The codec of [`Hex`].
 pub const HEX: c::Matching = c::Matching(c::TextPattern::Hex);
 
+/// `sigma-failure` (`shared/schemas/sigma-refusal-vectors.cddl`).
+///
+/// A sigma refusal: its kind and every field of it, normative (conformance.md section 2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SigmaFailure {
+    /// The `error` entry.
+    pub error: super::crypto_errors::SigmaError,
+}
+
+impl c::Model for SigmaFailure {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::crypto_errors::SigmaError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::SigmaError>::NEW)?;
+        Ok(Self { error: f0 })
+    }
+}
+
 /// `sigma-outcome` (`shared/schemas/sigma-refusal-vectors.cddl`).
 ///
-/// "accepted" (the proof verifies), "rejected" (a well-formed proof that does not), or the SigmaError kind. The
-/// proposition is decoded first, then the proof's length, then its responses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// "accepted" (the proof verifies), "rejected" (a well-formed proof that does not), or the SigmaError. The proposition
+/// is decoded first, then the proof's length, then its responses.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SigmaOutcome {
+    /// A [`SigmaFailure`].
+    SigmaFailure(SigmaFailure),
     /// The text `accepted`.
     Accepted,
     /// The text `rejected`.
     Rejected,
-    /// A [`super::crypto_errors::SigmaErrorKind`].
-    SigmaErrorKind(super::crypto_errors::SigmaErrorKind),
 }
 
 impl c::Model for SigmaOutcome {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::SigmaFailure(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
             Self::Rejected => Ok(c::Value::text("rejected")),
-            Self::SigmaErrorKind(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["accepted", "rejected", "InvalidProposition", "InvalidPoint", "ProofLength", "ResponseOutOfRange"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::Rejected),
-            c::Alternative::Text(2) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidProposition)),
-            c::Alternative::Text(3) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidPoint)),
-            c::Alternative::Text(4) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ProofLength)),
-            c::Alternative::Text(5) => Ok(Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ResponseOutOfRange)),
-            other => Err(c::unknown_alternative(other)),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["accepted", "rejected"])? {
+            0 => <SigmaFailure as c::Model>::from_value(value).map(Self::SigmaFailure),
+            1 => Ok(Self::Accepted),
+            _ => Ok(Self::Rejected),
         }
     }
 }
 
 impl SigmaOutcome {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 6] = [Self::Accepted, Self::Rejected, Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidProposition), Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::InvalidPoint), Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ProofLength), Self::SigmaErrorKind(super::crypto_errors::SigmaErrorKind::ResponseOutOfRange)];
-}
-
-impl core::fmt::Display for SigmaOutcome {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Accepted => f.write_str("accepted"),
-            Self::Rejected => f.write_str("rejected"),
-            Self::SigmaErrorKind(a) => core::fmt::Display::fmt(a, f),
-        }
-    }
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 2] = [Self::Accepted, Self::Rejected];
 }
 
 /// `sigma-refusal` (`shared/schemas/sigma-refusal-vectors.cddl`).

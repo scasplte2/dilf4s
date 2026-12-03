@@ -14,37 +14,47 @@
  * time.
  */
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, malformed, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { expectedAt, readArray, readPair } from "./check.js";
+import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, measured, pairingIsOne, word, WORD_BYTES, wrongWidth, type G1Point, type G2Point, type ZkError } from "./bn254.js";
+import { exactCopy, expectedAt, readArray, readPair } from "./check.js";
 
 export { G1_BYTES, G2_BYTES, WORD_BYTES, type ZkError } from "./bn254.js";
 export * as groth16 from "./groth16.js";
 
 const R = bn254.fields.Fr.ORDER;
 
-/** A G1 point from its 64 bytes; anything else is a refusal. */
-function decodeG1(bytes: Uint8Array): Result<G1Point, ZkError | TypeMismatch> {
-  const b = exact(bytes, G1_BYTES, "a G1 point");
-  return b.ok ? g1Of(b.value) : b;
-}
-
-/** `a + b` (EIP-196 `ECADD`): `a` decoded first. */
+/**
+ * `a + b` (EIP-196 `ECADD`): both widths, measured before either argument is copied, then each point decoded (zk.md
+ * section 1), `a` then `b`.
+ */
 export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const p = decodeG1(a);
+  const widths = measured([[a, G1_BYTES, "g1Point"], [b, G1_BYTES, "g1Point"]]);
+  if (!widths.ok) return widths;
+  const x = exact(a, G1_BYTES, "g1Point");
+  if (!x.ok) return x;
+  const y = exact(b, G1_BYTES, "g1Point");
+  if (!y.ok) return y;
+  const p = g1Of(x.value);
   if (!p.ok) return p;
-  const q = decodeG1(b);
+  const q = g1Of(y.value);
   return q.ok ? ok(encodeG1(p.value.add(q.value))) : q;
 }
 
-/** `k * p` (EIP-196 `ECMUL`), for any 256-bit `k`: G1 has prime order `r`, so this is `(k mod r) * p`. */
+/**
+ * `k * p` (EIP-196 `ECMUL`), for any 256-bit `k`: G1 has prime order `r`, so this is `(k mod r) * p`. Both widths are
+ * measured before either argument is copied, and checked before the point is decoded (zk.md section 1).
+ */
 export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const point = decodeG1(p);
-  if (!point.ok) return point;
-  const scalar = exact(k, WORD_BYTES, "a scalar");
+  const widths = measured([[p, G1_BYTES, "g1Point"], [k, WORD_BYTES, "scalar"]]);
+  if (!widths.ok) return widths;
+  const x = exact(p, G1_BYTES, "g1Point");
+  if (!x.ok) return x;
+  const scalar = exact(k, WORD_BYTES, "scalar");
   if (!scalar.ok) return scalar;
+  const point = g1Of(x.value);
+  if (!point.ok) return point;
   // reduced below r, as multiplyUnsafe requires; zero gives the identity
   return ok(encodeG1(point.value.multiplyUnsafe(word(scalar.value, 0) % R)));
 }
@@ -58,18 +68,26 @@ export function pairing(pairs: readonly (readonly [Uint8Array, Uint8Array])[]): 
   const given = readArray(pairs, "an array of [g1, g2] pairs", (x, i) => {
     const pair = readPair(x);
     if (pair === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
-    // each read guarded (a Proxy's trap may revoke the pair) and copied before the next read runs caller code
-    const a = ownCopy(readGuarded(pair, 0), G1_BYTES);
+    // each read guarded (a Proxy's trap may revoke the pair) and, at its width, copied before the next read runs
+    // caller code; at another width, only measured (nothing copied)
+    const a = exactCopy(readGuarded(pair, 0), G1_BYTES);
     if (a === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
-    const b = ownCopy(readGuarded(pair, 1), G2_BYTES);
+    const b = exactCopy(readGuarded(pair, 1), G2_BYTES);
     return b === undefined ? err(expectedAt("a [Uint8Array, Uint8Array] pair", i)) : ok([a, b] as const);
   });
   if (!given.ok) return given;
-  const points: (readonly [G1Point, G2Point])[] = [];
+  // every pair's widths, in order, before any point is decoded (zk.md section 1)
+  const sized: (readonly [Uint8Array, Uint8Array])[] = [];
   for (const [a, b] of given.value) {
-    const g1 = typeof a === "number" || a.length !== G1_BYTES ? malformed(`a G1 point must be ${G1_BYTES.toString()} bytes, got ${(typeof a === "number" ? a : a.length).toString()}`) : g1Of(a);
+    if (typeof a === "number" || a.length !== G1_BYTES) return wrongWidth("g1Point", G1_BYTES, typeof a === "number" ? a : a.length);
+    if (typeof b === "number" || b.length !== G2_BYTES) return wrongWidth("g2Point", G2_BYTES, typeof b === "number" ? b : b.length);
+    sized.push([a, b]);
+  }
+  const points: (readonly [G1Point, G2Point])[] = [];
+  for (const [a, b] of sized) {
+    const g1 = g1Of(a);
     if (!g1.ok) return g1;
-    const g2 = typeof b === "number" || b.length !== G2_BYTES ? malformed(`a G2 point must be ${G2_BYTES.toString()} bytes, got ${(typeof b === "number" ? b : b.length).toString()}`) : g2Of(b);
+    const g2 = g2Of(b);
     if (!g2.ok) return g2;
     points.push([g1.value, g2.value]);
   }

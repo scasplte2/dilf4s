@@ -131,7 +131,41 @@ func DecodeKesConstruction(v core.Value) (KesConstruction, error) {
 	return core.DecodeTextChoice(v, KesConstruction.Valid)
 }
 
-// KesOutcome is `kes-outcome` (shared/schemas/kes-vectors.cddl): a choice of KesOutcomeAccepted, KesOutcomeRejected and KesOutcomeKesErrorKind, each held by value (a pointer to one is no alternative).
+// KesFailure is `kes-failure` (shared/schemas/kes-vectors.cddl).
+//
+// A KES refusal: its kind and every field of it, normative (conformance.md section 2).
+type KesFailure struct {
+	// Error is the `error` entry.
+	Error cryptoerrors.KesError
+}
+
+// EncodeKesFailure is the canonical value of x, encoded at at.
+func EncodeKesFailure(x KesFailure, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeKesError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeKesFailure is the KesFailure of v.
+func DecodeKesFailure(v core.Value) (KesFailure, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return KesFailure{}, err
+	}
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeKesError)
+	if err != nil {
+		return KesFailure{}, err
+	}
+	return KesFailure{Error: f0}, nil
+}
+
+// KesOutcome is `kes-outcome` (shared/schemas/kes-vectors.cddl): a choice of KesFailure, KesOutcomeAccepted and KesOutcomeRejected, each held by value (a pointer to one is no alternative).
 type KesOutcome interface {
 	isKesOutcome()
 }
@@ -142,53 +176,44 @@ type KesOutcomeAccepted struct{}
 // KesOutcomeRejected is the text "rejected", an alternative of KesOutcome.
 type KesOutcomeRejected struct{}
 
-// KesOutcomeKesErrorKind is a cryptoerrors.KesErrorKind, an alternative of KesOutcome.
-type KesOutcomeKesErrorKind struct {
-	// Value is the alternative.
-	Value cryptoerrors.KesErrorKind
-}
+func (KesFailure) isKesOutcome() {}
 
 func (KesOutcomeAccepted) isKesOutcome() {}
 
 func (KesOutcomeRejected) isKesOutcome() {}
 
-func (KesOutcomeKesErrorKind) isKesOutcome() {}
-
 // EncodeKesOutcome is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
 func EncodeKesOutcome(x KesOutcome, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
+	case KesFailure:
+		return EncodeKesFailure(alt, at)
 	case KesOutcomeAccepted:
 		return core.EncodeLiteralText("accepted", at)
 	case KesOutcomeRejected:
 		return core.EncodeLiteralText("rejected", at)
-	case KesOutcomeKesErrorKind:
-		return cryptoerrors.EncodeKesErrorKind(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("KesOutcome")
 }
 
 // DecodeKesOutcome is the alternative of KesOutcome that v is: a record by its keys, a text by itself.
 func DecodeKesOutcome(v core.Value) (KesOutcome, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"accepted", "rejected", "Malformed", "PeriodOutOfRange", "Exhausted", "InconsistentKey"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"accepted", "rejected"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
-		return KesOutcomeAccepted{}, nil
+		rec, err := DecodeKesFailure(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
 	case 1:
+		return KesOutcomeAccepted{}, nil
+	default:
 		return KesOutcomeRejected{}, nil
-	case 2:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindMalformed}, nil
-	case 3:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindPeriodOutOfRange}, nil
-	case 4:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindExhausted}, nil
-	case 5:
-		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindInconsistentKey}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // KesParameters is `kes-parameters` (shared/schemas/kes-vectors.cddl): a choice of KesSumParameters, KesProductParameters and KesCardanoParameters, each held by value (a pointer to one is no alternative).
@@ -235,20 +260,19 @@ func DecodeKesParameters(v core.Value) (KesParameters, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 2:
+	default:
 		rec, err := DecodeKesCardanoParameters(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // KesPeriod is `kes-period` (shared/schemas/kes-vectors.cddl).
 type KesPeriod struct {
 	// Period is the `period` entry.
-	Period uint64
+	Period KesPeriodNumber
 
 	// Key is the `key` entry.
 	Key Hex
@@ -263,7 +287,7 @@ func EncodeKesPeriod(x KesPeriod, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f0, err := core.EncodeUint(x.Period, inner)
+	f0, err := EncodeKesPeriodNumber(x.Period, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -284,7 +308,7 @@ func DecodeKesPeriod(v core.Value) (KesPeriod, error) {
 	if err != nil {
 		return KesPeriod{}, err
 	}
-	f0, err := core.Required(f, "period", core.DecodeUint)
+	f0, err := core.Required(f, "period", DecodeKesPeriodNumber)
 	if err != nil {
 		return KesPeriod{}, err
 	}
@@ -297,6 +321,22 @@ func DecodeKesPeriod(v core.Value) (KesPeriod, error) {
 		return KesPeriod{}, err
 	}
 	return KesPeriod{Period: f0, Key: f1, Signature: f2}, nil
+}
+
+// KesPeriodNumber is `kes-period-number` (shared/schemas/kes-vectors.cddl).
+//
+// A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
+// outside the construction's periods (kes.md).
+type KesPeriodNumber = int64
+
+// EncodeKesPeriodNumber is the canonical value of x, encoded at at.
+func EncodeKesPeriodNumber(x KesPeriodNumber, at core.Encoding) (core.Value, error) {
+	return core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(x, at)
+}
+
+// DecodeKesPeriodNumber is the KesPeriodNumber of v.
+func DecodeKesPeriodNumber(v core.Value) (KesPeriodNumber, error) {
+	return core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode(v)
 }
 
 // KesProductParameters is `kes-product-parameters` (shared/schemas/kes-vectors.cddl).
@@ -359,7 +399,7 @@ func DecodeKesProductParameters(v core.Value) (KesProductParameters, error) {
 // "generate" (the period-0 key of "seed"), "load" (the encoded "key" at "period"), "evolve" (load, then evolve once),
 // "verify" ("signature" on "message" by "verifyingKey" at "period"; its checks run in that order: the key's length,
 // the signature's, then the period). Every check but "parameters" uses valid parameters. The outcome is "accepted"
-// (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError kind.
+// (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError.
 type KesRefusal struct {
 	// Name is the `name` entry.
 	Name string
@@ -389,7 +429,7 @@ type KesRefusal struct {
 	Signature core.Optional[Hex]
 
 	// Period is the `period` entry.
-	Period core.Optional[uint64]
+	Period core.Optional[KesPeriodNumber]
 
 	// Outcome is the `outcome` entry.
 	Outcome KesOutcome
@@ -437,7 +477,7 @@ func EncodeKesRefusal(x KesRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.EncodeOptional(x.Period, inner, core.EncodeUint)
+	f9, err := core.EncodeOptional(x.Period, inner, EncodeKesPeriodNumber)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -490,7 +530,7 @@ func DecodeKesRefusal(v core.Value) (KesRefusal, error) {
 	if err != nil {
 		return KesRefusal{}, err
 	}
-	f9, err := core.OptionalField(f, "period", core.DecodeUint)
+	f9, err := core.OptionalField(f, "period", DecodeKesPeriodNumber)
 	if err != nil {
 		return KesRefusal{}, err
 	}

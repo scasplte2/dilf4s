@@ -1,9 +1,11 @@
-//! An error family: struct and unit variants, `kind()`, `Display` and `Error`; a choice naming its kinds round-trips.
+//! An error family: struct and unit variants, `kind()`, `Display`, `Error` and its codec; a choice naming its kinds
+//! round-trips.
 
 #![allow(clippy::expect_used, clippy::unreachable, reason = "tests fail by panicking")]
 
-use dilf4s_core::Preview;
 use dilf4s_core::codec::Model;
+use dilf4s_core::error::DecodeReason;
+use dilf4s_core::{DecodeFailure, Preview, Value, json};
 use dilf4s_fixtures::generated::fixture_errors::{Failure, FailureKind, Outcome, Why};
 
 #[test]
@@ -43,4 +45,47 @@ fn a_choice_naming_the_kinds_holds_each_and_round_trips() {
         Ok(Outcome::FailureKind(FailureKind::Refused)),
         "a kind's text is the outcome's"
     );
+}
+
+#[test]
+fn each_kind_encodes_as_its_kind_and_fields_and_reads_back() {
+    let cases = [
+        (
+            Failure::Broken { what: "key".into(), size: 3, limit: Some(32) },
+            r#"{"kind":"Broken","what":"key","size":3,"limit":32}"#,
+        ),
+        (Failure::Broken { what: String::new(), size: 0, limit: None }, r#"{"kind":"Broken","what":"","size":0}"#),
+        (Failure::Gone, r#"{"kind":"Gone"}"#),
+        (Failure::Refused { why: Why::Early, r#type: "t".into() }, r#"{"kind":"Refused","why":"early","type":"t"}"#),
+        (
+            Failure::Unknown { name: Preview::of(&"n".repeat(33)) },
+            &format!(r#"{{"kind":"Unknown","name":{{"head":"{}","length":33}}}}"#, "n".repeat(32)),
+        ),
+    ];
+    for (failure, text) in cases {
+        let value = failure.to_value().expect("encodes");
+        assert_eq!(value, json::parse(text).expect("canonical JSON"), "{failure}");
+        assert_eq!(Failure::from_value(&value), Ok(failure.clone()), "{text}");
+        assert_eq!(Failure::from_cbor(&failure.to_cbor().expect("encodes")), Ok(failure), "{text} through CBOR");
+    }
+}
+
+#[test]
+fn a_kind_outside_the_schema_is_refused_by_its_shape() {
+    let refusal = |text: &str| Failure::from_value(&json::parse(text).expect("canonical JSON")).expect_err(text);
+    assert_eq!(
+        refusal(r#"{"kind":"Broken","what":"key","size":3,"limit":1025}"#).path,
+        vec![Preview::of("limit")],
+        "a field outside its range, under its key"
+    );
+    assert_eq!(
+        refusal(r#"{"kind":"Gone","size":3}"#),
+        DecodeFailure::new(DecodeReason::UnknownKeys { count: 1, first: Preview::of("size") }),
+        "a field another kind has"
+    );
+    assert_eq!(
+        refusal(r#"{"kind":"Missing"}"#),
+        DecodeFailure::new(DecodeReason::UnknownTextAlternative { actual: Preview::of("Missing") }).at("kind")
+    );
+    assert!(Failure::from_value(&Value::Null).is_err(), "not a map");
 }

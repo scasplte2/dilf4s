@@ -6,11 +6,13 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
  * Schedule v2's charges for what an evaluation reads and what it returns (docs/specs/jlvm.md §7, "Inputs and
  * results"). Each is taken before the work it pays for, and each is computed from sizes known before that work: the
  * bytes of an input as given, a rational's part lengths as its encoding states them, a literal's exponent as written,
- * the result's encoded length. Provisional: priced from the red-team's measurements (2026-12-01) pending the
- * calibration campaign.
+ * the result's encoded length. Provisional until schedule v2 activates: priced from the hosted-runner calibration
+ * campaign of 2026-12-02.
  *
- * @param inputByte
- *   per byte of an input as given (a program's text or canonical form, the data's encoding)
+ * @param programByte
+ *   per byte of the program as given (its text or canonical form): read, then compiled
+ * @param dataByte
+ *   per byte of the data's encoding as given: read only
  * @param inputRationalLimbs2
  *   per unit of `(GcdLimbs + ⌊n/8⌋ + ⌊d/8⌋)^2` of each non-integer rational decoded, for its parts' payload lengths `n`
  *   and `d` in bytes: checking that it is in lowest terms takes a gcd, quadratic in its width
@@ -20,10 +22,13 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
  * @param resultByte
  *   per byte of the result's canonical encoding, which every host encodes, hashes or stores
  */
-final case class IoCharges(inputByte: Gas, inputRationalLimbs2: Gas, literalExponent: Gas, resultByte: Gas) {
+final case class IoCharges(programByte: Gas, dataByte: Gas, inputRationalLimbs2: Gas, literalExponent: Gas, resultByte: Gas) {
 
-  /** An input of `bytes` bytes. */
-  def input(bytes: Long): Gas = inputByte * bytes
+  /** A program of `bytes` bytes, as text or canonical form. */
+  def program(bytes: Long): Gas = programByte * bytes
+
+  /** Data whose encoding is `bytes` bytes. */
+  def data(bytes: Long): Gas = dataByte * bytes
 
   /** A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes. */
   def rational(numerator: Long, denominator: Long): Gas = {
@@ -56,15 +61,23 @@ final case class IoCharges(inputByte: Gas, inputRationalLimbs2: Gas, literalExpo
 object IoCharges {
 
   /**
-   * Schedule v2's. Each rate is the red-team's worst measured cost per unit, in ns, over the schedule's ns per gas on
-   * that backend (the JVM about 240 gas per µs, Rust about 120), at the higher backend, rounded up:
-   *   - `inputByte`: the JVM's worst ordinary decoding shape, a map of 46,656 short keys, 1,379 ns/byte (Rust's, empty
-   *     texts, 401);
-   *   - `inputRationalLimbs2`: a maximal rational (33,219-bit parts, 8,317 bytes, 1,094,116 units) on the JVM, 59 ms
-   *     (Rust 26 ms);
-   *   - `literalExponent`: `7e-9999` in a program's text on the JVM, 392 ms for 503 literals of magnitude 9,999 (Rust
-   *     561 ms, 14 a unit);
-   *   - `resultByte`: encoding a 41 MB result on the JVM, 1.78 s (Rust 165 MB in 5.5 s, 4 a byte).
+   * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02
+   * (GasRatios against the anchor, jlvm.md §7 "Calibration"), rounded up: the JVM is the higher backend for each, Rust
+   * about 1.7 to 1.8 times lower for exponents and rationals and about 3 to 16 times lower per byte.
+   *   - `programByte`: 100,000 integer literals parsed and compiled, 207.5 a byte (EPYC 9V74; job median 189);
+   *   - `dataByte`: a map of 46,656 short keys parsed as data, 48.8 a byte (decoded data at most 46.3);
+   *   - `inputRationalLimbs2`: 64 rationals of 4096-bit parts decoded, 2.89 a unit, and rationals of 256-bit parts net
+   *     of decoding a same-length byte string, 2.98 (Xeon 8573C);
+   *   - `literalExponent`: `7e-9999` in a program's text, 5.62 a unit (Xeon 6973P-C; other models 3.7 to 4.6); `7e-9`
+   *     measures 12.9 a unit, a fixed cost of about 116 gas a literal that its 4 bytes pay at `programByte`;
+   *   - `resultByte`: 1024 chains of 250 nested arrays encoded, 43.9 a byte (Xeon 6975P-C), in a slow state 2 of 24
+   *     JVM processes reached; without it, at most 24.2 (262,144 empty maps).
    */
-  val V2: IoCharges = IoCharges(inputByte = Gas(331), inputRationalLimbs2 = Gas(13), literalExponent = Gas(19), resultByte = Gas(11))
+  val V2: IoCharges = IoCharges(
+    programByte = Gas(208),
+    dataByte = Gas(49),
+    inputRationalLimbs2 = Gas(3),
+    literalExponent = Gas(6),
+    resultByte = Gas(44)
+  )
 }

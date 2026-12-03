@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cbor, models, Value, valueCommitment } from "@kd5ujc/dilf4s-core";
+import { cbor, models, Preview, Value, valueCommitment, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle } from "../src/index.js";
 import { bytes, bytesValue, expectErr, expectOk, loadVectors, valueOf, hexOf } from "./vectors.js";
@@ -10,6 +10,14 @@ const tagged = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleH
 const rfc = expectOk(merkle.Rfc6962MerkleHashing.of("SHA-256"), "Rfc6962MerkleHashing.of");
 const leaves = vectors.leaves.map(bytes);
 const leafHashes = vectors.leafHashes.map(bytes);
+
+/** The hash family's refusal of a SHA-256 digest of `actual` bytes. */
+const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+/** A digest of `actual` bytes refused as `subject`. */
+const digestWidth = (subject: models.proofsErrors.MerkleDigestSubject, actual: number): merkle.MerkleError => ({ kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: width(actual) } });
+/** A proof whose value does not decode, at the root. */
+const undecoded = (reason: models.codecErrors.DecodeReason): merkle.MerkleError => ({ kind: "Encoding", reason: { kind: "Value", cause: { kind: "Decode", reason, path: [], depth: 0 } } });
+const notAMap = undecoded({ kind: "ExpectedType", expected: ["map"], actual: "null" });
 
 const taggedRoot = (n: number): Uint8Array => expectOk(merkle.merkleRoot(tagged, leafHashes.slice(0, n)), "root");
 const rfcRoot = (n: number): Uint8Array =>
@@ -91,9 +99,9 @@ describe("bounded Merkle refusals", () => {
   it("the constructors take sizes up to 2^63 - 1, as Rust's and Scala's", () => {
     const max = (1n << 63n) - 1n;
     expect(merkle.InclusionProof.of(max - 1n, max, []).ok).toBe(true);
-    expect(expectErr(merkle.InclusionProof.of(max, 1n << 63n, []), "past the range").kind).toBe("IndexOutOfRange");
+    expect(expectErr(merkle.InclusionProof.of(max, 1n << 63n, []), "past the range")).toEqual({ kind: "IndexOutOfRange", index: max, size: max });
     expect(merkle.ConsistencyProof.of(max, max, []).ok).toBe(true);
-    expect(expectErr(merkle.ConsistencyProof.of(0n, 1n << 63n, []), "past the range").kind).toBe("InvalidSizes");
+    expect(expectErr(merkle.ConsistencyProof.of(0n, 1n << 63n, []), "past the range")).toEqual({ kind: "InvalidSizes", oldSize: 0n, newSize: max });
   });
 
   it("a refusal holds a caller's unbounded integer saturated at the signed 64-bit range, never whole", () => {
@@ -138,19 +146,19 @@ describe("JLVM merkle_verify", () => {
     const p = expectOk(merkle.InclusionProof.decode(tagged, proof2), "decodes");
     const longer = expectOk(merkle.InclusionProof.of(p.index, p.size, [...p.path, root]), "constructs");
     const shorter = expectOk(merkle.InclusionProof.of(p.index, p.size, p.path.slice(1)), "constructs");
-    expect(expectErr(merkle.checkInclusion(tagged, root, leafHashes[2] ?? new Uint8Array(0), longer), "fails").kind).toBe("InvalidProof");
-    expect(expectErr(merkle.checkInclusion(tagged, root, leafHashes[2] ?? new Uint8Array(0), shorter), "fails").kind).toBe("InvalidProof");
+    expect(expectErr(merkle.checkInclusion(tagged, root, leafHashes[2] ?? new Uint8Array(0), longer), "fails")).toEqual({ kind: "InvalidProof", reason: { kind: "PathTooLong", proof: "inclusion" } });
+    expect(expectErr(merkle.checkInclusion(tagged, root, leafHashes[2] ?? new Uint8Array(0), shorter), "fails")).toEqual({ kind: "InvalidProof", reason: { kind: "PathTooShort", proof: "inclusion" } });
     expect(expectOk(merkle.verifyInclusion(tagged, root, leafHashes[2] ?? new Uint8Array(0), longer), "verdict")).toBe(false);
   });
 
   it("malformed proofs and heads are typed errors", () => {
     const shortDigest = models.merkle.MerkleInclusion.encode({ index: 0n, size: 2n, path: [new Uint8Array(31)] });
-    expect(expectErr(merkle.merkleVerify(tagged, { root, size: 2n }, Value.null, expectOk(shortDigest, "encodes")), "fails").kind).toBe("Encoding");
+    expect(expectErr(merkle.merkleVerify(tagged, { root, size: 2n }, Value.null, expectOk(shortDigest, "encodes")), "fails")).toEqual(digestWidth({ kind: "Path", index: 0 }, 31));
     const outOfRange = models.merkle.MerkleInclusion.encode({ index: 2n, size: 2n, path: [] });
     expect(expectErr(merkle.merkleVerify(tagged, { root, size: 2n }, Value.null, expectOk(outOfRange, "encodes")), "fails")).toEqual({ kind: "IndexOutOfRange", index: 2n, size: 2n });
-    expect(expectErr(merkle.merkleVerify(tagged, { root, size: 5n }, Value.null, Value.null), "fails").kind).toBe("Encoding");
-    expect(expectErr(merkle.merkleVerify(tagged, { root: root.slice(1), size: 5n }, Value.null, proof2), "fails").kind).toBe("Encoding");
-    expect(expectErr(merkle.merkleVerify(tagged, { root, size: -1n }, Value.null, proof2), "fails").kind).toBe("Encoding");
+    expect(expectErr(merkle.merkleVerify(tagged, { root, size: 5n }, Value.null, Value.null), "fails")).toEqual(notAMap);
+    expect(expectErr(merkle.merkleVerify(tagged, { root: root.slice(1), size: 5n }, Value.null, proof2), "fails")).toEqual(digestWidth({ kind: "Root" }, 31));
+    expect(expectErr(merkle.merkleVerify(tagged, { root, size: -1n }, Value.null, proof2), "fails")).toEqual({ kind: "Encoding", reason: { kind: "HeadSize", head: "head", negative: true, bits: 1 } });
     const backwards = models.merkle.MerkleConsistency.encode({ old: 3n, new: 2n, path: [] });
     expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root, size: 3n }, { root, size: 2n }, expectOk(backwards, "encodes")), "fails")).toEqual({ kind: "InvalidSizes", oldSize: 3n, newSize: 2n });
   });
@@ -159,27 +167,31 @@ describe("JLVM merkle_verify", () => {
     let heavy: Value = Value.null;
     for (let i = 0; i < 30; i++) heavy = expectOk(Value.array([heavy, heavy]), "array");
     const short = root.slice(1);
-    expect(expectErr(merkle.merkleVerify(tagged, { root: short, size: -1n }, heavy, Value.null), "a 31-byte root, a size, a leaf and a proof all refused")).toEqual({
-      kind: "Encoding",
-      reason: "head.root is 31 bytes, not 32",
-    });
+    expect(expectErr(merkle.merkleVerify(tagged, { root: short, size: -1n }, heavy, Value.null), "a 31-byte root, a size, a leaf and a proof all refused")).toEqual(digestWidth({ kind: "Root" }, 31));
     expect(expectErr(merkle.merkleVerify(tagged, { root, size: -1n }, heavy, Value.null), "a size and a leaf refused: the size first")).toEqual({
       kind: "Encoding",
-      reason: "head.size of 0 bits is not a tree size",
+      reason: { kind: "HeadSize", head: "head", negative: true, bits: 1 },
     });
     expect(expectErr(merkle.merkleVerify(tagged, { root, size: 5n }, heavy, Value.null), "a leaf over the cap, a proof that does not decode")).toEqual({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
     const backwards = expectOk(models.merkle.MerkleConsistency.encode({ old: 3n, new: 2n, path: [] }), "encodes");
-    expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root: short, size: 3n }, { root, size: 2n }, backwards), "a 31-byte old root, sizes out of order")).toEqual({
-      kind: "Encoding",
-      reason: "oldHead.root is 31 bytes, not 32",
-    });
+    expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root: short, size: 3n }, { root, size: 2n }, backwards), "a 31-byte old root, sizes out of order")).toEqual(digestWidth({ kind: "OldRoot" }, 31));
+    expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root, size: 3n }, { root: short, size: 2n }, backwards), "a 31-byte new root, sizes out of order")).toEqual(digestWidth({ kind: "NewRoot" }, 31));
+    expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root, size: 3n }, { root, size: -2n }, backwards), "the new head's size")).toEqual({ kind: "Encoding", reason: { kind: "HeadSize", head: "newHead", negative: true, bits: 2 } });
+    expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root, size: 1n << 63n }, { root, size: 2n }, backwards), "the old head's size")).toEqual({ kind: "Encoding", reason: { kind: "HeadSize", head: "oldHead", negative: false, bits: 64 } });
     const tooShort = expectOk(merkle.InclusionProof.of(0n, 5n, []), "constructs");
-    expect(expectErr(merkle.checkInclusion(tagged, short, leafHashes[0] ?? new Uint8Array(0), tooShort), "a 31-byte root, a path too short")).toEqual({
-      kind: "Encoding",
-      reason: "root is 31 bytes, not 32",
-    });
+    expect(expectErr(merkle.checkInclusion(tagged, short, leafHashes[0] ?? new Uint8Array(0), tooShort), "a 31-byte root, a path too short")).toEqual(digestWidth({ kind: "Root" }, 31));
+    expect(expectErr(merkle.checkInclusion(tagged, root, short, tooShort), "a 31-byte leaf hash, a path too short")).toEqual(digestWidth({ kind: "LeafHash" }, 31));
     const sizes = expectOk(merkle.ConsistencyProof.of(1n, 5n, []), "constructs");
-    expect(expectErr(merkle.checkConsistency(tagged, short, root, sizes), "a 31-byte old root, an empty path")).toEqual({ kind: "Encoding", reason: "old root is 31 bytes, not 32" });
+    expect(expectErr(merkle.checkConsistency(tagged, short, root, sizes), "a 31-byte old root, an empty path")).toEqual(digestWidth({ kind: "OldRoot" }, 31));
+    expect(expectErr(merkle.checkConsistency(tagged, root, short, sizes), "a 31-byte new root, an empty path")).toEqual(digestWidth({ kind: "NewRoot" }, 31));
+    // from a power of two the old root is the path's first digest, so an empty path is one too short
+    expect(expectErr(merkle.checkConsistency(tagged, root, root, sizes), "sizes 1 to 5, an empty path")).toEqual({ kind: "InvalidProof", reason: { kind: "PathTooShort", proof: "consistency" } });
+    expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(3n, 5n, []), "constructs")), "sizes 3 to 5, an empty path")).toEqual({ kind: "InvalidProof", reason: { kind: "EmptyPath" } });
+    expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(0n, 5n, [root]), "constructs")), "size 0, a path")).toEqual({ kind: "InvalidProof", reason: { kind: "EmptyOldTree" } });
+    expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(5n, 5n, [root]), "constructs")), "equal sizes, a path")).toEqual({ kind: "InvalidProof", reason: { kind: "EqualSizes" } });
+    expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(4n, 5n, [root, root, root, root]), "constructs")), "4 to 5, a path too long")).toEqual({ kind: "InvalidProof", reason: { kind: "PathTooLong", proof: "consistency" } });
+    expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(3n, 5n, [root]), "constructs")), "3 to 5, a path too short")).toEqual({ kind: "InvalidProof", reason: { kind: "PathTooShort", proof: "consistency" } });
+    expect(expectErr(merkle.merkleRoot(tagged, [root, short]), "a 31-byte leaf hash")).toEqual(digestWidth({ kind: "LeafHashes", index: 1 }, 31));
   });
 
   it("consistency: heads whose sizes differ from the proof's are false", () => {
@@ -197,13 +209,51 @@ describe("JLVM merkle_verify", () => {
   });
 });
 
+/** A proof whose field `key` does not decode as its integer range, 0 to 2^63 - 1 (`bits`: -1's are 0, as Java counts them). */
+const fieldRange = (key: string, bits: number): merkle.MerkleError => ({
+  kind: "Encoding",
+  reason: {
+    kind: "Value",
+    cause: { kind: "Decode", reason: { kind: "IntegerRange", bits, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } }, path: [{ kind: "Key", key: Preview.of(key) }], depth: 1 },
+  },
+});
+
+/** Every malformed row's exact refusal, by its name. */
+const MALFORMED: Readonly<Record<string, merkle.MerkleError>> = {
+  "index-equals-size": { kind: "IndexOutOfRange", index: 3n, size: 3n },
+  "index-above-size": { kind: "IndexOutOfRange", index: 9n, size: 3n },
+  "empty-tree": { kind: "IndexOutOfRange", index: 0n, size: 0n },
+  "short-digest": digestWidth({ kind: "Path", index: 0 }, 31),
+  "negative-index": fieldRange("index", 0),
+  "index-2-63": fieldRange("index", 64),
+  "missing-size": undecoded({ kind: "MissingKey", key: Preview.of("size") }),
+  "old-above-new": { kind: "InvalidSizes", oldSize: 5n, newSize: 3n },
+  "old-above-empty": { kind: "InvalidSizes", oldSize: 1n, newSize: 0n },
+  "long-digest": digestWidth({ kind: "Path", index: 0 }, 33),
+  "negative-old": fieldRange("old", 0),
+  "extra-field": undecoded({ kind: "UnknownKeys", count: 1, first: Preview.of("x") }),
+};
+
+/**
+ * The rows whose refusal holds a decode cause with a path: compared by the cause's reason and the outer kinds. The
+ * decode path is pinned after DecodeFailure's path is typed (its segments are previews until then).
+ */
+const DECODE_PATH_PENDING: ReadonlySet<string> = new Set(["negative-index", "index-2-63", "negative-old"]);
+
+/** A refusal with its decode cause's path dropped (the outer kinds and the cause's reason). */
+const withoutDecodePath = (e: merkle.MerkleError | TypeMismatch): unknown =>
+  e.kind === "Encoding" && e.reason.kind === "Value" && e.reason.cause.kind === "Decode" ? { kind: e.kind, reason: { kind: "Value", cause: { kind: "Decode", reason: e.reason.cause.reason } } } : e;
+
 describe("merkle_v1.json malformed proofs", () => {
-  it("each is refused at decode with the recorded kind", () => {
-    expect(vectors.malformed.length).toBe(12);
+  it("each is refused at decode with its exact refusal, of the recorded kind", () => {
+    expect(vectors.malformed.map((c) => c.name).sort(), "the rows pinned").toEqual(Object.keys(MALFORMED).sort());
     for (const c of vectors.malformed) {
       const proof = valueOf(c.cbor);
-      const r = c.kind === "inclusion" ? merkle.InclusionProof.decode(tagged, proof) : merkle.ConsistencyProof.decode(tagged, proof);
-      expect(r.ok ? "accepted" : r.error.kind, c.name).toBe(c.error);
+      const e = c.kind === "inclusion" ? expectErr(merkle.InclusionProof.decode(tagged, proof), c.name) : expectErr(merkle.ConsistencyProof.decode(tagged, proof), c.name);
+      expect(e.kind, c.name).toBe(c.error);
+      const want = MALFORMED[c.name];
+      if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(e), `${c.name}, but its decode path`).toEqual(want === undefined ? want : withoutDecodePath(want));
+      else expect(e, c.name).toEqual(want);
     }
   });
 });
@@ -211,6 +261,6 @@ describe("merkle_v1.json malformed proofs", () => {
 describe("refusals name a number by its size", () => {
   it("a head size of any size", () => {
     const head = { root: new Uint8Array(32), size: 1n << 1_000_000n };
-    expect(expectErr(merkle.merkleVerify(tagged, head, Value.null, Value.null), "refused")).toMatchObject({ reason: "head.size of 1000001 bits is not a tree size" });
+    expect(expectErr(merkle.merkleVerify(tagged, head, Value.null, Value.null), "refused")).toEqual({ kind: "Encoding", reason: { kind: "HeadSize", head: "head", negative: false, bits: 1_000_001 } });
   });
 });

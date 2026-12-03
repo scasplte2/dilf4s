@@ -21,10 +21,44 @@ func DecodeHex(v core.Value) (Hex, error) {
 	return core.Matching{Pattern: core.PatternHex}.Decode(v)
 }
 
-// SigmaOutcome is `sigma-outcome` (shared/schemas/sigma-refusal-vectors.cddl): a choice of SigmaOutcomeAccepted, SigmaOutcomeRejected and SigmaOutcomeSigmaErrorKind, each held by value (a pointer to one is no alternative).
+// SigmaFailure is `sigma-failure` (shared/schemas/sigma-refusal-vectors.cddl).
 //
-// "accepted" (the proof verifies), "rejected" (a well-formed proof that does not), or the SigmaError kind. The
-// proposition is decoded first, then the proof's length, then its responses.
+// A sigma refusal: its kind and every field of it, normative (conformance.md section 2).
+type SigmaFailure struct {
+	// Error is the `error` entry.
+	Error cryptoerrors.SigmaError
+}
+
+// EncodeSigmaFailure is the canonical value of x, encoded at at.
+func EncodeSigmaFailure(x SigmaFailure, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeSigmaError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeSigmaFailure is the SigmaFailure of v.
+func DecodeSigmaFailure(v core.Value) (SigmaFailure, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return SigmaFailure{}, err
+	}
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeSigmaError)
+	if err != nil {
+		return SigmaFailure{}, err
+	}
+	return SigmaFailure{Error: f0}, nil
+}
+
+// SigmaOutcome is `sigma-outcome` (shared/schemas/sigma-refusal-vectors.cddl): a choice of SigmaFailure, SigmaOutcomeAccepted and SigmaOutcomeRejected, each held by value (a pointer to one is no alternative).
+//
+// "accepted" (the proof verifies), "rejected" (a well-formed proof that does not), or the SigmaError. The proposition
+// is decoded first, then the proof's length, then its responses.
 type SigmaOutcome interface {
 	isSigmaOutcome()
 }
@@ -35,53 +69,44 @@ type SigmaOutcomeAccepted struct{}
 // SigmaOutcomeRejected is the text "rejected", an alternative of SigmaOutcome.
 type SigmaOutcomeRejected struct{}
 
-// SigmaOutcomeSigmaErrorKind is a cryptoerrors.SigmaErrorKind, an alternative of SigmaOutcome.
-type SigmaOutcomeSigmaErrorKind struct {
-	// Value is the alternative.
-	Value cryptoerrors.SigmaErrorKind
-}
+func (SigmaFailure) isSigmaOutcome() {}
 
 func (SigmaOutcomeAccepted) isSigmaOutcome() {}
 
 func (SigmaOutcomeRejected) isSigmaOutcome() {}
 
-func (SigmaOutcomeSigmaErrorKind) isSigmaOutcome() {}
-
 // EncodeSigmaOutcome is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
 func EncodeSigmaOutcome(x SigmaOutcome, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
+	case SigmaFailure:
+		return EncodeSigmaFailure(alt, at)
 	case SigmaOutcomeAccepted:
 		return core.EncodeLiteralText("accepted", at)
 	case SigmaOutcomeRejected:
 		return core.EncodeLiteralText("rejected", at)
-	case SigmaOutcomeSigmaErrorKind:
-		return cryptoerrors.EncodeSigmaErrorKind(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("SigmaOutcome")
 }
 
 // DecodeSigmaOutcome is the alternative of SigmaOutcome that v is: a record by its keys, a text by itself.
 func DecodeSigmaOutcome(v core.Value) (SigmaOutcome, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"accepted", "rejected", "InvalidProposition", "InvalidPoint", "ProofLength", "ResponseOutOfRange"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"accepted", "rejected"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
-		return SigmaOutcomeAccepted{}, nil
+		rec, err := DecodeSigmaFailure(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
 	case 1:
+		return SigmaOutcomeAccepted{}, nil
+	default:
 		return SigmaOutcomeRejected{}, nil
-	case 2:
-		return SigmaOutcomeSigmaErrorKind{Value: cryptoerrors.SigmaErrorKindInvalidProposition}, nil
-	case 3:
-		return SigmaOutcomeSigmaErrorKind{Value: cryptoerrors.SigmaErrorKindInvalidPoint}, nil
-	case 4:
-		return SigmaOutcomeSigmaErrorKind{Value: cryptoerrors.SigmaErrorKindProofLength}, nil
-	case 5:
-		return SigmaOutcomeSigmaErrorKind{Value: cryptoerrors.SigmaErrorKindResponseOutOfRange}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // SigmaRefusal is `sigma-refusal` (shared/schemas/sigma-refusal-vectors.cddl).

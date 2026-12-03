@@ -23,9 +23,11 @@ mod common;
 use std::path::PathBuf;
 
 use common::bytes;
-use dilf4s_core::generated::vrf_vectors::{VrfKeyResult, VrfResult};
+use dilf4s_core::generated::vrf_vectors::{VrfKeyResult, VrfRefusal, VrfResult};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::hex;
+#[cfg(feature = "sign")]
+use dilf4s_signing::error::VrfSubject;
 #[cfg(feature = "sign")]
 use dilf4s_signing::vrf;
 use dilf4s_signing::vrf::{SuiteId, internals};
@@ -117,7 +119,7 @@ fn vrf_v1_rejections() {
             let id = SuiteId::from_name(&r.suite)?;
             let actual = id
                 .verify_bytes(&bytes(&r.verifying_key), &bytes(&r.alpha), &bytes(&r.pi))
-                .map_or_else(|e| VrfResult::VrfErrorKind(e.kind()), |_| VrfResult::Valid);
+                .map_or_else(|error| VrfResult::VrfRefusal(VrfRefusal { error }), |_| VrfResult::Valid);
             (actual != r.result).then(|| format!("{} {}: expected {:?}, got {actual:?}", r.suite, r.name, r.result))
         })
         .collect();
@@ -145,12 +147,27 @@ fn vrf_v1_signing_key_decoding() {
                 SuiteId::Ell2 => decode::<vrf::Ell2>(&b),
                 SuiteId::Draft03 => decode::<vrf::Draft03>(&b),
             };
-            let actual = r.map_or_else(|e| VrfKeyResult::VrfErrorKind(e.kind()), |()| VrfKeyResult::Accepted);
+            let actual =
+                r.map_or_else(|error| VrfKeyResult::VrfRefusal(VrfRefusal { error }), |()| VrfKeyResult::Accepted);
             (actual != c.result).then(|| format!("{} {}: expected {:?}, got {actual:?}", c.suite, c.name, c.result))
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert_eq!(v.key_decoding.len(), 13, "key rows");
+}
+
+/// A seed or a signing key of the wrong length is `Malformed`, naming what the length belongs to and both lengths.
+#[cfg(feature = "sign")]
+#[test]
+fn a_seed_or_signing_key_of_the_wrong_length_names_its_subject_and_lengths() {
+    assert_eq!(
+        vrf::from_seed::<vrf::Tai>(&[0; 31]).map(|_| ()),
+        Err(VrfError::Malformed { subject: VrfSubject::Seed, expected: 32, actual: 31 })
+    );
+    assert_eq!(
+        vrf::SigningKey::<vrf::Draft03>::from_bytes(&[0; 32]).map(|_| ()),
+        Err(VrfError::Malformed { subject: VrfSubject::SigningKey, expected: 64, actual: 32 })
+    );
 }
 
 /// The coverage gate (conformance.md section 6) for `VrfError`: every kind of the schema has a `rejections` or a
@@ -159,9 +176,17 @@ fn vrf_v1_signing_key_decoding() {
 #[test]
 fn every_vrf_error_kind_has_a_row() {
     let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v1.json");
+    let rejected = |r: &VrfResult| match r {
+        VrfResult::VrfRefusal(VrfRefusal { error }) => Some(error.kind()),
+        VrfResult::Valid => None,
+    };
+    let refused = |r: &VrfKeyResult| match r {
+        VrfKeyResult::VrfRefusal(VrfRefusal { error }) => Some(error.kind()),
+        VrfKeyResult::Accepted => None,
+    };
     for kind in VrfErrorKind::ALL {
-        let pinned = v.rejections.iter().any(|r| r.result == VrfResult::VrfErrorKind(kind))
-            || v.key_decoding.iter().any(|c| c.result == VrfKeyResult::VrfErrorKind(kind));
+        let pinned = v.rejections.iter().any(|r| rejected(&r.result) == Some(kind))
+            || v.key_decoding.iter().any(|c| refused(&c.result) == Some(kind));
         if kind == VrfErrorKind::HashToCurveFailed {
             assert!(!pinned, "{kind:?} is exempt, but has a row");
         } else {
@@ -179,12 +204,10 @@ fn every_vrf_error_kind_has_a_row() {
         VrfErrorKind::ChallengeMismatch,
     ];
     for kind in verification {
-        let row = VrfResult::VrfErrorKind(kind);
-        assert!(v.rejections.iter().any(|r| r.result == row), "no rejections row pins {row:?}");
+        assert!(v.rejections.iter().any(|r| rejected(&r.result) == Some(kind)), "no rejections row pins {kind:?}");
     }
     for kind in [VrfErrorKind::Malformed, VrfErrorKind::KeyMismatch] {
-        let row = VrfKeyResult::VrfErrorKind(kind);
-        assert!(v.key_decoding.iter().any(|c| c.result == row), "no keyDecoding row pins {row:?}");
+        assert!(v.key_decoding.iter().any(|c| refused(&c.result) == Some(kind)), "no keyDecoding row pins {kind:?}");
     }
 }
 

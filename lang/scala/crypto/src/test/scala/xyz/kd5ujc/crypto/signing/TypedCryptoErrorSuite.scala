@@ -214,29 +214,45 @@ object TypedCryptoErrorSuite extends FunSuite {
     rejected.foldLeft(expect.same(6, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 
-  test("no generated crypto family type or companion exists beside the native ones") {
-    // each family's type and its companion, probed apart: the generated module holds only their kind enums
+  test("a generated crypto family view exists exactly once the family holds no text, as its native's projection") {
+    // the signing and key families still hold text: each family's type and its companion, probed apart, are absent
     val probes = List(
       typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
       typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
       typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KesError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KesError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.ZkError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.Groth16Error"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.Groth16Error")
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KeyError")
     )
-    // the same probe forms compile for the kind enums the module does hold
-    val controls = List(
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind")
+    // the VRF, KES, sigma, zk and Groth16 families hold none: each view is the target of its native's projection
+    val views = List(
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.vrf.VrfError, xyz.kd5ujc.models.crypto_errors.VrfError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.kes.KesError, xyz.kd5ujc.models.crypto_errors.KesError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.crypto_errors.SigmaError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.sigma.SigmaProver.Error, xyz.kd5ujc.models.crypto_errors.SigmaProverError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.zk.ZkError, xyz.kd5ujc.models.crypto_errors.ZkError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.zk.Groth16Error, xyz.kd5ujc.models.crypto_errors.Groth16Error]]"
+      )
+    )
+    // and no view takes text where the native's typed reason is
+    val textual = List(
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.VrfError.Malformed(\"key\", \"short\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.KesError.InconsistentKey(\"short leaf\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.ZkError.Malformed(\"short\")"),
+      typeCheckErrors("xyz.kd5ujc.models.crypto_errors.Groth16Error.Rejected(\"wrong VK root\")")
     )
     probes
-      .foldLeft(expect.same(12, probes.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
-      .and(expect.same(List(List.empty, List.empty), controls))
+      .foldLeft(expect.same(4, probes.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+      .and(expect.same(List.fill(6)(List.empty), views))
+      .and(textual.foldLeft(expect.same(4, textual.size))((acc, errors) => acc.and(expect(errors.nonEmpty, "a view takes text"))))
   }
 }

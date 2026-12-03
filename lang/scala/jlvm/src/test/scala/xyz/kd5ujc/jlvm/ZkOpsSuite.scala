@@ -11,6 +11,7 @@ import xyz.kd5ujc.crypto.zk.{Bn254, Groth16Error, ZkError}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 import io.circe.Json
+import org.hyperledger.besu.nativelib.gnark.LibGnarkEIP196
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
 import weaver.scalacheck.{CheckConfig, Checkers}
@@ -284,6 +285,26 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .and(expect.same(Left(JlvmError.Arity(Op.PmtVerify, ArgumentCount.Exactly(5), 4)), run(Op.PmtVerify, one, one, zero, a())))
   }
 
+  zkTest("pmt_verify: the index's range is checked against the depth before any sibling is read") {
+    import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position
+    import xyz.kd5ujc.core.hash.PoseidonError.NonCanonical
+    val notASibling = JlvmFixtureFailure.value(CanonicalValue.text("not a field element"))
+    val notBelowR = b(Bn254.be32(Fr.Modulus))
+    val notBelowRCause = JlvmError.Crypto(
+      Op.PmtVerify,
+      CryptoReason.Refused(CryptoCause.Poseidon(NonCanonical(Fr.Modulus.bitLength.toLong)), Role.Sibling(0))
+    )
+    val notBytes = JlvmError.Type(Op.PmtVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, Role.Sibling(0)))
+    expect
+      .same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notBelowR, two), CInt(2)))
+      .and(expect.same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notASibling, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notBelowR, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notASibling, two), CInt(2))))
+      // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
+      .and(expect.same(Left(notBelowRCause), run(Op.PmtVerify, one, one, CInt(3), a(notBelowR, two), CInt(2))))
+      .and(expect.same(Left(notBytes), run(Op.PmtVerify, one, one, CInt(0), a(notASibling, two), CInt(2))))
+  }
+
   zkTest("pmt_verify: an index of any size is refused without rendering it") {
     val huge = xyz.kd5ujc.core.canonical.CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect.same(
@@ -389,6 +410,10 @@ object ZkOpsSuite extends ZkOpsChecks {
 
 object ZkOpsGnarkSuite extends ZkOpsChecks {
   def sharedResource: Resource[IO, ZkOps] = Resource.eval(xyz.kd5ujc.crypto.zk.Bn254Engine.gnark[IO].map(new ZkOps(_)))
-  def nonCanonicalG1X: ZkError.MalformedReason = ZkError.MalformedReason.GnarkNonCanonical
-  def offCurveInPairing: ZkError.PointReason = ZkError.PointReason.GnarkNotOnCurve
+  // gnark's statuses, which name neither the coordinate nor the pair's point: an addition reads 128 bytes, the pairing
+  // here one 192-byte pair
+  def nonCanonicalG1X: ZkError.MalformedReason =
+    ZkError.MalformedReason.Backend(ZkError.Operation.Add, LibGnarkEIP196.EIP196_ERR_CODE_POINT_NOT_IN_FIELD, 128)
+  def offCurveInPairing: ZkError.PointReason =
+    ZkError.PointReason.Backend(ZkError.Operation.Pairing, LibGnarkEIP196.EIP196_ERR_CODE_POINT_ON_CURVE_CHECK_FAILED, 192)
 }

@@ -86,4 +86,22 @@ object CodecSuite extends SimpleIOSuite {
       .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.TextSize(7, 2, Some(4)))), codec.encode("éé€")))
       .and(expect.same(Right(txt("é")), codec.encode("é")))
   }
+
+  pureTest("a sized pattern checks its size before its pattern, decoding and encoding alike") {
+    val codec = Codec.sizedMatching("([0-9a-f]{2})*".r, 0, Some(4))
+    expect
+      .same(Left(DecodeFailure(Nil, DecodeReason.TextLength(6, 0, Some(4)))), codec.decoder.decode(txt("zzzzzz")))
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.PatternMismatch(Preview.of("([0-9a-f]{2})*"), Preview.of("abc")))),
+          codec.decoder.decode(txt("abc"))
+        )
+      )
+      .and(expect.same(Right("abcd"), codec.decoder.decode(txt("abcd"))))
+      .and(expect.same(Right(txt("abcd")), codec.encode("abcd")))
+      .and(expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.TextSize(6, 0, Some(4)))), codec.encode("zzzzzz")))
+      .and(
+        expect.same(Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(Preview.of("([0-9a-f]{2})*")))), codec.encode("abc"))
+      )
+  }
 }

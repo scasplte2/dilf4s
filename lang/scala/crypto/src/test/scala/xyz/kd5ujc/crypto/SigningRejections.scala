@@ -456,20 +456,19 @@ object SigningRejections {
 
   // ---- VRF
 
-  /** The whole refusal is checked; the vectors pin its kind. */
+  /** The whole refusal is checked, and the vectors pin it whole: its wire view. */
   private def vrfRow[S](name: String, vk: ByteVector, alpha: ByteVector, pi: ByteVector, expected: Option[VrfError])(
     implicit V: Vrf[S]
   ): Json = {
     val refusal = V.verifyBytes(vk, alpha, pi).left.toOption
     FixtureViolation.ensure(refusal == expected, FixtureInvariant.Vrf(expected, refusal))
-    val result = refusal.map(_.kind)
     Json.obj(
       "suite"        -> V.name.asJson,
       "name"         -> name.asJson,
       "verifyingKey" -> vk.toHex.asJson,
       "alpha"        -> alpha.toHex.asJson,
       "pi"           -> pi.toHex.asJson,
-      "result"       -> result.fold("valid")(_.wire).asJson
+      "result"       -> refusal.fold("valid".asJson)(WireJson.refusal(_))
     )
   }
 
@@ -509,12 +508,11 @@ object SigningRejections {
   private def vrfKeyRow[S](name: String, bytes: ByteVector, expected: Option[VrfError])(implicit V: Vrf[S]): Json = {
     val refusal = V.signingKey(bytes).left.toOption
     FixtureViolation.ensure(refusal == expected, FixtureInvariant.Vrf(expected, refusal))
-    val result = refusal.map(_.kind)
     Json.obj(
       "suite"  -> V.name.asJson,
       "name"   -> name.asJson,
       "bytes"  -> bytes.toHex.asJson,
-      "result" -> result.fold("accepted")(_.wire).asJson
+      "result" -> refusal.fold("accepted".asJson)(WireJson.refusal(_))
     )
   }
 

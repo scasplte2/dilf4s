@@ -1,6 +1,8 @@
 """Reading shared/vectors, and unwrapping results with a message that says what was expected."""
 
+import dataclasses
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
@@ -50,6 +52,22 @@ def kind_of(error: object) -> str:
     kind = getattr(error, "kind", None)
     assert isinstance(kind, str), f"{error!r} has no kind"
     return kind
+
+
+def wire(error: object) -> Json:
+    """An SDK error as a vector row writes it (conformance.md section 2): its kind and each field under its schema key,
+    a nested error the same way, an absent optional field left out, so a row's error compares whole."""
+    if dataclasses.is_dataclass(error) and not isinstance(error, type):
+        fields = ((f.name, getattr(error, f.name)) for f in dataclasses.fields(error))
+        return {re.sub(r"_([a-z0-9])", lambda m: m[1].upper(), name): wire(v) for name, v in fields if v is not None}
+    if isinstance(error, tuple):
+        return [wire(x) for x in error]
+    return error
+
+
+def refusal(error: object) -> Json:
+    """A row's refusal: `{"error": <the error, as a row writes it>}`."""
+    return {"error": wire(error)}
 
 
 def built(recipe: Mapping[str, Json]) -> Value:

@@ -41,11 +41,20 @@ public sealed interface PoseidonMerkleError
     }
   }
 
-  /** {@code Encoding}. */
-  record Encoding(String reason) implements PoseidonMerkleError {
+  /** {@code Encoding}: a proof that does not decode, or an element outside {@code [0, r)}, by its typed reason. */
+  record Encoding(EncodingReason reason) implements PoseidonMerkleError {
     @Override
     public Kind kind() {
       return Kind.ENCODING;
+    }
+
+    /**
+     * The refusal, for presentation.
+     *
+     * @return the message
+     */
+    public String message() {
+      return reason.message();
     }
   }
 
@@ -66,6 +75,96 @@ public sealed interface PoseidonMerkleError
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
+    }
+  }
+
+  /** Which field element was refused. */
+  sealed interface ElementSubject permits ElementSubject.Sibling, ElementSubject.Leaf, ElementSubject.Root, ElementSubject.Entry {
+
+    /**
+     * Its name, for presentation.
+     *
+     * @return the label
+     */
+    String label();
+
+    /** A proof's sibling, by its index. */
+    record Sibling(int index) implements ElementSubject {
+      @Override
+      public String label() {
+        return "sibling " + index;
+      }
+    }
+
+    /** The leaf a proof is checked for. */
+    record Leaf() implements ElementSubject {
+      @Override
+      public String label() {
+        return "the leaf";
+      }
+    }
+
+    /** The trusted root. */
+    record Root() implements ElementSubject {
+      @Override
+      public String label() {
+        return "the root";
+      }
+    }
+
+    /** A tree entry's leaf, by the entry's index. */
+    record Entry(int index) implements ElementSubject {
+      @Override
+      public String label() {
+        return "leaf " + index;
+      }
+    }
+  }
+
+  /** A proof that does not decode, or an element outside {@code [0, r)}. */
+  sealed interface EncodingReason permits EncodingReason.Canonical, EncodingReason.Decode, EncodingReason.ProofWeight, EncodingReason.Element {
+
+    /**
+     * The refusal, for presentation.
+     *
+     * @return the message
+     */
+    String message();
+
+    /** A proof the codec cannot encode, with the codec's refusal. */
+    record Canonical(CanonicalError cause) implements EncodingReason {
+      @Override
+      public String message() {
+        return "the proof does not encode: " + cause;
+      }
+    }
+
+    /** A proof the codec cannot decode, with the decoder's refusal. */
+    record Decode(DecodeFailure cause) implements EncodingReason {
+      @Override
+      public String message() {
+        return cause.message();
+      }
+    }
+
+    /** A proof heavier than {@code limit}, refused before it is decoded. */
+    record ProofWeight(long limit) implements EncodingReason {
+      @Override
+      public String message() {
+        return "the input weighs over " + limit;
+      }
+    }
+
+    /** A value that is not a field element: named by its subject, its value only by the cause's bit length. */
+    record Element(ElementSubject subject, PoseidonError cause) implements EncodingReason {
+      @Override
+      public String message() {
+        return switch (cause) {
+          case PoseidonError.NonCanonical c -> subject.label() + " is outside [0, r) (" + c.bits() + " bits)";
+          case PoseidonError.InputCount c -> subject.label() + ": " + c.count() + " inputs, not 1.." + c.max();
+          case PoseidonError.TypeMismatch c -> subject.label() + ": " + c;
+        };
+      }
     }
   }
 

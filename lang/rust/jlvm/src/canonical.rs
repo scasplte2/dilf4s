@@ -20,7 +20,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use dilf4s_core::codec::{self as c, Alternative, Model as _};
+use dilf4s_core::codec::{self as c, Model as _};
 use dilf4s_core::value::{Entries, Map};
 use dilf4s_core::{DecodeFailure, Value, cbor};
 
@@ -66,19 +66,32 @@ fn root(form: &Value) -> Result<&Value, JlvmError> {
     }
 }
 
-/// The record alternatives of `jlvm-expr`, as its generated decoder selects them (`c::select_alternative`): the record
-/// whose required keys (first) are all present and which allows every key present (second). In the schema's order;
-/// at most one fits any map.
-const ALTERNATIVES: [(&[&str], &[&str]); 8] = [
-    (&[], &[]),
-    (&["lit"], &["lit"]),
-    (&["var"], &["default", "var"]),
-    (&["path"], &["default", "path"]),
-    (&["args", "op"], &["args", "op"]),
-    (&["arg", "spread"], &["arg", "spread"]),
-    (&["arr"], &["arr"]),
-    (&["map"], &["map"]),
+/// The record alternatives of `jlvm-expr`, as its generated decoder selects them (`c::select`): the record whose
+/// required keys (first) are all present and which allows every key present (second), tagged by its shape. In the
+/// schema's order; at most one fits any map.
+const ALTERNATIVES: [(&[&str], &[&str], Shape); 8] = [
+    (&[], &[], Shape::Null),
+    (&["lit"], &["lit"], Shape::Lit),
+    (&["var"], &["default", "var"], Shape::Var),
+    (&["path"], &["default", "path"], Shape::VarAt),
+    (&["args", "op"], &["args", "op"], Shape::Apply),
+    (&["arg", "spread"], &["arg", "spread"], Shape::Spread),
+    (&["arr"], &["arr"], Shape::Arr),
+    (&["map"], &["map"], Shape::Map),
 ];
+
+/// Which record alternative of `jlvm-expr` a node is.
+#[derive(Clone, Copy)]
+enum Shape {
+    Null,
+    Lit,
+    Var,
+    VarAt,
+    Apply,
+    Spread,
+    Arr,
+    Map,
+}
 
 /// One node of a form, as `jlvm-expr` reads it, borrowing its parts.
 #[derive(Clone, Copy)]
@@ -107,25 +120,24 @@ fn items(v: &Value) -> Result<&[Value], JlvmError> {
 
 /// The node `v` is, with its own fields checked; its sub-expressions are read by the caller.
 fn node(v: &Value) -> Result<Node<'_>, JlvmError> {
-    let alternative = c::select_alternative(v, &ALTERNATIVES, &[]).map_err(|e| not_a_program(&e))?;
+    let shape = c::select(v, &ALTERNATIVES, &[]).map_err(|e| not_a_program(&e))?;
     let Value::Map(m) = v else { return Err(expected(ValueKind::Map, v)) };
     let field = |key: FormKey| m.get(key.as_str()).ok_or_else(|| missing(key));
-    match alternative {
-        Alternative::Record(0) => Ok(Node::Null),
-        Alternative::Record(1) => field(FormKey::Lit).map(Node::Lit),
-        Alternative::Record(2) => match field(FormKey::Var)? {
+    match shape {
+        Shape::Null => Ok(Node::Null),
+        Shape::Lit => field(FormKey::Lit).map(Node::Lit),
+        Shape::Var => match field(FormKey::Var)? {
             Value::Text(t) => Ok(Node::Var(t.as_str(), m.get("default"))),
             other => Err(expected(ValueKind::Text, other)),
         },
-        Alternative::Record(3) => field(FormKey::Path).map(|p| Node::VarAt(p, m.get("default"))),
-        Alternative::Record(4) => Ok(Node::Apply(op(field(FormKey::Op)?)?, items(field(FormKey::Args)?)?)),
-        Alternative::Record(5) => Ok(Node::Spread(op(field(FormKey::Spread)?)?, field(FormKey::Arg)?)),
-        Alternative::Record(6) => items(field(FormKey::Arr)?).map(Node::Arr),
-        Alternative::Record(7) => match field(FormKey::Map)? {
+        Shape::VarAt => field(FormKey::Path).map(|p| Node::VarAt(p, m.get("default"))),
+        Shape::Apply => Ok(Node::Apply(op(field(FormKey::Op)?)?, items(field(FormKey::Args)?)?)),
+        Shape::Spread => Ok(Node::Spread(op(field(FormKey::Spread)?)?, field(FormKey::Arg)?)),
+        Shape::Arr => items(field(FormKey::Arr)?).map(Node::Arr),
+        Shape::Map => match field(FormKey::Map)? {
             Value::Map(fields) => Ok(Node::Map(fields)),
             other => Err(expected(ValueKind::Map, other)),
         },
-        other => Err(not_a_program(&c::unknown_alternative(other))),
     }
 }
 
@@ -384,7 +396,7 @@ mod tests {
     fn the_reader_reads_every_form_as_the_generated_decoder_does() {
         let (programs, aliases) = vector_programs();
         assert_eq!(aliases.len(), 8, "both spellings of each alias are mutated");
-        assert_eq!(programs.len(), 3373, "vector programs including aliases");
+        assert_eq!(programs.len(), 3376, "vector programs including aliases");
         let mut forms: Vec<Value> = programs.iter().map(|p| p.canonical().unwrap()).collect();
         for p in programs.iter().step_by(20).chain(&aliases) {
             let f = p.canonical().unwrap();
@@ -411,8 +423,8 @@ mod tests {
             assert_eq!(from_canonical(f).map_err(|e| e.kind()), reference, "{f:?}");
         }
         std::println!("{accepted} forms accepted and {refused} refused alike");
-        assert_eq!(accepted, 9667, "accepted canonical forms");
-        assert_eq!(refused, 18330, "refused canonical forms");
+        assert_eq!(accepted, 9704, "accepted canonical forms");
+        assert_eq!(refused, 18275, "refused canonical forms");
     }
 
     /// The tree is built only while it is within the size bound: a form of 2^20 shared nulls (about 2^20 in weight,

@@ -128,8 +128,8 @@ pub enum Case {
         scheme: KesScheme,
         /// The verifying key.
         key: Vec<u8>,
-        /// The period.
-        period: u64,
+        /// The period: the caller's signed integer, as the vector gives it.
+        period: i64,
         /// The message.
         message: Vec<u8>,
         /// The signature.
@@ -181,7 +181,7 @@ fn kes_height(h: u64) -> u32 {
     u32::try_from(h).unwrap_or(u32::MAX)
 }
 
-fn kes_verify(scheme: &KesScheme, key: &[u8], period: u64, message: &[u8], signature: &[u8]) -> Outcome {
+fn kes_verify(scheme: &KesScheme, key: &[u8], period: i64, message: &[u8], signature: &[u8]) -> Outcome {
     let hash = |name: &str| HashAlgorithm::from_name(name).map_err(debug);
     match scheme {
         KesScheme::Sum { hash: h, height } => kes::KesSum::new(hash(h)?, kes_height(*height))
@@ -280,7 +280,7 @@ impl From<dilf4s_jlvm::Warning> for Warning {
         match warning {
             dilf4s_jlvm::Warning::AmbiguousPath(path) => Self::AmbiguousPath {
                 head: path.head().to_string(),
-                length: u64::try_from(path.length()).unwrap_or(u64::MAX),
+                length: path.length(),
                 truncated: path.is_truncated(),
             },
         }

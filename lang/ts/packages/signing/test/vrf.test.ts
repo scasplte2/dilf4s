@@ -22,6 +22,11 @@ const suite = (name: string): Vrf<VrfSuiteName> => {
   return s;
 };
 const kindOf = (r: { ok: true } | { ok: false; error: VrfRefusal }): string => (r.ok ? "valid" : r.error.kind);
+/** A call's outcome as a vector row holds it: its literal, or the whole refusal. */
+const outcome = <L extends string>(r: { ok: true } | { ok: false; error: VrfRefusal }, literal: L): L | { readonly error: VrfRefusal } =>
+  r.ok ? literal : { error: r.error };
+/** The kind of a row's refusal, or `undefined` for its literal. */
+const refusedKind = (result: string | { readonly error: VrfError }): string | undefined => (typeof result === "string" ? undefined : result.error.kind);
 
 const big = (s: string | undefined): bigint => BigInt(`0x${(s ?? "").replace(/^0x/, "")}`);
 
@@ -57,23 +62,18 @@ describe("vrf_v1.json", { timeout: 60_000 }, () => {
     });
   }
 
-  test("rejections: every verdict and error kind", () => {
+  test("rejections: every verdict and refusal, whole", () => {
     expect(vectors.rejections.length).toBe(33);
-    const mismatches = vectors.rejections.flatMap((r) => {
-      const actual = kindOf(suite(r.suite).verifyBytes(h(r.verifyingKey), h(r.alpha), h(r.pi)));
-      return actual === r.result ? [] : [`${r.suite}/${r.name}: expected ${r.result}, got ${actual}`];
-    });
-    expect(mismatches).toEqual([]);
+    for (const r of vectors.rejections) {
+      expect(outcome(suite(r.suite).verifyBytes(h(r.verifyingKey), h(r.alpha), h(r.pi)), "valid"), `${r.suite}/${r.name}`).toEqual(r.result);
+    }
   });
 
   test("signing-key decoding: a wrong length is Malformed, a draft-03 key holding another seed's public key KeyMismatch", () => {
     expect(vectors.keyDecoding.length).toBe(13);
-    const mismatches = vectors.keyDecoding.flatMap((c) => {
-      const r = suite(c.suite).signingKey(h(c.bytes));
-      const actual = r.ok ? "accepted" : r.error.kind;
-      return actual === c.result ? [] : [`${c.suite}/${c.name}: expected ${c.result}, got ${actual}`];
-    });
-    expect(mismatches).toEqual([]);
+    for (const c of vectors.keyDecoding) {
+      expect(outcome(suite(c.suite).signingKey(h(c.bytes)), "accepted"), `${c.suite}/${c.name}`).toEqual(c.result);
+    }
   });
 
   test("coverage (conformance.md section 6): every VrfError kind has a row by kind, or is exempt", () => {
@@ -90,7 +90,7 @@ describe("vrf_v1.json", { timeout: 60_000 }, () => {
       // no input is known that reaches it (TAI: all 256 counters fail, probability about 2^-256)
       HashToCurveFailed: "exempt",
     };
-    const pinned = new Set<string>([...vectors.rejections.map((r) => r.result), ...vectors.keyDecoding.map((c) => c.result)]);
+    const pinned = new Set([...vectors.rejections.map((r) => refusedKind(r.result)), ...vectors.keyDecoding.map((c) => refusedKind(c.result))]);
     expect(Object.entries(coverage).filter(([k, v]) => (v === "row") !== pinned.has(k))).toEqual([]);
   });
 });
@@ -292,11 +292,11 @@ describe("VRF properties and typed errors", { timeout: 60_000 }, () => {
     const negZero = h("0100000000000000000000000000000000000000000000000000000000000080");
     const nonCanonical = h("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
     const empty = new Uint8Array(0);
-    expect(kindOf(ecvrfTai.verifyBytes(vk.subarray(1), empty, pi))).toBe("Malformed");
-    expect(kindOf(ecvrfTai.verifyBytes(vk, empty, pi.subarray(1)))).toBe("Malformed");
+    const malformed = (subject: models.cryptoErrors.VrfSubject, expected: number, actual: number) => ({ ok: false, error: { kind: "Malformed", subject, expected, actual } });
+    expect(ecvrfTai.verifyBytes(vk.subarray(1), empty, pi)).toEqual(malformed("publicKey", 32, 31));
+    expect(ecvrfTai.verifyBytes(vk, empty, pi.subarray(1))).toEqual(malformed("proof", 80, 79));
     // the proof's length is checked before the key's
-    const both = ecvrfTai.verifyBytes(vk.subarray(1), empty, pi.subarray(1));
-    expect(both.ok ? "" : both.error.kind === "Malformed" ? both.error.what : "").toContain("proof");
+    expect(ecvrfTai.verifyBytes(vk.subarray(1), empty, pi.subarray(1))).toEqual(malformed("proof", 80, 79));
     expect(kindOf(ecvrfTai.verifyBytes(identity, empty, pi))).toBe("SmallOrderPublicKey");
     expect(kindOf(ecvrfTai.verifyBytes(negZero, empty, pi))).toBe("InvalidPublicKey");
     expect(kindOf(ecvrfTai.verifyBytes(nonCanonical, empty, pi))).toBe("InvalidPublicKey");
@@ -305,12 +305,12 @@ describe("VRF properties and typed errors", { timeout: 60_000 }, () => {
     badGamma.set(h("0200000000000000000000000000000000000000000000000000000000000000"), 0);
     expect(kindOf(ecvrfTai.verifyBytes(vk, empty, badGamma))).toBe("InvalidGamma");
     expect(kindOf(ecvrfDraft03.signingKey(concat(new Uint8Array(32).fill(1), new Uint8Array(32).fill(2))))).toBe("KeyMismatch");
-    expect(kindOf(ecvrfDraft03.signingKey(new Uint8Array(32)))).toBe("Malformed");
-    expect(kindOf(ecvrfTai.signingKey(new Uint8Array(64)))).toBe("Malformed");
+    expect(ecvrfDraft03.signingKey(new Uint8Array(32))).toEqual(malformed("signingKey", 64, 32));
+    expect(ecvrfTai.signingKey(new Uint8Array(64))).toEqual(malformed("signingKey", 32, 64));
     // draft-03 decodes -0 to the identity, which is of small order
     expect(kindOf(ecvrfDraft03.verifyingKey(negZero))).toBe("SmallOrderPublicKey");
     expect(kindOf(ecvrfDraft03.verifyingKey(nonCanonical))).toBe("InvalidPublicKey");
-    expect(kindOf(ecvrfTai.fromSeed(new Uint8Array(31)))).toBe("Malformed");
+    expect(ecvrfTai.fromSeed(new Uint8Array(31))).toEqual(malformed("seed", 32, 31));
     const redacted = [String(kp.signing), JSON.stringify(kp)].join(" ");
     expect(redacted).not.toContain("0909");
   });

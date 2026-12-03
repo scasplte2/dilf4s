@@ -1,7 +1,7 @@
 /**
  * Schedule v2's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
- * "Inputs and results"). Each is taken before the work it pays for, from a size known before that work. Provisional:
- * priced from the red-team's measurements pending the calibration campaign.
+ * "Inputs and results"). Each is taken before the work it pays for, from a size known before that work. Provisional
+ * until schedule v2 activates: priced from the hosted-runner calibration campaign of 2026-12-02.
  */
 import { cbor, type Value } from "@kd5ujc/dilf4s-core";
 
@@ -9,8 +9,10 @@ import { GCD_LIMBS, plus, times } from "./gas.js";
 
 /** The rates. Counts below 0 are 0, and amounts saturate at `GAS_CAP` (2^53), as every amount in this package does. */
 export interface IoCharges {
-  /** Per byte of an input as given (a program's text or canonical form, the data's encoding). */
-  readonly inputByte: number;
+  /** Per byte of the program as given (its text or canonical form): read, then compiled. */
+  readonly programByte: number;
+  /** Per byte of the data's encoding as given: read only. */
+  readonly dataByte: number;
   /** Per unit of `(GCD_LIMBS + floor(n/8) + floor(d/8))^2` of each non-integer rational decoded, for its parts' payload lengths `n` and `d` in bytes. */
   readonly inputRationalLimbs2: number;
   /** Per unit of each number literal's exponent magnitude, before it is converted. */
@@ -19,11 +21,14 @@ export interface IoCharges {
   readonly resultByte: number;
 }
 
-/** Schedule v2's (`IoCharges.V2`): the red-team's worst measured ns per unit over the schedule's ns per gas, at the higher backend, rounded up. */
-export const IO_CHARGES_V2: IoCharges = Object.freeze({ inputByte: 331, inputRationalLimbs2: 13, literalExponent: 19, resultByte: 11 });
+/** Schedule v2's (`IoCharges.V2`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, rounded up (the JVM is the higher backend for each). */
+export const IO_CHARGES_V2: IoCharges = Object.freeze({ programByte: 208, dataByte: 49, inputRationalLimbs2: 3, literalExponent: 6, resultByte: 44 });
 
-/** An input of `bytes` bytes. */
-export const inputCharge = (io: IoCharges, bytes: number): number => times(io.inputByte, Math.max(0, bytes));
+/** A program of `bytes` bytes, as text or canonical form. */
+export const programCharge = (io: IoCharges, bytes: number): number => times(io.programByte, Math.max(0, bytes));
+
+/** Data whose encoding is `bytes` bytes. */
+export const dataCharge = (io: IoCharges, bytes: number): number => times(io.dataByte, Math.max(0, bytes));
 
 /** A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes. */
 export function rationalCharge(io: IoCharges, numerator: number, denominator: number): number {

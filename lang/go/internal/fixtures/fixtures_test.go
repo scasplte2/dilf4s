@@ -219,6 +219,46 @@ func TestErrorFamilies(t *testing.T) {
 	}
 }
 
+// An error family round trips as its kind and fields, an error it wraps (another package's) as its own map; a pointer
+// to a kind, or nil, is no kind; the kind is read before the map's other keys.
+func TestErrorFamiliesRoundTrip(t *testing.T) {
+	cases := []struct {
+		err  fixtureb.OuterError
+		json string
+	}{
+		{fixtureb.OuterErrorWrap{Err: fixturea.InnerErrorGone{Name: core.PreviewOf("x")}}, `{"error":{"kind":"Gone","name":{"head":"x","length":1}},"kind":"Wrap"}`},
+		{fixtureb.OuterErrorWrap{Err: fixturea.InnerErrorBroken{What: "pipe"}}, `{"error":{"kind":"Broken","what":"pipe"},"kind":"Wrap"}`},
+		{fixtureb.OuterErrorBare{Limit: core.Some(uint32(7)), Mode: fixturea.ModeOff}, `{"kind":"Bare","limit":7,"mode":"off"}`},
+		{fixtureb.OuterErrorBare{Mode: fixturea.ModeOn}, `{"kind":"Bare","mode":"on"}`},
+	}
+	for _, c := range cases {
+		v, err := fixtureb.EncodeOuterError(c.err, core.Encoding{})
+		if err != nil {
+			t.Fatalf("%v: %v", c.err, err)
+		}
+		if text, err := core.RenderJSONWithin(v, core.MaxEncodedBytes); err != nil || text != c.json {
+			t.Errorf("%#v renders as %s, %v; want %s", c.err, text, err, c.json)
+		}
+		back, err := core.FromJSON(c.json, fixtureb.DecodeOuterError)
+		if err != nil || back != c.err {
+			t.Errorf("%s decodes as %#v, %v", c.json, back, err)
+		}
+	}
+	for _, x := range []fixtureb.OuterError{nil, &fixtureb.OuterErrorBare{Mode: fixturea.ModeOn}, fixtureb.OuterErrorWrap{}} {
+		if _, err := fixtureb.EncodeOuterError(x, core.Encoding{}); !errors.As(err, new(core.CanonicalErrorTypeMismatch)) {
+			t.Errorf("%#v encodes: %v", x, err)
+		}
+	}
+	_, err := core.FromJSON(`{"kind":"Wrap","error":{"kind":"Lost"}}`, fixtureb.DecodeOuterError)
+	var failure core.DecodeFailure
+	if !errors.As(err, &failure) || failure.Error() != `error.kind: "Lost" (UTF-8 length 4) is not an alternative` {
+		t.Fatalf("an unknown inner kind: %v", err)
+	}
+	if r, ok := failure.Reason().(core.DecodeReasonUnknownTextAlternative); !ok || r.Actual != core.PreviewOf("Lost") {
+		t.Errorf("an unknown inner kind: %#v", failure.Reason())
+	}
+}
+
 // The constants are untyped: each takes the type of where it is used, if it fits.
 func TestConstants(t *testing.T) {
 	var small uint16 = fixtureb.MaxSmall

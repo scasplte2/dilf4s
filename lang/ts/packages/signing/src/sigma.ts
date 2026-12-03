@@ -93,11 +93,16 @@ const DLOG_PROOF_LENGTH = CHALLENGE_LENGTH + SCALAR_LENGTH;
 const NOT_A_VALUE = expected("a canonical value");
 const NOT_A_PROPOSITION = expected("a sigma Proposition");
 
-const invalid = (reason: string): SigmaError => ({ kind: "InvalidProposition", reason });
-const invalidPoint = (what: string, reason: string): SigmaError => ({ kind: "InvalidPoint", what, reason });
-const tooWide = (): SigmaError => invalid(`a connective has at most ${String(MAX_CHILDREN)} children`);
-const tooManyLeaves = (): SigmaError => invalid(`a proposition has at most ${String(MAX_LEAVES)} leaves`);
-const wrongLength = (what: string, got: number): SigmaError => invalidPoint(what, `a group element is ${String(ELEMENT_LENGTH)} bytes, got ${String(got)}`);
+type SigmaPropositionReason = models.cryptoErrors.SigmaPropositionReason;
+type SigmaPointRole = models.cryptoErrors.SigmaPointRole;
+type SigmaPropositionType = models.cryptoErrors.SigmaPropositionType;
+type GroupDecodeReason = models.cryptoErrors.GroupDecodeReason;
+
+const invalid = (reason: SigmaPropositionReason): SigmaError => ({ kind: "InvalidProposition", reason });
+const invalidPoint = (role: SigmaPointRole, reason: GroupDecodeReason): SigmaError => ({ kind: "InvalidPoint", role, reason });
+const tooWide = (): SigmaError => invalid({ kind: "Children", max: MAX_CHILDREN });
+const tooManyLeaves = (): SigmaError => invalid({ kind: "Leaves", max: MAX_LEAVES });
+const wrongLength = (role: SigmaPointRole, got: number): SigmaError => invalidPoint(role, { kind: "Width", expected: ELEMENT_LENGTH, actual: got });
 /** A proof of `actual` bytes where the proposition fixes `expected`. */
 const proofLength = (expected: number, actual: number): SigmaError => ({ kind: "ProofLength", expected, actual });
 const RESPONSE_OUT_OF_RANGE: SigmaError = Object.freeze({ kind: "ResponseOutOfRange" });
@@ -118,23 +123,23 @@ const encode = (p: CurvePoint): Uint8Array => (p.is0() ? new Uint8Array(ELEMENT_
  * decode: 33 bytes, prefix `02` or `03` with `x` below the field modulus and on the curve, or 33 zero bytes. Each of
  * these is checked before noble sees the bytes; its decompression is the one call that may throw.
  */
-function decodeElement(what: string, bytes: Uint8Array): Result<Element | undefined, SigmaError> {
-  if (bytes.length !== ELEMENT_LENGTH) return err(wrongLength(what, bytes.length));
+function decodeElement(role: SigmaPointRole, bytes: Uint8Array): Result<Element | undefined, SigmaError> {
+  if (bytes.length !== ELEMENT_LENGTH) return err(wrongLength(role, bytes.length));
   if (isZero(bytes)) return ok(undefined);
-  const prefix = bytes[0];
-  if (prefix !== 0x02 && prefix !== 0x03) return err(invalidPoint(what, "a group element is compressed: prefix 02 or 03"));
-  if (beToBig(bytes.subarray(1)) >= P) return err(invalidPoint(what, "not a point of secp256k1: x is not below the field modulus"));
+  const prefix = bytes[0] ?? 0;
+  if (prefix !== 0x02 && prefix !== 0x03) return err(invalidPoint(role, { kind: "InvalidPrefix", actual: prefix }));
+  if (beToBig(bytes.subarray(1)) >= P) return err(invalidPoint(role, { kind: "CoordinateRange" }));
   const point = attempt(() => Point.fromBytes(bytes));
-  if (point === undefined) return err(invalidPoint(what, "not a point of secp256k1"));
-  return equal(encode(point), bytes) ? ok({ bytes, point }) : err(invalidPoint(what, "not the canonical encoding of a point"));
+  if (point === undefined) return err(invalidPoint(role, { kind: "NotOnCurve" }));
+  return equal(encode(point), bytes) ? ok({ bytes, point }) : err(invalidPoint(role, { kind: "NonCanonicalEncoding" }));
 }
 
 /**
  * A statement point is never the identity: `dlog(O)` holds for `w = 0`, so anyone could prove it, and likewise a
  * tuple with `u` or `v` the identity; an identity base proves nothing.
  */
-function statementPoint(what: string, decoded: Element | undefined): Result<Element, SigmaError> {
-  return decoded === undefined ? err(invalid(`${what} is the identity, for which anyone can prove knowledge (w = 0)`)) : ok(decoded);
+function statementPoint(role: SigmaPointRole, decoded: Element | undefined): Result<Element, SigmaError> {
+  return decoded === undefined ? err(invalid({ kind: "Identity", role })) : ok(decoded);
 }
 
 // ------------------------------------------------------------------ propositions
@@ -157,11 +162,11 @@ type Connective = { readonly kind: "and" } | { readonly kind: "or" } | { readonl
  * `SigmaProp.conjecture`): its header and its depth.
  */
 function close(kind: Connective, n: number, childDepth: number, leaves: number): Result<{ readonly header: Node; readonly depth: number }, SigmaError> {
-  if (kind.kind === "threshold" && !(kind.k >= 1 && kind.k <= n)) return err(invalid(`a threshold needs 1 <= k <= ${String(n)} children, got k = ${String(kind.k)}`));
-  if (n === 0) return err(invalid("a connective needs at least one child: an empty one holds for anyone"));
+  if (kind.kind === "threshold" && !(kind.k >= 1 && kind.k <= n)) return err(invalid({ kind: "Threshold", k: kind.k, children: n }));
+  if (n === 0) return err(invalid({ kind: "EmptyChildren" }));
   if (n > MAX_CHILDREN) return err(tooWide());
   const depth = childDepth + 1;
-  if (depth > MAX_DEPTH) return err(invalid(`a proposition nests at most ${String(MAX_DEPTH)} deep`));
+  if (depth > MAX_DEPTH) return err(invalid({ kind: "Depth", max: MAX_DEPTH }));
   if (leaves > MAX_LEAVES) return err(tooManyLeaves());
   return ok({ header: kind.kind === "threshold" ? { kind: "threshold", k: kind.k, n } : { kind: kind.kind, n }, depth });
 }
@@ -284,7 +289,7 @@ const PENDING: Node = Object.freeze({ kind: "and", n: 0 });
 
 /** {@link Proposition.fromValue} of a value. */
 function decode(value: Value): Result<Proposition, SigmaError> {
-  if (value.weight > MAX_WEIGHT) return err(invalid(`a proposition weighs at most ${String(MAX_WEIGHT)}`));
+  if (value.weight > MAX_WEIGHT) return err(invalid({ kind: "Weight", max: Number(MAX_WEIGHT) }));
   const nodes: Node[] = [];
   const stack: Open[] = [];
   // every leaf decoded so far, in the whole proposition
@@ -341,7 +346,7 @@ const INT_MAX = 2n ** 31n - 1n;
  * {@link MAX_CHILDREN}, with its children still to decode.
  */
 function decodeNode(value: Value, leaves: number): Result<Decoded, SigmaError> {
-  if (value.kind !== "map") return err(invalid("a proposition is an object"));
+  if (value.kind !== "map") return err(invalid({ kind: "ExpectedObject" }));
   const m = value;
   const t = m.get("type");
   const ty = t?.kind === "text" ? t.value : "";
@@ -380,12 +385,12 @@ function decodeNode(value: Value, leaves: number): Result<Decoded, SigmaError> {
       const f = fields(m, ty, THRESHOLD_FIELDS);
       if (!f.ok) return f;
       const k = m.get("k");
-      if (k?.kind !== "int" || k.value < INT_MIN || k.value > INT_MAX) return err(invalid("k must be an integer"));
+      if (k?.kind !== "int" || k.value < INT_MIN || k.value > INT_MAX) return err(invalid({ kind: "ThresholdInteger" }));
       const items = children(m);
       return items.ok ? ok({ kind: "connective", connective: { kind: "threshold", k: Number(k.value) }, items: items.value }) : items;
     }
     default:
-      return err(invalid("a proposition's type is dlog, dhtuple, and, or or threshold"));
+      return err(invalid({ kind: "UnknownType" }));
   }
 }
 
@@ -402,23 +407,23 @@ function dhTuple(g: Element | undefined, h: Element | undefined, u: Element | un
 }
 
 /** The point at `key`: bytes, measured before they are copied (a 7.9 MB key is refused by its length, uncopied). */
-function point(m: MapValue, key: string): Result<Element | undefined, SigmaError> {
-  const b = m.get(key);
-  if (b?.kind !== "bytes") return err(invalid(`${key} must be bytes`));
-  return b.length === ELEMENT_LENGTH ? decodeElement(key, b.bytes) : err(wrongLength(key, b.length));
+function point(m: MapValue, role: SigmaPointRole): Result<Element | undefined, SigmaError> {
+  const b = m.get(role);
+  if (b?.kind !== "bytes") return err(invalid(b === undefined ? { kind: "PointBytes", role } : { kind: "PointBytes", role, actual: b.kind }));
+  return b.length === ELEMENT_LENGTH ? decodeElement(role, b.bytes) : err(wrongLength(role, b.length));
 }
 
 /** `children`: an array of at most {@link MAX_CHILDREN} values, refused by its length before any is decoded. */
 function children(m: MapValue): Result<readonly Value[], SigmaError> {
   const c = m.get("children");
-  if (c?.kind !== "array") return err(invalid("children must be an array"));
+  if (c?.kind !== "array") return err(invalid({ kind: "ChildrenArray" }));
   return c.length > MAX_CHILDREN ? err(tooWide()) : ok(c.items);
 }
 
 /** Exactly `type` and `keys`: a field outside its type's row is an error, so the encoding is canonical. */
-function fields(m: MapValue, ty: string, keys: readonly string[]): Result<undefined, SigmaError> {
+function fields(m: MapValue, ty: SigmaPropositionType, keys: readonly string[]): Result<undefined, SigmaError> {
   const exact = m.size === keys.length + 1 && keys.every((k) => m.get(k) !== undefined);
-  return exact ? ok(undefined) : err(invalid(`${ty} takes exactly the fields ${keys.join(", ")}`));
+  return exact ? ok(undefined) : err(invalid({ kind: "Fields", proposition: ty, count: m.size }));
 }
 
 // ------------------------------------------------------------------ the verifier

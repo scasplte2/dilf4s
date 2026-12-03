@@ -234,6 +234,32 @@ impl c::Model for VtHeadKat {
     }
 }
 
+/// `vt-invalid-version` (`shared/schemas/versioned-trie-vectors.cddl`).
+///
+/// A version asked that the version key refuses, and why (normative: the whole refusal).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtInvalidVersion {
+    /// The `reason` entry.
+    pub reason: super::proofs_errors::VersionRefusal,
+}
+
+impl c::Model for VtInvalidVersion {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("kind", &c::LiteralText("InvalidVersion"), &(), inner)?,
+            c::field("reason", &c::ModelOf::<super::proofs_errors::VersionRefusal>::NEW, &self.reason, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["kind", "reason"])?;
+        fields.required("kind", &c::LiteralText("InvalidVersion"))?;
+        let f1 = fields.required("reason", &c::ModelOf::<super::proofs_errors::VersionRefusal>::NEW)?;
+        Ok(Self { reason: f1 })
+    }
+}
+
 /// `vt-kind` (`shared/schemas/versioned-trie-vectors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VtKind {
@@ -265,13 +291,12 @@ impl c::Model for VtKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["state", "historical", "version", "asOf", "head", "versions"])? {
-            c::Alternative::Text(0) => Ok(Self::State),
-            c::Alternative::Text(1) => Ok(Self::Historical),
-            c::Alternative::Text(2) => Ok(Self::Version),
-            c::Alternative::Text(3) => Ok(Self::AsOf),
-            c::Alternative::Text(4) => Ok(Self::Head),
-            c::Alternative::Text(5) => Ok(Self::Versions),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::State),
+            1 => Ok(Self::Historical),
+            2 => Ok(Self::Version),
+            3 => Ok(Self::AsOf),
+            4 => Ok(Self::Head),
+            _ => Ok(Self::Versions),
         }
     }
 }
@@ -424,9 +449,8 @@ impl c::Model for VtSchemaOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["accepted", "TypeMismatch"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::TypeMismatch),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Accepted),
+            _ => Ok(Self::TypeMismatch),
         }
     }
 }
@@ -558,9 +582,8 @@ impl c::Model for VtStateKeyOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["kind"], &["kind", "segment"])], &["accepted"])? {
-            c::Alternative::Record(0) => <VtStateKeyRefusal as c::Model>::from_value(value).map(Self::VtStateKeyRefusal),
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VtStateKeyRefusal as c::Model>::from_value(value).map(Self::VtStateKeyRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
@@ -669,9 +692,8 @@ impl c::Model for VtVersionCheck {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["replica", "historical"])? {
-            c::Alternative::Text(0) => Ok(Self::Replica),
-            c::Alternative::Text(1) => Ok(Self::Historical),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Replica),
+            _ => Ok(Self::Historical),
         }
     }
 }
@@ -697,6 +719,8 @@ pub enum VtVersionError {
     VtVersionNotIncreasing(VtVersionNotIncreasing),
     /// A [`VtUnknownVersion`].
     VtUnknownVersion(VtUnknownVersion),
+    /// A [`VtInvalidVersion`].
+    VtInvalidVersion(VtInvalidVersion),
 }
 
 impl c::Model for VtVersionError {
@@ -704,14 +728,15 @@ impl c::Model for VtVersionError {
         match self {
             Self::VtVersionNotIncreasing(a) => c::Model::to_value_at(a, depth),
             Self::VtUnknownVersion(a) => c::Model::to_value_at(a, depth),
+            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["head", "kind", "next"], &["head", "kind", "next"]), (&["kind", "version"], &["kind", "version"])], &[])? {
-            c::Alternative::Record(0) => <VtVersionNotIncreasing as c::Model>::from_value(value).map(Self::VtVersionNotIncreasing),
-            c::Alternative::Record(1) => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
-            other => Err(c::unknown_alternative(other)),
+        match c::select_alternative(value, &[(&["head", "kind", "next"], &["head", "kind", "next"]), (&["kind", "version"], &["kind", "version"]), (&["kind", "reason"], &["kind", "reason"])], &[])? {
+            0 => <VtVersionNotIncreasing as c::Model>::from_value(value).map(Self::VtVersionNotIncreasing),
+            1 => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
+            _ => <VtInvalidVersion as c::Model>::from_value(value).map(Self::VtInvalidVersion),
         }
     }
 }
@@ -723,7 +748,9 @@ impl c::Model for VtVersionError {
 /// are the default key's (below 2^63); at any other width they are the bytes version key's, whose version is its key.
 /// "replica" applies "deltas" (each the hex of a canonical versioned-trie-delta) in order to an empty replica;
 /// "historical" decodes "proof" (a versioned-trie-proof) and verifies the state at the version keyed "at" against
-/// "root". Every proof and delta is SHA-256.
+/// "root": under the bytes key the version is "at" itself, given to the verifier as it is, so a version of another width
+/// reaches the verifier, which refuses it (InvalidVersion) before it binds the proof to the root (conformance.md section
+/// 5, stage 1). Every proof and delta is SHA-256.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtVersionErrorCase {
     /// The `name` entry.
@@ -828,9 +855,8 @@ impl c::Model for VtVersionKeyOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["kind"], &["kind"])], &["accepted"])? {
-            c::Alternative::Record(0) => <VtVersionKeyRefusal as c::Model>::from_value(value).map(Self::VtVersionKeyRefusal),
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VtVersionKeyRefusal as c::Model>::from_value(value).map(Self::VtVersionKeyRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }

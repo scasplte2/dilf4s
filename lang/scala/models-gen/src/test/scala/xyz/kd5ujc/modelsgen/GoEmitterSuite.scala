@@ -41,7 +41,7 @@ object GoEmitterSuite extends SimpleIOSuite {
   test("committed Go models match shared/schemas") {
     generated.flatMap { g =>
       compare(g.go, GoEmitter.DefaultRoot, SdkSources.Regenerate).map(
-        _.and(expect.same(32, g.go.size))
+        _.and(expect.same(33, g.go.size))
       )
     }
   }
@@ -74,6 +74,7 @@ object GoEmitterSuite extends SimpleIOSuite {
     "jlvm-errors",
     "store-errors",
     "proofs-errors",
+    "bloom-errors",
     "limits"
   )
 
@@ -171,7 +172,55 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("\tErr Inner\n")), "Err"))
       .and(expect(out.exists(_.contains("func (e OuterWrap) Unwrap() error {\n\treturn e.Err\n}")), "Unwrap"))
       .and(expect(out.exists(_.contains("return fmt.Sprintf(\"Bare (n: %v)\", e.N)")), "Error"))
-      .and(expect(out.exists(s => !s.contains("func EncodeOuter(")), "no codec"))
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "func EncodeOuter(x Outer, at core.Encoding) (core.Value, error) {\n\tinner, err := at.Nested()\n\tif err != nil {\n" +
+              "\t\treturn core.Value{}, err\n\t}\n\tswitch e := x.(type) {\n\tcase OuterWrap:\n" +
+              "\t\tf0, err := core.EncodeLiteralText(\"Wrap\", inner)\n\t\tif err != nil {\n\t\t\treturn core.Value{}, err\n\t\t}\n" +
+              "\t\tf1, err := EncodeInner(e.Err, inner)\n"
+            )
+          ),
+          "the encoder: the kind, then the fields"
+        )
+      )
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "\t\treturn inner.Record(core.Req(\"kind\", f0), core.Req(\"n\", f1))\n\t}\n\treturn core.Value{}, core.NoAlternative(\"Outer\")\n}"
+            )
+          ),
+          "a foreign type"
+        )
+      )
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "func DecodeOuter(v core.Value) (Outer, error) {\n\ti, err := core.KindOf(v, []string{\"Wrap\", \"Bare\"})\n" +
+              "\tif err != nil {\n\t\treturn nil, err\n\t}\n\tswitch i {\n\tcase 0:\n\t\tf, err := core.RecordFields(v, \"kind\", \"error\")\n"
+            )
+          ),
+          "the decoder, by kind"
+        )
+      )
+      .and(
+        expect(out.exists(_.contains("\tdefault:\n\t\tf, err := core.RecordFields(v, \"kind\", \"n\")\n")), "the last kind is the default")
+      )
+      .and(
+        expect(
+          go(
+            "k = \"x\" / \"y\"\ne-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"ks\": [1*3 k], \"p\": preview // \"kind\": \"B\" }\npreview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
+          )
+            .exists(o =>
+              o.contains("\tKs []K\n") && o.contains("core.VecOf[K]{Lo: 1, Hi: 3, Enc: EncodeK, Dec: DecodeK}.Encode(e.Ks, inner)") &&
+              o.contains("core.EncodePreview(e.P, inner)") && o.contains("core.Required(f, \"p\", core.DecodePreview)")
+            ),
+          "a bounded array (G1) and a preview"
+        )
+      )
       .and(
         expect(
           go("k-kind = \"A\" / \"B\"\nk = { \"kind\": \"A\", \"Kind\": text // \"kind\": \"B\" }\n").swap.exists {
@@ -256,11 +305,30 @@ object GoEmitterSuite extends SimpleIOSuite {
     expect(clash(SdkSources.generate(Vector("t" -> cddl))), "SDKs").and(expect(clash(Main.generate(Vector("t" -> cddl), "p")), "Scala"))
   }
 
-  pureTest("the generated test lists every model with a codec, and no error family") {
+  pureTest("the generated test lists every model with a codec, error families included") {
     val out = gen("t" -> "r = { \"x\": uint }\nk = \"a\" / \"b\"\ne-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\" // \"kind\": \"B\" }\n")
       .map(_.getOrElse(GoEmitter.RegistryPath, ""))
     expect(out.exists(_.contains("\t\tmodel(\"t:r\", t.DecodeR, t.EncodeR),")), out.map(identity).fixtureAt("the generated sources"))
       .and(expect(out.exists(_.contains("\t\tmodel(\"t:k\", t.DecodeK, t.EncodeK),")), "a text type"))
-      .and(expect(out.exists(s => !s.contains("t:e\"")), "no family"))
+      .and(expect(out.exists(_.contains("\t\tmodel(\"t:e\", t.DecodeE, t.EncodeE),")), "a family"))
+  }
+
+  pureTest("a family's codec functions are declarations too: a rule named like one is a name clash") {
+    expect.same(
+      Left(GenError.NameClash("t", "EncodeSampleError", Vector("encode-sample-error", "sample-error"))),
+      go("sample-error-kind = \"A\" / \"B\"\nsample-error = { \"kind\": \"A\" // \"kind\": \"B\" }\nencode-sample-error = uint\n")
+    )
+  }
+
+  pureTest("a choice decodes by the selector's index, its last alternative the default: no unknown index") {
+    val out = go("u = r / \"x\"\nr = { \"n\": uint }\n")
+    expect(
+      out.exists(
+        _.contains(
+          "\tswitch i {\n\tcase 0:\n\t\trec, err := DecodeR(v)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn rec, nil\n\tdefault:\n\t\treturn UX{}, nil\n\t}\n}"
+        )
+      ),
+      out.map(identity).fixtureAt("the generated sources")
+    ).and(expect(out.exists(s => !s.contains("UnknownAlternative")), "no unknown alternative"))
   }
 }

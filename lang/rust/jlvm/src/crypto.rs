@@ -7,6 +7,7 @@
 //! is the same: where the reference decodes something cryptographic before checking a later argument's kind (a sigma
 //! proposition, a Merkle proof), the backend is called at that point. Every backend failure is a `Crypto` error.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -17,7 +18,7 @@ use dilf4s_proofs::MAX_PROOF_WEIGHT;
 use dilf4s_proofs::merkle::MerkleError;
 use dilf4s_proofs::poseidon::PoseidonError;
 use dilf4s_proofs::poseidon::merkle::PoseidonMerkleError;
-use dilf4s_proofs::trie::TrieError;
+use dilf4s_proofs::trie::{TrieError, TrieKeyReason};
 use num_bigint::Sign;
 use num_traits::{Signed, ToPrimitive};
 
@@ -60,7 +61,7 @@ impl CryptoFailure {
     /// The `Crypto` reason of this failure, a refusal of the argument `role`.
     pub fn about(self, role: Role) -> CryptoReason {
         match self {
-            Self::Refused(cause) => CryptoReason::Refused { cause, role },
+            Self::Refused(cause) => CryptoReason::Refused { cause: Box::new(cause), role },
             Self::NoRecoveredKey => CryptoReason::NoRecoveredKey,
             Self::Rfc6962Leaf(k) => CryptoReason::Rfc6962Leaf(k),
         }
@@ -103,11 +104,15 @@ pub const MAX_FIXED_KEY_BYTES: u32 = dilf4s_core::generated::limits::as_u32::TRI
 pub const MAX_VARIABLE_KEY_BYTES: u32 = dilf4s_core::generated::limits::as_u32::TRIE_MAX_VARIABLE_KEY_BYTES;
 
 impl KeyMode {
-    fn admits(self, key: &[u8]) -> bool {
-        let n = u64::try_from(key.len()).unwrap_or(u64::MAX);
+    /// A key the mode admits, or the trie's refusal of its length, as the reference's `KeyMode.path` makes it.
+    fn check(self, key: &[u8]) -> core::result::Result<(), TrieKeyReason> {
+        let actual = u64::try_from(key.len()).unwrap_or(u64::MAX);
         match self {
-            Self::Fixed(b) => n == u64::from(b),
-            Self::Variable(max) => n <= u64::from(max),
+            Self::Fixed(b) if actual != u64::from(b) => Err(TrieKeyReason::FixedLength { bytes: u64::from(b), actual }),
+            Self::Variable(max) if actual > u64::from(max) => {
+                Err(TrieKeyReason::VariableLength { max_bytes: u64::from(max), actual })
+            }
+            Self::Fixed(_) | Self::Variable(_) => Ok(()),
         }
     }
 }
@@ -173,7 +178,8 @@ pub trait CryptoBackend {
     /// Poseidon over BN254 of 1 to 4 canonical 32-byte field elements: the 32-byte digest.
     fn poseidon(&self, inputs: &[&[u8]]) -> core::result::Result<Vec<u8>, CryptoFailure>;
     /// A Poseidon Merkle inclusion proof (canonical field elements, root-first) in a tree of the program's `depth`
-    /// (`1..=256`, which the JLVM has checked the siblings number): an index out of range for the depth is a failure.
+    /// (`1..=256`, which the JLVM has checked the siblings number and the index against): an index out of range for the
+    /// depth is a failure, refused before any element is decoded.
     fn pmt_verify(
         &self,
         root: &[u8],
@@ -412,7 +418,7 @@ fn fr(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
         Ok(b)
     } else {
         let cause = CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: x.bits() } };
-        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role }))
+        Err(JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(cause), role }))
     }
 }
 
@@ -439,8 +445,9 @@ fn poseidon(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value
 }
 
 /// `pmt_verify [root, leaf, index, [siblings, root-first], depth]`. The depth is the program's, never the proof's: it
-/// is in `1..=256` (`Depth`), and the path has exactly that many siblings (`DepthMismatch`), both checked before any
-/// sibling is decoded (zk.md section 4).
+/// is in `1..=256` (`Depth`), the path has exactly that many siblings (`DepthMismatch`), and the index is in
+/// `[0, 2^depth)` (`Position`), all checked before any sibling is decoded (zk.md section 4, conformance.md's decoding
+/// order).
 fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let [root_v, leaf_v, index_v, siblings_v, depth_v] = args else {
         return Err(JlvmError::arity(op, ArgumentCount::Exactly(5), args.len()));
@@ -457,7 +464,7 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
         return Err(JlvmError::expected(op, Role::Depth, &[ValueKind::Int], depth_v));
     };
     let refused = |error: PoseidonMerkleError, role: Role| {
-        JlvmError::crypto(op, CryptoReason::Refused { cause: CryptoCause::PoseidonMerkle { error }, role })
+        JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(CryptoCause::PoseidonMerkle { error }), role })
     };
     // decided on the borrowed integer, never rendered beyond 64 bits: a depth outside i64 is reported saturated
     let depth = match depth_i.to_usize() {
@@ -475,6 +482,15 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
                 actual: u64::try_from(count).unwrap_or(u64::MAX),
             },
             Role::Siblings,
+        ));
+    }
+    // the index against the program's depth, an argument's O(1) check, before any sibling is decoded; by its cached
+    // bit length, never its digits
+    let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
+    if index.is_negative() || index.bit_length() > depth_bits {
+        return Err(refused(
+            PoseidonMerkleError::Position { position_bits: index.bit_length(), depth: depth_bits },
+            Role::Index,
         ));
     }
     let siblings =
@@ -519,7 +535,9 @@ fn digest(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     // a digest of the wrong length is the hash family's refusal, as the reference's `Digest.fromBytes` makes it
     match dilf4s_core::hash::Digest::<dilf4s_core::hash::Sha256>::from_slice(b) {
         Ok(_) => Ok(b),
-        Err(error) => Err(JlvmError::crypto(op, CryptoReason::Refused { cause: CryptoCause::Hash { error }, role })),
+        Err(error) => {
+            Err(JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(CryptoCause::Hash { error }), role }))
+        }
     }
 }
 
@@ -562,7 +580,7 @@ fn claims<'a>(op: Op, too_large: fn(u64) -> CryptoCause, values: impl IntoIterat
     if total > MAX_PROOF_WEIGHT {
         return Err(JlvmError::crypto(
             op,
-            CryptoReason::Refused { cause: too_large(MAX_PROOF_WEIGHT), role: Role::Argument },
+            CryptoReason::Refused { cause: Box::new(too_large(MAX_PROOF_WEIGHT)), role: Role::Argument },
         ));
     }
     Ok(())
@@ -649,14 +667,10 @@ fn key_path(op: Op, m: KeyMode, v: &Value) -> Result<&[u8]> {
         Value::Bytes(b) => b,
         other => return Err(JlvmError::expected(op, Role::Key, &[ValueKind::Bytes], other)),
     };
-    if m.admits(b) {
-        Ok(b)
-    } else {
-        // the trie's refusal of a key its mode does not admit, as the reference's `KeyMode.path` makes it
-        let reason = alloc::format!("a key invalid for the mode {m:?}: {} bytes", b.len());
-        let cause = CryptoCause::Trie { error: TrieError::InvalidKey { reason } };
-        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Key }))
-    }
+    m.check(b).map(|()| &b[..]).map_err(|reason| {
+        let cause = Box::new(CryptoCause::Trie { error: TrieError::InvalidKey { reason } });
+        JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Key })
+    })
 }
 
 /// Claimed entries: `[key, value]` pairs with a value, keys valid for the mode.

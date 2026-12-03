@@ -197,7 +197,7 @@ fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, Strin
         .iter()
         .map(|w| match w {
             Warning::AmbiguousPath(p) => {
-                let length = u64::try_from(p.length()).map_err(|_| "a preview length past u64".to_owned())?;
+                let length = p.length();
                 Value::array(vec![Value::text(p.head()), Value::int(length)]).map_err(|e| e.to_string())
             }
         })

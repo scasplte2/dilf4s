@@ -15,10 +15,9 @@
 mod gf2_192;
 
 use alloc::boxed::Box;
-use alloc::format;
-use alloc::string::String;
 use alloc::vec::Vec;
 
+use dilf4s_core::codec::kind_of_value;
 use dilf4s_core::hash::{Blake2b256, Hasher as _};
 use dilf4s_core::{Map, Value};
 use k256::elliptic_curve::Group;
@@ -30,7 +29,7 @@ use k256::elliptic_curve::subtle::Choice;
 use k256::{AffinePoint, FieldBytes, ProjectivePoint, Scalar, U256};
 
 use self::gf2_192::{Gf2_192, evaluate};
-use crate::error::SigmaError;
+use crate::error::{GroupDecodeReason, SigmaError, SigmaPointRole, SigmaPropositionReason, SigmaPropositionType};
 use crate::util::{SECP256K1_P, be_less_than};
 
 /// Bytes of a challenge: 192-bit soundness.
@@ -93,11 +92,11 @@ impl Eq for Element {}
 
 /// A group element from its canonical encoding (section 1); `None` is the identity. Only canonical encodings decode:
 /// 33 bytes, prefix `02` or `03` with `x` below the field modulus and on the curve, or 33 zero bytes.
-fn decode_element(what: &'static str, bytes: &[u8]) -> Result<Option<Element>, SigmaError> {
-    let invalid = |reason: String| SigmaError::InvalidPoint { what: what.into(), reason };
-    let encoded: Encoded = bytes
-        .try_into()
-        .map_err(|_| invalid(format!("a group element is {ELEMENT_LENGTH} bytes, got {}", bytes.len())))?;
+fn decode_element(role: SigmaPointRole, bytes: &[u8]) -> Result<Option<Element>, SigmaError> {
+    let invalid = |reason: GroupDecodeReason| SigmaError::InvalidPoint { role, reason };
+    let encoded: Encoded = bytes.try_into().map_err(|_| {
+        invalid(GroupDecodeReason::Width { expected: length(ELEMENT_LENGTH), actual: length(bytes.len()) })
+    })?;
     if encoded == IDENTITY {
         return Ok(None);
     }
@@ -105,23 +104,28 @@ fn decode_element(what: &'static str, bytes: &[u8]) -> Result<Option<Element>, S
     let y_is_odd = match prefix {
         0x02 => 0,
         0x03 => 1,
-        _ => return Err(invalid("a group element is compressed: prefix 02 or 03".into())),
+        _ => return Err(invalid(GroupDecodeReason::InvalidPrefix { actual: u32::from(prefix) })),
     };
     if !be_less_than(&x, &SECP256K1_P) {
-        return Err(invalid("not a point of secp256k1: x is not below the field modulus".into()));
+        return Err(invalid(GroupDecodeReason::CoordinateRange));
     }
     let point: Option<AffinePoint> = AffinePoint::decompress(&FieldBytes::from(x), Choice::from(y_is_odd)).into();
-    let point = point.ok_or_else(|| invalid("not a point of secp256k1".into()))?;
+    let point = point.ok_or(invalid(GroupDecodeReason::NotOnCurve))?;
     if encode(&ProjectivePoint::from(point)) != encoded {
-        return Err(invalid("not the canonical encoding of a point".into()));
+        return Err(invalid(GroupDecodeReason::NonCanonicalEncoding));
     }
     Ok(Some(Element { bytes: encoded, point }))
 }
 
+/// A length or bound as an error holds it.
+fn length(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
 /// A statement point is never the identity: `dlog(O)` holds for `w = 0`, so anyone could prove it, and likewise a
 /// tuple with `u` or `v` the identity; an identity base proves nothing.
-fn statement_point(what: &str, decoded: Option<Element>) -> Result<Element, SigmaError> {
-    decoded.ok_or_else(|| invalid(format!("{what} is the identity, for which anyone can prove knowledge (w = 0)")))
+fn statement_point(role: SigmaPointRole, decoded: Option<Element>) -> Result<Element, SigmaError> {
+    decoded.ok_or(invalid(SigmaPropositionReason::Identity { role }))
 }
 
 /// 33 bytes: SEC1 compressed, or 33 zero bytes for the identity (Ergo's encoding, not SEC1's single zero byte).
@@ -135,12 +139,16 @@ fn encode(point: &ProjectivePoint) -> Encoded {
     out
 }
 
-fn invalid(reason: impl Into<String>) -> SigmaError {
-    SigmaError::InvalidProposition { reason: reason.into() }
+const fn invalid(reason: SigmaPropositionReason) -> SigmaError {
+    SigmaError::InvalidProposition { reason }
 }
 
 fn too_wide() -> SigmaError {
-    invalid(format!("a connective has at most {MAX_CHILDREN} children"))
+    invalid(SigmaPropositionReason::Children { max: length(MAX_CHILDREN) })
+}
+
+fn too_many_leaves() -> SigmaError {
+    invalid(SigmaPropositionReason::Leaves { max: length(MAX_LEAVES) })
 }
 
 /// One node of a proposition, in pre-order: a connective is followed by its `n` children's subtrees.
@@ -166,18 +174,18 @@ fn close(kind: &Connective, n: usize, child_depth: usize, leaves: usize) -> Resu
     if let Connective::Threshold(k) = kind
         && !usize::try_from(*k).is_ok_and(|k| (1..=n).contains(&k))
     {
-        return Err(invalid(format!("a threshold needs 1 <= k <= {n} children, got k = {k}")));
+        return Err(invalid(SigmaPropositionReason::Threshold { k: *k, children: length(n) }));
     }
     if n == 0 {
-        return Err(invalid("a connective needs at least one child: an empty one holds for anyone"));
+        return Err(invalid(SigmaPropositionReason::EmptyChildren));
     }
     let n = u8::try_from(n).map_err(|_| too_wide())?;
     let depth = child_depth.saturating_add(1);
     if depth > MAX_DEPTH {
-        return Err(invalid(format!("a proposition nests at most {MAX_DEPTH} deep")));
+        return Err(invalid(SigmaPropositionReason::Depth { max: length(MAX_DEPTH) }));
     }
     if leaves > MAX_LEAVES {
-        return Err(invalid(format!("a proposition has at most {MAX_LEAVES} leaves")));
+        return Err(too_many_leaves());
     }
     let header = match kind {
         Connective::And => Node::And(n),
@@ -203,20 +211,24 @@ impl Proposition {
 
     /// Knowledge of `w` with `pk = w·G`. `pk` is a canonical, non-identity group element.
     pub fn dlog(pk: &[u8]) -> Result<Self, SigmaError> {
-        let pk = statement_point("pk", decode_element("pk", pk)?)?;
+        let pk = statement_point(SigmaPointRole::Pk, decode_element(SigmaPointRole::Pk, pk)?)?;
         Ok(Self::leaf(Node::Dlog(Box::new(pk))))
     }
 
     /// Knowledge of `w` with `u = w·g` and `v = w·h`. Each point is a canonical, non-identity group element; all four
     /// are decoded before any is checked against the identity, as the reference does.
     pub fn dh_tuple(g: &[u8], h: &[u8], u: &[u8], v: &[u8]) -> Result<Self, SigmaError> {
-        let (g, h, u, v) =
-            (decode_element("g", g)?, decode_element("h", h)?, decode_element("u", u)?, decode_element("v", v)?);
+        let (g, h, u, v) = (
+            decode_element(SigmaPointRole::G, g)?,
+            decode_element(SigmaPointRole::H, h)?,
+            decode_element(SigmaPointRole::U, u)?,
+            decode_element(SigmaPointRole::V, v)?,
+        );
         Ok(Self::leaf(Node::DhTuple(Box::new([
-            statement_point("g", g)?,
-            statement_point("h", h)?,
-            statement_point("u", u)?,
-            statement_point("v", v)?,
+            statement_point(SigmaPointRole::G, g)?,
+            statement_point(SigmaPointRole::H, h)?,
+            statement_point(SigmaPointRole::U, u)?,
+            statement_point(SigmaPointRole::V, v)?,
         ]))))
     }
 
@@ -258,7 +270,7 @@ impl Proposition {
     /// passes it is at most [`MAX_WEIGHT`] of logical size, of which at most [`MAX_LEAVES`] leaves are decoded.
     pub fn from_value(value: &Value) -> Result<Self, SigmaError> {
         if value.weight() > MAX_WEIGHT {
-            return Err(invalid(format!("a proposition weighs at most {MAX_WEIGHT}")));
+            return Err(invalid(SigmaPropositionReason::Weight { max: MAX_WEIGHT }));
         }
         let mut nodes = Vec::new();
         let mut stack: Vec<Open<'_>> = Vec::new();
@@ -357,77 +369,101 @@ enum Decoded<'a> {
 /// [`MAX_CHILDREN`], with its children still to decode.
 fn decode_node(value: &Value, leaves: usize) -> Result<Decoded<'_>, SigmaError> {
     let Value::Map(m) = value else {
-        return Err(invalid("a proposition is an object"));
+        return Err(invalid(SigmaPropositionReason::ExpectedObject));
     };
-    let point = |k: &'static str| match m.get(k) {
-        Some(Value::Bytes(b)) => decode_element(k, b),
-        _ => Err(invalid(format!("{k} must be bytes"))),
+    let point = |role: SigmaPointRole| match m.get(key(role)) {
+        Some(Value::Bytes(b)) => decode_element(role, b),
+        other => Err(invalid(SigmaPropositionReason::PointBytes { role, actual: other.map(kind_of_value) })),
     };
     let children = || match m.get("children") {
         Some(Value::Array(a)) if a.items().len() > MAX_CHILDREN => Err(too_wide()),
         Some(Value::Array(a)) => Ok(a.items()),
-        _ => Err(invalid("children must be an array")),
+        _ => Err(invalid(SigmaPropositionReason::ChildrenArray)),
     };
-    let one_more_leaf = || {
-        if leaves < MAX_LEAVES {
-            Ok(())
-        } else {
-            Err(invalid(format!("a proposition has at most {MAX_LEAVES} leaves")))
-        }
-    };
+    let one_more_leaf = || if leaves < MAX_LEAVES { Ok(()) } else { Err(too_many_leaves()) };
     let ty = match m.get("type") {
-        Some(Value::Text(t)) => t.as_str(),
-        _ => "",
+        Some(Value::Text(t)) => proposition_type(t.as_str()),
+        _ => None,
+    };
+    let Some(ty) = ty else {
+        return Err(invalid(SigmaPropositionReason::UnknownType));
     };
     match ty {
-        "dlog" => {
-            fields(m, ty, &["pk"])?;
+        SigmaPropositionType::Dlog => {
+            fields(m, ty, &[key(SigmaPointRole::Pk)])?;
             one_more_leaf()?;
-            let pk = point("pk")?;
-            Ok(Decoded::Leaf(Node::Dlog(Box::new(statement_point("pk", pk)?))))
+            let pk = point(SigmaPointRole::Pk)?;
+            Ok(Decoded::Leaf(Node::Dlog(Box::new(statement_point(SigmaPointRole::Pk, pk)?))))
         }
-        "dhtuple" => {
-            fields(m, ty, &["g", "h", "u", "v"])?;
+        SigmaPropositionType::Dhtuple => {
+            let roles = [SigmaPointRole::G, SigmaPointRole::H, SigmaPointRole::U, SigmaPointRole::V];
+            fields(m, ty, &roles.map(key))?;
             one_more_leaf()?;
-            let (g, h, u, v) = (point("g")?, point("h")?, point("u")?, point("v")?);
+            let [g, h, u, v] = roles;
+            let (pg, ph, pu, pv) = (point(g)?, point(h)?, point(u)?, point(v)?);
             Ok(Decoded::Leaf(Node::DhTuple(Box::new([
-                statement_point("g", g)?,
-                statement_point("h", h)?,
-                statement_point("u", u)?,
-                statement_point("v", v)?,
+                statement_point(g, pg)?,
+                statement_point(h, ph)?,
+                statement_point(u, pu)?,
+                statement_point(v, pv)?,
             ]))))
         }
-        "and" => {
+        SigmaPropositionType::And => {
             fields(m, ty, &["children"])?;
             Ok(Decoded::Connective(Connective::And, children()?))
         }
-        "or" => {
+        SigmaPropositionType::Or => {
             fields(m, ty, &["children"])?;
             Ok(Decoded::Connective(Connective::Or, children()?))
         }
-        "threshold" => {
+        SigmaPropositionType::Threshold => {
             fields(m, ty, &["k", "children"])?;
             let k = match m.get("k") {
                 Some(Value::Int(k)) => i32::try_from(k).ok(),
                 _ => None,
             }
-            .ok_or_else(|| invalid("k must be an integer"))?;
+            .ok_or(invalid(SigmaPropositionReason::ThresholdInteger))?;
             Ok(Decoded::Connective(Connective::Threshold(i64::from(k)), children()?))
         }
-        _ => Err(invalid("a proposition's type is dlog, dhtuple, and, or or threshold")),
+    }
+}
+
+/// The field of a leaf's map holding the statement point `role`.
+const fn key(role: SigmaPointRole) -> &'static str {
+    match role {
+        SigmaPointRole::Pk => "pk",
+        SigmaPointRole::G => "g",
+        SigmaPointRole::H => "h",
+        SigmaPointRole::U => "u",
+        SigmaPointRole::V => "v",
+    }
+}
+
+/// A node's `type`, when it is one of the five.
+fn proposition_type(text: &str) -> Option<SigmaPropositionType> {
+    match text {
+        "dlog" => Some(SigmaPropositionType::Dlog),
+        "dhtuple" => Some(SigmaPropositionType::Dhtuple),
+        "and" => Some(SigmaPropositionType::And),
+        "or" => Some(SigmaPropositionType::Or),
+        "threshold" => Some(SigmaPropositionType::Threshold),
+        _ => None,
     }
 }
 
 /// Exactly `type` and `keys`: a field outside its type's row is an error, so the encoding is canonical.
-fn fields(m: &Map, ty: &str, keys: &[&str]) -> Result<(), SigmaError> {
+fn fields(m: &Map, ty: SigmaPropositionType, keys: &[&str]) -> Result<(), SigmaError> {
     let exact = m.len() == keys.len().saturating_add(1) && keys.iter().all(|k| m.get(k).is_some());
-    if exact { Ok(()) } else { Err(invalid(format!("{ty} takes exactly the fields {}", keys.join(", ")))) }
+    if exact {
+        Ok(())
+    } else {
+        Err(invalid(SigmaPropositionReason::Fields { proposition: ty, count: length(m.len()) }))
+    }
 }
 
 /// A proof of `actual` bytes where the proposition fixes `expected`.
 fn proof_length(expected: usize, actual: usize) -> SigmaError {
-    let bytes = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-    SigmaError::ProofLength { expected: bytes(expected), actual: bytes(actual) }
+    SigmaError::ProofLength { expected: length(expected), actual: length(actual) }
 }
 
 /// The proof, read front to back.
@@ -636,18 +672,35 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests fail by panicking")]
 
     use super::{IDENTITY, decode_element, encode};
+    use crate::error::{GroupDecodeReason, SigmaError, SigmaPointRole};
     use k256::ProjectivePoint;
 
     #[test]
     fn the_identity_encodes_as_33_zero_bytes_and_decodes_from_them() {
         assert_eq!(encode(&ProjectivePoint::IDENTITY), IDENTITY);
-        assert_eq!(decode_element("p", &IDENTITY).unwrap(), None);
+        assert_eq!(decode_element(SigmaPointRole::Pk, &IDENTITY).unwrap(), None);
     }
 
     #[test]
     fn the_generator_round_trips() {
         let g = encode(&ProjectivePoint::GENERATOR);
         assert_eq!(g[0], 0x02);
-        assert_eq!(decode_element("p", &g).unwrap().unwrap().bytes, g);
+        assert_eq!(decode_element(SigmaPointRole::Pk, &g).unwrap().unwrap().bytes, g);
+    }
+
+    /// Each check of sigma.md section 1, in its order, refuses with its own reason and the point's role.
+    #[test]
+    fn each_decoding_check_names_its_reason_and_role() {
+        let refused = |bytes: &[u8]| decode_element(SigmaPointRole::V, bytes).map(|_| ());
+        let invalid = |reason| Err(SigmaError::InvalidPoint { role: SigmaPointRole::V, reason });
+        let mut x = [0xffu8; 33];
+        assert_eq!(refused(&x[..32]), invalid(GroupDecodeReason::Width { expected: 33, actual: 32 }));
+        assert_eq!(refused(&x), invalid(GroupDecodeReason::InvalidPrefix { actual: 0xff }));
+        x[0] = 0x03;
+        assert_eq!(refused(&x), invalid(GroupDecodeReason::CoordinateRange));
+        let mut five = [0u8; 33];
+        five[0] = 0x02;
+        five[32] = 5;
+        assert_eq!(refused(&five), invalid(GroupDecodeReason::NotOnCurve));
     }
 }

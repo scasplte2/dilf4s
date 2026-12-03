@@ -21,6 +21,28 @@ object SchemaFeaturesSuite extends FunSuite {
       SdkSources.generate(Vector("t" -> cddl)).map(s => (s.rust.toMap.getOrElse("t.rs", ""), s.typescript.toMap.getOrElse("t.ts", "")))
     ).mapN { case (scala, (rust, ts)) => Out(scala, rust, ts) }
 
+  /** The sources of module `module`, in Scala, Rust and TypeScript, from `modules` generated together. */
+  private def genModules(module: String, modules: (String, String)*): Either[GenError, Out] =
+    (
+      Main.generate(modules.toVector, "p").map(_.toMap.getOrElse(module, "")),
+      SdkSources
+        .generate(modules.toVector)
+        .map(s =>
+          (
+            s.rust.toMap.getOrElse(s"${CanonicalEmitter.packageSegment(module)}.rs", ""),
+            s.typescript.toMap.getOrElse(s"${CanonicalEmitter.packageSegment(module)}.ts", "")
+          )
+        )
+    ).mapN { case (scala, (rust, ts)) => Out(scala, rust, ts) }
+
+  /** The profile refusal of `modules` with the rule it names: Scala's, when the SDKs refuse them the same way. */
+  private def refusal(modules: (String, String)*): Option[(String, ProfileRefusal)] = {
+    def of(e: Either[GenError, ?]) =
+      e.swap.toOption.collect { case GenError.Unsupported(rule, UnsupportedFeature.OutsideProfile(r)) => rule -> r }
+    val scala = of(Main.generate(modules.toVector, "p"))
+    scala.filter(_ => scala == of(SdkSources.generate(modules.toVector)))
+  }
+
   private def outside(e: Either[GenError, ?]): Boolean =
     e.swap.exists { case GenError.Unsupported(_, UnsupportedFeature.OutsideProfile(_)) => true; case _ => false }
 
@@ -154,7 +176,8 @@ object SchemaFeaturesSuite extends FunSuite {
           "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub enum Site {\n    /// The text `var`.\n    Var,\n    /// A [`Op`].\n    Op(Op),\n}"
         )
       )
-      .and(has(out, _.rust, "c::Alternative::Text(1) => Ok(Self::Op(Op::Not)),"))
+      .and(has(out, _.rust, "            1 => Ok(Self::Op(Op::Not)),"))
+      .and(has(out, _.rust, "            _ => Ok(Self::Op(Op::Some)),"))
       .and(has(out, _.rust, "            Self::Var => f.write_str(\"var\"),\n            Self::Op(a) => core::fmt::Display::fmt(a, f),"))
       .and(has(out, _.ts, "export type Op =\n  /** Negation. */\n  | \"!\"\n  | \"===\"\n  | \"sha3_256\"\n  | \"some\";"))
       .and(has(out, _.ts, "export type Site = \"var\" | Op;"))
@@ -194,8 +217,9 @@ object SchemaFeaturesSuite extends FunSuite {
 
   test("an error family's field may hold another error family, never itself; a wide integer stays exact") {
     val out = gen(nested)
-    has(out, _.scala, "final case class P(cause: Inner) extends Outer")
-      .and(has(out, _.scala, "final case class Q(maybe: Option[Inner], tag: BigInt) extends Outer"))
+    has(out, _.scala, "final case class P(cause: p.t.Inner) extends Outer")
+      .and(has(out, _.scala, "final case class Q(maybe: Option[p.t.Inner], tag: BigInt) extends Outer"))
+      .and(has(out, _.scala, "Codec.field(\"cause\", Codec.defer(p.t.Inner.codec), a.cause)"))
       .and(has(out, _.rust, "        cause: Inner,"))
       .and(has(out, _.rust, "Self::P { cause: a0 } => write!(f, \"P (cause: {a0:?})\"),"))
       .and(has(out, _.ts, "| { readonly kind: \"P\"; readonly cause: Inner }"))
@@ -211,7 +235,135 @@ object SchemaFeaturesSuite extends FunSuite {
           "two families holding each other"
         )
       )
-      .and(expect(refused(nested + "r = { \"e\": inner }\n"), "a family in a wire type"))
+      .and(
+        expect.same(
+          Some("t:r"  -> ProfileRefusal.ErrorFamilyInField(QName("t", "inner"))),
+          refusal("t" -> (nested + "r = { \"e\": inner }\n"))
+        )
+      )
+  }
+
+  private val bounded =
+    "k = \"x\" / \"y\"\n" +
+    "e-kind = \"A\" / \"B\"\n" +
+    "e = { \"kind\": \"A\", \"ks\": [1*3 k], ? \"ns\": [0*2 uint .le 7] // \"kind\": \"B\", \"ps\": [0*2 preview] }\n" +
+    "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
+
+  test("an error's array with a finite maximum is a collection in every language (G1); an unbounded one is refused") {
+    val out = gen(bounded)
+    def family(field: String) = "k = \"x\" / \"y\"\ne-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", " + field + " // \"kind\": \"B\" }\n"
+    has(out, _.scala, "final case class A(ks: Vector[p.t.K], ns: Option[Vector[Int]]) extends E")
+      .and(has(out, _.scala, "Codec.field(\"ks\", Codec.vector(Codec.defer(p.t.K.codec), 1, Some(3)), a.ks)"))
+      .and(has(out, _.scala, "final case class B(ps: Vector[xyz.kd5ujc.core.canonical.Preview]) extends E"))
+      .and(has(out, _.rust, "        ks: Vec<K>,"))
+      .and(has(out, _.rust, "        ns: Option<Vec<u32>>,"))
+      .and(has(out, _.rust, "Self::A { ks: a0, ns: a1 } => write!(f, \"A (ks: {a0:?}, ns: {a1:?})\"),"))
+      .and(has(out, _.rust, "c::field(\"ps\", &c::VecOf { element: c::Previewed, min: 0, max: Some(2) }, a0, inner)?,"))
+      .and(has(out, _.ts, "| { readonly kind: \"A\"; readonly ks: readonly K[]; readonly ns?: readonly number[] }"))
+      .and(has(out, _.ts, "ns: c.optional(\"ns\", c.vector(c.safeInteger(0n, 7n), 0, 2))"))
+      .and(has(out, _.ts, "ps: c.required(\"ps\", c.vector(c.preview, 0, 2))"))
+      .and(has(out, _.ts, "import type { Preview } from \"../preview.js\";"))
+      .and(
+        has(
+          gen(family("\"one\": [1*1 k], \"opt\": [0*1 k], \"bare\": [k], \"maybe\": [? k]")),
+          _.scala,
+          "final case class A(one: Vector[p.t.K], opt: Vector[p.t.K], bare: Vector[p.t.K], maybe: Vector[p.t.K]) extends E"
+        )
+      )
+      .and(expect.same(Some("t:e" -> ProfileRefusal.UnboundedErrorArray), refusal("t" -> family("\"ks\": [* k]"))))
+      .and(expect.same(Some("t:e" -> ProfileRefusal.UnboundedErrorArray), refusal("t" -> family("\"ks\": [+ k]"))))
+      .and(expect.same(Some("t:e" -> ProfileRefusal.UnboundedErrorArray), refusal("t" -> family("\"ks\": [1* k]"))))
+      .and(
+        expect.same(
+          Some("t:a"  -> ProfileRefusal.NestedError(QName("t", "a"), QName("t", "a"))),
+          refusal("t" -> "a-kind = \"A\" / \"Z\"\na = { \"kind\": \"A\", \"xs\": [0*2 a] // \"kind\": \"Z\" }\n")
+        )
+      )
+      .and(
+        expect.same(
+          // a vector schema may alias a family, so a cycle may run through aliases
+          Some("t-vectors:a" -> ProfileRefusal.NestedError(QName("t-vectors", "b"), QName("t-vectors", "a"))),
+          refusal(
+            "t-vectors" -> ("a-kind = \"A\" / \"Z\"\na = { \"kind\": \"A\", \"xs\": [0*2 b-alias] // \"kind\": \"Z\" }\nb-alias = b\n" +
+            "b-kind = \"B\" / \"W\"\nb = { \"kind\": \"B\", \"ys\": a-items // \"kind\": \"W\" }\na-items = [0*2 a-alias]\na-alias = a\n")
+          )
+        )
+      )
+  }
+
+  private val failure =
+    "failure-kind = \"Bad\" / \"Gone\"\n" +
+    "failure = { \"kind\": \"Bad\", \"n\": uint .le 5, ? \"p\": preview, \"h\": text .regexp \"([0-9a-f]{2})*\" // \"kind\": \"Gone\" }\n" +
+    "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
+
+  test("only a vector schema holds a family in a wire type, through any other schema's rules too") {
+    val row = failure + "row = { \"error\": failure, \"errors\": [0*2 failure], \"named\": { * text => failure } }\n"
+    val out = genModules("t-vectors", "t-vectors" -> row)
+    def through(b: String) = refusal("a-vectors" -> row, "b" -> s";# import a-vectors as v\n$b")
+    val reached = ProfileRefusal.ErrorFamilyReached(QName("a-vectors", "failure"))
+    has(out, _.scala, "final case class Row(error: Failure, errors: Vector[Failure], named: CanonicalEntries[Failure])")
+      .and(has(out, _.scala, "Codec.field(\"error\", Codec.defer(Failure.codec), a.error)"))
+      .and(has(out, _.rust, "    pub error: Failure,"))
+      .and(has(out, _.rust, "c::field(\"error\", &c::ModelOf::<Failure>::NEW, &self.error, inner)?,"))
+      .and(has(out, _.ts, "  error: c.required(\"error\", c.defer(() => Failure)),"))
+      .and(expect.same(Some("t:row" -> ProfileRefusal.ErrorFamilyInField(QName("t", "failure"))), refusal("t" -> row)))
+      .and(expect.same(Some("b:wrap" -> reached), through("wrap = { \"row\": v.row }\n")))
+      .and(expect.same(Some("b:again" -> reached), through("again = [* v.row]\n")))
+      .and(expect.same(Some("b:either" -> reached), through("either = v.row / \"none\"\n")))
+      .and(
+        expect.same(
+          Some("t-vectors:failure" -> ProfileRefusal.NonMapAlternative),
+          refusal("t-vectors"      -> (failure + "outcome = \"accepted\" / failure\n"))
+        )
+      )
+  }
+
+  test("a vector schema refuses a family holding free text, at any depth, by the family, kind and field holding it") {
+    val inner = "inner-kind = \"I\" / \"J\"\ninner = { \"kind\": \"I\", \"why\": why // \"kind\": \"J\" }\nwhy = text .size (0..10)\n"
+    val outer = "outer-kind = \"O\" / \"P\"\nouter = { \"kind\": \"O\", \"n\": uint // \"kind\": \"P\", \"cause\": inner }\n"
+    expect
+      .same(
+        Some("t-vectors:row" -> ProfileRefusal.FreeTextInVector(QName("t-vectors", "e"), "A", "what")),
+        refusal("t-vectors"  -> "e-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\", \"what\": text // \"kind\": \"B\" }\nrow = { \"e\": e }\n")
+      )
+      .and(
+        expect.same(
+          Some("t-vectors:row" -> ProfileRefusal.FreeTextInVector(QName("t-vectors", "inner"), "I", "why")),
+          refusal("t-vectors"  -> (inner + outer + "row = { \"e\": outer }\n"))
+        )
+      )
+      .and(
+        expect.same(
+          Some("t-vectors:row" -> ProfileRefusal.FreeTextInVector(QName("t-vectors", "e"), "B", "ws")),
+          refusal("t-vectors"  -> "e-kind = \"A\" / \"B\"\ne = { \"kind\": \"A\" // \"kind\": \"B\", \"ws\": [0*2 text] }\nrow = [* e]\n")
+        )
+      )
+      .and(
+        expect(
+          genModules("t-vectors", "t-vectors" -> (failure + "row = { \"e\": failure }\n")).isRight,
+          "a preview and a pattern are no free text"
+        )
+      )
+  }
+
+  test("Scala names a family's core types in full, so a kind may be named like one; other reserved names stay refused") {
+    val out = gen("x-kind = \"Canonical\" / \"Other\"\nx = { \"kind\": \"Canonical\", \"n\": uint .le 3 // \"kind\": \"Other\" }\n")
+    has(out, _.scala, "final case class Canonical(n: Int) extends X")
+      .and(has(out, _.scala, "  given xyz.kd5ujc.core.canonical.Canonical[X] = codec.canonical"))
+      .and(has(out, _.scala, "      case a: X.Canonical =>"))
+      .and(has(out, _.scala, "import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}\n"))
+      .and(
+        expect(
+          Main
+            .generate(Vector("t" -> "x-kind = \"String\" / \"Other\"\nx = { \"kind\": \"String\" // \"kind\": \"Other\" }\n"), "p")
+            .swap
+            .exists {
+              case GenError.ReservedName("t:x", Language.Scala, "String") => true
+              case _                                                      => false
+            },
+          "a kind named String"
+        )
+      )
   }
 
   test("Rust lifts a family into the one kind that is only that family; never two kinds' family, or an optional one") {

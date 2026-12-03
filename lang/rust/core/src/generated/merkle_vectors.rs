@@ -68,9 +68,8 @@ impl c::Model for MerkleProofKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["inclusion", "consistency"])? {
-            c::Alternative::Text(0) => Ok(Self::Inclusion),
-            c::Alternative::Text(1) => Ok(Self::Consistency),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Inclusion),
+            _ => Ok(Self::Consistency),
         }
     }
 }

@@ -3,6 +3,17 @@ import * as c from "../codec.js";
 import type { Preview } from "../preview.js";
 
 /**
+ * `digest-hex` (`shared/schemas/hash-errors.cddl`).
+ *
+ * A digest as a refusal names it: its full lowercase hex, never truncated and with no `0x`. A digest is at most 64
+ * bytes, the widest output of `hash-algorithm` (SHA-512, SHA3-512, BLAKE2b-512), and a digest of another width is
+ * refused before a refusal names it (conformance.md section 5, "Decoding order"), so this is at most 128 characters.
+ */
+export type DigestHex = string;
+
+export const DigestHex: c.Codec<DigestHex> = c.sizedMatching("([0-9a-f]{2})*", 0, 128);
+
+/**
  * `expansion-refusal` (`shared/schemas/hash-errors.cddl`).
  *
  * Why `expand_message_xmd` (RFC 9380 section 5.3.1) is refused, checked in this order: "emptyDst" (the domain
@@ -50,6 +61,14 @@ export type HashError =
   | { readonly kind: "InvalidDomainTag"; readonly tag: Preview }
   | { readonly kind: "InvalidExpansion"; readonly refusal: ExpansionRefusal; readonly algorithm: HashAlgorithm; readonly limit: number }
   | { readonly kind: "UnknownAlgorithm"; readonly name: Preview };
+
+export const HashError: c.Codec<HashError> = c.family<HashError>("HashError", {
+  InvalidLength: c.record<Extract<HashError, { readonly kind: "InvalidLength" }>>({ kind: c.required("kind", c.literalText("InvalidLength")), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidHex: c.record<Extract<HashError, { readonly kind: "InvalidHex" }>>({ kind: c.required("kind", c.literalText("InvalidHex")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidDomainTag: c.record<Extract<HashError, { readonly kind: "InvalidDomainTag" }>>({ kind: c.required("kind", c.literalText("InvalidDomainTag")), tag: c.required("tag", c.preview) }),
+  InvalidExpansion: c.record<Extract<HashError, { readonly kind: "InvalidExpansion" }>>({ kind: c.required("kind", c.literalText("InvalidExpansion")), refusal: c.required("refusal", c.defer(() => ExpansionRefusal)), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  UnknownAlgorithm: c.record<Extract<HashError, { readonly kind: "UnknownAlgorithm" }>>({ kind: c.required("kind", c.literalText("UnknownAlgorithm")), name: c.required("name", c.preview) }),
+});
 
 /** `hash-error-kind` (`shared/schemas/hash-errors.cddl`). */
 export type HashErrorKind = "InvalidLength" | "InvalidHex" | "InvalidDomainTag" | "InvalidExpansion" | "UnknownAlgorithm";

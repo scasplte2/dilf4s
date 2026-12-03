@@ -5,6 +5,8 @@ Crypto error's `cause` (its family and that family's kind) are normative (jlvm.m
 fields and `required` are not.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 
@@ -195,7 +197,7 @@ class Crypto:
         message: What was wrong.
         cause: The typed refusal of the cryptographic family the operation called, when one refused (normative by its
             family and kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a
-            head's fields), except pmt_verify's depth and path length, which are the Poseidon tree's refusals.
+            head's fields), except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
     """
 
     op: JlvmSite

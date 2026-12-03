@@ -19,6 +19,11 @@ BN254 is byte-compatible with the EVM precompiles (EIP-196/197).
   must be on the twist `y² = x³ + 3/(9+i)` **and** in the order-`r` subgroup (`r·Q = O`).
 - **Pairing.** The optimal ate pairing; a product of pairings is checked with one final exponentiation.
 
+**Order.** An operation with several faults is refused for the first met: every argument's width first (addition's
+two points, multiplication's point then scalar, each pair's G1 then G2 point in order), then each point in the same
+order, whole: its coordinates below `p`, then on its curve, then for G2 in the subgroup. So a point off the curve
+beside an argument of the wrong width is refused for the width. `zk_v1.json` pins one such row per operation.
+
 ## 2. Groth16
 
 A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
@@ -39,12 +44,22 @@ A verifying key is `(α ∈ G1, β, γ, δ ∈ G2, IC ∈ G1^(n+1))`.
 1. the proof's width;
 2. an identity among `A`, `B` and `C`, in that order;
 3. `A`'s coordinates canonical;
-4. the number of inputs, then an input outside `[0, r)`;
+4. the number of inputs; then, where a binding reads the inputs as bytes, every input's width (32 bytes), in order;
+   then an input outside `[0, r)`, the first by its position;
 5. the points `A`, `B` and `C`, in that order, each whole: its coordinates canonical (malformed), then on its curve,
    then for `B` in the subgroup (invalid proof).
 
 So an `A` off the curve is an invalid proof even when a coordinate of `B` is `≥ p`, and a `B` off the twist even when
-a coordinate of `C` is. `zk_v1.json` pins those two pairs.
+a coordinate of `C` is. `zk_v1.json` pins those two pairs. Every width (the proof's, each input's, SP1's program key's
+and framed proof's, each BN254 argument's) is measured before its bytes are copied or read, so a refusal of a width
+costs nothing in proportion to the argument.
+
+Each refusal carries its typed reason (`crypto-errors.cddl`), and `zk_v1.json` pins each whole: a BN254 refusal names
+the encoding and its width, the coordinate not below `p` (`g1X` to `g2YReal`), or the group of a point off its curve,
+or the subgroup; a Groth16 refusal names the input and its width, `A`'s coordinate (step 3), the inputs' count, the
+first input outside `[0, r)` by its position, the identity among `A`, `B` and `C`, or the BN254 refusal met decoding a
+point (step 5), and SP1's framing as `selector`, `exitCode` or `vkRoot`. A verifying key a caller builds is refused for
+an identity point (`KeyIdentity`, an IC point by its position) or an empty `IC`.
 
 ### SP1 (`SP1VerifierGroth16.sol`, circuit v6.1.0)
 

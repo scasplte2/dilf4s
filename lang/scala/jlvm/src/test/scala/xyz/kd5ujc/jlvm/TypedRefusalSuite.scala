@@ -14,8 +14,16 @@ object TypedRefusalSuite extends FunSuite {
   // Native sums are checked individually below, avoiding cycles through computed-path errors and nested roles.
   // Domain causes retain their owners' types; migrating those families is separate from this JLVM boundary.
   private inline def typedField[T]: Boolean = inline erasedValue[T] match {
-    case _: String                                                                                                               => false
-    case _: Int | _: Long | _: Boolean | _: BigInt | _: Preview                                                                  => true
+    case _: String                                              => false
+    case _: Int | _: Long | _: Boolean | _: BigInt | _: Preview => true
+    // A foreign cause (BouncyCastle's refusal of a point) is a field of type Throwable itself, as in TypedCryptoErrorSuite;
+    // an exception type of our own is a product and is traversed.
+    case _: Throwable =>
+      summonFrom {
+        case _: (T =:= Throwable)   => true
+        case m: Mirror.ProductOf[T] => typedFields[m.MirroredElemTypes]
+        case _                      => false
+      }
     case _: ValueKind | _: Op | _: Site | _: OperationForm | _: RemovedOp                                                        => true
     case _: SigmaError | _: SigmaError.PropositionReason | _: SigmaError.PointRole | _: SigmaError.PropositionKind               => true
     case _: Secp256k1Group.DecodeError | _: ChildPoint.Error                                                                     => true
@@ -66,6 +74,8 @@ object TypedRefusalSuite extends FunSuite {
       .and(expect.same(false, typedFields[(Int, String) *: EmptyTuple]))
       .and(expect.same(false, typedFields[Any *: EmptyTuple]))
       .and(expect.same(true, typedFields[Long *: Preview *: EmptyTuple]))
+      .and(expect.same(true, typedFields[Throwable *: EmptyTuple]))
+      .and(expect.same(false, typedFields[IllegalStateException *: EmptyTuple]))
   }
 
   test("JLVM and Sigma owned payloads are typed; external causes retain their owners types") {

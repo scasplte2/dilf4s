@@ -128,6 +128,27 @@ fn each_step_pays_for_its_accumulator() {
     assert!(gas(&o) >= S.cost(Op::Mul).per_unit * accumulators, "gas {}", gas(&o));
 }
 
+#[test]
+fn min_and_max_pay_one_per_unit_of_the_accumulators_weight_for_each_comparison_after_the_first() {
+    // a wide rational stays the accumulator (the largest for max, the smallest for min): each operand after it adds its
+    // literal, its size charge and one comparison, which pays the operation's own rate on it and not `<`'s rational rate
+    let wide = |sign: i64| {
+        Value::number(&(((BigInt::from(1) << 4000) + 1) * BigInt::from(sign)), &BigInt::from(3))
+            .unwrap_or_else(|e| panic!("{e:?}"))
+    };
+    let (largest, smallest) = (wide(1), wide(-1));
+    let data = obj(vec![("max", largest.clone()), ("min", smallest.clone())]);
+    let run =
+        |op: &str, ones: usize| gas(&eval(&format!(r#"{{"{op}": [{{"var": "{op}"}}{}]}}"#, ", 1".repeat(ones)), &data));
+    let step = |op: Op, acc: &Value| S.literal.value() + S.sized(op, [&int(1)]).value() + S.compared(op, acc).value();
+    assert_eq!(S.compared(Op::Max, &largest).value(), largest.weight());
+    assert_eq!(S.compared(Op::Min, &smallest).value(), smallest.weight());
+    assert_eq!(S.compared(Op::Max, &largest).value(), S.sized(Op::Lt, [&largest]).value() - 14 * largest.weight());
+    assert_eq!(run("max", 3) - run("max", 2), step(Op::Max, &largest));
+    assert_eq!(run("min", 3) - run("min", 2), step(Op::Min, &smallest));
+    assert_eq!(run("max", 1) - run("max", 0), S.literal.value() + S.sized(Op::Max, [&int(1)]).value());
+}
+
 // ---- 3. unique and intersect
 
 #[test]
@@ -522,9 +543,9 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         Err(JlvmError::Crypto {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
-                cause: CryptoCause::PoseidonMerkle {
+                cause: Box::new(CryptoCause::PoseidonMerkle {
                     error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
-                },
+                }),
                 role: Role::Index,
             },
         })
@@ -539,7 +560,7 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
         Err(JlvmError::Crypto {
             op: Site::JlvmOp(Op::PmtVerify),
             reason: CryptoReason::Refused {
-                cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } },
+                cause: Box::new(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } }),
                 role: Role::Depth,
             },
         })
@@ -738,4 +759,31 @@ fn the_backend_checks_the_depth_before_the_index() {
         Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: 0 } })
     );
     assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1), Ok(false));
+}
+
+/// The backend, called directly, checks the index against the depth before it decodes any element (conformance.md's
+/// decoding order): a sibling not below `r` is never read when the index is outside `[0, 2^depth)`.
+#[test]
+fn the_backend_checks_the_index_before_any_element() {
+    use dilf4s_core::generated::proofs_errors::PoseidonError;
+    use dilf4s_jlvm::{CryptoBackend, CryptoFailure};
+    let native = Native::new().unwrap();
+    let zero = [0u8; 32];
+    let not_below_r =
+        dilf4s_core::hex::decode("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001").unwrap();
+    let cause = |r: Result<bool, CryptoFailure>| r.err().and_then(|f| f.cause().cloned());
+    let position = |position_bits| {
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } })
+    };
+    for sibling in [&not_below_r[..], &zero[..]] {
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(4), &[sibling, &zero], 2)), position(3));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-1), &[sibling, &zero], 2)), position(0));
+    }
+    // not before the root or the leaf either
+    assert_eq!(cause(native.pmt_verify(&not_below_r, &not_below_r, &BigInt::from(4), &[&zero, &zero], 2)), position(3));
+    // within [0, 2^depth) the sibling is decoded, and refused by its own fault
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(3), &[&not_below_r, &zero], 2)),
+        Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } })
+    );
 }

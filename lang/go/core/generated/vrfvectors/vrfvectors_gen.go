@@ -88,8 +88,8 @@ func DecodeVrfKey(v core.Value) (VrfKey, error) {
 
 // VrfKeyCase is `vrf-key-case` (shared/schemas/vrf-vectors.cddl).
 //
-// How a suite's decoder classifies an encoded signing key: "accepted", or its VrfError kind. A wrong length is
-// "Malformed"; a draft-03 key (seed || pk) whose pk is not its seed's is "KeyMismatch". Verification decodes the
+// How a suite's decoder classifies an encoded signing key: "accepted", or its VrfError. A wrong length is "Malformed";
+// a draft-03 key (seed || pk) whose pk is not its seed's is "KeyMismatch". Verification decodes the
 // verifying keys, so the rejections pin those.
 type VrfKeyCase struct {
 	// Suite is the `suite` entry.
@@ -155,7 +155,7 @@ func DecodeVrfKeyCase(v core.Value) (VrfKeyCase, error) {
 	return VrfKeyCase{Suite: f0, Name: f1, Bytes: f2, Result: f3}, nil
 }
 
-// VrfKeyResult is `vrf-key-result` (shared/schemas/vrf-vectors.cddl): a choice of VrfKeyResultAccepted and VrfKeyResultVrfErrorKind, each held by value (a pointer to one is no alternative).
+// VrfKeyResult is `vrf-key-result` (shared/schemas/vrf-vectors.cddl): a choice of VrfRefusal and VrfKeyResultAccepted, each held by value (a pointer to one is no alternative).
 type VrfKeyResult interface {
 	isVrfKeyResult()
 }
@@ -163,55 +163,38 @@ type VrfKeyResult interface {
 // VrfKeyResultAccepted is the text "accepted", an alternative of VrfKeyResult.
 type VrfKeyResultAccepted struct{}
 
-// VrfKeyResultVrfErrorKind is a cryptoerrors.VrfErrorKind, an alternative of VrfKeyResult.
-type VrfKeyResultVrfErrorKind struct {
-	// Value is the alternative.
-	Value cryptoerrors.VrfErrorKind
-}
+func (VrfRefusal) isVrfKeyResult() {}
 
 func (VrfKeyResultAccepted) isVrfKeyResult() {}
-
-func (VrfKeyResultVrfErrorKind) isVrfKeyResult() {}
 
 // EncodeVrfKeyResult is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
 func EncodeVrfKeyResult(x VrfKeyResult, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
+	case VrfRefusal:
+		return EncodeVrfRefusal(alt, at)
 	case VrfKeyResultAccepted:
 		return core.EncodeLiteralText("accepted", at)
-	case VrfKeyResultVrfErrorKind:
-		return cryptoerrors.EncodeVrfErrorKind(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("VrfKeyResult")
 }
 
 // DecodeVrfKeyResult is the alternative of VrfKeyResult that v is: a record by its keys, a text by itself.
 func DecodeVrfKeyResult(v core.Value) (VrfKeyResult, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"accepted", "Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"accepted"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
+		rec, err := DecodeVrfRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
 		return VrfKeyResultAccepted{}, nil
-	case 1:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindMalformed}, nil
-	case 2:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindInvalidPublicKey}, nil
-	case 3:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindSmallOrderPublicKey}, nil
-	case 4:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindInvalidGamma}, nil
-	case 5:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindNonCanonicalScalar}, nil
-	case 6:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindChallengeMismatch}, nil
-	case 7:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindKeyMismatch}, nil
-	case 8:
-		return VrfKeyResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindHashToCurveFailed}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VrfProof is `vrf-proof` (shared/schemas/vrf-vectors.cddl).
@@ -268,9 +251,43 @@ func DecodeVrfProof(v core.Value) (VrfProof, error) {
 	return VrfProof{Alpha: f0, Pi: f1, Beta: f2}, nil
 }
 
+// VrfRefusal is `vrf-refusal` (shared/schemas/vrf-vectors.cddl).
+//
+// A VRF refusal: its kind and every field of it, normative (conformance.md section 2).
+type VrfRefusal struct {
+	// Error is the `error` entry.
+	Error cryptoerrors.VrfError
+}
+
+// EncodeVrfRefusal is the canonical value of x, encoded at at.
+func EncodeVrfRefusal(x VrfRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeVrfError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeVrfRefusal is the VrfRefusal of v.
+func DecodeVrfRefusal(v core.Value) (VrfRefusal, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return VrfRefusal{}, err
+	}
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeVrfError)
+	if err != nil {
+		return VrfRefusal{}, err
+	}
+	return VrfRefusal{Error: f0}, nil
+}
+
 // VrfRejection is `vrf-rejection` (shared/schemas/vrf-vectors.cddl).
 //
-// A verification verdict: "valid", or the VrfError kind (vrf.md section 3). "Malformed" is a wrong length (the
+// A verification verdict: "valid", or the VrfError (vrf.md section 3), whole. "Malformed" is a wrong length (the
 // proof's is checked before the key's). "suite" is a suite name of the suites list.
 type VrfRejection struct {
 	// Suite is the `suite` entry.
@@ -358,7 +375,7 @@ func DecodeVrfRejection(v core.Value) (VrfRejection, error) {
 	return VrfRejection{Suite: f0, Name: f1, VerifyingKey: f2, Alpha: f3, Pi: f4, Result: f5}, nil
 }
 
-// VrfResult is `vrf-result` (shared/schemas/vrf-vectors.cddl): a choice of VrfResultValid and VrfResultVrfErrorKind, each held by value (a pointer to one is no alternative).
+// VrfResult is `vrf-result` (shared/schemas/vrf-vectors.cddl): a choice of VrfRefusal and VrfResultValid, each held by value (a pointer to one is no alternative).
 type VrfResult interface {
 	isVrfResult()
 }
@@ -366,55 +383,38 @@ type VrfResult interface {
 // VrfResultValid is the text "valid", an alternative of VrfResult.
 type VrfResultValid struct{}
 
-// VrfResultVrfErrorKind is a cryptoerrors.VrfErrorKind, an alternative of VrfResult.
-type VrfResultVrfErrorKind struct {
-	// Value is the alternative.
-	Value cryptoerrors.VrfErrorKind
-}
+func (VrfRefusal) isVrfResult() {}
 
 func (VrfResultValid) isVrfResult() {}
-
-func (VrfResultVrfErrorKind) isVrfResult() {}
 
 // EncodeVrfResult is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
 func EncodeVrfResult(x VrfResult, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
+	case VrfRefusal:
+		return EncodeVrfRefusal(alt, at)
 	case VrfResultValid:
 		return core.EncodeLiteralText("valid", at)
-	case VrfResultVrfErrorKind:
-		return cryptoerrors.EncodeVrfErrorKind(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("VrfResult")
 }
 
 // DecodeVrfResult is the alternative of VrfResult that v is: a record by its keys, a text by itself.
 func DecodeVrfResult(v core.Value) (VrfResult, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"valid", "Malformed", "InvalidPublicKey", "SmallOrderPublicKey", "InvalidGamma", "NonCanonicalScalar", "ChallengeMismatch", "KeyMismatch", "HashToCurveFailed"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"valid"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
+		rec, err := DecodeVrfRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
 		return VrfResultValid{}, nil
-	case 1:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindMalformed}, nil
-	case 2:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindInvalidPublicKey}, nil
-	case 3:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindSmallOrderPublicKey}, nil
-	case 4:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindInvalidGamma}, nil
-	case 5:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindNonCanonicalScalar}, nil
-	case 6:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindChallengeMismatch}, nil
-	case 7:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindKeyMismatch}, nil
-	case 8:
-		return VrfResultVrfErrorKind{Value: cryptoerrors.VrfErrorKindHashToCurveFailed}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VrfSuite is `vrf-suite` (shared/schemas/vrf-vectors.cddl).

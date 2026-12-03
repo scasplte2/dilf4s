@@ -14,7 +14,7 @@ import type { MapShape } from "@kd5ujc/dilf4s-core/internal";
 import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
 import { arity, domain, exactly, expectedKind, malformed, typeError, type JlvmError } from "./error.js";
-import { amount, base, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
+import { amount, base, compared, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
 import { resultedCharge } from "./io-charges.js";
 import { position, type Bindings as LetBindings, type Iteration, type Logical, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
@@ -696,12 +696,12 @@ class Machine {
 
   /**
    * `min` or `max`, left to right, keeping the first of equal operands (`Machine.scala` `extremum`): each comparison
-   * after the first pays `<`'s size charge on the accumulator before it runs.
+   * after the first pays {@link compared} on the accumulator before it runs.
    */
   private extremum(op: "min" | "max", rest: readonly Num[], i: number, acc: Num): Step {
     if (i >= rest.length) return done(acc);
     if (i === 0) return this.compare(op, rest, i, acc);
-    return charge(sized(this.schedule, "<", [acc]), { t: "extremum", op, rest, i, acc });
+    return charge(compared(this.schedule, op, acc), { t: "extremum", op, rest, i, acc });
   }
 
   private compare(op: "min" | "max", rest: readonly Num[], i: number, acc: Num): Step {

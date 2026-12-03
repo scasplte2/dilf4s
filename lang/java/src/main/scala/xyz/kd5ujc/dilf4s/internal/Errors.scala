@@ -361,7 +361,7 @@ object Errors {
   def vrfError(e: xyz.kd5ujc.crypto.vrf.VrfError): xyz.kd5ujc.dilf4s.error.VrfError =
     e match {
       case xyz.kd5ujc.crypto.vrf.VrfError.Malformed(subject, expected, actual) =>
-        new xyz.kd5ujc.dilf4s.error.VrfError.Malformed(subject.label, s"expected $expected bytes, got $actual")
+        new xyz.kd5ujc.dilf4s.error.VrfError.Malformed(vrfSubject(subject), expected, actual)
       case xyz.kd5ujc.crypto.vrf.VrfError.InvalidPublicKey    => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidPublicKey()
       case xyz.kd5ujc.crypto.vrf.VrfError.SmallOrderPublicKey => new xyz.kd5ujc.dilf4s.error.VrfError.SmallOrderPublicKey()
       case xyz.kd5ujc.crypto.vrf.VrfError.InvalidGamma        => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidGamma()
@@ -369,14 +369,32 @@ object Errors {
       case xyz.kd5ujc.crypto.vrf.VrfError.ChallengeMismatch   => new xyz.kd5ujc.dilf4s.error.VrfError.ChallengeMismatch()
       case xyz.kd5ujc.crypto.vrf.VrfError.KeyMismatch         => new xyz.kd5ujc.dilf4s.error.VrfError.KeyMismatch()
       case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveFailed(reason) =>
-        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveFailed(reason.message)
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveFailed(hashToCurve(reason))
+    }
+
+  def vrfSubject(s: xyz.kd5ujc.crypto.vrf.VrfError.Subject): xyz.kd5ujc.dilf4s.error.VrfError.Subject =
+    s match {
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.SigningKey(_) => xyz.kd5ujc.dilf4s.error.VrfError.Subject.SIGNING_KEY
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.PublicKey(_)  => xyz.kd5ujc.dilf4s.error.VrfError.Subject.PUBLIC_KEY
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.Proof(_)      => xyz.kd5ujc.dilf4s.error.VrfError.Subject.PROOF
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.Seed          => xyz.kd5ujc.dilf4s.error.VrfError.Subject.SEED
+    }
+
+  def hashToCurve(r: xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason): xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason =
+    r match {
+      case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason.CountersExhausted =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.CountersExhausted()
+      case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason.Elligator2NoPoint =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.Elligator2NoPoint()
+      case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason.PointDecode(cause) =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.PointDecode(cause)
     }
 
   def kesError(e: xyz.kd5ujc.crypto.kes.KesError): xyz.kd5ujc.dilf4s.error.KesError =
     e match {
       case xyz.kd5ujc.crypto.kes.KesError.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.KesError.Malformed(kesMalformed(reason))
-      case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, _, total) =>
-        new xyz.kd5ujc.dilf4s.error.KesError.PeriodOutOfRange(period, total)
+      case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, first, total) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.PeriodOutOfRange(period, first, total)
       case xyz.kd5ujc.crypto.kes.KesError.Exhausted(period) => new xyz.kd5ujc.dilf4s.error.KesError.Exhausted(period)
       case xyz.kd5ujc.crypto.kes.KesError.InconsistentKey(reason) =>
         new xyz.kd5ujc.dilf4s.error.KesError.InconsistentKey(kesInconsistency(reason))
@@ -428,31 +446,158 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.UncertifiedSubtree()
     }
 
-  def sigmaError(e: xyz.kd5ujc.crypto.sigma.SigmaError): xyz.kd5ujc.dilf4s.error.SigmaError =
-    e match {
-      case xyz.kd5ujc.crypto.sigma.SigmaError.InvalidProposition(reason) =>
-        new xyz.kd5ujc.dilf4s.error.SigmaError.InvalidProposition(reason.message)
-      case xyz.kd5ujc.crypto.sigma.SigmaError.InvalidPoint(what, reason) =>
-        new xyz.kd5ujc.dilf4s.error.SigmaError.InvalidPoint(what.wire, reason.message)
-      case xyz.kd5ujc.crypto.sigma.SigmaError.ProofLength(expected, actual) =>
-        new xyz.kd5ujc.dilf4s.error.SigmaError.ProofLength(expected, actual)
-      case xyz.kd5ujc.crypto.sigma.SigmaError.ResponseOutOfRange => new xyz.kd5ujc.dilf4s.error.SigmaError.ResponseOutOfRange()
+  def sigmaError(e: xyz.kd5ujc.crypto.sigma.SigmaError): xyz.kd5ujc.dilf4s.error.SigmaError = {
+    import scala.jdk.OptionConverters._
+    import xyz.kd5ujc.crypto.sigma.{SigmaError => S, Secp256k1Group}
+    import xyz.kd5ujc.dilf4s.error.{SigmaError => J}
+    def role(r: S.PointRole): J.PointRole = r match {
+      case S.PointRole.PublicKey => J.PointRole.PK
+      case S.PointRole.G         => J.PointRole.G
+      case S.PointRole.H         => J.PointRole.H
+      case S.PointRole.U         => J.PointRole.U
+      case S.PointRole.V         => J.PointRole.V
     }
+    def proposition(k: S.PropositionKind): J.PropositionType = k match {
+      case S.PropositionKind.Dlog      => J.PropositionType.DLOG
+      case S.PropositionKind.DhTuple   => J.PropositionType.DHTUPLE
+      case S.PropositionKind.And       => J.PropositionType.AND
+      case S.PropositionKind.Or        => J.PropositionType.OR
+      case S.PropositionKind.Threshold => J.PropositionType.THRESHOLD
+    }
+    def valueKind(k: xyz.kd5ujc.core.canonical.ValueKind): J.ValueKind = k match {
+      case xyz.kd5ujc.core.canonical.ValueKind.Null     => J.ValueKind.NULL
+      case xyz.kd5ujc.core.canonical.ValueKind.Bool     => J.ValueKind.BOOL
+      case xyz.kd5ujc.core.canonical.ValueKind.Int      => J.ValueKind.INT
+      case xyz.kd5ujc.core.canonical.ValueKind.Rational => J.ValueKind.RATIONAL
+      case xyz.kd5ujc.core.canonical.ValueKind.Text     => J.ValueKind.TEXT
+      case xyz.kd5ujc.core.canonical.ValueKind.Bytes    => J.ValueKind.BYTES
+      case xyz.kd5ujc.core.canonical.ValueKind.Array    => J.ValueKind.ARRAY
+      case xyz.kd5ujc.core.canonical.ValueKind.Map      => J.ValueKind.MAP
+    }
+    def reason(r: S.PropositionReason): J.PropositionReason = r match {
+      case S.PropositionReason.Identity(r)         => new J.PropositionReason.Identity(role(r))
+      case S.PropositionReason.Depth(max)          => new J.PropositionReason.Depth(max.toLong)
+      case S.PropositionReason.Leaves(max)         => new J.PropositionReason.Leaves(max.toLong)
+      case S.PropositionReason.Threshold(k, n)     => new J.PropositionReason.Threshold(k.toLong, n.toLong)
+      case S.PropositionReason.EmptyChildren       => new J.PropositionReason.EmptyChildren()
+      case S.PropositionReason.Children(max)       => new J.PropositionReason.Children(max.toLong)
+      case S.PropositionReason.Weight(max)         => new J.PropositionReason.Weight(max)
+      case S.PropositionReason.PointBytes(r, kind) => new J.PropositionReason.PointBytes(role(r), kind.map(valueKind).toJava)
+      case S.PropositionReason.ChildrenArray       => new J.PropositionReason.ChildrenArray()
+      case S.PropositionReason.ThresholdInteger    => new J.PropositionReason.ThresholdInteger()
+      case S.PropositionReason.UnknownType         => new J.PropositionReason.UnknownType()
+      case S.PropositionReason.ExpectedObject      => new J.PropositionReason.ExpectedObject()
+      case S.PropositionReason.Fields(k, count)    => new J.PropositionReason.Fields(proposition(k), count.toLong)
+    }
+    def decode(d: Secp256k1Group.DecodeError): J.GroupDecodeReason = d match {
+      case Secp256k1Group.DecodeError.Width(expected, actual) => new J.GroupDecodeReason.Width(expected, actual)
+      case Secp256k1Group.DecodeError.InvalidPrefix(actual)   => new J.GroupDecodeReason.InvalidPrefix(actual)
+      case Secp256k1Group.DecodeError.CoordinateRange         => new J.GroupDecodeReason.CoordinateRange()
+      case Secp256k1Group.DecodeError.NotOnCurve(cause)       => new J.GroupDecodeReason.NotOnCurve(cause)
+      case Secp256k1Group.DecodeError.ForeignPoint            => new J.GroupDecodeReason.ForeignPoint()
+      case Secp256k1Group.DecodeError.NonCanonicalEncoding    => new J.GroupDecodeReason.NonCanonicalEncoding()
+    }
+    e match {
+      case S.InvalidProposition(r)         => new J.InvalidProposition(reason(r))
+      case S.InvalidPoint(r, cause)        => new J.InvalidPoint(role(r), decode(cause))
+      case S.ProofLength(expected, actual) => new J.ProofLength(expected, actual)
+      case S.ResponseOutOfRange            => new J.ResponseOutOfRange()
+    }
+  }
+
+  private def zkOperation(o: xyz.kd5ujc.crypto.zk.ZkError.Operation): xyz.kd5ujc.dilf4s.error.ZkError.Operation =
+    o match {
+      case xyz.kd5ujc.crypto.zk.ZkError.Operation.Add     => xyz.kd5ujc.dilf4s.error.ZkError.Operation.ADD
+      case xyz.kd5ujc.crypto.zk.ZkError.Operation.Mul     => xyz.kd5ujc.dilf4s.error.ZkError.Operation.MUL
+      case xyz.kd5ujc.crypto.zk.ZkError.Operation.Pairing => xyz.kd5ujc.dilf4s.error.ZkError.Operation.PAIRING
+    }
+
+  def zkMalformed(r: xyz.kd5ujc.crypto.zk.ZkError.MalformedReason): xyz.kd5ujc.dilf4s.error.ZkError.MalformedReason = {
+    import xyz.kd5ujc.crypto.zk.{ZkError => S}
+    import xyz.kd5ujc.dilf4s.error.{ZkError => J}
+    def encoding(e: S.Encoding): J.Encoding = e match {
+      case S.Encoding.G1Point => J.Encoding.G1_POINT
+      case S.Encoding.G2Point => J.Encoding.G2_POINT
+      case S.Encoding.Scalar  => J.Encoding.SCALAR
+    }
+    def coordinate(c: S.Coordinate): J.Coordinate = c match {
+      case S.Coordinate.G1X     => J.Coordinate.G1_X
+      case S.Coordinate.G1Y     => J.Coordinate.G1_Y
+      case S.Coordinate.G2XImag => J.Coordinate.G2_X_IMAG
+      case S.Coordinate.G2XReal => J.Coordinate.G2_X_REAL
+      case S.Coordinate.G2YImag => J.Coordinate.G2_Y_IMAG
+      case S.Coordinate.G2YReal => J.Coordinate.G2_Y_REAL
+      case S.Coordinate.Fp2Real => J.Coordinate.FP2_REAL
+      case S.Coordinate.Fp2Imag => J.Coordinate.FP2_IMAG
+    }
+    r match {
+      case S.MalformedReason.Width(e, expected, actual) => new J.MalformedReason.Width(encoding(e), expected, actual)
+      case S.MalformedReason.PairingInputWidth(actual)  => new J.MalformedReason.PairingInputWidth(actual)
+      case S.MalformedReason.NonCanonical(c)            => new J.MalformedReason.NonCanonical(coordinate(c))
+      case S.MalformedReason.Backend(o, status, width)  => new J.MalformedReason.Backend(zkOperation(o), status, width)
+      case S.MalformedReason.BackendFailure(o, width, cause) =>
+        new J.MalformedReason.BackendFailure(zkOperation(o), width, cause)
+    }
+  }
+
+  def zkPoint(r: xyz.kd5ujc.crypto.zk.ZkError.PointReason): xyz.kd5ujc.dilf4s.error.ZkError.PointReason = {
+    import xyz.kd5ujc.crypto.zk.{ZkError => S}
+    import xyz.kd5ujc.dilf4s.error.{ZkError => J}
+    r match {
+      case S.PointReason.NotOnCurve(S.Group.G1)    => new J.PointReason.NotOnCurve(J.Group.G1)
+      case S.PointReason.NotOnCurve(S.Group.G2)    => new J.PointReason.NotOnCurve(J.Group.G2)
+      case S.PointReason.NotInSubgroup             => new J.PointReason.NotInSubgroup()
+      case S.PointReason.Backend(o, status, width) => new J.PointReason.Backend(zkOperation(o), status, width)
+    }
+  }
 
   def zkError(e: xyz.kd5ujc.crypto.zk.ZkError): xyz.kd5ujc.dilf4s.error.ZkError =
     e match {
-      case xyz.kd5ujc.crypto.zk.ZkError.Malformed(reason)    => new xyz.kd5ujc.dilf4s.error.ZkError.Malformed(reason.message)
-      case xyz.kd5ujc.crypto.zk.ZkError.InvalidPoint(reason) => new xyz.kd5ujc.dilf4s.error.ZkError.InvalidPoint(reason.message)
+      case xyz.kd5ujc.crypto.zk.ZkError.Malformed(reason)    => new xyz.kd5ujc.dilf4s.error.ZkError.Malformed(zkMalformed(reason))
+      case xyz.kd5ujc.crypto.zk.ZkError.InvalidPoint(reason) => new xyz.kd5ujc.dilf4s.error.ZkError.InvalidPoint(zkPoint(reason))
     }
 
-  def groth16Error(e: xyz.kd5ujc.crypto.zk.Groth16Error): xyz.kd5ujc.dilf4s.error.Groth16Error =
-    e match {
-      case xyz.kd5ujc.crypto.zk.Groth16Error.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.Groth16Error.Malformed(reason.message)
-      case xyz.kd5ujc.crypto.zk.Groth16Error.InvalidProof(reason) =>
-        new xyz.kd5ujc.dilf4s.error.Groth16Error.InvalidProof(reason.message)
-      case xyz.kd5ujc.crypto.zk.Groth16Error.PairingCheckFailed => new xyz.kd5ujc.dilf4s.error.Groth16Error.PairingCheckFailed()
-      case xyz.kd5ujc.crypto.zk.Groth16Error.Rejected(reason)   => new xyz.kd5ujc.dilf4s.error.Groth16Error.Rejected(reason.message)
+  def groth16Error(e: xyz.kd5ujc.crypto.zk.Groth16Error): xyz.kd5ujc.dilf4s.error.Groth16Error = {
+    import xyz.kd5ujc.crypto.zk.{Groth16Error => S}
+    import xyz.kd5ujc.dilf4s.error.{Groth16Error => J}
+    def malformed(r: S.MalformedReason): J.MalformedReason = r match {
+      case S.MalformedReason.Width(subject, expected, actual) =>
+        val s = subject match {
+          case S.Subject.Proof         => J.Subject.PROOF
+          case S.Subject.ProgramVKey   => J.Subject.PROGRAM_VKEY
+          case S.Subject.Sp1ProofBytes => J.Subject.PROOF_BYTES
+        }
+        new J.MalformedReason.Width(s, expected, actual)
+      case S.MalformedReason.EmptyIc                            => new J.MalformedReason.EmptyIc()
+      case S.MalformedReason.NonCanonical(S.ProofCoordinate.AX) => new J.MalformedReason.NonCanonical(J.Coordinate.A_X)
+      case S.MalformedReason.NonCanonical(S.ProofCoordinate.AY) => new J.MalformedReason.NonCanonical(J.Coordinate.A_Y)
+      case S.MalformedReason.InputCount(expected, actual)       => new J.MalformedReason.InputCount(expected.toLong, actual.toLong)
+      case S.MalformedReason.Curve(cause)                       => new J.MalformedReason.Curve(zkMalformed(cause.reason))
     }
+    def invalid(r: S.InvalidReason): J.InvalidReason = r match {
+      case S.InvalidReason.Identity(point) =>
+        val p = point match {
+          case S.ProofPoint.A => J.ProofPoint.A
+          case S.ProofPoint.B => J.ProofPoint.B
+          case S.ProofPoint.C => J.ProofPoint.C
+        }
+        new J.InvalidReason.Identity(p)
+      case S.InvalidReason.InputNotInField(index) => new J.InvalidReason.InputNotInField(index.toLong)
+      case S.InvalidReason.Curve(cause)           => new J.InvalidReason.Curve(zkPoint(cause.reason))
+    }
+    e match {
+      case S.Malformed(reason)    => new J.Malformed(malformed(reason))
+      case S.InvalidProof(reason) => new J.InvalidProof(invalid(reason))
+      case S.PairingCheckFailed   => new J.PairingCheckFailed()
+      case S.Rejected(framing) =>
+        val f = framing match {
+          case S.Framing.Selector => J.Framing.SELECTOR
+          case S.Framing.ExitCode => J.Framing.EXIT_CODE
+          case S.Framing.VkRoot   => J.Framing.VK_ROOT
+        }
+        new J.Rejected(f)
+    }
+  }
 
   def merkleError(e: xyz.kd5ujc.accumulators.merkle.MerkleError): xyz.kd5ujc.dilf4s.error.MerkleError =
     e match {
@@ -461,11 +606,168 @@ object Errors {
       case xyz.kd5ujc.accumulators.merkle.MerkleError.InvalidSizes(oldSize, newSize) =>
         new xyz.kd5ujc.dilf4s.error.MerkleError.InvalidSizes(oldSize.bigInteger, newSize.bigInteger)
       case xyz.kd5ujc.accumulators.merkle.MerkleError.InvalidProof(reason) =>
-        new xyz.kd5ujc.dilf4s.error.MerkleError.InvalidProof(reason.message)
+        new xyz.kd5ujc.dilf4s.error.MerkleError.InvalidProof(merkleProofReason(reason))
       case xyz.kd5ujc.accumulators.merkle.MerkleError.RootMismatch(expected, computed) =>
         new xyz.kd5ujc.dilf4s.error.MerkleError.RootMismatch(expected.toHex, computed.toHex)
-      case xyz.kd5ujc.accumulators.merkle.MerkleError.Encoding(reason) => new xyz.kd5ujc.dilf4s.error.MerkleError.Encoding(reason.message)
-      case xyz.kd5ujc.accumulators.merkle.MerkleError.TooLarge(limit)  => new xyz.kd5ujc.dilf4s.error.MerkleError.TooLarge(limit)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.Encoding(reason) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.Encoding(merkleEncodingReason(reason))
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.TooLarge(limit) => new xyz.kd5ujc.dilf4s.error.MerkleError.TooLarge(limit)
+    }
+
+  private def merkleProofForm(f: xyz.kd5ujc.accumulators.merkle.MerkleError.ProofForm): xyz.kd5ujc.dilf4s.error.MerkleError.ProofForm =
+    f match {
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.ProofForm.Inclusion   => xyz.kd5ujc.dilf4s.error.MerkleError.ProofForm.INCLUSION
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.ProofForm.Consistency => xyz.kd5ujc.dilf4s.error.MerkleError.ProofForm.CONSISTENCY
+    }
+
+  private def merkleProofReason(
+    r: xyz.kd5ujc.accumulators.merkle.MerkleError.ProofReason
+  ): xyz.kd5ujc.dilf4s.error.MerkleError.ProofReason =
+    r match {
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.ProofReason.PathTooShort(proof) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.ProofReason.PathTooShort(merkleProofForm(proof))
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.ProofReason.PathTooLong(proof) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.ProofReason.PathTooLong(merkleProofForm(proof))
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.ProofReason.EmptyOldTree =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.ProofReason.EmptyOldTree()
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.ProofReason.EqualSizes =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.ProofReason.EqualSizes()
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.ProofReason.EmptyPath =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.ProofReason.EmptyPath()
+    }
+
+  private def merkleDigestSubject(
+    s: xyz.kd5ujc.accumulators.merkle.MerkleError.DigestSubject
+  ): xyz.kd5ujc.dilf4s.error.MerkleError.DigestSubject =
+    s match {
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.DigestSubject.Path(index) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.DigestSubject.Path(index)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.DigestSubject.LeafHashes(index) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.DigestSubject.LeafHashes(index)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.DigestSubject.LeafHash =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.DigestSubject.LeafHash()
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.DigestSubject.Root => new xyz.kd5ujc.dilf4s.error.MerkleError.DigestSubject.Root()
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.DigestSubject.OldRoot =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.DigestSubject.OldRoot()
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.DigestSubject.NewRoot =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.DigestSubject.NewRoot()
+    }
+
+  private def merkleHead(h: xyz.kd5ujc.accumulators.merkle.MerkleHead): xyz.kd5ujc.dilf4s.error.MerkleError.Head =
+    h match {
+      case xyz.kd5ujc.accumulators.merkle.MerkleHead.Head    => xyz.kd5ujc.dilf4s.error.MerkleError.Head.HEAD
+      case xyz.kd5ujc.accumulators.merkle.MerkleHead.OldHead => xyz.kd5ujc.dilf4s.error.MerkleError.Head.OLD_HEAD
+      case xyz.kd5ujc.accumulators.merkle.MerkleHead.NewHead => xyz.kd5ujc.dilf4s.error.MerkleError.Head.NEW_HEAD
+    }
+
+  private def merkleEncodingReason(
+    r: xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason
+  ): xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason =
+    r match {
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.Canonical(cause) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.Canonical(canonicalError(cause))
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.Decode(cause) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.Decode(canonicalDecodeFailure(cause))
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.InvalidDigest(subject, cause) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.InvalidDigest(merkleDigestSubject(subject), hashError(cause))
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.ProofWeight(limit) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.ProofWeight(limit)
+      case xyz.kd5ujc.accumulators.merkle.MerkleError.EncodingReason.HeadSize(head, size) =>
+        new xyz.kd5ujc.dilf4s.error.MerkleError.EncodingReason.HeadSize(merkleHead(head), size)
+    }
+
+  /** A decoder's refusal: its path as the reference holds it, and its typed reason. */
+  def canonicalDecodeFailure(f: xyz.kd5ujc.core.canonical.DecodeFailure): xyz.kd5ujc.dilf4s.error.DecodeFailure =
+    new xyz.kd5ujc.dilf4s.error.DecodeFailure(java.util.List.of(f.path.map(preview)*), decodeReason(f.reason))
+
+  private def decodeReason(r: xyz.kd5ujc.core.canonical.DecodeReason): xyz.kd5ujc.dilf4s.error.DecodeReason =
+    r match {
+      case xyz.kd5ujc.core.canonical.DecodeReason.ExpectedType(expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.ExpectedType(java.util.List.of(expected.map(valueKind)*), valueKind(actual))
+      case xyz.kd5ujc.core.canonical.DecodeReason.IntegerRange(bits, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.IntegerRange(bits, integerBound(lower), integerBound(upper))
+      case xyz.kd5ujc.core.canonical.DecodeReason.ByteLength(actual, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.ByteLength(
+          actual,
+          lower,
+          upper.fold(java.util.OptionalLong.empty())(java.util.OptionalLong.of)
+        )
+      case xyz.kd5ujc.core.canonical.DecodeReason.TextLength(actual, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.TextLength(
+          actual,
+          lower,
+          upper.fold(java.util.OptionalInt.empty())(java.util.OptionalInt.of)
+        )
+      case xyz.kd5ujc.core.canonical.DecodeReason.ArrayLength(actual, lower, upper) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.ArrayLength(
+          actual,
+          lower,
+          upper.fold(java.util.OptionalInt.empty())(java.util.OptionalInt.of)
+        )
+      case xyz.kd5ujc.core.canonical.DecodeReason.MissingKey(key) => new xyz.kd5ujc.dilf4s.error.DecodeReason.MissingKey(preview(key))
+      case xyz.kd5ujc.core.canonical.DecodeReason.UnknownKeys(count, first) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.UnknownKeys(count, preview(first))
+      case xyz.kd5ujc.core.canonical.DecodeReason.IntegerLiteral(expected, actualBits) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.IntegerLiteral(expected, actualBits)
+      case xyz.kd5ujc.core.canonical.DecodeReason.TextLiteral(expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.TextLiteral(preview(expected), preview(actual))
+      case xyz.kd5ujc.core.canonical.DecodeReason.PatternMismatch(pattern, actual) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.PatternMismatch(preview(pattern), preview(actual))
+      case xyz.kd5ujc.core.canonical.DecodeReason.UnknownTextAlternative(actual) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.UnknownTextAlternative(preview(actual))
+      case xyz.kd5ujc.core.canonical.DecodeReason.NoMapAlternative(keys) => new xyz.kd5ujc.dilf4s.error.DecodeReason.NoMapAlternative(keys)
+      case xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(enumName, actualBits) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.UnknownEnumInteger(preview(enumName), actualBits)
+      case xyz.kd5ujc.core.canonical.DecodeReason.InvalidPreview(refusal) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.InvalidPreview(previewRefusal(refusal))
+      case xyz.kd5ujc.core.canonical.DecodeReason.Canonical(cause) =>
+        new xyz.kd5ujc.dilf4s.error.DecodeReason.Canonical(canonicalError(cause))
+      case xyz.kd5ujc.core.canonical.DecodeReason.Misuse(misuse) => new xyz.kd5ujc.dilf4s.error.DecodeReason.Misuse(codecMisuse(misuse))
+    }
+
+  private def valueKind(k: xyz.kd5ujc.core.canonical.ValueKind): xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind =
+    k match {
+      case xyz.kd5ujc.core.canonical.ValueKind.Null     => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.NULL
+      case xyz.kd5ujc.core.canonical.ValueKind.Bool     => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.BOOL
+      case xyz.kd5ujc.core.canonical.ValueKind.Int      => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.INT
+      case xyz.kd5ujc.core.canonical.ValueKind.Rational => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.RATIONAL
+      case xyz.kd5ujc.core.canonical.ValueKind.Text     => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.TEXT
+      case xyz.kd5ujc.core.canonical.ValueKind.Bytes    => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.BYTES
+      case xyz.kd5ujc.core.canonical.ValueKind.Array    => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.ARRAY
+      case xyz.kd5ujc.core.canonical.ValueKind.Map      => xyz.kd5ujc.dilf4s.error.DecodeReason.ValueKind.MAP
+    }
+
+  private def previewRefusal(r: xyz.kd5ujc.models.codec_errors.PreviewRefusal): xyz.kd5ujc.dilf4s.error.DecodeReason.PreviewRefusal =
+    r match {
+      case xyz.kd5ujc.models.codec_errors.PreviewRefusal.HeadTooLong => xyz.kd5ujc.dilf4s.error.DecodeReason.PreviewRefusal.HEAD_TOO_LONG
+      case xyz.kd5ujc.models.codec_errors.PreviewRefusal.LengthBelowHead =>
+        xyz.kd5ujc.dilf4s.error.DecodeReason.PreviewRefusal.LENGTH_BELOW_HEAD
+      case xyz.kd5ujc.models.codec_errors.PreviewRefusal.HeadNotFull => xyz.kd5ujc.dilf4s.error.DecodeReason.PreviewRefusal.HEAD_NOT_FULL
+    }
+
+  private def codecMisuse(m: xyz.kd5ujc.models.codec_errors.CodecMisuse): xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse =
+    m match {
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaFunctions => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_FUNCTIONS
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaIntegerBounds =>
+        xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_INTEGER_BOUNDS
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaSizeBounds =>
+        xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_SIZE_BOUNDS
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaPattern => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_PATTERN
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaTextLiteral =>
+        xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_TEXT_LITERAL
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaIntegerLiteral =>
+        xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_INTEGER_LITERAL
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaName      => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_NAME
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaCases     => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_CASES
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaFields    => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_FIELDS
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.SchemaNames     => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.SCHEMA_NAMES
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.RevokedFunction => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.REVOKED_FUNCTION
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.NotAValue       => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.NOT_A_VALUE
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.WeightBudget    => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.WEIGHT_BUDGET
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.NotAResult      => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.NOT_A_RESULT
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.NotACodec       => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.NOT_A_CODEC
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.CircularCodec   => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.CIRCULAR_CODEC
+      case xyz.kd5ujc.models.codec_errors.CodecMisuse.NoDecoder       => xyz.kd5ujc.dilf4s.error.DecodeReason.CodecMisuse.NO_DECODER
     }
 
   def poseidonError(e: xyz.kd5ujc.models.proofs_errors.PoseidonError): xyz.kd5ujc.dilf4s.error.PoseidonError =
@@ -484,22 +786,142 @@ object Errors {
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.OccupiedPosition(positionBits) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.OccupiedPosition(positionBits)
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Encoding(reason) =>
-        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Encoding(reason.message)
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.Encoding(poseidonMerkleEncodingReason(reason))
       case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.DepthMismatch(expected, actual) =>
         new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.DepthMismatch(expected, actual)
     }
 
+  private def poseidonElementSubject(
+    s: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.ElementSubject
+  ): xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.ElementSubject =
+    s match {
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.ElementSubject.Sibling(index) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.ElementSubject.Sibling(index)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.ElementSubject.Leaf =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.ElementSubject.Leaf()
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.ElementSubject.Root =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.ElementSubject.Root()
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.ElementSubject.Entry(index) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.ElementSubject.Entry(index)
+    }
+
+  private def poseidonMerkleEncodingReason(
+    r: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.EncodingReason
+  ): xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.EncodingReason =
+    r match {
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.EncodingReason.Canonical(cause) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.EncodingReason.Canonical(canonicalError(cause))
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.EncodingReason.Decode(cause) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.EncodingReason.Decode(canonicalDecodeFailure(cause))
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.EncodingReason.ProofWeight(limit) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.EncodingReason.ProofWeight(limit)
+      case xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.EncodingReason.Element(subject, cause) =>
+        new xyz.kd5ujc.dilf4s.error.PoseidonMerkleError.EncodingReason.Element(poseidonElementSubject(subject), poseidonError(cause))
+    }
+
   def trieError(e: xyz.kd5ujc.accumulators.trie.TrieError): xyz.kd5ujc.dilf4s.error.TrieError =
     e match {
-      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidKey(reason)   => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidKey(reason.message)
-      case xyz.kd5ujc.accumulators.trie.TrieError.MissingNode(hash)    => new xyz.kd5ujc.dilf4s.error.TrieError.MissingNode(hash.toHex)
-      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidNode(reason)  => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidNode(reason.message)
-      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidProof(reason) => new xyz.kd5ujc.dilf4s.error.TrieError.InvalidProof(reason.message)
+      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidKey(reason) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.InvalidKey(trieKeyReason(reason))
+      case xyz.kd5ujc.accumulators.trie.TrieError.MissingNode(hash) => new xyz.kd5ujc.dilf4s.error.TrieError.MissingNode(hash.toHex)
+      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidNode(reason) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.InvalidNode(trieNodeReason(reason))
+      case xyz.kd5ujc.accumulators.trie.TrieError.InvalidProof(reason) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.InvalidProof(trieProofReason(reason))
       case xyz.kd5ujc.accumulators.trie.TrieError.RootMismatch(expected, computed) =>
         new xyz.kd5ujc.dilf4s.error.TrieError.RootMismatch(expected.toHex, computed.toHex)
-      case xyz.kd5ujc.accumulators.trie.TrieError.Encoding(reason)  => new xyz.kd5ujc.dilf4s.error.TrieError.Encoding(reason.message)
-      case xyz.kd5ujc.accumulators.trie.TrieError.NotCovered(query) => new xyz.kd5ujc.dilf4s.error.TrieError.NotCovered(query.label)
+      case xyz.kd5ujc.accumulators.trie.TrieError.Encoding(reason) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.Encoding(trieEncodingReason(reason))
+      case xyz.kd5ujc.accumulators.trie.TrieError.NotCovered(query) => new xyz.kd5ujc.dilf4s.error.TrieError.NotCovered(trieQuery(query))
       case xyz.kd5ujc.accumulators.trie.TrieError.TooLarge(limit)   => new xyz.kd5ujc.dilf4s.error.TrieError.TooLarge(limit)
+    }
+
+  private def trieKeyMode(m: xyz.kd5ujc.accumulators.trie.KeyMode): xyz.kd5ujc.dilf4s.error.TrieError.KeyMode =
+    m match {
+      case f: xyz.kd5ujc.accumulators.trie.KeyMode.Fixed    => new xyz.kd5ujc.dilf4s.error.TrieError.KeyMode.Fixed(f.bytes)
+      case v: xyz.kd5ujc.accumulators.trie.KeyMode.Variable => new xyz.kd5ujc.dilf4s.error.TrieError.KeyMode.Variable(v.maxBytes)
+    }
+
+  private def trieKeyReason(r: xyz.kd5ujc.accumulators.trie.TrieError.KeyReason): xyz.kd5ujc.dilf4s.error.TrieError.KeyReason =
+    r match {
+      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.FixedLength(bytes, actual) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.FixedLength(bytes, actual)
+      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.VariableLength(maxBytes, actual) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.VariableLength(maxBytes, actual)
+      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.FixedWidth(bytes, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.FixedWidth(bytes, maximum)
+      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.VariableWidth(maxBytes, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.VariableWidth(maxBytes, maximum)
+      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.StoreMode(store, trie) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.StoreMode(trieKeyMode(store), trieKeyMode(trie))
+    }
+
+  private def trieNodeReason(r: xyz.kd5ujc.accumulators.trie.TrieError.NodeReason): xyz.kd5ujc.dilf4s.error.TrieError.NodeReason =
+    r match {
+      case xyz.kd5ujc.accumulators.trie.TrieError.NodeReason.BranchChildren => xyz.kd5ujc.dilf4s.error.TrieError.NodeReason.BRANCH_CHILDREN
+    }
+
+  private def trieProofReason(r: xyz.kd5ujc.accumulators.trie.TrieError.ProofReason): xyz.kd5ujc.dilf4s.error.TrieError.ProofReason =
+    r match {
+      case xyz.kd5ujc.accumulators.trie.TrieError.ProofReason.LeafEnd(bit, mode) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.ProofReason.LeafEnd(bit, trieKeyMode(mode))
+      case xyz.kd5ujc.accumulators.trie.TrieError.ProofReason.BranchChildren =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.ProofReason.BranchChildren()
+      case xyz.kd5ujc.accumulators.trie.TrieError.ProofReason.BranchValue(bit, mode) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.ProofReason.BranchValue(bit, trieKeyMode(mode))
+      case xyz.kd5ujc.accumulators.trie.TrieError.ProofReason.BranchDepth(bit, mode) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.ProofReason.BranchDepth(bit, trieKeyMode(mode))
+      case xyz.kd5ujc.accumulators.trie.TrieError.ProofReason.IncompleteListing =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.ProofReason.IncompleteListing()
+    }
+
+  private def trieRecordField(f: xyz.kd5ujc.accumulators.trie.TrieError.RecordField): xyz.kd5ujc.dilf4s.error.TrieError.RecordField =
+    f match {
+      case xyz.kd5ujc.accumulators.trie.TrieError.RecordField.StubHash    => xyz.kd5ujc.dilf4s.error.TrieError.RecordField.STUB_HASH
+      case xyz.kd5ujc.accumulators.trie.TrieError.RecordField.LeafValue   => xyz.kd5ujc.dilf4s.error.TrieError.RecordField.LEAF_VALUE
+      case xyz.kd5ujc.accumulators.trie.TrieError.RecordField.BranchValue => xyz.kd5ujc.dilf4s.error.TrieError.RecordField.BRANCH_VALUE
+    }
+
+  private def trieDigestSubject(s: xyz.kd5ujc.accumulators.trie.TrieError.DigestSubject): xyz.kd5ujc.dilf4s.error.TrieError.DigestSubject =
+    s match {
+      case xyz.kd5ujc.accumulators.trie.TrieError.DigestSubject.Root => new xyz.kd5ujc.dilf4s.error.TrieError.DigestSubject.Root()
+      case xyz.kd5ujc.accumulators.trie.TrieError.DigestSubject.Record(index, field) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.DigestSubject.Record(index, trieRecordField(field))
+      case xyz.kd5ujc.accumulators.trie.TrieError.DigestSubject.ValueHash(index) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.DigestSubject.ValueHash(index)
+    }
+
+  private def trieEncodingReason(
+    r: xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason
+  ): xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason =
+    r match {
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.Canonical(cause) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.Canonical(canonicalError(cause))
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.Decode(cause) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.Decode(canonicalDecodeFailure(cause))
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.InvalidDigest(subject, cause) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.InvalidDigest(trieDigestSubject(subject), hashError(cause))
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.ProofWeight(limit) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.ProofWeight(limit)
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.SegmentLength(bits, bytes) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.SegmentLength(bits, bytes)
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.SegmentPadding =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.SegmentPadding()
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.NullEntryValue =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.NullEntryValue()
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.UnfinishedBranches =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.UnfinishedBranches()
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.TrailingRecords =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.TrailingRecords()
+      case xyz.kd5ujc.accumulators.trie.TrieError.EncodingReason.BranchChildren =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.EncodingReason.BranchChildren()
+    }
+
+  private def trieQuery(q: xyz.kd5ujc.accumulators.trie.TrieError.Query): xyz.kd5ujc.dilf4s.error.TrieError.Query =
+    q match {
+      case xyz.kd5ujc.accumulators.trie.TrieError.Query.Key    => xyz.kd5ujc.dilf4s.error.TrieError.Query.KEY
+      case xyz.kd5ujc.accumulators.trie.TrieError.Query.Prefix => xyz.kd5ujc.dilf4s.error.TrieError.Query.PREFIX
+      case xyz.kd5ujc.accumulators.trie.TrieError.Query.Range  => xyz.kd5ujc.dilf4s.error.TrieError.Query.RANGE
     }
 
   def stateKeyError(e: xyz.kd5ujc.models.codec_errors.StateKeyError): xyz.kd5ujc.dilf4s.error.StateKeyError =
@@ -520,7 +942,7 @@ object Errors {
   def storeError(e: xyz.kd5ujc.storage.StoreError): xyz.kd5ujc.dilf4s.error.StoreError =
     e match {
       case xyz.kd5ujc.storage.StoreError.Encoding(context, reason) =>
-        new xyz.kd5ujc.dilf4s.error.StoreError.Encoding(context.label, reason.message)
+        new xyz.kd5ujc.dilf4s.error.StoreError.Encoding(storeContext(context), storeEncodingReason(reason))
       case xyz.kd5ujc.storage.StoreError.NotFound(keyBytes, prefix) =>
         new xyz.kd5ujc.dilf4s.error.StoreError.NotFound(keyBytes, preview(prefix))
       case xyz.kd5ujc.storage.StoreError.VersionConflict(expected, actual) =>
@@ -531,8 +953,78 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.StoreError.Pruned(requested, floor)
       case xyz.kd5ujc.storage.StoreError.Backend(operation, cause) =>
         new xyz.kd5ujc.dilf4s.error.StoreError.Backend(backendOperation(operation), cause)
-      case xyz.kd5ujc.storage.StoreError.Corrupt(reason)       => new xyz.kd5ujc.dilf4s.error.StoreError.Corrupt(reason.message)
+      case xyz.kd5ujc.storage.StoreError.Corrupt(reason)       => new xyz.kd5ujc.dilf4s.error.StoreError.Corrupt(corruptionReason(reason))
       case xyz.kd5ujc.storage.StoreError.InvalidConfig(reason) => new xyz.kd5ujc.dilf4s.error.StoreError.InvalidConfig(configReason(reason))
+    }
+
+  private def storeContext(c: xyz.kd5ujc.storage.StoreContext): xyz.kd5ujc.dilf4s.error.StoreError.Context =
+    c match {
+      case xyz.kd5ujc.storage.StoreContext.Key            => xyz.kd5ujc.dilf4s.error.StoreError.Context.KEY
+      case xyz.kd5ujc.storage.StoreContext.Value          => xyz.kd5ujc.dilf4s.error.StoreError.Context.VALUE
+      case xyz.kd5ujc.storage.StoreContext.Namespace      => xyz.kd5ujc.dilf4s.error.StoreError.Context.NAMESPACE
+      case xyz.kd5ujc.storage.StoreContext.StateKey       => xyz.kd5ujc.dilf4s.error.StoreError.Context.STATE_KEY
+      case xyz.kd5ujc.storage.StoreContext.VersionRecord  => xyz.kd5ujc.dilf4s.error.StoreError.Context.VERSION_RECORD
+      case xyz.kd5ujc.storage.StoreContext.TrieNode       => xyz.kd5ujc.dilf4s.error.StoreError.Context.TRIE_NODE
+      case xyz.kd5ujc.storage.StoreContext.MerkleLogState => xyz.kd5ujc.dilf4s.error.StoreError.Context.MERKLE_LOG_STATE
+    }
+
+  private def storeEncodingReason(r: xyz.kd5ujc.storage.EncodingReason): xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason =
+    r match {
+      case xyz.kd5ujc.storage.EncodingReason.FixedWidth(expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.FixedWidth(expected, actual)
+      case xyz.kd5ujc.storage.EncodingReason.InvalidUtf8 => new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.InvalidUtf8()
+      case xyz.kd5ujc.storage.EncodingReason.UnterminatedComponent =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.UnterminatedComponent()
+      case xyz.kd5ujc.storage.EncodingReason.InvalidEscape => new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.InvalidEscape()
+      case xyz.kd5ujc.storage.EncodingReason.Canonical(cause) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.Canonical(canonicalError(cause))
+      case xyz.kd5ujc.storage.EncodingReason.Decode(cause) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.Decode(canonicalDecodeFailure(cause))
+      case xyz.kd5ujc.storage.EncodingReason.Hash(cause) => new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.Hash(hashError(cause))
+      case xyz.kd5ujc.storage.EncodingReason.EncodedSize(cause) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.EncodedSize(new xyz.kd5ujc.dilf4s.error.EncodeError.TooLarge(cause.limit))
+      case xyz.kd5ujc.storage.EncodingReason.StateKey(cause) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.StateKey(stateKeyError(cause))
+      case xyz.kd5ujc.storage.EncodingReason.NamespaceCharacters(actual, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.NamespaceCharacters(actual, maximum)
+      case xyz.kd5ujc.storage.EncodingReason.NamespaceBytes(name, minimum, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.EncodingReason.NamespaceBytes(preview(name), minimum, maximum)
+    }
+
+  private def storedRecord(r: xyz.kd5ujc.storage.StoredRecord): xyz.kd5ujc.dilf4s.error.StoreError.StoredRecord =
+    r match {
+      case xyz.kd5ujc.storage.StoredRecord.Version      => xyz.kd5ujc.dilf4s.error.StoreError.StoredRecord.VERSION
+      case xyz.kd5ujc.storage.StoredRecord.TrieState    => xyz.kd5ujc.dilf4s.error.StoreError.StoredRecord.TRIE_STATE
+      case xyz.kd5ujc.storage.StoredRecord.VersionIndex => xyz.kd5ujc.dilf4s.error.StoreError.StoredRecord.VERSION_INDEX
+    }
+
+  private def corruptionReason(r: xyz.kd5ujc.storage.CorruptionReason): xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason =
+    r match {
+      case xyz.kd5ujc.storage.CorruptionReason.Width(record, actual, expected) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.Width(storedRecord(record), actual, expected)
+      case xyz.kd5ujc.storage.CorruptionReason.VersionRecordCount(actual, expected) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.VersionRecordCount(actual, expected)
+      case xyz.kd5ujc.storage.CorruptionReason.Canonical(context, cause) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.Canonical(storeContext(context), canonicalError(cause))
+      case xyz.kd5ujc.storage.CorruptionReason.Decode(context, cause) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.Decode(storeContext(context), canonicalDecodeFailure(cause))
+      case xyz.kd5ujc.storage.CorruptionReason.Hash(cause) => new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.Hash(hashError(cause))
+      case xyz.kd5ujc.storage.CorruptionReason.TrieBranchInvariant =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.TrieBranchInvariant()
+      case xyz.kd5ujc.storage.CorruptionReason.NodeHashMismatch(expected, computed) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.NodeHashMismatch(expected.toHex, computed.toHex)
+      case xyz.kd5ujc.storage.CorruptionReason.MissingPerfectNode(level, index) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.MissingPerfectNode(level, index)
+      case xyz.kd5ujc.storage.CorruptionReason.SequenceRecordTooShort(actual, minimum) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.SequenceRecordTooShort(actual, minimum)
+      case xyz.kd5ujc.storage.CorruptionReason.MissingSequenceEntry(sequence) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.MissingSequenceEntry(sequence)
+      case xyz.kd5ujc.storage.CorruptionReason.MissingHead(sequence) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.MissingHead(sequence)
+      case xyz.kd5ujc.storage.CorruptionReason.StoresOutOfStep(state, history, values) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.StoresOutOfStep(state, history, values)
+      case xyz.kd5ujc.storage.CorruptionReason.IndexOutOfStep(sequence, currentPresent, nextPresent) =>
+        new xyz.kd5ujc.dilf4s.error.StoreError.CorruptionReason.IndexOutOfStep(sequence, currentPresent, nextPresent)
     }
 
   def backendOperation(o: xyz.kd5ujc.storage.BackendOperation): xyz.kd5ujc.dilf4s.error.StoreError.BackendOperation =
@@ -558,12 +1050,190 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.StoreError.ConfigReason.BlockCacheBytes(actual, minimum)
     }
 
+  private def versionKeyFormat(
+    f: xyz.kd5ujc.accumulators.versioned.VersionKeyFormat
+  ): xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionKeyFormat =
+    f match {
+      case xyz.kd5ujc.accumulators.versioned.VersionKeyFormat.Configured =>
+        xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionKeyFormat.CONFIGURED
+      case xyz.kd5ujc.accumulators.versioned.VersionKeyFormat.UnsignedLong =>
+        xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionKeyFormat.UNSIGNED_LONG
+      case xyz.kd5ujc.accumulators.versioned.VersionKeyFormat.Bytes => xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionKeyFormat.BYTES
+    }
+
+  private def versionRefusal(
+    r: xyz.kd5ujc.accumulators.versioned.VersionRefusal
+  ): xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionRefusal =
+    r match {
+      case xyz.kd5ujc.accumulators.versioned.VersionRefusal.Width(format, actual, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionRefusal.Width(versionKeyFormat(format), actual, maximum)
+      case xyz.kd5ujc.accumulators.versioned.VersionRefusal.EncodedWidth(expected, actual) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionRefusal.EncodedWidth(expected, actual)
+      case xyz.kd5ujc.accumulators.versioned.VersionRefusal.ValueRange(value, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionRefusal.ValueRange(value, maximum)
+      case xyz.kd5ujc.accumulators.versioned.VersionRefusal.EncodedRange(bytes, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionRefusal.EncodedRange(bytes.toHex, maximum)
+    }
+
+  private def topSlot(s: xyz.kd5ujc.accumulators.versioned.VtTopSlot): xyz.kd5ujc.dilf4s.error.VersionedTrieError.TopSlot =
+    s match {
+      case xyz.kd5ujc.accumulators.versioned.VtTopSlot.Version     => xyz.kd5ujc.dilf4s.error.VersionedTrieError.TopSlot.VERSION
+      case xyz.kd5ujc.accumulators.versioned.VtTopSlot.StateRoot   => xyz.kd5ujc.dilf4s.error.VersionedTrieError.TopSlot.STATE_ROOT
+      case xyz.kd5ujc.accumulators.versioned.VtTopSlot.HistoryRoot => xyz.kd5ujc.dilf4s.error.VersionedTrieError.TopSlot.HISTORY_ROOT
+    }
+
+  private def proofPart(p: xyz.kd5ujc.accumulators.versioned.ProofPart): xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofPart =
+    p match {
+      case xyz.kd5ujc.accumulators.versioned.ProofPart.Top     => xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofPart.TOP
+      case xyz.kd5ujc.accumulators.versioned.ProofPart.State   => xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofPart.STATE
+      case xyz.kd5ujc.accumulators.versioned.ProofPart.History => xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofPart.HISTORY
+    }
+
+  private def proofQuery(q: xyz.kd5ujc.accumulators.versioned.ProofQuery): xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery =
+    q match {
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.Key(key) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.Key(preview(key))
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.Namespace(namespace) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.Namespace(preview(namespace))
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.StateRange(from, until) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.StateRange(
+          preview(from),
+          until.fold(java.util.Optional.empty[xyz.kd5ujc.dilf4s.error.Preview]())(u => java.util.Optional.of(preview(u)))
+        )
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.TopSlot(slot) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.TopSlot(topSlot(slot))
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.Version(key) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.Version(key.toHex)
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.HistoryFromHead =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.HistoryFromHead()
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.Versions(from, until) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.Versions(
+          from.toHex,
+          until.fold(java.util.Optional.empty[String]())(u => java.util.Optional.of(u.toHex))
+        )
+      case xyz.kd5ujc.accumulators.versioned.ProofQuery.HistoryThrough(version) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.ProofQuery.HistoryThrough(version.toHex)
+    }
+
+  private def snapshotResource(
+    r: xyz.kd5ujc.accumulators.versioned.SnapshotResource
+  ): xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotResource =
+    r match {
+      case xyz.kd5ujc.accumulators.versioned.SnapshotResource.Items => xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotResource.ITEMS
+      case xyz.kd5ujc.accumulators.versioned.SnapshotResource.Bytes => xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotResource.BYTES
+    }
+
+  private def limitSubject(s: xyz.kd5ujc.accumulators.versioned.LimitSubject): xyz.kd5ujc.dilf4s.error.VersionedTrieError.LimitSubject =
+    s match {
+      case xyz.kd5ujc.accumulators.versioned.LimitSubject.Proof => new xyz.kd5ujc.dilf4s.error.VersionedTrieError.LimitSubject.Proof()
+      case xyz.kd5ujc.accumulators.versioned.LimitSubject.Delta => new xyz.kd5ujc.dilf4s.error.VersionedTrieError.LimitSubject.Delta()
+      case xyz.kd5ujc.accumulators.versioned.LimitSubject.SnapshotChunk =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.LimitSubject.SnapshotChunk()
+      case xyz.kd5ujc.accumulators.versioned.LimitSubject.ValueCommitment =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.LimitSubject.ValueCommitment()
+      case xyz.kd5ujc.accumulators.versioned.LimitSubject.StateValue(key) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.LimitSubject.StateValue(preview(key))
+      case xyz.kd5ujc.accumulators.versioned.LimitSubject.SnapshotTotal(resource, reached) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.LimitSubject.SnapshotTotal(snapshotResource(resource), reached)
+    }
+
+  private def snapshotPart(p: xyz.kd5ujc.accumulators.versioned.SnapshotPart): xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotPart =
+    p match {
+      case xyz.kd5ujc.accumulators.versioned.SnapshotPart.State   => xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotPart.STATE
+      case xyz.kd5ujc.accumulators.versioned.SnapshotPart.History => xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotPart.HISTORY
+    }
+
+  private def snapshotRefusal(
+    r: xyz.kd5ujc.accumulators.versioned.SnapshotRefusal
+  ): xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal =
+    r match {
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.UntrustedHead =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.UntrustedHead()
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.MissingInitialHead =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.MissingInitialHead()
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.RepeatedHead =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.RepeatedHead()
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.AfterHeadVersion =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.AfterHeadVersion()
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.StateAfterHistory =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.StateAfterHistory()
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.WrongHeadStateRoot =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.WrongHeadStateRoot()
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.IncompleteHistory =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.IncompleteHistory()
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.ChunkSize(part, actual, maximum) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.ChunkSize(snapshotPart(part), actual, maximum)
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.NullValue(key) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.NullValue(preview(key))
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.KeysOutOfOrder(previous, next) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.KeysOutOfOrder(preview(previous), preview(next))
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.VersionsOutOfOrder(previous, next) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.VersionsOutOfOrder(previous.toHex, next.toHex)
+      case xyz.kd5ujc.accumulators.versioned.SnapshotRefusal.VersionAfterHead(version) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.SnapshotRefusal.VersionAfterHead(version.toHex)
+    }
+
+  private def versionedDigestSubject(
+    s: xyz.kd5ujc.accumulators.versioned.DigestSubject
+  ): xyz.kd5ujc.dilf4s.error.VersionedTrieError.DigestSubject =
+    s match {
+      case xyz.kd5ujc.accumulators.versioned.DigestSubject.Encoded   => xyz.kd5ujc.dilf4s.error.VersionedTrieError.DigestSubject.ENCODED
+      case xyz.kd5ujc.accumulators.versioned.DigestSubject.Root      => xyz.kd5ujc.dilf4s.error.VersionedTrieError.DigestSubject.ROOT
+      case xyz.kd5ujc.accumulators.versioned.DigestSubject.StateRoot => xyz.kd5ujc.dilf4s.error.VersionedTrieError.DigestSubject.STATE_ROOT
+    }
+
+  private def malformedReason(
+    r: xyz.kd5ujc.accumulators.versioned.MalformedReason
+  ): xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason =
+    r match {
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.Canonical(cause) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.Canonical(canonicalError(cause))
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.Decode(cause) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.Decode(canonicalDecodeFailure(cause))
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.Digest(cause, subject) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.Digest(hashError(cause), versionedDigestSubject(subject))
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.ProofWeight(limit) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.ProofWeight(limit)
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.MissingProof(part) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.MissingProof(proofPart(part))
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.WrongTopSlot(slot) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.WrongTopSlot(topSlot(slot))
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.MissingVersion =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.MissingVersion()
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.InvalidHeadHistory =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.InvalidHeadHistory()
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.HistoricalProofForCurrent =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.HistoricalProofForCurrent()
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.MissingAsOfStateRoot =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.MissingAsOfStateRoot()
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.WriteRemoveOverlap =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.WriteRemoveOverlap()
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.DuplicateWrite =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.DuplicateWrite()
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.VersionMismatch(actual, expected) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.VersionMismatch(actual.toHex, expected.toHex)
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.WrongHistoricalStateRoot(version) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.WrongHistoricalStateRoot(version.toHex)
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.CommittedVersionClaimedAbsent(version) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.CommittedVersionClaimedAbsent(version.toHex)
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.AbsentVersionClaimedPresent(version) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.AbsentVersionClaimedPresent(version.toHex)
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.AnswerAfterTarget(answer, target) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.AnswerAfterTarget(answer.toHex, target.toHex)
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.WrongAsOfHistory(target) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.WrongAsOfHistory(target.toHex)
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.NullUpsert(key) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.NullUpsert(preview(key))
+      case xyz.kd5ujc.accumulators.versioned.MalformedReason.Snapshot(cause) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.MalformedReason.Snapshot(snapshotRefusal(cause))
+    }
+
   def versionedTrieError(e: xyz.kd5ujc.accumulators.versioned.VersionedTrieError): xyz.kd5ujc.dilf4s.error.VersionedTrieError =
     e match {
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.Key(error) =>
         new xyz.kd5ujc.dilf4s.error.VersionedTrieError.Key(stateKeyError(error))
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.InvalidVersion(reason) =>
-        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.InvalidVersion(reason.message)
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.InvalidVersion(versionRefusal(reason))
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.Empty => new xyz.kd5ujc.dilf4s.error.VersionedTrieError.Empty()
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.VersionNotIncreasing(head, next) =>
         new xyz.kd5ujc.dilf4s.error.VersionedTrieError.VersionNotIncreasing(head, next)
@@ -581,17 +1251,17 @@ object Errors {
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.RootMismatch(component, expected, computed) =>
         new xyz.kd5ujc.dilf4s.error.VersionedTrieError.RootMismatch(
           rootComponent(component),
-          expected.fold("none")(_.toHex),
-          computed.fold("none")(_.toHex)
+          expected.fold(java.util.Optional.empty[String]())(r => java.util.Optional.of(r.toHex)),
+          computed.fold(java.util.Optional.empty[String]())(r => java.util.Optional.of(r.toHex))
         )
-      case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.NotCovered(what) =>
-        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.NotCovered(what.message)
+      case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.NotCovered(query) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.NotCovered(proofQuery(query))
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.Malformed(reason) =>
-        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.Malformed(reason.message)
-      case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.TooLarge(what, limit) =>
-        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.TooLarge(what.message, limit)
-      case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.TooDeep(what, depth, limit) =>
-        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.TooDeep(what.message, depth, limit)
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.Malformed(malformedReason(reason))
+      case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.TooLarge(subject, limit) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.TooLarge(limitSubject(subject), limit)
+      case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.TooDeep(subject, depth, limit) =>
+        new xyz.kd5ujc.dilf4s.error.VersionedTrieError.TooDeep(limitSubject(subject), depth, limit)
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.Store(error) =>
         new xyz.kd5ujc.dilf4s.error.VersionedTrieError.Store(storeError(error))
       case xyz.kd5ujc.accumulators.versioned.VersionedTrieError.Trie(error) =>

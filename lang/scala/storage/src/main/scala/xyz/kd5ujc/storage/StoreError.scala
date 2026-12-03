@@ -2,9 +2,10 @@ package xyz.kd5ujc.storage
 
 import java.nio.file.Path
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, Cbor, DecodeFailure, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, Cbor, DecodeFailure, Preview, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
 import xyz.kd5ujc.models.codec_errors.StateKeyError
+import xyz.kd5ujc.models.{store_errors => wire}
 
 import scodec.bits.ByteVector
 
@@ -19,7 +20,7 @@ enum StoreError {
   case Backend(operation: BackendOperation, cause: Throwable)
   case Corrupt(reason: CorruptionReason)
 
-  /** A backend refused to open with a setting it cannot honour; its kind is the backend's. */
+  /** A backend refused to open with a setting it cannot honour. */
   case InvalidConfig(reason: ConfigReason)
 
   def kind: StoreErrorKind = this match {
@@ -30,7 +31,7 @@ enum StoreError {
     case Pruned(_, _)          => StoreErrorKind.Pruned
     case Backend(_, _)         => StoreErrorKind.Backend
     case Corrupt(_)            => StoreErrorKind.Corrupt
-    case InvalidConfig(_)      => StoreErrorKind.Backend
+    case InvalidConfig(_)      => StoreErrorKind.InvalidConfig
   }
 }
 
@@ -148,6 +149,49 @@ enum BackendOperation {
     case Seek        => "seek"
     case Iterate     => "iterate"
     case Status      => "status"
+  }
+}
+
+/**
+ * The wire views of the store's typed reasons (store-errors.cddl). Each is one exhaustive match, so a native case added
+ * here does not compile until it projects. An open's path and a backend's own failure stay native. The family's own
+ * view, whose `Encoding` and `Corrupt` hold a decoder's refusal, follows once `decode-refusal` holds no free text.
+ */
+object StoreWire {
+
+  given WireProjection[StoreContext, wire.StoreContext] = {
+    case StoreContext.Key            => wire.StoreContext.Key
+    case StoreContext.Value          => wire.StoreContext.Value
+    case StoreContext.Namespace      => wire.StoreContext.Namespace
+    case StoreContext.StateKey       => wire.StoreContext.StateKey
+    case StoreContext.VersionRecord  => wire.StoreContext.VersionRecord
+    case StoreContext.TrieNode       => wire.StoreContext.TrieNode
+    case StoreContext.MerkleLogState => wire.StoreContext.MerkleLogState
+  }
+
+  given WireProjection[BackendOperation, wire.StoreBackendOperation] = {
+    case BackendOperation.LoadLibrary => wire.StoreBackendOperation.LoadLibrary
+    case BackendOperation.Open(_)     => wire.StoreBackendOperation.Open
+    case BackendOperation.Compact     => wire.StoreBackendOperation.Compact
+    case BackendOperation.Get         => wire.StoreBackendOperation.Get
+    case BackendOperation.MultiGet    => wire.StoreBackendOperation.MultiGet
+    case BackendOperation.BatchPut    => wire.StoreBackendOperation.BatchPut
+    case BackendOperation.BatchDelete => wire.StoreBackendOperation.BatchDelete
+    case BackendOperation.Write       => wire.StoreBackendOperation.Write
+    case BackendOperation.Seek        => wire.StoreBackendOperation.Seek
+    case BackendOperation.Iterate     => wire.StoreBackendOperation.Iterate
+    case BackendOperation.Status      => wire.StoreBackendOperation.Status
+  }
+
+  given WireProjection[StoredRecord, wire.StoreRecord] = {
+    case StoredRecord.Version      => wire.StoreRecord.Version
+    case StoredRecord.TrieState    => wire.StoreRecord.TrieState
+    case StoredRecord.VersionIndex => wire.StoreRecord.VersionIndex
+  }
+
+  given WireProjection[ConfigReason, wire.StoreConfigReason] = {
+    case ConfigReason.ScanChunkSize(actual, minimum)   => wire.StoreConfigReason.ScanChunkSize(actual, minimum)
+    case ConfigReason.BlockCacheBytes(actual, minimum) => wire.StoreConfigReason.BlockCacheBytes(actual, minimum)
   }
 }
 

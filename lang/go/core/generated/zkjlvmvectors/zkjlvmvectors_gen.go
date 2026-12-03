@@ -170,14 +170,13 @@ func DecodeZkJlvmOutcomeHex(v core.Value) (ZkJlvmOutcomeHex, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := jlvmvectors.DecodeJlvmError(v)
 		if err != nil {
 			return nil, err
 		}
 		return ZkJlvmOutcomeHexJlvmError{Value: rec}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // ZkJlvmResultHex is `zk-jlvm-result-hex` (shared/schemas/zk-jlvm-vectors.cddl).

@@ -4,6 +4,8 @@ A signing key, verifying key or signature that its scheme does not accept (signi
 JVM provider's own failure: no SDK produces it.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

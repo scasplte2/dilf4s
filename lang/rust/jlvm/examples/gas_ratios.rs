@@ -179,7 +179,8 @@ enum UsageError {
     Rounds(ParseIntError),
     ZeroRounds,
     Read(std::io::Error),
-    Case(usize, CaseError),
+    // boxed: a JLVM error holding a typed decode failure is large
+    Case(usize, Box<CaseError>),
     MissingUnits,
     UnexpectedDedup(Box<Mismatch>),
     Refused(String, Refusal),
@@ -679,7 +680,7 @@ fn run(args: &[String]) -> Result<(), UsageError> {
         .lines()
         .filter(|l| !l.is_empty())
         .enumerate()
-        .map(|(i, l)| case(&b, l).map_err(|e| UsageError::Case(i + 1, e)))
+        .map(|(i, l)| case(&b, l).map_err(|e| UsageError::Case(i + 1, Box::new(e))))
         .collect::<Result<_, _>>()?;
     // what each case is charged, and what its program evaluates to: a case that fails early times no operation
     match mode {

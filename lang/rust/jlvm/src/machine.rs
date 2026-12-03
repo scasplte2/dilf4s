@@ -915,14 +915,14 @@ impl<'a> Machine<'a> {
     }
 
     /// `min` or `max`, left to right, keeping the first of equal operands (`Machine.scala` `extremum`): each comparison
-    /// after the first pays `<`'s size charge on the accumulator before it runs.
+    /// after the first pays [`GasSchedule::compared`] on the accumulator before it runs.
     fn extremum(&self, op: Op, rest: Vec<(Ratio, Value)>, i: usize, acc: (Ratio, Value)) -> Step<'a> {
         if i >= rest.len() {
             Step::Done(acc.1)
         } else if i == 0 {
             self.compare(op, rest, i, acc)
         } else {
-            Step::Charge(self.sized(Op::Lt, core::slice::from_ref(&acc.1)), Then::Extremum { op, rest, i, acc })
+            Step::Charge(self.schedule.compared(op, &acc.1), Then::Extremum { op, rest, i, acc })
         }
     }
 

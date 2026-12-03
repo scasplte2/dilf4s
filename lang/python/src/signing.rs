@@ -11,6 +11,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use dilf4s_core::hash::HashAlgorithm;
+use dilf4s_signing::error::SigmaPropositionReason;
 use dilf4s_signing::kes::{CardanoKey, CardanoSumKes, KesProduct, KesSum, ProductKey, SumKey};
 use dilf4s_signing::keys::path::{ChildIndex, HARDENED_OFFSET};
 use dilf4s_signing::keys::unicode15::assigned_text;
@@ -27,8 +28,8 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use unicode_normalization::UnicodeNormalization as _;
 
 use crate::boundary::{
-    Answer, Fail, Reads, bytes, bytes_len, call, count, items, mismatch, name, py_bool, py_bytes, py_none, py_str,
-    py_tuple, py_u64, tuple_of, u32_arg, u64_arg, usize_arg, value,
+    Answer, Fail, Reads, bytes, bytes_len, call, count, i64_arg, items, mismatch, name, py_bool, py_bytes, py_none,
+    py_str, py_tuple, py_u64, tuple_of, u32_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -1114,7 +1115,7 @@ impl PyKes {
         call(py, || {
             let mut reads = Reads::default();
             let k = reads.read(key)?;
-            let t = u64_arg(period, "the period")?;
+            let t = i64_arg(period, "the period")?;
             let (m, s) = (reads.read(message)?, reads.read(signature)?);
             let (k, m, s) = (reads.get(&k), reads.get(&m), reads.get(&s));
             let verdict = match &self.0 {
@@ -1145,7 +1146,7 @@ impl PyKes {
     fn load(&self, raw: &Bound<'_, PyAny>, period: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = raw.py();
         call(py, || {
-            let (r, t) = (bytes(raw)?, u64_arg(period, "the period")?);
+            let (r, t) = (bytes(raw)?, i64_arg(period, "the period")?);
             let e = kes_error(py);
             let key = match &self.0 {
                 Construction::Sum(x) => KesSecret::Sum(x.load(&r, t).map_err(e)?),
@@ -1216,7 +1217,7 @@ impl PyKesKey {
     fn evolve_to(&self, target: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = target.py();
         call(py, || {
-            let t = u64_arg(target, "the target period")?;
+            let t = i64_arg(target, "the target period")?;
             self.evolved(py, Some(t))
         })
     }
@@ -1227,7 +1228,7 @@ impl PyKesKey {
 }
 
 impl PyKesKey {
-    fn evolved<'py>(&self, py: Python<'py>, target: Option<u64>) -> Answer<'py> {
+    fn evolved<'py>(&self, py: Python<'py>, target: Option<i64>) -> Answer<'py> {
         let e = kes_error(py);
         let key = match (&self.scheme, &self.key) {
             (Construction::Sum(s), KesSecret::Sum(k)) => {
@@ -1298,14 +1299,15 @@ fn connective<'py>(
     // proposition cost no memory in proportion to them
     let n = children_count(children)?;
     let k = threshold.map(|k| i64::try_from(k).unwrap_or(i64::MAX));
-    let by_count: Option<String> = if let Some(k) = k
+    let bound = |b: usize| u64::try_from(b).unwrap_or(u64::MAX);
+    let by_count: Option<SigmaPropositionReason> = if let Some(k) = k
         && !usize::try_from(k).is_ok_and(|k| (1..=n).contains(&k))
     {
-        Some(alloc::format!("a threshold needs 1 <= k <= {n} children, got k = {k}"))
+        Some(SigmaPropositionReason::Threshold { k, children: bound(n) })
     } else if n == 0 {
-        Some("a connective needs at least one child: an empty one holds for anyone".into())
+        Some(SigmaPropositionReason::EmptyChildren)
     } else if n > sigma::MAX_CHILDREN {
-        Some(alloc::format!("a connective has at most {} children", sigma::MAX_CHILDREN))
+        Some(SigmaPropositionReason::Children { max: bound(sigma::MAX_CHILDREN) })
     } else {
         None
     };
@@ -1316,9 +1318,9 @@ fn connective<'py>(
     let depth = held.iter().map(|p| p.get().0.depth()).max().unwrap_or(0).saturating_add(1);
     let leaves = held.iter().fold(0usize, |l, p| l.saturating_add(p.get().0.leaves()));
     let refused = if depth > sigma::MAX_DEPTH {
-        Some(alloc::format!("a proposition nests at most {} deep", sigma::MAX_DEPTH))
+        Some(SigmaPropositionReason::Depth { max: bound(sigma::MAX_DEPTH) })
     } else if leaves > sigma::MAX_LEAVES {
-        Some(alloc::format!("a proposition has at most {} leaves", sigma::MAX_LEAVES))
+        Some(SigmaPropositionReason::Leaves { max: bound(sigma::MAX_LEAVES) })
     } else {
         None
     };

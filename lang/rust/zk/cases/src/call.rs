@@ -1,6 +1,7 @@
 //! One JLVM call and the statement the SP1 guest `dilf4s-zk-jlvm-call` commits for it (`docs/specs/zk-jlvm.md`,
 //! `shared/schemas/zk-jlvm.cddl`). The guest and the host compute it with this same code.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -101,7 +102,8 @@ pub enum Unparsed {
     /// The input data does not parse.
     Data(JlvmError),
     /// A binding's value does not parse.
-    Binding(String, JlvmError),
+    // boxed: a JLVM error holding a typed decode failure is large
+    Binding(String, Box<JlvmError>),
 }
 
 impl fmt::Display for Unparsed {
@@ -117,7 +119,8 @@ impl fmt::Display for Unparsed {
 impl core::error::Error for Unparsed {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::Program(e) | Self::Data(e) | Self::Binding(_, e) => Some(e),
+            Self::Program(e) | Self::Data(e) => Some(e),
+            Self::Binding(_, e) => Some(e.as_ref()),
         }
     }
 }
@@ -134,7 +137,7 @@ impl Call {
             .map(|(name, text)| {
                 parse_value(text)
                     .map(|v| Binding { name: name.clone(), value: cbor::encode(&v) })
-                    .map_err(|e| Unparsed::Binding(name.clone(), e))
+                    .map_err(|e| Unparsed::Binding(name.clone(), Box::new(e)))
             })
             .collect::<Result<_, _>>()?;
         Ok(Self { program, data, env, gas_limit })

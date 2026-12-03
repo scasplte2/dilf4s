@@ -4,7 +4,8 @@ Each family (`x-error = { "kind": "A", ... // "kind": "B", ... }`) becomes a mod
 kind, holding that kind's fields (camelCase names in snake_case, as the Rust emitter names them) and its `kind`
 literal; a `Kind` literal of every kind in the family's order (checked against `x-error-kind`); and the family itself,
 the union of its kinds. A choice of text literals becomes a `Literal` alias in the module of the first family that
-names it. `preview` is the SDK's own `dilf4s.Preview`, as the schema says.
+names it. `preview` is the SDK's own `dilf4s.Preview`, as the schema says. A bounded array `[m*n T]` is a
+`tuple[T, ...]`; an array without a finite maximum is refused, as the Scala generator's profile refuses it.
 
     python tools/gen_errors.py           # writes python/dilf4s/errors
     python tools/gen_errors.py --check   # fails if a written file differs (tests/test_generated.py runs it)
@@ -13,6 +14,7 @@ names it. `preview` is the SDK's own `dilf4s.Preview`, as the schema says.
 from __future__ import annotations
 
 import argparse
+import keyword
 import re
 import sys
 import textwrap
@@ -23,13 +25,129 @@ from typing import Final
 ROOT: Final = Path(__file__).resolve().parents[3]
 SCHEMAS: Final = ROOT / "shared" / "schemas"
 OUT: Final = Path(__file__).resolve().parents[1] / "python" / "dilf4s" / "errors"
-FILES: Final = ("codec-errors", "hash-errors", "crypto-errors", "proofs-errors", "jlvm-errors", "store-errors")
+FILES: Final = (
+    "codec-errors",
+    "hash-errors",
+    "crypto-errors",
+    "proofs-errors",
+    "jlvm-errors",
+    "store-errors",
+    "bloom-errors",
+)
 WIDTH: Final = 120
 
 RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
 FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
+# a line's code: what comes before its first `;` outside a text literal
+CODE = re.compile(r'(?:[^";]|"(?:[^"\\]|\\.)*")*')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
 INT_RANGE = re.compile(r"^-?[0-9]+\.\.-?[0-9]+$")
+KIND_KEY = re.compile(r'"kind"\s*:')
+ENUM_CASE = re.compile(r"\s*([A-Za-z0-9_-]+)\s*:\s*-?(?:0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\s*")
+ARRAY = re.compile(
+    r"^\[\s*(?:(?P<optional>\?)|(?P<plus>\+)|(?P<least>[0-9]*)\s*(?P<star>\*)\s*(?P<most>[0-9]*))?\s*(?P<element>.+?)\s*\]$"
+)
+
+
+# not frozen: raising an exception sets its traceback
+@dataclass
+class UnboundedErrorArray(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """An array field of an error with no finite maximum (`[* x]`, `[1* x]`): an error holds only what its kind bounds.
+
+    Attributes:
+        expr: The field's type, as the schema writes it.
+    """
+
+    expr: str
+
+
+@dataclass
+class NameClash(Exception):  # noqa: N818 - named like the Scala generator's refusal
+    """Two names one generated module would declare: a kind's class and a text alias, say.
+
+    Attributes:
+        module: The module, by its family's schema name.
+        name: The name declared twice.
+    """
+
+    module: str
+    name: str
+
+
+@dataclass
+class UnreadFamily(Exception):  # noqa: N818 - named like the Scala generator's refusals
+    """A rule shaped like an error family (a map with a `"kind"`) that this reader cannot read: never skipped silently.
+
+    Attributes:
+        file: The schema file.
+        name: The rule.
+    """
+
+    file: str
+    name: str
+
+
+@dataclass
+class UnknownRule(Exception):  # noqa: N818 - named like the Scala generator's refusals
+    """A field type naming no rule the schema files define.
+
+    Attributes:
+        file: The schema file.
+        expr: The field's type, as the schema writes it.
+    """
+
+    file: str
+    expr: str
+
+
+@dataclass
+class UntypedField(Exception):  # noqa: N818 - named like the Scala generator's refusals
+    """A field type naming a rule that is no type this generator gives a Python annotation (a choice of several types).
+
+    Attributes:
+        file: The schema file.
+        expr: The field's type, as the schema writes it.
+    """
+
+    file: str
+    expr: str
+
+
+@dataclass
+class KindsOutOfOrder(Exception):  # noqa: N818 - named like the Scala generator's refusals
+    """A family whose `-kind` rule is missing or does not list the family's kinds in their order.
+
+    Attributes:
+        file: The schema file.
+        name: The family.
+    """
+
+    file: str
+    name: str
+
+
+def element(expr: str) -> str | None:
+    """The element type of a bounded array field, one layer, as written; None when the type is no array.
+
+    `[0*16 path-segment]`, `[0*2 uint .le 7]` and `[0*2 [0*2 uint]]` are arrays of `path-segment`, `uint .le 7` and
+    `[0*2 uint]`.
+
+    Raises:
+        UnboundedErrorArray: The array has no finite maximum.
+    """
+    matched = ARRAY.match(expr.strip())
+    if not matched:
+        return None
+    # the occurrence: none (exactly one), `?` (at most one) and `m*n` are bounded; `+`, `*` and `m*` are not
+    if matched.group("plus") or (matched.group("star") and not matched.group("most")):
+        raise UnboundedErrorArray(expr)
+    return matched.group("element")
+
+
+def innermost(expr: str) -> str:
+    """The type a field holds through every layer of bounded arrays, each checked as `element` checks it."""
+    inner = element(expr)
+    return expr if inner is None else innermost(inner)
 
 
 @dataclass(frozen=True)
@@ -123,11 +241,26 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
     kind: str | None = None
     kind_doc = ""
     fields: list[Field] = []
+    # a field may run over lines (its type on the line after its colon, an array opened on one and closed on another):
+    # read it as one, and a field still unfinished at the end leaves the rule unread, never silently shortened
+    carry = ""
     for raw in body[1:-1].splitlines():
         line = raw.strip()
         if line.startswith(";"):
-            pending.append(line)
+            if not carry:
+                pending.append(line)
             continue
+        # the code ends at a comment or at the line's end: a text left open leaves the rule unread
+        code = CODE.match(line)
+        rest = line[code.end() :] if code else line
+        if rest and not rest.startswith(";"):
+            return None
+        line = line[: len(line) - len(rest)].strip()
+        line = f"{carry} {line}" if carry else line
+        if line.count("[") > line.count("]") or line.endswith(":"):
+            carry = line
+            continue
+        carry = ""
         for piece in re.split(r"(//|,)", line):
             part = piece.strip()
             if part in {"", ","}:
@@ -142,12 +275,15 @@ def variants(rule: Rule) -> tuple[Variant, ...] | None:
             if not matched:
                 return None
             optional, name, type_ = bool(matched.group(1)), matched.group(2), matched.group(3).strip()
+            # a field left without its type runs into the next field: unread, never typed as that field
+            if FIELD.match(type_):
+                return None
             if name == "kind":
                 kind, kind_doc, pending = type_.strip('"'), comment_text(pending), []
             else:
                 fields.append(Field(name, type_, optional, comment_text(pending)))
                 pending = []
-    if kind is None:
+    if kind is None or carry:
         return None
     found.append(Variant(kind, kind_doc, tuple(fields)))
     return tuple(found)
@@ -169,6 +305,18 @@ def choices(rule: Rule) -> tuple[str, ...]:
 def snake(name: str) -> str:
     """`keyBytes` as `key_bytes`: the Rust emitter's field names."""
     return re.sub(r"(?<!^)([A-Z])", r"_\1", name).lower()
+
+
+def attribute(name: str) -> str:
+    """A field's Python attribute: its snake_case name, a Python keyword (`from`) with a trailing underscore."""
+    s = snake(name)
+    return f"{s}_" if keyword.iskeyword(s) else s
+
+
+def imported(module: str, names: list[str]) -> list[str]:
+    """`from module import names`, on one line within the width or one name per line, as ruff formats it."""
+    line = f"from {module} import {', '.join(names)}"
+    return [line] if len(line) <= WIDTH else [f"from {module} import (", *(f"    {n}," for n in names), ")"]
 
 
 def camel(rule: str) -> str:
@@ -195,20 +343,31 @@ class Schemas:
                 continue
             self.rules[file], self.imports[file] = read_file(file)
             todo.extend(self.imports[file].values())
-        self.families: dict[tuple[str, str], tuple[Variant, ...]] = {
-            (file, name): found
-            for file in FILES
-            for name, rule in self.rules[file].items()
-            if (found := variants(rule)) is not None
-        }
+        self.families: dict[tuple[str, str], tuple[Variant, ...]] = {}
+        for file in FILES:
+            for name, rule in self.rules[file].items():
+                found = variants(rule)
+                if found is not None:
+                    self.families[(file, name)] = found
+                elif rule.body.strip().startswith("{") and KIND_KEY.search(rule.body):
+                    raise UnreadFamily(file, name)
         # each text alias's home: the module of the first family that names it
         self.aliases: dict[tuple[str, str], str] = {}
         for (file, name), found in self.families.items():
             for variant in found:
                 for f in variant.fields:
-                    target = self.resolve(file, f.type)
-                    if target and target not in self.families and self.literals(*target) and target[1] != "preview":
+                    for target in self.reached(file, f.type):
                         self.aliases.setdefault(target, module_of(name))
+
+    def reached(self, file: str, expr: str, seen: frozenset[tuple[str, str]] = frozenset()) -> list[tuple[str, str]]:
+        """The choices of texts a field type names, through bounded arrays and aliases (`flag-list = [0*2 flag]`)."""
+        target = self.resolve(file, innermost(expr))
+        if target is None or target in seen or target in self.families or target[1] == "preview":
+            return []
+        if self.literals(*target) or self.enumeration(*target):
+            return [target]
+        alternatives = choices(self.rules[target[0]][target[1]])
+        return self.reached(target[0], alternatives[0], seen | {target}) if len(alternatives) == 1 else []
 
     def resolve(self, file: str, ref: str) -> tuple[str, str] | None:
         """The (file, rule) a reference names, or None when it is not a rule."""
@@ -217,6 +376,22 @@ class Schemas:
         if target is None or name not in self.rules.get(target, {}):
             return None
         return (target, name)
+
+    def enumeration(self, file: str, name: str) -> tuple[str, ...] | None:
+        """The labels of a rule that is a labelled integer enumeration (`&(left: 1, right: 2)`), or None."""
+        code = " ".join(line for line in self.rules[file][name].body.splitlines() if not line.strip().startswith(";"))
+        matched = re.fullmatch(r"\s*&\((.*)\)\s*", code)
+        if not matched:
+            return None
+        # the profile's integers (decimal, 0x, 0b, signed), and one trailing comma at most
+        cases = matched.group(1).split(",")
+        cases = cases[:-1] if len(cases) > 1 and not cases[-1].strip() else cases
+        labels = [ENUM_CASE.fullmatch(case) for case in cases]
+        return tuple(m.group(1) for m in labels if m) if all(labels) else None
+
+    def texts_of(self, file: str, name: str) -> tuple[str, ...]:
+        """A closed type's members as Python names them: a choice's texts, or an enumeration's labels."""
+        return self.literals(file, name) or self.enumeration(file, name) or ()
 
     def literals(self, file: str, name: str) -> tuple[str, ...] | None:
         """The texts of a rule that is a choice of text literals (through other such rules), or None."""
@@ -233,8 +408,13 @@ class Schemas:
         return tuple(out)
 
     def python_type(self, file: str, expr: str, home: str) -> tuple[str, set[str]]:
-        """A field type's Python annotation, and the modules it needs."""
-        head = expr.split(maxsplit=1)[0]
+        """A field type's Python annotation, and the modules it needs: a bounded array is a tuple of its elements."""
+        inner = element(expr)
+        if inner is not None:
+            annotation, modules = self.python_type(file, inner, home)
+            return f"tuple[{annotation}, ...]", modules
+        # a sized pattern, `(text .size (0..n)) .regexp "..."`, is its parenthesised base's type
+        head = expr.lstrip("( ").split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
             return "str", set()
         if head in {"uint", "int", "nint"} or INT_RANGE.match(head):
@@ -245,8 +425,7 @@ class Schemas:
             return "bytes", set()
         target = self.resolve(file, head)
         if target is None:
-            msg = f"{file}: no rule {expr!r}"
-            raise SystemExit(msg)
+            raise UnknownRule(file, expr)
         if target[1] == "preview":
             return "Preview", {"preview"}
         if target in self.families:
@@ -260,8 +439,7 @@ class Schemas:
         alternatives = choices(self.rules[target[0]][target[1]])
         if len(alternatives) == 1:
             return self.python_type(target[0], alternatives[0], home)
-        msg = f"{file}: cannot type {expr!r}"
-        raise SystemExit(msg)
+        raise UntypedField(file, expr)
 
 
 def docstring(text: str, indent: str, attributes: list[tuple[str, str]] | None = None) -> list[str]:
@@ -315,41 +493,53 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
     kind_rule = schemas.rules[file].get(f"{name}-kind")
     kinds = tuple(v.kind for v in found)
     if kind_rule is None or schemas.literals(file, kind_rule.name) != kinds:
-        msg = f"{file}: {name}-kind does not list {name}'s kinds in order"
-        raise SystemExit(msg)
+        raise KindsOutOfOrder(file, name)
     needed: set[str] = set()
     classes: list[str] = []
+    # a field named `field` would shadow `dataclasses.field` in its class: the module then imports it by another name
+    helper = "dataclass_field" if any(attribute(f.name) == "field" for v in found for f in v.fields) else "field"
     for variant in found:
         annotations = []
         for f in variant.fields:
             annotation, modules = schemas.python_type(file, f.type, home)
             needed |= modules
-            annotations.append((snake(f.name), f"{annotation} | None" if f.optional else annotation, f.doc))
+            attr = attribute(f.name)
+            # an escaped keyword's docstring keeps the wire key visible
+            doc = (
+                f.doc if attr == snake(f.name) else f"{(f.doc or 'See the schema.').rstrip('.')} (wire key `{f.name}`)."
+            )
+            annotations.append((attr, f"{annotation} | None" if f.optional else annotation, doc))
         lines = ["", "", "", "@final", "@dataclass(frozen=True, slots=True)", f"class {variant.kind}:"]
         lines += docstring(variant.doc, "    ", [(n, d) for n, _, d in annotations] or None)
         lines.append("")
         lines += [f"    {n}: {a}" for n, a, _ in annotations]
-        lines.append(f'    kind: Literal["{variant.kind}"] = field(default="{variant.kind}", init=False)')
+        lines.append(f'    kind: Literal["{variant.kind}"] = {helper}(default="{variant.kind}", init=False)')
         classes.append("\n".join(lines))
-    aliases = [
-        literal(camel(target[1]), schemas.literals(*target) or ())
-        for target, module in schemas.aliases.items()
-        if module == home
-    ]
+    homed = [target for target, module in schemas.aliases.items() if module == home]
+    declared = [camel(t[1]) for t in homed] + [f"{camel(name)}Kind", camel(name)] + list(kinds)
+    clash = next((n for i, n in enumerate(declared) if n in declared[:i]), None)
+    if clash is not None:
+        raise NameClash(name, clash)
+    aliases = [literal(camel(target[1]), schemas.texts_of(*target)) for target in homed]
     header = [
         f'"""GENERATED by lang/python/tools/gen_errors.py from shared/schemas/{file}.cddl (`{name}`). Do not edit.',
         "",
         *textwrap.wrap((rule.doc or "An error family.").replace("\\", "\\\\"), width=WIDTH),
         '"""',
         "",
-        "from dataclasses import dataclass, field",
+        # the families refer to each other (a decode reason holds a canonical error, whose type mismatch holds a
+        # schema reason, which holds decode reasons' texts): annotations are read only once every module is loaded
+        "from __future__ import annotations",
+        "",
+        "from dataclasses import dataclass"
+        + (", field" if helper == "field" else f"\nfrom dataclasses import field as {helper}"),
         "from typing import Literal, TypeAlias, final",
     ]
     imports = sorted(m for m in needed if m != "preview")
     if "preview" in needed:
         header += ["", "from dilf4s._preview import Preview"]
     if imports:
-        header += ([] if "preview" in needed else [""]) + [f"from dilf4s.errors import {', '.join(imports)}"]
+        header += ([] if "preview" in needed else [""]) + imported("dilf4s.errors", imports)
     body = [*header]
     for alias in aliases:
         body += ["", *alias]

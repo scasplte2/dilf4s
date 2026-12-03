@@ -9,11 +9,12 @@
  * the verifiers work on owned data only. A version key the caller supplies is the caller's code: what it returns is
  * checked before it is used.
  */
-import { cbor, decodeUtf8, describeFailure, err, isValue, models, ok, Preview, utf8Length, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { isArrayGuarded, isArrayLength, isRevokedProxy, mint, ownBytes, ownCopy, readGuarded, REVOKED, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
+import { cbor, decodeUtf8, err, isValue, models, ok, Preview, utf8Length, type codec, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { isArrayGuarded, isArrayLength, isRevokedProxy, mint, ownBytes, ownCopy, readGuarded, REVOKED, toHexOf } from "@kd5ujc/dilf4s-core/internal";
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
-import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredBytes, isObject, isSized, measured, NOT_A_BIGINT, NOT_A_NUMBER, NOT_A_STRING, NOT_BYTES, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
+import { decodeRefusal, invalidLength } from "./causes.js";
+import { algorithmArg, bytesArg, expected, expectedAt, foldIterable, isMeasuredBytes, isObject, isSized, measured, NOT_A_NUMBER, NOT_A_STRING, NOT_BYTES, Oversized, readArray, readArrayItems, readPair, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput } from "./input.js";
 import * as trie from "./trie.js";
 import { TRIE } from "./trie-internal.js";
@@ -40,7 +41,7 @@ export type StateKeyError = models.codecErrors.StateKeyError;
  * keys' full lowercase hex. The store-only kinds (`Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store`)
  * do not arise in this SDK.
  */
-export type VersionedTrieError = models.proofsErrors.VersionedTrieError | SnapshotBudgetExceeded;
+export type VersionedTrieError = models.proofsErrors.VersionedTrieError | SnapshotBudgetExceeded | CallerKeyRefused;
 
 /** Which recomputed root a `RootMismatch` names. */
 type Component = models.proofsErrors.VtRootComponent;
@@ -61,12 +62,22 @@ type R<T> = Result<T, VersionedTrieError>;
 /** The result of a function a caller reaches: its refusals, or a `TypeMismatch`. */
 type C<T> = Result<T, VersionedRefusal>;
 
-const malformed = (reason: string): R<never> => err({ kind: "Malformed", reason });
-const notCovered = (what: string): R<never> => err({ kind: "NotCovered", what });
+type MalformedReason = models.proofsErrors.VtMalformedReason;
+type SnapshotRefusal = models.proofsErrors.VtSnapshotRefusal;
+
+const malformed = (reason: MalformedReason): R<never> => err({ kind: "Malformed", reason });
+const notCovered = (query: models.proofsErrors.VtProofQuery): R<never> => err({ kind: "NotCovered", query });
 const viaTrie = <T>(r: Result<T, trie.TrieError>): R<T> => (r.ok ? r : err({ kind: "Trie", error: r.error }));
-// a claimed root of the wrong width (a delta's) is named by its length, never hex-encoded whole (conformance.md section 8)
+/** A record or model that does not decode or encode: `Malformed`, holding the codec's refusal. */
+const valueRefusal = (e: codec.ModelError): R<never> => malformed({ kind: "Value", cause: decodeRefusal(e) });
+/** A digest of `actual` bytes where the hashing's are `h.size`, refused as `subject`. */
+const invalidDigest = (h: trie.TrieHashing, subject: models.proofsErrors.VtDigestSubject, actual: number): R<never> =>
+  malformed({ kind: "InvalidDigest", subject, error: invalidLength(h.algorithm, h.size, actual) });
+/** A snapshot that breaks a rule of section 7. */
+const snapshotRefusal = (refusal: SnapshotRefusal): VersionedTrieError => ({ kind: "Malformed", reason: { kind: "Snapshot", refusal } });
+// a claimed root of the wrong width (a delta's) is named by its width, never hex-encoded whole (conformance.md section 8)
 const mismatch = (component: Component, expected: Measured, computed: Uint8Array): R<never> =>
-  err({ kind: "RootMismatch", component, expected: rootText(expected, computed.length), computed: toHexOf(computed) });
+  err({ kind: "RootMismatch", component, expected: trustedRootOf(expected, computed.length), computed: toHexOf(computed) });
 
 /**
  * A version key as a refusal names it: its full lowercase hex, never truncated. Every key reaching a refusal is checked
@@ -75,16 +86,15 @@ const mismatch = (component: Component, expected: Measured, computed: Uint8Array
  */
 const versionHex = (key: Uint8Array): models.proofsErrors.VersionKeyHex => toHexOf(key);
 
-/** A root as a refusal names it: its hex at the digest's width, otherwise its length (an oversized one's, uncopied). */
-const rootText = (root: Measured, width: number): string => (isSized(root, width) ? toHexOf(root) : `a root of ${root.length.toString()} bytes`);
+/** A root as a refusal names it: its hex at the digest's width, otherwise its width (an oversized one's, uncopied). */
+const trustedRootOf = (root: Measured, width: number): models.proofsErrors.TrustedRoot => (isSized(root, width) ? { kind: "Digest", hex: toHexOf(root) } : { kind: "Width", bytes: root.length });
 
 /**
- * A caller's trusted root narrowed to a digest of `size` bytes, or `Malformed` naming it by its length (an oversized
- * one's, uncopied, so it is never hex-encoded whole): refused before the proof is read, decoded or hashed (cheap checks
- * first, conformance.md sections 5 and 8).
+ * A caller's trusted root narrowed to a digest of the hashing's size, or `Malformed` naming it by its length (an
+ * oversized one's, uncopied, so it is never hex-encoded whole): refused before the proof is read, decoded or hashed
+ * (cheap checks first, conformance.md sections 5 and 8).
  */
-const trustedRoot = (root: Measured, size: number): R<Uint8Array> =>
-  isSized(root, size) ? ok(root) : malformed(`the root is ${size.toString()} bytes, got ${root.length.toString()}`);
+const trustedRoot = (root: Measured, h: trie.TrieHashing): R<Uint8Array> => (isSized(root, h.size) ? ok(root) : invalidDigest(h, "root", root.length));
 
 // ------------------------------------------------------------------ keys (section 2)
 
@@ -257,6 +267,43 @@ export interface VersionKey<V> {
   decode(bytes: Uint8Array): C<V>;
 }
 
+type VersionRefusal = models.proofsErrors.VersionRefusal;
+const invalidVersion = (reason: VersionRefusal): Result<never, VersionedTrieError> => err({ kind: "InvalidVersion", reason });
+
+/**
+ * The refusals this module's own version keys create, each frozen, by its identity: a caller's key that delegates to one
+ * of this module's and returns its refusal has that exact object handed on ({@link keyResult}). An object the caller
+ * built is never handed on, whatever it holds.
+ */
+const KEY_REFUSALS = new WeakMap<object, VersionedRefusal>();
+
+/**
+ * A version-of-the-wrong-type refusal of this module's version keys: an object of their own, never one shared with the
+ * package's argument checks (`NOT_A_BIGINT`), frozen and recorded as theirs once, when this module loads, so what a
+ * caller's key hands on is classified by identity alone, whatever was called before.
+ */
+function keyMismatch(reason: string): TypeMismatch {
+  const m: TypeMismatch = Object.freeze(expected(reason));
+  KEY_REFUSALS.set(m, m);
+  return m;
+}
+
+/** What this module's keys refuse a version of the wrong type by: a `bigint` for the Long keys, bytes otherwise. */
+const KEY_NOT_A_BIGINT = keyMismatch("a bigint");
+const KEY_NOT_BYTES = keyMismatch("a Uint8Array");
+
+/** A refusal of one of this module's version keys: frozen, and recorded as the module's own. */
+function keyRefusal(reason: VersionRefusal): Result<never, VersionedTrieError> {
+  const error: VersionedTrieError = { kind: "InvalidVersion", reason };
+  Object.freeze(reason);
+  Object.freeze(error);
+  KEY_REFUSALS.set(error, error);
+  return err(error);
+}
+
+/** A key of `actual` bytes where the version key's are `width`. */
+const encodedWidth = (width: number, actual: number): Result<never, VersionedTrieError> => keyRefusal({ kind: "EncodedWidth", expected: width, actual });
+
 /** The version keys this module made: their results need no check. */
 const OWN_KEYS = new WeakSet();
 /** This module's `VersionKey.bytes` keys, with their widths: their versions are bytes the module copies ({@link ownVersion}). */
@@ -266,8 +313,8 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
   const key: VersionKey<bigint> = Object.freeze({
     width,
     encode: (v: bigint): C<Uint8Array> => {
-      if (typeof (v as unknown) !== "bigint") return err(NOT_A_BIGINT);
-      if (v < 0n || v > max) return err({ kind: "InvalidVersion", reason: `version of ${bitsOf(v).toString()} bits is outside 0..${max.toString()}` });
+      if (typeof (v as unknown) !== "bigint") return err(KEY_NOT_A_BIGINT);
+      if (v < 0n || v > max) return keyRefusal({ kind: "ValueRange", negative: v < 0n, bits: bitsOf(v < 0n ? -v : v), maximum: max });
       const out = new Uint8Array(width);
       let x = v;
       for (let i = width - 1; i >= 0; i--) {
@@ -279,12 +326,12 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
     decode: (bytes: Uint8Array): C<bigint> => {
       // within the key's width: longer bytes are refused by their length, uncopied
       const b = ownBytes(bytes, width);
-      if (b === undefined) return err(expected("a Uint8Array"));
+      if (b === undefined) return err(KEY_NOT_BYTES);
       const got = typeof b === "number" ? b : b.length;
-      if (typeof b === "number" || got !== width) return err({ kind: "InvalidVersion", reason: `a version key is ${width.toString()} bytes, got ${got.toString()}` });
+      if (typeof b === "number" || got !== width) return encodedWidth(width, got);
       let v = 0n;
       for (const x of b) v = (v << 8n) | BigInt(x);
-      return v <= max ? ok(v) : err({ kind: "InvalidVersion", reason: `version ${toHexOf(b)} exceeds ${max.toString()}` });
+      return v <= max ? ok(v) : keyRefusal({ kind: "EncodedRange", bits: bitsOf(v), maximum: max });
     },
   });
   OWN_KEYS.add(key);
@@ -298,7 +345,7 @@ export const VersionKey = Object.freeze({
    */
   unsignedLong(width: number): C<VersionKey<bigint>> {
     if (typeof (width as unknown) !== "number") return err(NOT_A_NUMBER);
-    if (!Number.isInteger(width) || width < 1 || width > 8) return err({ kind: "InvalidVersion", reason: `a Long version key is 1..8 bytes, not ${width.toString()}` });
+    if (!Number.isInteger(width) || width < 1 || width > 8) return invalidVersion({ kind: "Width", format: "unsignedLong", maximum: 8 });
     return ok(bigEndian(width, width === 8 ? 2n ** 63n - 1n : 2n ** BigInt(8 * width) - 1n));
   },
 
@@ -312,7 +359,7 @@ export const VersionKey = Object.freeze({
    */
   bytes(width: number): C<VersionKey<Uint8Array>> {
     if (typeof (width as unknown) !== "number") return err(NOT_A_NUMBER);
-    if (!Number.isInteger(width) || width < 1 || width > trie.MAX_FIXED_BYTES) return err({ kind: "InvalidVersion", reason: `a bytes version key is 1..${trie.MAX_FIXED_BYTES.toString()} bytes, not ${width.toString()}` });
+    if (!Number.isInteger(width) || width < 1 || width > trie.MAX_FIXED_BYTES) return invalidVersion({ kind: "Width", format: "bytes", maximum: trie.MAX_FIXED_BYTES });
     return ok(bytesKey(width));
   },
 } as const);
@@ -322,9 +369,9 @@ function bytesKey(width: number): VersionKey<Uint8Array> {
   const own = (bytes: Uint8Array): C<Uint8Array> => {
     // a version read in longer than the width is kept as its length alone (ownVersion), refused here as the bytes were
     const b = Oversized.is(bytes) ? bytes.length : ownCopy(bytes, width);
-    if (b === undefined) return err(NOT_BYTES);
+    if (b === undefined) return err(KEY_NOT_BYTES);
     const got = typeof b === "number" ? b : b.length;
-    return typeof b === "number" || got !== width ? err({ kind: "InvalidVersion", reason: `a version key is ${width.toString()} bytes, got ${got.toString()}` }) : ok(b);
+    return typeof b === "number" || got !== width ? encodedWidth(width, got) : ok(b);
   };
   const key: VersionKey<Uint8Array> = Object.freeze({ width, encode: own, decode: own });
   OWN_KEYS.add(key);
@@ -345,15 +392,15 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
     return v === undefined ? err(bad) : ok(v);
   }
   if (isOk !== false) return err(bad);
-  // the caller's error is never handed on as it is: its kind and reason are read once, into a refusal of this module's
+  // a refusal one of this module's own keys created (a caller's key delegating to it) is handed on as it is: that exact
+  // frozen object, found by its identity, so no property of it is read. Any other error is the key's own (CallerKey),
+  // kept as the cause exactly as given: none of its properties is read, so none of its code runs
   const e: unknown = readGuarded(r, "error");
-  // asked once: the kind's getter may revoke the error, whose reason is then REVOKED, never taken for absent
-  const isError = isObject(e);
-  const kind: unknown = isError ? readGuarded(e, "kind") : undefined;
-  const reason: unknown = isError ? readGuarded(e, "reason") : undefined;
-  if (e === REVOKED || kind === REVOKED || reason === REVOKED) return err(bad);
-  if (kind === "TypeMismatch" && typeof reason === "string") return err(typeMismatch(reason));
-  return err({ kind: "InvalidVersion", reason: kind === "InvalidVersion" && typeof reason === "string" ? reason : "the version key refused the version" });
+  if (e === REVOKED) return err(bad);
+  const own = isObject(e) ? KEY_REFUSALS.get(e) : undefined;
+  if (own !== undefined) return err(own);
+  const refused: CallerKeyRefused = { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: e };
+  return err(refused);
 }
 
 /**
@@ -389,7 +436,7 @@ function versionKeyArg<V>(x: unknown): Result<VersionKey<V>, TypeMismatch> {
         const own = ownCopy(b, width);
         if (own === undefined) return err(expected("a Uint8Array"));
         const got = typeof own === "number" ? own : own.length;
-        if (typeof own === "number" || got !== width) return err({ kind: "InvalidVersion", reason: `a version key is ${width.toString()} bytes, got ${got.toString()}` });
+        if (typeof own === "number" || got !== width) return encodedWidth(width, got);
         return isRevokedProxy(decode) ? err(bad) : keyResult(Reflect.apply(decode, x, [own]), (v) => v as V);
       },
     }),
@@ -449,12 +496,22 @@ export interface SnapshotBudget {
 
 export type SnapshotResource = keyof SnapshotBudget;
 
-/** What a budget refusal names (not normative), as the Rust and Scala refusals name it. */
-const BUDGET_WHAT: Readonly<Record<SnapshotResource, string>> = Object.freeze({ items: "a snapshot's items", bytes: "a snapshot's bytes" });
+/**
+ * A native `TooLarge` refusal of a snapshot reader's total of a resource (`SnapshotTotal`), carrying the exact total the
+ * refused chunk would have reached; only the budget's limit crosses the wire.
+ */
+/**
+ * A caller's own version key refused a version with an error this module did not make: on the wire `CallerKey`; the
+ * key's error is kept as its `cause`, exactly as the key gave it and never read (a caller's object may run code when
+ * read), so the caller can inspect what its own key said.
+ */
+export interface CallerKeyRefused extends Extract<models.proofsErrors.VersionedTrieError, { readonly kind: "InvalidVersion" }> {
+  readonly reason: Extract<VersionRefusal, { readonly kind: "CallerKey" }>;
+  readonly cause: unknown;
+}
 
-/** A native `TooLarge` refusal carrying the exact total the refused chunk would have reached. */
 export interface SnapshotBudgetExceeded extends Extract<models.proofsErrors.VersionedTrieError, { readonly kind: "TooLarge" }> {
-  readonly resource: SnapshotResource;
+  readonly subject: Extract<models.proofsErrors.VtLimitSubject, { readonly kind: "SnapshotTotal" }>;
   readonly reached: bigint;
 }
 
@@ -477,7 +534,6 @@ export const STATE_SLOT = 0x01;
 export const HISTORY_SLOT = 0x02;
 const SLOTS = Object.freeze({ version: Uint8Array.of(VERSION_SLOT), state: Uint8Array.of(STATE_SLOT), history: Uint8Array.of(HISTORY_SLOT) });
 
-const slotName = (slot: Uint8Array): string => toHexOf(slot);
 
 /**
  * A digest a caller passes (a root, a head's or a claim's), copied through core's boundary within the profile's `size`,
@@ -616,11 +672,11 @@ function versionArg<V>(e: unknown, i: number, p: VersionedTrie<V>): Result<reado
 
 /** {@link VersionedTrie.checkValue} of a key and a value already checked to be of their types. */
 function checkedValueLength(key: StateKey, value: Value): R<number> {
-  const what = `the value of ${key.preview().short()}`;
-  if (value.depth > MAX_VALUE_DEPTH) return err({ kind: "TooDeep", what, depth: value.depth, limit: MAX_VALUE_DEPTH });
+  const subject: models.proofsErrors.VtLimitSubject = { kind: "StateValue", key: key.preview() };
+  if (value.depth > MAX_VALUE_DEPTH) return err({ kind: "TooDeep", subject, depth: value.depth, limit: MAX_VALUE_DEPTH });
   const length = cbor.encodedLengthWithin(value, MAX_VALUE_BYTES);
   if (length.ok) return length;
-  return length.error.kind === "TooLarge" ? err({ kind: "TooLarge", what, limit: MAX_VALUE_BYTES }) : malformed(`${what}: ${length.error.reason}`);
+  return length.error.kind === "TooLarge" ? err({ kind: "TooLarge", subject, limit: MAX_VALUE_BYTES }) : valueRefusal({ kind: "Canonical", error: length.error });
 }
 
 /** An entry of a verified listing: a state key and its value hash. */
@@ -661,7 +717,7 @@ export class VerifiedState {
       case "absent":
         return ok(null);
       case "notCovered":
-        return notCovered(`key ${key.preview().short()}`);
+        return notCovered({ kind: "Key", key: key.preview() });
     }
   }
 
@@ -691,7 +747,7 @@ export class VerifiedState {
   namespace(ns: StateNamespace): C<readonly StateEntry[]> {
     if (!STATE.has(this)) return err(NOT_A_STATE);
     if (!isNamespace(ns)) return err(expected("a StateNamespace"));
-    return keyed(`namespace ${ns.preview().short()}`, TRIE.prefix(this.#proof, ns.prefix()));
+    return keyed({ kind: "Namespace", namespace: ns.preview() }, TRIE.prefix(this.#proof, ns.prefix()));
   }
 
   /** Every entry in `[from, until)`, complete; no `until` is unbounded. Bounds that are not `StateKey`s are a `TypeMismatch`. */
@@ -701,14 +757,15 @@ export class VerifiedState {
     if (!f.ok) return f;
     const u = until === undefined ? ok(undefined) : keyArg(until);
     if (!u.ok) return u;
-    return keyed(`range [${f.value.preview().short()}, ${u.value?.preview().short() ?? ""})`, TRIE.range(this.#proof, f.value.bytes(), u.value?.bytes()));
+    const query: models.proofsErrors.VtProofQuery = u.value === undefined ? { kind: "StateRange", from: f.value.preview() } : { kind: "StateRange", from: f.value.preview(), until: u.value.preview() };
+    return keyed(query, TRIE.range(this.#proof, f.value.bytes(), u.value?.bytes()));
   }
 }
 Object.freeze(VerifiedState);
 Object.freeze(VerifiedState.prototype);
 
-function keyed(what: string, listing: trie.Listing): R<readonly StateEntry[]> {
-  if (listing.kind === "notCovered") return notCovered(what);
+function keyed(query: models.proofsErrors.VtProofQuery, listing: trie.Listing): R<readonly StateEntry[]> {
+  if (listing.kind === "notCovered") return notCovered(query);
   const out: StateEntry[] = [];
   for (const e of listing.entries) {
     const k = keyFromBytes(e.key);
@@ -727,6 +784,9 @@ const NOT_A_PROFILE = expected("a VersionedTrie");
 
 /** `x` if it is a {@link VersionedTrie} made by `VersionedTrie.of` (a private-brand check). */
 const profileArg = <V>(x: unknown): Result<VersionedTrie<V>, TypeMismatch> => (isProfile(x) ? ok(x as VersionedTrie<V>) : err(expected("a VersionedTrie")));
+
+/** A key mode of the profile's, its refusal (none for the module's own arguments) the trie's. */
+const modeOf = (m: Result<trie.KeyMode, trie.TrieError | TypeMismatch>): C<trie.KeyMode> => (m.ok || m.error.kind === "TypeMismatch" ? (m as C<trie.KeyMode>) : err({ kind: "Trie", error: m.error }));
 
 /**
  * A versioned trie's verification profile: the hash algorithm and the version key, both part of what a verifier
@@ -771,13 +831,16 @@ export class VersionedTrie<V> {
     if (!a.ok) return a;
     const k = versionKeyArg<V>(versionKey);
     if (!k.ok) return k;
+    // every argument is this module's own, checked above: none of these refuses, and a refusal would be handed on as
+    // it is (a mode's as the trie's, as the reference's modes are)
     const hashing = trie.TrieHashing.of(a.value);
-    const top = trie.KeyMode.fixed(1);
-    const state = trie.KeyMode.variable(MAX_KEY_LENGTH);
-    const history = trie.KeyMode.fixed(k.value.width);
-    // every argument is this module's own, checked above: none of these refuses
-    if (!hashing.ok || !top.ok || !state.ok || !history.ok) return malformed("the profile's tries");
-    return ok(new VersionedTrie(TOKEN, hashing.value, k.value, [top.value, state.value, history.value]));
+    if (!hashing.ok) return hashing;
+    const top = modeOf(trie.KeyMode.fixed(1));
+    if (!top.ok) return top;
+    const state = modeOf(trie.KeyMode.variable(MAX_KEY_LENGTH));
+    if (!state.ok) return state;
+    const history = modeOf(trie.KeyMode.fixed(k.value.width));
+    return history.ok ? ok(new VersionedTrie(TOKEN, hashing.value, k.value, [top.value, state.value, history.value])) : history;
   }
 
   /** The hash a trie commits for a value: `valueHash(commit(v))`; one too large to commit is `Trie.TooLarge`. */
@@ -836,8 +899,8 @@ export class VersionedTrie<V> {
   #sizedHead(head: MeasuredHead<V>): R<Head<V>> {
     const size = this.hashing.size;
     const { stateRoot, historyRoot } = head;
-    if (!isSized(stateRoot, size)) return malformed(`a digest is ${size.toString()} bytes, got ${stateRoot.length.toString()}`);
-    if (!isSized(historyRoot, size)) return malformed(`a digest is ${size.toString()} bytes, got ${historyRoot.length.toString()}`);
+    if (!isSized(stateRoot, size)) return invalidDigest(this.hashing, "stateRoot", stateRoot.length);
+    if (!isSized(historyRoot, size)) return invalidDigest(this.hashing, "historyRoot", historyRoot.length);
     return ok(Object.freeze({ version: head.version, stateRoot, historyRoot }));
   }
 
@@ -876,7 +939,7 @@ export class VersionedTrie<V> {
   // ---------------------------------------------------------------- wire forms
 
   #digest(b: Uint8Array): R<Uint8Array> {
-    return b.length === this.hashing.size ? ok(copyBytes(b)) : malformed(`a digest is ${this.hashing.size.toString()} bytes, got ${b.length.toString()}`);
+    return b.length === this.hashing.size ? ok(copyBytes(b)) : invalidDigest(this.hashing, "encoded", b.length);
   }
 
   #fromWireHead(w: models.versionedTrie.VersionedTrieHead): C<Head<V>> {
@@ -895,7 +958,7 @@ export class VersionedTrie<V> {
     const v = valueArg(value);
     if (!v.ok) return v;
     const w = decodeInput(models.versionedTrie.VersionedTrieHead, v.value);
-    return w.ok ? this.#fromWireHead(w.value) : malformed(describeFailure(w.error));
+    return w.ok ? this.#fromWireHead(w.value) : valueRefusal({ kind: "Decode", error: w.error });
   }
 
   /** A head's canonical value; a head is checked as {@link root} checks one. */
@@ -908,7 +971,7 @@ export class VersionedTrie<V> {
     const sized = this.#sizedHead(h.value);
     if (!sized.ok) return sized;
     const e = models.versionedTrie.VersionedTrieHead.encode({ v: v.value, s: sized.value.stateRoot, h: sized.value.historyRoot });
-    return e.ok ? e : malformed(e.error.kind);
+    return e.ok ? e : valueRefusal({ kind: "Canonical", error: e.error });
   }
 
   /** A proof from its canonical value (`versioned-trie-proof`); one heavier than `MAX_PROOF_WEIGHT` is `Malformed`. */
@@ -918,7 +981,7 @@ export class VersionedTrie<V> {
     const v = valueArg(value);
     if (!v.ok) return v;
     const w = decodeInput(models.versionedTrie.VersionedTrieProof, v.value);
-    if (!w.ok) return malformed(describeFailure(w.error));
+    if (!w.ok) return valueRefusal({ kind: "Decode", error: w.error });
     const head = this.#fromWireHead(w.value.head);
     if (!head.ok) return head;
     const top = viaTrie(TRIE.fromRecords(this.hashing, w.value.top));
@@ -956,7 +1019,7 @@ export class VersionedTrie<V> {
     const v = valueArg(value);
     if (!v.ok) return v;
     const w = decodeInput(models.versionedTrie.VersionedTrieDelta, v.value);
-    if (!w.ok) return malformed(describeFailure(w.error));
+    if (!w.ok) return valueRefusal({ kind: "Decode", error: w.error });
     const parent = w.value.parent === undefined ? ok(undefined) : this.#fromWireHead(w.value.parent);
     if (!parent.ok) return parent;
     const head = this.#fromWireHead(w.value.head);
@@ -989,14 +1052,14 @@ export class VersionedTrie<V> {
     // within the chunk bound: a longer chunk is refused by its length, uncopied
     const b = ownBytes(bytes, MAX_CHUNK_BYTES);
     if (b === undefined) return err(NOT_BYTES);
-    return typeof b === "number" ? err({ kind: "TooLarge", what: "a snapshot chunk", limit: MAX_CHUNK_BYTES }) : this.#decodeChunk(b, bound);
+    return typeof b === "number" ? err({ kind: "TooLarge", subject: { kind: "SnapshotChunk" }, limit: MAX_CHUNK_BYTES }) : this.#decodeChunk(b, bound);
   }
 
   #decodeChunk(bytes: Uint8Array, bound?: CheckChunkSize): C<SnapshotChunk<V>> {
     const value = cbor.decode(bytes);
-    if (!value.ok) return malformed(value.error.kind);
+    if (!value.ok) return valueRefusal({ kind: "Canonical", error: value.error });
     const w = models.versionedTrie.VersionedTrieSnapshotChunk.decode(value.value);
-    if (!w.ok) return malformed(describeFailure(w.error));
+    if (!w.ok) return valueRefusal({ kind: "Decode", error: w.error });
     const c = w.value;
     if ("head" in c) {
       const head = this.#fromWireHead(c.head);
@@ -1028,8 +1091,8 @@ export class VersionedTrie<V> {
 
   // ---------------------------------------------------------------- verification (section 6)
 
-  #verified(mode: trie.KeyMode, root: Uint8Array, what: string, proof: trie.TrieProof | undefined): R<trie.VerifiedTrieProof> {
-    return proof === undefined ? malformed(`the proof has no ${what} proof`) : viaTrie(TRIE.check(this.hashing, mode, root, proof));
+  #verified(mode: trie.KeyMode, root: Uint8Array, part: models.proofsErrors.VtProofPart, proof: trie.TrieProof | undefined): R<trie.VerifiedTrieProof> {
+    return proof === undefined ? malformed({ kind: "MissingProof", part }) : viaTrie(TRIE.check(this.hashing, mode, root, proof));
   }
 
   /** The checked arguments every rule starts from: a root (a plain view, of the digest's size) and a proof (a frozen copy). */
@@ -1039,7 +1102,7 @@ export class VersionedTrie<V> {
     if (r === undefined) return err(NOT_BYTES);
     const p = proofArg<V>(proof, this);
     if (!p.ok) return p;
-    const t = trustedRoot(r, this.hashing.size);
+    const t = trustedRoot(r, this.hashing);
     return t.ok ? ok([t.value, p.value]) : t;
   }
 
@@ -1052,7 +1115,7 @@ export class VersionedTrie<V> {
     const r = digestField(root, this.hashing.size);
     if (r === undefined) return err(NOT_BYTES);
     // the root's width before the version's encoding: each caller argument's shape in order (conformance.md section 5)
-    const t = trustedRoot(r, this.hashing.size);
+    const t = trustedRoot(r, this.hashing);
     if (!t.ok) return t;
     const k = this.versionKey.encode(u);
     return k.ok ? ok([t.value, k.value]) : k;
@@ -1077,16 +1140,16 @@ export class VersionedTrie<V> {
     if (!bytesEqual(claimed.value, root)) return mismatch("root", root, claimed.value);
     const top = this.#verified(this.topMode, root, "top", proof.top);
     if (!top.ok) return top;
-    const slots: readonly (readonly [Uint8Array, Uint8Array])[] = [
-      [SLOTS.version, vkey],
-      [SLOTS.state, head.stateRoot],
-      [SLOTS.history, head.historyRoot],
+    const slots: readonly (readonly [models.proofsErrors.VtTopSlot, Uint8Array, Uint8Array])[] = [
+      ["version", SLOTS.version, vkey],
+      ["stateRoot", SLOTS.state, head.stateRoot],
+      ["historyRoot", SLOTS.history, head.historyRoot],
     ];
-    for (const [slot, value] of slots) {
-      const l = viaTrie(TRIE.lookup(top.value, slot));
+    for (const [slot, key, value] of slots) {
+      const l = viaTrie(TRIE.lookup(top.value, key));
       if (!l.ok) return l;
-      if (l.value.kind === "notCovered") return notCovered(`top slot ${slotName(slot)}`);
-      if (l.value.kind !== "present" || !bytesEqual(l.value.valueHash, this.#bytesHash(value))) return malformed(`top slot ${slotName(slot)} does not hold the head's value`);
+      if (l.value.kind === "notCovered") return notCovered({ kind: "TopSlot", slot });
+      if (l.value.kind !== "present" || !bytesEqual(l.value.valueHash, this.#bytesHash(value))) return malformed({ kind: "WrongTopSlot", slot });
     }
     return ok({ head, vkey });
   }
@@ -1098,10 +1161,10 @@ export class VersionedTrie<V> {
   /** The proof's `at`, if it names the version asked about, whose key (`ukey`) the rule encoded before reading the proof. */
   #asked(proof: MeasuredProof<V>, ukey: Uint8Array): C<MeasuredAt<V>> {
     const at = proof.at;
-    if (at === undefined) return malformed("the proof names no version");
+    if (at === undefined) return malformed({ kind: "MissingVersion" });
     const a = this.versionKey.encode(at.version);
     if (!a.ok) return a;
-    return bytesEqual(a.value, ukey) ? ok(at) : malformed(`the proof is about version ${toHexOf(a.value)}, not ${toHexOf(ukey)}`);
+    return bytesEqual(a.value, ukey) ? ok(at) : malformed({ kind: "VersionMismatch", actual: versionHex(a.value), expected: versionHex(ukey) });
   }
 
   /** The state root of the version keyed `ukey` per the history trie: the root if committed, `null` if proven never committed. */
@@ -1112,18 +1175,18 @@ export class VersionedTrie<V> {
     if (!hist.ok) return hist;
     const l = viaTrie(TRIE.lookup(hist.value, ukey));
     if (!l.ok) return l;
-    const k = toHexOf(ukey);
+    const version = versionHex(ukey);
     const s = at.value.stateRoot;
     switch (l.value.kind) {
       case "notCovered":
-        return notCovered(`version ${k}`);
+        return notCovered({ kind: "Version", version });
       case "present":
-        if (s === undefined) return malformed(`version ${k} is committed; the proof claims it is not`);
+        if (s === undefined) return malformed({ kind: "CommittedVersionClaimedAbsent", version });
         // only a state root of the profile's size is hashed, and returned: a committed root has that size
-        if (!isSized(s, this.hashing.size)) return malformed(`a digest is ${this.hashing.size.toString()} bytes, got ${s.length.toString()}`);
-        return bytesEqual(l.value.valueHash, this.#bytesHash(s)) ? ok(s) : malformed(`history holds another state root for ${k}`);
+        if (!isSized(s, this.hashing.size)) return invalidDigest(this.hashing, "stateRoot", s.length);
+        return bytesEqual(l.value.valueHash, this.#bytesHash(s)) ? ok(s) : malformed({ kind: "WrongHistoricalStateRoot", version });
       case "absent":
-        return s === undefined ? ok(null) : malformed(`version ${k} is not committed; the proof claims a state`);
+        return s === undefined ? ok(null) : malformed({ kind: "AbsentVersionClaimedPresent", version });
     }
   }
 
@@ -1143,10 +1206,8 @@ export class VersionedTrie<V> {
     const hist = this.#history(head, p);
     if (!hist.ok) return hist;
     const tail = TRIE.range(hist.value, vkey, undefined);
-    if (tail.kind === "notCovered") return notCovered("history from the head version up");
-    return sameEntries(tail.entries, [{ key: vkey, valueHash: this.#bytesHash(head.stateRoot) }])
-      ? ok(head)
-      : malformed("the history trie does not end at the head version with the head's state root");
+    if (tail.kind === "notCovered") return notCovered({ kind: "HistoryFromHead" });
+    return sameEntries(tail.entries, [{ key: vkey, valueHash: this.#bytesHash(head.stateRoot) }]) ? ok(head) : malformed({ kind: "InvalidHeadHistory" });
   }
 
   /** Rule 2: a proof about the current state, checked against the head's state root. Arguments as {@link verifyHead}. */
@@ -1157,7 +1218,7 @@ export class VersionedTrie<V> {
     const [r, p] = a.value;
     const bound = this.#bind(r, p);
     if (!bound.ok) return bound;
-    if (p.at !== undefined) return malformed("a historical proof is not about the current state");
+    if (p.at !== undefined) return malformed({ kind: "HistoricalProofForCurrent" });
     const state = this.#verified(this.stateMode, bound.value.head.stateRoot, "state", p.state);
     return state.ok ? ok(createState(state.value, this.hashing)) : state;
   }
@@ -1209,7 +1270,7 @@ export class VersionedTrie<V> {
     if (!uk.ok) return uk;
     // each claim's version encoded as soon as it is read, before its root or a later claim is read (their getters, or
     // the proof's, may change a version object read before), and its root copied: only these bytes are compared
-    const claims = readArray(claimed, "an array of [version, Uint8Array] claims", (e, i): C<trie.TrieEntry | null> => {
+    const claims = readArray(claimed, "an array of [version, Uint8Array] claims", (e, i): C<{ readonly key: Uint8Array; readonly root: Uint8Array }> => {
       const bad = err(expectedAt("a [version, Uint8Array] array", i));
       const pair = readPair(e);
       if (pair === undefined) return bad;
@@ -1217,15 +1278,13 @@ export class VersionedTrie<V> {
       if (version === REVOKED) return bad;
       const k = this.versionKey.encode(version as V);
       if (!k.ok) return k;
-      // hashed only if it is a digest of the profile's size: any other claim of a root matches no listing
+      // a claimed state root is a digest argument: of another width it is malformed, refused as it is read, before the
+      // proof (conformance.md section 5, stage 1), never a listing that merely does not match
       const s = digestField(readGuarded(pair, 1), this.hashing.size);
       if (s === undefined) return bad;
-      return ok(isSized(s, this.hashing.size) ? { key: k.value, valueHash: this.#bytesHash(s) } : null);
+      return isSized(s, this.hashing.size) ? ok({ key: k.value, root: s }) : invalidDigest(this.hashing, "stateRoot", s.length);
     });
     if (!claims.ok) return claims;
-    const sizedClaims = claims.value.filter((c): c is trie.TrieEntry => c !== null);
-    // a claim whose root is not a digest of the profile's size is never the listing (decided after the proof's checks)
-    const unmatched = sizedClaims.length !== claims.value.length;
     const p = proofArg<V>(proof, this);
     if (!p.ok) return p;
     const bound = this.#bind(r, p.value);
@@ -1233,8 +1292,14 @@ export class VersionedTrie<V> {
     const hist = this.#history(bound.value.head, p.value);
     if (!hist.ok) return hist;
     const listing = TRIE.range(hist.value, fk, uk.value);
-    if (listing.kind === "notCovered") return notCovered(`versions [${toHexOf(fk)}, ${uk.value === undefined ? "" : toHexOf(uk.value)})`);
-    return ok(!unmatched && sameEntries(listing.entries, sizedClaims));
+    if (listing.kind === "notCovered") return notCovered(uk.value === undefined ? { kind: "Versions", from: versionHex(fk) } : { kind: "Versions", from: versionHex(fk), until: versionHex(uk.value) });
+    // the claimed roots are hashed only now, the proof bound and the range covered, each as it is compared
+    const entries = listing.entries;
+    const claimsOf = claims.value;
+    return ok(entries.length === claimsOf.length && entries.every((x, i) => {
+      const c = claimsOf[i];
+      return c !== undefined && bytesEqual(x.key, c.key) && bytesEqual(x.valueHash, this.#bytesHash(c.root));
+    }));
   }
 
   /**
@@ -1259,13 +1324,13 @@ export class VersionedTrie<V> {
       const pkey = this.versionKey.encode(p.at.version);
       if (!pkey.ok) return pkey;
       const s = p.at.stateRoot;
-      if (s === undefined) return malformed("an as-of answer names its state root");
-      if (compareBytes(pkey.value, tkey) > 0) return malformed(`the answer ${toHexOf(pkey.value)} is after ${toHexOf(tkey)}`);
+      if (s === undefined) return malformed({ kind: "MissingAsOfStateRoot" });
+      if (compareBytes(pkey.value, tkey) > 0) return malformed({ kind: "AnswerAfterTarget", answer: versionHex(pkey.value), target: versionHex(tkey) });
       found = { pkey: pkey.value, version: p.at.version, stateRoot: s };
     }
     const listing = TRIE.range(hist.value, found?.pkey ?? new Uint8Array(0), bound);
-    if (listing.kind === "notCovered") return notCovered(`history up to ${toHexOf(tkey)}`);
-    const notTheAnswer = malformed(`the history up to ${toHexOf(tkey)} is not the claimed answer`);
+    if (listing.kind === "notCovered") return notCovered({ kind: "HistoryThrough", version: versionHex(tkey) });
+    const notTheAnswer = malformed({ kind: "WrongAsOfHistory", target: versionHex(tkey) });
     if (found === undefined) return sameEntries(listing.entries, []) ? ok(null) : notTheAnswer;
     // only a state root of the profile's size is hashed, and returned: an answer with any other is never the history's
     const answer = found.stateRoot;
@@ -1404,14 +1469,11 @@ export class SnapshotReader<V> {
     const total = this.#progress.totals[resource];
     // Accepted totals and individual chunk amounts are safe integers. Compute a refusal's sum without rounding.
     if (amount <= limit - total) return undefined;
-    return { kind: "TooLarge", what: BUDGET_WHAT[resource], resource, limit, reached: BigInt(total) + BigInt(amount) };
+    return { kind: "TooLarge", subject: { kind: "SnapshotTotal", resource }, limit, reached: BigInt(total) + BigInt(amount) };
   }
 
   #checkChunkSize(kind: DataChunkKind, length: number): VersionedTrieError | undefined {
-    if (length < 1 || length > MAX_CHUNK_ENTRIES) {
-      return { kind: "Malformed", reason: `snapshot: a ${kind} chunk holds 1..${MAX_CHUNK_ENTRIES.toString()} items, not ${length.toString()}` };
-    }
-    return undefined;
+    return length < 1 || length > MAX_CHUNK_ENTRIES ? snapshotRefusal({ kind: "ChunkSize", part: kind, actual: length, maximum: MAX_CHUNK_ENTRIES }) : undefined;
   }
 
   #keep(data: BufferedData<V>, items: number, bytes: number, changes: Partial<ReaderProgress<V>>): C<SnapshotReader<V>> {
@@ -1437,16 +1499,16 @@ export class SnapshotReader<V> {
   }
 
   #feed(chunk: MeasuredChunk<V>): C<SnapshotReader<V>> {
-    const bad = (reason: string): R<never> => malformed(`snapshot: ${reason}`);
+    const bad = (refusal: SnapshotRefusal): R<never> => err(snapshotRefusal(refusal));
     const key = this.profile.versionKey;
     const { stage, lastKey, lastVersion, headKey } = this.#progress;
     if (stage === "head") {
-      if (chunk.kind !== "head") return bad("it starts with its head");
+      if (chunk.kind !== "head") return bad({ kind: "MissingInitialHead" });
       const same = sameHeadOf(this.profile, chunk.head, this.#trusted);
       if (!same.ok) return same;
-      return same.value ? ok(this.#next({ stage: "state" })) : bad("its head is not the trusted head");
+      return same.value ? ok(this.#next({ stage: "state" })) : bad({ kind: "UntrustedHead" });
     }
-    if (chunk.kind === "head") return bad("it has one head");
+    if (chunk.kind === "head") return bad({ kind: "RepeatedHead" });
     if (stage === "state" && chunk.kind === "state") {
       const es = chunk.entries;
       // placed and of 1..1024 items: the item total, before its entries' rules (versioned-trie.md §7)
@@ -1454,7 +1516,7 @@ export class SnapshotReader<V> {
       if (overItems !== undefined) return err(overItems);
       let bytes = 0;
       for (const [k, v] of es) {
-        if (v.kind === "null") return bad(`${k.preview().short()} is null`);
+        if (v.kind === "null") return bad({ kind: "NullValue", key: k.preview() });
         const c = checkedValueLength(k, v);
         if (!c.ok) return c;
         bytes += k.value.length + c.value; // StateKey's grammar is ASCII.
@@ -1462,19 +1524,19 @@ export class SnapshotReader<V> {
       let previous = lastKey;
       for (const [k] of es) {
         const b = k.bytes();
-        if (previous !== undefined && compareBytes(previous, b) >= 0) return bad(`key ${Preview.of(toHexOf(b)).short()} does not follow ${Preview.of(toHexOf(previous)).short()}`);
+        if (previous !== undefined && compareBytes(previous, b) >= 0) return bad({ kind: "KeysOutOfOrder", previous: Preview.of(toHexOf(previous)), next: Preview.of(toHexOf(b)) });
         previous = b;
       }
       return this.#keep(chunk, es.length, bytes, previous === undefined ? {} : { lastKey: previous });
     }
-    if (stage === "done") return bad("nothing follows the head version");
-    if (chunk.kind === "state") return bad("state entries precede the history");
+    if (stage === "done") return bad({ kind: "AfterHeadVersion" });
+    if (chunk.kind === "state") return bad({ kind: "StateAfterHistory" });
     const vs = chunk.versions;
     // every state root of the hashing's size (as the wire form decodes it), then the item total, then the versions'
     // keys: Rust and Scala decode the roots first and encode the versions after the item total
     const size = this.profile.hashing.size;
     for (const [, s] of vs) {
-      if (!isSized(s, size)) return bad(`a state root is ${size.toString()} bytes, got ${s.length.toString()}`);
+      if (!isSized(s, size)) return invalidDigest(this.profile.hashing, "stateRoot", s.length);
     }
     const overItems = this.#overBudget("items", vs.length);
     if (overItems !== undefined) return err(overItems);
@@ -1493,12 +1555,12 @@ export class SnapshotReader<V> {
     if (!hk.ok) return hk;
     let previous = lastVersion;
     for (const [, , k] of sized) {
-      if (previous !== undefined && compareBytes(previous, k) >= 0) return bad(`version ${versionHex(k)} does not follow ${versionHex(previous)}`);
+      if (previous !== undefined && compareBytes(previous, k) >= 0) return bad({ kind: "VersionsOutOfOrder", previous: versionHex(previous), next: versionHex(k) });
       previous = k;
     }
     for (const [, s, k] of sized) {
-      if (compareBytes(k, hk.value) > 0) return bad(`version ${versionHex(k)} is after the head`);
-      if (bytesEqual(k, hk.value) && !bytesEqual(s, this.#trusted.stateRoot)) return bad("the head version has another state root");
+      if (compareBytes(k, hk.value) > 0) return bad({ kind: "VersionAfterHead", version: versionHex(k) });
+      if (bytesEqual(k, hk.value) && !bytesEqual(s, this.#trusted.stateRoot)) return bad({ kind: "WrongHeadStateRoot" });
     }
     return this.#keep({ kind: "history", versions: sized }, vs.length, bytes, {
       stage: previous !== undefined && bytesEqual(previous, hk.value) ? "done" : "history",
@@ -1561,7 +1623,7 @@ export class SnapshotReader<V> {
   /** Rebuilds both roots and returns the replica after they match the trusted head. */
   finish(): C<Replica<V>> {
     if (!READER.has(this)) return err(NOT_A_READER);
-    if (this.#progress.stage !== "done") return malformed("snapshot: it ends before the head version");
+    if (this.#progress.stage !== "done") return err(snapshotRefusal({ kind: "IncompleteHistory" }));
     const chunks: BufferedData<V>[] = [];
     for (let chunk = this.#progress.chunks; chunk !== undefined; chunk = chunk.previous) chunks.push(chunk.data);
     return buildReplica(this.profile, this.#trusted, chunks.reverse());
@@ -1729,7 +1791,12 @@ export class Replica<V> {
     const claimed = delta.parent === undefined ? ok(null) : rootOfHead(p, delta.parent);
     if (!claimed.ok) return claimed;
     const same = parent.value === null || claimed.value === null ? parent.value === claimed.value : bytesEqual(parent.value, claimed.value);
-    if (!same) return err({ kind: "RootMismatch", component: "parent", expected: parent.value === null ? "none" : toHexOf(parent.value), computed: claimed.value === null ? "none" : toHexOf(claimed.value) });
+    if (!same) {
+      // the replica's root and the delta's claimed parent's, each absent for none
+      const expected = parent.value === null ? {} : { expected: { kind: "Digest", hex: toHexOf(parent.value) } as const };
+      const computed = claimed.value === null ? {} : { computed: toHexOf(claimed.value) };
+      return err({ kind: "RootMismatch", component: "parent", ...expected, ...computed });
+    }
     const nk = p.versionKey.encode(delta.head.version);
     if (!nk.ok) return nk;
     if (this.#head !== null) {
@@ -1738,10 +1805,10 @@ export class Replica<V> {
       if (compareBytes(nk.value, hk.value) <= 0) return err({ kind: "VersionNotIncreasing", head: versionHex(hk.value), next: versionHex(nk.value) });
     }
     const written = delta.upserts.map(([k]) => k.bytes()).sort(compareBytes);
-    if (delta.removes.some((k) => holds(written, k.bytes()))) return malformed("a key is both written and removed");
-    if (repeats(written)) return malformed("a key is written twice");
+    if (delta.removes.some((k) => holds(written, k.bytes()))) return malformed({ kind: "WriteRemoveOverlap" });
+    if (repeats(written)) return malformed({ kind: "DuplicateWrite" });
     for (const [k, v] of delta.upserts) {
-      if (v.kind === "null") return malformed(`${k.preview().short()} is upserted as null`);
+      if (v.kind === "null") return malformed({ kind: "NullUpsert", key: k.preview() });
       const c = checkedValueLength(k, v);
       if (!c.ok) return c;
     }

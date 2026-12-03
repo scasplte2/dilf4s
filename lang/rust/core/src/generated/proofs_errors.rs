@@ -3,6 +3,337 @@
 use alloc::string::String;
 use crate::codec as c;
 
+/// `merkle-digest-subject` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`MerkleDigestSubjectKind`].
+///
+/// Which of a Merkle call's digests is refused: a proof path's element by its index, a caller's leaf hash by its index in
+/// the list of leaves, the leaf hash an inclusion is checked for, or a trusted root (a head's root is its call's root:
+/// `merkle_verify`'s head is `root`, `merkle_consistency_verify`'s heads `oldRoot` and `newRoot`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MerkleDigestSubject {
+    /// A proof path's element.
+    Path {
+        /// Its index, from 0.
+        index: u64,
+    },
+    /// A caller's leaf hash.
+    LeafHashes {
+        /// Its index in the list of leaves, from 0.
+        index: u64,
+    },
+    /// The leaf hash an inclusion is checked for.
+    LeafHash,
+    /// The trusted root.
+    Root,
+    /// The trusted old root.
+    OldRoot,
+    /// The trusted new root.
+    NewRoot,
+}
+
+impl MerkleDigestSubject {
+    /// This error's kind.
+    pub const fn kind(&self) -> MerkleDigestSubjectKind {
+        match self {
+            Self::Path { .. } => MerkleDigestSubjectKind::Path,
+            Self::LeafHashes { .. } => MerkleDigestSubjectKind::LeafHashes,
+            Self::LeafHash => MerkleDigestSubjectKind::LeafHash,
+            Self::Root => MerkleDigestSubjectKind::Root,
+            Self::OldRoot => MerkleDigestSubjectKind::OldRoot,
+            Self::NewRoot => MerkleDigestSubjectKind::NewRoot,
+        }
+    }
+}
+
+impl core::fmt::Display for MerkleDigestSubject {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Path { index: a0 } => write!(f, "Path (index: {a0})"),
+            Self::LeafHashes { index: a0 } => write!(f, "LeafHashes (index: {a0})"),
+            Self::LeafHash => f.write_str("LeafHash"),
+            Self::Root => f.write_str("Root"),
+            Self::OldRoot => f.write_str("OldRoot"),
+            Self::NewRoot => f.write_str("NewRoot"),
+        }
+    }
+}
+
+impl core::error::Error for MerkleDigestSubject {}
+
+impl c::Model for MerkleDigestSubject {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Path { index: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Path"), &(), inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::LeafHashes { index: a0 } => c::record([
+                c::field("kind", &c::LiteralText("LeafHashes"), &(), inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::LeafHash => c::record([
+                c::field("kind", &c::LiteralText("LeafHash"), &(), inner)?,
+            ]),
+            Self::Root => c::record([
+                c::field("kind", &c::LiteralText("Root"), &(), inner)?,
+            ]),
+            Self::OldRoot => c::record([
+                c::field("kind", &c::LiteralText("OldRoot"), &(), inner)?,
+            ]),
+            Self::NewRoot => c::record([
+                c::field("kind", &c::LiteralText("NewRoot"), &(), inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Path", "LeafHashes", "LeafHash", "Root", "OldRoot", "NewRoot"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "index"])?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Path { index: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "index"])?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::LeafHashes { index: f0 })
+            },
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::LeafHash),
+            3 => c::Fields::of(value, &["kind"]).map(|_| Self::Root),
+            4 => c::Fields::of(value, &["kind"]).map(|_| Self::OldRoot),
+            _ => c::Fields::of(value, &["kind"]).map(|_| Self::NewRoot),
+        }
+    }
+}
+
+/// `merkle-digest-subject-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MerkleDigestSubjectKind {
+    /// The text `Path`.
+    Path,
+    /// The text `LeafHashes`.
+    LeafHashes,
+    /// The text `LeafHash`.
+    LeafHash,
+    /// The text `Root`.
+    Root,
+    /// The text `OldRoot`.
+    OldRoot,
+    /// The text `NewRoot`.
+    NewRoot,
+}
+
+impl c::Model for MerkleDigestSubjectKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Path => Ok(c::Value::text("Path")),
+            Self::LeafHashes => Ok(c::Value::text("LeafHashes")),
+            Self::LeafHash => Ok(c::Value::text("LeafHash")),
+            Self::Root => Ok(c::Value::text("Root")),
+            Self::OldRoot => Ok(c::Value::text("OldRoot")),
+            Self::NewRoot => Ok(c::Value::text("NewRoot")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Path", "LeafHashes", "LeafHash", "Root", "OldRoot", "NewRoot"])? {
+            0 => Ok(Self::Path),
+            1 => Ok(Self::LeafHashes),
+            2 => Ok(Self::LeafHash),
+            3 => Ok(Self::Root),
+            4 => Ok(Self::OldRoot),
+            _ => Ok(Self::NewRoot),
+        }
+    }
+}
+
+impl MerkleDigestSubjectKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 6] = [Self::Path, Self::LeafHashes, Self::LeafHash, Self::Root, Self::OldRoot, Self::NewRoot];
+}
+
+impl core::fmt::Display for MerkleDigestSubjectKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Path => f.write_str("Path"),
+            Self::LeafHashes => f.write_str("LeafHashes"),
+            Self::LeafHash => f.write_str("LeafHash"),
+            Self::Root => f.write_str("Root"),
+            Self::OldRoot => f.write_str("OldRoot"),
+            Self::NewRoot => f.write_str("NewRoot"),
+        }
+    }
+}
+
+/// `merkle-encoding-reason` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`MerkleEncodingReasonKind`].
+///
+/// Why a Merkle proof, digest or head is malformed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MerkleEncodingReason {
+    /// A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+    Value {
+        /// The codec's refusal.
+        cause: super::codec_errors::DecodeRefusal,
+    },
+    /// A digest of the wrong width for the hash.
+    InvalidDigest {
+        /// Which digest.
+        subject: MerkleDigestSubject,
+        /// The hash family's refusal (InvalidLength).
+        error: super::hash_errors::HashError,
+    },
+    /// A tree head's JLVM form (the Rust SDK's `TreeHead::from_value`) that is not a map of exactly `root` (bytes) and
+    /// `size` (an integer).
+    HeadShape {
+        /// Which head.
+        head: MerkleHead,
+    },
+    /// A head's size outside the tree-index range, 0 to 2^63 - 1.
+    HeadSize {
+        /// Which head.
+        head: MerkleHead,
+        /// Whether the size is negative.
+        negative: bool,
+        /// The size's bit length (of its magnitude), never its digits.
+        bits: u64,
+    },
+}
+
+impl MerkleEncodingReason {
+    /// This error's kind.
+    pub const fn kind(&self) -> MerkleEncodingReasonKind {
+        match self {
+            Self::Value { .. } => MerkleEncodingReasonKind::Value,
+            Self::InvalidDigest { .. } => MerkleEncodingReasonKind::InvalidDigest,
+            Self::HeadShape { .. } => MerkleEncodingReasonKind::HeadShape,
+            Self::HeadSize { .. } => MerkleEncodingReasonKind::HeadSize,
+        }
+    }
+}
+
+impl core::fmt::Display for MerkleEncodingReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
+            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0:?}, error: {a1:?})"),
+            Self::HeadShape { head: a0 } => write!(f, "HeadShape (head: {a0:?})"),
+            Self::HeadSize { head: a0, negative: a1, bits: a2 } => write!(f, "HeadSize (head: {a0:?}, negative: {a1}, bits: {a2})"),
+        }
+    }
+}
+
+impl core::error::Error for MerkleEncodingReason {}
+
+impl c::Model for MerkleEncodingReason {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Value { cause: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Value"), &(), inner)?,
+                c::field("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW, a0, inner)?,
+            ]),
+            Self::InvalidDigest { subject: a0, error: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidDigest"), &(), inner)?,
+                c::field("subject", &c::ModelOf::<MerkleDigestSubject>::NEW, a0, inner)?,
+                c::field("error", &c::ModelOf::<super::hash_errors::HashError>::NEW, a1, inner)?,
+            ]),
+            Self::HeadShape { head: a0 } => c::record([
+                c::field("kind", &c::LiteralText("HeadShape"), &(), inner)?,
+                c::field("head", &c::ModelOf::<MerkleHead>::NEW, a0, inner)?,
+            ]),
+            Self::HeadSize { head: a0, negative: a1, bits: a2 } => c::record([
+                c::field("kind", &c::LiteralText("HeadSize"), &(), inner)?,
+                c::field("head", &c::ModelOf::<MerkleHead>::NEW, a0, inner)?,
+                c::field("negative", &c::Bool, a1, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Value", "InvalidDigest", "HeadShape", "HeadSize"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "cause"])?;
+                let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW)?;
+                Ok(Self::Value { cause: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "subject", "error"])?;
+                let f0 = fields.required("subject", &c::ModelOf::<MerkleDigestSubject>::NEW)?;
+                let f1 = fields.required("error", &c::ModelOf::<super::hash_errors::HashError>::NEW)?;
+                Ok(Self::InvalidDigest { subject: f0, error: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "head"])?;
+                let f0 = fields.required("head", &c::ModelOf::<MerkleHead>::NEW)?;
+                Ok(Self::HeadShape { head: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "head", "negative", "bits"])?;
+                let f0 = fields.required("head", &c::ModelOf::<MerkleHead>::NEW)?;
+                let f1 = fields.required("negative", &c::Bool)?;
+                let f2 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::HeadSize { head: f0, negative: f1, bits: f2 })
+            },
+        }
+    }
+}
+
+impl From<super::codec_errors::DecodeRefusal> for MerkleEncodingReason {
+    fn from(cause: super::codec_errors::DecodeRefusal) -> Self {
+        Self::Value { cause }
+    }
+}
+
+/// `merkle-encoding-reason-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MerkleEncodingReasonKind {
+    /// The text `Value`.
+    Value,
+    /// The text `InvalidDigest`.
+    InvalidDigest,
+    /// The text `HeadShape`.
+    HeadShape,
+    /// The text `HeadSize`.
+    HeadSize,
+}
+
+impl c::Model for MerkleEncodingReasonKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Value => Ok(c::Value::text("Value")),
+            Self::InvalidDigest => Ok(c::Value::text("InvalidDigest")),
+            Self::HeadShape => Ok(c::Value::text("HeadShape")),
+            Self::HeadSize => Ok(c::Value::text("HeadSize")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Value", "InvalidDigest", "HeadShape", "HeadSize"])? {
+            0 => Ok(Self::Value),
+            1 => Ok(Self::InvalidDigest),
+            2 => Ok(Self::HeadShape),
+            _ => Ok(Self::HeadSize),
+        }
+    }
+}
+
+impl MerkleEncodingReasonKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 4] = [Self::Value, Self::InvalidDigest, Self::HeadShape, Self::HeadSize];
+}
+
+impl core::fmt::Display for MerkleEncodingReasonKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value => f.write_str("Value"),
+            Self::InvalidDigest => f.write_str("InvalidDigest"),
+            Self::HeadShape => f.write_str("HeadShape"),
+            Self::HeadSize => f.write_str("HeadSize"),
+        }
+    }
+}
+
 /// `merkle-error` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`MerkleErrorKind`].
 ///
 /// Why a Merkle proof failed. InvalidProof and RootMismatch are a well-formed proof that proves something else; the
@@ -25,20 +356,20 @@ pub enum MerkleError {
     },
     /// A path of the wrong length for its sizes, or an empty-tree case that does not hold.
     InvalidProof {
-        /// Why.
-        reason: String,
+        /// Which rule of RFC 9162 section 2.1 the proof breaks.
+        reason: MerkleProofReason,
     },
     /// The recomputed root differs from the trusted one.
     RootMismatch {
-        /// The trusted root, hex.
-        expected: String,
-        /// The recomputed root, hex.
-        computed: String,
+        /// The trusted root.
+        expected: super::hash_errors::DigestHex,
+        /// The recomputed root.
+        computed: super::hash_errors::DigestHex,
     },
-    /// A proof or head whose encoding does not decode.
+    /// A proof, digest or head that is malformed.
     Encoding {
-        /// Why.
-        reason: String,
+        /// What is malformed.
+        reason: MerkleEncodingReason,
     },
     /// A claimed leaf heavier than the limit, refused before it is hashed.
     TooLarge {
@@ -66,15 +397,100 @@ impl core::fmt::Display for MerkleError {
         match self {
             Self::IndexOutOfRange { index: a0, size: a1 } => write!(f, "IndexOutOfRange (index: {a0}, size: {a1})"),
             Self::InvalidSizes { old_size: a0, new_size: a1 } => write!(f, "InvalidSizes (oldSize: {a0}, newSize: {a1})"),
-            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0})"),
+            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0:?})"),
             Self::RootMismatch { expected: a0, computed: a1 } => write!(f, "RootMismatch (expected: {a0}, computed: {a1})"),
-            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
+            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0:?})"),
             Self::TooLarge { limit: a0 } => write!(f, "TooLarge (limit: {a0})"),
         }
     }
 }
 
 impl core::error::Error for MerkleError {}
+
+impl c::Model for MerkleError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::IndexOutOfRange { index: a0, size: a1 } => c::record([
+                c::field("kind", &c::LiteralText("IndexOutOfRange"), &(), inner)?,
+                c::field("index", &MERKLE_POSITION, a0, inner)?,
+                c::field("size", &MERKLE_POSITION, a1, inner)?,
+            ]),
+            Self::InvalidSizes { old_size: a0, new_size: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidSizes"), &(), inner)?,
+                c::field("oldSize", &MERKLE_POSITION, a0, inner)?,
+                c::field("newSize", &MERKLE_POSITION, a1, inner)?,
+            ]),
+            Self::InvalidProof { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidProof"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<MerkleProofReason>::NEW, a0, inner)?,
+            ]),
+            Self::RootMismatch { expected: a0, computed: a1 } => c::record([
+                c::field("kind", &c::LiteralText("RootMismatch"), &(), inner)?,
+                c::field("expected", &super::hash_errors::DIGEST_HEX, a0, inner)?,
+                c::field("computed", &super::hash_errors::DIGEST_HEX, a1, inner)?,
+            ]),
+            Self::Encoding { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<MerkleEncodingReason>::NEW, a0, inner)?,
+            ]),
+            Self::TooLarge { limit: a0 } => c::record([
+                c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["IndexOutOfRange", "InvalidSizes", "InvalidProof", "RootMismatch", "Encoding", "TooLarge"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "index", "size"])?;
+                let f0 = fields.required("index", &MERKLE_POSITION)?;
+                let f1 = fields.required("size", &MERKLE_POSITION)?;
+                Ok(Self::IndexOutOfRange { index: f0, size: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "oldSize", "newSize"])?;
+                let f0 = fields.required("oldSize", &MERKLE_POSITION)?;
+                let f1 = fields.required("newSize", &MERKLE_POSITION)?;
+                Ok(Self::InvalidSizes { old_size: f0, new_size: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<MerkleProofReason>::NEW)?;
+                Ok(Self::InvalidProof { reason: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "computed"])?;
+                let f0 = fields.required("expected", &super::hash_errors::DIGEST_HEX)?;
+                let f1 = fields.required("computed", &super::hash_errors::DIGEST_HEX)?;
+                Ok(Self::RootMismatch { expected: f0, computed: f1 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<MerkleEncodingReason>::NEW)?;
+                Ok(Self::Encoding { reason: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "limit"])?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooLarge { limit: f0 })
+            },
+        }
+    }
+}
+
+impl From<MerkleEncodingReason> for MerkleError {
+    fn from(reason: MerkleEncodingReason) -> Self {
+        Self::Encoding { reason }
+    }
+}
+
+impl From<MerkleProofReason> for MerkleError {
+    fn from(reason: MerkleProofReason) -> Self {
+        Self::InvalidProof { reason }
+    }
+}
 
 /// `merkle-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
@@ -109,13 +525,12 @@ impl c::Model for MerkleErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["IndexOutOfRange", "InvalidSizes", "InvalidProof", "RootMismatch", "Encoding", "TooLarge"])? {
-            c::Alternative::Text(0) => Ok(Self::IndexOutOfRange),
-            c::Alternative::Text(1) => Ok(Self::InvalidSizes),
-            c::Alternative::Text(2) => Ok(Self::InvalidProof),
-            c::Alternative::Text(3) => Ok(Self::RootMismatch),
-            c::Alternative::Text(4) => Ok(Self::Encoding),
-            c::Alternative::Text(5) => Ok(Self::TooLarge),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::IndexOutOfRange),
+            1 => Ok(Self::InvalidSizes),
+            2 => Ok(Self::InvalidProof),
+            3 => Ok(Self::RootMismatch),
+            4 => Ok(Self::Encoding),
+            _ => Ok(Self::TooLarge),
         }
     }
 }
@@ -138,6 +553,52 @@ impl core::fmt::Display for MerkleErrorKind {
     }
 }
 
+/// `merkle-head` (`shared/schemas/proofs-errors.cddl`).
+///
+/// A tree head of `merkle_verify` (`head`) or `merkle_consistency_verify` (`oldHead`, `newHead`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MerkleHead {
+    /// The text `head`.
+    Head,
+    /// The text `oldHead`.
+    OldHead,
+    /// The text `newHead`.
+    NewHead,
+}
+
+impl c::Model for MerkleHead {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Head => Ok(c::Value::text("head")),
+            Self::OldHead => Ok(c::Value::text("oldHead")),
+            Self::NewHead => Ok(c::Value::text("newHead")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["head", "oldHead", "newHead"])? {
+            0 => Ok(Self::Head),
+            1 => Ok(Self::OldHead),
+            _ => Ok(Self::NewHead),
+        }
+    }
+}
+
+impl MerkleHead {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::Head, Self::OldHead, Self::NewHead];
+}
+
+impl core::fmt::Display for MerkleHead {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Head => f.write_str("head"),
+            Self::OldHead => f.write_str("oldHead"),
+            Self::NewHead => f.write_str("newHead"),
+        }
+    }
+}
+
 /// `merkle-position` (`shared/schemas/proofs-errors.cddl`).
 ///
 /// A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
@@ -147,6 +608,448 @@ pub type MerklePosition = i128;
 
 /// The codec of [`MerklePosition`].
 pub const MERKLE_POSITION: c::I128In = c::INT;
+
+/// `merkle-proof-form` (`shared/schemas/proofs-errors.cddl`).
+///
+/// Which Merkle proof a path belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MerkleProofForm {
+    /// The text `inclusion`.
+    Inclusion,
+    /// The text `consistency`.
+    Consistency,
+}
+
+impl c::Model for MerkleProofForm {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Inclusion => Ok(c::Value::text("inclusion")),
+            Self::Consistency => Ok(c::Value::text("consistency")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["inclusion", "consistency"])? {
+            0 => Ok(Self::Inclusion),
+            _ => Ok(Self::Consistency),
+        }
+    }
+}
+
+impl MerkleProofForm {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 2] = [Self::Inclusion, Self::Consistency];
+}
+
+impl core::fmt::Display for MerkleProofForm {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Inclusion => f.write_str("inclusion"),
+            Self::Consistency => f.write_str("consistency"),
+        }
+    }
+}
+
+/// `merkle-proof-reason` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`MerkleProofReasonKind`].
+///
+/// Why a well-formed Merkle proof proves nothing (RFC 9162 sections 2.1.3.2 and 2.1.4.2), in the order the verifier meets
+/// them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MerkleProofReason {
+    /// A path that ends before the tree's (or the sizes') last level.
+    PathTooShort {
+        /// The proof.
+        proof: MerkleProofForm,
+    },
+    /// A path with digests past the tree's (or the sizes') last level.
+    PathTooLong {
+        /// The proof.
+        proof: MerkleProofForm,
+    },
+    /// A consistency proof from size 0 with a path, or with an old root other than the empty tree's.
+    EmptyOldTree,
+    /// A consistency proof between equal sizes with a path, or with different roots.
+    EqualSizes,
+    /// A consistency proof between different sizes with no path.
+    EmptyPath,
+}
+
+impl MerkleProofReason {
+    /// This error's kind.
+    pub const fn kind(&self) -> MerkleProofReasonKind {
+        match self {
+            Self::PathTooShort { .. } => MerkleProofReasonKind::PathTooShort,
+            Self::PathTooLong { .. } => MerkleProofReasonKind::PathTooLong,
+            Self::EmptyOldTree => MerkleProofReasonKind::EmptyOldTree,
+            Self::EqualSizes => MerkleProofReasonKind::EqualSizes,
+            Self::EmptyPath => MerkleProofReasonKind::EmptyPath,
+        }
+    }
+}
+
+impl core::fmt::Display for MerkleProofReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::PathTooShort { proof: a0 } => write!(f, "PathTooShort (proof: {a0:?})"),
+            Self::PathTooLong { proof: a0 } => write!(f, "PathTooLong (proof: {a0:?})"),
+            Self::EmptyOldTree => f.write_str("EmptyOldTree"),
+            Self::EqualSizes => f.write_str("EqualSizes"),
+            Self::EmptyPath => f.write_str("EmptyPath"),
+        }
+    }
+}
+
+impl core::error::Error for MerkleProofReason {}
+
+impl c::Model for MerkleProofReason {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::PathTooShort { proof: a0 } => c::record([
+                c::field("kind", &c::LiteralText("PathTooShort"), &(), inner)?,
+                c::field("proof", &c::ModelOf::<MerkleProofForm>::NEW, a0, inner)?,
+            ]),
+            Self::PathTooLong { proof: a0 } => c::record([
+                c::field("kind", &c::LiteralText("PathTooLong"), &(), inner)?,
+                c::field("proof", &c::ModelOf::<MerkleProofForm>::NEW, a0, inner)?,
+            ]),
+            Self::EmptyOldTree => c::record([
+                c::field("kind", &c::LiteralText("EmptyOldTree"), &(), inner)?,
+            ]),
+            Self::EqualSizes => c::record([
+                c::field("kind", &c::LiteralText("EqualSizes"), &(), inner)?,
+            ]),
+            Self::EmptyPath => c::record([
+                c::field("kind", &c::LiteralText("EmptyPath"), &(), inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["PathTooShort", "PathTooLong", "EmptyOldTree", "EqualSizes", "EmptyPath"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "proof"])?;
+                let f0 = fields.required("proof", &c::ModelOf::<MerkleProofForm>::NEW)?;
+                Ok(Self::PathTooShort { proof: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "proof"])?;
+                let f0 = fields.required("proof", &c::ModelOf::<MerkleProofForm>::NEW)?;
+                Ok(Self::PathTooLong { proof: f0 })
+            },
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::EmptyOldTree),
+            3 => c::Fields::of(value, &["kind"]).map(|_| Self::EqualSizes),
+            _ => c::Fields::of(value, &["kind"]).map(|_| Self::EmptyPath),
+        }
+    }
+}
+
+/// `merkle-proof-reason-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MerkleProofReasonKind {
+    /// The text `PathTooShort`.
+    PathTooShort,
+    /// The text `PathTooLong`.
+    PathTooLong,
+    /// The text `EmptyOldTree`.
+    EmptyOldTree,
+    /// The text `EqualSizes`.
+    EqualSizes,
+    /// The text `EmptyPath`.
+    EmptyPath,
+}
+
+impl c::Model for MerkleProofReasonKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::PathTooShort => Ok(c::Value::text("PathTooShort")),
+            Self::PathTooLong => Ok(c::Value::text("PathTooLong")),
+            Self::EmptyOldTree => Ok(c::Value::text("EmptyOldTree")),
+            Self::EqualSizes => Ok(c::Value::text("EqualSizes")),
+            Self::EmptyPath => Ok(c::Value::text("EmptyPath")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["PathTooShort", "PathTooLong", "EmptyOldTree", "EqualSizes", "EmptyPath"])? {
+            0 => Ok(Self::PathTooShort),
+            1 => Ok(Self::PathTooLong),
+            2 => Ok(Self::EmptyOldTree),
+            3 => Ok(Self::EqualSizes),
+            _ => Ok(Self::EmptyPath),
+        }
+    }
+}
+
+impl MerkleProofReasonKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 5] = [Self::PathTooShort, Self::PathTooLong, Self::EmptyOldTree, Self::EqualSizes, Self::EmptyPath];
+}
+
+impl core::fmt::Display for MerkleProofReasonKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::PathTooShort => f.write_str("PathTooShort"),
+            Self::PathTooLong => f.write_str("PathTooLong"),
+            Self::EmptyOldTree => f.write_str("EmptyOldTree"),
+            Self::EqualSizes => f.write_str("EqualSizes"),
+            Self::EmptyPath => f.write_str("EmptyPath"),
+        }
+    }
+}
+
+/// `poseidon-element-subject` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`PoseidonElementSubjectKind`].
+///
+/// Which field element a Poseidon tree call refuses: a proof's sibling by its index, the leaf, the root, or a tree
+/// entry's leaf by the entry's index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PoseidonElementSubject {
+    /// A proof's sibling.
+    Sibling {
+        /// Its index, from 0.
+        index: u64,
+    },
+    /// The leaf a proof is checked for.
+    Leaf,
+    /// The trusted root.
+    Root,
+    /// A tree entry's leaf.
+    Entry {
+        /// The entry's index, from 0.
+        index: u64,
+    },
+}
+
+impl PoseidonElementSubject {
+    /// This error's kind.
+    pub const fn kind(&self) -> PoseidonElementSubjectKind {
+        match self {
+            Self::Sibling { .. } => PoseidonElementSubjectKind::Sibling,
+            Self::Leaf => PoseidonElementSubjectKind::Leaf,
+            Self::Root => PoseidonElementSubjectKind::Root,
+            Self::Entry { .. } => PoseidonElementSubjectKind::Entry,
+        }
+    }
+}
+
+impl core::fmt::Display for PoseidonElementSubject {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Sibling { index: a0 } => write!(f, "Sibling (index: {a0})"),
+            Self::Leaf => f.write_str("Leaf"),
+            Self::Root => f.write_str("Root"),
+            Self::Entry { index: a0 } => write!(f, "Entry (index: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for PoseidonElementSubject {}
+
+impl c::Model for PoseidonElementSubject {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Sibling { index: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Sibling"), &(), inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::Leaf => c::record([
+                c::field("kind", &c::LiteralText("Leaf"), &(), inner)?,
+            ]),
+            Self::Root => c::record([
+                c::field("kind", &c::LiteralText("Root"), &(), inner)?,
+            ]),
+            Self::Entry { index: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Entry"), &(), inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Sibling", "Leaf", "Root", "Entry"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "index"])?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Sibling { index: f0 })
+            },
+            1 => c::Fields::of(value, &["kind"]).map(|_| Self::Leaf),
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::Root),
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "index"])?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Entry { index: f0 })
+            },
+        }
+    }
+}
+
+/// `poseidon-element-subject-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PoseidonElementSubjectKind {
+    /// The text `Sibling`.
+    Sibling,
+    /// The text `Leaf`.
+    Leaf,
+    /// The text `Root`.
+    Root,
+    /// The text `Entry`.
+    Entry,
+}
+
+impl c::Model for PoseidonElementSubjectKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Sibling => Ok(c::Value::text("Sibling")),
+            Self::Leaf => Ok(c::Value::text("Leaf")),
+            Self::Root => Ok(c::Value::text("Root")),
+            Self::Entry => Ok(c::Value::text("Entry")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Sibling", "Leaf", "Root", "Entry"])? {
+            0 => Ok(Self::Sibling),
+            1 => Ok(Self::Leaf),
+            2 => Ok(Self::Root),
+            _ => Ok(Self::Entry),
+        }
+    }
+}
+
+impl PoseidonElementSubjectKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 4] = [Self::Sibling, Self::Leaf, Self::Root, Self::Entry];
+}
+
+impl core::fmt::Display for PoseidonElementSubjectKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Sibling => f.write_str("Sibling"),
+            Self::Leaf => f.write_str("Leaf"),
+            Self::Root => f.write_str("Root"),
+            Self::Entry => f.write_str("Entry"),
+        }
+    }
+}
+
+/// `poseidon-encoding-reason` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`PoseidonEncodingReasonKind`].
+///
+/// Why a Poseidon Merkle proof or element is malformed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PoseidonEncodingReason {
+    /// A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+    Value {
+        /// The codec's refusal.
+        cause: super::codec_errors::DecodeRefusal,
+    },
+    /// A value that is not a field element.
+    Element {
+        /// Which element.
+        subject: PoseidonElementSubject,
+        /// The Poseidon refusal (NonCanonical, by the value's bit length).
+        error: PoseidonError,
+    },
+}
+
+impl PoseidonEncodingReason {
+    /// This error's kind.
+    pub const fn kind(&self) -> PoseidonEncodingReasonKind {
+        match self {
+            Self::Value { .. } => PoseidonEncodingReasonKind::Value,
+            Self::Element { .. } => PoseidonEncodingReasonKind::Element,
+        }
+    }
+}
+
+impl core::fmt::Display for PoseidonEncodingReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
+            Self::Element { subject: a0, error: a1 } => write!(f, "Element (subject: {a0:?}, error: {a1:?})"),
+        }
+    }
+}
+
+impl core::error::Error for PoseidonEncodingReason {}
+
+impl c::Model for PoseidonEncodingReason {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Value { cause: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Value"), &(), inner)?,
+                c::field("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW, a0, inner)?,
+            ]),
+            Self::Element { subject: a0, error: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Element"), &(), inner)?,
+                c::field("subject", &c::ModelOf::<PoseidonElementSubject>::NEW, a0, inner)?,
+                c::field("error", &c::ModelOf::<PoseidonError>::NEW, a1, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Value", "Element"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "cause"])?;
+                let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW)?;
+                Ok(Self::Value { cause: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "subject", "error"])?;
+                let f0 = fields.required("subject", &c::ModelOf::<PoseidonElementSubject>::NEW)?;
+                let f1 = fields.required("error", &c::ModelOf::<PoseidonError>::NEW)?;
+                Ok(Self::Element { subject: f0, error: f1 })
+            },
+        }
+    }
+}
+
+impl From<super::codec_errors::DecodeRefusal> for PoseidonEncodingReason {
+    fn from(cause: super::codec_errors::DecodeRefusal) -> Self {
+        Self::Value { cause }
+    }
+}
+
+/// `poseidon-encoding-reason-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PoseidonEncodingReasonKind {
+    /// The text `Value`.
+    Value,
+    /// The text `Element`.
+    Element,
+}
+
+impl c::Model for PoseidonEncodingReasonKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Value => Ok(c::Value::text("Value")),
+            Self::Element => Ok(c::Value::text("Element")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Value", "Element"])? {
+            0 => Ok(Self::Value),
+            _ => Ok(Self::Element),
+        }
+    }
+}
+
+impl PoseidonEncodingReasonKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 2] = [Self::Value, Self::Element];
+}
+
+impl core::fmt::Display for PoseidonEncodingReasonKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value => f.write_str("Value"),
+            Self::Element => f.write_str("Element"),
+        }
+    }
+}
 
 /// `poseidon-error` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`PoseidonErrorKind`].
 ///
@@ -189,6 +1092,39 @@ impl core::fmt::Display for PoseidonError {
 
 impl core::error::Error for PoseidonError {}
 
+impl c::Model for PoseidonError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::InputCount { count: a0, max: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InputCount"), &(), inner)?,
+                c::field("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::NonCanonical { bits: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NonCanonical"), &(), inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["InputCount", "NonCanonical"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "count", "max"])?;
+                let f0 = fields.required("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::InputCount { count: f0, max: f1 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "bits"])?;
+                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::NonCanonical { bits: f0 })
+            },
+        }
+    }
+}
+
 /// `poseidon-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
 /// Every kind of PoseidonError, in the family's order.
@@ -210,9 +1146,8 @@ impl c::Model for PoseidonErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["InputCount", "NonCanonical"])? {
-            c::Alternative::Text(0) => Ok(Self::InputCount),
-            c::Alternative::Text(1) => Ok(Self::NonCanonical),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::InputCount),
+            _ => Ok(Self::NonCanonical),
         }
     }
 }
@@ -253,10 +1188,10 @@ pub enum PoseidonMerkleError {
         /// The position's bit length.
         position_bits: u64,
     },
-    /// A proof that does not decode, or a sibling outside `\[0, r)`.
+    /// A proof that does not decode, or a field element outside `\[0, r)`.
     Encoding {
-        /// Why.
-        reason: String,
+        /// What is malformed.
+        reason: PoseidonEncodingReason,
     },
     /// A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
     DepthMismatch {
@@ -286,13 +1221,81 @@ impl core::fmt::Display for PoseidonMerkleError {
             Self::Position { position_bits: a0, depth: a1 } => write!(f, "Position (positionBits: {a0}, depth: {a1})"),
             Self::Depth { depth: a0 } => write!(f, "Depth (depth: {a0})"),
             Self::OccupiedPosition { position_bits: a0 } => write!(f, "OccupiedPosition (positionBits: {a0})"),
-            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
+            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0:?})"),
             Self::DepthMismatch { expected: a0, actual: a1 } => write!(f, "DepthMismatch (expected: {a0}, actual: {a1})"),
         }
     }
 }
 
 impl core::error::Error for PoseidonMerkleError {}
+
+impl c::Model for PoseidonMerkleError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Position { position_bits: a0, depth: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Position"), &(), inner)?,
+                c::field("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::Depth { depth: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Depth"), &(), inner)?,
+                c::field("depth", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::OccupiedPosition { position_bits: a0 } => c::record([
+                c::field("kind", &c::LiteralText("OccupiedPosition"), &(), inner)?,
+                c::field("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::Encoding { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<PoseidonEncodingReason>::NEW, a0, inner)?,
+            ]),
+            Self::DepthMismatch { expected: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("DepthMismatch"), &(), inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "positionBits", "depth"])?;
+                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Position { position_bits: f0, depth: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "depth"])?;
+                let f0 = fields.required("depth", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Depth { depth: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "positionBits"])?;
+                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::OccupiedPosition { position_bits: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<PoseidonEncodingReason>::NEW)?;
+                Ok(Self::Encoding { reason: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
+                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::DepthMismatch { expected: f0, actual: f1 })
+            },
+        }
+    }
+}
+
+impl From<PoseidonEncodingReason> for PoseidonMerkleError {
+    fn from(reason: PoseidonEncodingReason) -> Self {
+        Self::Encoding { reason }
+    }
+}
 
 /// `poseidon-merkle-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
@@ -324,12 +1327,11 @@ impl c::Model for PoseidonMerkleErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"])? {
-            c::Alternative::Text(0) => Ok(Self::Position),
-            c::Alternative::Text(1) => Ok(Self::Depth),
-            c::Alternative::Text(2) => Ok(Self::OccupiedPosition),
-            c::Alternative::Text(3) => Ok(Self::Encoding),
-            c::Alternative::Text(4) => Ok(Self::DepthMismatch),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Position),
+            1 => Ok(Self::Depth),
+            2 => Ok(Self::OccupiedPosition),
+            3 => Ok(Self::Encoding),
+            _ => Ok(Self::DepthMismatch),
         }
     }
 }
@@ -351,48 +1353,397 @@ impl core::fmt::Display for PoseidonMerkleErrorKind {
     }
 }
 
+/// `trie-digest-subject` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`TrieDigestSubjectKind`].
+///
+/// Which of a trie call's digests is refused: the trusted root, a proof record's digest (by the record's pre-order index
+/// and its field), or a caller's value hash (by its entry's index).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrieDigestSubject {
+    /// The trusted root.
+    Root,
+    /// A proof record's digest.
+    Record {
+        /// The record's pre-order index, from 0.
+        index: u64,
+        /// Its field.
+        field: TrieRecordField,
+    },
+    /// A caller's value hash.
+    ValueHash {
+        /// Its entry's index, from 0.
+        index: u64,
+    },
+}
+
+impl TrieDigestSubject {
+    /// This error's kind.
+    pub const fn kind(&self) -> TrieDigestSubjectKind {
+        match self {
+            Self::Root => TrieDigestSubjectKind::Root,
+            Self::Record { .. } => TrieDigestSubjectKind::Record,
+            Self::ValueHash { .. } => TrieDigestSubjectKind::ValueHash,
+        }
+    }
+}
+
+impl core::fmt::Display for TrieDigestSubject {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Root => f.write_str("Root"),
+            Self::Record { index: a0, field: a1 } => write!(f, "Record (index: {a0}, field: {a1:?})"),
+            Self::ValueHash { index: a0 } => write!(f, "ValueHash (index: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for TrieDigestSubject {}
+
+impl c::Model for TrieDigestSubject {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Root => c::record([
+                c::field("kind", &c::LiteralText("Root"), &(), inner)?,
+            ]),
+            Self::Record { index: a0, field: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Record"), &(), inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("field", &c::ModelOf::<TrieRecordField>::NEW, a1, inner)?,
+            ]),
+            Self::ValueHash { index: a0 } => c::record([
+                c::field("kind", &c::LiteralText("ValueHash"), &(), inner)?,
+                c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Root", "Record", "ValueHash"])? {
+            0 => c::Fields::of(value, &["kind"]).map(|_| Self::Root),
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "index", "field"])?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("field", &c::ModelOf::<TrieRecordField>::NEW)?;
+                Ok(Self::Record { index: f0, field: f1 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "index"])?;
+                let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::ValueHash { index: f0 })
+            },
+        }
+    }
+}
+
+/// `trie-digest-subject-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieDigestSubjectKind {
+    /// The text `Root`.
+    Root,
+    /// The text `Record`.
+    Record,
+    /// The text `ValueHash`.
+    ValueHash,
+}
+
+impl c::Model for TrieDigestSubjectKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Root => Ok(c::Value::text("Root")),
+            Self::Record => Ok(c::Value::text("Record")),
+            Self::ValueHash => Ok(c::Value::text("ValueHash")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Root", "Record", "ValueHash"])? {
+            0 => Ok(Self::Root),
+            1 => Ok(Self::Record),
+            _ => Ok(Self::ValueHash),
+        }
+    }
+}
+
+impl TrieDigestSubjectKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::Root, Self::Record, Self::ValueHash];
+}
+
+impl core::fmt::Display for TrieDigestSubjectKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Root => f.write_str("Root"),
+            Self::Record => f.write_str("Record"),
+            Self::ValueHash => f.write_str("ValueHash"),
+        }
+    }
+}
+
+/// `trie-encoding-reason` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`TrieEncodingReasonKind`].
+///
+/// Why a trie proof, a digest or an argument is malformed (trie.md sections 4 and 5), in decoding order: the proof as its
+/// model, then each record's segment and digests, then the pre-order structure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrieEncodingReason {
+    /// A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+    Value {
+        /// The codec's refusal.
+        cause: super::codec_errors::DecodeRefusal,
+    },
+    /// A digest of the wrong width for the hash.
+    InvalidDigest {
+        /// Which digest.
+        subject: TrieDigestSubject,
+        /// The hash family's refusal (InvalidLength).
+        error: super::hash_errors::HashError,
+    },
+    /// A segment of `bits` bits in `bytes` bytes, other than `ceil(bits / 8)`.
+    SegmentLength {
+        /// The segment's bit count, as the record gives it: exactly in every SDK (TypeScript a bigint), up to 2^63 - 1.
+        bits: u64,
+        /// Its byte length.
+        bytes: u64,
+    },
+    /// A segment whose padding bits are not zero.
+    SegmentPadding,
+    /// A branch record with fewer than two children and no value.
+    BranchChildren,
+    /// Records that end inside a branch.
+    UnfinishedBranches,
+    /// Records after the proof's root node is complete.
+    TrailingRecords,
+    /// A claimed `\[key, value\]` entry whose value is null.
+    NullEntryValue,
+    /// A key mode's JLVM form (the Rust SDK's `KeyMode::from_value`) that is not one key, `fixed` or `variable`, holding an
+    /// integer.
+    ModeShape,
+}
+
+impl TrieEncodingReason {
+    /// This error's kind.
+    pub const fn kind(&self) -> TrieEncodingReasonKind {
+        match self {
+            Self::Value { .. } => TrieEncodingReasonKind::Value,
+            Self::InvalidDigest { .. } => TrieEncodingReasonKind::InvalidDigest,
+            Self::SegmentLength { .. } => TrieEncodingReasonKind::SegmentLength,
+            Self::SegmentPadding => TrieEncodingReasonKind::SegmentPadding,
+            Self::BranchChildren => TrieEncodingReasonKind::BranchChildren,
+            Self::UnfinishedBranches => TrieEncodingReasonKind::UnfinishedBranches,
+            Self::TrailingRecords => TrieEncodingReasonKind::TrailingRecords,
+            Self::NullEntryValue => TrieEncodingReasonKind::NullEntryValue,
+            Self::ModeShape => TrieEncodingReasonKind::ModeShape,
+        }
+    }
+}
+
+impl core::fmt::Display for TrieEncodingReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
+            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0:?}, error: {a1:?})"),
+            Self::SegmentLength { bits: a0, bytes: a1 } => write!(f, "SegmentLength (bits: {a0}, bytes: {a1})"),
+            Self::SegmentPadding => f.write_str("SegmentPadding"),
+            Self::BranchChildren => f.write_str("BranchChildren"),
+            Self::UnfinishedBranches => f.write_str("UnfinishedBranches"),
+            Self::TrailingRecords => f.write_str("TrailingRecords"),
+            Self::NullEntryValue => f.write_str("NullEntryValue"),
+            Self::ModeShape => f.write_str("ModeShape"),
+        }
+    }
+}
+
+impl core::error::Error for TrieEncodingReason {}
+
+impl c::Model for TrieEncodingReason {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Value { cause: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Value"), &(), inner)?,
+                c::field("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW, a0, inner)?,
+            ]),
+            Self::InvalidDigest { subject: a0, error: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidDigest"), &(), inner)?,
+                c::field("subject", &c::ModelOf::<TrieDigestSubject>::NEW, a0, inner)?,
+                c::field("error", &c::ModelOf::<super::hash_errors::HashError>::NEW, a1, inner)?,
+            ]),
+            Self::SegmentLength { bits: a0, bytes: a1 } => c::record([
+                c::field("kind", &c::LiteralText("SegmentLength"), &(), inner)?,
+                c::field("bits", &c::UINT, a0, inner)?,
+                c::field("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::SegmentPadding => c::record([
+                c::field("kind", &c::LiteralText("SegmentPadding"), &(), inner)?,
+            ]),
+            Self::BranchChildren => c::record([
+                c::field("kind", &c::LiteralText("BranchChildren"), &(), inner)?,
+            ]),
+            Self::UnfinishedBranches => c::record([
+                c::field("kind", &c::LiteralText("UnfinishedBranches"), &(), inner)?,
+            ]),
+            Self::TrailingRecords => c::record([
+                c::field("kind", &c::LiteralText("TrailingRecords"), &(), inner)?,
+            ]),
+            Self::NullEntryValue => c::record([
+                c::field("kind", &c::LiteralText("NullEntryValue"), &(), inner)?,
+            ]),
+            Self::ModeShape => c::record([
+                c::field("kind", &c::LiteralText("ModeShape"), &(), inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Value", "InvalidDigest", "SegmentLength", "SegmentPadding", "BranchChildren", "UnfinishedBranches", "TrailingRecords", "NullEntryValue", "ModeShape"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "cause"])?;
+                let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW)?;
+                Ok(Self::Value { cause: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "subject", "error"])?;
+                let f0 = fields.required("subject", &c::ModelOf::<TrieDigestSubject>::NEW)?;
+                let f1 = fields.required("error", &c::ModelOf::<super::hash_errors::HashError>::NEW)?;
+                Ok(Self::InvalidDigest { subject: f0, error: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "bits", "bytes"])?;
+                let f0 = fields.required("bits", &c::UINT)?;
+                let f1 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::SegmentLength { bits: f0, bytes: f1 })
+            },
+            3 => c::Fields::of(value, &["kind"]).map(|_| Self::SegmentPadding),
+            4 => c::Fields::of(value, &["kind"]).map(|_| Self::BranchChildren),
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::UnfinishedBranches),
+            6 => c::Fields::of(value, &["kind"]).map(|_| Self::TrailingRecords),
+            7 => c::Fields::of(value, &["kind"]).map(|_| Self::NullEntryValue),
+            _ => c::Fields::of(value, &["kind"]).map(|_| Self::ModeShape),
+        }
+    }
+}
+
+impl From<super::codec_errors::DecodeRefusal> for TrieEncodingReason {
+    fn from(cause: super::codec_errors::DecodeRefusal) -> Self {
+        Self::Value { cause }
+    }
+}
+
+/// `trie-encoding-reason-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieEncodingReasonKind {
+    /// The text `Value`.
+    Value,
+    /// The text `InvalidDigest`.
+    InvalidDigest,
+    /// The text `SegmentLength`.
+    SegmentLength,
+    /// The text `SegmentPadding`.
+    SegmentPadding,
+    /// The text `BranchChildren`.
+    BranchChildren,
+    /// The text `UnfinishedBranches`.
+    UnfinishedBranches,
+    /// The text `TrailingRecords`.
+    TrailingRecords,
+    /// The text `NullEntryValue`.
+    NullEntryValue,
+    /// The text `ModeShape`.
+    ModeShape,
+}
+
+impl c::Model for TrieEncodingReasonKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Value => Ok(c::Value::text("Value")),
+            Self::InvalidDigest => Ok(c::Value::text("InvalidDigest")),
+            Self::SegmentLength => Ok(c::Value::text("SegmentLength")),
+            Self::SegmentPadding => Ok(c::Value::text("SegmentPadding")),
+            Self::BranchChildren => Ok(c::Value::text("BranchChildren")),
+            Self::UnfinishedBranches => Ok(c::Value::text("UnfinishedBranches")),
+            Self::TrailingRecords => Ok(c::Value::text("TrailingRecords")),
+            Self::NullEntryValue => Ok(c::Value::text("NullEntryValue")),
+            Self::ModeShape => Ok(c::Value::text("ModeShape")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Value", "InvalidDigest", "SegmentLength", "SegmentPadding", "BranchChildren", "UnfinishedBranches", "TrailingRecords", "NullEntryValue", "ModeShape"])? {
+            0 => Ok(Self::Value),
+            1 => Ok(Self::InvalidDigest),
+            2 => Ok(Self::SegmentLength),
+            3 => Ok(Self::SegmentPadding),
+            4 => Ok(Self::BranchChildren),
+            5 => Ok(Self::UnfinishedBranches),
+            6 => Ok(Self::TrailingRecords),
+            7 => Ok(Self::NullEntryValue),
+            _ => Ok(Self::ModeShape),
+        }
+    }
+}
+
+impl TrieEncodingReasonKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 9] = [Self::Value, Self::InvalidDigest, Self::SegmentLength, Self::SegmentPadding, Self::BranchChildren, Self::UnfinishedBranches, Self::TrailingRecords, Self::NullEntryValue, Self::ModeShape];
+}
+
+impl core::fmt::Display for TrieEncodingReasonKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value => f.write_str("Value"),
+            Self::InvalidDigest => f.write_str("InvalidDigest"),
+            Self::SegmentLength => f.write_str("SegmentLength"),
+            Self::SegmentPadding => f.write_str("SegmentPadding"),
+            Self::BranchChildren => f.write_str("BranchChildren"),
+            Self::UnfinishedBranches => f.write_str("UnfinishedBranches"),
+            Self::TrailingRecords => f.write_str("TrailingRecords"),
+            Self::NullEntryValue => f.write_str("NullEntryValue"),
+            Self::ModeShape => f.write_str("ModeShape"),
+        }
+    }
+}
+
 /// `trie-error` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`TrieErrorKind`].
 ///
 /// Why a trie operation failed. RootMismatch is a well-formed proof of another trie; NotCovered a proof that does not
-/// reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's.
+/// reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's or an SDK's own state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrieError {
     /// A key, or a key mode, invalid for the mode's limits.
     InvalidKey {
-        /// Why.
-        reason: String,
+        /// Which limit.
+        reason: TrieKeyReason,
     },
     /// A store read that finds no node under a hash.
     MissingNode {
-        /// The node's hash, hex.
-        hash: String,
+        /// The node's hash.
+        hash: super::hash_errors::DigestHex,
     },
-    /// A node that breaks the branch invariant.
+    /// A node that breaks the branch invariant, or an SDK's own trie state that is inconsistent.
     InvalidNode {
-        /// Why.
-        reason: String,
+        /// Which.
+        reason: TrieNodeReason,
     },
     /// A partial trie that breaks the mode's structural rules (trie.md section 4 step 2).
     InvalidProof {
-        /// Why.
-        reason: String,
+        /// Which rule.
+        reason: TrieProofReason,
     },
     /// The partial trie hashes to another root.
     RootMismatch {
-        /// The trusted root, hex.
-        expected: String,
-        /// The recomputed root, hex.
-        computed: String,
+        /// The trusted root.
+        expected: super::hash_errors::DigestHex,
+        /// The recomputed root.
+        computed: super::hash_errors::DigestHex,
     },
     /// Records, segments, digests or arguments that do not decode.
     Encoding {
-        /// Why.
-        reason: String,
+        /// What is malformed.
+        reason: TrieEncodingReason,
     },
     /// A verified proof that reaches a stub where the query needs an answer: neither presence nor absence is established.
     NotCovered {
         /// What was queried.
-        what: String,
+        query: TrieQuery,
     },
     /// Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
     /// verifier refuses.
@@ -421,19 +1772,124 @@ impl TrieError {
 impl core::fmt::Display for TrieError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidKey { reason: a0 } => write!(f, "InvalidKey (reason: {a0})"),
+            Self::InvalidKey { reason: a0 } => write!(f, "InvalidKey (reason: {a0:?})"),
             Self::MissingNode { hash: a0 } => write!(f, "MissingNode (hash: {a0})"),
-            Self::InvalidNode { reason: a0 } => write!(f, "InvalidNode (reason: {a0})"),
-            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0})"),
+            Self::InvalidNode { reason: a0 } => write!(f, "InvalidNode (reason: {a0:?})"),
+            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0:?})"),
             Self::RootMismatch { expected: a0, computed: a1 } => write!(f, "RootMismatch (expected: {a0}, computed: {a1})"),
-            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
-            Self::NotCovered { what: a0 } => write!(f, "NotCovered (what: {a0})"),
+            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0:?})"),
+            Self::NotCovered { query: a0 } => write!(f, "NotCovered (query: {a0:?})"),
             Self::TooLarge { limit: a0 } => write!(f, "TooLarge (limit: {a0})"),
         }
     }
 }
 
 impl core::error::Error for TrieError {}
+
+impl c::Model for TrieError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::InvalidKey { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidKey"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<TrieKeyReason>::NEW, a0, inner)?,
+            ]),
+            Self::MissingNode { hash: a0 } => c::record([
+                c::field("kind", &c::LiteralText("MissingNode"), &(), inner)?,
+                c::field("hash", &super::hash_errors::DIGEST_HEX, a0, inner)?,
+            ]),
+            Self::InvalidNode { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidNode"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<TrieNodeReason>::NEW, a0, inner)?,
+            ]),
+            Self::InvalidProof { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidProof"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<TrieProofReason>::NEW, a0, inner)?,
+            ]),
+            Self::RootMismatch { expected: a0, computed: a1 } => c::record([
+                c::field("kind", &c::LiteralText("RootMismatch"), &(), inner)?,
+                c::field("expected", &super::hash_errors::DIGEST_HEX, a0, inner)?,
+                c::field("computed", &super::hash_errors::DIGEST_HEX, a1, inner)?,
+            ]),
+            Self::Encoding { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<TrieEncodingReason>::NEW, a0, inner)?,
+            ]),
+            Self::NotCovered { query: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NotCovered"), &(), inner)?,
+                c::field("query", &c::ModelOf::<TrieQuery>::NEW, a0, inner)?,
+            ]),
+            Self::TooLarge { limit: a0 } => c::record([
+                c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["InvalidKey", "MissingNode", "InvalidNode", "InvalidProof", "RootMismatch", "Encoding", "NotCovered", "TooLarge"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<TrieKeyReason>::NEW)?;
+                Ok(Self::InvalidKey { reason: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "hash"])?;
+                let f0 = fields.required("hash", &super::hash_errors::DIGEST_HEX)?;
+                Ok(Self::MissingNode { hash: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<TrieNodeReason>::NEW)?;
+                Ok(Self::InvalidNode { reason: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<TrieProofReason>::NEW)?;
+                Ok(Self::InvalidProof { reason: f0 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "computed"])?;
+                let f0 = fields.required("expected", &super::hash_errors::DIGEST_HEX)?;
+                let f1 = fields.required("computed", &super::hash_errors::DIGEST_HEX)?;
+                Ok(Self::RootMismatch { expected: f0, computed: f1 })
+            },
+            5 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<TrieEncodingReason>::NEW)?;
+                Ok(Self::Encoding { reason: f0 })
+            },
+            6 => {
+                let fields = c::Fields::of(value, &["kind", "query"])?;
+                let f0 = fields.required("query", &c::ModelOf::<TrieQuery>::NEW)?;
+                Ok(Self::NotCovered { query: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "limit"])?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooLarge { limit: f0 })
+            },
+        }
+    }
+}
+
+impl From<TrieEncodingReason> for TrieError {
+    fn from(reason: TrieEncodingReason) -> Self {
+        Self::Encoding { reason }
+    }
+}
+
+impl From<TrieKeyReason> for TrieError {
+    fn from(reason: TrieKeyReason) -> Self {
+        Self::InvalidKey { reason }
+    }
+}
+
+impl From<TrieProofReason> for TrieError {
+    fn from(reason: TrieProofReason) -> Self {
+        Self::InvalidProof { reason }
+    }
+}
 
 /// `trie-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
@@ -474,15 +1930,14 @@ impl c::Model for TrieErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["InvalidKey", "MissingNode", "InvalidNode", "InvalidProof", "RootMismatch", "Encoding", "NotCovered", "TooLarge"])? {
-            c::Alternative::Text(0) => Ok(Self::InvalidKey),
-            c::Alternative::Text(1) => Ok(Self::MissingNode),
-            c::Alternative::Text(2) => Ok(Self::InvalidNode),
-            c::Alternative::Text(3) => Ok(Self::InvalidProof),
-            c::Alternative::Text(4) => Ok(Self::RootMismatch),
-            c::Alternative::Text(5) => Ok(Self::Encoding),
-            c::Alternative::Text(6) => Ok(Self::NotCovered),
-            c::Alternative::Text(7) => Ok(Self::TooLarge),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::InvalidKey),
+            1 => Ok(Self::MissingNode),
+            2 => Ok(Self::InvalidNode),
+            3 => Ok(Self::InvalidProof),
+            4 => Ok(Self::RootMismatch),
+            5 => Ok(Self::Encoding),
+            6 => Ok(Self::NotCovered),
+            _ => Ok(Self::TooLarge),
         }
     }
 }
@@ -507,16 +1962,971 @@ impl core::fmt::Display for TrieErrorKind {
     }
 }
 
+/// `trie-key-mode` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`TrieKeyModeKind`].
+///
+/// A trie's key mode (trie.md section 1): `fixed(bytes)` or `variable(maxBytes)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrieKeyMode {
+    /// Keys of exactly `bytes` bytes.
+    Fixed {
+        /// The key length, 1 to 1024.
+        bytes: u64,
+    },
+    /// Keys of at most `maxBytes` bytes.
+    Variable {
+        /// The longest key, 0 to 65535.
+        max_bytes: u64,
+    },
+}
+
+impl TrieKeyMode {
+    /// This error's kind.
+    pub const fn kind(&self) -> TrieKeyModeKind {
+        match self {
+            Self::Fixed { .. } => TrieKeyModeKind::Fixed,
+            Self::Variable { .. } => TrieKeyModeKind::Variable,
+        }
+    }
+}
+
+impl core::fmt::Display for TrieKeyMode {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Fixed { bytes: a0 } => write!(f, "Fixed (bytes: {a0})"),
+            Self::Variable { max_bytes: a0 } => write!(f, "Variable (maxBytes: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for TrieKeyMode {}
+
+impl c::Model for TrieKeyMode {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Fixed { bytes: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Fixed"), &(), inner)?,
+                c::field("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::Variable { max_bytes: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Variable"), &(), inner)?,
+                c::field("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Fixed", "Variable"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "bytes"])?;
+                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Fixed { bytes: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "maxBytes"])?;
+                let f0 = fields.required("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Variable { max_bytes: f0 })
+            },
+        }
+    }
+}
+
+/// `trie-key-mode-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieKeyModeKind {
+    /// The text `Fixed`.
+    Fixed,
+    /// The text `Variable`.
+    Variable,
+}
+
+impl c::Model for TrieKeyModeKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Fixed => Ok(c::Value::text("Fixed")),
+            Self::Variable => Ok(c::Value::text("Variable")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Fixed", "Variable"])? {
+            0 => Ok(Self::Fixed),
+            _ => Ok(Self::Variable),
+        }
+    }
+}
+
+impl TrieKeyModeKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 2] = [Self::Fixed, Self::Variable];
+}
+
+impl core::fmt::Display for TrieKeyModeKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Fixed => f.write_str("Fixed"),
+            Self::Variable => f.write_str("Variable"),
+        }
+    }
+}
+
+/// `trie-key-reason` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`TrieKeyReasonKind`].
+///
+/// Why a key, or a key mode, is refused (trie.md section 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrieKeyReason {
+    /// A key of another length than a `fixed(bytes)` mode's.
+    FixedLength {
+        /// The mode's key length.
+        bytes: u64,
+        /// The key's length in bytes.
+        actual: u64,
+    },
+    /// A key longer than a `variable(maxBytes)` mode allows.
+    VariableLength {
+        /// The mode's longest key.
+        max_bytes: u64,
+        /// The key's length in bytes.
+        actual: u64,
+    },
+    /// A `fixed` key length outside 1 to `maximum`.
+    FixedWidth {
+        /// The largest key length (TrieMaxFixedKeyBytes).
+        maximum: u64,
+    },
+    /// A `variable` key limit outside 0 to `maximum`.
+    VariableWidth {
+        /// The largest key limit (TrieMaxVariableKeyBytes).
+        maximum: u64,
+    },
+    /// A trie restored into a store of another mode.
+    StoreMode {
+        /// The store's mode.
+        store: TrieKeyMode,
+        /// The trie's mode.
+        trie: TrieKeyMode,
+    },
+    /// Keys given to a sorted build (an SDK's replica trie) that do not strictly increase.
+    KeyOrder,
+}
+
+impl TrieKeyReason {
+    /// This error's kind.
+    pub const fn kind(&self) -> TrieKeyReasonKind {
+        match self {
+            Self::FixedLength { .. } => TrieKeyReasonKind::FixedLength,
+            Self::VariableLength { .. } => TrieKeyReasonKind::VariableLength,
+            Self::FixedWidth { .. } => TrieKeyReasonKind::FixedWidth,
+            Self::VariableWidth { .. } => TrieKeyReasonKind::VariableWidth,
+            Self::StoreMode { .. } => TrieKeyReasonKind::StoreMode,
+            Self::KeyOrder => TrieKeyReasonKind::KeyOrder,
+        }
+    }
+}
+
+impl core::fmt::Display for TrieKeyReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::FixedLength { bytes: a0, actual: a1 } => write!(f, "FixedLength (bytes: {a0}, actual: {a1})"),
+            Self::VariableLength { max_bytes: a0, actual: a1 } => write!(f, "VariableLength (maxBytes: {a0}, actual: {a1})"),
+            Self::FixedWidth { maximum: a0 } => write!(f, "FixedWidth (maximum: {a0})"),
+            Self::VariableWidth { maximum: a0 } => write!(f, "VariableWidth (maximum: {a0})"),
+            Self::StoreMode { store: a0, trie: a1 } => write!(f, "StoreMode (store: {a0:?}, trie: {a1:?})"),
+            Self::KeyOrder => f.write_str("KeyOrder"),
+        }
+    }
+}
+
+impl core::error::Error for TrieKeyReason {}
+
+impl c::Model for TrieKeyReason {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::FixedLength { bytes: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("FixedLength"), &(), inner)?,
+                c::field("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::VariableLength { max_bytes: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VariableLength"), &(), inner)?,
+                c::field("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::FixedWidth { maximum: a0 } => c::record([
+                c::field("kind", &c::LiteralText("FixedWidth"), &(), inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::VariableWidth { maximum: a0 } => c::record([
+                c::field("kind", &c::LiteralText("VariableWidth"), &(), inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::StoreMode { store: a0, trie: a1 } => c::record([
+                c::field("kind", &c::LiteralText("StoreMode"), &(), inner)?,
+                c::field("store", &c::ModelOf::<TrieKeyMode>::NEW, a0, inner)?,
+                c::field("trie", &c::ModelOf::<TrieKeyMode>::NEW, a1, inner)?,
+            ]),
+            Self::KeyOrder => c::record([
+                c::field("kind", &c::LiteralText("KeyOrder"), &(), inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["FixedLength", "VariableLength", "FixedWidth", "VariableWidth", "StoreMode", "KeyOrder"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "bytes", "actual"])?;
+                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::FixedLength { bytes: f0, actual: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "maxBytes", "actual"])?;
+                let f0 = fields.required("maxBytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::VariableLength { max_bytes: f0, actual: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "maximum"])?;
+                let f0 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::FixedWidth { maximum: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "maximum"])?;
+                let f0 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::VariableWidth { maximum: f0 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "store", "trie"])?;
+                let f0 = fields.required("store", &c::ModelOf::<TrieKeyMode>::NEW)?;
+                let f1 = fields.required("trie", &c::ModelOf::<TrieKeyMode>::NEW)?;
+                Ok(Self::StoreMode { store: f0, trie: f1 })
+            },
+            _ => c::Fields::of(value, &["kind"]).map(|_| Self::KeyOrder),
+        }
+    }
+}
+
+/// `trie-key-reason-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieKeyReasonKind {
+    /// The text `FixedLength`.
+    FixedLength,
+    /// The text `VariableLength`.
+    VariableLength,
+    /// The text `FixedWidth`.
+    FixedWidth,
+    /// The text `VariableWidth`.
+    VariableWidth,
+    /// The text `StoreMode`.
+    StoreMode,
+    /// The text `KeyOrder`.
+    KeyOrder,
+}
+
+impl c::Model for TrieKeyReasonKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::FixedLength => Ok(c::Value::text("FixedLength")),
+            Self::VariableLength => Ok(c::Value::text("VariableLength")),
+            Self::FixedWidth => Ok(c::Value::text("FixedWidth")),
+            Self::VariableWidth => Ok(c::Value::text("VariableWidth")),
+            Self::StoreMode => Ok(c::Value::text("StoreMode")),
+            Self::KeyOrder => Ok(c::Value::text("KeyOrder")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["FixedLength", "VariableLength", "FixedWidth", "VariableWidth", "StoreMode", "KeyOrder"])? {
+            0 => Ok(Self::FixedLength),
+            1 => Ok(Self::VariableLength),
+            2 => Ok(Self::FixedWidth),
+            3 => Ok(Self::VariableWidth),
+            4 => Ok(Self::StoreMode),
+            _ => Ok(Self::KeyOrder),
+        }
+    }
+}
+
+impl TrieKeyReasonKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 6] = [Self::FixedLength, Self::VariableLength, Self::FixedWidth, Self::VariableWidth, Self::StoreMode, Self::KeyOrder];
+}
+
+impl core::fmt::Display for TrieKeyReasonKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::FixedLength => f.write_str("FixedLength"),
+            Self::VariableLength => f.write_str("VariableLength"),
+            Self::FixedWidth => f.write_str("FixedWidth"),
+            Self::VariableWidth => f.write_str("VariableWidth"),
+            Self::StoreMode => f.write_str("StoreMode"),
+            Self::KeyOrder => f.write_str("KeyOrder"),
+        }
+    }
+}
+
+/// `trie-node-reason` (`shared/schemas/proofs-errors.cddl`).
+///
+/// Why a node, or an SDK's own trie state, is refused: a branch with fewer than two children and no value (no reference
+/// reader produces one; a corrupt store record is the store's `Corrupt`), or a tree builder's or a replica trie's own
+/// state that is inconsistent, which no input reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieNodeReason {
+    /// The text `branchChildren`.
+    BranchChildren,
+    /// The text `builderState`.
+    BuilderState,
+    /// The text `replicaState`.
+    ReplicaState,
+}
+
+impl c::Model for TrieNodeReason {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::BranchChildren => Ok(c::Value::text("branchChildren")),
+            Self::BuilderState => Ok(c::Value::text("builderState")),
+            Self::ReplicaState => Ok(c::Value::text("replicaState")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["branchChildren", "builderState", "replicaState"])? {
+            0 => Ok(Self::BranchChildren),
+            1 => Ok(Self::BuilderState),
+            _ => Ok(Self::ReplicaState),
+        }
+    }
+}
+
+impl TrieNodeReason {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::BranchChildren, Self::BuilderState, Self::ReplicaState];
+}
+
+impl core::fmt::Display for TrieNodeReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::BranchChildren => f.write_str("branchChildren"),
+            Self::BuilderState => f.write_str("builderState"),
+            Self::ReplicaState => f.write_str("replicaState"),
+        }
+    }
+}
+
+/// `trie-proof-reason` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`TrieProofReasonKind`].
+///
+/// Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
+/// a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
+/// 2^63 - 1, and held exactly in every SDK (TypeScript a bigint).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrieProofReason {
+    /// A leaf ending at `bit`, which is no key length of the mode (fixed: exactly the key length; variable: a byte
+    /// boundary within it).
+    LeafEnd {
+        /// Where the leaf ends.
+        bit: u64,
+        /// The mode.
+        mode: TrieKeyMode,
+    },
+    /// A branch with fewer than two children and no value, or no child at all.
+    BranchChildren,
+    /// A branch value at `bit`, where the mode holds none (fixed mode, off a byte boundary, or past the key length).
+    BranchValue {
+        /// Where the branch's segment ends.
+        bit: u64,
+        /// The mode.
+        mode: TrieKeyMode,
+    },
+    /// A branch at `bit`, where the mode's keys have ended: it leaves no bit for a child.
+    BranchDepth {
+        /// Where the branch's segment ends.
+        bit: u64,
+        /// The mode.
+        mode: TrieKeyMode,
+    },
+    /// A trie's own full listing that reaches a stub: its nodes are inconsistent.
+    IncompleteListing,
+}
+
+impl TrieProofReason {
+    /// This error's kind.
+    pub const fn kind(&self) -> TrieProofReasonKind {
+        match self {
+            Self::LeafEnd { .. } => TrieProofReasonKind::LeafEnd,
+            Self::BranchChildren => TrieProofReasonKind::BranchChildren,
+            Self::BranchValue { .. } => TrieProofReasonKind::BranchValue,
+            Self::BranchDepth { .. } => TrieProofReasonKind::BranchDepth,
+            Self::IncompleteListing => TrieProofReasonKind::IncompleteListing,
+        }
+    }
+}
+
+impl core::fmt::Display for TrieProofReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::LeafEnd { bit: a0, mode: a1 } => write!(f, "LeafEnd (bit: {a0}, mode: {a1:?})"),
+            Self::BranchChildren => f.write_str("BranchChildren"),
+            Self::BranchValue { bit: a0, mode: a1 } => write!(f, "BranchValue (bit: {a0}, mode: {a1:?})"),
+            Self::BranchDepth { bit: a0, mode: a1 } => write!(f, "BranchDepth (bit: {a0}, mode: {a1:?})"),
+            Self::IncompleteListing => f.write_str("IncompleteListing"),
+        }
+    }
+}
+
+impl core::error::Error for TrieProofReason {}
+
+impl c::Model for TrieProofReason {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::LeafEnd { bit: a0, mode: a1 } => c::record([
+                c::field("kind", &c::LiteralText("LeafEnd"), &(), inner)?,
+                c::field("bit", &c::UINT, a0, inner)?,
+                c::field("mode", &c::ModelOf::<TrieKeyMode>::NEW, a1, inner)?,
+            ]),
+            Self::BranchChildren => c::record([
+                c::field("kind", &c::LiteralText("BranchChildren"), &(), inner)?,
+            ]),
+            Self::BranchValue { bit: a0, mode: a1 } => c::record([
+                c::field("kind", &c::LiteralText("BranchValue"), &(), inner)?,
+                c::field("bit", &c::UINT, a0, inner)?,
+                c::field("mode", &c::ModelOf::<TrieKeyMode>::NEW, a1, inner)?,
+            ]),
+            Self::BranchDepth { bit: a0, mode: a1 } => c::record([
+                c::field("kind", &c::LiteralText("BranchDepth"), &(), inner)?,
+                c::field("bit", &c::UINT, a0, inner)?,
+                c::field("mode", &c::ModelOf::<TrieKeyMode>::NEW, a1, inner)?,
+            ]),
+            Self::IncompleteListing => c::record([
+                c::field("kind", &c::LiteralText("IncompleteListing"), &(), inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["LeafEnd", "BranchChildren", "BranchValue", "BranchDepth", "IncompleteListing"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "bit", "mode"])?;
+                let f0 = fields.required("bit", &c::UINT)?;
+                let f1 = fields.required("mode", &c::ModelOf::<TrieKeyMode>::NEW)?;
+                Ok(Self::LeafEnd { bit: f0, mode: f1 })
+            },
+            1 => c::Fields::of(value, &["kind"]).map(|_| Self::BranchChildren),
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "bit", "mode"])?;
+                let f0 = fields.required("bit", &c::UINT)?;
+                let f1 = fields.required("mode", &c::ModelOf::<TrieKeyMode>::NEW)?;
+                Ok(Self::BranchValue { bit: f0, mode: f1 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "bit", "mode"])?;
+                let f0 = fields.required("bit", &c::UINT)?;
+                let f1 = fields.required("mode", &c::ModelOf::<TrieKeyMode>::NEW)?;
+                Ok(Self::BranchDepth { bit: f0, mode: f1 })
+            },
+            _ => c::Fields::of(value, &["kind"]).map(|_| Self::IncompleteListing),
+        }
+    }
+}
+
+/// `trie-proof-reason-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieProofReasonKind {
+    /// The text `LeafEnd`.
+    LeafEnd,
+    /// The text `BranchChildren`.
+    BranchChildren,
+    /// The text `BranchValue`.
+    BranchValue,
+    /// The text `BranchDepth`.
+    BranchDepth,
+    /// The text `IncompleteListing`.
+    IncompleteListing,
+}
+
+impl c::Model for TrieProofReasonKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::LeafEnd => Ok(c::Value::text("LeafEnd")),
+            Self::BranchChildren => Ok(c::Value::text("BranchChildren")),
+            Self::BranchValue => Ok(c::Value::text("BranchValue")),
+            Self::BranchDepth => Ok(c::Value::text("BranchDepth")),
+            Self::IncompleteListing => Ok(c::Value::text("IncompleteListing")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["LeafEnd", "BranchChildren", "BranchValue", "BranchDepth", "IncompleteListing"])? {
+            0 => Ok(Self::LeafEnd),
+            1 => Ok(Self::BranchChildren),
+            2 => Ok(Self::BranchValue),
+            3 => Ok(Self::BranchDepth),
+            _ => Ok(Self::IncompleteListing),
+        }
+    }
+}
+
+impl TrieProofReasonKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 5] = [Self::LeafEnd, Self::BranchChildren, Self::BranchValue, Self::BranchDepth, Self::IncompleteListing];
+}
+
+impl core::fmt::Display for TrieProofReasonKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::LeafEnd => f.write_str("LeafEnd"),
+            Self::BranchChildren => f.write_str("BranchChildren"),
+            Self::BranchValue => f.write_str("BranchValue"),
+            Self::BranchDepth => f.write_str("BranchDepth"),
+            Self::IncompleteListing => f.write_str("IncompleteListing"),
+        }
+    }
+}
+
+/// `trie-query` (`shared/schemas/proofs-errors.cddl`).
+///
+/// What a verified trie proof was asked that it does not reach: a key, a prefix's listing, or a range's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieQuery {
+    /// The text `key`.
+    Key,
+    /// The text `prefix`.
+    Prefix,
+    /// The text `range`.
+    Range,
+}
+
+impl c::Model for TrieQuery {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Key => Ok(c::Value::text("key")),
+            Self::Prefix => Ok(c::Value::text("prefix")),
+            Self::Range => Ok(c::Value::text("range")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["key", "prefix", "range"])? {
+            0 => Ok(Self::Key),
+            1 => Ok(Self::Prefix),
+            _ => Ok(Self::Range),
+        }
+    }
+}
+
+impl TrieQuery {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::Key, Self::Prefix, Self::Range];
+}
+
+impl core::fmt::Display for TrieQuery {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Key => f.write_str("key"),
+            Self::Prefix => f.write_str("prefix"),
+            Self::Range => f.write_str("range"),
+        }
+    }
+}
+
+/// `trie-record-field` (`shared/schemas/proofs-errors.cddl`).
+///
+/// The digest field of a proof record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrieRecordField {
+    /// The text `stubHash`.
+    StubHash,
+    /// The text `leafValue`.
+    LeafValue,
+    /// The text `branchValue`.
+    BranchValue,
+}
+
+impl c::Model for TrieRecordField {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::StubHash => Ok(c::Value::text("stubHash")),
+            Self::LeafValue => Ok(c::Value::text("leafValue")),
+            Self::BranchValue => Ok(c::Value::text("branchValue")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["stubHash", "leafValue", "branchValue"])? {
+            0 => Ok(Self::StubHash),
+            1 => Ok(Self::LeafValue),
+            _ => Ok(Self::BranchValue),
+        }
+    }
+}
+
+impl TrieRecordField {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::StubHash, Self::LeafValue, Self::BranchValue];
+}
+
+impl core::fmt::Display for TrieRecordField {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::StubHash => f.write_str("stubHash"),
+            Self::LeafValue => f.write_str("leafValue"),
+            Self::BranchValue => f.write_str("branchValue"),
+        }
+    }
+}
+
+/// `trusted-root` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`TrustedRootKind`].
+///
+/// A trusted or claimed root as a versioned-trie refusal names it: its hex at the digest's width, or, of another width,
+/// by its width alone, never hex-encoded whole (conformance.md section 8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrustedRoot {
+    /// A root of the digest's width.
+    Digest {
+        /// Its hex.
+        hex: super::hash_errors::DigestHex,
+    },
+    /// A root of another width than the digest's.
+    Width {
+        /// Its width in bytes.
+        bytes: u64,
+    },
+}
+
+impl TrustedRoot {
+    /// This error's kind.
+    pub const fn kind(&self) -> TrustedRootKind {
+        match self {
+            Self::Digest { .. } => TrustedRootKind::Digest,
+            Self::Width { .. } => TrustedRootKind::Width,
+        }
+    }
+}
+
+impl core::fmt::Display for TrustedRoot {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Digest { hex: a0 } => write!(f, "Digest (hex: {a0})"),
+            Self::Width { bytes: a0 } => write!(f, "Width (bytes: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for TrustedRoot {}
+
+impl c::Model for TrustedRoot {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Digest { hex: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Digest"), &(), inner)?,
+                c::field("hex", &super::hash_errors::DIGEST_HEX, a0, inner)?,
+            ]),
+            Self::Width { bytes: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Width"), &(), inner)?,
+                c::field("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Digest", "Width"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "hex"])?;
+                let f0 = fields.required("hex", &super::hash_errors::DIGEST_HEX)?;
+                Ok(Self::Digest { hex: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "bytes"])?;
+                let f0 = fields.required("bytes", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Width { bytes: f0 })
+            },
+        }
+    }
+}
+
+/// `trusted-root-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrustedRootKind {
+    /// The text `Digest`.
+    Digest,
+    /// The text `Width`.
+    Width,
+}
+
+impl c::Model for TrustedRootKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Digest => Ok(c::Value::text("Digest")),
+            Self::Width => Ok(c::Value::text("Width")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Digest", "Width"])? {
+            0 => Ok(Self::Digest),
+            _ => Ok(Self::Width),
+        }
+    }
+}
+
+impl TrustedRootKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 2] = [Self::Digest, Self::Width];
+}
+
+impl core::fmt::Display for TrustedRootKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Digest => f.write_str("Digest"),
+            Self::Width => f.write_str("Width"),
+        }
+    }
+}
+
+/// `version-key-format` (`shared/schemas/proofs-errors.cddl`).
+///
+/// Which version key a width refusal is about: the versioned trie's configured width, a `Long` version key's, or a bytes
+/// version key's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VersionKeyFormat {
+    /// The text `configured`.
+    Configured,
+    /// The text `unsignedLong`.
+    UnsignedLong,
+    /// The text `bytes`.
+    Bytes,
+}
+
+impl c::Model for VersionKeyFormat {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Configured => Ok(c::Value::text("configured")),
+            Self::UnsignedLong => Ok(c::Value::text("unsignedLong")),
+            Self::Bytes => Ok(c::Value::text("bytes")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["configured", "unsignedLong", "bytes"])? {
+            0 => Ok(Self::Configured),
+            1 => Ok(Self::UnsignedLong),
+            _ => Ok(Self::Bytes),
+        }
+    }
+}
+
+impl VersionKeyFormat {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::Configured, Self::UnsignedLong, Self::Bytes];
+}
+
+impl core::fmt::Display for VersionKeyFormat {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Configured => f.write_str("configured"),
+            Self::UnsignedLong => f.write_str("unsignedLong"),
+            Self::Bytes => f.write_str("bytes"),
+        }
+    }
+}
+
 /// `version-key-hex` (`shared/schemas/proofs-errors.cddl`).
 ///
 /// A version as a versioned-trie refusal names it: its version key's full lowercase hex, never truncated and with no
 /// `0x`. A version key is exactly the configured width `w` bytes, at most 1024 (the history trie is `fixed(w)`,
 /// trie.md section 1), and a version is encoded at that width before a refusal names it, so this is at most 2048
-/// characters, a bound no caller can lengthen (versioned-trie.md section 2).
+/// characters, a bound no caller can lengthen (versioned-trie.md section 2), and a decoded refusal holds no longer one.
 pub type VersionKeyHex = String;
 
 /// The codec of [`VersionKeyHex`].
-pub const VERSION_KEY_HEX: c::Matching = c::Matching(c::TextPattern::Hex);
+pub const VERSION_KEY_HEX: c::SizedMatching = c::SizedMatching { pattern: c::TextPattern::Hex, lo: 0, hi: Some(2048) };
+
+/// `version-refusal` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`VersionRefusalKind`].
+///
+/// Why a version key refuses a version, or bytes as a version (versioned-trie.md section 2). A version is named by its
+/// sign and bit length, never its digits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VersionRefusal {
+    /// A width outside 1 to `maximum` for its format.
+    Width {
+        /// Which key.
+        format: VersionKeyFormat,
+        /// The widest allowed.
+        maximum: u64,
+    },
+    /// A key of another length than the key's width.
+    EncodedWidth {
+        /// The key's width.
+        expected: u64,
+        /// The key's length in bytes.
+        actual: u64,
+    },
+    /// A version outside 0 to `maximum`.
+    ValueRange {
+        /// Whether it is negative.
+        negative: bool,
+        /// Its bit length (of its magnitude).
+        bits: u64,
+        /// The largest version the key encodes: a version, not a size, so held exactly in every SDK (TypeScript a bigint), up
+        /// to 2^63 - 1 for the default key.
+        maximum: u64,
+    },
+    /// A key whose version is above `maximum` (for the default key, one whose top bit is set).
+    EncodedRange {
+        /// The bit length of the version the key spells.
+        bits: u64,
+        /// The largest version the key decodes, exactly (TypeScript a bigint).
+        maximum: u64,
+    },
+    /// A version key of the caller's own (TypeScript) refused a version: its reason is the caller's, never recorded.
+    CallerKey,
+}
+
+impl VersionRefusal {
+    /// This error's kind.
+    pub const fn kind(&self) -> VersionRefusalKind {
+        match self {
+            Self::Width { .. } => VersionRefusalKind::Width,
+            Self::EncodedWidth { .. } => VersionRefusalKind::EncodedWidth,
+            Self::ValueRange { .. } => VersionRefusalKind::ValueRange,
+            Self::EncodedRange { .. } => VersionRefusalKind::EncodedRange,
+            Self::CallerKey => VersionRefusalKind::CallerKey,
+        }
+    }
+}
+
+impl core::fmt::Display for VersionRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Width { format: a0, maximum: a1 } => write!(f, "Width (format: {a0:?}, maximum: {a1})"),
+            Self::EncodedWidth { expected: a0, actual: a1 } => write!(f, "EncodedWidth (expected: {a0}, actual: {a1})"),
+            Self::ValueRange { negative: a0, bits: a1, maximum: a2 } => write!(f, "ValueRange (negative: {a0}, bits: {a1}, maximum: {a2})"),
+            Self::EncodedRange { bits: a0, maximum: a1 } => write!(f, "EncodedRange (bits: {a0}, maximum: {a1})"),
+            Self::CallerKey => f.write_str("CallerKey"),
+        }
+    }
+}
+
+impl core::error::Error for VersionRefusal {}
+
+impl c::Model for VersionRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Width { format: a0, maximum: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Width"), &(), inner)?,
+                c::field("format", &c::ModelOf::<VersionKeyFormat>::NEW, a0, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::EncodedWidth { expected: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("EncodedWidth"), &(), inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::ValueRange { negative: a0, bits: a1, maximum: a2 } => c::record([
+                c::field("kind", &c::LiteralText("ValueRange"), &(), inner)?,
+                c::field("negative", &c::Bool, a0, inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("maximum", &c::UINT, a2, inner)?,
+            ]),
+            Self::EncodedRange { bits: a0, maximum: a1 } => c::record([
+                c::field("kind", &c::LiteralText("EncodedRange"), &(), inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("maximum", &c::UINT, a1, inner)?,
+            ]),
+            Self::CallerKey => c::record([
+                c::field("kind", &c::LiteralText("CallerKey"), &(), inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Width", "EncodedWidth", "ValueRange", "EncodedRange", "CallerKey"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "format", "maximum"])?;
+                let f0 = fields.required("format", &c::ModelOf::<VersionKeyFormat>::NEW)?;
+                let f1 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Width { format: f0, maximum: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
+                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::EncodedWidth { expected: f0, actual: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "negative", "bits", "maximum"])?;
+                let f0 = fields.required("negative", &c::Bool)?;
+                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("maximum", &c::UINT)?;
+                Ok(Self::ValueRange { negative: f0, bits: f1, maximum: f2 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "bits", "maximum"])?;
+                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("maximum", &c::UINT)?;
+                Ok(Self::EncodedRange { bits: f0, maximum: f1 })
+            },
+            _ => c::Fields::of(value, &["kind"]).map(|_| Self::CallerKey),
+        }
+    }
+}
+
+/// `version-refusal-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VersionRefusalKind {
+    /// The text `Width`.
+    Width,
+    /// The text `EncodedWidth`.
+    EncodedWidth,
+    /// The text `ValueRange`.
+    ValueRange,
+    /// The text `EncodedRange`.
+    EncodedRange,
+    /// The text `CallerKey`.
+    CallerKey,
+}
+
+impl c::Model for VersionRefusalKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Width => Ok(c::Value::text("Width")),
+            Self::EncodedWidth => Ok(c::Value::text("EncodedWidth")),
+            Self::ValueRange => Ok(c::Value::text("ValueRange")),
+            Self::EncodedRange => Ok(c::Value::text("EncodedRange")),
+            Self::CallerKey => Ok(c::Value::text("CallerKey")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Width", "EncodedWidth", "ValueRange", "EncodedRange", "CallerKey"])? {
+            0 => Ok(Self::Width),
+            1 => Ok(Self::EncodedWidth),
+            2 => Ok(Self::ValueRange),
+            3 => Ok(Self::EncodedRange),
+            _ => Ok(Self::CallerKey),
+        }
+    }
+}
+
+impl VersionRefusalKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 5] = [Self::Width, Self::EncodedWidth, Self::ValueRange, Self::EncodedRange, Self::CallerKey];
+}
+
+impl core::fmt::Display for VersionRefusalKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Width => f.write_str("Width"),
+            Self::EncodedWidth => f.write_str("EncodedWidth"),
+            Self::ValueRange => f.write_str("ValueRange"),
+            Self::EncodedRange => f.write_str("EncodedRange"),
+            Self::CallerKey => f.write_str("CallerKey"),
+        }
+    }
+}
 
 /// `versioned-trie-error` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`VersionedTrieErrorKind`].
 ///
@@ -533,7 +2943,7 @@ pub enum VersionedTrieError {
     /// A version the version key cannot encode, or bytes it cannot decode.
     InvalidVersion {
         /// Why.
-        reason: String,
+        reason: VersionRefusal,
     },
     /// Nothing has been committed yet, so there is no head to read or prove against.
     Empty,
@@ -570,33 +2980,33 @@ pub enum VersionedTrieError {
     RootMismatch {
         /// Which root (normative).
         component: VtRootComponent,
-        /// The trusted or claimed root, hex (or `none`).
-        expected: String,
-        /// The recomputed root, hex (or `none`).
-        computed: String,
+        /// The trusted or claimed root (absent: none).
+        expected: Option<TrustedRoot>,
+        /// The recomputed root (absent: none).
+        computed: Option<super::hash_errors::DigestHex>,
     },
     /// A proof that does not reach the queried key, prefix, range or slot: neither presence nor absence is proven.
     NotCovered {
         /// What was queried.
-        what: String,
+        query: VtProofQuery,
     },
     /// A proof, delta or snapshot whose shape or contents are inconsistent with what it claims.
     Malformed {
         /// Why.
-        reason: String,
+        reason: VtMalformedReason,
     },
     /// A value, snapshot chunk, delta or proof over its limit (versioned-trie.md section 7). It carries the limit only,
     /// never a measured size: a value is measured no further than the limit.
     TooLarge {
-        /// What (not normative).
-        what: String,
-        /// The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, or MaxProofWeight in weight.
+        /// What.
+        subject: VtLimitSubject,
+        /// The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
         limit: u64,
     },
     /// A value nested deeper than every wire format can carry (versioned-trie.md section 4).
     TooDeep {
-        /// What (not normative).
-        what: String,
+        /// What.
+        subject: VtLimitSubject,
         /// The value's depth (normative).
         depth: u64,
         /// The limit (normative): MaxValueDepth.
@@ -641,18 +3051,18 @@ impl core::fmt::Display for VersionedTrieError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Key { error: a0 } => write!(f, "Key (error: {a0:?})"),
-            Self::InvalidVersion { reason: a0 } => write!(f, "InvalidVersion (reason: {a0})"),
+            Self::InvalidVersion { reason: a0 } => write!(f, "InvalidVersion (reason: {a0:?})"),
             Self::Empty => f.write_str("Empty"),
             Self::VersionNotIncreasing { head: a0, next: a1 } => write!(f, "VersionNotIncreasing (head: {a0}, next: {a1})"),
             Self::VersionConflict { expected: a0, actual: a1 } => write!(f, "VersionConflict (expected: {a0:?}, actual: {a1:?})"),
             Self::CommitRewrite { version: a0 } => write!(f, "CommitRewrite (version: {a0})"),
             Self::NotRetained { version: a0 } => write!(f, "NotRetained (version: {a0})"),
             Self::UnknownVersion { version: a0 } => write!(f, "UnknownVersion (version: {a0})"),
-            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => write!(f, "RootMismatch (component: {a0:?}, expected: {a1}, computed: {a2})"),
-            Self::NotCovered { what: a0 } => write!(f, "NotCovered (what: {a0})"),
-            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0})"),
-            Self::TooLarge { what: a0, limit: a1 } => write!(f, "TooLarge (what: {a0}, limit: {a1})"),
-            Self::TooDeep { what: a0, depth: a1, limit: a2 } => write!(f, "TooDeep (what: {a0}, depth: {a1}, limit: {a2})"),
+            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => write!(f, "RootMismatch (component: {a0:?}, expected: {a1:?}, computed: {a2:?})"),
+            Self::NotCovered { query: a0 } => write!(f, "NotCovered (query: {a0:?})"),
+            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0:?})"),
+            Self::TooLarge { subject: a0, limit: a1 } => write!(f, "TooLarge (subject: {a0:?}, limit: {a1})"),
+            Self::TooDeep { subject: a0, depth: a1, limit: a2 } => write!(f, "TooDeep (subject: {a0:?}, depth: {a1}, limit: {a2})"),
             Self::Store { error: a0 } => write!(f, "Store (error: {a0:?})"),
             Self::Trie { error: a0 } => write!(f, "Trie (error: {a0:?})"),
         }
@@ -661,9 +3071,184 @@ impl core::fmt::Display for VersionedTrieError {
 
 impl core::error::Error for VersionedTrieError {}
 
+impl c::Model for VersionedTrieError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Key { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Key"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::codec_errors::StateKeyError>::NEW, a0, inner)?,
+            ]),
+            Self::InvalidVersion { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidVersion"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<VersionRefusal>::NEW, a0, inner)?,
+            ]),
+            Self::Empty => c::record([
+                c::field("kind", &c::LiteralText("Empty"), &(), inner)?,
+            ]),
+            Self::VersionNotIncreasing { head: a0, next: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VersionNotIncreasing"), &(), inner)?,
+                c::field("head", &VERSION_KEY_HEX, a0, inner)?,
+                c::field("next", &VERSION_KEY_HEX, a1, inner)?,
+            ]),
+            Self::VersionConflict { expected: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VersionConflict"), &(), inner)?,
+                c::optional_field("expected", &VERSION_KEY_HEX, a0.as_ref(), inner)?,
+                c::optional_field("actual", &VERSION_KEY_HEX, a1.as_ref(), inner)?,
+            ]),
+            Self::CommitRewrite { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("CommitRewrite"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::NotRetained { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NotRetained"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::UnknownVersion { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("UnknownVersion"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => c::record([
+                c::field("kind", &c::LiteralText("RootMismatch"), &(), inner)?,
+                c::field("component", &c::ModelOf::<VtRootComponent>::NEW, a0, inner)?,
+                c::optional_field("expected", &c::ModelOf::<TrustedRoot>::NEW, a1.as_ref(), inner)?,
+                c::optional_field("computed", &super::hash_errors::DIGEST_HEX, a2.as_ref(), inner)?,
+            ]),
+            Self::NotCovered { query: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NotCovered"), &(), inner)?,
+                c::field("query", &c::ModelOf::<VtProofQuery>::NEW, a0, inner)?,
+            ]),
+            Self::Malformed { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Malformed"), &(), inner)?,
+                c::field("reason", &c::ModelOf::<VtMalformedReason>::NEW, a0, inner)?,
+            ]),
+            Self::TooLarge { subject: a0, limit: a1 } => c::record([
+                c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
+                c::field("subject", &c::ModelOf::<VtLimitSubject>::NEW, a0, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::TooDeep { subject: a0, depth: a1, limit: a2 } => c::record([
+                c::field("kind", &c::LiteralText("TooDeep"), &(), inner)?,
+                c::field("subject", &c::ModelOf::<VtLimitSubject>::NEW, a0, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+            ]),
+            Self::Store { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Store"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::store_errors::StoreError>::NEW, a0, inner)?,
+            ]),
+            Self::Trie { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Trie"), &(), inner)?,
+                c::field("error", &c::ModelOf::<TrieError>::NEW, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Key", "InvalidVersion", "Empty", "VersionNotIncreasing", "VersionConflict", "CommitRewrite", "NotRetained", "UnknownVersion", "RootMismatch", "NotCovered", "Malformed", "TooLarge", "TooDeep", "Store", "Trie"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::codec_errors::StateKeyError>::NEW)?;
+                Ok(Self::Key { error: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<VersionRefusal>::NEW)?;
+                Ok(Self::InvalidVersion { reason: f0 })
+            },
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::Empty),
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "head", "next"])?;
+                let f0 = fields.required("head", &VERSION_KEY_HEX)?;
+                let f1 = fields.required("next", &VERSION_KEY_HEX)?;
+                Ok(Self::VersionNotIncreasing { head: f0, next: f1 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
+                let f0 = fields.optional("expected", &VERSION_KEY_HEX)?;
+                let f1 = fields.optional("actual", &VERSION_KEY_HEX)?;
+                Ok(Self::VersionConflict { expected: f0, actual: f1 })
+            },
+            5 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::CommitRewrite { version: f0 })
+            },
+            6 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::NotRetained { version: f0 })
+            },
+            7 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::UnknownVersion { version: f0 })
+            },
+            8 => {
+                let fields = c::Fields::of(value, &["kind", "component", "expected", "computed"])?;
+                let f0 = fields.required("component", &c::ModelOf::<VtRootComponent>::NEW)?;
+                let f1 = fields.optional("expected", &c::ModelOf::<TrustedRoot>::NEW)?;
+                let f2 = fields.optional("computed", &super::hash_errors::DIGEST_HEX)?;
+                Ok(Self::RootMismatch { component: f0, expected: f1, computed: f2 })
+            },
+            9 => {
+                let fields = c::Fields::of(value, &["kind", "query"])?;
+                let f0 = fields.required("query", &c::ModelOf::<VtProofQuery>::NEW)?;
+                Ok(Self::NotCovered { query: f0 })
+            },
+            10 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<VtMalformedReason>::NEW)?;
+                Ok(Self::Malformed { reason: f0 })
+            },
+            11 => {
+                let fields = c::Fields::of(value, &["kind", "subject", "limit"])?;
+                let f0 = fields.required("subject", &c::ModelOf::<VtLimitSubject>::NEW)?;
+                let f1 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooLarge { subject: f0, limit: f1 })
+            },
+            12 => {
+                let fields = c::Fields::of(value, &["kind", "subject", "depth", "limit"])?;
+                let f0 = fields.required("subject", &c::ModelOf::<VtLimitSubject>::NEW)?;
+                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooDeep { subject: f0, depth: f1, limit: f2 })
+            },
+            13 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::store_errors::StoreError>::NEW)?;
+                Ok(Self::Store { error: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<TrieError>::NEW)?;
+                Ok(Self::Trie { error: f0 })
+            },
+        }
+    }
+}
+
 impl From<TrieError> for VersionedTrieError {
     fn from(error: TrieError) -> Self {
         Self::Trie { error }
+    }
+}
+
+impl From<VersionRefusal> for VersionedTrieError {
+    fn from(reason: VersionRefusal) -> Self {
+        Self::InvalidVersion { reason }
+    }
+}
+
+impl From<VtMalformedReason> for VersionedTrieError {
+    fn from(reason: VtMalformedReason) -> Self {
+        Self::Malformed { reason }
+    }
+}
+
+impl From<VtProofQuery> for VersionedTrieError {
+    fn from(query: VtProofQuery) -> Self {
+        Self::NotCovered { query }
     }
 }
 
@@ -739,22 +3324,21 @@ impl c::Model for VersionedTrieErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Key", "InvalidVersion", "Empty", "VersionNotIncreasing", "VersionConflict", "CommitRewrite", "NotRetained", "UnknownVersion", "RootMismatch", "NotCovered", "Malformed", "TooLarge", "TooDeep", "Store", "Trie"])? {
-            c::Alternative::Text(0) => Ok(Self::Key),
-            c::Alternative::Text(1) => Ok(Self::InvalidVersion),
-            c::Alternative::Text(2) => Ok(Self::Empty),
-            c::Alternative::Text(3) => Ok(Self::VersionNotIncreasing),
-            c::Alternative::Text(4) => Ok(Self::VersionConflict),
-            c::Alternative::Text(5) => Ok(Self::CommitRewrite),
-            c::Alternative::Text(6) => Ok(Self::NotRetained),
-            c::Alternative::Text(7) => Ok(Self::UnknownVersion),
-            c::Alternative::Text(8) => Ok(Self::RootMismatch),
-            c::Alternative::Text(9) => Ok(Self::NotCovered),
-            c::Alternative::Text(10) => Ok(Self::Malformed),
-            c::Alternative::Text(11) => Ok(Self::TooLarge),
-            c::Alternative::Text(12) => Ok(Self::TooDeep),
-            c::Alternative::Text(13) => Ok(Self::Store),
-            c::Alternative::Text(14) => Ok(Self::Trie),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Key),
+            1 => Ok(Self::InvalidVersion),
+            2 => Ok(Self::Empty),
+            3 => Ok(Self::VersionNotIncreasing),
+            4 => Ok(Self::VersionConflict),
+            5 => Ok(Self::CommitRewrite),
+            6 => Ok(Self::NotRetained),
+            7 => Ok(Self::UnknownVersion),
+            8 => Ok(Self::RootMismatch),
+            9 => Ok(Self::NotCovered),
+            10 => Ok(Self::Malformed),
+            11 => Ok(Self::TooLarge),
+            12 => Ok(Self::TooDeep),
+            13 => Ok(Self::Store),
+            _ => Ok(Self::Trie),
         }
     }
 }
@@ -782,6 +3366,923 @@ impl core::fmt::Display for VersionedTrieErrorKind {
             Self::TooDeep => f.write_str("TooDeep"),
             Self::Store => f.write_str("Store"),
             Self::Trie => f.write_str("Trie"),
+        }
+    }
+}
+
+/// `vt-digest-subject` (`shared/schemas/proofs-errors.cddl`).
+///
+/// Which of a versioned-trie call's digests is refused: one inside a decoded record, the trusted root, or a state root (a
+/// head's, or a history entry's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtDigestSubject {
+    /// The text `encoded`.
+    Encoded,
+    /// The text `root`.
+    Root,
+    /// The text `stateRoot`.
+    StateRoot,
+    /// The text `historyRoot`.
+    HistoryRoot,
+}
+
+impl c::Model for VtDigestSubject {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Encoded => Ok(c::Value::text("encoded")),
+            Self::Root => Ok(c::Value::text("root")),
+            Self::StateRoot => Ok(c::Value::text("stateRoot")),
+            Self::HistoryRoot => Ok(c::Value::text("historyRoot")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["encoded", "root", "stateRoot", "historyRoot"])? {
+            0 => Ok(Self::Encoded),
+            1 => Ok(Self::Root),
+            2 => Ok(Self::StateRoot),
+            _ => Ok(Self::HistoryRoot),
+        }
+    }
+}
+
+impl VtDigestSubject {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 4] = [Self::Encoded, Self::Root, Self::StateRoot, Self::HistoryRoot];
+}
+
+impl core::fmt::Display for VtDigestSubject {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Encoded => f.write_str("encoded"),
+            Self::Root => f.write_str("root"),
+            Self::StateRoot => f.write_str("stateRoot"),
+            Self::HistoryRoot => f.write_str("historyRoot"),
+        }
+    }
+}
+
+/// `vt-limit-subject` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`VtLimitSubjectKind`].
+///
+/// What a versioned-trie TooLarge or TooDeep refusal measured: a proof, a delta or a snapshot chunk a store would
+/// produce, a value's commitment, a state value (by its key), or a snapshot reader's running total of a resource (only
+/// the budget's limit crosses the wire, never the total reached).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VtLimitSubject {
+    /// A proof.
+    Proof,
+    /// A delta.
+    Delta,
+    /// A snapshot chunk.
+    SnapshotChunk,
+    /// A value's commitment.
+    ValueCommitment,
+    /// A state value.
+    StateValue {
+        /// Its key.
+        key: c::Preview,
+    },
+    /// A snapshot reader's total of a resource.
+    SnapshotTotal {
+        /// The resource.
+        resource: VtSnapshotResource,
+    },
+}
+
+impl VtLimitSubject {
+    /// This error's kind.
+    pub const fn kind(&self) -> VtLimitSubjectKind {
+        match self {
+            Self::Proof => VtLimitSubjectKind::Proof,
+            Self::Delta => VtLimitSubjectKind::Delta,
+            Self::SnapshotChunk => VtLimitSubjectKind::SnapshotChunk,
+            Self::ValueCommitment => VtLimitSubjectKind::ValueCommitment,
+            Self::StateValue { .. } => VtLimitSubjectKind::StateValue,
+            Self::SnapshotTotal { .. } => VtLimitSubjectKind::SnapshotTotal,
+        }
+    }
+}
+
+impl core::fmt::Display for VtLimitSubject {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Proof => f.write_str("Proof"),
+            Self::Delta => f.write_str("Delta"),
+            Self::SnapshotChunk => f.write_str("SnapshotChunk"),
+            Self::ValueCommitment => f.write_str("ValueCommitment"),
+            Self::StateValue { key: a0 } => write!(f, "StateValue (key: {a0})"),
+            Self::SnapshotTotal { resource: a0 } => write!(f, "SnapshotTotal (resource: {a0:?})"),
+        }
+    }
+}
+
+impl core::error::Error for VtLimitSubject {}
+
+impl c::Model for VtLimitSubject {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Proof => c::record([
+                c::field("kind", &c::LiteralText("Proof"), &(), inner)?,
+            ]),
+            Self::Delta => c::record([
+                c::field("kind", &c::LiteralText("Delta"), &(), inner)?,
+            ]),
+            Self::SnapshotChunk => c::record([
+                c::field("kind", &c::LiteralText("SnapshotChunk"), &(), inner)?,
+            ]),
+            Self::ValueCommitment => c::record([
+                c::field("kind", &c::LiteralText("ValueCommitment"), &(), inner)?,
+            ]),
+            Self::StateValue { key: a0 } => c::record([
+                c::field("kind", &c::LiteralText("StateValue"), &(), inner)?,
+                c::field("key", &c::Previewed, a0, inner)?,
+            ]),
+            Self::SnapshotTotal { resource: a0 } => c::record([
+                c::field("kind", &c::LiteralText("SnapshotTotal"), &(), inner)?,
+                c::field("resource", &c::ModelOf::<VtSnapshotResource>::NEW, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Proof", "Delta", "SnapshotChunk", "ValueCommitment", "StateValue", "SnapshotTotal"])? {
+            0 => c::Fields::of(value, &["kind"]).map(|_| Self::Proof),
+            1 => c::Fields::of(value, &["kind"]).map(|_| Self::Delta),
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::SnapshotChunk),
+            3 => c::Fields::of(value, &["kind"]).map(|_| Self::ValueCommitment),
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "key"])?;
+                let f0 = fields.required("key", &c::Previewed)?;
+                Ok(Self::StateValue { key: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "resource"])?;
+                let f0 = fields.required("resource", &c::ModelOf::<VtSnapshotResource>::NEW)?;
+                Ok(Self::SnapshotTotal { resource: f0 })
+            },
+        }
+    }
+}
+
+/// `vt-limit-subject-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtLimitSubjectKind {
+    /// The text `Proof`.
+    Proof,
+    /// The text `Delta`.
+    Delta,
+    /// The text `SnapshotChunk`.
+    SnapshotChunk,
+    /// The text `ValueCommitment`.
+    ValueCommitment,
+    /// The text `StateValue`.
+    StateValue,
+    /// The text `SnapshotTotal`.
+    SnapshotTotal,
+}
+
+impl c::Model for VtLimitSubjectKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Proof => Ok(c::Value::text("Proof")),
+            Self::Delta => Ok(c::Value::text("Delta")),
+            Self::SnapshotChunk => Ok(c::Value::text("SnapshotChunk")),
+            Self::ValueCommitment => Ok(c::Value::text("ValueCommitment")),
+            Self::StateValue => Ok(c::Value::text("StateValue")),
+            Self::SnapshotTotal => Ok(c::Value::text("SnapshotTotal")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Proof", "Delta", "SnapshotChunk", "ValueCommitment", "StateValue", "SnapshotTotal"])? {
+            0 => Ok(Self::Proof),
+            1 => Ok(Self::Delta),
+            2 => Ok(Self::SnapshotChunk),
+            3 => Ok(Self::ValueCommitment),
+            4 => Ok(Self::StateValue),
+            _ => Ok(Self::SnapshotTotal),
+        }
+    }
+}
+
+impl VtLimitSubjectKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 6] = [Self::Proof, Self::Delta, Self::SnapshotChunk, Self::ValueCommitment, Self::StateValue, Self::SnapshotTotal];
+}
+
+impl core::fmt::Display for VtLimitSubjectKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Proof => f.write_str("Proof"),
+            Self::Delta => f.write_str("Delta"),
+            Self::SnapshotChunk => f.write_str("SnapshotChunk"),
+            Self::ValueCommitment => f.write_str("ValueCommitment"),
+            Self::StateValue => f.write_str("StateValue"),
+            Self::SnapshotTotal => f.write_str("SnapshotTotal"),
+        }
+    }
+}
+
+/// `vt-malformed-reason` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`VtMalformedReasonKind`].
+///
+/// Why a versioned-trie proof, delta, head or snapshot is inconsistent with what it claims (versioned-trie.md sections 5
+/// to 7), in the order section 5 gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VtMalformedReason {
+    /// A record that does not decode as its model (one over MaxProofWeight included), or does not encode.
+    Value {
+        /// The codec's refusal.
+        cause: super::codec_errors::DecodeRefusal,
+    },
+    /// A digest of the wrong width for the hash.
+    InvalidDigest {
+        /// Which digest.
+        subject: VtDigestSubject,
+        /// The hash family's refusal (InvalidLength).
+        error: super::hash_errors::HashError,
+    },
+    /// A proof without the part a query needs.
+    MissingProof {
+        /// The part.
+        part: VtProofPart,
+    },
+    /// A top slot that does not hold the head's value.
+    WrongTopSlot {
+        /// The slot.
+        slot: VtTopSlot,
+    },
+    /// A historical proof that names no version.
+    MissingVersion,
+    /// A history trie that does not end at the head's version with the head's state root.
+    InvalidHeadHistory,
+    /// A historical proof given for the current state.
+    HistoricalProofForCurrent,
+    /// An as-of answer without its state root.
+    MissingAsOfStateRoot,
+    /// A delta key both written and removed.
+    WriteRemoveOverlap,
+    /// A delta key written twice.
+    DuplicateWrite,
+    /// A proof about another version than the one asked.
+    VersionMismatch {
+        /// The proof's version.
+        actual: VersionKeyHex,
+        /// The version asked.
+        expected: VersionKeyHex,
+    },
+    /// A history that holds another state root for a version.
+    WrongHistoricalStateRoot {
+        /// The version.
+        version: VersionKeyHex,
+    },
+    /// A committed version the proof claims is not.
+    CommittedVersionClaimedAbsent {
+        /// The version.
+        version: VersionKeyHex,
+    },
+    /// A version never committed that the proof claims a state for.
+    AbsentVersionClaimedPresent {
+        /// The version.
+        version: VersionKeyHex,
+    },
+    /// An as-of answer after its target.
+    AnswerAfterTarget {
+        /// The answer's version.
+        answer: VersionKeyHex,
+        /// The target version.
+        target: VersionKeyHex,
+    },
+    /// A history up to a target that is not the claimed answer.
+    WrongAsOfHistory {
+        /// The target version.
+        target: VersionKeyHex,
+    },
+    /// A delta upserting a null value.
+    NullUpsert {
+        /// The key.
+        key: c::Preview,
+    },
+    /// A snapshot that breaks a rule of section 7.
+    Snapshot {
+        /// Which.
+        refusal: VtSnapshotRefusal,
+    },
+}
+
+impl VtMalformedReason {
+    /// This error's kind.
+    pub const fn kind(&self) -> VtMalformedReasonKind {
+        match self {
+            Self::Value { .. } => VtMalformedReasonKind::Value,
+            Self::InvalidDigest { .. } => VtMalformedReasonKind::InvalidDigest,
+            Self::MissingProof { .. } => VtMalformedReasonKind::MissingProof,
+            Self::WrongTopSlot { .. } => VtMalformedReasonKind::WrongTopSlot,
+            Self::MissingVersion => VtMalformedReasonKind::MissingVersion,
+            Self::InvalidHeadHistory => VtMalformedReasonKind::InvalidHeadHistory,
+            Self::HistoricalProofForCurrent => VtMalformedReasonKind::HistoricalProofForCurrent,
+            Self::MissingAsOfStateRoot => VtMalformedReasonKind::MissingAsOfStateRoot,
+            Self::WriteRemoveOverlap => VtMalformedReasonKind::WriteRemoveOverlap,
+            Self::DuplicateWrite => VtMalformedReasonKind::DuplicateWrite,
+            Self::VersionMismatch { .. } => VtMalformedReasonKind::VersionMismatch,
+            Self::WrongHistoricalStateRoot { .. } => VtMalformedReasonKind::WrongHistoricalStateRoot,
+            Self::CommittedVersionClaimedAbsent { .. } => VtMalformedReasonKind::CommittedVersionClaimedAbsent,
+            Self::AbsentVersionClaimedPresent { .. } => VtMalformedReasonKind::AbsentVersionClaimedPresent,
+            Self::AnswerAfterTarget { .. } => VtMalformedReasonKind::AnswerAfterTarget,
+            Self::WrongAsOfHistory { .. } => VtMalformedReasonKind::WrongAsOfHistory,
+            Self::NullUpsert { .. } => VtMalformedReasonKind::NullUpsert,
+            Self::Snapshot { .. } => VtMalformedReasonKind::Snapshot,
+        }
+    }
+}
+
+impl core::fmt::Display for VtMalformedReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
+            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0:?}, error: {a1:?})"),
+            Self::MissingProof { part: a0 } => write!(f, "MissingProof (part: {a0:?})"),
+            Self::WrongTopSlot { slot: a0 } => write!(f, "WrongTopSlot (slot: {a0:?})"),
+            Self::MissingVersion => f.write_str("MissingVersion"),
+            Self::InvalidHeadHistory => f.write_str("InvalidHeadHistory"),
+            Self::HistoricalProofForCurrent => f.write_str("HistoricalProofForCurrent"),
+            Self::MissingAsOfStateRoot => f.write_str("MissingAsOfStateRoot"),
+            Self::WriteRemoveOverlap => f.write_str("WriteRemoveOverlap"),
+            Self::DuplicateWrite => f.write_str("DuplicateWrite"),
+            Self::VersionMismatch { actual: a0, expected: a1 } => write!(f, "VersionMismatch (actual: {a0}, expected: {a1})"),
+            Self::WrongHistoricalStateRoot { version: a0 } => write!(f, "WrongHistoricalStateRoot (version: {a0})"),
+            Self::CommittedVersionClaimedAbsent { version: a0 } => write!(f, "CommittedVersionClaimedAbsent (version: {a0})"),
+            Self::AbsentVersionClaimedPresent { version: a0 } => write!(f, "AbsentVersionClaimedPresent (version: {a0})"),
+            Self::AnswerAfterTarget { answer: a0, target: a1 } => write!(f, "AnswerAfterTarget (answer: {a0}, target: {a1})"),
+            Self::WrongAsOfHistory { target: a0 } => write!(f, "WrongAsOfHistory (target: {a0})"),
+            Self::NullUpsert { key: a0 } => write!(f, "NullUpsert (key: {a0})"),
+            Self::Snapshot { refusal: a0 } => write!(f, "Snapshot (refusal: {a0:?})"),
+        }
+    }
+}
+
+impl core::error::Error for VtMalformedReason {}
+
+impl c::Model for VtMalformedReason {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Value { cause: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Value"), &(), inner)?,
+                c::field("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW, a0, inner)?,
+            ]),
+            Self::InvalidDigest { subject: a0, error: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidDigest"), &(), inner)?,
+                c::field("subject", &c::ModelOf::<VtDigestSubject>::NEW, a0, inner)?,
+                c::field("error", &c::ModelOf::<super::hash_errors::HashError>::NEW, a1, inner)?,
+            ]),
+            Self::MissingProof { part: a0 } => c::record([
+                c::field("kind", &c::LiteralText("MissingProof"), &(), inner)?,
+                c::field("part", &c::ModelOf::<VtProofPart>::NEW, a0, inner)?,
+            ]),
+            Self::WrongTopSlot { slot: a0 } => c::record([
+                c::field("kind", &c::LiteralText("WrongTopSlot"), &(), inner)?,
+                c::field("slot", &c::ModelOf::<VtTopSlot>::NEW, a0, inner)?,
+            ]),
+            Self::MissingVersion => c::record([
+                c::field("kind", &c::LiteralText("MissingVersion"), &(), inner)?,
+            ]),
+            Self::InvalidHeadHistory => c::record([
+                c::field("kind", &c::LiteralText("InvalidHeadHistory"), &(), inner)?,
+            ]),
+            Self::HistoricalProofForCurrent => c::record([
+                c::field("kind", &c::LiteralText("HistoricalProofForCurrent"), &(), inner)?,
+            ]),
+            Self::MissingAsOfStateRoot => c::record([
+                c::field("kind", &c::LiteralText("MissingAsOfStateRoot"), &(), inner)?,
+            ]),
+            Self::WriteRemoveOverlap => c::record([
+                c::field("kind", &c::LiteralText("WriteRemoveOverlap"), &(), inner)?,
+            ]),
+            Self::DuplicateWrite => c::record([
+                c::field("kind", &c::LiteralText("DuplicateWrite"), &(), inner)?,
+            ]),
+            Self::VersionMismatch { actual: a0, expected: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VersionMismatch"), &(), inner)?,
+                c::field("actual", &VERSION_KEY_HEX, a0, inner)?,
+                c::field("expected", &VERSION_KEY_HEX, a1, inner)?,
+            ]),
+            Self::WrongHistoricalStateRoot { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("WrongHistoricalStateRoot"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::CommittedVersionClaimedAbsent { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("CommittedVersionClaimedAbsent"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::AbsentVersionClaimedPresent { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("AbsentVersionClaimedPresent"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::AnswerAfterTarget { answer: a0, target: a1 } => c::record([
+                c::field("kind", &c::LiteralText("AnswerAfterTarget"), &(), inner)?,
+                c::field("answer", &VERSION_KEY_HEX, a0, inner)?,
+                c::field("target", &VERSION_KEY_HEX, a1, inner)?,
+            ]),
+            Self::WrongAsOfHistory { target: a0 } => c::record([
+                c::field("kind", &c::LiteralText("WrongAsOfHistory"), &(), inner)?,
+                c::field("target", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::NullUpsert { key: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NullUpsert"), &(), inner)?,
+                c::field("key", &c::Previewed, a0, inner)?,
+            ]),
+            Self::Snapshot { refusal: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Snapshot"), &(), inner)?,
+                c::field("refusal", &c::ModelOf::<VtSnapshotRefusal>::NEW, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Value", "InvalidDigest", "MissingProof", "WrongTopSlot", "MissingVersion", "InvalidHeadHistory", "HistoricalProofForCurrent", "MissingAsOfStateRoot", "WriteRemoveOverlap", "DuplicateWrite", "VersionMismatch", "WrongHistoricalStateRoot", "CommittedVersionClaimedAbsent", "AbsentVersionClaimedPresent", "AnswerAfterTarget", "WrongAsOfHistory", "NullUpsert", "Snapshot"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "cause"])?;
+                let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW)?;
+                Ok(Self::Value { cause: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "subject", "error"])?;
+                let f0 = fields.required("subject", &c::ModelOf::<VtDigestSubject>::NEW)?;
+                let f1 = fields.required("error", &c::ModelOf::<super::hash_errors::HashError>::NEW)?;
+                Ok(Self::InvalidDigest { subject: f0, error: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "part"])?;
+                let f0 = fields.required("part", &c::ModelOf::<VtProofPart>::NEW)?;
+                Ok(Self::MissingProof { part: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "slot"])?;
+                let f0 = fields.required("slot", &c::ModelOf::<VtTopSlot>::NEW)?;
+                Ok(Self::WrongTopSlot { slot: f0 })
+            },
+            4 => c::Fields::of(value, &["kind"]).map(|_| Self::MissingVersion),
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::InvalidHeadHistory),
+            6 => c::Fields::of(value, &["kind"]).map(|_| Self::HistoricalProofForCurrent),
+            7 => c::Fields::of(value, &["kind"]).map(|_| Self::MissingAsOfStateRoot),
+            8 => c::Fields::of(value, &["kind"]).map(|_| Self::WriteRemoveOverlap),
+            9 => c::Fields::of(value, &["kind"]).map(|_| Self::DuplicateWrite),
+            10 => {
+                let fields = c::Fields::of(value, &["kind", "actual", "expected"])?;
+                let f0 = fields.required("actual", &VERSION_KEY_HEX)?;
+                let f1 = fields.required("expected", &VERSION_KEY_HEX)?;
+                Ok(Self::VersionMismatch { actual: f0, expected: f1 })
+            },
+            11 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::WrongHistoricalStateRoot { version: f0 })
+            },
+            12 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::CommittedVersionClaimedAbsent { version: f0 })
+            },
+            13 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::AbsentVersionClaimedPresent { version: f0 })
+            },
+            14 => {
+                let fields = c::Fields::of(value, &["kind", "answer", "target"])?;
+                let f0 = fields.required("answer", &VERSION_KEY_HEX)?;
+                let f1 = fields.required("target", &VERSION_KEY_HEX)?;
+                Ok(Self::AnswerAfterTarget { answer: f0, target: f1 })
+            },
+            15 => {
+                let fields = c::Fields::of(value, &["kind", "target"])?;
+                let f0 = fields.required("target", &VERSION_KEY_HEX)?;
+                Ok(Self::WrongAsOfHistory { target: f0 })
+            },
+            16 => {
+                let fields = c::Fields::of(value, &["kind", "key"])?;
+                let f0 = fields.required("key", &c::Previewed)?;
+                Ok(Self::NullUpsert { key: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "refusal"])?;
+                let f0 = fields.required("refusal", &c::ModelOf::<VtSnapshotRefusal>::NEW)?;
+                Ok(Self::Snapshot { refusal: f0 })
+            },
+        }
+    }
+}
+
+impl From<VtSnapshotRefusal> for VtMalformedReason {
+    fn from(refusal: VtSnapshotRefusal) -> Self {
+        Self::Snapshot { refusal }
+    }
+}
+
+impl From<super::codec_errors::DecodeRefusal> for VtMalformedReason {
+    fn from(cause: super::codec_errors::DecodeRefusal) -> Self {
+        Self::Value { cause }
+    }
+}
+
+/// `vt-malformed-reason-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtMalformedReasonKind {
+    /// The text `Value`.
+    Value,
+    /// The text `InvalidDigest`.
+    InvalidDigest,
+    /// The text `MissingProof`.
+    MissingProof,
+    /// The text `WrongTopSlot`.
+    WrongTopSlot,
+    /// The text `MissingVersion`.
+    MissingVersion,
+    /// The text `InvalidHeadHistory`.
+    InvalidHeadHistory,
+    /// The text `HistoricalProofForCurrent`.
+    HistoricalProofForCurrent,
+    /// The text `MissingAsOfStateRoot`.
+    MissingAsOfStateRoot,
+    /// The text `WriteRemoveOverlap`.
+    WriteRemoveOverlap,
+    /// The text `DuplicateWrite`.
+    DuplicateWrite,
+    /// The text `VersionMismatch`.
+    VersionMismatch,
+    /// The text `WrongHistoricalStateRoot`.
+    WrongHistoricalStateRoot,
+    /// The text `CommittedVersionClaimedAbsent`.
+    CommittedVersionClaimedAbsent,
+    /// The text `AbsentVersionClaimedPresent`.
+    AbsentVersionClaimedPresent,
+    /// The text `AnswerAfterTarget`.
+    AnswerAfterTarget,
+    /// The text `WrongAsOfHistory`.
+    WrongAsOfHistory,
+    /// The text `NullUpsert`.
+    NullUpsert,
+    /// The text `Snapshot`.
+    Snapshot,
+}
+
+impl c::Model for VtMalformedReasonKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Value => Ok(c::Value::text("Value")),
+            Self::InvalidDigest => Ok(c::Value::text("InvalidDigest")),
+            Self::MissingProof => Ok(c::Value::text("MissingProof")),
+            Self::WrongTopSlot => Ok(c::Value::text("WrongTopSlot")),
+            Self::MissingVersion => Ok(c::Value::text("MissingVersion")),
+            Self::InvalidHeadHistory => Ok(c::Value::text("InvalidHeadHistory")),
+            Self::HistoricalProofForCurrent => Ok(c::Value::text("HistoricalProofForCurrent")),
+            Self::MissingAsOfStateRoot => Ok(c::Value::text("MissingAsOfStateRoot")),
+            Self::WriteRemoveOverlap => Ok(c::Value::text("WriteRemoveOverlap")),
+            Self::DuplicateWrite => Ok(c::Value::text("DuplicateWrite")),
+            Self::VersionMismatch => Ok(c::Value::text("VersionMismatch")),
+            Self::WrongHistoricalStateRoot => Ok(c::Value::text("WrongHistoricalStateRoot")),
+            Self::CommittedVersionClaimedAbsent => Ok(c::Value::text("CommittedVersionClaimedAbsent")),
+            Self::AbsentVersionClaimedPresent => Ok(c::Value::text("AbsentVersionClaimedPresent")),
+            Self::AnswerAfterTarget => Ok(c::Value::text("AnswerAfterTarget")),
+            Self::WrongAsOfHistory => Ok(c::Value::text("WrongAsOfHistory")),
+            Self::NullUpsert => Ok(c::Value::text("NullUpsert")),
+            Self::Snapshot => Ok(c::Value::text("Snapshot")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Value", "InvalidDigest", "MissingProof", "WrongTopSlot", "MissingVersion", "InvalidHeadHistory", "HistoricalProofForCurrent", "MissingAsOfStateRoot", "WriteRemoveOverlap", "DuplicateWrite", "VersionMismatch", "WrongHistoricalStateRoot", "CommittedVersionClaimedAbsent", "AbsentVersionClaimedPresent", "AnswerAfterTarget", "WrongAsOfHistory", "NullUpsert", "Snapshot"])? {
+            0 => Ok(Self::Value),
+            1 => Ok(Self::InvalidDigest),
+            2 => Ok(Self::MissingProof),
+            3 => Ok(Self::WrongTopSlot),
+            4 => Ok(Self::MissingVersion),
+            5 => Ok(Self::InvalidHeadHistory),
+            6 => Ok(Self::HistoricalProofForCurrent),
+            7 => Ok(Self::MissingAsOfStateRoot),
+            8 => Ok(Self::WriteRemoveOverlap),
+            9 => Ok(Self::DuplicateWrite),
+            10 => Ok(Self::VersionMismatch),
+            11 => Ok(Self::WrongHistoricalStateRoot),
+            12 => Ok(Self::CommittedVersionClaimedAbsent),
+            13 => Ok(Self::AbsentVersionClaimedPresent),
+            14 => Ok(Self::AnswerAfterTarget),
+            15 => Ok(Self::WrongAsOfHistory),
+            16 => Ok(Self::NullUpsert),
+            _ => Ok(Self::Snapshot),
+        }
+    }
+}
+
+impl VtMalformedReasonKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 18] = [Self::Value, Self::InvalidDigest, Self::MissingProof, Self::WrongTopSlot, Self::MissingVersion, Self::InvalidHeadHistory, Self::HistoricalProofForCurrent, Self::MissingAsOfStateRoot, Self::WriteRemoveOverlap, Self::DuplicateWrite, Self::VersionMismatch, Self::WrongHistoricalStateRoot, Self::CommittedVersionClaimedAbsent, Self::AbsentVersionClaimedPresent, Self::AnswerAfterTarget, Self::WrongAsOfHistory, Self::NullUpsert, Self::Snapshot];
+}
+
+impl core::fmt::Display for VtMalformedReasonKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Value => f.write_str("Value"),
+            Self::InvalidDigest => f.write_str("InvalidDigest"),
+            Self::MissingProof => f.write_str("MissingProof"),
+            Self::WrongTopSlot => f.write_str("WrongTopSlot"),
+            Self::MissingVersion => f.write_str("MissingVersion"),
+            Self::InvalidHeadHistory => f.write_str("InvalidHeadHistory"),
+            Self::HistoricalProofForCurrent => f.write_str("HistoricalProofForCurrent"),
+            Self::MissingAsOfStateRoot => f.write_str("MissingAsOfStateRoot"),
+            Self::WriteRemoveOverlap => f.write_str("WriteRemoveOverlap"),
+            Self::DuplicateWrite => f.write_str("DuplicateWrite"),
+            Self::VersionMismatch => f.write_str("VersionMismatch"),
+            Self::WrongHistoricalStateRoot => f.write_str("WrongHistoricalStateRoot"),
+            Self::CommittedVersionClaimedAbsent => f.write_str("CommittedVersionClaimedAbsent"),
+            Self::AbsentVersionClaimedPresent => f.write_str("AbsentVersionClaimedPresent"),
+            Self::AnswerAfterTarget => f.write_str("AnswerAfterTarget"),
+            Self::WrongAsOfHistory => f.write_str("WrongAsOfHistory"),
+            Self::NullUpsert => f.write_str("NullUpsert"),
+            Self::Snapshot => f.write_str("Snapshot"),
+        }
+    }
+}
+
+/// `vt-proof-part` (`shared/schemas/proofs-errors.cddl`).
+///
+/// Which part of a versioned-trie proof: the top trie, the state trie's or the history trie's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtProofPart {
+    /// The text `top`.
+    Top,
+    /// The text `state`.
+    State,
+    /// The text `history`.
+    History,
+}
+
+impl c::Model for VtProofPart {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Top => Ok(c::Value::text("top")),
+            Self::State => Ok(c::Value::text("state")),
+            Self::History => Ok(c::Value::text("history")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["top", "state", "history"])? {
+            0 => Ok(Self::Top),
+            1 => Ok(Self::State),
+            _ => Ok(Self::History),
+        }
+    }
+}
+
+impl VtProofPart {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::Top, Self::State, Self::History];
+}
+
+impl core::fmt::Display for VtProofPart {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Top => f.write_str("top"),
+            Self::State => f.write_str("state"),
+            Self::History => f.write_str("history"),
+        }
+    }
+}
+
+/// `vt-proof-query` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`VtProofQueryKind`].
+///
+/// What a versioned-trie proof was asked that it does not reach (neither presence nor absence is proven): a state key, a
+/// namespace's listing, a range of state keys, a top slot, a version, the history from the head up, a range of versions,
+/// or the history up to a version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VtProofQuery {
+    /// A state key.
+    Key {
+        /// The key.
+        key: c::Preview,
+    },
+    /// A namespace's listing.
+    Namespace {
+        /// The namespace.
+        namespace: c::Preview,
+    },
+    /// The state keys in `\[from, until)` (no `until`: unbounded).
+    StateRange {
+        /// The range's start.
+        from: c::Preview,
+        /// Its end, if bounded.
+        until: Option<c::Preview>,
+    },
+    /// A slot of the top trie.
+    TopSlot {
+        /// The slot.
+        slot: VtTopSlot,
+    },
+    /// A version.
+    Version {
+        /// Its key.
+        version: VersionKeyHex,
+    },
+    /// The history from the head's version up.
+    HistoryFromHead,
+    /// The committed versions in `\[from, until)` (no `until`: unbounded).
+    Versions {
+        /// The range's start, by its key.
+        from: VersionKeyHex,
+        /// Its end, by its key, if bounded.
+        until: Option<VersionKeyHex>,
+    },
+    /// The history up to a version.
+    HistoryThrough {
+        /// The version's key.
+        version: VersionKeyHex,
+    },
+}
+
+impl VtProofQuery {
+    /// This error's kind.
+    pub const fn kind(&self) -> VtProofQueryKind {
+        match self {
+            Self::Key { .. } => VtProofQueryKind::Key,
+            Self::Namespace { .. } => VtProofQueryKind::Namespace,
+            Self::StateRange { .. } => VtProofQueryKind::StateRange,
+            Self::TopSlot { .. } => VtProofQueryKind::TopSlot,
+            Self::Version { .. } => VtProofQueryKind::Version,
+            Self::HistoryFromHead => VtProofQueryKind::HistoryFromHead,
+            Self::Versions { .. } => VtProofQueryKind::Versions,
+            Self::HistoryThrough { .. } => VtProofQueryKind::HistoryThrough,
+        }
+    }
+}
+
+impl core::fmt::Display for VtProofQuery {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Key { key: a0 } => write!(f, "Key (key: {a0})"),
+            Self::Namespace { namespace: a0 } => write!(f, "Namespace (namespace: {a0})"),
+            Self::StateRange { from: a0, until: a1 } => write!(f, "StateRange (from: {a0}, until: {a1:?})"),
+            Self::TopSlot { slot: a0 } => write!(f, "TopSlot (slot: {a0:?})"),
+            Self::Version { version: a0 } => write!(f, "Version (version: {a0})"),
+            Self::HistoryFromHead => f.write_str("HistoryFromHead"),
+            Self::Versions { from: a0, until: a1 } => write!(f, "Versions (from: {a0}, until: {a1:?})"),
+            Self::HistoryThrough { version: a0 } => write!(f, "HistoryThrough (version: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for VtProofQuery {}
+
+impl c::Model for VtProofQuery {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Key { key: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Key"), &(), inner)?,
+                c::field("key", &c::Previewed, a0, inner)?,
+            ]),
+            Self::Namespace { namespace: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Namespace"), &(), inner)?,
+                c::field("namespace", &c::Previewed, a0, inner)?,
+            ]),
+            Self::StateRange { from: a0, until: a1 } => c::record([
+                c::field("kind", &c::LiteralText("StateRange"), &(), inner)?,
+                c::field("from", &c::Previewed, a0, inner)?,
+                c::optional_field("until", &c::Previewed, a1.as_ref(), inner)?,
+            ]),
+            Self::TopSlot { slot: a0 } => c::record([
+                c::field("kind", &c::LiteralText("TopSlot"), &(), inner)?,
+                c::field("slot", &c::ModelOf::<VtTopSlot>::NEW, a0, inner)?,
+            ]),
+            Self::Version { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Version"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::HistoryFromHead => c::record([
+                c::field("kind", &c::LiteralText("HistoryFromHead"), &(), inner)?,
+            ]),
+            Self::Versions { from: a0, until: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Versions"), &(), inner)?,
+                c::field("from", &VERSION_KEY_HEX, a0, inner)?,
+                c::optional_field("until", &VERSION_KEY_HEX, a1.as_ref(), inner)?,
+            ]),
+            Self::HistoryThrough { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("HistoryThrough"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Key", "Namespace", "StateRange", "TopSlot", "Version", "HistoryFromHead", "Versions", "HistoryThrough"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "key"])?;
+                let f0 = fields.required("key", &c::Previewed)?;
+                Ok(Self::Key { key: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "namespace"])?;
+                let f0 = fields.required("namespace", &c::Previewed)?;
+                Ok(Self::Namespace { namespace: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "from", "until"])?;
+                let f0 = fields.required("from", &c::Previewed)?;
+                let f1 = fields.optional("until", &c::Previewed)?;
+                Ok(Self::StateRange { from: f0, until: f1 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "slot"])?;
+                let f0 = fields.required("slot", &c::ModelOf::<VtTopSlot>::NEW)?;
+                Ok(Self::TopSlot { slot: f0 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::Version { version: f0 })
+            },
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::HistoryFromHead),
+            6 => {
+                let fields = c::Fields::of(value, &["kind", "from", "until"])?;
+                let f0 = fields.required("from", &VERSION_KEY_HEX)?;
+                let f1 = fields.optional("until", &VERSION_KEY_HEX)?;
+                Ok(Self::Versions { from: f0, until: f1 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::HistoryThrough { version: f0 })
+            },
+        }
+    }
+}
+
+/// `vt-proof-query-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtProofQueryKind {
+    /// The text `Key`.
+    Key,
+    /// The text `Namespace`.
+    Namespace,
+    /// The text `StateRange`.
+    StateRange,
+    /// The text `TopSlot`.
+    TopSlot,
+    /// The text `Version`.
+    Version,
+    /// The text `HistoryFromHead`.
+    HistoryFromHead,
+    /// The text `Versions`.
+    Versions,
+    /// The text `HistoryThrough`.
+    HistoryThrough,
+}
+
+impl c::Model for VtProofQueryKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Key => Ok(c::Value::text("Key")),
+            Self::Namespace => Ok(c::Value::text("Namespace")),
+            Self::StateRange => Ok(c::Value::text("StateRange")),
+            Self::TopSlot => Ok(c::Value::text("TopSlot")),
+            Self::Version => Ok(c::Value::text("Version")),
+            Self::HistoryFromHead => Ok(c::Value::text("HistoryFromHead")),
+            Self::Versions => Ok(c::Value::text("Versions")),
+            Self::HistoryThrough => Ok(c::Value::text("HistoryThrough")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["Key", "Namespace", "StateRange", "TopSlot", "Version", "HistoryFromHead", "Versions", "HistoryThrough"])? {
+            0 => Ok(Self::Key),
+            1 => Ok(Self::Namespace),
+            2 => Ok(Self::StateRange),
+            3 => Ok(Self::TopSlot),
+            4 => Ok(Self::Version),
+            5 => Ok(Self::HistoryFromHead),
+            6 => Ok(Self::Versions),
+            _ => Ok(Self::HistoryThrough),
+        }
+    }
+}
+
+impl VtProofQueryKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 8] = [Self::Key, Self::Namespace, Self::StateRange, Self::TopSlot, Self::Version, Self::HistoryFromHead, Self::Versions, Self::HistoryThrough];
+}
+
+impl core::fmt::Display for VtProofQueryKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Key => f.write_str("Key"),
+            Self::Namespace => f.write_str("Namespace"),
+            Self::StateRange => f.write_str("StateRange"),
+            Self::TopSlot => f.write_str("TopSlot"),
+            Self::Version => f.write_str("Version"),
+            Self::HistoryFromHead => f.write_str("HistoryFromHead"),
+            Self::Versions => f.write_str("Versions"),
+            Self::HistoryThrough => f.write_str("HistoryThrough"),
         }
     }
 }
@@ -814,11 +4315,10 @@ impl c::Model for VtRootComponent {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["root", "state", "history", "parent"])? {
-            c::Alternative::Text(0) => Ok(Self::Root),
-            c::Alternative::Text(1) => Ok(Self::State),
-            c::Alternative::Text(2) => Ok(Self::History),
-            c::Alternative::Text(3) => Ok(Self::Parent),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Root),
+            1 => Ok(Self::State),
+            2 => Ok(Self::History),
+            _ => Ok(Self::Parent),
         }
     }
 }
@@ -835,6 +4335,414 @@ impl core::fmt::Display for VtRootComponent {
             Self::State => f.write_str("state"),
             Self::History => f.write_str("history"),
             Self::Parent => f.write_str("parent"),
+        }
+    }
+}
+
+/// `vt-snapshot-part` (`shared/schemas/proofs-errors.cddl`).
+///
+/// Which part of a snapshot a chunk holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtSnapshotPart {
+    /// The text `state`.
+    State,
+    /// The text `history`.
+    History,
+}
+
+impl c::Model for VtSnapshotPart {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::State => Ok(c::Value::text("state")),
+            Self::History => Ok(c::Value::text("history")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["state", "history"])? {
+            0 => Ok(Self::State),
+            _ => Ok(Self::History),
+        }
+    }
+}
+
+impl VtSnapshotPart {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 2] = [Self::State, Self::History];
+}
+
+impl core::fmt::Display for VtSnapshotPart {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::State => f.write_str("state"),
+            Self::History => f.write_str("history"),
+        }
+    }
+}
+
+/// `vt-snapshot-refusal` (`shared/schemas/proofs-errors.cddl`). An error family: its kinds are [`VtSnapshotRefusalKind`].
+///
+/// Why a snapshot is refused (versioned-trie.md section 7), chunk by chunk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VtSnapshotRefusal {
+    /// Its head is not the trusted head.
+    UntrustedHead,
+    /// It does not start with its head.
+    MissingInitialHead,
+    /// A second head.
+    RepeatedHead,
+    /// A chunk after the head's version.
+    AfterHeadVersion,
+    /// State entries after the history.
+    StateAfterHistory,
+    /// The head's version with another state root than the head's.
+    WrongHeadStateRoot,
+    /// It ends before the head's version.
+    IncompleteHistory,
+    /// A chunk of a number of items outside 1 to `maximum`.
+    ChunkSize {
+        /// Which part.
+        part: VtSnapshotPart,
+        /// Its number of items.
+        actual: u64,
+        /// The most a chunk holds (MaxChunkEntries).
+        maximum: u64,
+    },
+    /// A state entry whose value is null.
+    NullValue {
+        /// Its key.
+        key: c::Preview,
+    },
+    /// A state key that does not follow the one before it.
+    KeysOutOfOrder {
+        /// The key before, by its hex.
+        previous: c::Preview,
+        /// The key, by its hex.
+        next: c::Preview,
+    },
+    /// A history version that does not follow the one before it.
+    VersionsOutOfOrder {
+        /// The version before.
+        previous: VersionKeyHex,
+        /// The version.
+        next: VersionKeyHex,
+    },
+    /// A history version after the head's.
+    VersionAfterHead {
+        /// The version.
+        version: VersionKeyHex,
+    },
+}
+
+impl VtSnapshotRefusal {
+    /// This error's kind.
+    pub const fn kind(&self) -> VtSnapshotRefusalKind {
+        match self {
+            Self::UntrustedHead => VtSnapshotRefusalKind::UntrustedHead,
+            Self::MissingInitialHead => VtSnapshotRefusalKind::MissingInitialHead,
+            Self::RepeatedHead => VtSnapshotRefusalKind::RepeatedHead,
+            Self::AfterHeadVersion => VtSnapshotRefusalKind::AfterHeadVersion,
+            Self::StateAfterHistory => VtSnapshotRefusalKind::StateAfterHistory,
+            Self::WrongHeadStateRoot => VtSnapshotRefusalKind::WrongHeadStateRoot,
+            Self::IncompleteHistory => VtSnapshotRefusalKind::IncompleteHistory,
+            Self::ChunkSize { .. } => VtSnapshotRefusalKind::ChunkSize,
+            Self::NullValue { .. } => VtSnapshotRefusalKind::NullValue,
+            Self::KeysOutOfOrder { .. } => VtSnapshotRefusalKind::KeysOutOfOrder,
+            Self::VersionsOutOfOrder { .. } => VtSnapshotRefusalKind::VersionsOutOfOrder,
+            Self::VersionAfterHead { .. } => VtSnapshotRefusalKind::VersionAfterHead,
+        }
+    }
+}
+
+impl core::fmt::Display for VtSnapshotRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::UntrustedHead => f.write_str("UntrustedHead"),
+            Self::MissingInitialHead => f.write_str("MissingInitialHead"),
+            Self::RepeatedHead => f.write_str("RepeatedHead"),
+            Self::AfterHeadVersion => f.write_str("AfterHeadVersion"),
+            Self::StateAfterHistory => f.write_str("StateAfterHistory"),
+            Self::WrongHeadStateRoot => f.write_str("WrongHeadStateRoot"),
+            Self::IncompleteHistory => f.write_str("IncompleteHistory"),
+            Self::ChunkSize { part: a0, actual: a1, maximum: a2 } => write!(f, "ChunkSize (part: {a0:?}, actual: {a1}, maximum: {a2})"),
+            Self::NullValue { key: a0 } => write!(f, "NullValue (key: {a0})"),
+            Self::KeysOutOfOrder { previous: a0, next: a1 } => write!(f, "KeysOutOfOrder (previous: {a0}, next: {a1})"),
+            Self::VersionsOutOfOrder { previous: a0, next: a1 } => write!(f, "VersionsOutOfOrder (previous: {a0}, next: {a1})"),
+            Self::VersionAfterHead { version: a0 } => write!(f, "VersionAfterHead (version: {a0})"),
+        }
+    }
+}
+
+impl core::error::Error for VtSnapshotRefusal {}
+
+impl c::Model for VtSnapshotRefusal {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::UntrustedHead => c::record([
+                c::field("kind", &c::LiteralText("UntrustedHead"), &(), inner)?,
+            ]),
+            Self::MissingInitialHead => c::record([
+                c::field("kind", &c::LiteralText("MissingInitialHead"), &(), inner)?,
+            ]),
+            Self::RepeatedHead => c::record([
+                c::field("kind", &c::LiteralText("RepeatedHead"), &(), inner)?,
+            ]),
+            Self::AfterHeadVersion => c::record([
+                c::field("kind", &c::LiteralText("AfterHeadVersion"), &(), inner)?,
+            ]),
+            Self::StateAfterHistory => c::record([
+                c::field("kind", &c::LiteralText("StateAfterHistory"), &(), inner)?,
+            ]),
+            Self::WrongHeadStateRoot => c::record([
+                c::field("kind", &c::LiteralText("WrongHeadStateRoot"), &(), inner)?,
+            ]),
+            Self::IncompleteHistory => c::record([
+                c::field("kind", &c::LiteralText("IncompleteHistory"), &(), inner)?,
+            ]),
+            Self::ChunkSize { part: a0, actual: a1, maximum: a2 } => c::record([
+                c::field("kind", &c::LiteralText("ChunkSize"), &(), inner)?,
+                c::field("part", &c::ModelOf::<VtSnapshotPart>::NEW, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+            ]),
+            Self::NullValue { key: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NullValue"), &(), inner)?,
+                c::field("key", &c::Previewed, a0, inner)?,
+            ]),
+            Self::KeysOutOfOrder { previous: a0, next: a1 } => c::record([
+                c::field("kind", &c::LiteralText("KeysOutOfOrder"), &(), inner)?,
+                c::field("previous", &c::Previewed, a0, inner)?,
+                c::field("next", &c::Previewed, a1, inner)?,
+            ]),
+            Self::VersionsOutOfOrder { previous: a0, next: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VersionsOutOfOrder"), &(), inner)?,
+                c::field("previous", &VERSION_KEY_HEX, a0, inner)?,
+                c::field("next", &VERSION_KEY_HEX, a1, inner)?,
+            ]),
+            Self::VersionAfterHead { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("VersionAfterHead"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["UntrustedHead", "MissingInitialHead", "RepeatedHead", "AfterHeadVersion", "StateAfterHistory", "WrongHeadStateRoot", "IncompleteHistory", "ChunkSize", "NullValue", "KeysOutOfOrder", "VersionsOutOfOrder", "VersionAfterHead"])? {
+            0 => c::Fields::of(value, &["kind"]).map(|_| Self::UntrustedHead),
+            1 => c::Fields::of(value, &["kind"]).map(|_| Self::MissingInitialHead),
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::RepeatedHead),
+            3 => c::Fields::of(value, &["kind"]).map(|_| Self::AfterHeadVersion),
+            4 => c::Fields::of(value, &["kind"]).map(|_| Self::StateAfterHistory),
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::WrongHeadStateRoot),
+            6 => c::Fields::of(value, &["kind"]).map(|_| Self::IncompleteHistory),
+            7 => {
+                let fields = c::Fields::of(value, &["kind", "part", "actual", "maximum"])?;
+                let f0 = fields.required("part", &c::ModelOf::<VtSnapshotPart>::NEW)?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("maximum", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::ChunkSize { part: f0, actual: f1, maximum: f2 })
+            },
+            8 => {
+                let fields = c::Fields::of(value, &["kind", "key"])?;
+                let f0 = fields.required("key", &c::Previewed)?;
+                Ok(Self::NullValue { key: f0 })
+            },
+            9 => {
+                let fields = c::Fields::of(value, &["kind", "previous", "next"])?;
+                let f0 = fields.required("previous", &c::Previewed)?;
+                let f1 = fields.required("next", &c::Previewed)?;
+                Ok(Self::KeysOutOfOrder { previous: f0, next: f1 })
+            },
+            10 => {
+                let fields = c::Fields::of(value, &["kind", "previous", "next"])?;
+                let f0 = fields.required("previous", &VERSION_KEY_HEX)?;
+                let f1 = fields.required("next", &VERSION_KEY_HEX)?;
+                Ok(Self::VersionsOutOfOrder { previous: f0, next: f1 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::VersionAfterHead { version: f0 })
+            },
+        }
+    }
+}
+
+/// `vt-snapshot-refusal-kind` (`shared/schemas/proofs-errors.cddl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtSnapshotRefusalKind {
+    /// The text `UntrustedHead`.
+    UntrustedHead,
+    /// The text `MissingInitialHead`.
+    MissingInitialHead,
+    /// The text `RepeatedHead`.
+    RepeatedHead,
+    /// The text `AfterHeadVersion`.
+    AfterHeadVersion,
+    /// The text `StateAfterHistory`.
+    StateAfterHistory,
+    /// The text `WrongHeadStateRoot`.
+    WrongHeadStateRoot,
+    /// The text `IncompleteHistory`.
+    IncompleteHistory,
+    /// The text `ChunkSize`.
+    ChunkSize,
+    /// The text `NullValue`.
+    NullValue,
+    /// The text `KeysOutOfOrder`.
+    KeysOutOfOrder,
+    /// The text `VersionsOutOfOrder`.
+    VersionsOutOfOrder,
+    /// The text `VersionAfterHead`.
+    VersionAfterHead,
+}
+
+impl c::Model for VtSnapshotRefusalKind {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::UntrustedHead => Ok(c::Value::text("UntrustedHead")),
+            Self::MissingInitialHead => Ok(c::Value::text("MissingInitialHead")),
+            Self::RepeatedHead => Ok(c::Value::text("RepeatedHead")),
+            Self::AfterHeadVersion => Ok(c::Value::text("AfterHeadVersion")),
+            Self::StateAfterHistory => Ok(c::Value::text("StateAfterHistory")),
+            Self::WrongHeadStateRoot => Ok(c::Value::text("WrongHeadStateRoot")),
+            Self::IncompleteHistory => Ok(c::Value::text("IncompleteHistory")),
+            Self::ChunkSize => Ok(c::Value::text("ChunkSize")),
+            Self::NullValue => Ok(c::Value::text("NullValue")),
+            Self::KeysOutOfOrder => Ok(c::Value::text("KeysOutOfOrder")),
+            Self::VersionsOutOfOrder => Ok(c::Value::text("VersionsOutOfOrder")),
+            Self::VersionAfterHead => Ok(c::Value::text("VersionAfterHead")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["UntrustedHead", "MissingInitialHead", "RepeatedHead", "AfterHeadVersion", "StateAfterHistory", "WrongHeadStateRoot", "IncompleteHistory", "ChunkSize", "NullValue", "KeysOutOfOrder", "VersionsOutOfOrder", "VersionAfterHead"])? {
+            0 => Ok(Self::UntrustedHead),
+            1 => Ok(Self::MissingInitialHead),
+            2 => Ok(Self::RepeatedHead),
+            3 => Ok(Self::AfterHeadVersion),
+            4 => Ok(Self::StateAfterHistory),
+            5 => Ok(Self::WrongHeadStateRoot),
+            6 => Ok(Self::IncompleteHistory),
+            7 => Ok(Self::ChunkSize),
+            8 => Ok(Self::NullValue),
+            9 => Ok(Self::KeysOutOfOrder),
+            10 => Ok(Self::VersionsOutOfOrder),
+            _ => Ok(Self::VersionAfterHead),
+        }
+    }
+}
+
+impl VtSnapshotRefusalKind {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 12] = [Self::UntrustedHead, Self::MissingInitialHead, Self::RepeatedHead, Self::AfterHeadVersion, Self::StateAfterHistory, Self::WrongHeadStateRoot, Self::IncompleteHistory, Self::ChunkSize, Self::NullValue, Self::KeysOutOfOrder, Self::VersionsOutOfOrder, Self::VersionAfterHead];
+}
+
+impl core::fmt::Display for VtSnapshotRefusalKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::UntrustedHead => f.write_str("UntrustedHead"),
+            Self::MissingInitialHead => f.write_str("MissingInitialHead"),
+            Self::RepeatedHead => f.write_str("RepeatedHead"),
+            Self::AfterHeadVersion => f.write_str("AfterHeadVersion"),
+            Self::StateAfterHistory => f.write_str("StateAfterHistory"),
+            Self::WrongHeadStateRoot => f.write_str("WrongHeadStateRoot"),
+            Self::IncompleteHistory => f.write_str("IncompleteHistory"),
+            Self::ChunkSize => f.write_str("ChunkSize"),
+            Self::NullValue => f.write_str("NullValue"),
+            Self::KeysOutOfOrder => f.write_str("KeysOutOfOrder"),
+            Self::VersionsOutOfOrder => f.write_str("VersionsOutOfOrder"),
+            Self::VersionAfterHead => f.write_str("VersionAfterHead"),
+        }
+    }
+}
+
+/// `vt-snapshot-resource` (`shared/schemas/proofs-errors.cddl`).
+///
+/// What a snapshot reader's budget limits (versioned-trie.md section 7): state entries plus history entries, or their
+/// bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtSnapshotResource {
+    /// The text `items`.
+    Items,
+    /// The text `bytes`.
+    Bytes,
+}
+
+impl c::Model for VtSnapshotResource {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Items => Ok(c::Value::text("items")),
+            Self::Bytes => Ok(c::Value::text("bytes")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["items", "bytes"])? {
+            0 => Ok(Self::Items),
+            _ => Ok(Self::Bytes),
+        }
+    }
+}
+
+impl VtSnapshotResource {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 2] = [Self::Items, Self::Bytes];
+}
+
+impl core::fmt::Display for VtSnapshotResource {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Items => f.write_str("items"),
+            Self::Bytes => f.write_str("bytes"),
+        }
+    }
+}
+
+/// `vt-top-slot` (`shared/schemas/proofs-errors.cddl`).
+///
+/// A slot of the top trie (versioned-trie.md section 3): `0x00` the version key, `0x01` the state root, `0x02` the history
+/// root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VtTopSlot {
+    /// The text `version`.
+    Version,
+    /// The text `stateRoot`.
+    StateRoot,
+    /// The text `historyRoot`.
+    HistoryRoot,
+}
+
+impl c::Model for VtTopSlot {
+    fn to_value_at(&self, _depth: usize) -> Result<c::Value, c::CanonicalError> {
+        match self {
+            Self::Version => Ok(c::Value::text("version")),
+            Self::StateRoot => Ok(c::Value::text("stateRoot")),
+            Self::HistoryRoot => Ok(c::Value::text("historyRoot")),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[], &["version", "stateRoot", "historyRoot"])? {
+            0 => Ok(Self::Version),
+            1 => Ok(Self::StateRoot),
+            _ => Ok(Self::HistoryRoot),
+        }
+    }
+}
+
+impl VtTopSlot {
+    /// Every alternative, in schema order.
+    pub const ALL: [Self; 3] = [Self::Version, Self::StateRoot, Self::HistoryRoot];
+}
+
+impl core::fmt::Display for VtTopSlot {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Version => f.write_str("version"),
+            Self::StateRoot => f.write_str("stateRoot"),
+            Self::HistoryRoot => f.write_str("historyRoot"),
         }
     }
 }

@@ -85,9 +85,8 @@ impl c::Model for ZkBoolResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["value"], &["value"]), (&["error"], &["error"])], &[])? {
-            c::Alternative::Record(0) => <ZkBool as c::Model>::from_value(value).map(Self::ZkBool),
-            c::Alternative::Record(1) => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
-            other => Err(c::unknown_alternative(other)),
+            0 => <ZkBool as c::Model>::from_value(value).map(Self::ZkBool),
+            _ => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
         }
     }
 }
@@ -99,20 +98,44 @@ impl c::Model for ZkBoolResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZkFailure {
     /// The `error` entry.
-    pub error: super::crypto_errors::ZkErrorKind,
+    pub error: super::crypto_errors::ZkError,
 }
 
 impl c::Model for ZkFailure {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         let inner = c::nested(depth)?;
         c::record([
-            c::field("error", &c::ModelOf::<super::crypto_errors::ZkErrorKind>::NEW, &self.error, inner)?,
+            c::field("error", &c::ModelOf::<super::crypto_errors::ZkError>::NEW, &self.error, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["error"])?;
-        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::ZkErrorKind>::NEW)?;
+        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::ZkError>::NEW)?;
+        Ok(Self { error: f0 })
+    }
+}
+
+/// `zk-groth16-failure` (`shared/schemas/zk-vectors.cddl`).
+///
+/// A Groth16 refusal, whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkGroth16Failure {
+    /// The `error` entry.
+    pub error: super::crypto_errors::Groth16Error,
+}
+
+impl c::Model for ZkGroth16Failure {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::crypto_errors::Groth16Error>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::Groth16Error>::NEW)?;
         Ok(Self { error: f0 })
     }
 }
@@ -121,46 +144,33 @@ impl c::Model for ZkFailure {
 ///
 /// "verified": the proof verifies. Rejected: SP1's framing (selector, exit code, VK root). InvalidProof: a point off
 /// the curve, outside the subgroup or the identity, or an input not in Fr.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ZkGroth16Result {
+    /// A [`ZkGroth16Failure`].
+    ZkGroth16Failure(ZkGroth16Failure),
     /// The text `verified`.
     Verified,
-    /// A [`super::crypto_errors::Groth16ErrorKind`].
-    Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind),
 }
 
 impl c::Model for ZkGroth16Result {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::ZkGroth16Failure(a) => c::Model::to_value_at(a, depth),
             Self::Verified => Ok(c::Value::text("verified")),
-            Self::Groth16ErrorKind(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["verified", "Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"])? {
-            c::Alternative::Text(0) => Ok(Self::Verified),
-            c::Alternative::Text(1) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Malformed)),
-            c::Alternative::Text(2) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::InvalidProof)),
-            c::Alternative::Text(3) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::PairingCheckFailed)),
-            c::Alternative::Text(4) => Ok(Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Rejected)),
-            other => Err(c::unknown_alternative(other)),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["verified"])? {
+            0 => <ZkGroth16Failure as c::Model>::from_value(value).map(Self::ZkGroth16Failure),
+            _ => Ok(Self::Verified),
         }
     }
 }
 
 impl ZkGroth16Result {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 5] = [Self::Verified, Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Malformed), Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::InvalidProof), Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::PairingCheckFailed), Self::Groth16ErrorKind(super::crypto_errors::Groth16ErrorKind::Rejected)];
-}
-
-impl core::fmt::Display for ZkGroth16Result {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Verified => f.write_str("verified"),
-            Self::Groth16ErrorKind(a) => core::fmt::Display::fmt(a, f),
-        }
-    }
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 1] = [Self::Verified];
 }
 
 /// `zk-mul` (`shared/schemas/zk-vectors.cddl`).
@@ -296,9 +306,8 @@ impl c::Model for ZkPointResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["point"], &["point"]), (&["error"], &["error"])], &[])? {
-            c::Alternative::Record(0) => <ZkPoint as c::Model>::from_value(value).map(Self::ZkPoint),
-            c::Alternative::Record(1) => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
-            other => Err(c::unknown_alternative(other)),
+            0 => <ZkPoint as c::Model>::from_value(value).map(Self::ZkPoint),
+            _ => <ZkFailure as c::Model>::from_value(value).map(Self::ZkFailure),
         }
     }
 }

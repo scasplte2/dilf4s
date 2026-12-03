@@ -27,7 +27,10 @@ own and has had no external audit; the construction has been in production on Er
 
 **Decoding is canonical.** A group element decodes only from its own encoding: 33 bytes, prefix `02` or `03` with `x`
 a valid coordinate below the field modulus, or the 33-zero identity. Programs compare points as bytes (ZeroJoin
-compares `c1` and `c2`), so a second encoding of one point is never accepted.
+compares `c1` and `c2`), so a second encoding of one point is never accepted. The checks run in this order, each with
+its reason (`group-decode-reason`): the width (`Width`); then, unless the bytes are the identity's, the prefix
+(`InvalidPrefix`), `x` below the field modulus (`CoordinateRange`, checked before `x` is decompressed), and `x` a
+point's coordinate (`NotOnCurve`).
 
 **A challenge has two readings of the same 24 bytes.**
 - **As a scalar** at the leaves: big-endian unsigned. It is below 2^192, so below `q`.

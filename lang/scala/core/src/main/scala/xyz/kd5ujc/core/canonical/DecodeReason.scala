@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import xyz.kd5ujc.models.codec_errors.{CodecMisuse, PreviewRefusal}
+
 enum ValueKind(val label: String) {
   case Null extends ValueKind("null")
   case Bool extends ValueKind("bool")
@@ -38,7 +40,13 @@ enum DecodeReason {
   case UnknownTextAlternative(actual: Preview)
   case NoMapAlternative(keys: Int)
   case UnknownEnumInteger(enumName: Preview, actualBits: Int)
+
+  /** A decoded `{"head", "length"}` pair that [[Preview.of]] could not have produced (conformance.md section 8). */
+  case InvalidPreview(refusal: PreviewRefusal)
   case Canonical(cause: CanonicalError)
+
+  /** The codec itself misused, never an input's fault: a choice of no alternatives. */
+  case Misuse(misuse: CodecMisuse)
 
   def message: String = this match {
     case ExpectedType(expected, actual)   => s"expected ${expected.map(_.label).mkString(" or ")}, got ${actual.label}"
@@ -54,6 +62,8 @@ enum DecodeReason {
     case UnknownTextAlternative(actual)   => s"$actual is not an alternative"
     case NoMapAlternative(keys)           => s"no alternative fits a map of $keys keys"
     case UnknownEnumInteger(name, bits)   => s"an integer of $bits bits is not a ${name.short}"
+    case InvalidPreview(refusal)          => s"not a preview: ${refusal.wire}"
     case Canonical(cause)                 => cause.toString
+    case Misuse(misuse)                   => s"the codec misused: ${misuse.wire}"
   }
 }

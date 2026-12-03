@@ -139,11 +139,7 @@ fn warnings(o: &Outcome) -> Vec<JlvmWarning> {
         .iter()
         .map(|w| match w {
             Warning::AmbiguousPath(p) => JlvmWarning {
-                path: JlvmWarningPreview {
-                    head: p.head().to_owned(),
-                    length: u64::try_from(p.length()).unwrap_or(u64::MAX),
-                    truncated: p.is_truncated(),
-                },
+                path: JlvmWarningPreview { head: p.head().to_owned(), length: p.length(), truncated: p.is_truncated() },
             },
         })
         .collect()
@@ -179,7 +175,7 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
 #[test]
 fn conformance_vectors() {
     let vectors = load();
-    assert_eq!(vectors.cases.len(), 3432, "conformance corpus");
+    assert_eq!(vectors.cases.len(), 3435, "conformance corpus");
     let filter = std::env::var("JLVM_CASE").ok();
     let jlvm = Jlvm::new(Native::new().unwrap());
     let mut passed = 0usize;

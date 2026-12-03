@@ -104,8 +104,9 @@ describe("a replica's incremental roots", { timeout: 60_000 }, () => {
         const at = `seed ${seed.toString()} step ${i.toString()}`;
 
         const before = [expectOk(replica.root(), at), entriesOf(replica), replica.size];
-        expect(expectErr(replica.applyDelta({ ...delta, head: { ...delta.head, stateRoot: forged } }), at)).toMatchObject({ kind: "RootMismatch", component: "state" });
-        expect(expectErr(replica.applyDelta({ ...delta, head: { ...delta.head, historyRoot: forged } }), at)).toMatchObject({ kind: "RootMismatch", component: "history" });
+        const forgedRoot = { kind: "Digest", hex: hexOf(forged) };
+        expect(expectErr(replica.applyDelta({ ...delta, head: { ...delta.head, stateRoot: forged } }), at)).toStrictEqual({ kind: "RootMismatch", component: "state", expected: forgedRoot, computed: hexOf(delta.head.stateRoot) });
+        expect(expectErr(replica.applyDelta({ ...delta, head: { ...delta.head, historyRoot: forged } }), at)).toStrictEqual({ kind: "RootMismatch", component: "history", expected: forgedRoot, computed: hexOf(delta.head.historyRoot) });
         expect([expectOk(replica.root(), at), entriesOf(replica), replica.size]).toEqual(before);
 
         const applied = expectOk(replica.applyDelta(delta), at);

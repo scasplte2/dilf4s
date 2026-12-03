@@ -4,18 +4,18 @@
  * the runtime of the models generated from `shared/schemas` (`./generated`).
  *
  * A codec is a description ({@link CodecShape}): a leaf, which reads or writes one value whole, or a vector, text map,
- * record, union or deferred reference. One encoder and one decoder walk any codec iteratively, with an explicit stack
+ * record, union, error family or deferred reference. One encoder and one decoder walk any codec iteratively, with an explicit stack
  * of the containers open (at most {@link MAX_DEPTH}), so no codec recurses on the native stack, however its schema nests
  * or refers to itself.
  */
 import { bitLengthOf } from "./bigint.js";
 import { plainBytes } from "./bytes.js";
 import { decode as decodeCbor, encode as encodeCbor } from "./cbor.js";
-import { decodeFailure as failure, type CanonicalError, type DecodeFailure, type TooLarge } from "./error.js";
+import { decodeFailure as failure, placed, readReasonGiven, retainedCause, withCause, type CanonicalError, type CodecMisuse, type DecodeFailure, type DecodeReason, type IntegerBound, type TooLarge, type ValueKind } from "./error.js";
 import { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
 import { close as closeIterator, isArrayLength, isResult, NOT_A_RESULT, NOT_ITERABLE, open, readStep, type Reader } from "./iterator.js";
 import { parse as parseJson } from "./json.js";
-import { isPreview, Preview } from "./preview.js";
+import { decodedPreview, isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
 import { search } from "./keyset.js";
 import { err, ok, type Err, type Result } from "./result.js";
 import { encodeUtf8, utf8LengthOf } from "./utf8.js";
@@ -70,7 +70,12 @@ export interface Codec<T> {
  * built, with every array and object it holds (see {@link Codec}).
  */
 export type CodecShape =
-  | { readonly kind: "leaf"; encode(value: unknown): Result<Value, CanonicalError>; decode(value: Value): Result<unknown, DecodeFailure> }
+  | {
+      readonly kind: "leaf";
+      /** Writes `value` at nesting level `depth`: a leaf that writes a map (a preview) refuses past the limit, as a record does. */
+      encode(value: unknown, depth: number): Result<Value, CanonicalError>;
+      decode(value: Value): Result<unknown, DecodeFailure>;
+    }
   | { readonly kind: "defer"; resolve(): Codec<unknown> }
   | { readonly kind: "vector"; readonly element: Codec<unknown>; readonly min: number; readonly max: number | null }
   | { readonly kind: "textMap"; readonly value: Codec<unknown> }
@@ -84,6 +89,12 @@ export type CodecShape =
       /** Each alternative's required and allowed wire keys, which decoding reads to tell them apart. */
       readonly keys: readonly (readonly [readonly string[], readonly string[]])[];
       readonly texts: readonly string[];
+    }
+  | {
+      readonly kind: "family";
+      readonly name: string;
+      /** Each kind with its record codec, in the order the family lists them. */
+      readonly cases: readonly (readonly [string, Codec<unknown>])[];
     };
 
 /** One field of a record: its property, its wire key, its codec, and whether it may be absent. */
@@ -129,6 +140,8 @@ function snapshot(plan: CodecShape): CodecShape {
         keys: Object.freeze(plan.keys.map(frozenPair)),
         texts: Object.freeze([...plan.texts]),
       });
+    case "family":
+      return Object.freeze({ kind: "family", name: plan.name, cases: Object.freeze(plan.cases.map(([k, c]) => Object.freeze([k, c] as const))) });
     // no arrays: the plan itself, frozen
     case "leaf":
     case "defer":
@@ -148,16 +161,16 @@ const frozenPair = (p: readonly [readonly string[], readonly string[]]): readonl
  * checked: one revoked since (a Proxy's) is refused, never called.
  */
 export function leaf<T>(encode: (value: T) => Result<Value, CanonicalError>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
-  if (!isFunction(encode) || !isFunction(decode)) return refusing(NOT_FUNCTIONS);
+  if (!isFunction(encode) || !isFunction(decode)) return refusing(NOT_FUNCTIONS, "schemaFunctions");
   // each result checked as a Result before the walk reads it: the functions are the caller's, and may give anything
   return leafOf<T>(
     (v) => (isRevokedProxy(encode) ? typeMismatch(REVOKED_FUNCTION) : encodedBy(encode(v))),
-    (v) => (isRevokedProxy(decode) ? decodeFailure(REVOKED_FUNCTION) : (decodedBy(decode(v)) as Result<T, DecodeFailure>)),
+    (v) => (isRevokedProxy(decode) ? misuse("revokedFunction") : (decodedBy(decode(v)) as Result<T, DecodeFailure>)),
   );
 }
 
 /** A leaf of functions this module made, which no caller can revoke: called directly. */
-function leafOf<T>(encode: (value: T) => Result<Value, CanonicalError>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
+function leafOf<T>(encode: (value: T, depth: number) => Result<Value, CanonicalError>, decode: (value: Value) => Result<T, DecodeFailure>): Codec<T> {
   return codecOf({ kind: "leaf", encode, decode });
 }
 
@@ -169,6 +182,9 @@ const REVOKED_FUNCTION = "the schema's function is a revoked Proxy";
 /** Why bytes or text are not a model: not canonical, or not the model's shape. */
 export type ModelError = { readonly kind: "Canonical"; readonly error: CanonicalError } | { readonly kind: "Decode"; readonly error: DecodeFailure };
 
+/** A caller's weight budget as the decoder applies it: below 0 is 0, past {@link MAX_WEIGHT} is that ceiling. */
+const weightBudget = (maxWeight: bigint): bigint => (maxWeight < 0n ? 0n : maxWeight > MAX_WEIGHT ? MAX_WEIGHT : maxWeight);
+
 /**
  * `codec.decode(value)`, if `value` weighs at most `maxWeight`: a heavier value is refused in O(1), from its cached
  * weight, before any of it is read or copied. Decode a caller's value with this, never with `decode` alone. The budget
@@ -177,16 +193,19 @@ export type ModelError = { readonly kind: "Canonical"; readonly error: Canonical
  */
 export function decodeWithin<T>(codec: Codec<T>, value: Value, maxWeight: bigint): Result<T, DecodeFailure> {
   if (!isValue(value)) return notAValue();
-  if (!isBigint(maxWeight)) return decodeFailure("the weight budget is not a bigint");
-  const budget = maxWeight < 0n ? 0n : maxWeight > MAX_WEIGHT ? MAX_WEIGHT : maxWeight;
+  if (!isBigint(maxWeight)) return misuse("weightBudget");
+  const budget = weightBudget(maxWeight);
   return value.weight > budget ? err(overWeight(budget)) : decodeAny(codec, value);
 }
 
 /**
  * {@link decodeWithin}'s refusal of a value heavier than `maxWeight`: a constructor that takes a model's typed parts, and
- * bounds them by the weight of the value they encode, refuses them with the same failure.
+ * bounds them by the weight of the value they encode, refuses them with the same failure. The budget is applied as
+ * {@link decodeWithin} applies it, so the refusal names the limit in force; a budget that is no bigint is the codec's
+ * misuse, as there.
  */
-export const overWeight = (maxWeight: bigint): DecodeFailure => failure(`the value weighs over ${maxWeight.toString()}`);
+export const overWeight = (maxWeight: bigint): DecodeFailure =>
+  isBigint(maxWeight) ? failure({ kind: "OverWeight", limit: weightBudget(maxWeight) }) : failure({ kind: "Misuse", misuse: "weightBudget" });
 
 // The entry points walk `codec` themselves, never through its own methods: one of this module's is walked as its
 // `encode` and `decode` walk it (the value and depth already checked), at no extra cost, and a codec made otherwise is
@@ -224,18 +243,39 @@ export function typeMismatch(reason: string): Err<CanonicalError> {
 }
 
 /** A failed decoding at the value itself. */
-export function decodeFailure(reason: string): Err<DecodeFailure> {
+export function decodeFailure(reason: DecodeReason): Err<DecodeFailure> {
   return err(failure(reason));
 }
 
-const expected = (what: string, v: Value): Err<DecodeFailure> => decodeFailure(`expected ${what}, got ${v.kind}`);
+/** A value of another kind than `what`. */
+const expected = (what: ValueKind | readonly ValueKind[], v: Value): Err<DecodeFailure> =>
+  decodeFailure({ kind: "ExpectedType", expected: typeof what === "string" ? [what] : what, actual: v.kind });
+
+/** A codec used against its contract: the decode side of a TypeScript caller's schema or argument of the wrong type. */
+const misuse = (how: CodecMisuse): Err<DecodeFailure> => decodeFailure({ kind: "Misuse", misuse: how });
+
+/** An end of a range as a refusal holds it: exactly within 128 bits, a wider one by its sign and bit length. */
+const boundOf = (end: bigint): IntegerBound =>
+  bitLengthOf(end) <= 128 ? { kind: "Exact", value: end } : { kind: "Wide", negative: end < 0n, bits: bitLengthOf(end) };
+
+/** An integer of `n`'s bit length outside `lo..hi`, either end absent when unbounded. */
+const outside = (n: bigint, lo: bigint | null, hi: bigint | null): Err<DecodeFailure> =>
+  decodeFailure({
+    kind: "IntegerRange",
+    bits: bitLengthOf(n),
+    ...(lo === null ? {} : { lower: boundOf(lo) }),
+    ...(hi === null ? {} : { upper: boundOf(hi) }),
+  });
+
+/** An optional upper size, absent when unbounded. */
+const upper = (hi: number | null): { readonly upper?: number } => (hi === null ? {} : { upper: hi });
 
 // What a caller can pass past the types (a JavaScript caller, a cast, a missing field) is checked in O(1) before it is
 // read, so it is refused as TypeMismatch rather than thrown on. These take `unknown`: the static type says it holds.
 const isBigint = (x: unknown): x is bigint => typeof x === "bigint";
 const isString = (x: unknown): x is string => typeof x === "string";
 const notA = (what: string): Err<CanonicalError> => typeMismatch(`expected ${what}`);
-const notAValue = (): Err<DecodeFailure> => decodeFailure("expected a canonical value");
+const notAValue = (): Err<DecodeFailure> => misuse("notAValue");
 
 /** Any canonical value, unchanged (CDDL `any`). */
 export const any: Codec<Value> = leafOf(
@@ -251,12 +291,12 @@ export const bool: Codec<boolean> = leafOf(
 const show = (b: bigint | null): string => (b === null ? "" : b.toString());
 
 /** A codec that refuses everything, both ways, for a schema built from bounds of the wrong type. */
-const refusing = <T>(reason: string): Codec<T> => leafOf<T>(() => typeMismatch(reason), () => decodeFailure(reason));
+const refusing = <T>(reason: string, how: CodecMisuse): Codec<T> => leafOf<T>(() => typeMismatch(reason), () => misuse(how));
 
 /** Whether `lo` and `hi` are size bounds: `lo` a number, `hi` a number or `null`, neither `NaN`. */
 const sizeBounds = (lo: unknown, hi: unknown): boolean =>
-  typeof lo === "number" && !Number.isNaN(lo) && (hi === null || (typeof hi === "number" && !Number.isNaN(hi)));
-const NOT_SIZE_BOUNDS = "the schema's size bounds are not numbers";
+  typeof lo === "number" && Number.isSafeInteger(lo) && lo >= 0 && (hi === null || (typeof hi === "number" && Number.isSafeInteger(hi) && hi >= lo));
+const NOT_SIZE_BOUNDS = "the schema's size bounds are not a range of sizes";
 
 /**
  * An integer in `lo..hi`, either side unbounded when `null`. Bounds that are not `bigint`s or `null` (from a JavaScript
@@ -264,7 +304,7 @@ const NOT_SIZE_BOUNDS = "the schema's size bounds are not numbers";
  */
 export function intRange(lo: bigint | null, hi: bigint | null): Codec<bigint> {
   const bound = (b: unknown): boolean => b === null || typeof b === "bigint";
-  if (!bound(lo) || !bound(hi)) return refusing("the schema's integer bounds are not bigints");
+  if (!bound(lo) || !bound(hi)) return refusing("the schema's integer bounds are not bigints", "schemaIntegerBounds");
   const within = (n: bigint): boolean => (lo === null || n >= lo) && (hi === null || n <= hi);
   return leafOf(
     (n) => {
@@ -273,7 +313,7 @@ export function intRange(lo: bigint | null, hi: bigint | null): Codec<bigint> {
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
-      return within(v.value) ? ok(v.value) : decodeFailure(`integer of ${bitLengthOf(v.value).toString()} bits outside ${show(lo)}..${show(hi)}`);
+      return within(v.value) ? ok(v.value) : outside(v.value, lo, hi);
     },
   );
 }
@@ -292,7 +332,7 @@ export const nint: Codec<bigint> = intRange(-(2n ** 64n), -1n);
  * refuses every value, as for {@link intRange}.
  */
 export function sizedBytes(lo: number, hi: number | null): Codec<Uint8Array> {
-  if (!sizeBounds(lo, hi)) return refusing(NOT_SIZE_BOUNDS);
+  if (!sizeBounds(lo, hi)) return refusing(NOT_SIZE_BOUNDS, "schemaSizeBounds");
   const fits = (n: number): boolean => n >= lo && (hi === null || n <= hi);
   return leafOf(
     (b) => {
@@ -303,7 +343,7 @@ export function sizedBytes(lo: number, hi: number | null): Codec<Uint8Array> {
     },
     (v) => {
       if (v.kind !== "bytes") return expected("bytes", v);
-      return fits(v.length) ? ok(v.bytes) : decodeFailure(`byte string of ${v.length.toString()} bytes, expected ${lo.toString()}..${hi === null ? "" : hi.toString()}`);
+      return fits(v.length) ? ok(v.bytes) : decodeFailure({ kind: "ByteLength", actual: v.length, lower: lo, ...upper(hi) });
     },
   );
 }
@@ -315,7 +355,7 @@ export const bytes: Codec<Uint8Array> = sizedBytes(0, null);
  * are not numbers make a codec that refuses every value, as for {@link intRange}.
  */
 export function sizedText(lo: number, hi: number | null): Codec<string> {
-  if (!sizeBounds(lo, hi)) return refusing(NOT_SIZE_BOUNDS);
+  if (!sizeBounds(lo, hi)) return refusing(NOT_SIZE_BOUNDS, "schemaSizeBounds");
   const fits = (s: string): boolean => utf8LengthOf(s) >= lo && (hi === null || utf8LengthOf(s) <= hi);
   return leafOf(
     (s) => {
@@ -326,7 +366,7 @@ export function sizedText(lo: number, hi: number | null): Codec<string> {
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
-      return fits(v.value) ? ok(v.value) : decodeFailure(`text of ${utf8LengthOf(v.value).toString()} UTF-8 bytes, expected ${lo.toString()}..${hi === null ? "" : hi.toString()}`);
+      return fits(v.value) ? ok(v.value) : decodeFailure({ kind: "TextLength", actual: utf8LengthOf(v.value), lower: lo, ...upper(hi) });
     },
   );
 }
@@ -360,7 +400,7 @@ export function matches(pattern: TextPattern, text: string): boolean {
 
 /** Text matching a {@link TextPattern} (CDDL `text .regexp`). */
 export function matching(pattern: TextPattern): Codec<string> {
-  if (!PATTERNS.includes(pattern)) return refusing("the schema's pattern is not one of the shared patterns");
+  if (!PATTERNS.includes(pattern)) return refusing("the schema's pattern is not one of the shared patterns", "schemaPattern");
   return leafOf(
     (s) => {
       if (!isString(s)) return notA("a string");
@@ -368,34 +408,124 @@ export function matching(pattern: TextPattern): Codec<string> {
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
-      return matches(pattern, v.value) ? ok(v.value) : decodeFailure(`${Preview.of(v.value).toString()} does not match ${pattern}`);
+      return matches(pattern, v.value) ? ok(v.value) : decodeFailure({ kind: "PatternMismatch", pattern, actual: Preview.of(v.value) });
+    },
+  );
+}
+
+/**
+ * Text of `lo` to `hi` UTF-8 bytes matching `pattern` (`(text .size (lo..hi)) .regexp "pattern"`): the size first, so
+ * a text past it is refused by its length before the pattern reads it.
+ */
+export function sizedMatching(pattern: TextPattern, lo: number, hi: number | null): Codec<string> {
+  const sized = sizedText(lo, hi);
+  const matched = matching(pattern);
+  return leafOf(
+    (s, depth) => {
+      const t = sized.encode(s, depth);
+      return t.ok ? matched.encode(s, depth) : t;
+    },
+    (v) => {
+      const d = sized.decode(v);
+      return d.ok ? matched.decode(v) : d;
     },
   );
 }
 
 /** Exactly the text `literal`, as its literal type: any other value is refused, as decoding refuses it. */
 export function literalText<S extends string>(literal: S): Codec<S> {
-  if (!isString(literal)) return refusing("the schema's literal is not a string");
+  if (!isString(literal)) return refusing("the schema's literal is not a string", "schemaTextLiteral");
   return leafOf(
     (s) => ((s as unknown) === literal ? TextValue.of(literal) : notA(JSON.stringify(literal))),
     (v) => {
       if (v.kind !== "text") return expected("text", v);
-      return v.value === literal ? ok(literal) : decodeFailure(`expected ${JSON.stringify(literal)}, got ${Preview.of(v.value).toString()}`);
+      return v.value === literal ? ok(literal) : decodeFailure({ kind: "TextLiteral", expected: Preview.of(literal), actual: Preview.of(v.value) });
     },
   );
 }
 
 /** Exactly the integer `literal`, as its literal type: any other value is refused, as decoding refuses it. */
 export function literalInt<N extends bigint>(literal: N): Codec<N> {
-  if (!isBigint(literal)) return refusing("the schema's literal is not a bigint");
+  if (!isBigint(literal)) return refusing("the schema's literal is not a bigint", "schemaIntegerLiteral");
   return leafOf(
     (n) => ((n as unknown) === literal ? IntValue.of(literal) : notA(literal.toString())),
     (v) => {
       if (v.kind !== "int") return expected("int", v);
-      return v.value === literal ? ok(literal) : decodeFailure(`expected ${literal.toString()}, got an integer of ${bitLengthOf(v.value).toString()} bits`);
+      // the literal held as a range's end is: exactly within 128 bits, a wider one by its sign and bit length
+      return v.value === literal ? ok(literal) : decodeFailure({ kind: "IntegerLiteral", expected: boundOf(literal), actualBits: bitLengthOf(v.value) });
     },
   );
 }
+
+/** The largest integer a `number` holds exactly, and every smaller one: 2^53 - 1. */
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+/**
+ * An integer in `lo..hi` held as a `number`, as an error's sizes, offsets and limits are: its range is clamped to
+ * ±(2^53 - 1), the integers a `number` holds exactly, so a larger one is refused as `IntegerRange` with the clamped
+ * ends (this SDK builds no larger size; another SDK's is refused). Encoding takes a safe integer within the range.
+ * Bounds that are not `bigint`s make a codec that refuses every value, as for {@link intRange}.
+ */
+export function safeInteger(lo: bigint, hi: bigint): Codec<number> {
+  if (!isBigint(lo) || !isBigint(hi)) return refusing("the schema's integer bounds are not bigints", "schemaIntegerBounds");
+  const low = lo < -MAX_SAFE ? -MAX_SAFE : lo;
+  const high = hi > MAX_SAFE ? MAX_SAFE : hi;
+  return leafOf(
+    (n) => {
+      // a safe integer is within the ceiling, so only the schema's range is left to check
+      if (typeof n !== "number" || !Number.isSafeInteger(n)) return notA("a safe integer");
+      const b = BigInt(n);
+      return b >= lo && b <= hi ? IntValue.of(b) : typeMismatch(`integer of ${bitLengthOf(b).toString()} bits outside ${lo.toString()}..${hi.toString()}`);
+    },
+    (v) => {
+      if (v.kind !== "int") return expected("int", v);
+      // the schema's range first, with its own ends, as every SDK refuses it; then this SDK's ceiling
+      if (v.value < lo || v.value > hi) return outside(v.value, lo, hi);
+      return v.value >= low && v.value <= high ? ok(Number(v.value)) : outside(v.value, low, high);
+    },
+  );
+}
+
+/** A preview's length as its codec reads it: 0 to 2^53 - 1, the most a decoded preview may describe. */
+const previewLength = safeInteger(0n, BigInt(MAX_DECODED_PREVIEW_LENGTH));
+
+/**
+ * A preview by its normative fields, `{"head": text, "length": uint}` (docs/specs/conformance.md section 8), read as a
+ * record of those two keys is, then decoded only as {@link Preview.of} could have built it: otherwise `InvalidPreview`,
+ * with the first check it fails. Encoding writes a map, so past {@link MAX_DEPTH} it is `DepthExceeded` as a record's
+ * is; then it takes a {@link Preview} whose fields the decoder would accept, and refuses any other
+ * ({@link Preview.notText}'s, whose length is below its head) as a `TypeMismatch`, never writing it.
+ */
+export const preview: Codec<Preview> = leafOf(
+  (p, depth) => {
+    if (depth >= MAX_DEPTH) return depthExceeded();
+    if (!isPreview(p)) return notA("a Preview");
+    const refused = previewRefusal(p.head, p.length);
+    if (refused !== undefined) return typeMismatch(`not a preview: ${refused}`);
+    if (p.length > MAX_DECODED_PREVIEW_LENGTH) return typeMismatch(`a preview's length past ${MAX_DECODED_PREVIEW_LENGTH.toString()}`);
+    const head = TextValue.of(p.head);
+    if (!head.ok) return head;
+    const length = IntValue.of(BigInt(p.length));
+    if (!length.ok) return length;
+    return mapOfValues([
+      ["head", head.value],
+      ["length", length.value],
+    ]);
+  },
+  (v) => {
+    const m = fieldsOf(v, ["head", "length"]);
+    if (!m.ok) return m;
+    const head = m.value.get("head");
+    if (head === undefined) return decodeFailure({ kind: "MissingKey", key: Preview.of("head") });
+    if (head.kind !== "text") return err(failure({ kind: "ExpectedType", expected: ["text"], actual: head.kind }, ["head"]));
+    const length = m.value.get("length");
+    if (length === undefined) return decodeFailure({ kind: "MissingKey", key: Preview.of("length") });
+    const n = previewLength.decode(length);
+    if (!n.ok) return err(failure(n.error.reason, ["length"]));
+    const p = decodedPreview(head.value, n.value);
+    return isPreview(p) ? ok(p) : decodeFailure({ kind: "InvalidPreview", refusal: p });
+  },
+);
 
 /** One of `texts`, for the text alternatives of a choice. */
 export function oneOfText(t: string, texts: readonly string[]): Result<Value, CanonicalError> {
@@ -405,12 +535,14 @@ export function oneOfText(t: string, texts: readonly string[]): Result<Value, Ca
 
 /** A labelled integer enumeration: each label is written as its integer. */
 export function intEnum<L extends string>(name: string, cases: readonly (readonly [L, bigint])[]): Codec<L> {
-  if (!isString(name)) return refusing(NOT_A_NAME);
+  if (!isString(name)) return refusing(NOT_A_NAME, "schemaName");
   // a copy, which only the codec's functions can reach: the caller's array is read once, here, so changing it later
   // changes nothing
   const copied = enumCases(cases);
   // the labels are the caller's, as given: the type says they are `L`s
-  return copied === undefined ? refusing(NOT_CASES) : enumOf(name, copied as readonly (readonly [L, bigint])[]);
+  if (copied === undefined) return refusing(NOT_CASES, "schemaCases");
+  // an enumeration of no cases is no schema's: it refuses every value, before reading it, as cases of the wrong type do
+  return copied.length === 0 ? refusing("the schema's enumeration has no cases", "schemaCases") : enumOf(name, copied as readonly (readonly [L, bigint])[]);
 }
 
 const NOT_CASES = "the schema's enumeration cases are not [label, bigint] pairs";
@@ -441,7 +573,7 @@ function enumOf<L extends string>(name: string, cases: readonly (readonly [L, bi
     (v) => {
       if (v.kind !== "int") return expected("int", v);
       const c = cases.find(([, w]) => w === v.value);
-      return c === undefined ? decodeFailure(`an integer of ${bitLengthOf(v.value).toString()} bits is not a ${name}`) : ok(c[0]);
+      return c === undefined ? decodeFailure({ kind: "UnknownEnumInteger", enumName: Preview.of(name), actualBits: bitLengthOf(v.value) }) : ok(c[0]);
     },
   );
 }
@@ -457,7 +589,7 @@ function enumOf<L extends string>(name: string, cases: readonly (readonly [L, bi
  * change to what `codec` would give changes it. A call that throws (a constant not yet initialized) resolves nothing.
  */
 export function defer<T>(codec: () => Codec<T>): Codec<T> {
-  if (!isFunction(codec)) return refusing(NOT_FUNCTIONS);
+  if (!isFunction(codec)) return refusing(NOT_FUNCTIONS, "schemaFunctions");
   // written once, by the first resolution that returns (whatever it returns, a JavaScript caller's `undefined` included,
   // which is then refused as not a codec): a reference's target is fixed from then on. A resolution that uses the
   // reference itself, before it returns, settles it first: the outer one then keeps that answer, never its own
@@ -466,7 +598,7 @@ export function defer<T>(codec: () => Codec<T>): Codec<T> {
     if (resolved === UNRESOLVED) resolved = answer;
     return resolved;
   };
-  const resolve = (): Codec<unknown> => (resolved === UNRESOLVED ? settle(isRevokedProxy(codec) ? refusing(REVOKED_FUNCTION) : codec()) : resolved);
+  const resolve = (): Codec<unknown> => (resolved === UNRESOLVED ? settle(isRevokedProxy(codec) ? refusing(REVOKED_FUNCTION, "revokedFunction") : codec()) : resolved);
   return codecOf({ kind: "defer", resolve });
 }
 
@@ -479,7 +611,7 @@ const UNRESOLVED: unique symbol = Symbol("dilf4s: an unresolved reference");
  * value, as for {@link intRange}.
  */
 export function vector<T>(element: Codec<T>, min: number, max: number | null): Codec<readonly T[]> {
-  if (!sizeBounds(min, max)) return refusing(NOT_SIZE_BOUNDS);
+  if (!sizeBounds(min, max)) return refusing(NOT_SIZE_BOUNDS, "schemaSizeBounds");
   return codecOf({ kind: "vector", element, min, max });
 }
 
@@ -581,7 +713,7 @@ export type RecordFields<T> = { readonly [K in keyof Required<T>]: undefined ext
 export function record<T>(fields: RecordFields<T>): Codec<T> {
   // a copy: the caller's object and fields are read once, here, so changing them later changes nothing
   const list = fieldList(fields);
-  return list === undefined ? refusing(NOT_FIELDS) : codecOf({ kind: "record", fields: list, allowed: list.map((f) => f.key) });
+  return list === undefined ? refusing(NOT_FIELDS, "schemaFields") : codecOf({ kind: "record", fields: list, allowed: list.map((f) => f.key) });
 }
 
 const NOT_FIELDS = "the schema's fields are not an object of record fields";
@@ -614,7 +746,7 @@ function fieldList(x: unknown): readonly RecordField[] | undefined {
 export function fields(v: Value, allowed: readonly string[]): Result<MapValue, DecodeFailure> {
   if (!isValue(v)) return notAValue();
   const names = stringList(allowed);
-  return names === undefined ? decodeFailure(NOT_NAMES) : fieldsOf(v, names);
+  return names === undefined ? misuse("schemaNames") : fieldsOf(v, names);
 }
 
 /** {@link fields} of a value and names this package holds (a decode walk's, a schema's), unchecked. */
@@ -623,7 +755,7 @@ function fieldsOf(v: Value, allowed: readonly string[]): Result<MapValue, Decode
   // the keys come in canonical order: the refusal counts the unknown ones and previews the first, never lists them
   const unknown = v.keys().filter((k) => !allowed.includes(k));
   const first = unknown[0];
-  if (first !== undefined) return decodeFailure(`${unknown.length.toString()} unknown ${unknown.length === 1 ? "key" : "keys"}, the first ${Preview.of(first).toString()}`);
+  if (first !== undefined) return decodeFailure({ kind: "UnknownKeys", count: unknown.length, first: Preview.of(first) });
   return ok(v);
 }
 
@@ -725,15 +857,47 @@ function alternativeList(x: unknown): readonly Alternative<unknown>[] | undefine
  * union's type, given explicitly by the generated models; each alternative's codec must decode to a member of it.
  */
 export function union<U>(name: string, alternatives: readonly Alternative<U>[], texts: readonly Extract<U, string>[]): Codec<U> {
-  if (!isString(name)) return refusing(NOT_A_NAME);
+  if (!isString(name)) return refusing(NOT_A_NAME, "schemaName");
   // copies: the caller's arrays and alternatives are read once, here, so changing them later changes nothing
   const alts = alternativeList(alternatives);
   const own = stringList(texts);
-  if (alts === undefined || own === undefined) return refusing(NOT_NAMES);
+  if (alts === undefined || own === undefined) return refusing(NOT_NAMES, "schemaNames");
   // read in UTF-16 order, once each: a getter may observe the order the fields are read in
   const names = alts.flatMap((a) => a.allowed);
   const known = names.filter((k, i) => names.indexOf(k) === i).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return codecOf({ kind: "union", name, alternatives: alts, known, keys: alts.map((a) => a.keys), texts: own });
+}
+
+/** For each kind of a family, the record codec of that kind's members: a codec for every kind, so none is left out. */
+export type FamilyCases<F extends { readonly kind: string }> = { readonly [K in F["kind"]]: Codec<Extract<F, { readonly kind: K }>> };
+
+/**
+ * An error family (`shared/schemas/*-errors.cddl`): a map of its `"kind"` and that kind's fields, each kind's codec a
+ * record that holds `kind` as its literal. Encoding reads a value's `kind` once and takes the case of that kind (none
+ * fits: `TypeMismatch`); decoding checks, cheapest first, that the value is a map, that it has `"kind"`, that it is a
+ * text, and that it is one of the kinds (each refusal under `kind` but the first two), then reads the value with that
+ * kind's record, which refuses unknown keys, then each field. The cases are copied, in their order, when the family is
+ * built: a caller's kind is compared with them, never used to look one up.
+ */
+export function family<F extends { readonly kind: string }>(name: string, cases: FamilyCases<F>): Codec<F> {
+  if (!isString(name)) return refusing(NOT_A_NAME, "schemaName");
+  const list = caseList(cases);
+  if (list === undefined) return refusing("the schema's family cases are not an object of codecs", "schemaCases");
+  // a family of no kinds is no schema's: it refuses every value, before reading it, as one of cases of the wrong type
+  return list.length === 0 ? refusing("the schema's family has no cases", "schemaCases") : codecOf({ kind: "family", name, cases: list });
+}
+
+/** `x`'s own enumerable properties, in their order, each read once as a kind and its codec, or `undefined`. */
+function caseList(x: unknown): readonly (readonly [string, Codec<unknown>])[] | undefined {
+  if (typeof x !== "object" || x === null || isRevokedProxy(x)) return undefined;
+  const out: (readonly [string, Codec<unknown>])[] = [];
+  for (const kind of Object.keys(x)) {
+    const codec: unknown = readGuarded(x, kind);
+    if (codec === REVOKED || typeof codec !== "object" || codec === null) return undefined;
+    // the kind's codec is the caller's, as given: the type says it is one
+    out.push([kind, codec as Codec<unknown>]);
+  }
+  return out;
 }
 
 /**
@@ -758,27 +922,33 @@ function hasFieldsOf(a: object, required: readonly string[], allowed: readonly s
 
 /**
  * The index of the alternative of a choice that `v` fits: the first record (given as its required and allowed wire
- * keys) that fits a map, then the text alternatives, numbered after the records.
+ * keys) that fits a map, then the text alternatives, numbered after the records. A map with records fitting none is
+ * `NoMapAlternative`, a text with texts that is none `UnknownTextAlternative`; any other value (a map with no records, a
+ * text with no texts) is `ExpectedType` with the kinds the choice takes: a map if it has records, a text if it has texts.
  */
 export function selectAlternative(v: Value, records: readonly (readonly [readonly string[], readonly string[]])[], texts: readonly string[]): Result<number, DecodeFailure> {
   if (!isValue(v)) return notAValue();
   const alternatives = recordList(records);
   const names = stringList(texts);
-  return alternatives === undefined || names === undefined ? decodeFailure(NOT_NAMES) : selectAlternativeOf(v, alternatives, names);
+  return alternatives === undefined || names === undefined ? misuse("schemaNames") : selectAlternativeOf(v, alternatives, names);
 }
 
 /** {@link selectAlternative} of a value and schema this package holds, unchecked. */
 function selectAlternativeOf(v: Value, alternatives: readonly (readonly [readonly string[], readonly string[]])[], names: readonly string[]): Result<number, DecodeFailure> {
-  if (v.kind === "map") {
+  // a choice of no alternatives at all is no schema's: refused before anything of the value is read
+  if (alternatives.length === 0 && names.length === 0) return misuse("schemaNames");
+  if (v.kind === "map" && alternatives.length > 0) {
     const keys = v.keys();
     const i = alternatives.findIndex(([required, allowed]) => required.every((k) => keys.includes(k)) && keys.every((k) => allowed.includes(k)));
-    return i >= 0 ? ok(i) : decodeFailure(`no alternative fits a map of ${keys.length.toString()} keys`);
+    return i >= 0 ? ok(i) : decodeFailure({ kind: "NoMapAlternative", keys: keys.length });
   }
-  if (v.kind === "text") {
+  if (v.kind === "text" && names.length > 0) {
     const i = names.indexOf(v.value);
-    return i >= 0 ? ok(alternatives.length + i) : decodeFailure(`${Preview.of(v.value).toString()} is not an alternative`);
+    return i >= 0 ? ok(alternatives.length + i) : decodeFailure({ kind: "UnknownTextAlternative", actual: Preview.of(v.value) });
   }
-  return decodeFailure("expected a map or one of the text alternatives");
+  // the kinds the choice takes: a map when it has records, a text when it has texts, as every SDK names them
+  const kinds: ValueKind[] = [...(alternatives.length > 0 ? (["map"] as const) : []), ...(names.length > 0 ? (["text"] as const) : [])];
+  return expected(kinds, v);
 }
 
 /** The nesting limit was reached before encoding a container. */
@@ -788,11 +958,11 @@ export function depthExceeded(): Err<CanonicalError> {
 
 // ------------------------------------------------------------------------------------------------ the walks
 
-/** A leaf, or a container: what references and unions stand for. */
-type Reading = Exclude<CodecShape, { readonly kind: "defer" | "union" }>;
+/** A leaf, or a container: what references, unions and families stand for. */
+type Reading = Exclude<CodecShape, { readonly kind: "defer" | "union" | "family" }>;
 
-/** A reference or a union. */
-type Choosing = Extract<CodecShape, { readonly kind: "defer" | "union" }>;
+/** A reference, a union or a family. */
+type Choosing = Extract<CodecShape, { readonly kind: "defer" | "union" | "family" }>;
 
 /**
  * What `codec` stands for, for `value`: references and unions followed (`choose` takes one step, to a codec, or to an
@@ -811,7 +981,7 @@ function follow<V, D>(
   for (let c = codec; ; ) {
     const s = plans.get(c);
     if (s === undefined) return { foreign: c };
-    if (s.kind !== "defer" && s.kind !== "union") return { reading: s };
+    if (s.kind !== "defer" && s.kind !== "union" && s.kind !== "family") return { reading: s };
     passed ??= new Set();
     if (passed.has(s)) return { done: circular };
     passed.add(s);
@@ -853,7 +1023,7 @@ function encodeForeign(c: unknown, value: unknown, depth: number): Result<Value,
 /** `c.decode(value)` for a codec this module did not make, as {@link encodeForeign} calls its `encode`. */
 function decodeForeign(c: unknown, value: Value): Result<unknown, DecodeFailure> {
   const f: unknown = isObject(c) ? readGuarded(c, "decode") : undefined;
-  return isFunction(f) ? decodedBy(Reflect.apply(f as (v: Value) => unknown, c, [value])) : decodeFailure(NOT_A_CODEC);
+  return isFunction(f) ? decodedBy(Reflect.apply(f as (v: Value) => unknown, c, [value])) : misuse("notACodec");
 }
 
 /**
@@ -874,28 +1044,34 @@ function encodedBy(r: unknown): Result<Value, CanonicalError> {
 
 /**
  * {@link encodedBy} for `decode`. A refusal must be a decode failure too, as the walk places it under the containers
- * open: its `reason` a string and its `path` an array of previews, read as `describeFailure` reads one (the length once,
- * each segment once, by index) into a copy, so what the walk reads is what was checked. Anything else is a decode
- * failure of its own.
+ * open: its `reason` a decode reason and its `path` an array of previews, read as `describeFailure` reads one (the
+ * length once, each segment once, by index; the reason as `readReason` reads it) into a copy, so what the walk reads is
+ * what was checked. Anything else is a decode failure of its own, `Misuse` `notAResult`. A `Canonical` reason's cause as
+ * the codec gave it is kept beside the snapshot, as the failure's `cause`: the cause this package retained when the
+ * failure is one it built (a codec passing one on), else the reason's own, read once with it.
  */
 function decodedBy(r: unknown): Result<unknown, DecodeFailure> {
   const read = readResult(r);
-  if (read === undefined) return decodeFailure(NOT_A_RESULT_GIVEN);
+  if (read === undefined) return misuse("notAResult");
   if (read.ok) return read;
   const e = read.error;
-  if (!isObject(e) || isRevokedProxy(e)) return decodeFailure(NOT_A_RESULT_GIVEN);
+  if (!isObject(e) || isRevokedProxy(e)) return misuse("notAResult");
   // guarded, as each segment's read: a getter run by an earlier read may have revoked what is read next
   const path: unknown = readGuarded(e, "path");
-  const reason: unknown = readGuarded(e, "reason");
+  const given = readReasonGiven(readGuarded(e, "reason"));
   const length: unknown = isArrayGuarded(path) ? (path as readonly unknown[]).length : undefined;
-  if (!isArrayLength(length) || !isString(reason)) return decodeFailure(NOT_A_RESULT_GIVEN);
+  if (!isArrayLength(length) || given === undefined) return misuse("notAResult");
   const segments: Preview[] = [];
   for (let i = 0; i < length; i++) {
     const p: unknown = readGuarded(path as readonly unknown[], i);
-    if (!isPreview(p)) return decodeFailure(NOT_A_RESULT_GIVEN);
+    if (!isPreview(p)) return misuse("notAResult");
     segments.push(p);
   }
-  return err({ path: segments, reason });
+  if (given.reason.kind !== "Canonical") return err({ path: segments, reason: given.reason });
+  // a failure this package built carries its retained cause forward, found by its identity; any other's is the reason's
+  // cause as given, read once with it. No `cause` property of the failure is ever read.
+  const kept = retainedCause(e);
+  return err(withCause(segments, given.reason, kept === undefined ? given.cause : kept.cause));
 }
 
 /** `r`'s `ok`, then its `value` or `error`, each read once, in a fresh result; `undefined` when `r` is no result. */
@@ -926,7 +1102,16 @@ type EncodeStep = { readonly codec: Codec<unknown>; readonly value: unknown; rea
 type Encoding =
   | { readonly kind: "vector"; readonly items: readonly unknown[]; readonly length: number; at: number; readonly element: Codec<unknown>; readonly depth: number; readonly out: Value[] }
   | { readonly kind: "textMap"; readonly entries: Reader<unknown>; key: string; readonly value: Codec<unknown>; readonly depth: number; readonly out: (readonly [string, Value])[] }
-  | { readonly kind: "record"; readonly fields: readonly RecordField[]; readonly of: object; readonly depth: number; at: number; readonly out: (readonly [string, Value])[] };
+  | {
+      readonly kind: "record";
+      readonly fields: readonly RecordField[];
+      readonly of: object;
+      /** A family's case: the kind the family chose, written as the record's `kind` instead of reading it again. */
+      readonly chosen: string | undefined;
+      readonly depth: number;
+      at: number;
+      readonly out: (readonly [string, Value])[];
+    };
 
 /** The encoder: one loop, an explicit stack of the containers open, and nothing recursive. */
 function encodeWith(root: Codec<unknown>, value: unknown, depth: number): Result<Value, CanonicalError> {
@@ -954,11 +1139,23 @@ function encodeWith(root: Codec<unknown>, value: unknown, depth: number): Result
 
 /** Starts encoding `value` with `codec`: a leaf's outcome, or a container now open and its first part. */
 function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stack: Encoding[]): EncodeStep {
+  // the kind a family chose for `value`, which its case's record writes from here, never reading the value's again
+  let chosen: string | undefined;
   const followed = follow(
     codec,
     value,
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<Value, CanonicalError> } => {
       if (s.kind === "defer") return { to: s.resolve() };
+      if (s.kind === "family") {
+        // a family writes a map: at the limit it is refused as a record is, before any of the value is read
+        if (depth >= MAX_DEPTH) return { done: depthExceeded() };
+        // the kind read once, and the case chosen by it: its record writes this kind, never the value's again
+        const kind: unknown = typeof v === "object" && v !== null && !isRevokedProxy(v) ? readGuarded(v, "kind") : undefined;
+        const fit = s.cases.find(([k]) => k === kind);
+        if (fit === undefined) return { done: typeMismatch(`no alternative of ${s.name} fits`) };
+        chosen = fit[0];
+        return { to: fit[1] };
+      }
       if (typeof v === "string" && s.texts.length > 0) return { done: oneOfText(v, s.texts) };
       const fit = typeof v === "object" && v !== null ? s.alternatives.find((a) => hasFieldsOf(v, a.required, a.allowed, s.known)) : undefined;
       return fit === undefined ? { done: typeMismatch(`no alternative of ${s.name} fits`) } : { to: fit.codec };
@@ -970,7 +1167,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
   const s = followed.reading;
   switch (s.kind) {
     case "leaf":
-      return { done: s.encode(value) };
+      return { done: s.encode(value, depth) };
     case "vector": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       // read as ArrayValue.of reads one: the length once (a Proxy's need not be a number), then each item by index,
@@ -991,7 +1188,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
     case "record": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       if (typeof value !== "object" || value === null || isRevokedProxy(value)) return { done: typeMismatch("expected a record") };
-      return opened({ kind: "record", fields: s.fields, of: value, depth: depth + 1, at: 0, out: [] }, stack);
+      return opened({ kind: "record", fields: s.fields, of: value, chosen, depth: depth + 1, at: 0, out: [] }, stack);
     }
   }
 }
@@ -1067,8 +1264,9 @@ function nextPart(top: Encoding & { readonly kind: "vector" | "textMap" }, stack
 /** The next field of an open record with a value (an absent optional field is left out), or the record's map. */
 function nextField(top: Encoding & { readonly kind: "record" }, stack: Encoding[]): EncodeStep {
   for (let f = top.fields[top.at]; f !== undefined; f = top.fields[++top.at]) {
-    // guarded: an earlier field's read (a getter, a Proxy's trap) may have revoked the record
-    const x: unknown = readGuarded(top.of, f.prop);
+    // a family's case writes the kind the family chose, read once there; guarded: an earlier field's read (a getter,
+    // a Proxy's trap) may have revoked the record
+    const x: unknown = top.chosen !== undefined && f.prop === "kind" ? top.chosen : readGuarded(top.of, f.prop);
     if (x === REVOKED) return { done: notA("a record") };
     if (x !== undefined || !f.optional) return { codec: f.codec, value: x, depth: top.depth };
   }
@@ -1096,7 +1294,7 @@ function decodeWith(root: Codec<unknown>, value: Value): Result<unknown, DecodeF
     const top = stack.at(-1);
     if (top === undefined) return step.done;
     // a refusal is placed under the parts open, outermost first: its path is built once
-    if (!step.done.ok) return err({ path: [...stack.map((d) => Preview.of(segment(d))), ...step.done.error.path], reason: step.done.error.reason });
+    if (!step.done.ok) return err(placed(step.done.error, [...stack.map((d) => Preview.of(segment(d))), ...step.done.error.path]));
     step = nextDecoding(top, step.done.value, stack);
   }
 }
@@ -1120,12 +1318,13 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
     value,
     (s, v): { readonly to: Codec<unknown> } | { readonly done: Result<unknown, DecodeFailure> } => {
       if (s.kind === "defer") return { to: s.resolve() };
+      if (s.kind === "family") return familyCase(s, v);
       const i = selectAlternativeOf(v, s.keys, s.texts);
       if (!i.ok) return { done: i };
       const alt = s.alternatives[i.value];
       return alt === undefined ? { done: ok(s.texts[i.value - s.alternatives.length]) } : { to: alt.codec };
     },
-    decodeFailure("the codec refers to itself without reading a container"),
+    misuse("circularCodec"),
   );
   if ("done" in followed) return followed;
   if ("foreign" in followed) return { done: decodeForeign(followed.foreign, value) };
@@ -1136,7 +1335,7 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
     case "vector": {
       if (value.kind !== "array") return { done: expected("array", value) };
       const n = value.items.length;
-      if (n < s.min || (s.max !== null && n > s.max)) return { done: decodeFailure(`array of ${n.toString()} elements, expected ${s.min.toString()}..${s.max === null ? "" : s.max.toString()}`) };
+      if (n < s.min || (s.max !== null && n > s.max)) return { done: decodeFailure({ kind: "ArrayLength", actual: n, lower: s.min, ...upper(s.max) }) };
       const frame: Decoding & { readonly kind: "vector" } = { kind: "vector", items: value.items, element: s.element, at: 0, out: [] };
       stack.push(frame);
       return nextItem(frame, stack);
@@ -1155,6 +1354,19 @@ function openDecoding(codec: Codec<unknown>, value: Value, stack: Decoding[]): D
       return nextMember(frame, stack);
     }
   }
+}
+
+/**
+ * The case of family `s` that `v` is, by its `"kind"`, checked cheapest first: a map, the key present, a text, one of the
+ * kinds. The refusals of the kind's own value are under `kind`.
+ */
+function familyCase(s: CodecShape & { readonly kind: "family" }, v: Value): { readonly to: Codec<unknown> } | { readonly done: Result<unknown, DecodeFailure> } {
+  if (v.kind !== "map") return { done: expected("map", v) };
+  const k = v.get("kind");
+  if (k === undefined) return { done: decodeFailure({ kind: "MissingKey", key: Preview.of("kind") }) };
+  if (k.kind !== "text") return { done: err(failure({ kind: "ExpectedType", expected: ["text"], actual: k.kind }, ["kind"])) };
+  const fit = s.cases.find(([kind]) => kind === k.value);
+  return fit === undefined ? { done: err(failure({ kind: "UnknownTextAlternative", actual: Preview.of(k.value) }, ["kind"])) } : { to: fit[1] };
 }
 
 /** Keeps the part just decoded, then gives the next one, or the container's outcome. */
@@ -1201,7 +1413,7 @@ function nextMember(top: Decoding & { readonly kind: "record" }, stack: Decoding
     if (x !== undefined) return { codec: f.codec, value: x };
     if (!f.optional) {
       stack.pop();
-      return { done: decodeFailure(`missing required key ${JSON.stringify(f.key)}`) };
+      return { done: decodeFailure({ kind: "MissingKey", key: Preview.of(f.key) }) };
     }
     top.out.push([f.prop, undefined]);
   }

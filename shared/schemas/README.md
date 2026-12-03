@@ -27,8 +27,9 @@ After changing a schema, regenerate them with
 | `hash-errors.cddl` | the hash error family and its kinds, and the `preview` rule | `docs/specs/conformance.md` §6, `docs/specs/canonical-encoding.md` §4 |
 | `codec-errors.cddl` | the canonical codecs' and state keys' error families (`CanonicalError`, `StateKeyError`) and their reasons | `docs/specs/conformance.md` §6, `docs/specs/canonical-encoding.md` |
 | `jlvm.cddl` (`jlvm-op`) | the JLVM's operations, a closed list of named texts | `docs/specs/jlvm.md` §3 |
-| `proofs-errors.cddl` | the proof structures' error families (`MerkleError`, `TrieError`, `VersionedTrieError`, `PoseidonError`, `PoseidonMerkleError`), `version-key-hex` and `vt-root-component` | `docs/specs/conformance.md` §3, §6 and §8, `docs/specs/versioned-trie.md` §2 |
-| `store-errors.cddl` | the reference store's error family (`StoreError`), which a versioned trie's `Store` holds | `docs/specs/storage.md`, `docs/specs/conformance.md` §6 |
+| `proofs-errors.cddl` | the proof structures' error families (`MerkleError`, `TrieError`, `VersionedTrieError`, `PoseidonError`, `PoseidonMerkleError`), their typed reasons, `version-key-hex` and `vt-root-component` | `docs/specs/conformance.md` §3, §6 and §8, `docs/specs/versioned-trie.md` §2 |
+| `store-errors.cddl` | the reference store's error family (`StoreError`) and its typed reasons, which a versioned trie's `Store` holds | `docs/specs/storage.md`, `docs/specs/conformance.md` §6 |
+| `bloom-errors.cddl` | the Bloom filter's error family (`BloomError`) | `docs/specs/bloom.md`, `docs/specs/conformance.md` §6 |
 | `jlvm-errors.cddl` | the JLVM's error family, its sites and a `Crypto` error's cause | `docs/specs/jlvm.md` §3, `docs/specs/conformance.md` §6 |
 | `zk-jlvm.cddl` | the statement the SP1 guest commits for a proved JLVM call | `docs/specs/zk-jlvm.md` §2 (embedded) |
 | `*-vectors.cddl` | The conformance vector files in `shared/vectors/` | the matching spec |
@@ -47,7 +48,9 @@ file round-trips through its schema without loss.
   - `text .regexp` with one of the shared patterns `([0-9a-f]{2})*`, `0x([0-9a-f]{2})*`, `0|[1-9][0-9]*` and the
     versioned-trie state-key grammar `[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*`. Each SDK
     implements these as named validators rather than carrying a regular-expression engine, so a new pattern means a new
-    validator in every SDK core (`Profile.Patterns`);
+    validator in every SDK core (`Profile.Patterns`). A **sized pattern**, `(text .size (lo..hi)) .regexp "…"`, bounds
+    the text's length too (UTF-8 bytes), checked before the pattern: a pattern bounds an alphabet, not a length, so an
+    error's hex that must stay bounded when decoded says so (`version-key-hex`, `digest-hex`);
   - homogeneous arrays;
   - literal values;
   - choices of named map rules and text literals that can be told apart by their keys. A choice of text literals only
@@ -57,21 +60,28 @@ file round-trips through its schema without loss.
   - **error families**: a choice of inline maps, each led by a distinct `"kind"` text literal in PascalCase
     (`kes-error = { "kind": "Malformed", "what": text, "reason": text // "kind": "Exhausted", ... }`), beside a rule
     `kes-error-kind` that lists the same kinds in order. It is an error type (Scala a sealed trait, Rust an enum with
-    `kind()`, `Display` and `Error`, TypeScript a union on `kind`), never a wire type: no codec is generated, and no
-    wire type may hold one. Its fields are text, integers (TypeScript: a `number` within the signed 64-bit range, a
-    `bigint` past it, such as a plain `uint`), booleans, kinds, previews, or another error family (a reason with fields
-    of its own, `InvalidNumber`'s `bound`), never one that holds the family back;
+    `kind()`, `Display` and `Error`, TypeScript a union on `kind`, Go a sealed interface with `Kind()`) with the
+    generated codec every model has: a map of its `"kind"` and that kind's fields (`docs/specs/conformance.md` §6).
+    Its fields are text, integers (TypeScript: a `number` within the signed 64-bit range, decoded up to 2^53 − 1, a
+    `bigint` past it, such as a plain `uint`), booleans, kinds, previews, another error family (a reason with fields
+    of its own, `InvalidNumber`'s `bound`), never one that holds the family back, or an array of these with a finite
+    maximum (`[0*16 path-segment]`). Only a vector schema (`*-vectors.cddl`) holds a family in a wire type, as a record
+    field, an array element or a map value, and only a family with no free text at any depth; no other schema may
+    reach one, even through another schema's rules. Scala writes the families it implements natively as wire views,
+    onto which each native type projects (`WireProjection`), and writes any family's body only once it holds no free
+    text;
   - **named texts**: a choice of rules that are each one text literal (`jlvm-op = op-not / op-eq`, `op-not = "!"`) is a
     closed type whose members are named by their rules, the prefix they all share up to a `-` removed and the rest
     split at `-` (`op-strict-eq` is `StrictEq`, `op-sha3_256` `Sha3_256`), so a text need not be an identifier: Scala an
     `enum` carrying `wire` (and `fromWire`), Rust an enum with `wire()`, `from_wire` and `ALL`, TypeScript a union of
     the texts. A choice mixing such rules with anything else is refused; a field naming one of the rules is its
     literal. Nothing is emitted for the member rules themselves;
-  - **previews**: a rule named `preview`, whose body must be `{ "head": text, "length": uint }` (the preview's
+  - **previews**: a rule named `preview`, whose body must be `{ "head": text, "length": uint .le 9007199254740991 }` (the preview's
     normative fields, `docs/specs/conformance.md` §8), is each SDK's own `Preview` (Scala
-    `xyz.kd5ujc.core.canonical.Preview`, Rust `c::Preview`, TypeScript `Preview` from `preview.ts`). It is not
-    generated; an error's field naming it holds a Preview, so caller text in an error is typed, never raw text. No wire
-    type (record, alias, element or choice alternative) may hold one;
+    `xyz.kd5ujc.core.canonical.Preview`, Rust `c::Preview`, Go `core.Preview`, TypeScript `Preview` from
+    `preview.ts`). It is not generated; an error's field naming it holds a Preview, so caller text in an error is
+    typed, never raw text, and its codec decodes only what `Preview.of` could have built. No wire type (record, alias,
+    element or choice alternative) holds one but through an error;
   - **constants**: a rule whose whole body is a `uint` literal (`max-depth = 256`). A constant is a value, not a type:
     a range or `.size` bound may name it (`0..max-depth`, `bytes .size (0..max-value-bytes)`), a field or element may
     not. Each language gets it as a constant: Scala a `final val` (`Int`, else `Long`, else `BigInt`), TypeScript an

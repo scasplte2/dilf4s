@@ -260,9 +260,10 @@ head's root of the wrong length), or a proof structure's refusal (`proofs-errors
   length and the depth).
 
 It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
-`pmt_verify`'s depth and path length, which are the Poseidon tree's refusals. The proof operations check in the order
-`conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its key,
-prefix or bounds; a Merkle head before its leaf), then the claims' weight, then the proof. A well-formed proof that
+`pmt_verify`'s depth, path length and index, which are the Poseidon tree's refusals. The proof operations check in the
+order `conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its
+key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path length and index before its siblings),
+then the claims' weight, then the proof. A well-formed proof that
 proves something else is `false`, never a cause. The cause is
 **normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
 as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
@@ -506,7 +507,9 @@ it. Under a small-order key, ZIP-215 accepts
 all-zero key. A program that authorises with `ed25519_verify` must therefore use only a key it trusts, never an unset,
 zeroed or caller-supplied one. Use `ed25519_verify_strict` where the key comes from the caller, or where a signature
 must bind one key and one message. Use `ed25519_verify` where every verifier must agree with ZIP-215 consensus
-verification, and the key is known to be honest.
+verification, and the key is known to be honest. Strict verification is not authorization on its own: in either mode,
+a program that authorises by a signature must also bind the key to the authorised signer (fixed in the program, held
+in its trusted state, or authenticated by other means, never accepted on the caller's word alone).
 
 `bls_aggregate_verify` assumes every key carries a proof of possession, checked when the key was admitted. Without
 that check, a rogue key can forge an aggregate.
@@ -541,9 +544,11 @@ an inner node, or the root itself, to the root. It refuses, in order: an argumen
 a root or leaf that is not a 32-byte field element (`Type`, `Crypto`); an index that is not an integer or siblings that
 are not an array (`Type`); a depth that is not an integer (`Type`); a depth outside `1..256` (`Crypto`, cause
 `PoseidonMerkle` `Depth`, named by the nearest 64-bit value); siblings other than `depth` in number (`Crypto`, cause
-`PoseidonMerkle` `DepthMismatch`); a sibling that is not a field element (`Type`, `Crypto`); and an index outside
-`[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`). The depth's range and the count are checked before any
-sibling is read. A path of the right length that does not fold to the root is `false`.
+`PoseidonMerkle` `DepthMismatch`); an index outside `[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`); and
+a sibling that is not a field element (`Type`, `Crypto`). The depth's range, the count and the index's range are the
+arguments' O(1) checks (`conformance.md` §5, "Decoding order", stage 1), so all three come before any sibling is read.
+A decoded `poseidon-merkle-proof` (`zk.md` §4) differs: its position is a field of the untrusted record, checked in
+stage 3, after its siblings' range in stage 2. A path of the right length that does not fold to the root is `false`.
 
 The BN254 operations and `groth16_verify` run on gnark-crypto, through Besu's native build of the EIP-196/197
 precompiles. It is loaded with the other native backends (`Jlvm.load`), pinned by checksum and vendored
@@ -742,8 +747,9 @@ a 4096-bit rational result.
   twos is `Limit` at the 4097th bit, not a 10,000-bit product.
 - **Comparisons.** `min` and `max` fold left, keeping the first of equal operands, once every operand is read as a
   number (a non-numeric operand is `Type` before any comparison). Each comparison after the first compares the
-  accumulator again, and pays `<`'s size charge on it first (`perUnit(<) × weight` plus `<`'s `RationalWeight` rate),
-  as `<` pays for an argument. The operands are paid by the size charge.
+  accumulator again, and pays the operation's own rate on it first (`perUnit(op) × weight`, 1 per unit of the
+  accumulator's weight), without the `RationalWeight` and per-operand rates an operand pays ("Provisional prices"
+  below has the measurements). The operands are paid by the size charge.
 - **Rendering numbers** (`cat`, `join`): `rendering` per unit of `(6 + ⌊b/64⌋)^2` for each number rendered, where `b`
   bounds the bits of its decimal expansion: the numerator's bits for an integer, and `bits(p) + ⌊(7 bits(q) + 2)/3⌋`
   for a rational `p/q` (the expansion of `p/(2^a 5^c)` is `p 2^(s-a) 5^(s-c)`, `s = max(a, c)`). The conversion is
@@ -787,7 +793,7 @@ GasCalibration measures these with the argument `metering`.
 | Literal | `literal`. |
 | Variable | `varAccess + perPathSegment × segments`. A `$name` counts as one segment, and every segment counts once more per 32 UTF-16 units of its length (it is compared on a hit, and rendered in a warning). A non-empty plain path inside callbacks may consult every enclosing frame, and each compares the first segment with its element (work that grows with the length the keys share), so the first segment's count is added once more per enclosing frame. An enclosing frame whose element is a map is searched for the first segment as `get` searches: the path also pays `(perLevel(get) + perBlock(get) × c) × L`, where `c` is the first segment's count and `L` the sum of `levels` (Map searches) over the enclosing frames whose element is a map, `n` being its entries. Other frames (a scalar or array element, `reduce`'s) compare at most two names, constant work paid by the per-frame charge. `L` is kept as frames are entered, so the charge is O(1) in the frame count. A computed path is evaluated first. Text then pays `perUnit(split) × weight` before it is parsed, and then the access and the segments it gives; an array pays the access and its segments (counted the same way) before they are converted. |
 | Array or map expression | `literal + element × n`, then each item. |
-| Strict operation | `base(op)`, then each argument, then `perUnit(op) × size(arguments)`, then the operation, with the charges above for `+`, `*`, `cat` and `join`. A spread first pays `element` per element of its array (each is an argument), then is charged the same way, on those elements. |
+| Strict operation | `base(op)`, then each argument, then `perUnit(op) × size(arguments)`, then the operation, with the charges above for `+`, `*`, `min`, `max`, `cat` and `join`. A spread first pays `element` per element of its array (each is an argument), then is charged the same way, on those elements. |
 | Lookup | `base(op)`, then each argument, then `perUnit(op) × size(arguments)` plus, for each key, `perUnit(split) × weight(key)` and, per enclosing frame, `perPathSegment` × the segment count of the whole key text, plus the map frames' search charge with that count (as `var` pays for its first segment; the whole text bounds the first segment, and prices the key without parsing it). A key of `""`, in `missing` and in `missing_some`, is the empty path: it reads the element itself, so it keeps the per-frame charge and pays no map search. Then the lookup. |
 | `if` | `base(if)`, then for each condition tested `element` and the condition, then the branch taken. |
 | `and`, `or`, `default` | `base(op)`, then only the subexpressions actually evaluated. |
@@ -808,10 +814,12 @@ nothing for the size of the encoding a result has, so three costs a validating n
 form of maximal-width rationals costs the JVM about 7 µs a byte to decode (a gcd per rational, `canonical-encoding.md`
 §1), and a 2.1 MB form that evaluates for 10 gas takes seconds; `7e-9999` costs a fraction of a millisecond to convert
 and nothing in gas; and sharing lets a result of weight under the bound (§2) encode to 165 MB for about 3,600 gas.
-Schedule v2 adds four rates, each charged before the work it pays for, from a size known before that work:
-- **Input bytes.** `inputByte` per byte of each input as given: the program's text or canonical form and the data's
-  encoding. Charged first, from the lengths alone, before any byte is decoded or parsed. Under a schedule with these
-  rates the limit is therefore checked (`Limit`, no gas used) before the inputs are read, not after as in v1.
+Schedule v2 adds five rates, each charged before the work it pays for, from a size known before that work:
+- **Input bytes.** `programByte` per byte of the program as given (its text or canonical form), and `dataByte` per
+  byte of the data's encoding as given. A program's bytes are parsed or decoded and then compiled, which costs the JVM
+  about four times as much a byte as reading data, so each has its own rate. Charged first, from the lengths alone,
+  before any byte is decoded or parsed. Under a schedule with these rates the limit is therefore checked (`Limit`, no
+  gas used) before the inputs are read, not after as in v1.
 - **Rationals.** `inputRationalLimbs2` per unit of `(GcdLimbs + ⌊n/8⌋ + ⌊d/8⌋)^2` for each non-integer rational an
   input holds, where `n` and `d` are the encoded widths in bytes of its numerator and denominator: a bignum's (tag 2
   or 3) byte-string length, or the head argument's width (0, 1, 2, 4 or 8) for a part of major type 0 or 1, as the
@@ -833,26 +841,49 @@ The input charges are a property of the bytes read: a program read once and eval
 evaluation, as a node does that reads the program with each call. They count towards the gas used like any other
 charge; over the limit they are `OutOfGas`, and nothing past the charge is read.
 
-The rates are provisional, set from the red-team's measurements of 2026-12-01 (taken on a loaded machine, so likely
-high) pending the calibration campaign: the worst measured ns per unit on each backend over that backend's ns per gas
-(about 240 gas per µs on the JVM, 120 on Rust), at the higher backend, rounded up. `inputByte` is the JVM's worst
-ordinary decoding shape, a map of short keys (1,379 ns a byte; Rust 401); `inputRationalLimbs2` a maximal rational, 59
-ms on the JVM for 1,094,116 units (Rust 26 ms); `literalExponent` 503 `7e-9999` literals in a program, 392 ms on the
-JVM (Rust 561 ms, 14 a unit); `resultByte` a 41 MB result encoded on the JVM in 1.78 s (Rust 165 MB in 5.5 s, 4 a
-byte). Schedule v1 is unchanged: its evaluations charge none of these.
+The rates are provisional until schedule v2 activates. They come from the hosted-runner calibration campaign of
+2026-12-02: each case is the node's own work on an input or result of that kind (a program parsed or decoded and
+compiled, data parsed or decoded, a result measured and encoded), timed against the anchor as Calibration describes,
+and each rate is the highest process's gas per unit at the higher backend, rounded up. The JVM is the higher backend
+for every rate: Rust is about 1.7 to 1.8 times lower for exponents and rationals, and about 3 to 16 times lower per
+byte. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte (a map expression decoded, 192.6);
+`dataByte` a map of 46,656 short keys parsed, 48.8 a byte (decoded data at most 46.3); `inputRationalLimbs2` 64
+rationals of 4096-bit parts decoded, 2.89 a unit, and rationals of 256-bit parts net of decoding a same-length byte
+string, 2.98; `literalExponent` 64 `7e-9999` literals in a program, 5.62 a unit (`7e-9` measures 12.9 a unit, but that
+is a fixed cost of about 116 gas a literal, which its 4 bytes pay at `programByte`); `resultByte` 1024 chains of 250
+nested arrays encoded, 43.9 a byte. That last figure is a slow state 2 of the 24 JVM processes reached on deeply
+nested results, about 3.3 times the rest; without it the rate would be about 25 (262,144 empty maps, 24.2). Open
+before schedule v2 activates: the JVM encoder's slow layout on deeply nested results is to be investigated and
+re-measured, and `resultByte` lowered to about 25 if it is fixed. Schedule v1 is unchanged: its evaluations charge
+none of these.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
-Schedule v2, inputs and results (provisional): `inputByte` 331, `inputRationalLimbs2` 13, `literalExponent` 19, `resultByte` 11.
+Schedule v2, inputs and results (provisional): `programByte` 208, `dataByte` 49, `inputRationalLimbs2` 3, `literalExponent` 6, `resultByte` 44.
 
 <!-- io-charges: end -->
 
 **The table.** Every operation's charges in schedule v1 (the charge points above say when each is taken).
 
-**Provisional prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight) are
-the dedup campaign's fit at the 4 GiB reference heap, rounded up, and the `min`/`max` comparison, frame-search and
-`map` bound charges reuse `<`'s and `get`'s rates. They are provisional, pending a calibration campaign over these
-shapes (element count apart from key bytes and weight, frame count against map size, comparison widths).
+**Provisional prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight), `min`'s and
+`max`'s per-operand rate and accumulator charge, `map`'s per-element rate and `ed25519_verify_strict`'s base come from
+the hosted-runner calibration campaign of 2026-12-02, at the highest JVM process (the JVM is the higher backend for
+each), rounded up:
+- `unique`: 1,048,575 integers, 539.6 an element (the fit: 538 an element and 1.37 per unit of weight);
+- `intersect`: the same integers, 446 an element over both arrays;
+- `min` and `max`: a spread of 10,000 ones, 52.6 gas an operand for `min` and 52.2 for `max`, net of the baseline that
+  reads the array (charged 48.0 an operand before, 53.0 now, on the same basis); a 4096-bit rational accumulator of
+  `max` against 999 smaller 4096-bit rationals, 1,436 gas a comparison on average. That case's charge net of its
+  baseline, the operands' charges included, averages about 3,928 a comparison under `<`'s rates on the accumulator,
+  and about 2,115 under 1 per unit of its weight;
+- `map`: 4000 literal bodies at 1.06 times their charge under the former 15 an element, in one process (every other
+  at most 0.74); the per-element rate also pays the running weight bound;
+- `ed25519_verify_strict`: a ground challenge, 20,835 gas.
+
+Frame search keeps `get`'s rates: every frame shape measured at most 0.24 times its charge. These prices are
+provisional until schedule v2 activates. Open before it activates: the dedup cost per element grows with the array's
+size (on the JVM about 300 at 65,536 integers, 540 at 1,048,575), and arrays of 2^21 to 2^23 integers are untested; a
+dedicated campaign at those sizes is to run, and the dedup rates are to be raised again if the trend continues.
 
 <!-- gas-table: generated from GasSchedule.V1 by GasTableGen; do not edit -->
 
@@ -880,15 +911,15 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `*` | 40 | 10 per `Weight` | plus 7 per `RationalLimbs2`; plus 40 per `Elements` |
 | `/` | 340 | 2 per `Weight` | plus 9 per `Limbs2` |
 | `%` | 340 | 2 per `Weight` | plus 9 per `Limbs2`; plus 8 per `RationalLimbs2` |
-| `min` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 35 per `Elements` |
-| `max` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 35 per `Elements` |
+| `min` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 40 per `Elements` |
+| `max` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 40 per `Elements` |
 | `abs` | 60 |  | plus 2 per `RationalLimbs2` |
 | `round` | 60 | 8 per `Weight` |  |
 | `round_half_up` | 140 | 8 per `Weight` |  |
 | `floor` | 60 | 8 per `Weight` |  |
 | `ceil` | 60 | 8 per `Weight` |  |
 | `pow` | 20000 |  |  |
-| `map` | 40 | 15 per `Elements` |  |
+| `map` | 40 | 18 per `Elements` |  |
 | `filter` | 40 | 15 per `Elements` |  |
 | `reduce` | 40 | 8 per `Elements` |  |
 | `all` | 40 | 8 per `Elements` |  |
@@ -898,8 +929,8 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `count` | 45 | 2 per `Elements` |  |
 | `merge` | 210 | 8 per `Weight` | merging: 12 per level and entry, 2 per level and weight block |
 | `in` | 70 | 1 per `Weight` | plus 1 per `Elements` |
-| `intersect` | 50 | 310 per `Elements` | plus 2 per `Weight` |
-| `unique` | 60 | 520 per `Elements` | plus 2 per `Weight` |
+| `intersect` | 50 | 450 per `Elements` | plus 2 per `Weight` |
+| `unique` | 60 | 540 per `Elements` | plus 2 per `Weight` |
 | `slice` | 120 | 7 per `Elements` |  |
 | `reverse` | 55 | 12 per `Elements` |  |
 | `flatten` | 70 | 7 per `Weight` |  |
@@ -934,7 +965,7 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `keccak256` | 150 | 1 per `Weight` |  |
 | `blake2b256` | 115 | 1 per `Weight` |  |
 | `ed25519_verify` | 20000 | 1 per `Weight` |  |
-| `ed25519_verify_strict` | 20000 | 1 per `Weight` |  |
+| `ed25519_verify_strict` | 21000 | 1 per `Weight` |  |
 | `secp256k1_verify` | 7200 | 1 per `Weight` |  |
 | `bip340_verify` | 9000 | 1 per `Weight` |  |
 | `ecrecover` | 32500 |  |  |

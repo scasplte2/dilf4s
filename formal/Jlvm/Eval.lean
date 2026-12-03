@@ -74,7 +74,7 @@ def rates : String → List (Nat × SizeUnit)
 
 /-- A callback's per-element charge on its collection. -/
 def perElement : String → Nat
-  | "map" => 15
+  | "map" => 18
   | "all" => 8
   | _ => 0
 

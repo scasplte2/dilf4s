@@ -13,7 +13,7 @@ package xyz.kd5ujc.core.bloom
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalValue, Cbor, WireProjection}
 import xyz.kd5ujc.core.hash.{Digest, DomainTag, Hasher, TaggedHash}
 
 import scodec.bits.{BitVector, ByteVector}
@@ -46,6 +46,19 @@ object BloomError {
   final case class ByteLength(expected: Int, actual: Long) extends BloomError
   case object InvalidFields extends BloomError
   case object InvalidShape extends BloomError
+
+  /**
+   * The wire view (bloom-errors.cddl), one exhaustive match: a mismatch's parameters by their bits and hash counts.
+   */
+  given WireProjection[BloomError, xyz.kd5ujc.models.bloom_errors.BloomError] = {
+    case InvalidBits(actual, minimum, maximum) => xyz.kd5ujc.models.bloom_errors.BloomError.InvalidBits(actual, minimum, maximum)
+    case InvalidHashes(actual, maximum)        => xyz.kd5ujc.models.bloom_errors.BloomError.InvalidHashes(actual, maximum)
+    case Mismatch(left, right) =>
+      xyz.kd5ujc.models.bloom_errors.BloomError.Mismatch(left.bits, left.hashes, right.bits, right.hashes)
+    case ByteLength(expected, actual) => xyz.kd5ujc.models.bloom_errors.BloomError.ByteLength(expected, actual)
+    case InvalidFields                => xyz.kd5ujc.models.bloom_errors.BloomError.InvalidFields
+    case InvalidShape                 => xyz.kd5ujc.models.bloom_errors.BloomError.InvalidShape
+  }
 }
 
 /**

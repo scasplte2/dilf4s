@@ -74,7 +74,7 @@ comparisons in `docs/test-vectors/vrf/draft03-corpus` are normative test data.
 
 | Error | Meaning |
 |---|---|
-| Malformed | A key or proof of the wrong length. |
+| Malformed | A key, proof or seed of the wrong length: its subject (`signingKey`, `publicKey`, `proof`, `seed`), the suite's length and the input's. |
 | Rejected: invalid public key | The key does not decode. |
 | Rejected: small-order public key | The key is of small order. |
 | Rejected: invalid `Gamma` | `Gamma` does not decode. |

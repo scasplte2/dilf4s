@@ -74,14 +74,13 @@ func DecodeBuiltStep(v core.Value) (BuiltStep, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeBuiltCopies(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // BuiltValue is `built-value` (shared/schemas/refusal-vectors.cddl).
@@ -692,14 +691,13 @@ func DecodeRefusalMode(v core.Value) (RefusalMode, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeRefusalVariableMode(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // RefusalOutcome is `refusal-outcome` (shared/schemas/refusal-vectors.cddl): a choice of VtRefusal, MerkleRefusal, TrieRefusal, PoseidonRefusal and RefusalOutcomeAccepted, each held by value (a pointer to one is no alternative).
@@ -777,10 +775,9 @@ func DecodeRefusalOutcome(v core.Value) (RefusalOutcome, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 4:
+	default:
 		return RefusalOutcomeAccepted{}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // RefusalUpsert is `refusal-upsert` (shared/schemas/refusal-vectors.cddl).
@@ -994,14 +991,13 @@ func DecodeVtCause(v core.Value) (VtCause, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeVtKeyCause(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // VtKeyCause is `vt-key-cause` (shared/schemas/refusal-vectors.cddl).

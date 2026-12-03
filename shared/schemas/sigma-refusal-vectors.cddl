@@ -15,8 +15,11 @@ sigma-refusal-vectors = {
 
 sigma-refusal = { "name": text, "proposition": hex, "proof": hex, "message": hex, "outcome": sigma-outcome }
 
-; "accepted" (the proof verifies), "rejected" (a well-formed proof that does not), or the SigmaError kind. The
-; proposition is decoded first, then the proof's length, then its responses.
-sigma-outcome = "accepted" / "rejected" / errors.sigma-error-kind
+; "accepted" (the proof verifies), "rejected" (a well-formed proof that does not), or the SigmaError. The proposition
+; is decoded first, then the proof's length, then its responses.
+sigma-outcome = "accepted" / "rejected" / sigma-failure
+
+; A sigma refusal: its kind and every field of it, normative (conformance.md section 2).
+sigma-failure = { "error": errors.sigma-error }
 
 hex = text .regexp "([0-9a-f]{2})*"
