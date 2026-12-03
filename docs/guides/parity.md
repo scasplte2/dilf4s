@@ -203,7 +203,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 | `commits` (5): deltas replayed through a replica | gated | gated, `rs/proofs/tests/versioned.rs:184` | gated, `ts/proofs/test/versioned.test.ts:43` |
 | `proofs` (10): every verification rule of §6 | gated | gated, `rs/proofs/tests/versioned.rs:88` | gated, `ts/proofs/test/versioned.test.ts:103` |
 | `snapshot`: chunks, restore | gated | gated, `rs/proofs/tests/versioned.rs:214` | gated, `ts/proofs/test/versioned.test.ts:58` |
-| `stateKeys` (33), `stateKeyBytes` (8), `namespaces` (8) | gated. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/versioned.rs:274`. Coverage: `:300`. Schema outcome (`TypeMismatch`): `rs/core/tests/conformance.rs:349` | gated, `ts/proofs/test/versioned.test.ts:70`, `:76`, `:80`. Coverage: `:84`. Schema outcome: `ts/core/test/conformance.test.ts:165` |
+| `stateKeys` (33), `stateKeyBytes` (8), `namespaces` (8) | gated. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:169` | gated, `rs/proofs/tests/versioned.rs:274`. Coverage: `:300`. Schema outcome (the whole `TypeMismatch`): `rs/core/tests/conformance.rs:325` | gated, `ts/proofs/test/versioned.test.ts:70`, `:76`, `:80`. Coverage: `:84`. Schema outcome: `ts/core/test/conformance.test.ts:169` |
 | `versionKeys` (9) | gated | gated, `rs/proofs/tests/versioned.rs:434` | gated, `ts/proofs/test/versioned.test.ts:339` |
 | `versionErrors` (6): full-hex keys at widths 8, 32 and 1024 | gated | gated, `rs/proofs/tests/versioned.rs:499` | gated, `ts/proofs/test/versioned.test.ts:389` |
 
