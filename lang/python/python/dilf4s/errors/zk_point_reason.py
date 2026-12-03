@@ -3,6 +3,8 @@
 Why a BN254 point is invalid: off its curve, then (G2) outside the order-r subgroup.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

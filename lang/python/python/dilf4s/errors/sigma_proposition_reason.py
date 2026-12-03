@@ -6,6 +6,8 @@ the identity; a threshold's k; a connective's children an array within the width
 children are decoded (k within 1..n, a child, the depth).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

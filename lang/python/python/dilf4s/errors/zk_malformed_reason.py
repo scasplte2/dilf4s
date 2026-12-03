@@ -3,6 +3,8 @@
 Why a BN254 input is malformed, in decoding order: each encoding's width, then each coordinate below p.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

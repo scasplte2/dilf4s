@@ -3,6 +3,8 @@
 Why a KES parameter or input is malformed. A height or depth is the caller's integer as given.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

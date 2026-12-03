@@ -3,6 +3,8 @@
 How a KES signing key's parts disagree. A height is that of the subtree where they do (a Cardano depth).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

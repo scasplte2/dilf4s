@@ -5,6 +5,8 @@ width; then, unless they are the 33-zero identity, the prefix, x below the field
 the re-encoding (which no encoding fails once the checks before it pass: a check of the decoder's own result).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

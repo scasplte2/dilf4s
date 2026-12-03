@@ -3,6 +3,8 @@
 Why a Groth16 input is malformed.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

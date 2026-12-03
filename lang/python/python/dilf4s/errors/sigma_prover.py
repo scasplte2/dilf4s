@@ -4,6 +4,8 @@ Why the reference's sigma prover refused to prove (sigma.md section 7; Scala's S
 prover. A node path is the child indices from the root, at most 63 below it.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

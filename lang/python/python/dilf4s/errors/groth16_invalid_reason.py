@@ -3,6 +3,8 @@
 Why a well-formed Groth16 proof is invalid.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 
