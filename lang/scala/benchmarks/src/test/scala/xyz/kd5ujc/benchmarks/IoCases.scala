@@ -1,0 +1,239 @@
+package xyz.kd5ujc.benchmarks
+
+import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
+import xyz.kd5ujc.jlvm._
+import xyz.kd5ujc.numerics.Ratio
+
+import scodec.bits.ByteVector
+
+import GasCases.{GasCase, Work}
+
+/**
+ * Cases for schedule v2's input and result rates (docs/specs/jlvm.md §7, "Inputs and results"): a node's work on an
+ * evaluation's inputs (decoding a canonical encoding, parsing a program's or the data's JSON text, checking that a
+ * rational is in lowest terms, converting a literal's exponent) and on its result (measuring and encoding it). Each case
+ * times one piece of that work against a baseline of the same work on a small or control input, and is charged
+ * schedule v2's charge for the difference at one rate ([[IoCharges.V2]]), so its measured gas over its charge is that
+ * rate's multiple. The group names the rate.
+ */
+object IoCases {
+
+  private val io = IoCharges.V2
+  private val unlimited = Config(limit = GasLimit.Max)
+  private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
+  private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
+  private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
+  private def int(n:                               BigInt): CanonicalValue = get(CanonicalValue.int(n))
+  private def rat(n:                               BigInt, d: BigInt): CanonicalValue = get(CanonicalValue.number(get(Ratio.of(n, d))))
+  private def encoded(v:                           CanonicalValue): ByteVector = get(Cbor.encode(v))
+  private def render(v:                            CanonicalValue): String = get(JsonSurface.render(v))
+  private def utf8(s:                              String): Long = s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length.toLong
+
+  private val Count = 1 << 18
+  private val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+  /** Every 3-character key over 36 symbols: 46,656 of them. */
+  private val shortKeys: Vector[String] = (for { x <- alphabet; y <- alphabet; z <- alphabet } yield s"$x$y$z").toVector
+
+  /** `n` arrays each nesting `depth` arrays around an integer. */
+  private def chains(n: Int, depth: Int): CanonicalValue =
+    a(Vector.fill(n)((1 to depth).foldLeft[CanonicalValue](CInt(0))((v, _) => a(Vector(v)))))
+
+  /** Ordinary values a node decodes, parses or encodes, about 2^18 bytes or more each: no rational, no exponent. */
+  private lazy val ordinary: List[(String, CanonicalValue)] = List(
+    "a map of 46,656 3-character keys"                   -> get(CanonicalValue.map(shortKeys.map(_ -> CInt(0)))),
+    "a map of 1024 keys sharing a 1024-character prefix" -> GasCases.prefixedMap(1024, 1024),
+    "262,144 empty arrays"                               -> a(Vector.fill(Count)(EmptyArray)),
+    "262,144 empty maps"                                 -> a(Vector.fill(Count)(EmptyMap)),
+    "262,144 empty texts"                                -> a(Vector.fill(Count)(t(""))),
+    "262,144 nulls"                                      -> a(Vector.fill(Count)(CNull)),
+    "262,144 small integers"                             -> a(Vector.tabulate(Count)(i => CInt((i % 24).toLong))),
+    "65,536 64-bit integers"                             -> a(Vector.tabulate(1 << 16)(i => CInt(Long.MaxValue - i))),
+    "512 4096-bit integers"                              -> a(Vector.tabulate(512)(i => int(GasCases.word(4096, i + 1)))),
+    "1024 chains of 250 nested arrays"                   -> chains(1024, 250),
+    "1 MiB of text"                                      -> t("a" * (1 << 20)),
+    "1 MiB of bytes"                                     -> CBytes(ByteVector.fill(1L << 20)(0x5a))
+  )
+
+  /** `decode data`: a value's canonical encoding decoded, against the empty array's. */
+  private def decodings: List[GasCase] = {
+    val base = encoded(EmptyArray)
+    ordinary.map {
+      case (name, v) =>
+        val bytes = encoded(v)
+        GasCase(
+          s"decode data: $name",
+          "dataByte",
+          bytes.toHex,
+          base.toHex,
+          "null",
+          io.data(bytes.size - base.size).value,
+          Work.DecodeData
+        )
+    }
+  }
+
+  /** `parse data`: a value's JSON surface text parsed, against `[]`. */
+  private def parsings: List[GasCase] =
+    ordinary.map {
+      case (name, v) =>
+        val text = render(v)
+        GasCase(s"parse data: $name", "dataByte", text, "[]", "null", io.data(utf8(text) - utf8("[]")).value, Work.ParseData)
+    }
+
+  /** Programs within the size bound (`Program.MaxSize`, 2^18), each of one kind of node. */
+  private lazy val programs: List[(String, String)] = {
+    def arr(n:       Int, item: String) = List.fill(n)(item).mkString("[", ",", "]")
+    def chain(depth: Int) = (1 to depth).foldLeft("1")((x, _) => s"""{"!":[$x]}""")
+    List(
+      "100,000 integer literals"                    -> arr(100000, "1"),
+      "40,000 var reads"                            -> arr(40000, """{"var":"x"}"""),
+      "20,000 additions"                            -> arr(20000, """{"+":[1,2]}"""),
+      "a map expression of 32,768 3-character keys" -> shortKeys.take(1 << 15).map(k => s""""$k":1""").mkString("{", ",", "}"),
+      "2000 chains of 100 negations"                -> arr(2000, chain(100))
+    )
+  }
+
+  /** `parse program`: a program's text parsed and compiled, against `1`'s. */
+  private def programTexts: List[GasCase] =
+    programs.map {
+      case (name, text) =>
+        GasCase(s"parse program: $name", "programByte", text, "1", "null", io.program(utf8(text) - utf8("1")).value, Work.ParseProgram)
+    }
+
+  /** `decode program`: a program's canonical form decoded and compiled, against `1`'s. */
+  private def programForms: List[GasCase] = {
+    def form(text: String): ByteVector = get(Parser.parse(text).flatMap(Parser.encode))
+    val base = form("1")
+    programs.map {
+      case (name, text) =>
+        val bytes = form(text)
+        GasCase(
+          s"decode program: $name",
+          "programByte",
+          bytes.toHex,
+          base.toHex,
+          "null",
+          io.program(bytes.size - base.size).value,
+          Work.DecodeProgram
+        )
+    }
+  }
+
+  /** A rational part's encoded width in bytes, as the rational charge reads it: a head argument's, or a bignum's. */
+  private[benchmarks] def width(x: BigInt): Long = {
+    val m = x.abs
+    if (m < 24) 0L
+    else if (m < 256) 1L
+    else if (m < 65536) 2L
+    else if (m < (BigInt(1) << 32)) 4L
+    else if (m < (BigInt(1) << 64)) 8L
+    else (m.bitLength + 7L) / 8L
+  }
+
+  /** The two consecutive Fibonacci numbers whose larger has `bits` bits: the worst case for Euclid's gcd. */
+  private[benchmarks] def fibonacci(bits: Int): (BigInt, BigInt) = {
+    @scala.annotation.tailrec
+    def go(a: BigInt, b: BigInt): (BigInt, BigInt) = if (b.bitLength >= bits) (a, b) else go(b, a + b)
+    val (a, b) = go(BigInt(1), BigInt(1))
+    if (b.bitLength == bits) (b, a) else (a, b - a)
+  }
+
+  /**
+   * `decode rationals`: `n` copies of the rational `p/q` decoded, against the empty array's encoding, as `decode data`
+   * is. The difference is the whole decoding: reading the parts, building them and the lowest-terms check the rational
+   * charge pays for. An upper bound on that work, since `dataByte` also pays for the bytes, and one that holds on
+   * both backends alike (a same-length byte string decodes as a view on the JVM but as a copy in Rust, and integer pairs
+   * build arrays and integers the rationals do not).
+   */
+  private def rationals(name: String, n: Int, p: BigInt, q: BigInt): GasCase = {
+    val r = get(Ratio.of(p, q))
+    val (num, den) = (r.numerator, r.denominator)
+    val bytes = encoded(a(Vector.fill(n)(rat(num, den))))
+    val base = encoded(EmptyArray)
+    GasCase(
+      s"decode rationals: $name",
+      "inputRationalLimbs2",
+      bytes.toHex,
+      base.toHex,
+      "null",
+      (io.rational(width(num), width(den)) * n.toLong).value,
+      Work.DecodeData
+    )
+  }
+
+  private def rationalCases: List[GasCase] = {
+    val (f33219, g33219) = fibonacci(CanonicalValue.MaxRationalBits)
+    val (f4096, g4096) = fibonacci(4096)
+    val (f256, g256) = fibonacci(256)
+    List(
+      rationals("one Fibonacci rational of 33,219-bit parts", 1, f33219, g33219),
+      rationals("one hashed rational of 33,219-bit parts", 1, GasCases.word(33219, 1), GasCases.word(33219, 2)),
+      rationals("64 Fibonacci rationals of 4096-bit parts", 64, f4096, g4096),
+      rationals("4096 Fibonacci rationals of 256-bit parts", 4096, f256, g256),
+      rationals("4096 rationals of 64-bit parts", 4096, (BigInt(1) << 63) + 1, BigInt(1) << 63),
+      rationals("65,536 rationals 1/3", 1 << 16, BigInt(1), BigInt(3))
+    )
+  }
+
+  /**
+   * `parse exponents`: 64 number literals with an exponent of `magnitude` (`literal`, as written), in a program's text
+   * or the data's, against literals of the same length without one: the conversion the exponent rate pays for.
+   */
+  private def exponents(work: Work, literal: String, control: String, magnitude: Long): GasCase = {
+    def text(x: String) = List.fill(64)(x).mkString("[", ",", "]")
+    val (what, quoted) = work match {
+      case Work.ParseProgram => ("program", (x: String) => s"""{"literal":${text(x)}}""")
+      case _                 => ("data", (x: String) => text(x))
+    }
+    GasCase(
+      s"parse $what: 64 literals $literal",
+      "literalExponent",
+      quoted(literal),
+      quoted(control),
+      "null",
+      io.exponents(64L * magnitude).value,
+      work
+    )
+  }
+
+  private def exponentCases: List[GasCase] =
+    List(
+      exponents(Work.ParseProgram, "7e-9999", "1234567", 9999L),
+      exponents(Work.ParseProgram, "7e-999", "123456", 999L),
+      exponents(Work.ParseProgram, "7e-99", "12345", 99L),
+      exponents(Work.ParseProgram, "7e-9", "1234", 9L),
+      exponents(Work.ParseProgram, "8e9999", "123456", 9999L),
+      exponents(Work.ParseData, "7e-9999", "1234567", 9999L)
+    )
+
+  /** `{"let": [[["x1", [a0, a0]]], {"let": [[["x2", [x1, x1]]], ... x<d>]}]}`: the data's `a0`, doubled `d` times. */
+  private def doubled(d: Int): String = {
+    def read(i: Int) = if (i == 0) """{"var":"a0"}""" else s"""{"var":"$$x$i"}"""
+    (d to 1 by -1).foldLeft(read(d))((body, i) => s"""{"let":[[["x$i",[${read(i - 1)},${read(i - 1)}]]],$body]}""")
+  }
+
+  /**
+   * `encode result`: a program's value, measured and encoded as a node returns it, against `null`'s. Its encoded length
+   * is the value's, evaluated here as the harnesses evaluate it.
+   */
+  private def results(jlvm: Jlvm): List[GasCase] = {
+    def result(name: String, program: String, data: CanonicalValue): GasCase = {
+      val value = get(jlvm.evaluate(get(Parser.parse(program)), data, Map.empty, unlimited).result)
+      val bytes = get(Cbor.encodedLengthWithin(value, Cbor.MaxEncodedBytes))
+      GasCase(s"encode result: $name", "resultByte", program, "null", render(data), io.result(bytes - 1L).value, Work.EncodeResult)
+    }
+    val sixty = a(Vector.fill(60)(rat((BigInt(1) << 62) - 1, BigInt(1) << 62)))
+    // 10 doublings encode to 1.3 MB; 15 and 17, the red team's, to 41 MB and 166 MB, within the weight bound
+    List(10, 15, 17).map(d => result(s"60 rationals doubled $d times", doubled(d), get(CanonicalValue.map(Vector("a0" -> sixty))))) ++
+    List(
+      result("an integer doubled 18 times", doubled(18), get(CanonicalValue.map(Vector("a0" -> CInt(0)))))
+    ) ++ ordinary.map {
+      case (name, v) => result(name, """{"var":"a0"}""", get(CanonicalValue.map(Vector("a0" -> v))))
+    }
+  }
+
+  def all(jlvm: Jlvm): List[GasCase] =
+    decodings ++ parsings ++ programTexts ++ programForms ++ rationalCases ++ exponentCases ++ results(jlvm)
+}

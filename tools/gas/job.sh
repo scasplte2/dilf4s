@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# One calibration job: one shape, one backend, on one machine, from a bundle (bundle.sh). It records the machine
-# (environment.txt, cpu-model, libc), checks the shape's exact outcome, and then either measures `processes` processes
-# (measure) or stops there (capacity: whether the JVM evaluates the shape in its heap at all). Each command's exit
+# One calibration job: one shape (a token, shape.py: a deduplication input or a suite of named cases), one backend, on
+# one machine, from a bundle (bundle.sh). It records the machine (environment.txt, cpu-model, libc), checks the shape's
+# exact outcome, and then either measures `processes` processes (measure) or stops there (capacity: whether the JVM
+# evaluates the shape in its heap at all). Each command's exit
 # status and wall time go to status.tsv, the pinned CPU's /proc/stat line before and after each process to stat.tsv,
 # and the JVM's collections to *.gc. A process that fails or times out keeps its output as *.incomplete: it is evidence,
 # never a timing. A check that exits nonzero or lacks its exact rows (status.tsv `check-exact` 1) measures nothing, and
@@ -9,16 +10,22 @@
 # a failed `campaign.py --confirm`. ratios.py's table of the complete processes is summary.tsv; `outcome` is a line
 # for people, which no tool reads.
 #
-# usage: tools/gas/job.sh <bundle> <out> <measure|capacity> <jvm|rust> <kind> <count> <order> <op> <rounds> <processes> <heap GiB>
+# usage: tools/gas/job.sh <bundle> <out> <measure|capacity> <jvm|rust> <shape> <rounds> <processes> <heap GiB>
 #   CPU=<n> pins (default: the last CPU this process may run on); PROCESS_TIMEOUT and CHECK_TIMEOUT bound each command
 #   (seconds); JOB_ID names the job in job.json (default: the out directory's name).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-[[ $# -eq 11 ]] || { sed -n 's/^# usage: //p' "$0" >&2; exit 2; }
+[[ $# -eq 8 ]] || { sed -n 's/^# usage: //p' "$0" >&2; exit 2; }
 bundle=$(realpath "$1")
 out=$(realpath -m "$2")
-mode=$3 backend=$4 kind=$5 count=$6 order=$7 op=$8 rounds=$9 processes=${10} heap=${11}
-case "$mode/$backend" in measure/jvm | measure/rust | capacity/jvm) ;; *) echo "unknown mode/backend $mode/$backend" >&2; exit 2 ;; esac
+mode=$3 backend=$4 shape=$5 rounds=$6 processes=$7 heap=$8
+# the job's commands, bound once from its mode and backend (a closed set): no later step reads their text again
+case "$mode/$backend" in
+  measure/jvm) check_command=jvm_check process_command=jvm_process measuring=1 ;;
+  measure/rust) check_command=rust_check process_command=rust_process measuring=1 ;;
+  capacity/jvm) check_command=jvm_check process_command=none measuring=0 ;;
+  *) echo "unknown mode/backend $mode/$backend" >&2; exit 2 ;;
+esac
 cpu=${CPU:-$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')}
 process_timeout=${PROCESS_TIMEOUT:-18000}
 check_timeout=${CHECK_TIMEOUT:-2400}
@@ -33,7 +40,7 @@ measure_args=("$rounds" '' "$out/cases.tsv" "$heap")
 
 {
   echo "commit $(cat "$bundle/commit")"
-  echo "job $mode $backend $kind $count $order $op rounds=$rounds processes=$processes heap=${heap}g cpu=$cpu"
+  echo "job $mode $backend $shape rounds=$rounds processes=$processes heap=${heap}g cpu=$cpu"
   date -u '+start %Y-%m-%dT%H:%M:%SZ'
   uname -a
   ldd --version | sed -n 1p
@@ -45,11 +52,11 @@ measure_args=("$rounds" '' "$out/cases.tsv" "$heap")
 } > "$out/environment.txt" 2>&1
 awk -F': ' -v c="$cpu" '/^processor/ { p = $2 } /^model name/ && p == c { print $2; exit }' /proc/cpuinfo > "$out/cpu-model"
 getconf GNU_LIBC_VERSION > "$out/libc"
-python3 - "$out/job.json" "${JOB_ID:-$(basename "$out")}" "$mode" "$backend" "$kind" "$count" "$order" "$op" "$rounds" "$processes" "$heap" <<'JOB'
+python3 - "$out/job.json" "${JOB_ID:-$(basename "$out")}" "$mode" "$backend" "$shape" "$rounds" "$processes" "$heap" <<'JOB'
 import json, sys
-path, id, mode, backend, kind, count, order, op, rounds, processes, heap = sys.argv[1:]
-json.dump(dict(id=id, mode=mode, backend=backend, kind=kind, count=int(count), order=order, op=op, rounds=int(rounds),
-               processes=int(processes), heap=int(heap)), open(path, 'w'))
+path, id, mode, backend, shape, rounds, processes, heap = sys.argv[1:]
+json.dump(dict(id=id, mode=mode, backend=backend, shape=shape, rounds=int(rounds), processes=int(processes), heap=int(heap)),
+          open(path, 'w'))
 JOB
 printf 'label\tstatus\tseconds\n' > "$out/status.tsv"
 printf 'label\tcpu\tuser\tnice\tsystem\tidle\tiowait\tirq\tsoftirq\tsteal\n' > "$out/stat.tsv"
@@ -68,46 +75,49 @@ run() {
   return "$status"
 }
 
-python3 "$here/shape.py" "$bundle/all-cases.tsv" "$out/cases.tsv" "$kind" "$count" "$order" "$op"
+python3 "$here/shape.py" "$bundle/all-cases.tsv" "$out/cases.tsv" "$shape"
 
-# the check asserts the exact dedup outcome (first occurrences for unique, true for intersect) and prints one row per
-# case: its exact name, in order, a whole-number charge and `ok`
+# the check asserts the exact dedup outcome (first occurrences for unique, true for intersect) and that every other work
+# completes, and prints one row per case: its exact name, in order, a whole-number charge and `ok`
 checked() {
   awk -F '\t' 'NR == FNR { name[FNR] = $1; n = FNR; next }
     NF != 3 || $1 != name[FNR] || $2 !~ /^-?[0-9]+$/ || $3 != "ok" { bad = 1 }
     END { exit bad || FNR != n }' "$out/cases.tsv" "$1"
 }
-exact=0
-if [[ $backend == jvm ]]; then
+jvm_check() {
   run jvm-check "$check_timeout" "$out/jvm-check.log" "$out/jvm-check.err" \
-    "${jvm[@]}" "-Xlog:gc:file=$out/jvm-check.gc" -cp "$classpath" xyz.kd5ujc.benchmarks.GasRatios check "$out/cases.tsv" || exact=1
-  check=$out/jvm-check.log
-else
-  run rust-check "$check_timeout" "$out/rust-check.log" "$out/rust-check.err" "$bundle/gas_ratios" "$out/cases.tsv" check || exact=1
-  check=$out/rust-check.log
-fi
-checked "$check" || exact=1
+    "${jvm[@]}" "-Xlog:gc:file=$out/jvm-check.gc" -cp "$classpath" xyz.kd5ujc.benchmarks.GasRatios check "$out/cases.tsv"
+}
+rust_check() {
+  run rust-check "$check_timeout" "$out/rust-check.log" "$out/rust-check.err" "$bundle/gas_ratios" "$out/cases.tsv" check
+}
+# jvm_process <i> and rust_process <i>: a failed or timed-out process keeps its output as *.incomplete
+jvm_process() {
+  run "jvm-$1" "$process_timeout" "$out/jvm-$1.tsv" "$out/jvm-$1.err" \
+    "${jvm[@]}" "-Xlog:gc:file=$out/jvm-$1.gc" -cp "$classpath" xyz.kd5ujc.benchmarks.GasRatios measure "${measure_args[@]}" ||
+    mv "$out/jvm-$1.tsv" "$out/jvm-$1.incomplete"
+}
+rust_process() {
+  run "rust-$1" "$process_timeout" "$out/rust-$1.tsv" "$out/rust-$1.err" "$bundle/gas_ratios" "$out/cases.tsv" "$rounds" ||
+    mv "$out/rust-$1.tsv" "$out/rust-$1.incomplete"
+}
+exact=0
+"$check_command" || exact=1
+checked "$out/$backend-check.log" || exact=1
 printf 'check-exact\t%s\t0.0\n' "$exact" >> "$out/status.tsv"
 if ((exact != 0)); then
   echo "check failed: no timings" | tee "$out/outcome"
   # a capacity job's failed check is its result; a measuring job's is a failure
-  [[ $mode == capacity ]] && exit 0 || exit 1
+  exit "$measuring"
 fi
-if [[ $mode == capacity ]]; then
+if ((measuring == 0)); then
   echo "check passed in ${heap} GiB" | tee "$out/outcome"
   exit 0
 fi
 
 for ((i = 1; i <= processes; i++)); do
   stat "before-$i"
-  if [[ $backend == jvm ]]; then
-    run "jvm-$i" "$process_timeout" "$out/jvm-$i.tsv" "$out/jvm-$i.err" \
-      "${jvm[@]}" "-Xlog:gc:file=$out/jvm-$i.gc" -cp "$classpath" xyz.kd5ujc.benchmarks.GasRatios measure "${measure_args[@]}" ||
-      mv "$out/jvm-$i.tsv" "$out/jvm-$i.incomplete"
-  else
-    run "rust-$i" "$process_timeout" "$out/rust-$i.tsv" "$out/rust-$i.err" "$bundle/gas_ratios" "$out/cases.tsv" "$rounds" ||
-      mv "$out/rust-$i.tsv" "$out/rust-$i.incomplete"
-  fi
+  "$process_command" "$i"
   stat "after-$i"
 done
 complete=("$out/$backend"-*.tsv)
