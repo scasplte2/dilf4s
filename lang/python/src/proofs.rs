@@ -1258,8 +1258,13 @@ fn java_bits<'py>(obj: &Bound<'py, PyAny>) -> Result<u64, Fail<'py>> {
 
 /// A BN254 scalar field element: an `int` in `[0, r)`, else `NonCanonical` with its bit length.
 fn fr<'py>(obj: &Bound<'py, PyAny>) -> Result<Fr, Fail<'py>> {
+    fr_in_range(obj, bigint(obj, 512)?)
+}
+
+/// [`fr`]'s range check of an `int` already read (`None` when it is wider than 512 bits).
+fn fr_in_range<'py>(obj: &Bound<'py, PyAny>, n: Option<BigInt>) -> Result<Fr, Fail<'py>> {
     let py = obj.py();
-    match bigint(obj, 512)? {
+    match n {
         Some(n) => poseidon::fr_from_int(&n).map_err(poseidon_err(py)),
         None => Err(PoseidonError::NonCanonical { bits: java_bits(obj)? }.refuse(py)),
     }
@@ -1324,7 +1329,8 @@ fn pmt_of<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a PoseidonMerkleProof
 
 #[pymethods]
 impl PyPoseidonProof {
-    /// A proof of a position (below `2**depth`) and its siblings, at most `MAX_DEPTH` of them.
+    /// A proof of a position (below `2**depth`) and its siblings, at most `MAX_DEPTH` of them. The position is refused
+    /// against the siblings' number before any sibling is read as a field element.
     #[staticmethod]
     fn of(position: &Bound<'_, PyAny>, siblings: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = position.py();
@@ -1335,9 +1341,20 @@ impl PyPoseidonProof {
             let Some(p) = p.to_biguint() else {
                 return Err(mismatch(py, "expected a non-negative position"));
             };
+            let position = |depth: usize| {
+                let depth = u64::try_from(depth).unwrap_or(u64::MAX);
+                PoseidonMerkleError::Position { position_bits: p.bits(), depth }.refuse(py)
+            };
             // past MAX_DEPTH siblings Rust refuses the depth whatever they are, so they are refused by their count
-            let s = frs_within(siblings, "the siblings", dilf4s_proofs::poseidon::merkle::MAX_DEPTH)?
-                .map_err(|depth| PoseidonMerkleError::Position { position_bits: p.bits(), depth }.refuse(py))?;
+            let items = items_within(siblings, "the siblings", dilf4s_proofs::poseidon::merkle::MAX_DEPTH)?
+                .map_err(position)?;
+            // each sibling an int (the boundary's type), then the position against their number, an O(1) check, before
+            // any is read as a field element (conformance.md's decoding order)
+            let ints = items.iter().map(|x| bigint(x, 512)).collect::<Result<Vec<_>, _>>()?;
+            if u64::try_from(items.len()).is_ok_and(|d| p.bits() > d) {
+                return Err(position(items.len()));
+            }
+            let s = items.iter().zip(ints).map(|(x, n)| fr_in_range(x, n)).collect::<Result<Vec<_>, _>>()?;
             Ok(Bound::new(py, Self(PoseidonMerkleProof::new(p, s).map_err(pmt_err(py))?))?.into_any())
         })
     }

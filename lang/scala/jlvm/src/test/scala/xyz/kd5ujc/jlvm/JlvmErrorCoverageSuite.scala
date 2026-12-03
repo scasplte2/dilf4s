@@ -54,7 +54,7 @@ object JlvmErrorCoverageSuite extends SimpleIOSuite {
     case _: model.JlvmPoseidonMerkleCause => CryptoCauseKind.PoseidonMerkle
   }
 
-  test("exactly 103 Crypto refusals record the expected cause families") {
+  test("exactly 106 Crypto refusals record the expected cause families") {
     errors.map { es =>
       val caused = es.filter(_.cause.isDefined)
       val expected = Set(
@@ -69,7 +69,7 @@ object JlvmErrorCoverageSuite extends SimpleIOSuite {
       )
       expect
         .same(Set(JlvmErrorKind.Crypto), caused.map(_.error).toSet)
-        .and(expect.same(103, caused.size))
+        .and(expect.same(106, caused.size))
         .and(expect.same(expected, caused.flatMap(_.cause).map(family).toSet))
     }
   }

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use dilf4s_core::Preview;
 use dilf4s_core::generated::codec_errors::NotJson;
-use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
+use dilf4s_core::generated::proofs_errors::{PoseidonError, PoseidonMerkleError};
 use dilf4s_jlvm::{
     ArgumentCount, ArithmeticReason, Config, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit, GasSchedule, Jlvm,
     JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value,
@@ -1420,6 +1420,49 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
         pmt(", 2"),
         refused(PoseidonMerkleError::DepthMismatch { expected: 2, actual: 1 }, Role::Siblings),
         "the program's depth is expected, the path's length is actual"
+    );
+}
+
+#[test]
+fn pmt_verify_refuses_the_index_against_the_depth_before_any_sibling_is_read() {
+    let (one, two) = (format!("0x{}01", "00".repeat(31)), format!("0x{}02", "00".repeat(31)));
+    let not_below_r = r#""0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001""#;
+    let pmt = |index: &str, sibling: &str| {
+        run(&format!(r#"{{"pmt_verify": ["{one}", "{one}", {index}, [{sibling}, "{two}"], 2]}}"#))
+    };
+    let op = Site::JlvmOp(Op::PmtVerify);
+    let position = |position_bits| JlvmError::Crypto {
+        op,
+        reason: CryptoReason::Refused {
+            cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } },
+            role: Role::Index,
+        },
+    };
+    for sibling in [not_below_r, r#""x""#] {
+        assert_eq!(pmt("4", sibling), position(3), "4 is outside [0, 4), before {sibling}");
+        assert_eq!(pmt("-1", sibling), position(0), "-1 is outside [0, 4), before {sibling}");
+    }
+    // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
+    assert_eq!(
+        pmt("3", not_below_r),
+        JlvmError::Crypto {
+            op,
+            reason: CryptoReason::Refused {
+                cause: CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } },
+                role: Role::Sibling(0),
+            },
+        }
+    );
+    assert_eq!(
+        pmt("0", r#""x""#),
+        JlvmError::Type {
+            op,
+            reason: TypeReason::Expected {
+                expected: &[ValueKind::Bytes],
+                actual: ValueKind::Text,
+                role: Role::Sibling(0)
+            },
+        }
     );
 }
 

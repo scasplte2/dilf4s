@@ -212,6 +212,21 @@ describe("each failure carries its typed reason and retained cause", () => {
     expect(longer).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "siblings", cause: mismatch }, message: messageOf(longer), cause: mismatch });
   });
 
+  it("pmt_verify refuses the index against the depth (Position, about the index) before any sibling is read", () => {
+    for (const [name, positionBits] of [
+      ["an index of 4 at depth 2, before a sibling not below r", 3],
+      ["an index of -1 at depth 2, before a sibling that is not a field element", 0],
+    ] as const) {
+      const e = vector(`dilf4s pmt_verify: depth binding: ${name}`);
+      const cause = { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth: 2 } } as const;
+      expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "index", cause }, message: messageOf(e), cause });
+    }
+    // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
+    const sibling = vector("dilf4s pmt_verify: depth binding: a sibling not below r");
+    const nonCanonical = { kind: "Poseidon", error: { kind: "NonCanonical", bits: 254 } } as const;
+    expect(sibling).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: { kind: "Sibling", index: 0 }, cause: nonCanonical }, message: messageOf(sibling), cause: nonCanonical });
+  });
+
   it("map's running result bound is the result's ValueWeight, at map", () => {
     const e = vector("dilf4s map: the body past the result bound is Limit, and no later body runs");
     expect(e).toStrictEqual({ kind: "Limit", reason: { kind: "ValueWeight", where: "map", max: MAX_RESULT_WEIGHT }, message: messageOf(e) });

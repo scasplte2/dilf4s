@@ -69,7 +69,7 @@ function run(c: Case, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3432);
+    expect(vectors.cases).toHaveLength(3435);
     const excluded = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
@@ -97,7 +97,7 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
     }
     expect(failures).toEqual([]);
     expect(excluded).toEqual({ refusal: 237, scope: 2761, longNumber: 36 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(398);
+    expect(checked, "cases rerun on machine-built arguments").toBe(401);
   });
 });
 
@@ -128,6 +128,20 @@ describe("pmt_verify binds the program's depth", () => {
     expect(refusal(pmt(`${lit(root)}, ${lit(root)}, 0, [], 2`)), "the root as a leaf").toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 0 }));
     // the count is checked before any sibling is decoded: a non-canonical sibling on a path of the wrong length
     expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, ["0x${"ff".repeat(32)}"], 2`))).toEqual(merkleCause({ kind: "DepthMismatch", expected: 2, actual: 1 }));
+  });
+
+  it("an index outside [0, 2^depth) is Position, about the index, before any sibling is decoded", () => {
+    const notBelowR = `"0x${poseidon.FR_MODULUS.toString(16).padStart(64, "0")}"`;
+    for (const sibling of [notBelowR, '"x"']) {
+      for (const [index, positionBits] of [["4", 3], ["-1", 0]] as const) {
+        const e = expectErr(pmt(`${lit(root)}, ${lit(leaf)}, ${index}, [${sibling}, ${lit(right)}], 2`).result, `index ${index} before ${sibling}`);
+        const cause = { kind: "PoseidonMerkle", error: { kind: "Position", positionBits, depth: 2 } } as const;
+        expect(e).toStrictEqual({ kind: "Crypto", op: "pmt_verify", reason: { kind: "Refused", role: "index", cause }, message: messageOf(e), cause });
+      }
+    }
+    // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
+    const text = expectErr(pmt(`${lit(root)}, ${lit(leaf)}, 3, ["x", ${lit(right)}], 2`).result, "a text sibling");
+    expect(text).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: { kind: "Sibling", index: 0 } }, message: messageOf(text) });
   });
 
   it("a depth outside 1..256 is Depth, saturated to 64 bits, before the siblings are counted", () => {

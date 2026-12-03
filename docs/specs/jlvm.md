@@ -260,9 +260,10 @@ head's root of the wrong length), or a proof structure's refusal (`proofs-errors
   length and the depth).
 
 It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
-`pmt_verify`'s depth and path length, which are the Poseidon tree's refusals. The proof operations check in the order
-`conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its key,
-prefix or bounds; a Merkle head before its leaf), then the claims' weight, then the proof. A well-formed proof that
+`pmt_verify`'s depth, path length and index, which are the Poseidon tree's refusals. The proof operations check in the
+order `conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its
+key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path length and index before its siblings),
+then the claims' weight, then the proof. A well-formed proof that
 proves something else is `false`, never a cause. The cause is
 **normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
 as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
@@ -541,9 +542,11 @@ an inner node, or the root itself, to the root. It refuses, in order: an argumen
 a root or leaf that is not a 32-byte field element (`Type`, `Crypto`); an index that is not an integer or siblings that
 are not an array (`Type`); a depth that is not an integer (`Type`); a depth outside `1..256` (`Crypto`, cause
 `PoseidonMerkle` `Depth`, named by the nearest 64-bit value); siblings other than `depth` in number (`Crypto`, cause
-`PoseidonMerkle` `DepthMismatch`); a sibling that is not a field element (`Type`, `Crypto`); and an index outside
-`[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`). The depth's range and the count are checked before any
-sibling is read. A path of the right length that does not fold to the root is `false`.
+`PoseidonMerkle` `DepthMismatch`); an index outside `[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`); and
+a sibling that is not a field element (`Type`, `Crypto`). The depth's range, the count and the index's range are the
+arguments' O(1) checks (`conformance.md` §5, "Decoding order", stage 1), so all three come before any sibling is read.
+A decoded `poseidon-merkle-proof` (`zk.md` §4) differs: its position is a field of the untrusted record, checked after
+its siblings (stage 3). A path of the right length that does not fold to the root is `false`.
 
 The BN254 operations and `groth16_verify` run on gnark-crypto, through Besu's native build of the EIP-196/197
 precompiles. It is loaded with the other native backends (`Jlvm.load`), pinned by checksum and vendored
