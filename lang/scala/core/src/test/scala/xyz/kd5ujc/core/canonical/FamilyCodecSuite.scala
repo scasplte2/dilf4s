@@ -216,6 +216,20 @@ object FamilyCodecSuite extends SimpleIOSuite {
       )
   }
 
+  pureTest("a choice of nothing names no names, and a family of no kinds has no cases: the same tags in every SDK") {
+    val values = List(CanonicalValue.CNull, CanonicalValue.CBool(true), txt("a"), int(1), map("kind" -> txt("A")))
+    values.foldLeft(success) { (acc, v) =>
+      acc
+        .and(
+          expect
+            .same(Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaNames))), Codec.selectAlternative[Int](v, Nil, Nil))
+        )
+        .and(
+          expect.same(Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaCases))), CanonicalDecoder.family[Int]().decode(v))
+        )
+    }
+  }
+
   pureTest("a wide end is wider than 128 bits on the wire too") {
     val at128 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(128))
     val at129 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(129))

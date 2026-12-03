@@ -230,14 +230,16 @@ func TestACallersStringIsPreviewedByPreviewOf(t *testing.T) {
 
 // A choice, family or enumeration of no alternatives is the codec's misuse, refused before the value is read.
 func TestAnEmptyChoiceIsAMisuse(t *testing.T) {
+	// the same tags in every SDK: a choice of nothing names no names; a family or an enumeration has no cases
 	names := core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaNames}
-	for _, v := range []core.Value{core.Null(), core.Bool(true), mustJSON(t, `{"kind":"A"}`)} {
+	cases := core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaCases}
+	for _, v := range []core.Value{core.Null(), core.Bool(true), core.Int64(1), mustJSON(t, `{"kind":"A"}`)} {
 		_, err := core.SelectAlternative(v, nil, nil)
 		expectRefusal(t, "a choice of nothing", err, []string{}, names)
 		_, err = core.KindOf(v, nil)
-		expectRefusal(t, "a family of no kinds", err, []string{}, names)
+		expectRefusal(t, "a family of no kinds", err, []string{}, cases)
 		_, err = core.DecodeEnum(v, []int{}, func(c int) core.Int { return core.IntOf(int64(c)) }, "E")
-		expectRefusal(t, "an enumeration of no cases", err, []string{}, core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaCases})
+		expectRefusal(t, "an enumeration of no cases", err, []string{}, cases)
 	}
 }
 

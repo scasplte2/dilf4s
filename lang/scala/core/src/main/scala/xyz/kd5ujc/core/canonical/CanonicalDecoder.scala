@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.canonical
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.models.codec_errors.CodecMisuse
 
 import scodec.bits.ByteVector
 
@@ -119,9 +120,11 @@ object CanonicalDecoder {
   /**
    * An error family's decoder: a map whose `"kind"` is one of `kinds`, read by that kind's decoder. The kind is checked
    * first, cheapest first (a map, the key present, a text, one of the kinds), as the allowed keys depend on it; the
-   * kinds are compared, never hashed.
+   * kinds are compared, never hashed. A family of no kinds is the codec's own misuse (no cases, the same tag in every
+   * SDK), refused before the value is read.
    */
   def family[A](kinds: (String, CanonicalDecoder[A])*): CanonicalDecoder[A] = {
+    case _ if kinds.isEmpty => fail(DecodeReason.Misuse(CodecMisuse.SchemaCases))
     case v @ CMap(entries) =>
       entries.get("kind") match {
         case None => fail(DecodeReason.MissingKey(Preview.of("kind")))

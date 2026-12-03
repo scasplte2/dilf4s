@@ -300,11 +300,14 @@ fn a_choice_expects_the_kinds_of_the_alternatives_it_has() {
 
 #[test]
 fn a_choice_or_family_of_no_alternatives_is_the_codecs_misuse() {
-    let misuse = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaNames }, &[]);
-    for v in [Value::Null, Value::text("a"), value(r#"{"kind":"A"}"#)] {
-        assert_eq!(select_alternative(&v, &[], &[]), Err(misuse.clone()), "before {v:?} is read");
-        assert_eq!(select::<u8>(&v, &[], &[]), Err(misuse.clone()), "before {v:?} is read");
-        assert_eq!(kind_of(&v, &[]), Err(misuse.clone()), "before {v:?} is read");
+    // the same tags in every SDK: a choice of no alternatives names no names, a family or enumeration has no cases
+    let names = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaNames }, &[]);
+    let cases = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaCases }, &[]);
+    for v in [Value::Null, Value::Bool(true), Value::text("a"), Value::int(1), value(r#"{"kind":"A"}"#)] {
+        assert_eq!(select_alternative(&v, &[], &[]), Err(names.clone()), "before {v:?} is read");
+        assert_eq!(select::<u8>(&v, &[], &[]), Err(names.clone()), "before {v:?} is read");
+        assert_eq!(kind_of(&v, &[]), Err(cases.clone()), "before {v:?} is read");
+        assert_eq!(enum_case(&v, &[], "Empty"), Err(cases.clone()), "before {v:?} is read");
     }
 }
 

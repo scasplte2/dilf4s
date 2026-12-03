@@ -135,8 +135,9 @@ export const CanonicalErrorKind: c.Codec<CanonicalErrorKind> = c.union<Canonical
  * `codec-misuse` (`shared/schemas/codec-errors.cddl`).
  *
  * A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
- * is one in every SDK; the rest only TypeScript's and Go's callers can do, as their types do not rule out every
- * argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+ * ("schemaNames") and a family or an enumeration of no cases ("schemaCases") are one in every SDK that can be given
+ * them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do not
+ * rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
  * or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
  * decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
  * is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a

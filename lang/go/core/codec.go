@@ -702,9 +702,9 @@ func SelectAlternative(v Value, records []Keys, texts []string) (int, error) {
 // "kind" present, a text, one of kinds (compared, never hashed). The kind comes before the map's other keys, which
 // the kind's own fields allow.
 func KindOf(v Value, kinds []string) (int, error) {
-	// a family of no kinds is the codec's misuse, refused before the value is read
+	// a family of no kinds is the codec's misuse (no cases, as an empty enumeration's), refused before the value is read
 	if len(kinds) == 0 {
-		return 0, Failure(DecodeReasonMisuse{Misuse: CodecMisuseSchemaNames})
+		return 0, Failure(DecodeReasonMisuse{Misuse: CodecMisuseSchemaCases})
 	}
 	if v.Kind() != KindMap {
 		return 0, expected(v, ValueKindMap)

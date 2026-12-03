@@ -808,6 +808,11 @@ const fn no_alternatives() -> DecodeFailure {
     DecodeFailure::new(DecodeReason::Misuse { misuse: CodecMisuse::SchemaNames })
 }
 
+/// A family or an enumeration of no cases: the codec's own fault, the same tag in every SDK, before any value is read.
+const fn no_cases() -> DecodeFailure {
+    DecodeFailure::new(DecodeReason::Misuse { misuse: CodecMisuse::SchemaCases })
+}
+
 /// Whether a map fits a record alternative: every required key present, and no key outside the allowed ones. The
 /// schema's keys are looked up in the map, and the map's checked against the schema's: nothing is copied.
 fn fits(m: &Map, required: &[&str], all: &[&str]) -> bool {
@@ -837,7 +842,7 @@ fn wrong_kind(value: &Value, records: bool, texts: bool) -> DecodeFailure {
 /// them. A family of no kinds is the codec's misuse, refused before the value is read.
 pub fn kind_of(value: &Value, kinds: &[&str]) -> Result<usize, DecodeFailure> {
     if kinds.is_empty() {
-        return Err(no_alternatives());
+        return Err(no_cases());
     }
     let Value::Map(m) = value else { return Err(expected(ValueKind::Map, value)) };
     match m.get("kind").ok_or_else(|| missing("kind"))? {
@@ -853,6 +858,9 @@ pub fn kind_of(value: &Value, kinds: &[&str]) -> Result<usize, DecodeFailure> {
 /// name and its bit length, never its digits. Only indices of `wires` are returned, so a generated decoder's last case
 /// takes every index past the others.
 pub fn enum_case(value: &Value, wires: &[i128], name: &str) -> Result<usize, DecodeFailure> {
+    if wires.is_empty() {
+        return Err(no_cases());
+    }
     let Value::Int(n) = value else { return Err(expected(ValueKind::Int, value)) };
     // an integer wider than `i128` is no wire: it is compared by failing to convert, never range-checked first
     let held = i128::try_from(n).ok();

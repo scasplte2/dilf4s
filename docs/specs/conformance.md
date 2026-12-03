@@ -306,7 +306,9 @@ as its own map, a preview as `{"head", "length"}`. A decoder checks, cheapest fi
 (`UnknownTextAlternative`, under `kind`); no key outside `"kind"` and that kind's fields (`UnknownKeys`); then the
 fields in schema order. Any choice given a value of a kind it has no alternative of refuses it as `ExpectedType` with
 the kinds it has (`map` when it has record alternatives, `text` when it has text ones): a choice of texts given `true`
-is `ExpectedType{[text], bool}` in every SDK. Scala's emitter writes a native family's body too, as its **wire view** (the view of
+is `ExpectedType{[text], bool}` in every SDK. A choice of no alternatives is the codec's own misuse
+(`Misuse{schemaNames}`), and a family or an enumeration of no cases `Misuse{schemaCases}`, each refused before the
+value is read, in every SDK whose API can be given one (Scala's enumerations are generated, so never empty). Scala's emitter writes a native family's body too, as its **wire view** (the view of
 `xyz.kd5ujc.crypto.kes.KesError` is `xyz.kd5ujc.models.crypto_errors.KesError`), and each native type projects onto its
 view through a `given xyz.kd5ujc.core.canonical.WireProjection[Native, View]`, one exhaustive match, so a native case
 added without its projection does not compile. Scala writes a family's body (a view or a family of its own) only once

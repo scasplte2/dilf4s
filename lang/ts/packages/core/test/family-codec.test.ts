@@ -305,7 +305,8 @@ describe("decode failures carry typed reasons", () => {
     ];
     for (const cause of valid) {
       const given = giving({ kind: "Canonical", cause }).decode(text("a"));
-      expect(given, JSON.stringify(cause, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v))).toEqual(refusal([], { kind: "Canonical", cause }));
+      // the snapshot is the reason's; the cause as given is kept beside it
+      expect(given, JSON.stringify(cause, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v))).toEqual({ ok: false, error: { path: [], reason: { kind: "Canonical", cause }, cause } });
       const copy = given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined;
       expect(copy, "an equal snapshot").toEqual(cause);
       expect(copy, "not the caller's object").not.toBe(cause);
@@ -331,7 +332,10 @@ describe("decode failures carry typed reasons", () => {
     });
     cell.revoke = revoking.revoke;
     const first = giving({ kind: "Canonical", cause: revoking.proxy }).decode(text("a"));
-    expect(first).toEqual(refusal([], { kind: "Canonical", cause: { kind: "UnpairedSurrogate" } }));
+    // the failure keeps the revoked Proxy as its cause: its parts are compared one by one, so no matcher reads the Proxy
+    expect(first.ok ? undefined : first.error.path).toEqual([]);
+    expect(first.ok ? undefined : first.error.reason).toEqual({ kind: "Canonical", cause: { kind: "UnpairedSurrogate" } });
+    expect(first.ok ? false : first.error.cause === (revoking.proxy as unknown), "the cause as given, kept").toBe(true);
     const snapshot = first.ok ? undefined : first.error.reason;
     // compared by identity alone: the revoked Proxy is never handed to a matcher, which would ask it questions
     const same = (snapshot?.kind === "Canonical" ? (snapshot.cause as unknown) : undefined) === (revoking.proxy as unknown);
@@ -348,11 +352,105 @@ describe("decode failures carry typed reasons", () => {
       limit: 256,
     };
     const second = giving({ kind: "Canonical", cause: fickle }).decode(text("a"));
-    expect(second).toEqual(refusal([], { kind: "Canonical", cause: { kind: "DepthExceeded", limit: 256 } }));
+    expect(second.ok ? undefined : second.error.reason).toEqual({ kind: "Canonical", cause: { kind: "DepthExceeded", limit: 256 } });
+    expect(second.ok ? undefined : second.error.cause, "the cause as given, kept, not read").toBe(fickle);
     expect(shown(second)).toBe("<root>: not canonical: DepthExceeded");
     const again = second.ok ? undefined : second.error.reason;
     if (again !== undefined) expect(expectOk(DecodeReason.encode(again), "encodes")).toEqual(map([["kind", text("Canonical")], ["cause", map([["kind", text("DepthExceeded")], ["limit", int(256n)]])]]));
     expect(asked, "the caller's kind read once").toBe(1);
+  });
+
+  it("a hand-made codec's Canonical cause as given is kept beside the snapshot, wherever the failure is placed", () => {
+    class Refused extends Error {
+      readonly kind = "UnpairedSurrogate";
+    }
+    const err = new Refused("from the codec");
+    const L = codec.leaf<string>(
+      (s) => codec.text.encode(s),
+      () => ({ ok: false, error: { path: [], reason: { kind: "Canonical", cause: err } } }) as unknown as Result<string, DecodeFailure>,
+    );
+    const nested = codec.vector(L, 0, null).decode(expectOk(Value.array([text("a")]), "an array"));
+    expect(nested.ok).toBe(false);
+    if (nested.ok) return;
+    const failure = nested.error;
+    expect(failure.path, "placed under its element").toEqual([Preview.of("[0]")]);
+    expect(failure.cause, "the Error as given: its identity, stack and chain").toBe(err);
+    expect(failure.reason, "the snapshot").toEqual({ kind: "Canonical", cause: { kind: "UnpairedSurrogate" } });
+    expect(failure.reason.kind === "Canonical" ? failure.reason.cause : undefined, "not the Error").not.toBe(err);
+    expect(describeFailure(failure), "rendered from the snapshot").toBe("[0]: not canonical: UnpairedSurrogate");
+    expect(expectOk(DecodeReason.encode(failure.reason), "encoded from the snapshot")).toEqual(map([["kind", text("Canonical")], ["cause", map([["kind", text("UnpairedSurrogate")]])]]));
+    // through a reference, a record, and the entry points
+    const inRecord = codec.record<{ readonly x: string }>({ x: codec.required("x", codec.defer(() => L)) }).decode(map([["x", text("a")]]));
+    expect(inRecord.ok ? undefined : inRecord.error.cause, "under a record's field").toBe(err);
+    const top = codec.fromJson(L, '"a"');
+    expect(top.ok ? undefined : top.error.kind === "Decode" ? top.error.error.cause : undefined, "fromJson").toBe(err);
+    // a hand-made codec passing on a failure that holds a cause keeps it
+    const passing = codec.leaf<string>(
+      (s) => codec.text.encode(s),
+      (v) => L.decode(v),
+    );
+    const passed = codec.vector(passing, 0, null).decode(expectOk(Value.array([text("a")]), "an array"));
+    expect(passed.ok ? undefined : passed.error.cause, "passed on").toBe(err);
+    // only a Canonical reason keeps a cause
+    const other = codec.leaf<string>(
+      (s) => codec.text.encode(s),
+      () => ({ ok: false, error: { path: [], reason: { kind: "NoMapAlternative", keys: 1 }, cause: err } }) as unknown as Result<string, DecodeFailure>,
+    ).decode(text("a"));
+    expect(other).toEqual(refusal([], { kind: "NoMapAlternative", keys: 1 }));
+    expect(other.ok ? true : "cause" in other.error, "no cause beside another reason").toBe(false);
+  });
+
+  it("a cause's fields are read in the schema's order, refused at the first not of its type before the next is read", () => {
+    const giving = (reason: unknown): Codec<string> =>
+      codec.leaf<string>(
+        (s) => codec.text.encode(s),
+        () => ({ ok: false, error: { path: [], reason } }) as unknown as Result<string, DecodeFailure>,
+      );
+    const misused = refusal([], { kind: "Misuse", misuse: "notAResult" });
+    let reads = 0;
+    const unsupported = {
+      kind: "Unsupported",
+      offset: -1,
+      get item(): unknown {
+        reads++;
+        return { kind: "NonTextKey" };
+      },
+    };
+    expect(giving({ kind: "Canonical", cause: unsupported }).decode(text("a")), "an Unsupported with a negative offset").toEqual(misused);
+    expect(reads, "its item never read").toBe(0);
+    const syntax = {
+      kind: "JsonSyntax",
+      offset: "3",
+      get reason(): unknown {
+        reads++;
+        return "expectedValue";
+      },
+    };
+    expect(giving({ kind: "Canonical", cause: syntax }).decode(text("a")), "a JsonSyntax with an offset that is text").toEqual(misused);
+    expect(reads, "its reason never read").toBe(0);
+    const length = {
+      kind: "ByteLength",
+      actual: 1.5,
+      get lower(): unknown {
+        reads++;
+        return 0;
+      },
+    };
+    expect(giving(length).decode(text("a")), "a reason's own fields too").toEqual(misused);
+    expect(reads, "its lower never read").toBe(0);
+  });
+
+  it("an empty family or enumeration refuses every value before reading it; an empty choice names no schema", () => {
+    const cases = refusal([], { kind: "Misuse", misuse: "schemaCases" });
+    const family = codec.family<never>("F", {});
+    const enumeration = codec.intEnum<never>("E", []);
+    for (const v of [Value.null, boolValue(true), map([["kind", text("A")]])]) {
+      expect(family.decode(v), "a family of no cases").toEqual(cases);
+      expect(enumeration.decode(v), "an enumeration of no cases").toEqual(cases);
+    }
+    expect(family.encode(undefined as never)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's family has no cases" } });
+    expect(enumeration.encode(undefined as never)).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "the schema's enumeration has no cases" } });
+    expect(codec.union<never>("U", [], []).decode(int(1n)), "a choice of nothing").toEqual(refusal([], { kind: "Misuse", misuse: "schemaNames" }));
   });
 
   it("a hand-made codec's preview must be one a codec writes: Preview.notText is none", () => {
@@ -379,7 +477,7 @@ describe("decode failures carry typed reasons", () => {
     expect(giving({ kind: "Canonical", cause: null }).decode(text("a")), "no cause").toEqual(refusal([], { kind: "Misuse", misuse: "notAResult" }));
     const cause = { kind: "DepthExceeded", limit: 256 };
     const given = giving({ kind: "Canonical", cause }).decode(text("a"));
-    expect(given).toEqual(refusal([], { kind: "Canonical", cause }));
+    expect(given).toEqual({ ok: false, error: { path: [], reason: { kind: "Canonical", cause }, cause } });
     expect(given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined, "a copy, not the cause given").not.toBe(cause);
   });
 

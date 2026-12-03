@@ -11,7 +11,7 @@
 import { bitLengthOf } from "./bigint.js";
 import { plainBytes } from "./bytes.js";
 import { decode as decodeCbor, encode as encodeCbor } from "./cbor.js";
-import { decodeFailure as failure, readReason, type CanonicalError, type CodecMisuse, type DecodeFailure, type DecodeReason, type IntegerBound, type TooLarge, type ValueKind } from "./error.js";
+import { decodeFailure as failure, placed, readReasonGiven, type CanonicalError, type CodecMisuse, type DecodeFailure, type DecodeReason, type IntegerBound, type TooLarge, type ValueKind } from "./error.js";
 import { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
 import { close as closeIterator, isArrayLength, isResult, NOT_A_RESULT, NOT_ITERABLE, open, readStep, type Reader } from "./iterator.js";
 import { parse as parseJson } from "./json.js";
@@ -521,7 +521,9 @@ export function intEnum<L extends string>(name: string, cases: readonly (readonl
   // changes nothing
   const copied = enumCases(cases);
   // the labels are the caller's, as given: the type says they are `L`s
-  return copied === undefined ? refusing(NOT_CASES, "schemaCases") : enumOf(name, copied as readonly (readonly [L, bigint])[]);
+  if (copied === undefined) return refusing(NOT_CASES, "schemaCases");
+  // an enumeration of no cases is no schema's: it refuses every value, before reading it, as cases of the wrong type do
+  return copied.length === 0 ? refusing("the schema's enumeration has no cases", "schemaCases") : enumOf(name, copied as readonly (readonly [L, bigint])[]);
 }
 
 const NOT_CASES = "the schema's enumeration cases are not [label, bigint] pairs";
@@ -861,7 +863,9 @@ export type FamilyCases<F extends { readonly kind: string }> = { readonly [K in 
 export function family<F extends { readonly kind: string }>(name: string, cases: FamilyCases<F>): Codec<F> {
   if (!isString(name)) return refusing(NOT_A_NAME, "schemaName");
   const list = caseList(cases);
-  return list === undefined ? refusing("the schema's family cases are not an object of codecs", "schemaCases") : codecOf({ kind: "family", name, cases: list });
+  if (list === undefined) return refusing("the schema's family cases are not an object of codecs", "schemaCases");
+  // a family of no kinds is no schema's: it refuses every value, before reading it, as one of cases of the wrong type
+  return list.length === 0 ? refusing("the schema's family has no cases", "schemaCases") : codecOf({ kind: "family", name, cases: list });
 }
 
 /** `x`'s own enumerable properties, in their order, each read once as a kind and its codec, or `undefined`. */
@@ -1022,7 +1026,9 @@ function encodedBy(r: unknown): Result<Value, CanonicalError> {
  * {@link encodedBy} for `decode`. A refusal must be a decode failure too, as the walk places it under the containers
  * open: its `reason` a decode reason and its `path` an array of previews, read as `describeFailure` reads one (the
  * length once, each segment once, by index; the reason as `readReason` reads it) into a copy, so what the walk reads is
- * what was checked. Anything else is a decode failure of its own, `CodecMisuse` `notAResult`.
+ * what was checked. Anything else is a decode failure of its own, `Misuse` `notAResult`. A `Canonical` reason's cause as
+ * the codec gave it is kept beside the snapshot, as the failure's `cause`: the failure's own `cause` when it has one
+ * (read once, last), else the reason's.
  */
 function decodedBy(r: unknown): Result<unknown, DecodeFailure> {
   const read = readResult(r);
@@ -1032,16 +1038,19 @@ function decodedBy(r: unknown): Result<unknown, DecodeFailure> {
   if (!isObject(e) || isRevokedProxy(e)) return misuse("notAResult");
   // guarded, as each segment's read: a getter run by an earlier read may have revoked what is read next
   const path: unknown = readGuarded(e, "path");
-  const reason = readReason(readGuarded(e, "reason"));
+  const given = readReasonGiven(readGuarded(e, "reason"));
   const length: unknown = isArrayGuarded(path) ? (path as readonly unknown[]).length : undefined;
-  if (!isArrayLength(length) || reason === undefined) return misuse("notAResult");
+  if (!isArrayLength(length) || given === undefined) return misuse("notAResult");
   const segments: Preview[] = [];
   for (let i = 0; i < length; i++) {
     const p: unknown = readGuarded(path as readonly unknown[], i);
     if (!isPreview(p)) return misuse("notAResult");
     segments.push(p);
   }
-  return err({ path: segments, reason });
+  if (given.reason.kind !== "Canonical") return err({ path: segments, reason: given.reason });
+  const own: unknown = readGuarded(e, "cause");
+  const cause = own === undefined || own === REVOKED ? given.cause : own;
+  return err({ path: segments, reason: given.reason, cause });
 }
 
 /** `r`'s `ok`, then its `value` or `error`, each read once, in a fresh result; `undefined` when `r` is no result. */
@@ -1264,7 +1273,7 @@ function decodeWith(root: Codec<unknown>, value: Value): Result<unknown, DecodeF
     const top = stack.at(-1);
     if (top === undefined) return step.done;
     // a refusal is placed under the parts open, outermost first: its path is built once
-    if (!step.done.ok) return err({ path: [...stack.map((d) => Preview.of(segment(d))), ...step.done.error.path], reason: step.done.error.reason });
+    if (!step.done.ok) return err(placed(step.done.error, [...stack.map((d) => Preview.of(segment(d))), ...step.done.error.path]));
     step = nextDecoding(top, step.done.value, stack);
   }
 }
