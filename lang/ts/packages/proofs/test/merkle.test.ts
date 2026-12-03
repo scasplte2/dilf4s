@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cbor, models, Preview, Value, valueCommitment } from "@kd5ujc/dilf4s-core";
+import { cbor, models, Value, valueCommitment } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle } from "../src/index.js";
 import { bytes, bytesValue, expectErr, expectOk, loadVectors, valueOf, hexOf } from "./vectors.js";
@@ -209,41 +209,19 @@ describe("JLVM merkle_verify", () => {
   });
 });
 
-/** A proof whose field `key` does not decode as its integer range, 0 to 2^63 - 1 (`bits`: -1's are 0, as Java counts them). */
-const fieldRange = (key: string, bits: number): merkle.MerkleError => ({
-  kind: "Encoding",
-  reason: {
-    kind: "Value",
-    cause: { kind: "Decode", reason: { kind: "IntegerRange", bits, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } }, path: [{ kind: "Key", key: Preview.of(key) }], depth: 1 },
-  },
-});
-
-/** Every malformed row's exact refusal, by its name. */
-const MALFORMED: Readonly<Record<string, merkle.MerkleError>> = {
-  "index-equals-size": { kind: "IndexOutOfRange", index: 3n, size: 3n },
-  "index-above-size": { kind: "IndexOutOfRange", index: 9n, size: 3n },
-  "empty-tree": { kind: "IndexOutOfRange", index: 0n, size: 0n },
-  "short-digest": digestWidth({ kind: "Path", index: 0 }, 31),
-  "negative-index": fieldRange("index", 0),
-  "index-2-63": fieldRange("index", 64),
-  "missing-size": undecoded({ kind: "MissingKey", key: Preview.of("size") }),
-  "old-above-new": { kind: "InvalidSizes", oldSize: 5n, newSize: 3n },
-  "old-above-empty": { kind: "InvalidSizes", oldSize: 1n, newSize: 0n },
-  "long-digest": digestWidth({ kind: "Path", index: 0 }, 33),
-  "negative-old": fieldRange("old", 0),
-  "extra-field": undecoded({ kind: "UnknownKeys", count: 1, first: Preview.of("x") }),
-};
-
 describe("merkle_v1.json malformed proofs", () => {
-  it("each is refused at decode with its exact refusal, of the recorded kind", () => {
-    expect(vectors.malformed.map((c) => c.name).sort(), "the rows pinned").toEqual(Object.keys(MALFORMED).sort());
-    for (const c of vectors.malformed) {
+  it("has 12 rows", () => {
+    expect(vectors.malformed.length, "the rows").toBe(12);
+  });
+
+  // each row's error is the reference's refusal, whole (proofs-errors.cddl): compared with this SDK's as it is
+  for (const c of vectors.malformed) {
+    it(`${c.name}: refused at decode, exactly as the row`, () => {
       const proof = valueOf(c.cbor);
       const e = c.kind === "inclusion" ? expectErr(merkle.InclusionProof.decode(tagged, proof), c.name) : expectErr(merkle.ConsistencyProof.decode(tagged, proof), c.name);
-      expect(e.kind, c.name).toBe(c.error);
-      expect(e, c.name).toEqual(MALFORMED[c.name]);
-    }
-  });
+      expect(e, c.name).toEqual(c.error);
+    });
+  }
 });
 
 describe("refusals name a number by its size", () => {

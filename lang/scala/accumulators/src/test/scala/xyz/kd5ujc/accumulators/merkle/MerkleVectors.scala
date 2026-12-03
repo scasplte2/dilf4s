@@ -86,7 +86,7 @@ object MerkleVectors {
   /**
    * Proofs the decoders refuse, with the exact error each gives: an index not below the size is `IndexOutOfRange`, an
    * old size above the new is `InvalidSizes`, and a bad shape or digest is `Encoding`, retaining its cause. The vector
-   * records the error's kind.
+   * records the whole error, projected onto its wire view.
    */
   val malformed: List[(String, MerkleProofKind, CanonicalValue, MerkleError)] = {
     import MerkleProofKind.{Consistency, Inclusion}
@@ -144,7 +144,7 @@ object MerkleVectors {
       "name"  -> name.asJson,
       "kind"  -> kind.wire.asJson,
       "cbor"  -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(proof).toHex.asJson,
-      "error" -> expected.kind.wire.asJson
+      "error" -> ProofFixture.wireJson(expected)
     )
   }
 

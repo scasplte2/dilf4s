@@ -67,7 +67,7 @@ object CanonicalEmitterSuite extends FunSuite {
     val view = Main
       .generate(
         Vector(
-          "store-errors" -> "store-error-kind = \"Closed\" / \"Other\"\nstore-error = { \"kind\": \"Closed\" // \"kind\": \"Other\" }\n"
+          "crypto-errors" -> "key-error-kind = \"Closed\" / \"Other\"\nkey-error = { \"kind\": \"Closed\" // \"kind\": \"Other\" }\n"
         ),
         "p"
       )
@@ -137,11 +137,11 @@ object CanonicalEmitterSuite extends FunSuite {
             ViewProjection.Written,
             ViewProjection.Written,
             ViewProjection.Written,
-            ViewProjection.Pending,
-            ViewProjection.Pending,
-            ViewProjection.Pending,
-            ViewProjection.Pending,
-            ViewProjection.Pending,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
+            ViewProjection.Written,
             ViewProjection.Written
           ),
           NativeErrorFamily.values.toVector.map(_.projection)
@@ -162,14 +162,14 @@ object CanonicalEmitterSuite extends FunSuite {
         expect(
           view.exists(
             _.contains(
-              " * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which does not project onto it yet (some\n" +
+              " * The wire view of the reference's native `xyz.kd5ujc.crypto.keys.KeyError`, which does not project onto it yet (some\n" +
               " * of its nested types do; conformance.md section 6).\n"
             )
           ),
           view.map(identity).fixtureAt("a native family's view, its projection pending")
         )
       )
-      .and(expect(view.exists(_.contains("  lazy val codec: Codec[StoreError] = Codec(")), "a native family's view has its codec (G4)"))
+      .and(expect(view.exists(_.contains("  lazy val codec: Codec[KeyError] = Codec(")), "a native family's view has its codec (G4)"))
       .and(
         expect(
           textual.exists(s => !s.contains("sealed trait StoreError") && s.contains("enum StoreErrorKind")),

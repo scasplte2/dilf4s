@@ -1,16 +1,17 @@
 /**
  * `shared/vectors/refusals_v1.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
- * check, and its outcome compared with the vector's: "accepted", or the refusal's kind and normative fields. Each
- * refusal is also compared whole, typed, with the reference's (`RefusalVectors.scala`, projected to the wire families).
+ * check, and its outcome compared with the vector's: "accepted", or the refusal whole and typed, every field of it
+ * normative (the reference's, `RefusalVectors.scala`, projected to the wire families).
  */
 import { describe, expect, it } from "vitest";
 
-import { digestFromBytes, fromHex, models, Preview, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { digestFromBytes, fromHex, models, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, versioned } from "../src/index.js";
 import { bytes, expectOk, loadVectors, valueOf } from "./vectors.js";
 
 type Case = models.refusalVectors.RefusalCase;
+type Check = models.refusalVectors.RefusalCheck;
 type Outcome = models.refusalVectors.RefusalOutcome;
 
 const vectors = loadVectors("refusals_v1.json", models.refusalVectors.RefusalVectors);
@@ -56,33 +57,26 @@ const trieRan = (r: Checked<trie.TrieError | TypeMismatch>): Ran => (r.ok ? ACCE
 const poseidonRan = (r: Checked<poseidon.PoseidonMerkleError | TypeMismatch>): Ran =>
   r.ok ? ACCEPTED : r.error.kind === "TypeMismatch" ? unexpected(r.error) : { kind: "refused", family: "poseidonMerkle", error: r.error };
 
-/** A versioned-trie refusal as the vectors record it: its kind, the kind it wraps, and its normative fields. */
-function versionedOutcome(e: versioned.VersionedTrieError): Outcome {
-  const segment = e.kind === "Key" && (e.error.kind === "InvalidSegment" || e.error.kind === "SegmentTooLong") ? BigInt(e.error.segment) : undefined;
-  const cause = e.kind === "Trie" ? { trie: e.error.kind } : e.kind === "Key" ? { stateKey: e.error.kind, segment } : undefined;
-  const limit = e.kind === "TooLarge" || e.kind === "TooDeep" ? BigInt(e.limit) : undefined;
-  const depth = e.kind === "TooDeep" ? BigInt(e.depth) : undefined;
-  const component = e.kind === "RootMismatch" ? e.component : undefined;
-  return { versionedTrie: e.kind, cause, limit, depth, component };
-}
-
-/** A refusal as the vectors record it: its family's kind and the normative fields. */
+/**
+ * A refusal as the vectors record it: its family as the one key, holding the SDK's error whole. A native extension of a
+ * family's case (a field the wire family does not have) stays in it, so it equals no row and fails the case.
+ */
 function refusalOutcome(r: Refused): Outcome {
   switch (r.family) {
     case "versionedTrie":
-      return versionedOutcome(r.error);
+      return { versionedTrie: r.error };
     case "merkle":
-      return { merkle: r.error.kind, limit: r.error.kind === "TooLarge" ? BigInt(r.error.limit) : undefined };
+      return { merkle: r.error };
     case "trie":
-      return { trie: r.error.kind, limit: r.error.kind === "TooLarge" ? BigInt(r.error.limit) : undefined };
+      return { trie: r.error };
     case "poseidonMerkle":
-      return { poseidonMerkle: r.error.kind, depth: r.error.kind === "Position" ? BigInt(r.error.depth) : undefined };
+      return { poseidonMerkle: r.error };
   }
 }
 
 /**
- * A case's result as the corpus records it, for the comparison alone: "accepted", or the refusal's projection. A
- * `TypeMismatch` stays whole, which equals no outcome, so the case fails and shows it.
+ * A case's result as the corpus records it: "accepted", or the refusal whole. A `TypeMismatch` stays whole, which
+ * equals no outcome, so the case fails and shows it.
  */
 function outcomeOf(r: Ran): Outcome | TypeMismatch {
   switch (r.kind) {
@@ -229,148 +223,79 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
 
 // ------------------------------------------------------------------ each refusal, whole
 
-const rowNamed = (name: string): Case => {
-  const c = vectors.cases.find((x) => x.name === name);
-  if (c === undefined) throw new Error(`no row ${name}`);
-  return c;
+type Family = Refused["family"];
+
+/** Each check's family (conformance.md section 6): the family every refusal of the check is of. */
+const FAMILY: Readonly<Record<Check, Family>> = {
+  "vt-value": "versionedTrie",
+  "vt-chunk": "versionedTrie",
+  "vt-delta": "versionedTrie",
+  "vt-proof": "versionedTrie",
+  "vt-state": "versionedTrie",
+  "vt-historical": "versionedTrie",
+  "vt-replica": "versionedTrie",
+  "vt-commit": "versionedTrie",
+  "merkle-inclusion": "merkle",
+  "merkle-consistency": "merkle",
+  "merkle-verify": "merkle",
+  "trie-lookup": "trie",
+  "trie-verify": "trie",
+  "trie-prefix-verify": "trie",
+  "poseidon-proof": "poseidonMerkle",
 };
-/** A row's trusted root, as the lowercase hex a refusal names it by. */
-const rootOf = (name: string): string => rowNamed(name).root ?? "";
 
-const WEIGHT_CAP = Number(MAX_PROOF_WEIGHT);
-const SHA256 = "SHA-256";
-const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: SHA256, expected: 32, actual });
-/** The largest version of an 8-byte `Long` key, 2^63 - 1. */
-const LONG_MAX = (1n << 63n) - 1n;
-/** A version key that spells 2^63: one more than a `Long` key decodes. */
-const VERSION_2_63: versioned.VersionedTrieError = { kind: "InvalidVersion", reason: { kind: "EncodedRange", bits: 64, maximum: LONG_MAX } };
-const OVER_WEIGHT: models.codecErrors.DecodeRefusal = { kind: "Decode", reason: { kind: "OverWeight", limit: MAX_PROOF_WEIGHT }, path: [], depth: 0 };
-const key = (k: string): models.codecErrors.PathSegment => ({ kind: "Key", key: Preview.of(k) });
-const index = (i: number): models.codecErrors.PathSegment => ({ kind: "Index", index: i });
+type Refusal = Exclude<Outcome, "accepted">;
 
-const vtRefused = (error: versioned.VersionedTrieError): Refused => ({ kind: "refused", family: "versionedTrie", error });
-const merkleRefused = (error: merkle.MerkleError): Refused => ({ kind: "refused", family: "merkle", error });
-const trieRefused = (error: trie.TrieError): Refused => ({ kind: "refused", family: "trie", error });
-const poseidonRefused = (error: poseidon.PoseidonMerkleError): Refused => ({ kind: "refused", family: "poseidonMerkle", error });
-const merkleWidth = (subject: MerkleSubject, actual: number): Refused => merkleRefused({ kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: width(actual) } });
-const trieRootWidth = (actual: number): Refused => trieRefused({ kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error: width(actual) } });
-const valueTooLarge = vtRefused({ kind: "TooLarge", subject: { kind: "StateValue", key: Preview.of("a/1") }, limit: versioned.MAX_VALUE_BYTES });
+/** A row's outcome by what it is: accepted, or a refusal of its one family. */
+const outcomeKind = (o: Outcome): Family | "accepted" =>
+  o === "accepted" ? "accepted" : "versionedTrie" in o ? "versionedTrie" : "merkle" in o ? "merkle" : "trie" in o ? "trie" : "poseidonMerkle";
+
+/** The hash family's refusal of a SHA-256 digest of `actual` bytes. */
+const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
 
 /**
- * Every refusal row's exact typed error, by its name: the reference's (`RefusalVectors.scala`'s pinned native results,
- * and the reference's checks for the rest), projected to the wire families.
+ * A check's refusal of its trusted root at `actual` bytes, the first thing it reads (cheap checks first, conformance.md
+ * section 5); none for a check that takes no root.
  */
-const EXPECTED: Readonly<Record<string, Refused>> = {
-  "value: 2^20 + 1 bytes, measured to the limit (weight 327,681)": valueTooLarge,
-  "value: weight 2^21 - 1, refused by weight alone": valueTooLarge,
-  "value: a saturated weight (70 doublings)": valueTooLarge,
-  "value: 254 levels deep": vtRefused({ kind: "TooDeep", subject: { kind: "StateValue", key: Preview.of("a/1") }, depth: versioned.MAX_VALUE_DEPTH + 1, limit: versioned.MAX_VALUE_DEPTH }),
-  // a zero byte is the integer 0: the rest are bytes past the item
-  "chunk: 2^22 zero bytes pass the size check and do not decode": vtRefused({ kind: "Malformed", reason: { kind: "Value", cause: { kind: "Canonical", cause: { kind: "TrailingBytes", offset: 1 } } } }),
-  "chunk: 2^22 + 1 zero bytes, refused by size": vtRefused({ kind: "TooLarge", subject: { kind: "SnapshotChunk" }, limit: versioned.MAX_CHUNK_BYTES }),
-  "delta: weight 2^24 + 1, refused before decoding": vtRefused({ kind: "Malformed", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "delta: a saturated weight, refused before decoding": vtRefused({ kind: "Malformed", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "delta: a key the schema pattern accepts but the grammar refuses (a 65-byte segment)": vtRefused({ kind: "Key", error: { kind: "SegmentTooLong", key: Preview.of("x".repeat(65)), segment: 0, limit: versioned.MAX_SEGMENT_LENGTH } }),
-  "proof precedence: head version 2^63, and a trailing top record: the head first": vtRefused(VERSION_2_63),
-  "proof precedence: a trailing top record, and an at version 2^63: the top first": vtRefused({ kind: "Trie", error: { kind: "Encoding", reason: { kind: "TrailingRecords" } } }),
-  "proof precedence: an at version 2^63, and a trailing history record: at first": vtRefused(VERSION_2_63),
-  "proof precedence: head version 2^63, and a 31-byte state root in the head: v first": vtRefused(VERSION_2_63),
-  "delta precedence: a 31-byte parent root, and head version 2^63: the parent first": vtRefused({ kind: "Malformed", reason: { kind: "InvalidDigest", subject: "encoded", error: width(31) } }),
-  "delta precedence: head version 2^63, and an upserted key the grammar refuses: the head first": vtRefused(VERSION_2_63),
-  "proof precedence: head version 2^63, and a top that is not an array: the shape first": vtRefused({
-    kind: "Malformed",
-    reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["array"], actual: "int" }, path: [key("top")], depth: 1 } },
-  }),
-  "delta precedence: head version 2^63, and upserts that are not an array: the shape first": vtRefused({
-    kind: "Malformed",
-    reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["array"], actual: "int" }, path: [key("upserts")], depth: 1 } },
-  }),
-  "chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first": vtRefused({
-    kind: "Malformed",
-    reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "ExpectedType", expected: ["bytes"], actual: "int" }, path: [key("history"), index(0), key("s")], depth: 3 } },
-  }),
-  "chunk precedence: a history version 2^63 with a 31-byte state root: v first": vtRefused(VERSION_2_63),
-  "proof: a top trie with a trailing record": vtRefused({ kind: "Trie", error: { kind: "Encoding", reason: { kind: "TrailingRecords" } } }),
-  "proof: an at version no version key decodes (2^63)": vtRefused(VERSION_2_63),
-  "proof: a saturated weight, refused before decoding": vtRefused({ kind: "Malformed", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "state: against another root": vtRefused({ kind: "RootMismatch", component: "root", expected: { kind: "Digest", hex: rootOf("state: against another root") }, computed: rootOf("state: a/1 at the head") }),
-  "state: precedence: an at version 2^63, against a 31-byte root: the root first": vtRefused({ kind: "Malformed", reason: { kind: "InvalidDigest", subject: "root", error: width(31) } }),
-  "state: a/2, behind a stub of a proof of a/1": vtRefused({ kind: "NotCovered", query: { kind: "Key", key: Preview.of("a/2") } }),
-  "historical: version 3 was never committed": vtRefused({ kind: "UnknownVersion", version: "0000000000000003" }),
-  "replica: the first delta, then version 1 again": vtRefused({ kind: "VersionNotIncreasing", head: "0000000000000001", next: "0000000000000001" }),
-  "merkle inclusion: against another root": merkleRefused({ kind: "RootMismatch", expected: rootOf("merkle inclusion: against another root"), computed: rootOf("merkle inclusion: leaf 0 of 3") }),
-  "merkle inclusion: a path one digest short": merkleRefused({ kind: "InvalidProof", reason: { kind: "PathTooShort", proof: "inclusion" } }),
-  "merkle inclusion: precedence: a path one digest short, against another root: the path first": merkleRefused({ kind: "InvalidProof", reason: { kind: "PathTooShort", proof: "inclusion" } }),
-  "merkle inclusion: precedence: an index not below the size, and a 31-byte path digest: the path first": merkleWidth({ kind: "Path", index: 0 }, 31),
-  "merkle inclusion: precedence: a path one digest short, against a 31-byte root: the root first": merkleWidth({ kind: "Root" }, 31),
-  "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first": merkleWidth({ kind: "LeafHash" }, 31),
-  "merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first": merkleWidth({ kind: "Root" }, 33),
-  "merkle inclusion: a path of 508400 digests, over the weight cap": merkleRefused({ kind: "Encoding", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "merkle consistency: a saturated weight": merkleRefused({ kind: "Encoding", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first": merkleWidth({ kind: "OldRoot" }, 31),
-  "merkle consistency: precedence: a 31-byte old root, and a 33-byte new root: the old root first": merkleWidth({ kind: "OldRoot" }, 31),
-  "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first": merkleWidth({ kind: "NewRoot" }, 33),
-  "trie: against another root": trieRefused({ kind: "RootMismatch", expected: rootOf("trie: against another root"), computed: rootOf("trie: key 0x01") }),
-  "trie: key 0x02, behind a stub": trieRefused({ kind: "NotCovered", query: "key" }),
-  "trie: a two-byte key in a fixed(1) trie": trieRefused({ kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 1, actual: 2 } }),
-  "trie: a saturated weight": trieRefused({ kind: "Encoding", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "trie: precedence: a proof invalid for the mode, against another root: the structure first": trieRefused({ kind: "InvalidProof", reason: { kind: "LeafEnd", bit: 8n, mode: { kind: "Fixed", bytes: 2 } } }),
-  "trie: precedence: a proof invalid for the mode, against a 31-byte root: the root first": trieRootWidth(31),
-  "trie: precedence: a saturated weight, against a 33-byte root: the root first": trieRootWidth(33),
-  "poseidon: position 4 of depth 2": poseidonRefused({ kind: "Position", positionBits: 3, depth: 2 }),
-  "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first": poseidonRefused({
-    kind: "Encoding",
-    reason: {
-      kind: "Value",
-      cause: {
-        kind: "Decode",
-        // r - 1 is past 128 bits: the bound is held by its sign and bit length
-        reason: { kind: "IntegerRange", bits: 254, lower: { kind: "Exact", value: 0n }, upper: { kind: "Wide", negative: false, bits: 254 } },
-        path: [key("siblings"), index(1)],
-        depth: 2,
-      },
-    },
-  }),
-  "poseidon: a saturated weight": poseidonRefused({ kind: "Encoding", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "trie prefix verify: an entry with an empty key and a null value: the null is refused first": trieRefused({ kind: "Encoding", reason: { kind: "NullEntryValue" } }),
-  "merkle verify: a leaf of weight 2^24 + 1, refused before it is hashed": merkleRefused({ kind: "TooLarge", limit: WEIGHT_CAP }),
-  "merkle verify: a leaf of saturated weight": merkleRefused({ kind: "TooLarge", limit: WEIGHT_CAP }),
-  "merkle verify: a leaf over the cap with a 31-byte root: the head is checked first": merkleWidth({ kind: "Root" }, 31),
-  "merkle verify: a leaf over the cap with a 33-byte root: the head is checked first": merkleWidth({ kind: "Root" }, 33),
-  "trie verify: a value of weight 2^24 + 1, refused before it is hashed": trieRefused({ kind: "TooLarge", limit: WEIGHT_CAP }),
-  "trie verify: precedence: a claim over the cap with a 31-byte root: the root first": trieRootWidth(31),
-  "trie verify: a 31-byte root, with no claim to refuse first": trieRootWidth(31),
-  "trie verify: precedence: a claim over the cap with a 33-byte root: the root first": trieRootWidth(33),
-  "trie verify: a 33-byte root, with no claim to refuse first": trieRootWidth(33),
-  "trie verify: precedence: a two-byte key in a fixed(1) trie, with a 31-byte root: the root first": trieRootWidth(31),
-  "trie verify: precedence: a two-byte key in a fixed(1) trie, and a claim over the cap: the key first": trieRefused({ kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 1, actual: 2 } }),
-  "trie verify: precedence: a saturated weight, against a 31-byte root: the root first": trieRootWidth(31),
-  "trie prefix verify: values of 2^23 and 2^23 + 1, each under the cap, together over it": trieRefused({ kind: "TooLarge", limit: WEIGHT_CAP }),
-  "trie prefix verify: precedence: values together over the cap, against a 31-byte root: the root first": trieRootWidth(31),
-  "trie prefix verify: precedence: an entry with a null value, against a 33-byte root: the root first": trieRootWidth(33),
-  "commit: a batch whose delta would weigh 2^24 + 1, refused before anything is written": vtRefused({ kind: "TooLarge", subject: { kind: "Delta" }, limit: WEIGHT_CAP }),
-};
+function rootRefusal(check: Check, actual: number): Refusal | undefined {
+  const error = width(actual);
+  switch (check) {
+    case "vt-state":
+    case "vt-historical":
+      return { versionedTrie: { kind: "Malformed", reason: { kind: "InvalidDigest", subject: "root", error } } };
+    case "merkle-inclusion":
+    case "merkle-verify":
+      return { merkle: { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error } } };
+    case "merkle-consistency":
+      return { merkle: { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "NewRoot" }, error } } };
+    case "trie-lookup":
+    case "trie-verify":
+    case "trie-prefix-verify":
+      return { trie: { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error } } };
+    case "vt-value":
+    case "vt-chunk":
+    case "vt-delta":
+    case "vt-proof":
+    case "vt-replica":
+    case "vt-commit":
+    case "poseidon-proof":
+      return undefined;
+  }
+}
 
 describe("refusals_v1.json", { timeout: 120_000 }, () => {
-  it("has a case for every check", () => {
+  it("has 80 cases over every check: 14 accepted, and 28, 16, 19 and 3 refusals of each family", () => {
     expect(vectors.cases.length, "the corpus's cases").toBe(80);
-    expect(new Set(vectors.cases.map((c) => c.check)).size).toBe(15);
+    expect(new Set(vectors.cases.map((c) => c.check)), "the checks").toEqual(new Set(Object.keys(FAMILY)));
+    const counts = new Map<Family | "accepted", number>();
+    for (const c of vectors.cases) counts.set(outcomeKind(c.outcome), (counts.get(outcomeKind(c.outcome)) ?? 0) + 1);
+    expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 14, versionedTrie: 28, merkle: 16, trie: 19, poseidonMerkle: 3 });
   });
-
-  it("pins exactly the corpus's refusal rows, whole", () => {
-    const refusals = vectors.cases.filter((c) => c.outcome !== "accepted").map((c) => c.name);
-    expect(Object.keys(EXPECTED).sort(), "the rows pinned").toEqual([...refusals].sort());
-  });
-
 
   for (const c of vectors.cases) {
     it(c.name, () => {
       const start = performance.now();
-      const got = run(c);
-      expect(outcomeOf(got), "the vector's outcome").toEqual(c.outcome);
-      if (c.outcome !== "accepted") {
-        expect(got, "the refusal").toEqual(EXPECTED[c.name]);
-      }
+      expect(outcomeOf(run(c)), "the row's outcome, whole").toEqual(c.outcome);
       expect(performance.now() - start, "bounded work").toBeLessThan(20_000);
     });
   }
@@ -379,15 +304,16 @@ describe("refusals_v1.json", { timeout: 120_000 }, () => {
   // is (first, before the proof is decoded), so each precedence a short root pins holds for a long one too, even one
   // too long to copy
   it("each precedence pinned with a 31-byte root holds with a 33-byte root and with a 64 MiB shared one, uncopied", () => {
-    const pinned = vectors.cases.filter((c) => c.name.includes("31-byte root"));
+    const pinned = vectors.cases.filter((c) => c.root !== undefined && bytes(c.root).length === 31);
     expect(new Set(pinned.map((c) => c.check)), "the checks pinning it").toEqual(new Set(["merkle-inclusion", "trie-lookup", "trie-verify", "trie-prefix-verify", "merkle-verify", "vt-state"]));
     expect(pinned.length, "the cases pinning it").toBe(9);
     const huge = new Uint8Array(new SharedArrayBuffer(64 << 20));
     for (const c of pinned) {
+      expect(c.outcome, `${c.name}: the row refuses its root`).toEqual(rootRefusal(c.check, 31));
       const long = Uint8Array.from([...bytes(c.root ?? ""), 0, 0]);
-      expect(outcomeOf(run(c, long)), `${c.name}, 33 bytes`).toEqual(c.outcome);
+      expect(outcomeOf(run(c, long)), `${c.name}, 33 bytes`).toEqual(rootRefusal(c.check, 33));
       const before = process.memoryUsage().arrayBuffers;
-      expect(outcomeOf(run(c, huge)), `${c.name}, 64 MiB`).toEqual(c.outcome);
+      expect(outcomeOf(run(c, huge)), `${c.name}, 64 MiB`).toEqual(rootRefusal(c.check, huge.length));
       expect(process.memoryUsage().arrayBuffers - before, `${c.name}: the 64 MiB root was not copied`).toBeLessThan(1 << 20);
     }
   });
@@ -396,8 +322,9 @@ describe("refusals_v1.json", { timeout: 120_000 }, () => {
 /**
  * The gate of conformance.md section 6, total over each family's generated kinds: a `Record` keyed by the kind union,
  * so a kind added to the schema does not compile until it is listed, as pinned by a row or exempt (a kind no input
- * reaches through an SDK's verifier). The rows are refusals_v1.json's (each of its check's family), the `malformed`
- * rows of merkle_v1.json and trie_v1.json, a versioned trie's `Trie` cause, and versioned_trie_v1.json's version errors.
+ * reaches through an SDK's verifier). The rows are refusals_v1.json's (each of its check's family), with the refusal a
+ * versioned trie's `Trie` or `Key` wraps; the `malformed` rows of merkle_v1.json and trie_v1.json; and
+ * versioned_trie_v1.json's version errors and state key outcomes. Every kind is read from a row's whole error.
  */
 describe("every kind of the proof families has a row, or is exempt", () => {
   type Pin = "row" | "exempt";
@@ -444,30 +371,38 @@ describe("every kind of the proof families has a row, or is exempt", () => {
     DepthMismatch: "exempt",
     Encoding: "row",
   };
-  const merkleRows = loadVectors("merkle_v1.json", models.merkleVectors.MerkleVectors).malformed.map((r) => r.error);
-  const trieRows = loadVectors("trie_v1.json", models.trieVectors.TrieVectors).malformed.map((r) => r.error);
-  const versionRows = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors).versionErrors.map((r) => r.outcome.kind);
-  const outcomes = vectors.cases.map((c) => [c.check, c.outcome] as const);
-  const family = (check: string): string => (check.startsWith("vt-") ? "versionedTrie" : check.startsWith("merkle-") ? "merkle" : check.startsWith("trie-") ? "trie" : "poseidonMerkle");
+  const stateKeyKinds: Readonly<Record<versioned.StateKeyError["kind"], Pin>> = {
+    Empty: "row",
+    TooLong: "row",
+    NotUtf8: "row",
+    TooManySegments: "row",
+    InvalidSegment: "row",
+    SegmentTooLong: "row",
+    NamespaceFull: "row",
+  };
+  const vtv = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
+  const merkleRows = loadVectors("merkle_v1.json", models.merkleVectors.MerkleVectors).malformed.map((r) => r.error.kind);
+  const trieRows = loadVectors("trie_v1.json", models.trieVectors.TrieVectors).malformed.map((r) => r.error.kind);
+  const versionRows = vtv.versionErrors.map((r) => r.outcome.kind);
+  const stateKeyRows = [...vtv.stateKeys, ...vtv.stateKeyBytes, ...vtv.namespaces].flatMap((r) => (r.outcome === "accepted" ? [] : [r.outcome.error.kind]));
 
   it("every row is of its check's family", () => {
-    for (const [check, o] of outcomes) if (o !== "accepted") expect(Object.keys(o), check).toContain(family(check));
+    for (const c of vectors.cases) if (c.outcome !== "accepted") expect(outcomeKind(c.outcome), c.name).toBe(FAMILY[c.check]);
   });
 
-  const refused = outcomes.flatMap(([, o]) => (o === "accepted" ? [] : [o]));
-  const vtRows = new Set<string>([...refused.flatMap((o) => ("versionedTrie" in o ? [o.versionedTrie] : [])), ...versionRows]);
-  const merklePinned = new Set<string>([...refused.flatMap((o) => ("merkle" in o ? [o.merkle] : [])), ...merkleRows]);
-  const triePinned = new Set<string>([
-    ...refused.flatMap((o) => ("trie" in o ? [o.trie] : [])),
-    ...refused.flatMap((o) => ("versionedTrie" in o && o.cause !== undefined && "trie" in o.cause ? [o.cause.trie] : [])),
-    ...trieRows,
-  ]);
-  const poseidonPinned = new Set<string>(refused.flatMap((o) => ("poseidonMerkle" in o ? [o.poseidonMerkle] : [])));
+  const refused = vectors.cases.flatMap((c) => (c.outcome === "accepted" ? [] : [c.outcome]));
+  const vtErrors = refused.flatMap((o) => ("versionedTrie" in o ? [o.versionedTrie] : []));
+  const vtRows = new Set<string>([...vtErrors.map((e) => e.kind), ...versionRows]);
+  const merklePinned = new Set<string>([...refused.flatMap((o) => ("merkle" in o ? [o.merkle.kind] : [])), ...merkleRows]);
+  const triePinned = new Set<string>([...refused.flatMap((o) => ("trie" in o ? [o.trie.kind] : [])), ...vtErrors.flatMap((e) => (e.kind === "Trie" ? [e.error.kind] : [])), ...trieRows]);
+  const poseidonPinned = new Set<string>(refused.flatMap((o) => ("poseidonMerkle" in o ? [o.poseidonMerkle.kind] : [])));
+  const stateKeyPinned = new Set<string>([...vtErrors.flatMap((e) => (e.kind === "Key" ? [e.error.kind] : [])), ...stateKeyRows]);
   const families: readonly (readonly [string, Readonly<Record<string, Pin>>, Set<string>])[] = [
     ["versioned trie", vtKinds, vtRows],
     ["merkle", merkleKinds, merklePinned],
     ["trie", trieKinds, triePinned],
     ["poseidon", poseidonKinds, poseidonPinned],
+    ["state key", stateKeyKinds, stateKeyPinned],
   ];
   for (const [name, kinds, rows] of families) {
     it(`${name}: a row exactly for each kind not exempt`, () => {

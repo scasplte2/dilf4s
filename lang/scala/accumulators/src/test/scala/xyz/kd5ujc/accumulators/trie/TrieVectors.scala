@@ -137,7 +137,7 @@ object TrieVectors {
       "mode"  -> modeJson(mode),
       "root"  -> root.hex.asJson,
       "cbor"  -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(proof).toHex.asJson,
-      "error" -> expected.kind.wire.asJson
+      "error" -> ProofFixture.wireJson(expected)
     )
   }
 

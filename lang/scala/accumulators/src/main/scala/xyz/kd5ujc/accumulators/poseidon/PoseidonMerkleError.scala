@@ -1,6 +1,6 @@
 package xyz.kd5ujc.accumulators.poseidon
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, WireProjection}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, WireProjection}
 import xyz.kd5ujc.core.hash.PoseidonError
 import xyz.kd5ujc.models.{proofs_errors => wire}
 
@@ -9,8 +9,7 @@ export xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind
 /**
  * Why a Poseidon Merkle proof or tree operation was refused. The kinds, in order, and the wire fields are
  * `shared/schemas/proofs-errors.cddl`'s; `Encoding` carries a native reason with its typed cause. A caller's position
- * can be any size: it is held by its bit length, never its digits (docs/specs/conformance.md §8); `Position`'s `depth`
- * is normative (§3).
+ * can be any size: it is held by its bit length, never its digits (docs/specs/conformance.md §8).
  */
 enum PoseidonMerkleError {
   case Position(positionBits: Long, depth: Long)
@@ -43,12 +42,32 @@ enum PoseidonMerkleError {
 
 object PoseidonMerkleError {
 
-  /** The wire view of a refused element's subject (proofs-errors.cddl), one exhaustive match. */
+  /**
+   * The wire views of the family and its typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native
+   * case added here does not compile until it projects. A decoder's refusal, the weight cap's included, is the `Value`
+   * it is on the wire.
+   */
   given WireProjection[ElementSubject, wire.PoseidonElementSubject] = {
     case ElementSubject.Sibling(index) => wire.PoseidonElementSubject.Sibling(index.toLong)
     case ElementSubject.Leaf           => wire.PoseidonElementSubject.Leaf
     case ElementSubject.Root           => wire.PoseidonElementSubject.Root
     case ElementSubject.Entry(index)   => wire.PoseidonElementSubject.Entry(index.toLong)
+  }
+
+  given WireProjection[EncodingReason, wire.PoseidonEncodingReason] = {
+    case EncodingReason.Canonical(cause)   => wire.PoseidonEncodingReason.Value(CanonicalWire.refusal(cause))
+    case EncodingReason.Decode(cause)      => wire.PoseidonEncodingReason.Value(CanonicalWire.decodeFailure.wire(cause))
+    case EncodingReason.ProofWeight(limit) => wire.PoseidonEncodingReason.Value(CanonicalWire.overWeight(limit))
+    case EncodingReason.Element(subject, cause) =>
+      wire.PoseidonEncodingReason.Element(WireProjection[ElementSubject, wire.PoseidonElementSubject].wire(subject), cause)
+  }
+
+  given WireProjection[PoseidonMerkleError, wire.PoseidonMerkleError] = {
+    case Position(positionBits, depth)  => wire.PoseidonMerkleError.Position(positionBits, depth)
+    case Depth(depth)                   => wire.PoseidonMerkleError.Depth(depth)
+    case OccupiedPosition(positionBits) => wire.PoseidonMerkleError.OccupiedPosition(positionBits)
+    case Encoding(reason) => wire.PoseidonMerkleError.Encoding(WireProjection[EncodingReason, wire.PoseidonEncodingReason].wire(reason))
+    case DepthMismatch(expected, actual) => wire.PoseidonMerkleError.DepthMismatch(expected, actual)
   }
 
   /** Which field element was refused. */

@@ -176,13 +176,13 @@ state-key-error = {
   "kind": "InvalidSegment",
   ; The key.
   "key": hash.preview,
-  ; The segment's position, from 0 (normative).
+  ; The segment's position, from 0.
   "segment": uint .le 9223372036854775807 //
   ; A segment longer than the limit.
   "kind": "SegmentTooLong",
   ; The key.
   "key": hash.preview,
-  ; The segment's position, from 0 (normative).
+  ; The segment's position, from 0.
   "segment": uint .le 9223372036854775807,
   ; The most characters a segment holds (StateKeyMaxSegmentLength).
   "limit": uint .le 9223372036854775807 //

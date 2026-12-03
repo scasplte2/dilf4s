@@ -117,19 +117,19 @@ export const TrieLookupResult: c.Codec<TrieLookupResult> = c.union<TrieLookupRes
 /**
  * `trie-malformed` (`shared/schemas/trie-vectors.cddl`).
  *
- * A refused proof (canonical CBOR) and the kind of its error (section 4). Decoding refuses, as "Encoding", what a
+ * A refused proof (canonical CBOR) and its error (section 4). Decoding refuses, as "Encoding", what a
  * reader sees without the mode: the record shapes, segment lengths and padding, the branch invariant, the pre-order
  * structure and trailing records. Verification refuses, as "InvalidProof", what the mode decides: where leaves and
  * branch values may end, and the key-length bound. "root" is what the records hash to, so only those rules refuse an
- * "InvalidProof" case; it is the empty root for the "Encoding" cases. "error" is a kind of TrieError
- * (proofs-errors.cddl).
+ * "InvalidProof" case; it is the empty root for the "Encoding" cases. "error" is the whole TrieError
+ * (proofs-errors.cddl), every field of it normative (conformance.md section 2).
  */
 export interface TrieMalformed {
   readonly name: string;
   readonly mode: TrieMode;
   readonly root: Hex;
   readonly cbor: Hex;
-  readonly error: proofsErrors.TrieErrorKind;
+  readonly error: proofsErrors.TrieError;
 }
 
 export const TrieMalformed: c.Codec<TrieMalformed> = c.record<TrieMalformed>({
@@ -137,7 +137,7 @@ export const TrieMalformed: c.Codec<TrieMalformed> = c.record<TrieMalformed>({
   mode: c.required("mode", c.defer(() => TrieMode)),
   root: c.required("root", c.defer(() => Hex)),
   cbor: c.required("cbor", c.defer(() => Hex)),
-  error: c.required("error", c.defer(() => proofsErrors.TrieErrorKind)),
+  error: c.required("error", c.defer(() => proofsErrors.TrieError)),
 });
 
 /** `trie-mode` (`shared/schemas/trie-vectors.cddl`). */

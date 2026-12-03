@@ -948,7 +948,7 @@ export type StateKeyError =
       readonly kind: "InvalidSegment";
       /** The key. */
       readonly key: Preview;
-      /** The segment's position, from 0 (normative). */
+      /** The segment's position, from 0. */
       readonly segment: number;
     }
   /** A segment longer than the limit. */
@@ -956,7 +956,7 @@ export type StateKeyError =
       readonly kind: "SegmentTooLong";
       /** The key. */
       readonly key: Preview;
-      /** The segment's position, from 0 (normative). */
+      /** The segment's position, from 0. */
       readonly segment: number;
       /** The most characters a segment holds (StateKeyMaxSegmentLength). */
       readonly limit: number;

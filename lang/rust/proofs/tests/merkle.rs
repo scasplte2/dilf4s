@@ -17,14 +17,11 @@
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use common::{bytes, load};
-use dilf4s_core::Preview;
 use dilf4s_core::cbor;
 use dilf4s_core::codec::{BigInt, DecodeReason, ValueKind};
 use dilf4s_core::commitment::value_commitment;
-use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound, PathSegment};
+use dilf4s_core::generated::codec_errors::{DecodeRefusal, PathSegment};
 use dilf4s_core::generated::merkle_vectors::{MerkleProofKind, MerkleVectors};
 use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
 use dilf4s_core::value::Value;
@@ -59,11 +56,6 @@ fn digest_width(subject: MerkleDigestSubject, actual: u64) -> MerkleError {
 fn undecodable(reason: DecodeReason, path: Vec<PathSegment>) -> MerkleError {
     let depth = u64::try_from(path.len()).unwrap();
     encoding(MerkleEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path, depth } })
-}
-
-/// A path step into the map key `k`.
-fn key(k: &str) -> PathSegment {
-    PathSegment::Key { key: Preview::of(k) }
 }
 
 /// A head's size past the tree-index range, `2^63` or more: 64 bits.
@@ -393,45 +385,39 @@ fn heads_decode_from_values() {
     assert_eq!(merkle::head_root(MerkleHead::NewHead), MerkleDigestSubject::NewRoot);
 }
 
-/// Every `malformed` row: the decoder refuses it exactly as the reference does (`MerkleVectors.scala`), with the kind
-/// the vectors record.
+/// The `malformed` rows, by name, in order.
+const MALFORMED: [&str; 12] = [
+    "index-equals-size",
+    "index-above-size",
+    "empty-tree",
+    "short-digest",
+    "negative-index",
+    "index-2-63",
+    "missing-size",
+    "old-above-new",
+    "old-above-empty",
+    "long-digest",
+    "negative-old",
+    "extra-field",
+];
+
+/// Every `malformed` row: the decoder refuses it exactly as the row records it, the reference's whole refusal
+/// (`MerkleVectors.scala`).
 #[test]
 fn malformed_vectors() {
     let v: MerkleVectors = load("merkle_v1.json");
-    // a tree index or size outside 0..2^63 - 1 is the schema's refusal at its field, by the integer's bit length
-    let tree_index = |field: &str, bits| {
-        let bound = |n: i64| Some(IntegerBound::Exact { value: BigInt::from(n) });
-        undecodable(DecodeReason::IntegerRange { bits, lower: bound(0), upper: bound(i64::MAX) }, vec![key(field)])
-    };
-    let path_digest = |actual| digest_width(MerkleDigestSubject::Path { index: 0 }, actual);
-    let expected: BTreeMap<&str, MerkleError> = BTreeMap::from([
-        ("index-equals-size", MerkleError::IndexOutOfRange { index: 3, size: 3 }),
-        ("index-above-size", MerkleError::IndexOutOfRange { index: 9, size: 3 }),
-        ("empty-tree", MerkleError::IndexOutOfRange { index: 0, size: 0 }),
-        ("short-digest", path_digest(31)),
-        ("negative-index", tree_index("index", 0)),
-        ("index-2-63", tree_index("index", 64)),
-        ("missing-size", undecodable(DecodeReason::MissingKey { key: Preview::of("size") }, vec![])),
-        ("old-above-new", MerkleError::InvalidSizes { old_size: 5, new_size: 3 }),
-        ("old-above-empty", MerkleError::InvalidSizes { old_size: 1, new_size: 0 }),
-        ("long-digest", path_digest(33)),
-        ("negative-old", tree_index("old", 0)),
-        ("extra-field", undecodable(DecodeReason::UnknownKeys { count: 1, first: Preview::of("x") }, vec![])),
-    ]);
     assert_eq!(
-        v.malformed.iter().map(|c| c.name.as_str()).collect::<BTreeSet<_>>(),
-        expected.keys().copied().collect(),
-        "every malformed row has its refusal, and no other"
+        v.malformed.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+        MALFORMED,
+        "the malformed rows, and no other"
     );
-    assert_eq!(v.malformed.len(), expected.len(), "no row repeats a name");
     for c in &v.malformed {
         let proof = value(&c.cbor);
         let refused = match c.kind {
             MerkleProofKind::Inclusion => InclusionProof::<H>::from_value(&proof).map(|_| ()),
             MerkleProofKind::Consistency => ConsistencyProof::<H>::from_value(&proof).map(|_| ()),
         };
-        assert_eq!(refused, Err(expected[c.name.as_str()].clone()), "{}", c.name);
-        assert_eq!(refused.map_err(|e| e.kind()), Err(c.error), "{}: the row's kind", c.name);
+        assert_eq!(refused, Err(c.error.clone()), "{}: the row's whole refusal", c.name);
     }
 }
 

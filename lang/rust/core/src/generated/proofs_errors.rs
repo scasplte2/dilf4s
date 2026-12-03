@@ -373,7 +373,7 @@ pub enum MerkleError {
     },
     /// A claimed leaf heavier than the limit, refused before it is hashed.
     TooLarge {
-        /// The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+        /// The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
         limit: u64,
     },
 }
@@ -1173,9 +1173,9 @@ impl core::fmt::Display for PoseidonErrorKind {
 pub enum PoseidonMerkleError {
     /// A position outside `\[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
     Position {
-        /// The position's bit length, never the position, whose size the caller chose: informative.
+        /// The position's bit length, never the position, whose size the caller chose.
         position_bits: u64,
-        /// The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3).
+        /// The depth: the number of siblings, or the tree's depth.
         depth: u64,
     },
     /// A tree depth outside 1 to PoseidonMaxDepth.
@@ -1195,9 +1195,9 @@ pub enum PoseidonMerkleError {
     },
     /// A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
     DepthMismatch {
-        /// The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+        /// The verifier's depth, in 1 to PoseidonMaxDepth.
         expected: u64,
-        /// The proof's number of siblings: normative.
+        /// The proof's number of siblings.
         actual: u64,
     },
 }
@@ -1748,7 +1748,7 @@ pub enum TrieError {
     /// Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
     /// verifier refuses.
     TooLarge {
-        /// The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+        /// The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
         limit: u64,
     },
 }
@@ -2949,9 +2949,9 @@ pub enum VersionedTrieError {
     Empty,
     /// A commit's or delta's version is not above the head's (and is not an identical re-commit of the head).
     VersionNotIncreasing {
-        /// The head's version key (normative).
+        /// The head's version key.
         head: VersionKeyHex,
-        /// The refused version's key (normative).
+        /// The refused version's key.
         next: VersionKeyHex,
     },
     /// Optimistic concurrency: the caller expected another head (absent: nothing committed).
@@ -2973,12 +2973,12 @@ pub enum VersionedTrieError {
     },
     /// The version was never committed.
     UnknownVersion {
-        /// Its version key (normative).
+        /// Its version key.
         version: VersionKeyHex,
     },
     /// A recomputed root differs from the claimed or trusted one.
     RootMismatch {
-        /// Which root (normative).
+        /// Which root.
         component: VtRootComponent,
         /// The trusted or claimed root (absent: none).
         expected: Option<TrustedRoot>,
@@ -3000,16 +3000,16 @@ pub enum VersionedTrieError {
     TooLarge {
         /// What.
         subject: VtLimitSubject,
-        /// The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
+        /// The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
         limit: u64,
     },
     /// A value nested deeper than every wire format can carry (versioned-trie.md section 4).
     TooDeep {
         /// What.
         subject: VtLimitSubject,
-        /// The value's depth (normative).
+        /// The value's depth.
         depth: u64,
-        /// The limit (normative): MaxValueDepth.
+        /// The limit: MaxValueDepth.
         limit: u64,
     },
     /// The reference store's storage failure.

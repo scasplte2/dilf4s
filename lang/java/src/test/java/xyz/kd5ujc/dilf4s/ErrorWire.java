@@ -32,7 +32,7 @@ import xyz.kd5ujc.dilf4s.error.ZkError;
 final class ErrorWire {
   private ErrorWire() {}
 
-  /** A vector's JSON value as plain Java: maps, lists, texts, booleans and longs. */
+  /** A vector's JSON value as plain Java: maps, lists, texts, booleans, and longs (a {@code BigInteger} past 64 bits). */
   static Object plain(Value v) {
     return switch (v) {
       case Value.Map m -> {
@@ -42,7 +42,7 @@ final class ErrorWire {
       }
       case Value.Array a -> a.items().stream().map(ErrorWire::plain).toList();
       case Value.Text t -> t.value();
-      case Value.Int i -> i.value().longValueExact();
+      case Value.Int i -> ProofErrorWire.integer(i.value());
       case Value.Bool b -> b.value();
       case Value.Null n -> throw new AssertionError("a refusal holds no null");
       case Value.Rational r -> throw new AssertionError("a refusal holds no rational: " + r);

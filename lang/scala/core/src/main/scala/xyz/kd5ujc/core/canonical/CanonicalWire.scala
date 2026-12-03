@@ -112,6 +112,15 @@ object CanonicalWire {
   given decodeFailure: WireProjection[DecodeFailure, wire.DecodeRefusal] = f =>
     wire.DecodeRefusal.Decode(project(f.reason), f.path.iterator.take(DecodeFailure.MaxWirePath).toVector, f.path.size.toLong)
 
+  /** Bytes or JSON text that is not canonical, refused before any value is decoded: `decode-refusal`'s `Canonical`. */
+  def refusal(cause: CanonicalError): wire.DecodeRefusal = wire.DecodeRefusal.Canonical(project(cause))
+
+  /**
+   * A value heavier than `limit` (`ProofInput.MaxProofWeight`), refused from its weight before it is decoded: the
+   * reason `OverWeight` at the root, with no path. A native family holds it as its own case, which projects here.
+   */
+  def overWeight(limit: Long): wire.DecodeRefusal = wire.DecodeRefusal.Decode(wire.DecodeReason.OverWeight(BigInt(limit)), Vector.empty, 0L)
+
   given tooLarge: WireProjection[Cbor.TooLarge, wire.EncodeError] = t => wire.EncodeError.TooLarge(t.limit)
 
   given renderError: WireProjection[CanonicalJson.RenderError, wire.RenderError] = {

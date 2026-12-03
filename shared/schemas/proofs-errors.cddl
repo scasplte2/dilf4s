@@ -56,7 +56,7 @@ merkle-error = {
   "reason": merkle-encoding-reason //
   ; A claimed leaf heavier than the limit, refused before it is hashed.
   "kind": "TooLarge",
-  ; The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+  ; The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
   "limit": uint .le 9223372036854775807
 }
 
@@ -179,7 +179,7 @@ trie-error = {
   ; Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
   ; verifier refuses.
   "kind": "TooLarge",
-  ; The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+  ; The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
   "limit": uint .le 9223372036854775807
 }
 
@@ -355,9 +355,9 @@ poseidon-error-kind = "InputCount" / "NonCanonical"
 poseidon-merkle-error = {
   ; A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
   "kind": "Position",
-  ; The position's bit length, never the position, whose size the caller chose: informative.
+  ; The position's bit length, never the position, whose size the caller chose.
   "positionBits": uint .le 9223372036854775807,
-  ; The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3).
+  ; The depth: the number of siblings, or the tree's depth.
   "depth": uint .le 9223372036854775807 //
   ; A tree depth outside 1 to PoseidonMaxDepth.
   "kind": "Depth",
@@ -373,9 +373,9 @@ poseidon-merkle-error = {
   "reason": poseidon-encoding-reason //
   ; A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
   "kind": "DepthMismatch",
-  ; The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+  ; The verifier's depth, in 1 to PoseidonMaxDepth.
   "expected": uint .le 9223372036854775807,
-  ; The proof's number of siblings: normative.
+  ; The proof's number of siblings.
   "actual": uint .le 9223372036854775807
 }
 
@@ -710,9 +710,9 @@ versioned-trie-error = {
   "kind": "Empty" //
   ; A commit's or delta's version is not above the head's (and is not an identical re-commit of the head).
   "kind": "VersionNotIncreasing",
-  ; The head's version key (normative).
+  ; The head's version key.
   "head": version-key-hex,
-  ; The refused version's key (normative).
+  ; The refused version's key.
   "next": version-key-hex //
   ; Optimistic concurrency: the caller expected another head (absent: nothing committed).
   "kind": "VersionConflict",
@@ -730,11 +730,11 @@ versioned-trie-error = {
   "version": version-key-hex //
   ; The version was never committed.
   "kind": "UnknownVersion",
-  ; Its version key (normative).
+  ; Its version key.
   "version": version-key-hex //
   ; A recomputed root differs from the claimed or trusted one.
   "kind": "RootMismatch",
-  ; Which root (normative).
+  ; Which root.
   "component": vt-root-component,
   ; The trusted or claimed root (absent: none).
   ? "expected": trusted-root,
@@ -753,15 +753,15 @@ versioned-trie-error = {
   "kind": "TooLarge",
   ; What.
   "subject": vt-limit-subject,
-  ; The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
+  ; The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
   "limit": uint .le 9223372036854775807 //
   ; A value nested deeper than every wire format can carry (versioned-trie.md section 4).
   "kind": "TooDeep",
   ; What.
   "subject": vt-limit-subject,
-  ; The value's depth (normative).
+  ; The value's depth.
   "depth": uint .le 9223372036854775807,
-  ; The limit (normative): MaxValueDepth.
+  ; The limit: MaxValueDepth.
   "limit": uint .le 9223372036854775807 //
   ; The reference store's storage failure.
   "kind": "Store",

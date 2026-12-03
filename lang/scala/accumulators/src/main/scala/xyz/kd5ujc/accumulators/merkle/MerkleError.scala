@@ -1,6 +1,6 @@
 package xyz.kd5ujc.accumulators.merkle
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, WireProjection}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
 
 import scodec.bits.ByteVector
@@ -52,9 +52,9 @@ object MerkleError {
   def rootMismatch(expected: ByteVector, computed: ByteVector): MerkleError = RootMismatch(expected.copy, computed.copy)
 
   /**
-   * The wire views of the typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native case added here
-   * does not compile until it projects. The family's own view, whose `Encoding` holds a decoder's refusal, follows once
-   * `decode-refusal` holds no free text.
+   * The wire views of the family and its typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native
+   * case added here does not compile until it projects. A root is named by its hex, a negative head size by its sign and
+   * bit length, and a decoder's refusal, the weight cap's included, as the `Value` it is on the wire.
    */
   given WireProjection[ProofForm, wire.MerkleProofForm] = {
     case ProofForm.Inclusion   => wire.MerkleProofForm.Inclusion
@@ -76,6 +76,25 @@ object MerkleError {
     case DigestSubject.Root              => wire.MerkleDigestSubject.Root
     case DigestSubject.OldRoot           => wire.MerkleDigestSubject.OldRoot
     case DigestSubject.NewRoot           => wire.MerkleDigestSubject.NewRoot
+  }
+
+  given WireProjection[EncodingReason, wire.MerkleEncodingReason] = {
+    case EncodingReason.Canonical(cause) => wire.MerkleEncodingReason.Value(CanonicalWire.refusal(cause))
+    case EncodingReason.Decode(cause)    => wire.MerkleEncodingReason.Value(CanonicalWire.decodeFailure.wire(cause))
+    case EncodingReason.InvalidDigest(subject, cause) =>
+      wire.MerkleEncodingReason.InvalidDigest(WireProjection[DigestSubject, wire.MerkleDigestSubject].wire(subject), cause)
+    case EncodingReason.ProofWeight(limit) => wire.MerkleEncodingReason.Value(CanonicalWire.overWeight(limit))
+    case EncodingReason.HeadSize(head, size) =>
+      wire.MerkleEncodingReason.HeadSize(head, size < 0, BigInt(size).abs.bitLength.toLong)
+  }
+
+  given WireProjection[MerkleError, wire.MerkleError] = {
+    case IndexOutOfRange(index, size)     => wire.MerkleError.IndexOutOfRange(index, size)
+    case InvalidSizes(oldSize, newSize)   => wire.MerkleError.InvalidSizes(oldSize, newSize)
+    case InvalidProof(reason)             => wire.MerkleError.InvalidProof(WireProjection[ProofReason, wire.MerkleProofReason].wire(reason))
+    case RootMismatch(expected, computed) => wire.MerkleError.RootMismatch(expected.toHex, computed.toHex)
+    case Encoding(reason) => wire.MerkleError.Encoding(WireProjection[EncodingReason, wire.MerkleEncodingReason].wire(reason))
+    case TooLarge(limit)  => wire.MerkleError.TooLarge(limit)
   }
 
   /** Which proof a path belongs to. */
