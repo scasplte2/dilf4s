@@ -23,14 +23,13 @@ versioned-trie-vectors = {
 }
 
 ; The default version key (section 2) at its edges. "key" is "version" as 8 unsigned big-endian bytes, the JLVM's
-; int_to_bytes [version, 8]; "outcome" is the version key's, encoding the version and decoding the key alike:
-; "accepted" (versions 0..2^63-1), or refused by its kind.
+; int_to_bytes [version, 8]; "outcome" is the decoding of "key": "accepted" (versions 0..2^63-1, each of which
+; encodes to "key"), or the whole refusal of a key past the cap, by the bit length it spells. No row encodes a version
+; past the cap: the reference's versions are signed 64-bit, so it cannot be given one, and an SDK that can be given
+; one refuses it as ValueRange (its sign and bit length), which that SDK's own tests pin.
 vt-version-key = { "version": uint, "key": hex, "outcome": vt-version-key-outcome }
 
-; "accepted", or the refusal of a version past the cap: InvalidVersion, a versioned-trie refusal with no normative field.
-vt-version-key-outcome = vt-version-key-refusal / "accepted"
-
-vt-version-key-refusal = { "kind": "InvalidVersion" }
+vt-version-key-outcome = vt-invalid-version / "accepted"
 
 ; A refusal that names versions (section 2; conformance.md section 3), each as its version key's full lowercase hex
 ; (proofs-errors.cddl `version-key-hex`): never truncated, at the case's "width" w (1..1024). At width 8 the versions
@@ -61,7 +60,7 @@ vt-version-not-increasing = { "kind": "VersionNotIncreasing", "head": errors.ver
 ; A version the proof shows was never committed.
 vt-unknown-version = { "kind": "UnknownVersion", "version": errors.version-key-hex }
 
-; A version asked that the version key refuses, and why (normative: the whole refusal).
+; A version asked that the version key refuses, and why.
 vt-invalid-version = { "kind": "InvalidVersion", "reason": errors.version-refusal }
 
 ; A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
@@ -79,14 +78,10 @@ vt-state-key-bytes = { "bytes": hex, "outcome": vt-state-key-outcome }
 ; A candidate namespace: a state key that leaves room for one more segment.
 vt-namespace = { "namespace": text, "outcome": vt-state-key-outcome }
 
-; "accepted", or a refusal: its kind, and the segment (from 0) exactly when the kind names one (InvalidSegment,
-; SegmentTooLong).
+; "accepted", or the whole refusal (codec-errors.cddl `state-key-error`; versioned-trie.md section 2).
 vt-state-key-outcome = vt-state-key-refusal / "accepted"
 
-vt-state-key-refusal = { "kind": state-key-error-kind, ? "segment": uint }
-
-; A kind of StateKeyError (codec-errors.cddl; versioned-trie.md section 2).
-state-key-error-kind = codec.state-key-error-kind
+vt-state-key-refusal = { "error": codec.state-key-error }
 
 ; The final commit's snapshot, in chunks of at most "chunkEntries" items: each is the hex of a canonical
 ; versioned-trie-snapshot-chunk. Restoring it into an empty store reproduces "root".

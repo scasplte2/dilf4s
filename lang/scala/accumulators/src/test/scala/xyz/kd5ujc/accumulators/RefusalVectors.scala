@@ -13,29 +13,12 @@ import xyz.kd5ujc.accumulators.versioned.Harness.{attempt, commitAll, fresh, int
 import xyz.kd5ujc.accumulators.versioned._
 import xyz.kd5ujc.core.canonical.BuiltValues.{Built, Pair}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{
-  BuiltValues,
-  CanonicalError,
-  CanonicalValue,
-  DecodeFailure,
-  DecodeReason,
-  IntegerBound,
-  Preview,
-  ValueKind
-}
+import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.{Digest, Fr, HashError, Sha256}
 import xyz.kd5ujc.models.codec_errors.PathSegment
-import xyz.kd5ujc.models.refusal_vectors.{
-  MerkleRefusal,
-  PoseidonRefusal,
-  RefusalCheck,
-  RefusalOutcome,
-  TrieRefusal,
-  VtKeyCause,
-  VtRefusal,
-  VtTrieCause
-}
+import xyz.kd5ujc.models.refusal_vectors.{MerkleRefusal, PoseidonRefusal, RefusalCheck, RefusalOutcome, TrieRefusal, VtRefusal}
+import xyz.kd5ujc.models.{proofs_errors => wire}
 import xyz.kd5ujc.storage.Batch
 
 import io.circe.syntax._
@@ -45,7 +28,7 @@ import weaver.{Expectations, SimpleIOSuite}
 
 /**
  * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v1.json): calls into the verifiers and the
- * versioned trie, each with its outcome, a refusal by kind and normative fields, or "accepted". A case is written as
+ * versioned trie, each with its outcome, a whole typed refusal (its family's wire view), or "accepted". A case is written as
  * JSON first, and its outcome is what [[run]] gives on that JSON, so the reference reads the cases exactly as every
  * SDK's loader does. Heavy inputs are recipes (`BuiltValues`), built with sharing and never encoded here.
  */
@@ -78,68 +61,23 @@ object RefusalVectors {
   // ---------------------------------------------------------------------------------------------------- outcomes
 
   /**
-   * A case's outcome, as the generated model of refusal-vectors.cddl: "accepted", or a refusal by its family and that
-   * family's generated kind, with the fields conformance.md §3 names normative for it.
+   * A case's outcome, as the generated model of refusal-vectors.cddl: "accepted", or a refusal by its family, holding
+   * the native refusal projected whole onto that family's generated wire view (conformance.md §2).
    */
   type Outcome = RefusalOutcome
   val Accepted: Outcome = RefusalOutcome.Accepted
 
-  def outcomeJson(o: Outcome): Json = o match {
-    case RefusalOutcome.Accepted => "accepted".asJson
-    case VtRefusal(k, cause, l, d, c) =>
-      val causeJson = cause.map {
-        case VtTrieCause(t)   => Json.obj("trie" -> Json.fromString(t.wire))
-        case VtKeyCause(k, s) => Json.fromFields(List("stateKey" -> Json.fromString(k.wire)) ++ s.map("segment" -> _.asJson))
-      }
-      Json.fromFields(
-        List("versionedTrie" -> Json.fromString(k.wire)) ++ causeJson.map("cause" -> _) ++ l.map("limit" -> _.asJson) ++ d.map(
-          "depth" -> _.asJson
-        ) ++
-        c.map(x => "component" -> Json.fromString(x.wire))
-      )
-    case MerkleRefusal(k, l)   => Json.fromFields(List("merkle" -> Json.fromString(k.wire)) ++ l.map("limit" -> _.asJson))
-    case TrieRefusal(k, l)     => Json.fromFields(List("trie" -> Json.fromString(k.wire)) ++ l.map("limit" -> _.asJson))
-    case PoseidonRefusal(k, d) => Json.fromFields(List("poseidonMerkle" -> Json.fromString(k.wire)) ++ d.map("depth" -> _.asJson))
-  }
+  /** An outcome as the vector writes it: its generated codec's canonical value, as JSON. */
+  def outcomeJson(o: Outcome): Either[ReadError, Json] =
+    RefusalOutcome.codec.encode(o).flatMap(CanonicalCirce.toCirce).leftMap(ReadError.Canonical(_))
 
-  def versioned(e: VersionedTrieError): Outcome = {
-    val (limit, depth) = e match {
-      case VersionedTrieError.TooLarge(_, limit)       => (Some(BigInt(limit)), None)
-      case VersionedTrieError.TooDeep(_, depth, limit) => (Some(BigInt(limit)), Some(BigInt(depth)))
-      case _                                           => (None, None)
-    }
-    val cause = e match {
-      case VersionedTrieError.Trie(t) => Some(VtTrieCause(t.kind))
-      case VersionedTrieError.Key(k) =>
-        val segment = k match {
-          case StateKeyError.InvalidSegment(_, s)    => Some(BigInt(s))
-          case StateKeyError.SegmentTooLong(_, s, _) => Some(BigInt(s))
-          case _                                     => None
-        }
-        Some(VtKeyCause(k.kind, segment))
-      case _ => None
-    }
-    val component = e match {
-      case VersionedTrieError.RootMismatch(c, _, _) => Some(c)
-      case _                                        => None
-    }
-    VtRefusal(e.kind, cause, limit, depth, component)
-  }
+  def versioned(e: VersionedTrieError): Outcome = VtRefusal(WireProjection[VersionedTrieError, wire.VersionedTrieError].wire(e))
 
-  def merkle(e: MerkleError): Outcome = e match {
-    case MerkleError.TooLarge(limit) => MerkleRefusal(e.kind, Some(BigInt(limit)))
-    case _                           => MerkleRefusal(e.kind, None)
-  }
+  def merkle(e: MerkleError): Outcome = MerkleRefusal(WireProjection[MerkleError, wire.MerkleError].wire(e))
 
-  def trie(e: TrieError): Outcome = e match {
-    case TrieError.TooLarge(limit) => TrieRefusal(e.kind, Some(BigInt(limit)))
-    case _                         => TrieRefusal(e.kind, None)
-  }
+  def trie(e: TrieError): Outcome = TrieRefusal(WireProjection[TrieError, wire.TrieError].wire(e))
 
-  def poseidon(e: PoseidonMerkleError): Outcome = e match {
-    case PoseidonMerkleError.Position(_, depth) => PoseidonRefusal(e.kind, Some(BigInt(depth)))
-    case _                                      => PoseidonRefusal(e.kind, None)
-  }
+  def poseidon(e: PoseidonMerkleError): Outcome = PoseidonRefusal(WireProjection[PoseidonMerkleError, wire.PoseidonMerkleError].wire(e))
 
   private def outcome[E, A](r: Either[E, A])(refused: E => Outcome): Outcome = r.fold(refused, _ => Accepted)
 
@@ -180,7 +118,7 @@ object RefusalVectors {
 
   private val sha256: xyz.kd5ujc.core.hash.HashAlgorithm = xyz.kd5ujc.core.hash.Hasher[Sha256].algorithm
 
-  /** A proof family's own refusal, before the vector projects it to its wire fields. */
+  /** A proof family's own refusal, before the vector projects it onto its family's wire view. */
   enum ProofRefusal {
     case Merkle(error: MerkleError)
     case Trie(error: TrieError)
@@ -1219,7 +1157,8 @@ object RefusalVectors {
     cases
       .flatMap(_.traverse { c =>
         IO.fromEither(checked(c)) >> runIO(c.json.hcursor).flatMap(
-          _.map(o => c.json.deepMerge(Json.obj("outcome" -> outcomeJson(o))))
+          _.flatMap(outcomeJson)
+            .map(o => c.json.deepMerge(Json.obj("outcome" -> o)))
             .leftMap(Failure(c.name, _))
             .liftTo[IO]
         )

@@ -480,23 +480,23 @@ object CanonicalEmitter {
         extends NativeErrorFamily(
           QName("proofs-errors", "merkle-error"),
           "xyz.kd5ujc.accumulators.merkle.MerkleError",
-          ViewProjection.Pending
+          ViewProjection.Written
         )
     case Trie
-        extends NativeErrorFamily(QName("proofs-errors", "trie-error"), "xyz.kd5ujc.accumulators.trie.TrieError", ViewProjection.Pending)
+        extends NativeErrorFamily(QName("proofs-errors", "trie-error"), "xyz.kd5ujc.accumulators.trie.TrieError", ViewProjection.Written)
     case PoseidonMerkle
         extends NativeErrorFamily(
           QName("proofs-errors", "poseidon-merkle-error"),
           "xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError",
-          ViewProjection.Pending
+          ViewProjection.Written
         )
     case VersionedTrie
         extends NativeErrorFamily(
           QName("proofs-errors", "versioned-trie-error"),
           "xyz.kd5ujc.accumulators.versioned.VersionedTrieError",
-          ViewProjection.Pending
+          ViewProjection.Written
         )
-    case Store extends NativeErrorFamily(QName("store-errors", "store-error"), "xyz.kd5ujc.storage.StoreError", ViewProjection.Pending)
+    case Store extends NativeErrorFamily(QName("store-errors", "store-error"), "xyz.kd5ujc.storage.StoreError", ViewProjection.Written)
     case Bloom extends NativeErrorFamily(QName("bloom-errors", "bloom-error"), "xyz.kd5ujc.core.bloom.BloomError", ViewProjection.Written)
   }
 

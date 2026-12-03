@@ -7,7 +7,7 @@ import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleHashing, MerkleTree}
 import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieError, TrieHashing, TrieProofs}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, ValueKind, WireProjection}
 import xyz.kd5ujc.core.hash.{Digest, HashError, Sha256}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.merkle_vectors.{MerkleMalformed, MerkleProofKind}
@@ -20,6 +20,7 @@ import xyz.kd5ujc.models.trie_vectors.{
   TrieRangeListing,
   TrieRangeResult
 }
+import xyz.kd5ujc.models.{proofs_errors => wire}
 
 import io.circe.Json
 import scodec.bits.ByteVector
@@ -89,10 +90,9 @@ object ProofOpsSuite extends IOSuite {
       val emptyRoot = str(f.trie.hcursor.downField("emptyRoot"))
       val merkleRows = get(f.merkle.hcursor.downField("malformed").as[List[Json]])
       val trieRows = get(f.trie.hcursor.downField("malformed").as[List[Json]])
-      // each row's exact refusal is pinned where the vectors are generated (MerkleVectors, TrieVectors); here, that the
-      // JLVM carries the reference's refusal whole, as the Crypto error's cause
+      // each row holds the reference's refusal whole, which the JLVM carries whole as the Crypto error's cause
       val merkle = merkleRows.foldMap { c =>
-        // each row read through the generated codec: its proof kind and error kind are the schema's closed sets
+        // each row read through the generated codec: its proof kind a closed set, its error the whole typed refusal
         val row = get(MerkleMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
         val proof = cbor(row.cbor)
         val (op, reference, r) =
@@ -112,12 +112,12 @@ object ProofOpsSuite extends IOSuite {
           }
         val refusal = reference.swap.toOption
         expect
-          .same(Some(row.error), refusal.map(_.kind))
+          .same(Some(row.error), refusal.map(WireProjection[MerkleError, wire.MerkleError].wire))
           .and(expect.same(refusal.map(merkleRefused(op, _)), Some(r)))
       }
       val trie = trieRows.foldMap { c =>
-        // each row read through the generated codec: an error kind outside the schema's closed set stops the test with
-        // the codec's typed refusal
+        // each row read through the generated codec: an error outside the schema stops the test with the codec's typed
+        // refusal
         val row = get(TrieMalformed.codec.decoder.decode(get(CanonicalJson.parse(c.noSpaces))))
         val md = get(c.hcursor.downField("mode").as[Json])
         val (root, proof) = (hex(row.root), cbor(row.cbor))
@@ -132,7 +132,7 @@ object ProofOpsSuite extends IOSuite {
           _ <- TrieProofs.verify(keyMode(c), d, p)
         } yield ()).swap.toOption
         expect
-          .same(Some(row.error), refusal.map(_.kind))
+          .same(Some(row.error), refusal.map(WireProjection[TrieError, wire.TrieError].wire))
           .and(expect.same(refusal.map(trieRefused(Op.TrieVerify, _)), Some(r)))
       }
       expect

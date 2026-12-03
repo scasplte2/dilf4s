@@ -19,8 +19,8 @@ class Position:
     """A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
 
     Attributes:
-        position_bits: The position's bit length, never the position, whose size the caller chose: informative.
-        depth: The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3).
+        position_bits: The position's bit length, never the position, whose size the caller chose.
+        depth: The depth: the number of siblings, or the tree's depth.
     """
 
     position_bits: int
@@ -73,8 +73,8 @@ class DepthMismatch:
     """A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
 
     Attributes:
-        expected: The verifier's depth, in 1 to PoseidonMaxDepth: normative.
-        actual: The proof's number of siblings: normative.
+        expected: The verifier's depth, in 1 to PoseidonMaxDepth.
+        actual: The proof's number of siblings.
     """
 
     expected: int

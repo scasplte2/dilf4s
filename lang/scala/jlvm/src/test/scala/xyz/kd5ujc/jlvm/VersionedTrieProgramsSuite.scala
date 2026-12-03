@@ -10,8 +10,9 @@ import cats.syntax.all._
 import xyz.kd5ujc.accumulators.trie.TrieError
 import xyz.kd5ujc.accumulators.versioned._
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.{CanonicalJson, CanonicalValue, Cbor}
 import xyz.kd5ujc.core.hash.Sha256
+import xyz.kd5ujc.models.versioned_trie_vectors.{VersionedTrieVectors, VtInvalidVersion, VtVersionKey, VtVersionKeyOutcome}
 import xyz.kd5ujc.storage.{Batch, KeyCodec, RawStore}
 
 import io.circe.Json
@@ -480,21 +481,23 @@ object VersionedTrieProgramsSuite extends IOSuite {
 
   test("versionKeys in versioned_trie_v1.json: the JLVM's int_to_bytes [v, 8] is each key, and its top bit the outcome") { jlvm =>
     IO(new String(Files.readAllBytes(Paths.get("shared", "vectors", "versioned_trie_v1.json")), UTF_8)).map { text =>
-      val rows = get(get(io.circe.parser.parse(text)).hcursor.downField("versionKeys").as[List[Json]])
-      def outcome(r: Json): String = r.hcursor.get[String]("outcome").getOrElse(get(r.hcursor.downField("outcome").get[String]("kind")))
+      // the rows read through the generated codec: each outcome is "accepted" or the key's typed decode refusal
+      val rows = get(VersionedTrieVectors.codec.decoder.decode(get(CanonicalJson.parse(text)))).versionKeys
+      def accepted(r: VtVersionKey): Boolean = r.outcome match {
+        case VtVersionKeyOutcome.Accepted => true
+        case _: VtInvalidVersion          => false
+      }
       // a key whose top bit is set is the refusal's: the version is past 2^63 - 1, and a store never commits it
       val topBitClear = """{"<": [{"bytes_to_int": [{"var": "k"}]}, 9223372036854775808]}"""
-      expect(rows.exists(r => outcome(r) == "InvalidVersion"), "the vectors cross the cap") |+|
-      expect(rows.forall(r => Set("accepted", "InvalidVersion").contains(outcome(r))), "every outcome is accepted or InvalidVersion") |+|
+      expect.same((6, 3), (rows.count(accepted), rows.count(r => !accepted(r)))) |+|
       rows.foldMap { r =>
-        val v = get(r.hcursor.get[BigInt]("version"))
-        val key = ProofFixtures.hex(get(r.hcursor.get[String]("key")))
+        val key = ProofFixtures.hex(r.key)
         expect
           .same(
             Right(CBytes(key)),
-            run(jlvm, """{"int_to_bytes": [{"var": "v"}, 8]}""", "v" -> xyz.kd5ujc.core.canonical.CanonicalGens.int(v))
+            run(jlvm, """{"int_to_bytes": [{"var": "v"}, 8]}""", "v" -> xyz.kd5ujc.core.canonical.CanonicalGens.int(r.version))
           )
-          .and(expect.same(Right(CBool(outcome(r) == "accepted")), run(jlvm, topBitClear, "k" -> CBytes(key))))
+          .and(expect.same(Right(CBool(accepted(r))), run(jlvm, topBitClear, "k" -> CBytes(key))))
       }
     }
   }

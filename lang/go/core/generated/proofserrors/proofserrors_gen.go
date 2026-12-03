@@ -642,7 +642,7 @@ func (e MerkleErrorEncoding) Error() string {
 
 // A claimed leaf heavier than the limit, refused before it is hashed.
 type MerkleErrorTooLarge struct {
-	// The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+	// The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
 	Limit uint64
 }
 
@@ -1714,10 +1714,10 @@ type PoseidonMerkleError interface {
 
 // A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
 type PoseidonMerkleErrorPosition struct {
-	// The position's bit length, never the position, whose size the caller chose: informative.
+	// The position's bit length, never the position, whose size the caller chose.
 	PositionBits uint64
 
-	// The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3).
+	// The depth: the number of siblings, or the tree's depth.
 	Depth uint64
 }
 
@@ -1789,10 +1789,10 @@ func (e PoseidonMerkleErrorEncoding) Error() string {
 
 // A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
 type PoseidonMerkleErrorDepthMismatch struct {
-	// The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+	// The verifier's depth, in 1 to PoseidonMaxDepth.
 	Expected uint64
 
-	// The proof's number of siblings: normative.
+	// The proof's number of siblings.
 	Actual uint64
 }
 
@@ -2700,7 +2700,7 @@ func (e TrieErrorNotCovered) Error() string {
 // Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
 // verifier refuses.
 type TrieErrorTooLarge struct {
-	// The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+	// The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
 	Limit uint64
 }
 
@@ -4396,10 +4396,10 @@ func (VersionedTrieErrorEmpty) Error() string {
 
 // A commit's or delta's version is not above the head's (and is not an identical re-commit of the head).
 type VersionedTrieErrorVersionNotIncreasing struct {
-	// The head's version key (normative).
+	// The head's version key.
 	Head VersionKeyHex
 
-	// The refused version's key (normative).
+	// The refused version's key.
 	Next VersionKeyHex
 }
 
@@ -4474,7 +4474,7 @@ func (e VersionedTrieErrorNotRetained) Error() string {
 
 // The version was never committed.
 type VersionedTrieErrorUnknownVersion struct {
-	// Its version key (normative).
+	// Its version key.
 	Version VersionKeyHex
 }
 
@@ -4492,7 +4492,7 @@ func (e VersionedTrieErrorUnknownVersion) Error() string {
 
 // A recomputed root differs from the claimed or trusted one.
 type VersionedTrieErrorRootMismatch struct {
-	// Which root (normative).
+	// Which root.
 	Component VtRootComponent
 
 	// The trusted or claimed root (absent: none).
@@ -4556,7 +4556,7 @@ type VersionedTrieErrorTooLarge struct {
 	// What.
 	Subject VtLimitSubject
 
-	// The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
+	// The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
 	Limit uint64
 }
 
@@ -4577,10 +4577,10 @@ type VersionedTrieErrorTooDeep struct {
 	// What.
 	Subject VtLimitSubject
 
-	// The value's depth (normative).
+	// The value's depth.
 	Depth uint64
 
-	// The limit (normative): MaxValueDepth.
+	// The limit: MaxValueDepth.
 	Limit uint64
 }
 

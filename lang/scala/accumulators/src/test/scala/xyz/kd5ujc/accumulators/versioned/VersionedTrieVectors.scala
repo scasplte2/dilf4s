@@ -6,10 +6,10 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
+import xyz.kd5ujc.accumulators.ProofFixture
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
 import xyz.kd5ujc.core.canonical._
-import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.{Digest, HashError}
 import xyz.kd5ujc.storage.Batch
 import xyz.kd5ujc.test.unexpected
@@ -80,8 +80,9 @@ object VersionedTrieVectors {
 
   /**
    * The default version key at its edges: `key` is `int_to_bytes [version, 8]` (a JLVM program builds those bytes for
-   * any version below 2^64), and `outcome` is the version key's, encoding and decoding alike: `"accepted"`, or the
-   * refusal's kind. It stops at 2^63 - 1 (section 2).
+   * any version below 2^64), and `outcome` is the key's decoding: `"accepted"` (and the version encodes to the key), or
+   * the whole refusal. It stops at 2^63 - 1 (section 2); a version past it is no `Long`, so the reference never encodes
+   * one.
    */
   val versionKeyCases: List[BigInt] =
     List(
@@ -102,7 +103,7 @@ object VersionedTrieVectors {
     val encoded = Option.when(v.isValidLong)(VersionKey.long.encode(v.toLong))
     require(encoded.forall(_.isRight == decoded.isRight), s"version $v: decoding and encoding disagree")
     require(decoded.forall(d => BigInt(d) == v) && encoded.forall(_.forall(_ == key)), s"version $v: the key does not round-trip")
-    val outcome = decoded.fold(e => Json.obj("kind" -> e.kind.wire.asJson), _ => "accepted".asJson)
+    val outcome = decoded.fold(ProofFixture.wireJson(_), _ => "accepted".asJson)
     encoded match {
       case Some(result) => require(result.swap.toOption.map(_.kind) == decoded.swap.toOption.map(_.kind), s"version $v: the kinds differ")
       case None =>
@@ -220,16 +221,9 @@ object VersionedTrieVectors {
     case other => unexpected(other, "a value an error family holds")
   }
 
-  /** A state-key outcome: "accepted", or the refusal's kind and its normative `segment` (conformance.md \u00a73). */
+  /** A state-key outcome: "accepted", or the whole refusal (conformance.md \u00a72). */
   def keyOutcome(r: Either[StateKeyError, ?]): Json =
-    r.fold(
-      {
-        case e @ StateKeyError.InvalidSegment(_, at)    => Json.obj("kind" -> e.kind.wire.asJson, "segment" -> at.asJson)
-        case e @ StateKeyError.SegmentTooLong(_, at, _) => Json.obj("kind" -> e.kind.wire.asJson, "segment" -> at.asJson)
-        case e                                          => Json.obj("kind" -> e.kind.wire.asJson)
-      },
-      _ => "accepted".asJson
-    )
+    r.fold(e => Json.obj("error" -> ProofFixture.canonicalJson(e)), _ => "accepted".asJson)
 
   private def stateKeyCase(k: String): Json =
     Json.obj(
@@ -317,18 +311,10 @@ object VersionedTrieVectors {
           .toList
     }.flatMap(_.leftMap(e => Failure(Error.Versioned(e))).liftTo[IO])
 
-  /** A version error's outcome as the schema's `vt-version-error`: the refusal and the keys it names, in full. */
+  /** A version error's outcome as the schema's `vt-version-error`: the whole refusal, the keys it names in full. */
   def versionErrorJson(e: VersionedTrieError): Either[Error, Json] = e match {
-    case VersionedTrieError.VersionNotIncreasing(head, next) =>
-      Json.obj("kind" -> "VersionNotIncreasing".asJson, "head" -> head.asJson, "next" -> next.asJson).asRight
-    case VersionedTrieError.UnknownVersion(version) => Json.obj("kind" -> "UnknownVersion".asJson, "version" -> version.asJson).asRight
-    // the whole refusal: its reason as the generated view's canonical JSON
-    case VersionedTrieError.InvalidVersion(reason) =>
-      import VersionedTrieErrorWire.given
-      xyz.kd5ujc.models.proofs_errors.VersionRefusal.codec
-        .encode(WireProjection[VersionRefusal, xyz.kd5ujc.models.proofs_errors.VersionRefusal].wire(reason))
-        .flatMap(CanonicalCirce.toCirce)
-        .bimap(Error.Canonical(_), r => Json.obj("kind" -> "InvalidVersion".asJson, "reason" -> r))
+    case VersionedTrieError.VersionNotIncreasing(_, _) | VersionedTrieError.UnknownVersion(_) | VersionedTrieError.InvalidVersion(_) =>
+      ProofFixture.wireJson(e).asRight
     case other => Error.UnexpectedRefusal(other).asLeft
   }
 

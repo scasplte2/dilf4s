@@ -10,23 +10,23 @@ export const Hex: c.Codec<Hex> = c.matching("([0-9a-f]{2})*");
 /**
  * `merkle-malformed` (`shared/schemas/merkle-vectors.cddl`).
  *
- * A proof (canonical CBOR) the decoder refuses, and the kind of its error: an inclusion index not below the size is
+ * A proof (canonical CBOR) the decoder refuses, and its error: an inclusion index not below the size is
  * "IndexOutOfRange", a consistency proof whose old size exceeds its new size is "InvalidSizes", and a shape the
- * schema refuses, or a path entry that is not a digest, is "Encoding". "error" is a kind of MerkleError
- * (proofs-errors.cddl).
+ * schema refuses, or a path entry that is not a digest, is "Encoding". "error" is the whole MerkleError
+ * (proofs-errors.cddl), every field of it normative (conformance.md section 2).
  */
 export interface MerkleMalformed {
   readonly name: string;
   readonly kind: MerkleProofKind;
   readonly cbor: Hex;
-  readonly error: proofsErrors.MerkleErrorKind;
+  readonly error: proofsErrors.MerkleError;
 }
 
 export const MerkleMalformed: c.Codec<MerkleMalformed> = c.record<MerkleMalformed>({
   name: c.required("name", c.text),
   kind: c.required("kind", c.defer(() => MerkleProofKind)),
   cbor: c.required("cbor", c.defer(() => Hex)),
-  error: c.required("error", c.defer(() => proofsErrors.MerkleErrorKind)),
+  error: c.required("error", c.defer(() => proofsErrors.MerkleError)),
 });
 
 /** `merkle-proof-kind` (`shared/schemas/merkle-vectors.cddl`). */

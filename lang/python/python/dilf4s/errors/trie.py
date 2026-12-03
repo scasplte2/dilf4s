@@ -128,7 +128,7 @@ class TooLarge:
     verifier refuses.
 
     Attributes:
-        limit: The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+        limit: The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
     """
 
     limit: int

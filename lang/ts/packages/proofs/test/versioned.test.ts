@@ -26,14 +26,17 @@ const LONG_MAX = (1n << 63n) - 1n;
 
 const entriesHex = (es: readonly versioned.StateEntry[]): unknown => es.map(([k, h]) => [k.value, hexOf(h)]);
 
-/** A state-key outcome as the vectors record it: "accepted", or the kind and its normative segment. */
+/** A state-key outcome as the vectors record it: "accepted", or the refusal whole. */
 function keyOutcome(r: { readonly ok: true } | { readonly ok: false; readonly error: versioned.StateKeyError | TypeMismatch }): models.versionedTrieVectors.VtStateKeyOutcome {
   if (r.ok) return "accepted";
   const e = r.error;
   // a vector's key is text, so its parse is never a TypeMismatch: one fails the case, its reason shown
   if (e.kind === "TypeMismatch") return expect.unreachable(`a TypeMismatch: ${describeSchemaReason(e.reason)}`);
-  return e.kind === "InvalidSegment" || e.kind === "SegmentTooLong" ? { kind: e.kind, segment: BigInt(e.segment) } : { kind: e.kind };
+  return { error: e };
 }
+
+/** A section's rows and how many of them are refused. */
+const tally = (rows: readonly { readonly outcome: unknown }[]): { readonly rows: number; readonly refused: number } => ({ rows: rows.length, refused: rows.filter((c) => c.outcome !== "accepted").length });
 
 describe("versioned_trie_v1.json", () => {
   it("the empty state root", () => {
@@ -77,8 +80,14 @@ describe("versioned_trie_v1.json", () => {
     expect(expectOk(replica.get(key("oracle/a/b")), "get")).toEqual(expectOk(Value.text("a"), "text"));
   });
 
+  it("has 33 state keys (25 refused), 8 state key byte strings (6 refused) and 8 namespaces (5 refused)", () => {
+    expect(tally(vectors.stateKeys), "stateKeys").toEqual({ rows: 33, refused: 25 });
+    expect(tally(vectors.stateKeyBytes), "stateKeyBytes").toEqual({ rows: 8, refused: 6 });
+    expect(tally(vectors.namespaces), "namespaces").toEqual({ rows: 8, refused: 5 });
+  });
+
   it.each(vectors.stateKeys.map((c) => [JSON.stringify(c.key).slice(0, 40), c] as const))("state key %s", (_, c) => {
-    expect(keyOutcome(versioned.StateKey.parse(c.key)), "the grammar with its limits").toEqual(c.outcome);
+    expect(keyOutcome(versioned.StateKey.parse(c.key)), "the grammar with its limits, the refusal whole").toEqual(c.outcome);
     // the schema pattern's typed encoder: accepted, or its whole refusal as the row holds it (decoded through the
     // generated codec of codec-errors.cddl), compared with this SDK's own
     const encoded = models.versionedTrie.StateKey.encode(c.key);
@@ -89,16 +98,16 @@ describe("versioned_trie_v1.json", () => {
   });
 
   it.each(vectors.stateKeyBytes.map((c) => [c.bytes.slice(0, 40), c] as const))("state key bytes %s", (_, c) => {
-    expect(keyOutcome(versioned.StateKey.fromBytes(bytes(c.bytes)))).toEqual(c.outcome);
+    expect(keyOutcome(versioned.StateKey.fromBytes(bytes(c.bytes))), "the refusal whole").toEqual(c.outcome);
   });
 
   it.each(vectors.namespaces.map((c) => [JSON.stringify(c.namespace).slice(0, 40), c] as const))("namespace %s", (_, c) => {
-    expect(keyOutcome(versioned.StateNamespace.parse(c.namespace))).toEqual(c.outcome);
+    expect(keyOutcome(versioned.StateNamespace.parse(c.namespace)), "the refusal whole").toEqual(c.outcome);
   });
 
   it("coverage (conformance.md section 6): every StateKeyError kind has a row", () => {
     // a Record over the SDK's kinds: a kind added to StateKeyError does not compile until it is listed here
-    const coverage: Record<versioned.StateKeyError["kind"], models.versionedTrieVectors.StateKeyErrorKind> = {
+    const coverage: Record<versioned.StateKeyError["kind"], models.codecErrors.StateKeyErrorKind> = {
       Empty: "Empty",
       TooLong: "TooLong",
       NotUtf8: "NotUtf8",
@@ -108,10 +117,10 @@ describe("versioned_trie_v1.json", () => {
       NamespaceFull: "NamespaceFull",
     };
     // and every kind the schema names is one of the SDK's
-    const toSdk = (k: models.versionedTrieVectors.StateKeyErrorKind): versioned.StateKeyError["kind"] => k;
+    const toSdk = (k: models.codecErrors.StateKeyErrorKind): versioned.StateKeyError["kind"] => k;
     expect(toSdk("NamespaceFull")).toBe("NamespaceFull");
     const outcomes = [...vectors.stateKeys, ...vectors.stateKeyBytes, ...vectors.namespaces].map((c) => c.outcome);
-    const pinned = new Set<string>(outcomes.flatMap((o) => (o === "accepted" ? [] : [o.kind])));
+    const pinned = new Set<string>(outcomes.flatMap((o) => (o === "accepted" ? [] : [o.error.kind])));
     expect(Object.values(coverage).filter((k) => !pinned.has(k))).toEqual([]);
   });
 
@@ -457,24 +466,24 @@ describe("snapshots and replicas", () => {
 });
 
 describe("versioned_trie_v1.json version keys", () => {
-  it("the default key is int_to_bytes [v, 8], and stops at 2^63 - 1 both ways", () => {
-    const k = versioned.VersionKey.long;
-    const kind = (c: (typeof vectors.versionKeys)[number]): string => (c.outcome === "accepted" ? "accepted" : c.outcome.kind);
-    expect(vectors.versionKeys.some((c) => kind(c) === "InvalidVersion")).toBe(true);
-    expect(vectors.versionKeys.some((c) => kind(c) === "accepted")).toBe(true);
-    for (const c of vectors.versionKeys) {
-      const encoded = k.encode(c.version);
-      const decoded = k.decode(bytes(c.key));
-      const accepted = kind(c) === "accepted";
-      expect(c.key, `version ${c.version.toString()}`).toBe(c.version.toString(16).padStart(16, "0"));
-      expect(encoded.ok ? hexOf(encoded.value) : encoded.error.kind, `encode ${c.version.toString()}`).toBe(accepted ? c.key : kind(c));
-      expect(decoded.ok ? decoded.value : decoded.error.kind, `decode ${c.key}`).toBe(accepted ? c.version : kind(c));
-      // a refused version by its sign and bit length, and its key by the bit length it spells
-      const bits = c.version.toString(2).length;
-      if (!encoded.ok) expect(encoded.error, `encode ${c.version.toString()}`).toEqual({ kind: "InvalidVersion", reason: { kind: "ValueRange", negative: false, bits, maximum: LONG_MAX } });
-      if (!decoded.ok) expect(decoded.error, `decode ${c.key}`).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedRange", bits, maximum: LONG_MAX } });
-    }
+  it("has 9 rows, 3 refused", () => {
+    expect(tally(vectors.versionKeys), "versionKeys").toEqual({ rows: 9, refused: 3 });
   });
+
+  // "outcome" is the key's decoding, its refusal whole; an accepted version encodes to the key, and a refused one, past
+  // the cap, is refused by this SDK's encoding as ValueRange, by its sign and bit length (no row holds that refusal)
+  for (const c of vectors.versionKeys) {
+    it(`the default key is int_to_bytes [v, 8], and stops at 2^63 - 1 both ways: version ${c.version.toString()}`, () => {
+      const k = versioned.VersionKey.long;
+      expect(c.key, "the key").toBe(c.version.toString(16).padStart(16, "0"));
+      const decoded = k.decode(bytes(c.key));
+      expect(decoded.ok ? "accepted" : decoded.error, `decode ${c.key}, the refusal whole`).toEqual(c.outcome);
+      if (decoded.ok) expect(decoded.value, `decode ${c.key}`).toBe(c.version);
+      const encoded = k.encode(c.version);
+      const refusal: versioned.VersionedTrieError = { kind: "InvalidVersion", reason: { kind: "ValueRange", negative: false, bits: c.version.toString(2).length, maximum: LONG_MAX } };
+      expect(encoded.ok ? hexOf(encoded.value) : encoded.error, `encode ${c.version.toString()}`).toEqual(c.outcome === "accepted" ? c.key : refusal);
+    });
+  }
 });
 
 describe("refusals name a number by its size", () => {

@@ -87,11 +87,6 @@ fn undecodable(reason: DecodeReason, path: Vec<PathSegment>) -> TrieError {
     encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path, depth } })
 }
 
-/// A path step into the map key `k`.
-fn key(k: &str) -> PathSegment {
-    PathSegment::Key { key: dilf4s_core::Preview::of(k) }
-}
-
 /// A path step into the array element `i`.
 const fn index(i: u64) -> PathSegment {
     PathSegment::Index { index: i }
@@ -699,53 +694,41 @@ fn a_segment_count_past_the_schema_is_refused_as_its_encoding() {
     assert_eq!(decode(&[leaf(0), leaf(0), past]), refused, "the later count before the trailing record");
 }
 
+/// The `malformed` rows, by name, in order.
+const MALFORMED: [&str; 15] = [
+    "branch-one-child-no-value",
+    "branch-one-child-no-value-fixed",
+    "branch-no-children",
+    "non-zero-padding",
+    "segment-length-mismatch",
+    "short-digest",
+    "trailing-record",
+    "unfinished-branch",
+    "fixed-leaf-too-short",
+    "fixed-leaf-too-long",
+    "fixed-branch-value",
+    "fixed-branch-too-deep",
+    "variable-leaf-unaligned",
+    "variable-leaf-too-long",
+    "variable-branch-value-unaligned",
+];
+
 /// Every `malformed` row: decoding refuses the mode-free rules as `Encoding` (the branch invariant among them), and
 /// verification against the root the records hash to refuses the mode's rules as `InvalidProof`. Each row's refusal
-/// is exactly the reference's (`TrieVectors.scala`), and its kind the one the row records.
+/// is exactly the one the row records whole, the reference's (`TrieVectors.scala`).
 #[test]
 fn malformed_vectors() {
     let v: TrieVectors = load("trie_v1.json");
     let t = TrieHashing::<H>::new();
-    let fixed = |bytes| TrieKeyMode::Fixed { bytes };
-    let variable = |max_bytes| TrieKeyMode::Variable { max_bytes };
-    let expected: BTreeMap<&str, TrieError> = BTreeMap::from([
-        ("branch-one-child-no-value", encoding(TrieEncodingReason::BranchChildren)),
-        ("branch-one-child-no-value-fixed", encoding(TrieEncodingReason::BranchChildren)),
-        // a children code of 0 is no code at all: the schema refuses it, at the first record's "c"
-        (
-            "branch-no-children",
-            undecodable(
-                DecodeReason::UnknownEnumInteger {
-                    enum_name: dilf4s_core::Preview::of("TrieChildren"),
-                    actual_bits: 0,
-                },
-                vec![index(0), key("c")],
-            ),
-        ),
-        ("non-zero-padding", encoding(TrieEncodingReason::SegmentPadding)),
-        ("segment-length-mismatch", encoding(TrieEncodingReason::SegmentLength { bits: 9, bytes: 1 })),
-        ("short-digest", record_digest(0, TrieRecordField::StubHash, 31)),
-        ("trailing-record", encoding(TrieEncodingReason::TrailingRecords)),
-        ("unfinished-branch", encoding(TrieEncodingReason::UnfinishedBranches)),
-        ("fixed-leaf-too-short", invalid(TrieProofReason::LeafEnd { bit: 8, mode: fixed(2) })),
-        ("fixed-leaf-too-long", invalid(TrieProofReason::LeafEnd { bit: 16, mode: fixed(1) })),
-        ("fixed-branch-value", invalid(TrieProofReason::BranchValue { bit: 0, mode: fixed(1) })),
-        ("fixed-branch-too-deep", invalid(TrieProofReason::BranchDepth { bit: 8, mode: fixed(1) })),
-        ("variable-leaf-unaligned", invalid(TrieProofReason::LeafEnd { bit: 4, mode: variable(1) })),
-        ("variable-leaf-too-long", invalid(TrieProofReason::LeafEnd { bit: 16, mode: variable(1) })),
-        ("variable-branch-value-unaligned", invalid(TrieProofReason::BranchValue { bit: 4, mode: variable(1) })),
-    ]);
     assert_eq!(
-        v.malformed.iter().map(|c| c.name.as_str()).collect::<std::collections::BTreeSet<_>>(),
-        expected.keys().copied().collect(),
-        "every malformed row has its refusal, and no other"
+        v.malformed.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+        MALFORMED,
+        "the malformed rows, and no other"
     );
-    assert_eq!(v.malformed.len(), expected.len(), "no row repeats a name");
     for c in &v.malformed {
         let refused = TrieProof::<H>::from_value(&cbor::decode(&bytes(&c.cbor)).unwrap())
             .and_then(|p| p.verify(&t, mode_of(&c.mode), &d(&c.root)).map(|_| ()));
-        assert_eq!(refused, Err(expected[c.name.as_str()].clone()), "{}", c.name);
-        assert_eq!(refused.map_err(|e| e.kind()), Err(c.error), "{}: the row's kind", c.name);
+        assert_eq!(refused, Err(c.error.clone()), "{}: the row's whole refusal", c.name);
     }
 }
 

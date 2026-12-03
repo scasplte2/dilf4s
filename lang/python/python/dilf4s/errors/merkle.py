@@ -98,7 +98,7 @@ class TooLarge:
     """A claimed leaf heavier than the limit, refused before it is hashed.
 
     Attributes:
-        limit: The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+        limit: The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
     """
 
     limit: int

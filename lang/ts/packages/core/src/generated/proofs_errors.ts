@@ -146,7 +146,7 @@ export type MerkleError =
   /** A claimed leaf heavier than the limit, refused before it is hashed. */
   | {
       readonly kind: "TooLarge";
-      /** The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling. */
+      /** The limit: MaxProofWeight, or an SDK's own lower commitment ceiling. */
       readonly limit: number;
     };
 
@@ -350,9 +350,9 @@ export type PoseidonMerkleError =
   /** A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth. */
   | {
       readonly kind: "Position";
-      /** The position's bit length, never the position, whose size the caller chose: informative. */
+      /** The position's bit length, never the position, whose size the caller chose. */
       readonly positionBits: number;
-      /** The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3). */
+      /** The depth: the number of siblings, or the tree's depth. */
       readonly depth: number;
     }
   /** A tree depth outside 1 to PoseidonMaxDepth. */
@@ -376,9 +376,9 @@ export type PoseidonMerkleError =
   /** A proof whose number of siblings is not the depth the verifier expects (zk.md section 4). */
   | {
       readonly kind: "DepthMismatch";
-      /** The verifier's depth, in 1 to PoseidonMaxDepth: normative. */
+      /** The verifier's depth, in 1 to PoseidonMaxDepth. */
       readonly expected: number;
-      /** The proof's number of siblings: normative. */
+      /** The proof's number of siblings. */
       readonly actual: number;
     };
 
@@ -553,7 +553,7 @@ export type TrieError =
    */
   | {
       readonly kind: "TooLarge";
-      /** The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling. */
+      /** The limit: MaxProofWeight, or an SDK's own lower commitment ceiling. */
       readonly limit: number;
     };
 
@@ -884,9 +884,9 @@ export type VersionedTrieError =
   /** A commit's or delta's version is not above the head's (and is not an identical re-commit of the head). */
   | {
       readonly kind: "VersionNotIncreasing";
-      /** The head's version key (normative). */
+      /** The head's version key. */
       readonly head: VersionKeyHex;
-      /** The refused version's key (normative). */
+      /** The refused version's key. */
       readonly next: VersionKeyHex;
     }
   /** Optimistic concurrency: the caller expected another head (absent: nothing committed). */
@@ -912,13 +912,13 @@ export type VersionedTrieError =
   /** The version was never committed. */
   | {
       readonly kind: "UnknownVersion";
-      /** Its version key (normative). */
+      /** Its version key. */
       readonly version: VersionKeyHex;
     }
   /** A recomputed root differs from the claimed or trusted one. */
   | {
       readonly kind: "RootMismatch";
-      /** Which root (normative). */
+      /** Which root. */
       readonly component: VtRootComponent;
       /** The trusted or claimed root (absent: none). */
       readonly expected?: TrustedRoot;
@@ -945,7 +945,7 @@ export type VersionedTrieError =
       readonly kind: "TooLarge";
       /** What. */
       readonly subject: VtLimitSubject;
-      /** The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's. */
+      /** The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's. */
       readonly limit: number;
     }
   /** A value nested deeper than every wire format can carry (versioned-trie.md section 4). */
@@ -953,9 +953,9 @@ export type VersionedTrieError =
       readonly kind: "TooDeep";
       /** What. */
       readonly subject: VtLimitSubject;
-      /** The value's depth (normative). */
+      /** The value's depth. */
       readonly depth: number;
-      /** The limit (normative): MaxValueDepth. */
+      /** The limit: MaxValueDepth. */
       readonly limit: number;
     }
   /** The reference store's storage failure. */

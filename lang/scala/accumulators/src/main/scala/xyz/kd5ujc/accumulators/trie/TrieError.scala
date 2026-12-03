@@ -1,6 +1,6 @@
 package xyz.kd5ujc.accumulators.trie
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, WireProjection}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalWire, DecodeFailure, WireProjection}
 import xyz.kd5ujc.core.hash.HashError
 import xyz.kd5ujc.models.{proofs_errors => wire}
 
@@ -60,9 +60,9 @@ object TrieError {
   def missingNode(hash: ByteVector): TrieError = MissingNode(hash.copy)
 
   /**
-   * The wire views of the typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native case added here
-   * does not compile until it projects. The family's own view, whose `Encoding` holds a decoder's refusal, follows once
-   * `decode-refusal` holds no free text.
+   * The wire views of the family and its typed reasons (proofs-errors.cddl). Each is one exhaustive match, so a native
+   * case added here does not compile until it projects. A digest is named by its hex, and a decoder's refusal, the
+   * weight cap's included, as the `Value` it is on the wire.
    */
   given WireProjection[KeyMode, wire.TrieKeyMode] = {
     case f: KeyMode.Fixed    => wire.TrieKeyMode.Fixed(f.bytes.toLong)
@@ -107,6 +107,31 @@ object TrieError {
     case Query.Key    => wire.TrieQuery.Key
     case Query.Prefix => wire.TrieQuery.Prefix
     case Query.Range  => wire.TrieQuery.Range
+  }
+
+  given WireProjection[EncodingReason, wire.TrieEncodingReason] = {
+    case EncodingReason.Canonical(cause) => wire.TrieEncodingReason.Value(CanonicalWire.refusal(cause))
+    case EncodingReason.Decode(cause)    => wire.TrieEncodingReason.Value(CanonicalWire.decodeFailure.wire(cause))
+    case EncodingReason.InvalidDigest(subject, cause) =>
+      wire.TrieEncodingReason.InvalidDigest(WireProjection[DigestSubject, wire.TrieDigestSubject].wire(subject), cause)
+    case EncodingReason.ProofWeight(limit)         => wire.TrieEncodingReason.Value(CanonicalWire.overWeight(limit))
+    case EncodingReason.SegmentLength(bits, bytes) => wire.TrieEncodingReason.SegmentLength(BigInt(bits), bytes)
+    case EncodingReason.SegmentPadding             => wire.TrieEncodingReason.SegmentPadding
+    case EncodingReason.NullEntryValue             => wire.TrieEncodingReason.NullEntryValue
+    case EncodingReason.UnfinishedBranches         => wire.TrieEncodingReason.UnfinishedBranches
+    case EncodingReason.TrailingRecords            => wire.TrieEncodingReason.TrailingRecords
+    case EncodingReason.BranchChildren             => wire.TrieEncodingReason.BranchChildren
+  }
+
+  given WireProjection[TrieError, wire.TrieError] = {
+    case InvalidKey(reason)               => wire.TrieError.InvalidKey(WireProjection[KeyReason, wire.TrieKeyReason].wire(reason))
+    case MissingNode(hash)                => wire.TrieError.MissingNode(hash.toHex)
+    case InvalidNode(reason)              => wire.TrieError.InvalidNode(WireProjection[NodeReason, wire.TrieNodeReason].wire(reason))
+    case InvalidProof(reason)             => wire.TrieError.InvalidProof(WireProjection[ProofReason, wire.TrieProofReason].wire(reason))
+    case RootMismatch(expected, computed) => wire.TrieError.RootMismatch(expected.toHex, computed.toHex)
+    case Encoding(reason)                 => wire.TrieError.Encoding(WireProjection[EncodingReason, wire.TrieEncodingReason].wire(reason))
+    case NotCovered(query)                => wire.TrieError.NotCovered(WireProjection[Query, wire.TrieQuery].wire(query))
+    case TooLarge(limit)                  => wire.TrieError.TooLarge(limit)
   }
 
   /** A key, or a key mode, invalid for the mode's limits. */

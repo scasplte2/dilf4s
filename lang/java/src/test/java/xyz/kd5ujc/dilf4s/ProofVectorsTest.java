@@ -21,7 +21,6 @@ import xyz.kd5ujc.dilf4s.error.Groth16Error;
 import xyz.kd5ujc.dilf4s.error.MerkleError;
 import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
-import xyz.kd5ujc.dilf4s.error.StateKeyError;
 import xyz.kd5ujc.dilf4s.error.TrieError;
 import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
 import xyz.kd5ujc.dilf4s.error.ZkError;
@@ -61,13 +60,14 @@ public class ProofVectorsTest {
         same(hexAt(c, "commitment"), ok(ValueCommitment.bytes(v), "commitment"), "commitment of " + str(c, "cbor"));
         same(hexAt(c, "leafHash"), ok(Merkle.valueLeafHash(SHA256, v), "value leaf"), "leaf hash of " + str(c, "cbor"));
       }),
+      Stream.<Executable>of(() -> assertEquals(12, rows(m, "malformed").size(), "malformed rows")),
       rows(m, "malformed").stream().map(x -> (Executable) () -> {
         final Value v = cbor(str(x, "cbor"));
-        final MerkleError.Kind kind = switch (label(Labels.MerkleProof.values(), str(x, "kind"))) {
-          case INCLUSION -> err(Merkle.decodeInclusion(SHA256, v), str(x, "name")).kind();
-          case CONSISTENCY -> err(Merkle.decodeConsistency(SHA256, v), str(x, "name")).kind();
+        final MerkleError refusal = switch (label(Labels.MerkleProof.values(), str(x, "kind"))) {
+          case INCLUSION -> err(Merkle.decodeInclusion(SHA256, v), str(x, "name"));
+          case CONSISTENCY -> err(Merkle.decodeConsistency(SHA256, v), str(x, "name"));
         };
-        assertEquals(kind(MERKLE_KINDS, str(x, "error")), kind, str(x, "name"));
+        assertEquals(ErrorWire.row(x, "error"), ProofErrorWire.merkle(refusal), str(x, "name"));
       })
     ).flatMap(s -> s));
   }
@@ -108,6 +108,7 @@ public class ProofVectorsTest {
     same(hexAt(t, "emptyRoot"), ok(Trie.root(SHA256, any, List.of()), "empty"), "the empty root");
     final List<Value.Map> fixtures = rows(t, "fixtures");
     assertEquals(7, fixtures.size());
+    assertEquals(15, rows(t, "malformed").size(), "malformed rows");
     assertAll(Stream.concat(
       fixtures.stream().map(f -> (Executable) () -> {
         final Trie.KeyMode mode = mode(map(get(f, "mode")));
@@ -144,8 +145,8 @@ public class ProofVectorsTest {
       }),
       rows(t, "malformed").stream().map(x -> (Executable) () ->
         assertEquals(
-          kind(TRIE_KINDS, str(x, "error")),
-          err(Trie.check(SHA256, mode(map(get(x, "mode"))), hexAt(x, "root"), cbor(str(x, "cbor"))), str(x, "name")).kind(),
+          ErrorWire.row(x, "error"),
+          ProofErrorWire.trie(err(Trie.check(SHA256, mode(map(get(x, "mode"))), hexAt(x, "root"), cbor(str(x, "cbor"))), str(x, "name"))),
           str(x, "name")
         ))
     ));
@@ -203,31 +204,37 @@ public class ProofVectorsTest {
         };
         check.execute();
       }),
-      rows(v, "stateKeys").stream().map(k -> (Executable) () -> {
-        final Result<String, StateKeyError> got = VersionedTrie.stateKey(str(k, "key"));
-        assertEquals(outcome(kindOf(get(k, "outcome")), "accepted", STATE_KEY_KINDS), outcome(got, StateKeyError::kind), str(k, "key"));
-      }),
-      rows(v, "namespaces").stream().map(n -> (Executable) () -> {
-        final Result<String, StateKeyError> got = VersionedTrie.namespace(str(n, "namespace"));
+      Stream.<Executable>of(() -> assertEquals(
+        List.of(33L, 25L, 8L, 5L, 9L, 3L),
+        Stream.of("stateKeys", "namespaces", "versionKeys")
+          .flatMap(section -> Stream.of((long) rows(v, section).size(), rows(v, section).stream().filter(r -> !accepted(r)).count()))
+          .toList(),
+        "the rows of stateKeys, namespaces and versionKeys, and how many of each are refused")),
+      rows(v, "stateKeys").stream().map(k -> (Executable) () ->
+        assertEquals(ErrorWire.row(k, "outcome"), ErrorWire.outcome(VersionedTrie.stateKey(str(k, "key")), "accepted", ProofErrorWire::stateKey), str(k, "key"))),
+      rows(v, "namespaces").stream().map(n -> (Executable) () ->
         assertEquals(
-          outcome(kindOf(get(n, "outcome")), "accepted", STATE_KEY_KINDS),
-          outcome(got, StateKeyError::kind),
+          ErrorWire.row(n, "outcome"),
+          ErrorWire.outcome(VersionedTrie.namespace(str(n, "namespace")), "accepted", ProofErrorWire::stateKey),
           str(n, "namespace")
-        );
-      }),
+        )),
+      // a key's outcome is its decoding: the version it holds, or the whole refusal of a version past 2^63 - 1
       rows(v, "versionKeys").stream().map(k -> (Executable) () -> {
         final BigInteger version = big(get(k, "version"));
-        final Result<byte[], VersionedTrieError> got = VersionedTrie.version(width, hexAt(k, "key")).flatMap(x -> VersionedTrie.versionKey(width, x));
-        final Outcome<VersionedTrieError.Kind> expected = outcome(kindOf(get(k, "outcome")), "accepted", VERSIONED_TRIE_KINDS);
-        switch (expected) {
-          case Outcome.Success<VersionedTrieError.Kind> s -> {
-            assertEquals(str(k, "key"), hex(ok(VersionedTrie.versionKey(width, version.longValueExact()), "key")), "the key of " + version);
-            assertEquals(version.longValueExact(), ok(VersionedTrie.version(width, hexAt(k, "key")), "version"), "the version of " + str(k, "key"));
-          }
-          case Outcome.Refused<VersionedTrieError.Kind> r -> assertEquals(expected, outcome(got, VersionedTrieError::kind), str(k, "key"));
+        final Result<Long, VersionedTrieError> decoded = VersionedTrie.version(width, hexAt(k, "key"));
+        if (accepted(k)) {
+          assertEquals(str(k, "key"), hex(ok(VersionedTrie.versionKey(width, version.longValueExact()), "key")), "the key of " + version);
+          assertEquals(version.longValueExact(), ok(decoded, "version"), "the version of " + str(k, "key"));
+        } else {
+          assertEquals(ErrorWire.row(k, "outcome"), ProofErrorWire.versionedTrie(err(decoded, str(k, "key"))), str(k, "key"));
         }
       })
     ).flatMap(s -> s));
+  }
+
+  /** Whether a row's {@code outcome} is the literal {@code accepted}, as every refusal is a map. */
+  private static boolean accepted(Value.Map row) {
+    return get(row, "outcome") instanceof Value.Text;
   }
 
   @Test

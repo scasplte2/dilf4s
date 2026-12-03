@@ -10,7 +10,6 @@ from dilf4s.errors import (
     groth16_malformed_reason,
     integer_bound,
     path_segment,
-    trie_key_mode,
     trie_key_reason,
 )
 from dilf4s.errors import groth16 as groth16_errors
@@ -25,7 +24,6 @@ from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import trie as trie_errors
 from dilf4s.errors import trie_digest_subject as trie_subject
 from dilf4s.errors import trie_encoding_reason as trie_encoding
-from dilf4s.errors import trie_proof_reason as trie_proof
 from dilf4s.errors import zk as zk_errors
 from dilf4s.jlvm import Outcome, evaluate, parse, parse_value
 from dilf4s.proofs import (
@@ -70,14 +68,18 @@ from dilf4s.proofs import (
 )
 from tests.support import (
     Json,
+    Mismatch,
     argument,
+    differs,
     err,
+    failures,
     kind_of,
     load,
     mismatch,
     ok,
     refusal,
     untyped,
+    wire,
 )
 
 MERKLE: Final = load("merkle_v1.json")
@@ -117,13 +119,6 @@ def index(i: int) -> path_segment.Index:
 def decode(reason: decode_reason.DecodeReason, *path: path_segment.PathSegment) -> decode_refusal.Decode:
     """A decoder's refusal at `path` from the root (every step: none is past the first 16)."""
     return decode_refusal.Decode(reason=reason, path=path, depth=len(path))
-
-
-def tree_index(bits: int, field: str) -> merkle_errors.Encoding:
-    """A tree index or size outside 0..2^63 - 1: the schema's refusal at its field, by the integer's bit length."""
-    exact = integer_bound.Exact
-    reason = decode_reason.IntegerRange(bits=bits, lower=exact(value=0), upper=exact(value=2**63 - 1))
-    return merkle_errors.Encoding(reason=merkle_encoding.Value(cause=decode(reason, key(field))))
 
 
 # ------------------------------------------------------------------------------------------------ Merkle
@@ -277,34 +272,33 @@ def test_merkle_head_reads_a_heads_jlvm_form_by_its_shape_root_and_size() -> Non
     ), "no str"
 
 
+MERKLE_MALFORMED: Final = (
+    "index-equals-size",
+    "index-above-size",
+    "empty-tree",
+    "short-digest",
+    "negative-index",
+    "index-2-63",
+    "missing-size",
+    "old-above-new",
+    "old-above-empty",
+    "long-digest",
+    "negative-old",
+    "extra-field",
+)
+"""The `malformed` rows of `merkle_v1.json`, by name, in order."""
+
+
 def test_merkle_malformed_rows() -> None:
-    """Every row is refused exactly as the reference refuses it (`MerkleVectors.scala`), by the row's name."""
-    path = merkle_subject.Path(index=0)
-    expected = {
-        "index-equals-size": merkle_errors.IndexOutOfRange(index=3, size=3),
-        "index-above-size": merkle_errors.IndexOutOfRange(index=9, size=3),
-        "empty-tree": merkle_errors.IndexOutOfRange(index=0, size=0),
-        "short-digest": merkle_digest(path, 31),
-        "negative-index": tree_index(0, "index"),
-        "index-2-63": tree_index(64, "index"),
-        "missing-size": merkle_errors.Encoding(
-            reason=merkle_encoding.Value(cause=decode(decode_reason.MissingKey(key=preview("size"))))
-        ),
-        "old-above-new": merkle_errors.InvalidSizes(old_size=5, new_size=3),
-        "old-above-empty": merkle_errors.InvalidSizes(old_size=1, new_size=0),
-        "long-digest": merkle_digest(path, 33),
-        "negative-old": tree_index(0, "old"),
-        "extra-field": merkle_errors.Encoding(
-            reason=merkle_encoding.Value(cause=decode(decode_reason.UnknownKeys(count=1, first=preview("x"))))
-        ),
-    }
-    assert [c["name"] for c in MERKLE["malformed"]] == list(expected), "every row has its refusal, and no other"
-    for c in MERKLE["malformed"]:
+    """Every row is refused exactly as the row records it whole, the reference's refusal (`MerkleVectors.scala`)."""
+    assert tuple(c["name"] for c in MERKLE["malformed"]) == MERKLE_MALFORMED, "the malformed rows, and no other"
+
+    def check(c: Json) -> Mismatch | None:
         form = value_of(c["cbor"])
         got = InclusionProof.decode(TAGGED, form) if c["kind"] == "inclusion" else ConsistencyProof.decode(TAGGED, form)
-        refused = err(got, c["name"])
-        assert refused == expected[c["name"]], c["name"]
-        assert kind_of(refused) == c["error"], f"{c['name']}: the row's kind"
+        return differs(c["name"], "refusal", Err(wire(merkle_errors.MerkleError, c["error"])), got)
+
+    assert failures(MERKLE["malformed"], check) == 12
 
 
 def test_merkle_constructors_take_sizes_up_to_2_63_minus_1() -> None:
@@ -472,42 +466,37 @@ def test_a_checked_trie_proof_answers_the_same_every_time() -> None:
     assert queries == {"lookups": 24, "prefixListings": 2, "rangeListings": 15}
 
 
+TRIE_MALFORMED: Final = (
+    "branch-one-child-no-value",
+    "branch-one-child-no-value-fixed",
+    "branch-no-children",
+    "non-zero-padding",
+    "segment-length-mismatch",
+    "short-digest",
+    "trailing-record",
+    "unfinished-branch",
+    "fixed-leaf-too-short",
+    "fixed-leaf-too-long",
+    "fixed-branch-value",
+    "fixed-branch-too-deep",
+    "variable-leaf-unaligned",
+    "variable-leaf-too-long",
+    "variable-branch-value-unaligned",
+)
+"""The `malformed` rows of `trie_v1.json`, by name, in order."""
+
+
 def test_trie_malformed_rows() -> None:
-    """Every row is refused exactly as the reference refuses it (`TrieVectors.scala`), by the row's name."""
+    """Every row is refused exactly as the row records it whole, the reference's refusal (`TrieVectors.scala`):
+    decoding refuses the mode-free rules as Encoding, verification against the root the records hash to the mode's
+    rules as InvalidProof."""
+    assert tuple(c["name"] for c in TRIE["malformed"]) == TRIE_MALFORMED, "the malformed rows, and no other"
 
-    def encoding(reason: trie_encoding.TrieEncodingReason) -> trie_errors.Encoding:
-        return trie_errors.Encoding(reason=reason)
-
-    def invalid(reason: trie_proof.TrieProofReason) -> trie_errors.InvalidProof:
-        return trie_errors.InvalidProof(reason=reason)
-
-    fixed1, fixed2 = trie_key_mode.Fixed(bytes=1), trie_key_mode.Fixed(bytes=2)
-    variable1 = trie_key_mode.Variable(max_bytes=1)
-    no_children = decode_reason.UnknownEnumInteger(enum_name=preview("TrieChildren"), actual_bits=0)
-    stub = trie_subject.Record(index=0, field="stubHash")
-    expected: dict[str, object] = {
-        "branch-one-child-no-value": encoding(trie_encoding.BranchChildren()),
-        "branch-one-child-no-value-fixed": encoding(trie_encoding.BranchChildren()),
-        "branch-no-children": encoding(trie_encoding.Value(cause=decode(no_children, index(0), key("c")))),
-        "non-zero-padding": encoding(trie_encoding.SegmentPadding()),
-        "segment-length-mismatch": encoding(trie_encoding.SegmentLength(bits=9, bytes=1)),
-        "short-digest": encoding(trie_encoding.InvalidDigest(subject=stub, error=width(31))),
-        "trailing-record": encoding(trie_encoding.TrailingRecords()),
-        "unfinished-branch": encoding(trie_encoding.UnfinishedBranches()),
-        "fixed-leaf-too-short": invalid(trie_proof.LeafEnd(bit=8, mode=fixed2)),
-        "fixed-leaf-too-long": invalid(trie_proof.LeafEnd(bit=16, mode=fixed1)),
-        "fixed-branch-value": invalid(trie_proof.BranchValue(bit=0, mode=fixed1)),
-        "fixed-branch-too-deep": invalid(trie_proof.BranchDepth(bit=8, mode=fixed1)),
-        "variable-leaf-unaligned": invalid(trie_proof.LeafEnd(bit=4, mode=variable1)),
-        "variable-leaf-too-long": invalid(trie_proof.LeafEnd(bit=16, mode=variable1)),
-        "variable-branch-value-unaligned": invalid(trie_proof.BranchValue(bit=4, mode=variable1)),
-    }
-    assert [c["name"] for c in TRIE["malformed"]] == list(expected), "every row has its refusal, and no other"
-    for c in TRIE["malformed"]:
+    def check(c: Json) -> Mismatch | None:
         got = trie_verify_proof(T, mode_of(c["mode"]), bytes.fromhex(c["root"]), value_of(c["cbor"]))
-        refused = err(got, c["name"])
-        assert refused == expected[c["name"]], c["name"]
-        assert kind_of(refused) == c["error"], f"{c['name']}: the row's kind"
+        return differs(c["name"], "refusal", Err(wire(trie_errors.TrieError, c["error"])), got)
+
+    assert failures(TRIE["malformed"], check) == 15
 
 
 # ------------------------------------------------------------------------------------------------ Poseidon

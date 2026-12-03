@@ -267,8 +267,8 @@ object MerkleEncodingReasonKind {
  * Why a Merkle proof failed. InvalidProof and RootMismatch are a well-formed proof that proves something else; the
  * other kinds are malformed input.
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.merkle.MerkleError`, which does not project onto it yet (some
- * of its nested types do; conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.merkle.MerkleError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.merkle.MerkleError, MerkleError]` (conformance.md section 6).
  */
 sealed trait MerkleError extends Product with Serializable {
 
@@ -328,7 +328,7 @@ object MerkleError {
   /**
    * A claimed leaf heavier than the limit, refused before it is hashed.
    *
-   * @param limit The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+   * @param limit The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
    */
   final case class TooLarge(limit: Long) extends MerkleError {
     def kind: MerkleErrorKind = MerkleErrorKind.TooLarge
@@ -885,8 +885,8 @@ object PoseidonErrorKind {
  *
  * Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError`, which does not project onto it yet (some
- * of its nested types do; conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError, PoseidonMerkleError]` (conformance.md section 6).
  */
 sealed trait PoseidonMerkleError extends Product with Serializable {
 
@@ -898,8 +898,8 @@ object PoseidonMerkleError {
   /**
    * A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
    *
-   * @param positionBits The position's bit length, never the position, whose size the caller chose: informative.
-   * @param depth The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3).
+   * @param positionBits The position's bit length, never the position, whose size the caller chose.
+   * @param depth The depth: the number of siblings, or the tree's depth.
    */
   final case class Position(positionBits: Long, depth: Long) extends PoseidonMerkleError {
     def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.Position
@@ -935,8 +935,8 @@ object PoseidonMerkleError {
   /**
    * A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
    *
-   * @param expected The verifier's depth, in 1 to PoseidonMaxDepth: normative.
-   * @param actual The proof's number of siblings: normative.
+   * @param expected The verifier's depth, in 1 to PoseidonMaxDepth.
+   * @param actual The proof's number of siblings.
    */
   final case class DepthMismatch(expected: Long, actual: Long) extends PoseidonMerkleError {
     def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.DepthMismatch
@@ -1310,8 +1310,8 @@ object TrieEncodingReasonKind {
  * Why a trie operation failed. RootMismatch is a well-formed proof of another trie; NotCovered a proof that does not
  * reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's or an SDK's own state.
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.trie.TrieError`, which does not project onto it yet (some
- * of its nested types do; conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.trie.TrieError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.trie.TrieError, TrieError]` (conformance.md section 6).
  */
 sealed trait TrieError extends Product with Serializable {
 
@@ -1388,7 +1388,7 @@ object TrieError {
    * Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
    * verifier refuses.
    *
-   * @param limit The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+   * @param limit The limit: MaxProofWeight, or an SDK's own lower commitment ceiling.
    */
   final case class TooLarge(limit: Long) extends TrieError {
     def kind: TrieErrorKind = TrieErrorKind.TooLarge
@@ -2239,8 +2239,8 @@ object VersionRefusalKind {
  * so the type does not depend on the version type. Empty, VersionConflict, CommitRewrite, NotRetained and Store are
  * the reference store's own refusals; no SDK verifier reaches them.
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.versioned.VersionedTrieError`, which does not project onto it yet (some
- * of its nested types do; conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.versioned.VersionedTrieError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.versioned.VersionedTrieError, VersionedTrieError]` (conformance.md section 6).
  */
 sealed trait VersionedTrieError extends Product with Serializable {
 
@@ -2275,8 +2275,8 @@ object VersionedTrieError {
   /**
    * A commit's or delta's version is not above the head's (and is not an identical re-commit of the head).
    *
-   * @param head The head's version key (normative).
-   * @param next The refused version's key (normative).
+   * @param head The head's version key.
+   * @param next The refused version's key.
    */
   final case class VersionNotIncreasing(head: xyz.kd5ujc.models.proofs_errors.VersionKeyHex, next: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VersionedTrieError {
     def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.VersionNotIncreasing
@@ -2313,7 +2313,7 @@ object VersionedTrieError {
   /**
    * The version was never committed.
    *
-   * @param version Its version key (normative).
+   * @param version Its version key.
    */
   final case class UnknownVersion(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VersionedTrieError {
     def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.UnknownVersion
@@ -2322,7 +2322,7 @@ object VersionedTrieError {
   /**
    * A recomputed root differs from the claimed or trusted one.
    *
-   * @param component Which root (normative).
+   * @param component Which root.
    * @param expected The trusted or claimed root (absent: none).
    * @param computed The recomputed root (absent: none).
    */
@@ -2353,7 +2353,7 @@ object VersionedTrieError {
    * never a measured size: a value is measured no further than the limit.
    *
    * @param subject What.
-   * @param limit The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
+   * @param limit The limit: MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
    */
   final case class TooLarge(subject: xyz.kd5ujc.models.proofs_errors.VtLimitSubject, limit: Long) extends VersionedTrieError {
     def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.TooLarge
@@ -2363,8 +2363,8 @@ object VersionedTrieError {
    * A value nested deeper than every wire format can carry (versioned-trie.md section 4).
    *
    * @param subject What.
-   * @param depth The value's depth (normative).
-   * @param limit The limit (normative): MaxValueDepth.
+   * @param depth The value's depth.
+   * @param limit The limit: MaxValueDepth.
    */
   final case class TooDeep(subject: xyz.kd5ujc.models.proofs_errors.VtLimitSubject, depth: Long, limit: Long) extends VersionedTrieError {
     def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.TooDeep

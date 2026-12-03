@@ -3630,14 +3630,14 @@ pub enum StateKeyError {
     InvalidSegment {
         /// The key.
         key: c::Preview,
-        /// The segment's position, from 0 (normative).
+        /// The segment's position, from 0.
         segment: u64,
     },
     /// A segment longer than the limit.
     SegmentTooLong {
         /// The key.
         key: c::Preview,
-        /// The segment's position, from 0 (normative).
+        /// The segment's position, from 0.
         segment: u64,
         /// The most characters a segment holds (StateKeyMaxSegmentLength).
         limit: u64,
