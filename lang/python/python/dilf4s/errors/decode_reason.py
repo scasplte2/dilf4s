@@ -41,6 +41,8 @@ CodecMisuse: TypeAlias = Literal[
     "notACodec",
     "circularCodec",
     "noDecoder",
+    "noEncoder",
+    "encodedNotAValue",
 ]
 
 DecodeReasonKind: TypeAlias = Literal[

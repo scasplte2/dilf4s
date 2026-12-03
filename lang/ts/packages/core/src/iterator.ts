@@ -24,12 +24,6 @@ export interface Reader<T> {
   readonly next: () => unknown;
 }
 
-/** The refusal of an iterable whose iterator `for...of` could not open. */
-export const NOT_ITERABLE = "expected an iterable (its Symbol.iterator, iterator or next is not of the protocol's type)";
-
-/** The refusal of an iterator result that is not an object, which `for...of` throws a `TypeError` for. */
-export const NOT_A_RESULT = "an iterator's next() gave a result that is not an object";
-
 /** Whether `r` may be read as an iterator or an iterator result: an object, a function included, as `for...of` requires. */
 export function isResult(r: unknown): r is { readonly done?: unknown; readonly value?: unknown } {
   // a revoked Proxy is an object every read of which throws: it is no object to read

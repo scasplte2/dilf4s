@@ -16,6 +16,9 @@ enum StoreBackendOperation(val wire: String) {
   case Seek extends StoreBackendOperation("seek")
   case Iterate extends StoreBackendOperation("iterate")
   case Status extends StoreBackendOperation("status")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreBackendOperation {
@@ -100,6 +103,9 @@ object StoreConfigReason {
 enum StoreConfigReasonKind(val wire: String) {
   case ScanChunkSize extends StoreConfigReasonKind("ScanChunkSize")
   case BlockCacheBytes extends StoreConfigReasonKind("BlockCacheBytes")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreConfigReasonKind {
@@ -127,6 +133,9 @@ enum StoreContext(val wire: String) {
   case VersionRecord extends StoreContext("versionRecord")
   case TrieNode extends StoreContext("trieNode")
   case MerkleLogState extends StoreContext("merkleLogState")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreContext {
@@ -142,6 +151,280 @@ object StoreContext {
   )
 }
 
+/**
+ * `store-corruption-reason` (`shared/schemas/store-errors.cddl`): an error family, by kind ([[StoreCorruptionReasonKind]]).
+ *
+ * How stored bytes violate the layout this library wrote.
+ */
+sealed trait StoreCorruptionReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: StoreCorruptionReasonKind
+}
+
+object StoreCorruptionReason {
+  /**
+   * A record of another width than its layout's.
+   *
+   * @param record Which record.
+   * @param actual Its length in bytes.
+   * @param expected Its layout's width.
+   */
+  final case class Width(record: xyz.kd5ujc.models.store_errors.StoreRecord, actual: Long, expected: Long) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.Width
+  }
+
+  /**
+   * Another number of version records than expected.
+   *
+   * @param actual How many there are.
+   * @param expected How many there should be.
+   */
+  final case class VersionRecordCount(actual: Long, expected: Long) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.VersionRecordCount
+  }
+
+  /**
+   * A stored value that does not decode as its model.
+   *
+   * @param context What it is.
+   * @param cause The codec's refusal.
+   */
+  final case class Value(context: xyz.kd5ujc.models.store_errors.StoreContext, cause: xyz.kd5ujc.models.codec_errors.DecodeRefusal) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.Value
+  }
+
+  /**
+   * A stored digest that is not one of the hash's.
+   *
+   * @param error The hash family's refusal.
+   */
+  final case class Hash(error: xyz.kd5ujc.models.hash_errors.HashError) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.Hash
+  }
+
+  /** A stored trie node that breaks the branch invariant. */
+  case object TrieBranchInvariant extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.TrieBranchInvariant
+  }
+
+  /**
+   * A stored node whose hash is not its key.
+   *
+   * @param expected The node's key.
+   * @param computed What it hashes to.
+   */
+  final case class NodeHashMismatch(expected: xyz.kd5ujc.models.hash_errors.DigestHex, computed: xyz.kd5ujc.models.hash_errors.DigestHex) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.NodeHashMismatch
+  }
+
+  /**
+   * A perfect subtree's node that is not stored.
+   *
+   * @param level Its level.
+   * @param index Its index at that level.
+   */
+  final case class MissingPerfectNode(level: Long, index: Long) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.MissingPerfectNode
+  }
+
+  /**
+   * A sequence index record shorter than its layout.
+   *
+   * @param actual Its length in bytes.
+   * @param minimum The least length.
+   */
+  final case class SequenceRecordTooShort(actual: Long, minimum: Long) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.SequenceRecordTooShort
+  }
+
+  /**
+   * A sequence without its index entry.
+   *
+   * @param sequence The sequence.
+   */
+  final case class MissingSequenceEntry(sequence: Long) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.MissingSequenceEntry
+  }
+
+  /**
+   * A sequence without its head.
+   *
+   * @param sequence The sequence.
+   */
+  final case class MissingHead(sequence: Long) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.MissingHead
+  }
+
+  /**
+   * The state, history and value stores at different generations.
+   *
+   * @param state The state store's.
+   * @param history The history store's.
+   * @param values The value store's.
+   */
+  final case class StoresOutOfStep(state: Long, history: Long, values: Long) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.StoresOutOfStep
+  }
+
+  /**
+   * The version index out of step with its sequence.
+   *
+   * @param sequence The sequence.
+   * @param currentPresent Whether the current entry is present.
+   * @param nextPresent Whether the next entry is present.
+   */
+  final case class IndexOutOfStep(sequence: Long, currentPresent: Boolean, nextPresent: Boolean) extends StoreCorruptionReason {
+    def kind: StoreCorruptionReasonKind = StoreCorruptionReasonKind.IndexOutOfStep
+  }
+
+  lazy val codec: Codec[StoreCorruptionReason] = Codec(
+    {
+      case a: StoreCorruptionReason.Width =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Width"),
+          Codec.field("record", Codec.defer(xyz.kd5ujc.models.store_errors.StoreRecord.codec), a.record),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected)
+        ))
+      case a: StoreCorruptionReason.VersionRecordCount =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionRecordCount"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected)
+        ))
+      case a: StoreCorruptionReason.Value =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Value"),
+          Codec.field("context", Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec), a.context),
+          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
+        ))
+      case a: StoreCorruptionReason.Hash =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Hash"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
+        ))
+      case StoreCorruptionReason.TrieBranchInvariant =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TrieBranchInvariant")
+        ))
+      case a: StoreCorruptionReason.NodeHashMismatch =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NodeHashMismatch"),
+          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected),
+          Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
+        ))
+      case a: StoreCorruptionReason.MissingPerfectNode =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingPerfectNode"),
+          Codec.field("level", Codec.longIn(0L, 9223372036854775807L), a.level),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+        ))
+      case a: StoreCorruptionReason.SequenceRecordTooShort =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SequenceRecordTooShort"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("minimum", Codec.longIn(0L, 9223372036854775807L), a.minimum)
+        ))
+      case a: StoreCorruptionReason.MissingSequenceEntry =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingSequenceEntry"),
+          Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence)
+        ))
+      case a: StoreCorruptionReason.MissingHead =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingHead"),
+          Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence)
+        ))
+      case a: StoreCorruptionReason.StoresOutOfStep =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "StoresOutOfStep"),
+          Codec.field("state", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.state),
+          Codec.field("history", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.history),
+          Codec.field("values", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.values)
+        ))
+      case a: StoreCorruptionReason.IndexOutOfStep =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IndexOutOfStep"),
+          Codec.field("sequence", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.sequence),
+          Codec.field("currentPresent", Codec.bool, a.currentPresent),
+          Codec.field("nextPresent", Codec.bool, a.nextPresent)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreCorruptionReason](
+      "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "record", "actual", "expected")) { fields$ =>
+          for {
+            record <- fields$.required("record")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreRecord.codec).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreCorruptionReason.Width(record, actual, expected)
+        },
+      "VersionRecordCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "actual", "expected")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreCorruptionReason.VersionRecordCount(actual, expected)
+        },
+      "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "context", "cause")) { fields$ =>
+          for {
+            context <- fields$.required("context")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec).decoder)
+            cause <- fields$.required("cause")(using Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec).decoder)
+          } yield StoreCorruptionReason.Value(context, cause)
+        },
+      "Hash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec).decoder)
+          } yield StoreCorruptionReason.Hash(error)
+        },
+      "TrieBranchInvariant" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind")) { _ => scala.util.Right(StoreCorruptionReason.TrieBranchInvariant) },
+      "NodeHashMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "expected", "computed")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+            computed <- fields$.required("computed")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+          } yield StoreCorruptionReason.NodeHashMismatch(expected, computed)
+        },
+      "MissingPerfectNode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "level", "index")) { fields$ =>
+          for {
+            level <- fields$.required("level")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreCorruptionReason.MissingPerfectNode(level, index)
+        },
+      "SequenceRecordTooShort" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "actual", "minimum")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreCorruptionReason.SequenceRecordTooShort(actual, minimum)
+        },
+      "MissingSequenceEntry" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "sequence")) { fields$ =>
+          for {
+            sequence <- fields$.required("sequence")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreCorruptionReason.MissingSequenceEntry(sequence)
+        },
+      "MissingHead" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "sequence")) { fields$ =>
+          for {
+            sequence <- fields$.required("sequence")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreCorruptionReason.MissingHead(sequence)
+        },
+      "StoresOutOfStep" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "state", "history", "values")) { fields$ =>
+          for {
+            state <- fields$.required("state")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            history <- fields$.required("history")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            values <- fields$.required("values")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreCorruptionReason.StoresOutOfStep(state, history, values)
+        },
+      "IndexOutOfStep" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreCorruptionReason](Set("kind", "sequence", "currentPresent", "nextPresent")) { fields$ =>
+          for {
+            sequence <- fields$.required("sequence")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            currentPresent <- fields$.required("currentPresent")(using Codec.bool.decoder)
+            nextPresent <- fields$.required("nextPresent")(using Codec.bool.decoder)
+          } yield StoreCorruptionReason.IndexOutOfStep(sequence, currentPresent, nextPresent)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[StoreCorruptionReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[StoreCorruptionReason] = codec.decoder
+}
+
 enum StoreCorruptionReasonKind(val wire: String) {
   case Width extends StoreCorruptionReasonKind("Width")
   case VersionRecordCount extends StoreCorruptionReasonKind("VersionRecordCount")
@@ -155,6 +438,9 @@ enum StoreCorruptionReasonKind(val wire: String) {
   case MissingHead extends StoreCorruptionReasonKind("MissingHead")
   case StoresOutOfStep extends StoreCorruptionReasonKind("StoresOutOfStep")
   case IndexOutOfStep extends StoreCorruptionReasonKind("IndexOutOfStep")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreCorruptionReasonKind {
@@ -170,6 +456,203 @@ object StoreCorruptionReasonKind {
   )
 }
 
+/**
+ * `store-encoding-reason` (`shared/schemas/store-errors.cddl`): an error family, by kind ([[StoreEncodingReasonKind]]).
+ *
+ * Why a key or value failed to encode or decode.
+ */
+sealed trait StoreEncodingReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: StoreEncodingReasonKind
+}
+
+object StoreEncodingReason {
+  /**
+   * A fixed-width key or field of another length.
+   *
+   * @param expected The width.
+   * @param actual The length in bytes.
+   */
+  final case class FixedWidth(expected: Long, actual: Long) extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.FixedWidth
+  }
+
+  /** Text that is not well-formed UTF-8. */
+  case object InvalidUtf8 extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.InvalidUtf8
+  }
+
+  /** A key component without its terminator. */
+  case object UnterminatedComponent extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.UnterminatedComponent
+  }
+
+  /** A key component with an escape outside the layout. */
+  case object InvalidEscape extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.InvalidEscape
+  }
+
+  /**
+   * A value that does not decode as its model, or does not encode.
+   *
+   * @param cause The codec's refusal.
+   */
+  final case class Value(cause: xyz.kd5ujc.models.codec_errors.DecodeRefusal) extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.Value
+  }
+
+  /**
+   * A digest that is not one of the hash's.
+   *
+   * @param error The hash family's refusal.
+   */
+  final case class Hash(error: xyz.kd5ujc.models.hash_errors.HashError) extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.Hash
+  }
+
+  /**
+   * An encoding over the byte limit.
+   *
+   * @param limit The limit (MaxEncodedBytes).
+   */
+  final case class EncodedSize(limit: Long) extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.EncodedSize
+  }
+
+  /**
+   * A state key that breaks the grammar.
+   *
+   * @param error The state key's refusal.
+   */
+  final case class StateKey(error: xyz.kd5ujc.models.codec_errors.StateKeyError) extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.StateKey
+  }
+
+  /**
+   * A namespace of more characters than its bytes allow.
+   *
+   * @param actual Its number of characters.
+   * @param maximum The most UTF-8 bytes it holds.
+   */
+  final case class NamespaceCharacters(actual: Long, maximum: Long) extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.NamespaceCharacters
+  }
+
+  /**
+   * A namespace whose UTF-8 length is outside the bounds.
+   *
+   * @param name The namespace.
+   * @param minimum The least UTF-8 bytes.
+   * @param maximum The most UTF-8 bytes.
+   */
+  final case class NamespaceBytes(name: xyz.kd5ujc.core.canonical.Preview, minimum: Long, maximum: Long) extends StoreEncodingReason {
+    def kind: StoreEncodingReasonKind = StoreEncodingReasonKind.NamespaceBytes
+  }
+
+  lazy val codec: Codec[StoreEncodingReason] = Codec(
+    {
+      case a: StoreEncodingReason.FixedWidth =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "FixedWidth"),
+          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case StoreEncodingReason.InvalidUtf8 =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidUtf8")
+        ))
+      case StoreEncodingReason.UnterminatedComponent =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnterminatedComponent")
+        ))
+      case StoreEncodingReason.InvalidEscape =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidEscape")
+        ))
+      case a: StoreEncodingReason.Value =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Value"),
+          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
+        ))
+      case a: StoreEncodingReason.Hash =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Hash"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
+        ))
+      case a: StoreEncodingReason.EncodedSize =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EncodedSize"),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case a: StoreEncodingReason.StateKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "StateKey"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec), a.error)
+        ))
+      case a: StoreEncodingReason.NamespaceCharacters =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NamespaceCharacters"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+        ))
+      case a: StoreEncodingReason.NamespaceBytes =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NamespaceBytes"),
+          Codec.field("name", Codec.preview, a.name),
+          Codec.field("minimum", Codec.longIn(0L, 9223372036854775807L), a.minimum),
+          Codec.field("maximum", Codec.longIn(0L, 9223372036854775807L), a.maximum)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreEncodingReason](
+      "FixedWidth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreEncodingReason.FixedWidth(expected, actual)
+        },
+      "InvalidUtf8" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind")) { _ => scala.util.Right(StoreEncodingReason.InvalidUtf8) },
+      "UnterminatedComponent" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind")) { _ => scala.util.Right(StoreEncodingReason.UnterminatedComponent) },
+      "InvalidEscape" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind")) { _ => scala.util.Right(StoreEncodingReason.InvalidEscape) },
+      "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "cause")) { fields$ =>
+          for {
+            cause <- fields$.required("cause")(using Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec).decoder)
+          } yield StoreEncodingReason.Value(cause)
+        },
+      "Hash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec).decoder)
+          } yield StoreEncodingReason.Hash(error)
+        },
+      "EncodedSize" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "limit")) { fields$ =>
+          for {
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreEncodingReason.EncodedSize(limit)
+        },
+      "StateKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec).decoder)
+          } yield StoreEncodingReason.StateKey(error)
+        },
+      "NamespaceCharacters" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "actual", "maximum")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreEncodingReason.NamespaceCharacters(actual, maximum)
+        },
+      "NamespaceBytes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreEncodingReason](Set("kind", "name", "minimum", "maximum")) { fields$ =>
+          for {
+            name <- fields$.required("name")(using Codec.preview.decoder)
+            minimum <- fields$.required("minimum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            maximum <- fields$.required("maximum")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StoreEncodingReason.NamespaceBytes(name, minimum, maximum)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[StoreEncodingReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[StoreEncodingReason] = codec.decoder
+}
+
 enum StoreEncodingReasonKind(val wire: String) {
   case FixedWidth extends StoreEncodingReasonKind("FixedWidth")
   case InvalidUtf8 extends StoreEncodingReasonKind("InvalidUtf8")
@@ -181,6 +664,9 @@ enum StoreEncodingReasonKind(val wire: String) {
   case StateKey extends StoreEncodingReasonKind("StateKey")
   case NamespaceCharacters extends StoreEncodingReasonKind("NamespaceCharacters")
   case NamespaceBytes extends StoreEncodingReasonKind("NamespaceBytes")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreEncodingReasonKind {
@@ -196,6 +682,198 @@ object StoreEncodingReasonKind {
   )
 }
 
+/**
+ * `store-error` (`shared/schemas/store-errors.cddl`): an error family, by kind ([[StoreErrorKind]]).
+ *
+ * Typed storage failures, raised through `cats.mtl.Raise[F, StoreError]`.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which does not project onto it yet (some
+ * of its nested types do; conformance.md section 6).
+ */
+sealed trait StoreError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: StoreErrorKind
+}
+
+object StoreError {
+  /**
+   * A key or value failed to encode or decode.
+   *
+   * @param context What was being encoded or decoded.
+   * @param reason Why.
+   */
+  final case class Encoding(context: xyz.kd5ujc.models.store_errors.StoreContext, reason: xyz.kd5ujc.models.store_errors.StoreEncodingReason) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Encoding
+  }
+
+  /**
+   * No value at a key.
+   *
+   * @param keyBytes The key's length in bytes.
+   * @param prefix The hex of at most the key's first 16 bytes.
+   */
+  final case class NotFound(keyBytes: Long, prefix: xyz.kd5ujc.core.canonical.Preview) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.NotFound
+  }
+
+  /**
+   * Optimistic concurrency: the caller committed against a version that is no longer the latest.
+   *
+   * @param expected The version the caller committed against.
+   * @param actual The latest version.
+   */
+  final case class VersionConflict(expected: Long, actual: Long) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.VersionConflict
+  }
+
+  /**
+   * A version above the latest.
+   *
+   * @param requested The version asked for.
+   * @param latest The latest version.
+   */
+  final case class UnknownVersion(requested: Long, latest: Long) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.UnknownVersion
+  }
+
+  /**
+   * The requested version is older than the pruning floor, so its history is gone.
+   *
+   * @param requested The version asked for.
+   * @param floor The floor.
+   */
+  final case class Pruned(requested: Long, floor: Long) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Pruned
+  }
+
+  /**
+   * The backend reported a failure (I/O, corruption, lock contention): its own failure is kept natively.
+   *
+   * @param operation The operation that failed.
+   */
+  final case class Backend(operation: xyz.kd5ujc.models.store_errors.StoreBackendOperation) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Backend
+  }
+
+  /**
+   * Stored bytes violate the layout this library wrote.
+   *
+   * @param reason How.
+   */
+  final case class Corrupt(reason: xyz.kd5ujc.models.store_errors.StoreCorruptionReason) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.Corrupt
+  }
+
+  /**
+   * A backend refused to open with a setting it cannot honour.
+   *
+   * @param reason Which setting, and the bound.
+   */
+  final case class InvalidConfig(reason: xyz.kd5ujc.models.store_errors.StoreConfigReason) extends StoreError {
+    def kind: StoreErrorKind = StoreErrorKind.InvalidConfig
+  }
+
+  lazy val codec: Codec[StoreError] = Codec(
+    {
+      case a: StoreError.Encoding =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Encoding"),
+          Codec.field("context", Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec), a.context),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreEncodingReason.codec), a.reason)
+        ))
+      case a: StoreError.NotFound =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotFound"),
+          Codec.field("keyBytes", Codec.longIn(0L, 9223372036854775807L), a.keyBytes),
+          Codec.field("prefix", Codec.preview, a.prefix)
+        ))
+      case a: StoreError.VersionConflict =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionConflict"),
+          Codec.field("expected", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.expected),
+          Codec.field("actual", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.actual)
+        ))
+      case a: StoreError.UnknownVersion =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnknownVersion"),
+          Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested),
+          Codec.field("latest", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.latest)
+        ))
+      case a: StoreError.Pruned =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Pruned"),
+          Codec.field("requested", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.requested),
+          Codec.field("floor", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.floor)
+        ))
+      case a: StoreError.Backend =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Backend"),
+          Codec.field("operation", Codec.defer(xyz.kd5ujc.models.store_errors.StoreBackendOperation.codec), a.operation)
+        ))
+      case a: StoreError.Corrupt =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Corrupt"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreCorruptionReason.codec), a.reason)
+        ))
+      case a: StoreError.InvalidConfig =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidConfig"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.store_errors.StoreConfigReason.codec), a.reason)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StoreError](
+      "Encoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "context", "reason")) { fields$ =>
+          for {
+            context <- fields$.required("context")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreContext.codec).decoder)
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreEncodingReason.codec).decoder)
+          } yield StoreError.Encoding(context, reason)
+        },
+      "NotFound" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "keyBytes", "prefix")) { fields$ =>
+          for {
+            keyBytes <- fields$.required("keyBytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            prefix <- fields$.required("prefix")(using Codec.preview.decoder)
+          } yield StoreError.NotFound(keyBytes, prefix)
+        },
+      "VersionConflict" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreError.VersionConflict(expected, actual)
+        },
+      "UnknownVersion" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "requested", "latest")) { fields$ =>
+          for {
+            requested <- fields$.required("requested")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            latest <- fields$.required("latest")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreError.UnknownVersion(requested, latest)
+        },
+      "Pruned" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "requested", "floor")) { fields$ =>
+          for {
+            requested <- fields$.required("requested")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+            floor <- fields$.required("floor")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield StoreError.Pruned(requested, floor)
+        },
+      "Backend" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "operation")) { fields$ =>
+          for {
+            operation <- fields$.required("operation")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreBackendOperation.codec).decoder)
+          } yield StoreError.Backend(operation)
+        },
+      "Corrupt" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreCorruptionReason.codec).decoder)
+          } yield StoreError.Corrupt(reason)
+        },
+      "InvalidConfig" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StoreError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreConfigReason.codec).decoder)
+          } yield StoreError.InvalidConfig(reason)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[StoreError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[StoreError] = codec.decoder
+}
+
 /** Every kind of StoreError, in the family's order. */
 enum StoreErrorKind(val wire: String) {
   case Encoding extends StoreErrorKind("Encoding")
@@ -206,6 +884,9 @@ enum StoreErrorKind(val wire: String) {
   case Backend extends StoreErrorKind("Backend")
   case Corrupt extends StoreErrorKind("Corrupt")
   case InvalidConfig extends StoreErrorKind("InvalidConfig")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreErrorKind {
@@ -226,6 +907,9 @@ enum StoreRecord(val wire: String) {
   case Version extends StoreRecord("version")
   case TrieState extends StoreRecord("trieState")
   case VersionIndex extends StoreRecord("versionIndex")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object StoreRecord {

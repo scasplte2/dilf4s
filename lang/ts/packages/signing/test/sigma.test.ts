@@ -444,32 +444,35 @@ describe("sigma: decoding and verifying are iterative", { timeout: 60_000 }, () 
 describe("sigma: what a caller passes past the types", { timeout: 60_000 }, () => {
   const [pk, message, proof] = validDlog();
   const prop = expectOk(Proposition.fromValue(dlogOf(pk)), "dlog");
-  const notBytes = { ok: false, error: { kind: "TypeMismatch", reason: "expected a Uint8Array" } };
+  const notBytes = (position: number): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position } } });
   const notBytesCases = (): unknown[] => [null, undefined, 0, "", {}, { length: 0 }, [], new Uint16Array(56), Array.from(proof)];
 
   it("arguments of the wrong type are a TypeMismatch, never a verdict, checked in argument order", () => {
     for (const x of notBytesCases()) {
-      expect(sigma.verify(prop, bad(x), message), `a proof: ${String(x)}`).toEqual(notBytes);
-      expect(sigma.verify(prop, proof, bad(x)), `a message: ${String(x)}`).toEqual(notBytes);
-      expect(sigma.verifyValue(dlogOf(pk), bad(x), message)).toEqual(notBytes);
-      expect(sigma.verifyValue(dlogOf(pk), proof, bad(x))).toEqual(notBytes);
-      expect(sigma.verifyDlogBytes(bad(x), message, proof)).toEqual(notBytes);
-      expect(sigma.verifyDlogBytes(pk, bad(x), proof)).toEqual(notBytes);
-      expect(sigma.verifyDlogBytes(pk, message, bad(x))).toEqual(notBytes);
+      expect(sigma.verify(prop, bad(x), message), `a proof: ${String(x)}`).toStrictEqual(notBytes(1));
+      expect(sigma.verify(prop, proof, bad(x)), `a message: ${String(x)}`).toStrictEqual(notBytes(2));
+      expect(sigma.verifyValue(dlogOf(pk), bad(x), message)).toStrictEqual(notBytes(1));
+      expect(sigma.verifyValue(dlogOf(pk), proof, bad(x))).toStrictEqual(notBytes(2));
+      expect(sigma.verifyDlogBytes(bad(x), message, proof)).toStrictEqual(notBytes(0));
+      expect(sigma.verifyDlogBytes(pk, bad(x), proof)).toStrictEqual(notBytes(1));
+      expect(sigma.verifyDlogBytes(pk, message, bad(x))).toStrictEqual(notBytes(2));
     }
+    // in argument order: the first argument not of its type is the one refused
+    expect(sigma.verifyDlogBytes(bad(null), bad(null), bad(null))).toStrictEqual(notBytes(0));
+    expect(sigma.verify(prop, bad(null), bad(null))).toStrictEqual(notBytes(1));
     // the types first: a malformed proposition with a proof that is not bytes is a TypeMismatch
-    expect(sigma.verifyValue(dlogOf(new Uint8Array(33)), bad(null), message)).toEqual(notBytes);
-    expect(sigma.verifyDlogBytes(new Uint8Array(33), message, bad(null))).toEqual(notBytes);
+    expect(sigma.verifyValue(dlogOf(new Uint8Array(33)), bad(null), message)).toStrictEqual(notBytes(1));
+    expect(sigma.verifyDlogBytes(new Uint8Array(33), message, bad(null))).toStrictEqual(notBytes(2));
   });
 
   it("a proposition must be one this package decoded, and a value one core made", () => {
-    const notProposition = { ok: false, error: { kind: "TypeMismatch", reason: "expected a sigma Proposition" } };
+    const notProposition = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "sigmaProposition", position: 0 } } };
     const fakes: unknown[] = [null, {}, dlogOf(pk), Object.create(Proposition.prototype), Reflect.construct(Proposition, [Symbol("token"), [], 1, 1]), new Proxy(prop, {})];
-    for (const f of fakes) expect(sigma.verify(bad(f), proof, message)).toEqual(notProposition);
-    const notValue = { ok: false, error: { kind: "TypeMismatch", reason: "expected a canonical value" } };
+    for (const f of fakes) expect(sigma.verify(bad(f), proof, message)).toStrictEqual(notProposition);
+    const notValue = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "value", position: 0 } } };
     for (const f of [null, {}, { kind: "map", weight: 1n }, prop, new Proxy(dlogOf(pk), {})]) {
-      expect(Proposition.fromValue(bad(f))).toEqual(notValue);
-      expect(sigma.verifyValue(bad(f), proof, message)).toEqual(notValue);
+      expect(Proposition.fromValue(bad(f))).toStrictEqual(notValue);
+      expect(sigma.verifyValue(bad(f), proof, message)).toStrictEqual(notValue);
     }
   });
 

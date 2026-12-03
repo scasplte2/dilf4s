@@ -8,7 +8,7 @@ import { bn254 } from "@noble/curves/bn254.js";
 import { describe, expect, it } from "vitest";
 
 import { zk } from "../src/index.js";
-import { bytes, expectOk, loadVectors } from "./vectors.js";
+import { bytes, expectOk, loadVectors, refusedArg } from "./vectors.js";
 
 const { groth16 } = zk;
 const { sp1 } = groth16;
@@ -142,14 +142,15 @@ describe("groth16.verify", { timeout: 120_000 }, () => {
     const { proof, inputs } = general(premium);
     const forged = Reflect.construct(groth16.VerifyingKey, [Symbol("not the token"), {}]) as zk.groth16.VerifyingKey;
     expect(forged.publicInputs).toBe(0);
-    expect(outcome(groth16.verify(forged, proof, []))).toBe("TypeMismatch");
-    expect(outcome(groth16.verify({ publicInputs: 5 } as never, proof, inputs))).toBe("TypeMismatch");
-    expect(outcome(groth16.verify(vk, "00" as never, inputs))).toBe("TypeMismatch");
-    expect(outcome(groth16.verify(vk, proof, inputs.map(Number) as never))).toBe("TypeMismatch");
-    expect(outcome(groth16.verify(vk, proof, 5 as never))).toBe("TypeMismatch");
+    expect(groth16.verify(forged, proof, [])).toStrictEqual(refusedArg("groth16VerifyingKey", 0));
+    expect(groth16.verify({ publicInputs: 5 } as never, proof, inputs)).toStrictEqual(refusedArg("groth16VerifyingKey", 0));
+    expect(groth16.verify(vk, "00" as never, inputs)).toStrictEqual(refusedArg("bytes", 1));
+    expect(groth16.verify(vk, proof, inputs.map(Number) as never)).toStrictEqual(refusedArg("integer", 2, 0));
+    expect(groth16.verify(vk, proof, [...inputs.slice(0, -1), 5] as never)).toStrictEqual(refusedArg("integer", 2, inputs.length - 1));
+    expect(groth16.verify(vk, proof, 5 as never)).toStrictEqual(refusedArg("array", 2));
     const { proxy, revoke } = Proxy.revocable(inputs, {});
     revoke();
-    expect(outcome(groth16.verify(vk, proof, proxy))).toBe("TypeMismatch");
+    expect(groth16.verify(vk, proof, proxy)).toStrictEqual(refusedArg("array", 2));
   });
 
   it("bytes are measured by their internal length; another realm's and shared bytes are bytes", () => {
@@ -218,12 +219,13 @@ describe("groth16.VerifyingKey", { timeout: 120_000 }, () => {
   });
 
   it("what is not bytes, or an array of bytes, is a TypeMismatch", () => {
-    expect(outcome(groth16.VerifyingKey.of("00" as never, G2, G2, G2, [G1]) as never)).toBe("TypeMismatch");
-    expect(outcome(groth16.VerifyingKey.of(G1, G2, G2, G2, G1 as never) as never)).toBe("TypeMismatch");
-    expect(outcome(groth16.VerifyingKey.of(G1, G2, G2, G2, ["00"] as never) as never)).toBe("TypeMismatch");
+    expect(groth16.VerifyingKey.of("00" as never, G2, G2, G2, [G1])).toStrictEqual(refusedArg("bytes", 0));
+    expect(groth16.VerifyingKey.of(G1, G2, G2, "00" as never, [G1])).toStrictEqual(refusedArg("bytes", 3));
+    expect(groth16.VerifyingKey.of(G1, G2, G2, G2, G1 as never)).toStrictEqual(refusedArg("array", 4));
+    expect(groth16.VerifyingKey.of(G1, G2, G2, G2, [G1, "00"] as never)).toStrictEqual(refusedArg("bytes", 4, 1));
     const { proxy, revoke } = Proxy.revocable([G1], {});
     revoke();
-    expect(outcome(groth16.VerifyingKey.of(G1, G2, G2, G2, proxy) as never)).toBe("TypeMismatch");
+    expect(groth16.VerifyingKey.of(G1, G2, G2, G2, proxy)).toStrictEqual(refusedArg("array", 4));
   });
 });
 
@@ -246,11 +248,14 @@ describe("sp1", { timeout: 120_000 }, () => {
 
   it("what is not bytes, or a key, is a TypeMismatch", () => {
     const [key, values, framed] = [bytes(premium.programVKey), bytes(premium.publicValues), bytes(premium.proofBytes)];
-    expect(outcome(sp1.verifyWith({} as never, key, values, framed))).toBe("TypeMismatch");
-    expect(outcome(sp1.verifyWith(vk, "00" as never, values, framed))).toBe("TypeMismatch");
-    expect(outcome(sp1.verifyWith(vk, key, [1] as never, framed))).toBe("TypeMismatch");
-    expect(outcome(sp1.verifyWith(vk, key, values, null as never))).toBe("TypeMismatch");
-    expect(outcome(sp1.verify(key, values, 5 as never))).toBe("TypeMismatch");
-    expect(sp1.hashPublicValues("00" as never)).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+    expect(sp1.verifyWith({} as never, key, values, framed)).toStrictEqual(refusedArg("groth16VerifyingKey", 0));
+    expect(sp1.verifyWith(vk, "00" as never, values, framed)).toStrictEqual(refusedArg("bytes", 1));
+    expect(sp1.verifyWith(vk, key, [1] as never, framed)).toStrictEqual(refusedArg("bytes", 2));
+    expect(sp1.verifyWith(vk, key, values, null as never)).toStrictEqual(refusedArg("bytes", 3));
+    // the same arguments one place earlier, without the key
+    expect(sp1.verify("00" as never, values, framed)).toStrictEqual(refusedArg("bytes", 0));
+    expect(sp1.verify(key, [1] as never, framed)).toStrictEqual(refusedArg("bytes", 1));
+    expect(sp1.verify(key, values, 5 as never)).toStrictEqual(refusedArg("bytes", 2));
+    expect(sp1.hashPublicValues("00" as never)).toStrictEqual(refusedArg("bytes", 0));
   });
 });

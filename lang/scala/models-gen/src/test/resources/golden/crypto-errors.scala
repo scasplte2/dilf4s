@@ -7,6 +7,9 @@ enum CryptoErrorKind(val wire: String) {
   case InvalidEncoding extends CryptoErrorKind("InvalidEncoding")
   case InvalidKey extends CryptoErrorKind("InvalidKey")
   case BackendFailure extends CryptoErrorKind("BackendFailure")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object CryptoErrorKind {
@@ -26,6 +29,9 @@ object CryptoErrorKind {
 enum Groth16Coordinate(val wire: String) {
   case AX extends Groth16Coordinate("aX")
   case AY extends Groth16Coordinate("aY")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16Coordinate {
@@ -139,6 +145,9 @@ enum Groth16ErrorKind(val wire: String) {
   case InvalidProof extends Groth16ErrorKind("InvalidProof")
   case PairingCheckFailed extends Groth16ErrorKind("PairingCheckFailed")
   case Rejected extends Groth16ErrorKind("Rejected")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16ErrorKind {
@@ -159,6 +168,9 @@ enum Groth16Framing(val wire: String) {
   case Selector extends Groth16Framing("selector")
   case ExitCode extends Groth16Framing("exitCode")
   case VkRoot extends Groth16Framing("vkRoot")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16Framing {
@@ -257,6 +269,9 @@ enum Groth16InvalidReasonKind(val wire: String) {
   case Identity extends Groth16InvalidReasonKind("Identity")
   case InputNotInField extends Groth16InvalidReasonKind("InputNotInField")
   case Curve extends Groth16InvalidReasonKind("Curve")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16InvalidReasonKind {
@@ -279,6 +294,9 @@ enum Groth16KeyPoint(val wire: String) {
   case Gamma extends Groth16KeyPoint("gamma")
   case Delta extends Groth16KeyPoint("delta")
   case Ic extends Groth16KeyPoint("ic")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16KeyPoint {
@@ -443,6 +461,9 @@ enum Groth16MalformedReasonKind(val wire: String) {
   case NonCanonical extends Groth16MalformedReasonKind("NonCanonical")
   case InputCount extends Groth16MalformedReasonKind("InputCount")
   case Curve extends Groth16MalformedReasonKind("Curve")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16MalformedReasonKind {
@@ -463,6 +484,9 @@ enum Groth16ProofPoint(val wire: String) {
   case A extends Groth16ProofPoint("a")
   case B extends Groth16ProofPoint("b")
   case C extends Groth16ProofPoint("c")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16ProofPoint {
@@ -492,6 +516,9 @@ enum Groth16Subject(val wire: String) {
   case Delta extends Groth16Subject("delta")
   case Ic extends Groth16Subject("ic")
   case Input extends Groth16Subject("input")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object Groth16Subject {
@@ -608,6 +635,9 @@ enum GroupDecodeReasonKind(val wire: String) {
   case CoordinateRange extends GroupDecodeReasonKind("CoordinateRange")
   case NotOnCurve extends GroupDecodeReasonKind("NotOnCurve")
   case NonCanonicalEncoding extends GroupDecodeReasonKind("NonCanonicalEncoding")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object GroupDecodeReasonKind {
@@ -736,6 +766,9 @@ enum KesErrorKind(val wire: String) {
   case PeriodOutOfRange extends KesErrorKind("PeriodOutOfRange")
   case Exhausted extends KesErrorKind("Exhausted")
   case InconsistentKey extends KesErrorKind("InconsistentKey")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KesErrorKind {
@@ -920,6 +953,9 @@ enum KesInconsistencyKind(val wire: String) {
   case ErasedLeaf extends KesInconsistencyKind("ErasedLeaf")
   case UncertifiedSubtree extends KesInconsistencyKind("UncertifiedSubtree")
   case Truncated extends KesInconsistencyKind("Truncated")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KesInconsistencyKind {
@@ -943,6 +979,9 @@ enum KesKeyPart(val wire: String) {
   case Leaf extends KesKeyPart("leaf")
   case Node extends KesKeyPart("node")
   case ChainSeed extends KesKeyPart("chainSeed")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KesKeyPart {
@@ -1102,6 +1141,9 @@ enum KesMalformedReasonKind(val wire: String) {
   case Height extends KesMalformedReasonKind("Height")
   case Heights extends KesMalformedReasonKind("Heights")
   case HashOutput extends KesMalformedReasonKind("HashOutput")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KesMalformedReasonKind {
@@ -1123,6 +1165,9 @@ enum KesSubject(val wire: String) {
   case SigningKey extends KesSubject("signingKey")
   case VerifyingKey extends KesSubject("verifyingKey")
   case Signature extends KesSubject("signature")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KesSubject {
@@ -1143,6 +1188,9 @@ enum KesTree(val wire: String) {
   case Sum extends KesTree("sum")
   case Super extends KesTree("super")
   case Sub extends KesTree("sub")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KesTree {
@@ -1165,6 +1213,9 @@ enum KeyErrorKind(val wire: String) {
   case InvalidPassphrase extends KeyErrorKind("InvalidPassphrase")
   case InvalidDerivation extends KeyErrorKind("InvalidDerivation")
   case InvalidPath extends KeyErrorKind("InvalidPath")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object KeyErrorKind {
@@ -1192,6 +1243,9 @@ enum PathRefusal(val wire: String) {
   case TooManyDigits extends PathRefusal("tooManyDigits")
   case OutOfRange extends PathRefusal("outOfRange")
   case TooDeep extends PathRefusal("tooDeep")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PathRefusal {
@@ -1311,6 +1365,9 @@ enum SigmaErrorKind(val wire: String) {
   case InvalidPoint extends SigmaErrorKind("InvalidPoint")
   case ProofLength extends SigmaErrorKind("ProofLength")
   case ResponseOutOfRange extends SigmaErrorKind("ResponseOutOfRange")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object SigmaErrorKind {
@@ -1333,6 +1390,9 @@ enum SigmaPointRole(val wire: String) {
   case H extends SigmaPointRole("h")
   case U extends SigmaPointRole("u")
   case V extends SigmaPointRole("v")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object SigmaPointRole {
@@ -1598,6 +1658,9 @@ enum SigmaPropositionReasonKind(val wire: String) {
   case UnknownType extends SigmaPropositionReasonKind("UnknownType")
   case ExpectedObject extends SigmaPropositionReasonKind("ExpectedObject")
   case Fields extends SigmaPropositionReasonKind("Fields")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object SigmaPropositionReasonKind {
@@ -1620,6 +1683,9 @@ enum SigmaPropositionType(val wire: String) {
   case And extends SigmaPropositionType("and")
   case Or extends SigmaPropositionType("or")
   case Threshold extends SigmaPropositionType("threshold")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object SigmaPropositionType {
@@ -1825,6 +1891,9 @@ enum SigmaProverErrorKind(val wire: String) {
   case ExpectedRealNode extends SigmaProverErrorKind("ExpectedRealNode")
   case UnexpectedRealChild extends SigmaProverErrorKind("UnexpectedRealChild")
   case InvalidRealChildCount extends SigmaProverErrorKind("InvalidRealChildCount")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object SigmaProverErrorKind {
@@ -1980,6 +2049,9 @@ enum VrfErrorKind(val wire: String) {
   case ChallengeMismatch extends VrfErrorKind("ChallengeMismatch")
   case KeyMismatch extends VrfErrorKind("KeyMismatch")
   case HashToCurveFailed extends VrfErrorKind("HashToCurveFailed")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VrfErrorKind {
@@ -2004,6 +2076,9 @@ enum VrfHashToCurveReason(val wire: String) {
   case CountersExhausted extends VrfHashToCurveReason("countersExhausted")
   case Elligator2NoPoint extends VrfHashToCurveReason("elligator2NoPoint")
   case PointDecode extends VrfHashToCurveReason("pointDecode")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VrfHashToCurveReason {
@@ -2028,6 +2103,9 @@ enum VrfSubject(val wire: String) {
   case PublicKey extends VrfSubject("publicKey")
   case Proof extends VrfSubject("proof")
   case Seed extends VrfSubject("seed")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VrfSubject {
@@ -2056,6 +2134,9 @@ enum ZkCoordinate(val wire: String) {
   case G2YReal extends ZkCoordinate("g2YReal")
   case Fp2Real extends ZkCoordinate("fp2Real")
   case Fp2Imag extends ZkCoordinate("fp2Imag")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkCoordinate {
@@ -2076,6 +2157,9 @@ enum ZkEncoding(val wire: String) {
   case G1Point extends ZkEncoding("g1Point")
   case G2Point extends ZkEncoding("g2Point")
   case Scalar extends ZkEncoding("scalar")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkEncoding {
@@ -2157,6 +2241,9 @@ object ZkError {
 enum ZkErrorKind(val wire: String) {
   case Malformed extends ZkErrorKind("Malformed")
   case InvalidPoint extends ZkErrorKind("InvalidPoint")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkErrorKind {
@@ -2176,6 +2263,9 @@ object ZkErrorKind {
 enum ZkGroup(val wire: String) {
   case G1 extends ZkGroup("g1")
   case G2 extends ZkGroup("g2")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkGroup {
@@ -2331,6 +2421,9 @@ enum ZkMalformedReasonKind(val wire: String) {
   case NonCanonical extends ZkMalformedReasonKind("NonCanonical")
   case Backend extends ZkMalformedReasonKind("Backend")
   case BackendFailure extends ZkMalformedReasonKind("BackendFailure")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkMalformedReasonKind {
@@ -2351,6 +2444,9 @@ enum ZkOperation(val wire: String) {
   case Add extends ZkOperation("add")
   case Mul extends ZkOperation("mul")
   case Pairing extends ZkOperation("pairing")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkOperation {
@@ -2448,6 +2544,9 @@ enum ZkPointReasonKind(val wire: String) {
   case NotOnCurve extends ZkPointReasonKind("NotOnCurve")
   case NotInSubgroup extends ZkPointReasonKind("NotInSubgroup")
   case Backend extends ZkPointReasonKind("Backend")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object ZkPointReasonKind {

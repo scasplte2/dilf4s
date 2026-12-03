@@ -5,9 +5,11 @@ import java.nio.file.{Files, Path, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalGens, CanonicalJson, CanonicalValue, Cbor}
+import xyz.kd5ujc.core.canonical.CanonicalWire.given
+import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalGens, CanonicalJson, CanonicalValue, Cbor, WireProjection}
 import xyz.kd5ujc.core.hash._
 import xyz.kd5ujc.core.vectors.VectorJson.{arr, num, obj, str}
+import xyz.kd5ujc.models.codec_errors.RenderError
 import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
 import scodec.bits.{ByteVector, hex}
@@ -297,15 +299,11 @@ object CanonicalVectors {
     )
   }
 
-  /** A budgeted call's outcome: its output, or its refusal by kind and, for `TooLarge`, its limit. */
+  /** A budgeted call's outcome: its output, or its whole refusal (cbor.encodeWithin's, json.renderWithin's). */
   private def limitCase(name: String, encoding: String, v: CanonicalValue, maxBytes: Long): VectorJson = {
     val result: Either[List[(String, VectorJson)], String] =
-      if (encoding == "cbor") Cbor.encodeWithin(v, maxBytes).left.map(e => tooLarge(e.limit)).map(_.toHex)
-      else
-        CanonicalJson.renderWithin(v, maxBytes).left.map {
-          case CanonicalJson.RenderError.TooLarge(limit) => tooLarge(limit)
-          case CanonicalJson.RenderError.Canonical(e)    => List("kind" -> errorKind(e))
-        }
+      if (encoding == "cbor") Cbor.encodeWithin(v, maxBytes).left.map(e => List("encodeError" -> typed(e))).map(_.toHex)
+      else CanonicalJson.renderWithin(v, maxBytes).left.map(e => List("renderError" -> typed(e)))
     obj(
       List(
         "name"     -> str(name),
@@ -316,8 +314,6 @@ object CanonicalVectors {
       ) ++ result.toOption.map(o => "output" -> str(o)).toList*
     )
   }
-
-  private def tooLarge(limit: Long): List[(String, VectorJson)] = List("kind" -> str("TooLarge"), "limit" -> num(limit))
 
   private def text(s:      String): CanonicalValue = CanonicalValue.text(s).fixture
   private def parsed(json: String): CanonicalValue = CanonicalJson.parse(json).fixture
@@ -570,15 +566,29 @@ object CanonicalVectors {
   private def expand[H](h: Hasher[H], msg: ByteVector, dst: ByteVector, length: Long): Either[HashError, ByteVector] =
     ExpandMessage.xmd[H](msg, dst, math.min(length, Int.MaxValue.toLong).toInt)(using h)
 
-  private def errorKind(e: Product): VectorJson = str(e.productPrefix)
+  /** A native error as a vector row writes it: its wire view's canonical encoding, the whole error (conformance.md §2). */
+  private def typed[N, W](e: N)(using p: WireProjection[N, W], c: Canonical[W]): VectorJson = {
+    val encoded = c.canonical(p.wire(e)).fixture
+    VectorJson.value(encoded).fold(other => unexpected(other, s"a typed error's encoding: $e"), identity)
+  }
 
-  /** A refusal's fields: its kind, and its normative `limit` when it has one (conformance.md §3). */
-  private def refusal(e: CanonicalError): List[(String, VectorJson)] =
-    ("error" -> errorKind(e)) :: (e match {
-      case CanonicalError.RationalTooWide(limit) => List("limit" -> num(limit))
-      case CanonicalError.IntegerTooWide(limit)  => List("limit" -> num(limit))
-      case _                                     => Nil
-    })
+  /** A refusal row's field: the whole error. */
+  private def refusal(e: CanonicalError): List[(String, VectorJson)] = List("error" -> typed(e))
+
+  /**
+   * A JSON refusal: the whole error, its offset (if it has one) after ASCII only, where the SDKs' units for a JSON offset
+   * agree (conformance.md §3), or no row: the generator refuses an input a reader could count otherwise.
+   */
+  private def jsonRefusal(in: String, e: CanonicalError): List[(String, VectorJson)] = {
+    val offset = e match {
+      case CanonicalError.JsonSyntax(offset, _)       => Some(offset)
+      case CanonicalError.InvalidNumber(_, offset, _) => offset
+      case _                                          => None
+    }
+    offset
+      .filterNot(o => in.take(o.toInt).forall(_ < '\u0080'))
+      .fold(refusal(e))(o => unexpected(o, s"a JSON offset after non-ASCII text: $in"))
+  }
 
   def build: VectorJson = obj(
     "spec"                 -> str("docs/specs/canonical-encoding.md"),
@@ -596,7 +606,7 @@ object CanonicalVectors {
             // every value JSON reads renders and reads back (canonical-encoding.md section 3)
             "render" -> str(CanonicalJson.render(v).fixtureAt(in))
           )
-        case Left(e) => obj(("json" -> str(in)) :: refusal(e)*)
+        case Left(e) => obj(("json" -> str(in)) :: jsonRefusal(in, e)*)
       }
     }),
     "model" -> arr(modelInputs.map {
@@ -606,8 +616,11 @@ object CanonicalVectors {
     }),
     "renderRejections" -> arr(renderRejections.map { v =>
       CanonicalJson.render(v) match {
-        case Left(CanonicalJson.RenderError.Canonical(e)) =>
-          obj(("cbor" -> str(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex)) :: refusal(e)*)
+        case Left(e @ CanonicalJson.RenderError.Canonical(_)) =>
+          obj(
+            "cbor"  -> str(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex),
+            "error" -> typed[CanonicalJson.RenderError, RenderError](e)
+          )
         case other => unexpected(other, "renderRejections")
       }
     }),

@@ -8,10 +8,11 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalErrorKind, CanonicalValue, Cbor, Preview, WireProjection}
+import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.{Digest, HashError}
 import xyz.kd5ujc.storage.Batch
+import xyz.kd5ujc.test.unexpected
 
 import io.circe.Json
 import io.circe.syntax._
@@ -198,6 +199,27 @@ object VersionedTrieVectors {
   def schemaOutcome(k: String): Either[CanonicalError, Unit] =
     xyz.kd5ujc.models.versioned_trie.StateKey.codec.encode(k).void
 
+  /** A codec refusal as a row holds it: its wire view's canonical encoding, the whole error (conformance.md section 2). */
+  private def typedError(e: CanonicalError): Json =
+    xyz.kd5ujc.models.codec_errors.CanonicalError.codec
+      .encode(CanonicalWire.canonicalError.wire(e))
+      .fold(
+        refused => unexpected(refused, s"the encoding of $e"),
+        errorJson
+      )
+
+  /** A canonical value of an error family as JSON: a map's members in code-point order of their names. */
+  private def errorJson(v: CanonicalValue): Json = v match {
+    case CanonicalValue.CNull      => Json.Null
+    case CanonicalValue.CBool(b)   => b.asJson
+    case CanonicalValue.CInt(i)    => i.asJson
+    case t: CanonicalValue.CText   => t.value.asJson
+    case CanonicalValue.CArray(xs) => Json.fromValues(xs.map(errorJson))
+    case CanonicalValue.CMap(fields) =>
+      Json.fromFields(fields.toVector.sortBy(_._1)(using CodePointOrder).map { case (k, x) => k -> errorJson(x) })
+    case other => unexpected(other, "a value an error family holds")
+  }
+
   /** A state-key outcome: "accepted", or the refusal's kind and its normative `segment` (conformance.md \u00a73). */
   def keyOutcome(r: Either[StateKeyError, ?]): Json =
     r.fold(
@@ -212,7 +234,7 @@ object VersionedTrieVectors {
   private def stateKeyCase(k: String): Json =
     Json.obj(
       "key"     -> k.asJson,
-      "schema"  -> schemaOutcome(k).fold(_.kind.wire, _ => "accepted").asJson,
+      "schema"  -> schemaOutcome(k).fold(e => Json.obj("error" -> typedError(e)), _ => "accepted".asJson),
       "outcome" -> keyOutcome(StateKey.parse(k))
     )
 
@@ -530,10 +552,14 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
       )
   }
 
-  pureTest("the generated state-key codec encodes exactly the texts the schema pattern matches, and refuses the rest as TypeMismatch") {
-    VersionedTrieVectors.stateKeyCases.foldMap { k =>
-      val expected = if (k.matches(VersionedTrieVectors.StateKeyPattern)) Right(()) else Left(CanonicalErrorKind.TypeMismatch)
-      expect.same(expected, VersionedTrieVectors.schemaOutcome(k).leftMap(_.kind))
+  pureTest("the generated state-key codec encodes exactly the texts the schema pattern matches, and refuses the rest whole") {
+    val cases = VersionedTrieVectors.stateKeyCases
+    val refused = cases.count(k => !k.matches(VersionedTrieVectors.StateKeyPattern))
+    cases.foldLeft(expect.same((33, 21), (cases.size, refused))) { (acc, k) =>
+      val expected =
+        if (k.matches(VersionedTrieVectors.StateKeyPattern)) Right(())
+        else Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.StateKey, Preview.of(k))))
+      acc.and(expect.same(k -> expected, k -> VersionedTrieVectors.schemaOutcome(k)))
     }
   }
 

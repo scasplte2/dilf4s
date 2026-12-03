@@ -157,7 +157,7 @@ describe("the published schedule", () => {
     const p = parse("1");
     if (!p.ok) throw new Error("parses");
     for (const schedule of [{ ...SCHEDULE_V1 }, { ...SCHEDULE_V1, costs: { ...SCHEDULE_V1.costs } }, Object.create(SCHEDULE_V1) as typeof SCHEDULE_V1]) {
-      expect(evaluate(p.value, Value.null, { schedule })).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
+      expect(evaluate(p.value, Value.null, { schedule })).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "gasSchedule", position: 2 } } });
     }
     expect(evaluate(p.value, Value.null, { schedule: SCHEDULE_V1 }).ok).toBe(true);
   });

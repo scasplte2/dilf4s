@@ -3,14 +3,14 @@
  * hedged-nonce signer (`signing.md` 1.5).
  */
 import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ristretto255 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { invalidEncoding, invalidKey, lengthError } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
-import { expected, NOT_BYTES, signedOf } from "./internal/check.js";
+import { signedOf } from "./internal/check.js";
 import { attempt } from "./internal/attempt.js";
 import { concat, leToBig, mod } from "./internal/bytes.js";
 import { L, scalarBytes } from "./internal/edwards.js";
@@ -89,8 +89,10 @@ function signWith(sk: Uint8Array, message: Uint8Array, randomness: Uint8Array): 
   return signatureOf(NAME, concat(r, scalarBytes(k + c * x)));
 }
 
-const NOT_A_KEY: Err<TypeMismatch> = Object.freeze(err(expected(`a ${NAME} SigningKey`)));
-const NOT_A_MESSAGE: Err<TypeMismatch> = Object.freeze(err(NOT_BYTES));
+/** The refusals of `sign`'s arguments: the key (0), the message (1) and the nonce randomness (2). */
+const NOT_A_KEY: Err<TypeMismatch> = Object.freeze(err(argumentType("signingKey", 0)));
+const NOT_A_MESSAGE: Err<TypeMismatch> = Object.freeze(err(argumentType("bytes", 1)));
+const NOT_RANDOMNESS: Err<TypeMismatch> = Object.freeze(err(argumentType("bytes", 2)));
 
 /**
  * The caller's 32 bytes of nonce randomness, measured by their internal length and copied from their own memory (the
@@ -99,7 +101,7 @@ const NOT_A_MESSAGE: Err<TypeMismatch> = Object.freeze(err(NOT_BYTES));
  */
 function randomnessOf(x: unknown): Uint8Array | Err<CryptoRefusal> {
   const own = ownCopy(x, 32);
-  if (own === undefined) return NOT_A_MESSAGE;
+  if (own === undefined) return NOT_RANDOMNESS;
   const got = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && got === 32 ? own : err(lengthError("nonce randomness", 32, got));
 }

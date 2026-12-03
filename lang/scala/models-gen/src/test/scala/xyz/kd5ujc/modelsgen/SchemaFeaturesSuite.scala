@@ -221,7 +221,7 @@ object SchemaFeaturesSuite extends FunSuite {
       .and(has(out, _.scala, "final case class Q(maybe: Option[p.t.Inner], tag: BigInt) extends Outer"))
       .and(has(out, _.scala, "Codec.field(\"cause\", Codec.defer(p.t.Inner.codec), a.cause)"))
       .and(has(out, _.rust, "        cause: Inner,"))
-      .and(has(out, _.rust, "Self::P { cause: a0 } => write!(f, \"P (cause: {a0:?})\"),"))
+      .and(has(out, _.rust, "Self::P { cause: a0 } => write!(f, \"P (cause: {a0})\"),"))
       .and(has(out, _.ts, "| { readonly kind: \"P\"; readonly cause: Inner }"))
       .and(has(out, _.ts, "| { readonly kind: \"Q\"; readonly maybe?: Inner; readonly tag: bigint }"))
       .and(has(out, _.ts, "| { readonly kind: \"X\"; readonly n: number }"))

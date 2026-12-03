@@ -17,7 +17,7 @@
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 
-import { ArrayValue, cbor, decodeUtf8, fromHex, json, MapValue, models, toHex, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, cbor, decodeUtf8, describeSchemaReason, fromHex, json, MapValue, models, toHex, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, siteOf, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
 
 type Outcomes = models.jlvmVectors.JlvmOutcome;
@@ -206,7 +206,7 @@ const failed = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, er
 
 /** A parse failure as an outcome, with no gas; `TypeMismatch` (an argument that is not text) is the runner's fault. */
 const refused = (form: string | undefined, e: JlvmError | TypeMismatch): Result<{ readonly form: string | undefined; readonly outcome: Outcome }, string> =>
-  e.kind === "TypeMismatch" ? fault(`not text: ${e.reason}`) : ok({ form, outcome: failed(e) });
+  e.kind === "TypeMismatch" ? fault(`not text: ${describeSchemaReason(e.reason)}`) : ok({ form, outcome: failed(e) });
 
 /** The program read, its canonical form, and the outcome; a fault for a broken recipe or an argument out of range. */
 function run(c: Case): Result<{ readonly form: string | undefined; readonly outcome: Outcome }, string> {
@@ -232,7 +232,7 @@ function run(c: Case): Result<{ readonly form: string | undefined; readonly outc
   const bindings = Bindings.of(env);
   if (!bindings.ok) return fault(`${c.name}: the bindings`);
   const o = evaluate(program, data.value, { env: bindings.value, gasLimit: c.gasLimit === undefined ? DEFAULT_GAS_LIMIT : Number(c.gasLimit) });
-  return o.ok ? ok({ form: hex, outcome: o.value }) : fault(`${c.name}: ${o.error.reason}`);
+  return o.ok ? ok({ form: hex, outcome: o.value }) : fault(`${c.name}: ${describeSchemaReason(o.error.reason)}`);
 }
 
 function record(c: Case): Result<string, string> {

@@ -57,10 +57,10 @@ func HashCommitment(a HashAlgorithm, prefix [][]byte, v Value) ([]byte, error) {
 }
 
 // WriteCommitment streams ValueCommitment's bytes into h without building them, refusing as ValueCommitmentWithin at
-// maxBytes before h absorbs a byte.
+// maxBytes before h absorbs a byte. A nil h is no hash state: ArgumentType.
 func WriteCommitment(h hash.Hash, v Value, maxBytes int) error {
 	if h == nil {
-		return typeMismatch("expected a hash")
+		return typeMismatch(SchemaReasonArgumentType{Expected: HostTypeHashState, Position: 0})
 	}
 	if err := commitmentWithin(v, byteLimit(maxBytes, MaxEncodedBytes)); err != nil {
 		return err

@@ -26,7 +26,7 @@ public final class Cbor {
    */
   public static Result<byte[], EncodeError> encode(Value value) {
     return Args.of(VALUE, value)
-      .then(EncodeError.TypeMismatch::new, () -> Values.encode(Wrap.scala(value)));
+      .then(Wrap::nullEncode, () -> Values.encode(Wrap.scala(value)));
   }
 
   /**
@@ -39,7 +39,7 @@ public final class Cbor {
    */
   public static Result<byte[], EncodeError> encodeWithin(Value value, long maxBytes) {
     return Args.of(VALUE, value)
-      .then(EncodeError.TypeMismatch::new, () -> Values.encodeWithin(Wrap.scala(value), maxBytes));
+      .then(Wrap::nullEncode, () -> Values.encodeWithin(Wrap.scala(value), maxBytes));
   }
 
   /**
@@ -51,7 +51,7 @@ public final class Cbor {
    */
   public static Result<Long, EncodeError> encodedLengthWithin(Value value, long maxBytes) {
     return Args.of(VALUE, value)
-      .then(EncodeError.TypeMismatch::new, () -> Values.encodedLengthWithin(Wrap.scala(value), maxBytes));
+      .then(Wrap::nullEncode, () -> Values.encodedLengthWithin(Wrap.scala(value), maxBytes));
   }
 
   /**

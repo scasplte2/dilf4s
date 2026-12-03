@@ -20,26 +20,6 @@ pub mod zk;
 
 pub use bits::Bits;
 
-use dilf4s_core::codec::ModelError;
-use dilf4s_core::generated::codec_errors::{DecodeRefusal, PathSegment};
-
-/// The most steps of a decode failure's path a [`DecodeRefusal`] holds (`codec-errors.cddl`, `decode-refusal`).
-const REFUSAL_PATH_STEPS: usize = 16;
-
-/// A codec's refusal as every proof family's `Value` cause holds it: an encode or parse refusal is `Canonical`, a decode
-/// failure `Decode`, with its reason, the first [`REFUSAL_PATH_STEPS`] steps of its path and the path's whole depth.
-pub(crate) fn decode_refusal(e: ModelError) -> DecodeRefusal {
-    match e {
-        ModelError::Canonical(cause) => DecodeRefusal::Canonical { cause },
-        ModelError::Decode(failure) => {
-            let depth = u64::try_from(failure.path.len()).unwrap_or(u64::MAX);
-            // the segments are the failure's previews until DecodeFailure types them
-            let path = failure.path.into_iter().take(REFUSAL_PATH_STEPS).map(|key| PathSegment::Key { key }).collect();
-            DecodeRefusal::Decode { reason: failure.reason, path, depth }
-        }
-    }
-}
-
 /// An index or length as a refusal names it (`usize` is at most 64 bits on every supported target).
 pub(crate) fn index64(i: usize) -> u64 {
     u64::try_from(i).unwrap_or(u64::MAX)

@@ -8,7 +8,9 @@
 // the boundary for caller byte arguments: proofs and signing take their bytes through these alone (a test scans for it)
 export { bytesLength, copyBytes, isBytes, isLocalBuffer, isStableBuffer, ownAny, ownBytes, ownCopy, ownCopyAny, ownCopyPrefix, UNBOUNDED } from "./bytes.js";
 export { bitLengthOf } from "./bigint.js";
-export { blockSizeOf, digestOf, hashPartsOf, isAlgorithm, isDomainTag, MAX_OUTPUT_SIZE, outputSizeOf, startHashOf, typeMismatch, type RawHash } from "./hash.js";
+export { blockSizeOf, digestOf, hashPartsOf, isAlgorithm, isDomainTag, MAX_OUTPUT_SIZE, outputSizeOf, startHashOf, type RawHash } from "./hash.js";
+// the refusals of caller input outside its host type, and the typed path steps of a decode failure, as core builds them
+export { argumentType, givenRefusal, indexSegment, keepGiven, keySegment, misused, receiverType, typeMismatch, valueType } from "./error.js";
 export { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
 export { toHexOf } from "./hex.js";
 export { mint, type Mint } from "./mint.js";
@@ -21,6 +23,6 @@ export { bytesView } from "./value.js";
 // tree, for its tests alone. None of them mints a value from anything but values, reads a map core did not mint, or
 // hands out a map's own entries or key bytes
 export { codePointKeys, codePointValues, MapShape, treeStats, unsharedNodes, type TreeStats } from "./value.js";
-export { close, isArrayLength, isResult, NOT_A_RESULT, NOT_ITERABLE, open, openWith, readStep, walksAsArray, type Reader, type Step } from "./iterator.js";
+export { close, isArrayLength, isResult, open, openWith, readStep, walksAsArray, type Reader, type Step } from "./iterator.js";
 // the JLVM measures and orders the text it holds, and orders encodings, as core does: one form of each, never a copy
 export { compareBytes, compareCodePoints, utf8LengthOf } from "./utf8.js";

@@ -77,6 +77,12 @@ object CanonicalError {
   }
 }
 
+/**
+ * Why the reference's typed encoder refused a value outside its schema (`schema-reason` of
+ * `shared/schemas/codec-errors.cddl`, onto which it projects): the schema's cases, spelled as [[DecodeReason]] spells
+ * them. The schema's host cases (an argument, receiver or value part not of its host type) are the dynamically typed
+ * SDKs'; the reference's static types rule them out.
+ */
 enum SchemaReason {
   case ScaleBound(actual: Int, maximum: Int)
 
@@ -86,20 +92,20 @@ enum SchemaReason {
    * names no path from the root.
    */
   case JsonDecoderRefusal(reason: JsonDecoderReason, path: Option[JsonDecoderPath])
-  case IntegerRange(actualBits: Int, minimum: Option[IntegerBound], maximum: Option[IntegerBound])
-  case ByteSize(actual: Long, minimum: Long, maximum: Option[Long])
-  case TextSize(actual: Long, minimum: Long, maximum: Option[Long])
-  case ArraySize(actual: Int, minimum: Int, maximum: Option[Int])
-  case PatternMismatch(pattern: Preview)
+  case IntegerRange(bits: Int, lower: Option[IntegerBound], upper: Option[IntegerBound])
+  case ByteLength(actual: Long, lower: Long, upper: Option[Long])
+  case TextLength(actual: Long, lower: Long, upper: Option[Long])
+  case ArrayLength(actual: Long, lower: Long, upper: Option[Long])
+  case PatternMismatch(pattern: TextPattern, actual: Preview)
 
   def message: String = this match {
     case ScaleBound(_, maximum)           => s"the scale bound is not an integer from 0 to $maximum"
     case JsonDecoderRefusal(reason, path) => s"JSON decoder refusal: ${reason.message}${path.fold("")(p => s" at ${p.short}")}"
     case IntegerRange(bits, lo, hi)       => s"integer of $bits bits outside ${lo.fold("")(_.short)}..${hi.fold("")(_.short)}"
-    case ByteSize(actual, _, _)           => s"byte string of $actual bytes outside the schema size"
-    case TextSize(actual, _, _)           => s"text of $actual UTF-8 bytes outside the schema size"
-    case ArraySize(actual, _, _)          => s"array of $actual elements outside the schema size"
-    case PatternMismatch(pattern)         => s"text does not match ${pattern.short}"
+    case ByteLength(actual, _, _)         => s"byte string of $actual bytes outside the schema size"
+    case TextLength(actual, _, _)         => s"text of $actual UTF-8 bytes outside the schema size"
+    case ArrayLength(actual, _, _)        => s"array of $actual elements outside the schema size"
+    case PatternMismatch(pattern, actual) => s"$actual does not match ${pattern.regex.regex}"
   }
 }
 

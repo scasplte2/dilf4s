@@ -2,7 +2,7 @@ package xyz.kd5ujc.dilf4s.error;
 
 /**
  * Why a canonical value, encoding or JSON text was refused ({@code shared/schemas/codec-errors.cddl}). Its {@link
- * TypeMismatch} is a typed value outside its schema, a zero denominator, or a null argument, by {@link Mismatch}.
+ * TypeMismatch} is a typed value outside its schema, or a null argument, by its {@link SchemaReason}.
  */
 public sealed interface CanonicalError
   permits
@@ -87,35 +87,13 @@ public sealed interface CanonicalError
   /**
    * {@code TypeMismatch}: what does not fit its type.
    *
-   * @param mismatch what does not fit, never the value itself
+   * @param reason what does not fit, never the value itself
    */
-  record TypeMismatch(Mismatch mismatch) implements CanonicalError {
+  record TypeMismatch(SchemaReason reason) implements CanonicalError {
     @Override
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
     }
-  }
-
-  /** What a {@link TypeMismatch} refused. */
-  sealed interface Mismatch permits Mismatch.NullArgument, Mismatch.ZeroDenominator, Mismatch.Schema {
-
-    /**
-     * A null argument.
-     *
-     * @param argument the argument that was null
-     */
-    record NullArgument(Argument argument) implements Mismatch {}
-
-    /** A zero denominator ({@code Value.number}): no canonical value is that number. */
-    record ZeroDenominator() implements Mismatch {}
-
-    /**
-     * The reference's refusal of a value outside its schema: of a scale bound outside {@code 0..Json.MAX_SCALE}
-     * ({@code Json.parse}), or of a typed value.
-     *
-     * @param reason why it does not fit
-     */
-    record Schema(SchemaReason reason) implements Mismatch {}
   }
 
   /** {@code UnexpectedEnd}. */
@@ -182,7 +160,7 @@ public sealed interface CanonicalError
     INVALID_NUMBER("InvalidNumber"),
     /** {@code NotJsonRepresentable}. */
     NOT_JSON_REPRESENTABLE("NotJsonRepresentable"),
-    /** {@code TypeMismatch}: a null argument, a zero denominator, or a value outside its schema. */
+    /** {@code TypeMismatch}: a null argument, or a value outside its schema. */
     TYPE_MISMATCH("TypeMismatch"),
     /** {@code UnexpectedEnd}. */
     UNEXPECTED_END("UnexpectedEnd"),

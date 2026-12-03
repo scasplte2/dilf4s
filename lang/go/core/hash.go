@@ -304,7 +304,7 @@ func isDomainTag(tag string) bool {
 }
 
 // TaggedHash is taggedHash_H(tag, msg) = H(H(tag) || H(tag) || msg), the BIP-340 construction over any H. Building one
-// hashes the tag once. The zero TaggedHash is no tagged hash: its methods refuse it as a TypeMismatch.
+// hashes the tag once. The zero TaggedHash is no tagged hash: its methods refuse it as a TypeMismatch (ReceiverType).
 type TaggedHash struct {
 	algorithm HashAlgorithm
 	tag       DomainTag
@@ -330,7 +330,7 @@ func (t TaggedHash) Algorithm() HashAlgorithm { return t.algorithm }
 
 func (t TaggedHash) check() error {
 	if t.tagHash == nil {
-		return typeMismatch("a TaggedHash not made by NewTaggedHash")
+		return typeMismatch(SchemaReasonReceiverType{Expected: HostTypeTaggedHash})
 	}
 	return nil
 }
@@ -401,10 +401,11 @@ func ContentHash(a HashAlgorithm, tag DomainTag, v Value) ([]byte, error) {
 }
 
 // WriteValue streams v's canonical encoding into h, as Encode would write it, without building it: memory is h's
-// state and StagedBytes staged, never the encoding. It refuses, before h absorbs a byte, as EncodeWithin at maxBytes.
+// state and StagedBytes staged, never the encoding. It refuses, before h absorbs a byte, as EncodeWithin at maxBytes; a
+// nil h is no hash state, an ArgumentType.
 func WriteValue(h hash.Hash, v Value, maxBytes int) error {
 	if h == nil {
-		return typeMismatch("expected a hash")
+		return typeMismatch(SchemaReasonArgumentType{Expected: HostTypeHashState, Position: 0})
 	}
 	if _, err := EncodedLengthWithin(v, maxBytes); err != nil {
 		return err

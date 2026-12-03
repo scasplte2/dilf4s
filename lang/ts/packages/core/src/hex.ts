@@ -1,11 +1,8 @@
 /** Hexadecimal text, as the conformance vectors write bytes. */
 import { ownBytes, UNBOUNDED } from "./bytes.js";
-import type { TypeMismatch } from "./error.js";
+import { argumentType, type TypeMismatch } from "./error.js";
 import type { HashErrorOf } from "./hash.js";
 import { err, ok, type Result } from "./result.js";
-
-const NOT_BYTES: TypeMismatch = Object.freeze({ kind: "TypeMismatch", reason: "expected a Uint8Array" });
-const NOT_A_STRING: TypeMismatch = Object.freeze({ kind: "TypeMismatch", reason: "expected a string" });
 
 const DIGITS = "0123456789abcdef";
 
@@ -23,7 +20,7 @@ export function toHexOf(bytes: Uint8Array): string {
 export function toHex(bytes: Uint8Array): Result<string, TypeMismatch> {
   // bytes of any length render
   const view = ownBytes(bytes, UNBOUNDED);
-  return view === undefined || typeof view === "number" ? err(NOT_BYTES) : ok(toHexOf(view));
+  return view === undefined || typeof view === "number" ? err(argumentType("bytes", 0)) : ok(toHexOf(view));
 }
 
 /** The value of an ASCII hex digit's code unit, or -1. */
@@ -43,7 +40,7 @@ export function firstNonDigit(text: string, from: number, until: number): number
  * `TypeMismatch`, unread.
  */
 export function fromHex(text: string): Result<Uint8Array, HashErrorOf<"InvalidHex"> | TypeMismatch> {
-  if (typeof (text as unknown) !== "string") return err(NOT_A_STRING);
+  if (typeof (text as unknown) !== "string") return err(argumentType("text", 0));
   const bad = firstNonDigit(text, 0, text.length);
   if (bad >= 0) return err({ kind: "InvalidHex", offset: bad });
   if (text.length % 2 !== 0) return err({ kind: "InvalidHex", offset: text.length });

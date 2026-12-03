@@ -3,8 +3,8 @@
 // generated from shared/schemas. The normative specification is docs/specs/canonical-encoding.md; the conformance
 // vectors in shared/vectors are part of it.
 //
-// The error families core's own API returns (CanonicalError and StateKeyError from codec-errors.cddl, HashError from
-// hash-errors.cddl) and the limits are generated into this package (the *_gen.go files): Go forbids the import cycle a
+// The error families core's own API returns (CanonicalError, RenderError, NumberError, BuildError and StateKeyError
+// from codec-errors.cddl, HashError from hash-errors.cddl) and the limits are generated into this package (the *_gen.go files): Go forbids the import cycle a
 // separate package would make, as core returns them and every generated model package imports core. Every other
 // schema is a package of its own under lang/scala/core/generated.
 //
@@ -12,7 +12,7 @@
 //
 //   - no panic on any input, the zero value of every type included: a zero Value is null, and any other zero value is
 //     refused where it cannot stand for anything (a zero DomainTag is InvalidDomainTag, a zero TaggedHash a
-//     TypeMismatch);
+//     TypeMismatch whose reason, a SchemaReason, names the host type it is not);
 //   - nothing is shared with the caller: a []byte or *big.Int passed in is copied before it is kept or read twice, and
 //     one handed out is a fresh copy, so no caller can change a value after it is built;
 //   - no walk of a value recurses on the native stack by the value's depth or size: CBOR, JSON, equality and the
@@ -27,8 +27,9 @@
 //   - no goroutines, and no package-level variables: every value is immutable once built, so it is safe to share.
 //
 // Every error is one of the generated families' kinds (a value of a struct type implementing CanonicalError,
-// StateKeyError or HashError), a DecodeFailure (its Reason a kind of the generated DecodeReason), a TooLarge or a
-// DivisionByZero, checkable with errors.As. Every generated family has a codec too (EncodeX, DecodeX): a map of its
+// RenderError, NumberError, BuildError, StateKeyError or HashError), a DecodeFailure (its Reason a kind of the
+// generated DecodeReason, its path of PathSegments; Refusal and ModelRefusal give the wire's DecodeRefusal) or a
+// TooLarge (EncodeError gives the wire's EncodeError), checkable with errors.As. Every generated family has a codec too (EncodeX, DecodeX): a map of its
 // "kind" and that kind's fields, its kind read first (KindOf), a preview by its normative fields (EncodePreview,
 // DecodePreview).
 //

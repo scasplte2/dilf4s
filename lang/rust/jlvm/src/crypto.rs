@@ -34,8 +34,9 @@ type Result<T> = core::result::Result<T, JlvmError>;
 /// `false`, not a failure). Reported as a `Crypto` error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CryptoFailure {
-    /// The cryptographic family's typed refusal (the `Crypto` error's `cause`).
-    Refused(CryptoCause),
+    /// The cryptographic family's typed refusal (the `Crypto` error's `cause`), boxed: a family's refusal is large and
+    /// rare, and a backend's every result carries this type.
+    Refused(Box<CryptoCause>),
     /// `ecrecover`'s signature recovers no key.
     NoRecoveredKey,
     /// An RFC 6962 leaf that is not bytes, of this kind.
@@ -44,12 +45,12 @@ pub enum CryptoFailure {
 
 impl CryptoFailure {
     /// A failure a family's typed refusal caused.
-    pub const fn of(cause: CryptoCause) -> Self {
-        Self::Refused(cause)
+    pub fn of(cause: CryptoCause) -> Self {
+        Self::Refused(Box::new(cause))
     }
 
     /// The family's typed refusal, when one refused.
-    pub const fn cause(&self) -> Option<&CryptoCause> {
+    pub fn cause(&self) -> Option<&CryptoCause> {
         match self {
             Self::Refused(c) => Some(c),
             Self::NoRecoveredKey | Self::Rfc6962Leaf(_) => None,
@@ -61,7 +62,7 @@ impl CryptoFailure {
     /// The `Crypto` reason of this failure, a refusal of the argument `role`.
     pub fn about(self, role: Role) -> CryptoReason {
         match self {
-            Self::Refused(cause) => CryptoReason::Refused { cause: Box::new(cause), role },
+            Self::Refused(cause) => CryptoReason::Refused { cause, role },
             Self::NoRecoveredKey => CryptoReason::NoRecoveredKey,
             Self::Rfc6962Leaf(k) => CryptoReason::Rfc6962Leaf(k),
         }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"math/big"
 	"slices"
 	"strings"
@@ -37,10 +38,12 @@ func ParseJSON(text string) (Value, error) { return ParseJSONWithMaxScale(text, 
 
 // ParseJSONWithMaxScale is ParseJSON, refusing numbers whose scale exceeds maxScale. The bound may be lowered, never
 // raised: the spec accepts no JSON number of a scale past DefaultMaxScale, so a maxScale outside 0..DefaultMaxScale is
-// a CanonicalErrorTypeMismatch, before anything is read.
+// a CanonicalErrorTypeMismatch (ScaleBound), before anything is read. The bound given is held as a 32-bit integer, as
+// the schema holds it: one past that range is held as the nearest end of it, which is as far outside 0..DefaultMaxScale.
 func ParseJSONWithMaxScale(text string, maxScale int) (Value, error) {
 	if maxScale < 0 || maxScale > DefaultMaxScale {
-		return Value{}, typeMismatch("the scale bound is not an integer from 0 to 10000")
+		actual := int32(max(min(maxScale, math.MaxInt32), math.MinInt32))
+		return Value{}, typeMismatch(SchemaReasonScaleBound{Actual: actual, Maximum: DefaultMaxScale})
 	}
 	if at, ok := invalidUTF8(text); ok {
 		return Value{}, CanonicalErrorInvalidUtf8{Offset: uint64(at)}
@@ -489,13 +492,14 @@ func (w *wtf8) finish() string {
 
 // RenderJSONWithin is the compact JSON of v, object members in code-point order of their names, if it is at most maxBytes
 // long in UTF-8: a negative limit is 0, one past MaxRenderBytes is MaxRenderBytes. It refuses at the first fault it
-// meets in writing order: a part that would pass the limit is TooLarge with the limit as applied, and what JSON cannot
-// write is CanonicalErrorNotJsonRepresentable (bytes, a rational whose decimal does not terminate, a number past the
-// bounds ParseJSON accepts). Never recursive: its explicit stack holds at most MaxDepth open containers.
+// meets in writing order, as a RenderError: a part that would pass the limit is RenderErrorTooLarge with the limit as
+// applied, and what JSON cannot write is RenderErrorCanonical of CanonicalErrorNotJsonRepresentable (bytes, a rational
+// whose decimal does not terminate, a number past the bounds ParseJSON accepts). Never recursive: its explicit stack
+// holds at most MaxDepth open containers.
 //
 // O(min(weight, limit)) apart from sorting object members: a value's JSON is at least as long in UTF-8 as its weight,
 // so each part is refused in O(1) when its weight is over what is left; escaped text is counted before it is written.
-func RenderJSONWithin(v Value, maxBytes int) (string, error) {
+func RenderJSONWithin(v Value, maxBytes int) (string, RenderError) {
 	var b strings.Builder
 	out := renderBudget{out: &b, max: byteLimit(maxBytes, MaxRenderBytes)}
 	if err := writeJSON(&out, v); err != nil {
@@ -515,19 +519,19 @@ type renderBudget struct {
 	max  int
 }
 
-func (b *renderBudget) refused() error { return TooLarge{Limit: b.max} }
+func (b *renderBudget) refused() RenderError { return RenderErrorTooLarge{Limit: uint64(b.max)} }
 
 func (b *renderBudget) left() int { return b.max - b.used }
 
 // admits reports whether a part of at least weight bytes can still fit.
-func (b *renderBudget) admits(weight uint64) error {
+func (b *renderBudget) admits(weight uint64) RenderError {
 	if weight > uint64(b.left()) {
 		return b.refused()
 	}
 	return nil
 }
 
-func (b *renderBudget) push(piece string) error {
+func (b *renderBudget) push(piece string) RenderError {
 	if len(piece) > b.left() {
 		return b.refused()
 	}
@@ -537,7 +541,7 @@ func (b *renderBudget) push(piece string) error {
 }
 
 // quote writes s quoted and escaped, counted before it is written: runs that need no escape go straight from s.
-func (b *renderBudget) quote(s string) error {
+func (b *renderBudget) quote(s string) RenderError {
 	length, fits := quotedLenWithin(s, b.left())
 	if !fits {
 		return b.refused()
@@ -609,7 +613,7 @@ type renderOpen struct {
 	started bool
 }
 
-func writeJSON(out *renderBudget, v Value) error {
+func writeJSON(out *renderBudget, v Value) RenderError {
 	var stack []renderOpen
 	next, have := v, true
 	for {
@@ -664,7 +668,7 @@ func writeJSON(out *renderBudget, v Value) error {
 	}
 }
 
-func writeJSONNode(out *renderBudget, v Value, stack *[]renderOpen) error {
+func writeJSONNode(out *renderBudget, v Value, stack *[]renderOpen) RenderError {
 	n := v.n
 	switch v.Kind() {
 	case KindNull:
@@ -680,13 +684,13 @@ func writeJSONNode(out *renderBudget, v Value, stack *[]renderOpen) error {
 	case KindRational:
 		d, what, ok := decimalText(Rational{num: n.num, den: n.den})
 		if !ok {
-			return CanonicalErrorNotJsonRepresentable{What: what}
+			return RenderErrorCanonical{Cause: CanonicalErrorNotJsonRepresentable{What: what}}
 		}
 		return out.push(d)
 	case KindText:
 		return out.quote(n.text)
 	case KindBytes:
-		return CanonicalErrorNotJsonRepresentable{What: NotJsonBytes}
+		return RenderErrorCanonical{Cause: CanonicalErrorNotJsonRepresentable{What: NotJsonBytes}}
 	case KindArray:
 		if err := out.push("["); err != nil {
 			return err
@@ -784,11 +788,11 @@ func decimalText(r Rational) (string, NotJson, bool) {
 	return text, "", true
 }
 
-// Decimal is r's exact decimal, as RenderJSON writes it: CanonicalErrorNotJsonRepresentable when it does not
-// terminate, or is past the bounds ParseJSON accepts.
+// Decimal is r's exact decimal, as RenderJSONWithin writes it: CanonicalErrorNotJsonRepresentable when it does not
+// terminate, or is past the bounds ParseJSON accepts. The zero Rational is no rational: an ArgumentType.
 func Decimal(r Rational) (string, error) {
 	if r.den.Sign() == 0 {
-		return "", typeMismatch("expected a rational")
+		return "", typeMismatch(SchemaReasonArgumentType{Expected: HostTypeRational, Position: 0})
 	}
 	text, what, ok := decimalText(r)
 	if !ok {

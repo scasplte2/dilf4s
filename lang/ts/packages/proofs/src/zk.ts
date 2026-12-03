@@ -14,11 +14,11 @@
  * time.
  */
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, measured, pairingIsOne, word, WORD_BYTES, wrongWidth, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { exactCopy, expectedAt, readArray, readPair } from "./check.js";
+import { exactCopy, readArray, readPair } from "./check.js";
 
 export { G1_BYTES, G2_BYTES, WORD_BYTES, type ZkError } from "./bn254.js";
 export * as groth16 from "./groth16.js";
@@ -30,11 +30,14 @@ const R = bn254.fields.Fr.ORDER;
  * section 1), `a` then `b`.
  */
 export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const widths = measured([[a, G1_BYTES, "g1Point"], [b, G1_BYTES, "g1Point"]]);
+  const widths = measured([
+    [a, G1_BYTES, "g1Point", 0],
+    [b, G1_BYTES, "g1Point", 1],
+  ]);
   if (!widths.ok) return widths;
-  const x = exact(a, G1_BYTES, "g1Point");
+  const x = exact(a, G1_BYTES, "g1Point", 0);
   if (!x.ok) return x;
-  const y = exact(b, G1_BYTES, "g1Point");
+  const y = exact(b, G1_BYTES, "g1Point", 1);
   if (!y.ok) return y;
   const p = g1Of(x.value);
   if (!p.ok) return p;
@@ -47,11 +50,14 @@ export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | 
  * measured before either argument is copied, and checked before the point is decoded (zk.md section 1).
  */
 export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
-  const widths = measured([[p, G1_BYTES, "g1Point"], [k, WORD_BYTES, "scalar"]]);
+  const widths = measured([
+    [p, G1_BYTES, "g1Point", 0],
+    [k, WORD_BYTES, "scalar", 1],
+  ]);
   if (!widths.ok) return widths;
-  const x = exact(p, G1_BYTES, "g1Point");
+  const x = exact(p, G1_BYTES, "g1Point", 0);
   if (!x.ok) return x;
-  const scalar = exact(k, WORD_BYTES, "scalar");
+  const scalar = exact(k, WORD_BYTES, "scalar", 1);
   if (!scalar.ok) return scalar;
   const point = g1Of(x.value);
   if (!point.ok) return point;
@@ -65,15 +71,15 @@ export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | 
  * `Uint8Array`s is a `TypeMismatch`.
  */
 export function pairing(pairs: readonly (readonly [Uint8Array, Uint8Array])[]): Result<boolean, ZkError | TypeMismatch> {
-  const given = readArray(pairs, "an array of [g1, g2] pairs", (x, i) => {
+  const given = readArray(pairs, "array", 0, (x, i) => {
     const pair = readPair(x);
-    if (pair === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
+    if (pair === undefined) return err(argumentType("pointPair", 0, i));
     // each read guarded (a Proxy's trap may revoke the pair) and, at its width, copied before the next read runs
     // caller code; at another width, only measured (nothing copied)
     const a = exactCopy(readGuarded(pair, 0), G1_BYTES);
-    if (a === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
+    if (a === undefined) return err(argumentType("pointPair", 0, i));
     const b = exactCopy(readGuarded(pair, 1), G2_BYTES);
-    return b === undefined ? err(expectedAt("a [Uint8Array, Uint8Array] pair", i)) : ok([a, b] as const);
+    return b === undefined ? err(argumentType("pointPair", 0, i)) : ok([a, b] as const);
   });
   if (!given.ok) return given;
   // every pair's widths, in order, before any point is decoded (zk.md section 1)

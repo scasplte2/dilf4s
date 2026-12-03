@@ -29,32 +29,13 @@ pub enum Step<'a> {
     Copies(u64),
 }
 
-/// Why a recipe does not build: a leaf or template that is not canonical CBOR, a value past the depth limit, or more
-/// copies than this platform can index.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BuildError {
-    /// Not canonical CBOR, or a built value past a canonical limit.
-    Canonical(CanonicalError),
-    /// More copies than a `usize` holds.
-    TooManyCopies(u64),
-}
+/// Why a recipe does not build (`build-error` of `shared/schemas/codec-errors.cddl`): a leaf or template that is not
+/// canonical CBOR, a value past the depth limit, or more copies than [`MAX_COPIES`], refused before any is made.
+pub use crate::error::BuildError;
 
-impl core::fmt::Display for BuildError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Canonical(e) => e.fmt(f),
-            Self::TooManyCopies(n) => write!(f, "{n} copies"),
-        }
-    }
-}
-
-impl core::error::Error for BuildError {}
-
-impl From<CanonicalError> for BuildError {
-    fn from(e: CanonicalError) -> Self {
-        Self::Canonical(e)
-    }
-}
+/// The most copies a [`Step::Copies`] makes: the copies' array is allocated, one handle each, so it is bounded, at
+/// `MaxProofWeight` (an array of more copies weighs more than any verifier accepts), as in the Go SDK.
+pub const MAX_COPIES: u64 = crate::generated::limits::MAX_PROOF_WEIGHT;
 
 /// The value a recipe describes: its leaf (canonical CBOR), then each step in order.
 pub fn build(leaf: &[u8], steps: &[Step<'_>]) -> Result<Value, BuildError> {
@@ -64,26 +45,51 @@ pub fn build(leaf: &[u8], steps: &[Step<'_>]) -> Result<Value, BuildError> {
             (0..*times).try_fold(v, |x, _| fill(&t, &x).map_err(BuildError::from))
         }
         Step::Copies(n) => {
-            let n = usize::try_from(*n).map_err(|_| BuildError::TooManyCopies(*n))?;
+            let n = usize::try_from(*n)
+                .ok()
+                .filter(|_| *n <= MAX_COPIES)
+                .ok_or(BuildError::TooManyCopies { copies: *n, limit: MAX_COPIES })?;
             Ok(Value::array(vec![v; n])?)
         }
     })
 }
 
-/// A node of `template` still to rebuild, or a container whose parts are rebuilt and waiting on the results stack.
+/// A node of a template still to rebuild, or a container whose parts are rebuilt and waiting on the results stack.
 enum Frame<'t> {
     Enter(&'t Value),
     Array(usize),
     Map(Vec<String>),
 }
 
-/// `template` with every text `"$"` replaced by `shared`, rebuilt bottom-up with an explicit stack.
+/// `template` with every text `"$"` replaced by `shared`: a container is rebuilt from its parts ([`fill_all`]).
 fn fill(template: &Value, shared: &Value) -> Result<Value, CanonicalError> {
-    let mut todo = vec![Frame::Enter(template)];
+    match template {
+        Value::Array(a) => Value::array(fill_all(a.items().iter(), shared)?),
+        Value::Map(m) => {
+            let keys: Vec<String> = m.entries().map(|(k, _)| String::from(k.as_str())).collect();
+            let parts = fill_all(m.entries().map(|(_, v)| v), shared)?;
+            Value::map(keys.into_iter().zip(parts))
+        }
+        other => Ok(placed(other, shared)),
+    }
+}
+
+/// `node` with a text `"$"` replaced by `shared`, for a node that is not a container.
+fn placed(node: &Value, shared: &Value) -> Value {
+    match node {
+        Value::Text(t) if t.as_str() == "$" => shared.clone(),
+        other => other.clone(),
+    }
+}
+
+/// Each of `items` filled as [`fill`] fills it, in order, rebuilt bottom-up with an explicit stack: each frame leaves
+/// exactly one value on the results stack, so it ends holding one value per item.
+fn fill_all<'t>(items: impl IntoIterator<Item = &'t Value>, shared: &Value) -> Result<Vec<Value>, CanonicalError> {
+    let mut todo: Vec<Frame<'t>> = items.into_iter().map(Frame::Enter).collect();
+    todo.reverse();
     let mut done: Vec<Value> = Vec::new();
     while let Some(frame) = todo.pop() {
         match frame {
-            Frame::Enter(Value::Text(t)) if t.as_str() == "$" => done.push(shared.clone()),
             Frame::Enter(Value::Array(a)) => {
                 todo.push(Frame::Array(a.len()));
                 todo.extend(a.items().iter().rev().map(Frame::Enter));
@@ -93,7 +99,7 @@ fn fill(template: &Value, shared: &Value) -> Result<Value, CanonicalError> {
                 let values: Vec<&Value> = m.entries().map(|(_, v)| v).collect();
                 todo.extend(values.into_iter().rev().map(Frame::Enter));
             }
-            Frame::Enter(other) => done.push(other.clone()),
+            Frame::Enter(other) => done.push(placed(other, shared)),
             Frame::Array(n) => {
                 let parts = done.split_off(done.len().saturating_sub(n));
                 done.push(Value::array(parts)?);
@@ -104,7 +110,7 @@ fn fill(template: &Value, shared: &Value) -> Result<Value, CanonicalError> {
             }
         }
     }
-    done.pop().ok_or_else(|| CanonicalError::TypeMismatch { reason: String::from("an empty template") })
+    Ok(done)
 }
 
 #[cfg(test)]

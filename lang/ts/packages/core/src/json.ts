@@ -8,7 +8,7 @@
  */
 import { twosAndFives } from "./bigint.js";
 import { byteLimit, Meter } from "./budget.js";
-import type { CanonicalError, JsonSyntaxReason, NotJson, TooLarge, TypeMismatch } from "./error.js";
+import { argumentType, typeMismatch, type CanonicalError, type JsonSyntaxReason, type NotJson, type RenderError, type TypeMismatch } from "./error.js";
 import { CANONICAL_MAX_DIGITS, CANONICAL_MAX_JSON_EXPONENTS, CANONICAL_MAX_SCALE } from "./generated/limits.js";
 import { KeySet } from "./keyset.js";
 import { Preview } from "./preview.js";
@@ -49,12 +49,14 @@ const isDigit = (c: string | undefined): boolean => c !== undefined && c >= "0" 
  * Parses JSON text into a canonical value. `maxScale` may lower the scale bound, never raise it: the spec accepts no
  * JSON number of a scale past {@link DEFAULT_MAX_SCALE} (canonical-encoding.md section 3). Text that is not a string,
  * or a scale bound that is not an integer from 0 to {@link DEFAULT_MAX_SCALE}, is a `TypeMismatch`, before anything
- * is read.
+ * is read: a scale bound that is no `number` with an integer value is not of its host type, and an integer outside the
+ * range is `ScaleBound`, its value saturated at the 32-bit signed range, as every SDK's bound is an `Int`.
  */
 export function parse(text: string, maxScale: number = DEFAULT_MAX_SCALE): Result<Value, CanonicalError> {
-  if (typeof (text as unknown) !== "string") return err({ kind: "TypeMismatch", reason: "the JSON text is not a string" });
-  if (!Number.isSafeInteger(maxScale) || maxScale < 0 || maxScale > DEFAULT_MAX_SCALE) {
-    return err({ kind: "TypeMismatch", reason: `the scale bound is not an integer from 0 to ${DEFAULT_MAX_SCALE.toString()}` });
+  if (typeof (text as unknown) !== "string") return err(argumentType("text", 0));
+  if (typeof (maxScale as unknown) !== "number" || !Number.isInteger(maxScale)) return err(argumentType("wholeNumber", 1));
+  if (maxScale < 0 || maxScale > DEFAULT_MAX_SCALE) {
+    return err(typeMismatch({ kind: "ScaleBound", actual: Math.max(-2147483648, Math.min(maxScale, 2147483647)), maximum: DEFAULT_MAX_SCALE }));
   }
   return new Parser(text, maxScale).run();
 }
@@ -321,7 +323,7 @@ function decimalText(r: RationalValue): Result<string, NoDecimal> {
  */
 export function decimal(r: RationalValue): Result<string, DecimalError> {
   const given: unknown = r;
-  return isValue(given) && given.kind === "rational" ? decimalText(given) : err({ kind: "TypeMismatch", reason: "expected a RationalValue" });
+  return isValue(given) && given.kind === "rational" ? decimalText(given) : err(argumentType("rational", 0));
 }
 
 function quote(s: string): string {
@@ -377,8 +379,14 @@ export const MAX_RENDER_BYTES = 2 ** 29 - 24;
 /** An array, or an object's members in code-point order of their names, being rendered: the parts and the next one. */
 type Rendering = { readonly object: false; readonly items: readonly Value[]; at: number } | { readonly object: true; readonly members: readonly Entry[]; at: number };
 
-/** Why a value was not rendered: JSON cannot represent it, or its JSON is longer than the limit. */
-export type RenderError = CanonicalError | TooLarge;
+/**
+ * Why a value was not rendered (`render-error` of `shared/schemas/codec-errors.cddl`): JSON cannot represent it, or an
+ * argument is not of its type (`Canonical`, the refusal its cause), or its JSON is longer than the limit (`TooLarge`).
+ */
+export type { RenderError };
+
+/** A canonical refusal as a {@link RenderError}: its cause. */
+const canonical = (cause: CanonicalError): RenderError => ({ kind: "Canonical", cause });
 
 /**
  * Compact JSON with object members in code-point order of their names, if it is at most `maxBytes` long in UTF-8 (a
@@ -411,13 +419,13 @@ export type TextSink<S> = (s: S, piece: string) => S;
  * {@link renderWithin} into any {@link TextSink}, starting from `s`: the rendering reaches the sink in order, each of
  * its characters once, in pieces that are a scalar, a quoted text or key, or punctuation, never a container's text.
  * A value that is not a canonical value, a limit that is not a number, or a sink that is not a function is a
- * `TypeMismatch`, before anything is written.
+ * `TypeMismatch` (the `Canonical` refusal's cause), before anything is written.
  */
 export function renderInto<S>(value: Value, maxBytes: number, s: S, sink: TextSink<S>): Result<S, RenderError> {
   // what a caller can pass past the types is refused in O(1), never read: the parts of a value are its own
-  if (!isValue(value)) return err({ kind: "TypeMismatch", reason: "expected a canonical value" });
-  if (typeof (maxBytes as unknown) !== "number") return err({ kind: "TypeMismatch", reason: "the byte limit is not a number" });
-  if (typeof (sink as unknown) !== "function") return err({ kind: "TypeMismatch", reason: "the sink is not a function" });
+  if (!isValue(value)) return err(canonical(argumentType("value", 0)));
+  if (typeof (maxBytes as unknown) !== "number") return err(canonical(argumentType("number", 1)));
+  if (typeof (sink as unknown) !== "function") return err(canonical(argumentType("function", 3)));
   const meter = new Meter(Math.min(byteLimit(maxBytes), MAX_RENDER_BYTES));
   let out = s;
   const stack: Rendering[] = [];
@@ -440,7 +448,7 @@ export function renderInto<S>(value: Value, maxBytes: number, s: S, sink: TextSi
         return ascii(integerText(v)) ? undefined : meter.refusal();
       case "rational": {
         const d = decimalText(v);
-        if (!d.ok) return d.error;
+        if (!d.ok) return canonical(d.error);
         return ascii(d.value) ? undefined : meter.refusal();
       }
       case "text": {
@@ -448,7 +456,7 @@ export function renderInto<S>(value: Value, maxBytes: number, s: S, sink: TextSi
         return emit(quotedLength(s), () => quote(s)) ? undefined : meter.refusal();
       }
       case "bytes":
-        return { kind: "NotJsonRepresentable", what: "bytes" };
+        return canonical({ kind: "NotJsonRepresentable", what: "bytes" });
       case "array":
         if (!ascii("[")) return meter.refusal();
         stack.push({ object: false, items: v.items, at: 0 });

@@ -3,7 +3,7 @@
  * which call them on data they own or have already checked: `trie.ts` fills this table as it loads, from functions and
  * private fields its public API does not expose, then freezes it. Internal: not exported from the package.
  */
-import type { Result, Value } from "@kd5ujc/dilf4s-core";
+import type { Result, TypeMismatch, Value } from "@kd5ujc/dilf4s-core";
 
 import type * as B from "./bits.js";
 import type { KeyMode, Listing, Lookup, TrieError, TrieHashing, TrieProof, VerifiedTrieProof } from "./trie.js";
@@ -16,8 +16,11 @@ export interface TrieInternals {
   leafBits(h: TrieHashing, segment: B.Bits, valueHash: Uint8Array): Uint8Array;
   /** A branch's hash over a segment's bits; absent fields are omitted. */
   branchBits(h: TrieHashing, segment: B.Bits, valueHash: Uint8Array | undefined, left: Uint8Array | undefined, right: Uint8Array | undefined): Uint8Array;
-  /** `valueHash(commit(v))` of a canonical value. */
-  valueHash(h: TrieHashing, value: Value): Result<Uint8Array, TrieError>;
+  /**
+   * `valueHash(commit(v))` of a canonical value: `TooLarge` past the commitment ceiling; core's `TypeMismatch` for what is
+   * not a value is passed on as it is, though every caller checks the value first.
+   */
+  valueHash(h: TrieHashing, value: Value): Result<Uint8Array, TrieError | TypeMismatch>;
   /** `valueHash(commit(b))` of plain bytes. */
   bytesHash(h: TrieHashing, b: Uint8Array): Uint8Array;
   /** A proof from decoded records. */

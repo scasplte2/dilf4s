@@ -550,34 +550,16 @@ impl fmt::Display for Int {
     }
 }
 
-/// Why [`Value::number`] has no value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NumberError {
-    /// A zero denominator.
-    DivisionByZero,
-    /// A rational, in lowest terms, whose numerator or denominator is wider than [`MAX_RATIONAL_BITS`].
-    RationalTooWide,
-    /// A number that reduces to an integer wider than [`MAX_INTEGER_BITS`].
-    IntegerTooWide,
-}
+/// Why [`Value::number`] has no value (`number-error` of `shared/schemas/codec-errors.cddl`): a zero denominator, or a
+/// rational or integer past the data model's bounds once in lowest terms. Rust's static types rule out its
+/// `TypeMismatch`.
+pub use crate::error::NumberError;
 
 impl From<IntegerTooWide> for NumberError {
     fn from(_: IntegerTooWide) -> Self {
-        Self::IntegerTooWide
+        Self::IntegerTooWide { limit: MAX_INTEGER_BITS }
     }
 }
-
-impl fmt::Display for NumberError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::DivisionByZero => f.write_str("division by zero"),
-            Self::RationalTooWide => write!(f, "a rational part wider than {MAX_RATIONAL_BITS} bits"),
-            Self::IntegerTooWide => write!(f, "an integer wider than {MAX_INTEGER_BITS} bits"),
-        }
-    }
-}
-
-impl core::error::Error for NumberError {}
 
 /// The parts of a rational are within [`MAX_RATIONAL_BITS`].
 fn within_rational_bits(numerator: &BigInt, denominator: &BigInt) -> bool {
@@ -702,7 +684,7 @@ impl Fraction {
         } else {
             Rational::checked(self.numerator.clone(), self.denominator.clone())
                 .map(Value::Rational)
-                .ok_or(NumberError::RationalTooWide)
+                .ok_or(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS })
         }
     }
 }
@@ -1217,7 +1199,7 @@ mod fraction_tests {
         if d.is_one() {
             Value::integer(n).map_err(NumberError::from)
         } else {
-            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide)
+            Rational::new(n, d).map(Value::Rational).ok_or(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS })
         }
     }
 
@@ -1283,10 +1265,10 @@ mod fraction_tests {
         assert_eq!(value(&three, &-&widest), Ok(rational(&-&three, &widest)));
         // `2^bound + 1` is odd, so over 2 it stays one bit too wide
         let (odd_past, two) = (&past + BigInt::one(), BigInt::from(2u8));
-        assert_eq!(value(&odd_past, &two), Err(NumberError::RationalTooWide));
-        assert_eq!(value(&-&odd_past, &two), Err(NumberError::RationalTooWide));
-        assert_eq!(value(&two, &odd_past), Err(NumberError::RationalTooWide));
-        assert_eq!(value(&two, &-&odd_past), Err(NumberError::RationalTooWide));
+        assert_eq!(value(&odd_past, &two), Err(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS }));
+        assert_eq!(value(&-&odd_past, &two), Err(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS }));
+        assert_eq!(value(&two, &odd_past), Err(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS }));
+        assert_eq!(value(&two, &-&odd_past), Err(NumberError::RationalTooWide { limit: MAX_RATIONAL_BITS }));
         // reduced first: a numerator and denominator with a common factor, wider together, are within the bounds
         assert_eq!(value(&(&widest * &three), &(&three * &three)), Ok(rational(&widest, &three)));
         assert_eq!(
@@ -1295,8 +1277,14 @@ mod fraction_tests {
         );
         assert_eq!(Fraction::integer(-&widest_integer).to_value(), Ok(Value::integer(-&widest_integer).unwrap()));
         let past_integer = BigInt::one() << MAX_INTEGER_BITS;
-        assert_eq!(value(&(&past_integer * &three), &three), Err(NumberError::IntegerTooWide));
-        assert_eq!(Fraction::integer(past_integer).to_value(), Err(NumberError::IntegerTooWide));
+        assert_eq!(
+            value(&(&past_integer * &three), &three),
+            Err(NumberError::IntegerTooWide { limit: MAX_INTEGER_BITS })
+        );
+        assert_eq!(
+            Fraction::integer(past_integer).to_value(),
+            Err(NumberError::IntegerTooWide { limit: MAX_INTEGER_BITS })
+        );
     }
 }
 

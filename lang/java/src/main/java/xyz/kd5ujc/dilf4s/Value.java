@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 
 import xyz.kd5ujc.core.canonical.CanonicalValue;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
+import xyz.kd5ujc.dilf4s.error.NumberError;
 import xyz.kd5ujc.dilf4s.internal.Values;
 
 /**
@@ -92,16 +93,17 @@ public sealed interface Value permits Value.Null, Value.Bool, Value.Int, Value.R
 
   /**
    * {@code numerator / denominator} in the single numeric domain: an {@link Int} when it is integral, else a {@link
-   * Rational} in lowest terms. A zero denominator is {@code TypeMismatch}; a part wider than {@link #MAX_RATIONAL_BITS}
-   * is {@code RationalTooWide}.
+   * Rational} in lowest terms. A zero denominator is {@code DivisionByZero}; a part wider than {@link
+   * #MAX_RATIONAL_BITS} is {@code RationalTooWide}, an integer wider than {@link #MAX_INTEGER_BITS} {@code
+   * IntegerTooWide}.
    *
    * @param numerator the numerator
    * @param denominator the denominator
    * @return the value, or the refusal
    */
-  static Result<Value, CanonicalError> number(BigInteger numerator, BigInteger denominator) {
+  static Result<Value, NumberError> number(BigInteger numerator, BigInteger denominator) {
     return Args.of(NUMERATOR, numerator).and(DENOMINATOR, denominator)
-      .then(Wrap::nullCanonical, () -> Values.number(numerator, denominator).map(Wrap::of));
+      .then(Wrap::nullNumber, () -> Values.number(numerator, denominator).map(Wrap::of));
   }
 
   /**

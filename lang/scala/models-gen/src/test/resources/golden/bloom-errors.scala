@@ -156,6 +156,9 @@ enum BloomErrorKind(val wire: String) {
   case ByteLength extends BloomErrorKind("ByteLength")
   case InvalidFields extends BloomErrorKind("InvalidFields")
   case InvalidShape extends BloomErrorKind("InvalidShape")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object BloomErrorKind {

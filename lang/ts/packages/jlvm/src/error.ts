@@ -338,6 +338,9 @@ export function countMessage(c: ArgumentCount): string {
 
 const preview = (p: Preview): string => p.toString();
 
+/** A rendering's refusal by its kind: a canonical refusal's own kind, or `TooLarge`. */
+const renderKind = (e: json.RenderError): string => (e.kind === "Canonical" ? e.cause.kind : e.kind);
+
 /** A call name as written: an operation's own spelling (a short name, never truncated), `var`, or the removed name. */
 function spelling(c: CallName): string {
   switch (c.kind) {
@@ -371,9 +374,9 @@ export function malformedMessage(r: MalformedReason): string {
     case "UnpairedSurrogate":
       return `text with an unpaired surrogate: ${r.cause.kind}`;
     case "NoJsonText":
-      return `no JSON text: ${r.cause.kind}`;
+      return `no JSON text: ${renderKind(r.cause)}`;
     case "NoJsonSurface":
-      return `no JSON surface form: ${r.cause.kind}`;
+      return `no JSON surface form: ${renderKind(r.cause)}`;
     case "BytesWithoutHex":
       return `bytes with no hex form: ${r.cause.kind}`;
     case "RenderTooLarge":
