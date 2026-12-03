@@ -437,7 +437,7 @@ pub use crate::error::RenderError;
 /// ([`Map::code_point_entries`](crate::Map::code_point_entries)), and only an object that fits is opened. There is no
 /// render without a limit.
 pub fn render_within(value: &Value, max_bytes: usize) -> Result<String, RenderError> {
-    let mut out = Budget { out: String::new(), used: 0, max: max_bytes };
+    let mut out = Budget { out: String::new(), used: 0, max: crate::cbor::applied(max_bytes) };
     write_json(&mut out, value)?;
     Ok(out.out)
 }

@@ -134,6 +134,20 @@ fn the_budget_and_number_refusals_are_the_schemas_families() {
 }
 
 #[test]
+fn a_budget_past_the_wire_limit_is_refused_at_that_limit() {
+    // shared halves: 2^70 leaves' weight saturates at 2^63 - 1, in 70 nodes of memory
+    let saturated = (0..70).fold(Value::Null, |v, _| Value::array(vec![v.clone(), v]).unwrap());
+    let ceiling = u64::try_from(i64::MAX).unwrap();
+    let encoded = cbor::encoded_len_within(&saturated, usize::MAX).unwrap_err();
+    let wire = EncodeError::from(encoded);
+    assert_eq!(wire, EncodeError::TooLarge { limit: ceiling }, "the limit as applied, within the schema");
+    assert_eq!(EncodeError::from_cbor(&wire.to_cbor().unwrap()), Ok(wire), "the refusal round-trips");
+    let rendered = json::render_within(&saturated, usize::MAX).unwrap_err();
+    assert_eq!(rendered, json::RenderError::TooLarge { limit: ceiling });
+    assert_eq!(json::RenderError::from_cbor(&rendered.to_cbor().unwrap()), Ok(rendered));
+}
+
+#[test]
 fn a_recipe_refuses_by_build_error() {
     assert_eq!(MAX_COPIES, 1 << 24, "MaxProofWeight, as in the Go SDK");
     let leaf = cbor::encode(&Value::Null);

@@ -76,6 +76,14 @@ impl From<TooLarge> for crate::error::EncodeError {
     }
 }
 
+/// A byte limit as the budgeted calls apply it: at most `2^63 - 1`, the largest a refusal's `limit` holds
+/// (`encode-error` and `render-error` in `shared/schemas/codec-errors.cddl`); no encoding or rendering is longer, so a
+/// larger limit refuses exactly what that one does, and is reported as it (a limit past a ceiling is the ceiling,
+/// conformance.md section 3).
+pub(crate) fn applied(max_bytes: usize) -> usize {
+    usize::try_from(i64::MAX).map_or(max_bytes, |ceiling| max_bytes.min(ceiling))
+}
+
 /// The canonical encoding of `value`, if it is at most `max_bytes` long; it never holds more than `max_bytes`.
 ///
 /// O(min(weight, `max_bytes`)), and no allocation beyond the output: every encoding is at least as long as the value's
@@ -104,6 +112,7 @@ fn countable() -> usize {
 /// [`encode_within`] and [`encoded_len_within`], counting lengths up to `countable` (a parameter so tests can stand
 /// in for a 32-bit `usize`).
 fn within(value: &Value, max: usize, countable: usize, out: Option<&mut Vec<u8>>) -> Result<usize, TooLarge> {
+    let max = applied(max);
     let refused = TooLarge { limit: max };
     if !usize::try_from(value.weight()).is_ok_and(|w| w <= countable && w <= max) {
         return Err(refused);

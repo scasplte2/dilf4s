@@ -34,21 +34,18 @@ fn cbor_encode(value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     })
 }
 
-/// A limit in bytes: what fits `usize` is the limit itself, and a larger one is past every encoding.
-fn limit<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<(usize, u64), Fail<'py>> {
+/// A limit in bytes: what fits `usize` is the limit itself, and a larger one is past every encoding. Rust applies it
+/// at most `2^63 - 1`, the largest a refusal holds, and its refusal names the limit as applied.
+fn limit<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<usize, Fail<'py>> {
     let max = u64_arg(obj, place)?;
-    Ok((usize::try_from(max).unwrap_or(usize::MAX), max))
+    Ok(usize::try_from(max).unwrap_or(usize::MAX))
 }
 
-/// The arguments of an encoding within a limit: the value, and the limit as Rust takes it and as it was given. One not
-/// of its type is the `encode` family's `TypeMismatch`, as an encoding past the limit is its `TooLarge`.
-fn within<'py>(value: &Bound<'py, PyAny>, max_bytes: &Bound<'py, PyAny>) -> Result<(Value, usize, u64), Fail<'py>> {
+/// The arguments of an encoding within a limit: the value, and the limit as Rust takes it. One not of its type is the
+/// `encode` family's `TypeMismatch`, as an encoding past the limit is its `TooLarge`.
+fn within<'py>(value: &Bound<'py, PyAny>, max_bytes: &Bound<'py, PyAny>) -> Result<(Value, usize), Fail<'py>> {
     let py = value.py();
-    let read = || {
-        let v = as_value(value, at(0))?;
-        let (max, given) = limit(max_bytes, at(1))?;
-        Ok((v, max, given))
-    };
+    let read = || Ok((as_value(value, at(0))?, limit(max_bytes, at(1))?));
     read().map_err(|f: Fail<'py>| f.mismatch_as(py, |reason| EncodeError::TypeMismatch { reason }))
 }
 
@@ -57,9 +54,9 @@ fn within<'py>(value: &Bound<'py, PyAny>, max_bytes: &Bound<'py, PyAny>) -> Resu
 fn cbor_encode_within(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let (v, max, given) = within(value, max_bytes)?;
+        let (v, max) = within(value, max_bytes)?;
         let encoded = py.detach(|| cbor::encode_within(&v, max));
-        Ok(py_bytes(py, &encoded.map_err(|_| EncodeError::TooLarge { limit: given }.refuse(py))?))
+        Ok(py_bytes(py, &encoded.map_err(|e| EncodeError::from(e).refuse(py))?))
     })
 }
 
@@ -68,9 +65,9 @@ fn cbor_encode_within(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) ->
 fn cbor_encoded_length_within(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
-        let (v, max, given) = within(value, max_bytes)?;
+        let (v, max) = within(value, max_bytes)?;
         let n = py.detach(|| cbor::encoded_len_within(&v, max));
-        let n = n.map_err(|_| EncodeError::TooLarge { limit: given }.refuse(py))?;
+        let n = n.map_err(|e| EncodeError::from(e).refuse(py))?;
         Ok(py_u64(py, u64::try_from(n).unwrap_or(u64::MAX))?)
     })
 }
@@ -118,20 +115,19 @@ fn json_parse_with_max_scale(text: &Bound<'_, PyAny>, max_scale: &Bound<'_, PyAn
 }
 
 /// A value's compact JSON, members in code-point order, if it is at most `max_bytes` long, refused as the `render`
-/// family: `TooLarge` past it (the limit as given), and `Canonical` of `NotJsonRepresentable` for bytes, a
+/// family: `TooLarge` past it (the limit as applied), and `Canonical` of `NotJsonRepresentable` for bytes, a
 /// non-terminating rational or an over-long number, or of the `TypeMismatch` of an argument not of its type.
 #[pyfunction]
 fn json_render(value: &Bound<'_, PyAny>, max_bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = value.py();
     call(py, || {
         let read = || Ok((as_value(value, at(0))?, limit(max_bytes, at(1))?));
-        let (v, (max, given)) = read().map_err(|f: Fail<'_>| {
+        let (v, max) = read().map_err(|f: Fail<'_>| {
             f.mismatch_as(py, |reason| RenderError::Canonical { cause: CanonicalError::TypeMismatch { reason } })
         })?;
         match py.detach(|| json::render_within(&v, max)) {
             Ok(s) => Ok(py_str(py, &s)),
-            Err(RenderError::TooLarge { .. }) => Err(RenderError::TooLarge { limit: given }.refuse(py)),
-            Err(e @ RenderError::Canonical { .. }) => Err(e.refuse(py)),
+            Err(e) => Err(e.refuse(py)),
         }
     })
 }

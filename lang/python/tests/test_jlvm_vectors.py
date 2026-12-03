@@ -5,7 +5,7 @@ bindings built with shared parts, then evaluate with the case's gas limit (the f
 the same value (canonical CBOR) or error (its kind, `op` and `cause`), the same gas and the same ordered warning kinds and preview contents.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Final, final, get_args
 
 import pytest
@@ -157,13 +157,26 @@ def test_each_alias_parses_to_its_operation_with_the_rows_form_and_identity() ->
         assert decoded == own, f"{row['alias']}: the CBOR is the program its own name writes"
 
 
-def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> Ok[str] | Err[str]:
-    """A read program as the rows record it: `Ok` of its canonical CBOR (hex), or `Err` of the error's kind."""
+# Each JLVM error class by the kind a row names: the fixture's text parsed once into the class it means, and every
+# kind of the family has one.
+def kind_of_class(cls: type) -> str:
+    """The kind a JLVM error class writes: its `kind` field's default, the schema's literal."""
+    kind = next(f.default for f in fields(cls) if f.name == "kind")
+    assert isinstance(kind, str), f"{cls.__name__} has a kind"
+    return kind
+
+
+ERROR_CLASS: Final[dict[str, type]] = {kind_of_class(cls): cls for cls in get_args(jlvm_errors.JlvmError)}
+assert set(ERROR_CLASS) == set(get_args(jlvm_errors.JlvmErrorKind))
+
+
+def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> Ok[str] | Err[type]:
+    """A read program as the rows record it: `Ok` of its canonical CBOR (hex), or `Err` of the refusal's class."""
     match r:
         case Ok(p):
             return Ok(ok(p.encode(), "encode").hex())
         case Err(e):
-            return Err(e.kind)
+            return Err(type(e))
 
 
 def test_every_canonical_form_is_read_as_its_row_says() -> None:
@@ -173,7 +186,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     for row in rows:
         form = built(row["form"])
         out = row["outcome"]
-        want: Ok[str] | Err[str] = Err(out["error"]) if "error" in out else Ok(out["cbor"])
+        want: Ok[str] | Err[type] = Err(ERROR_CLASS[out["error"]]) if "error" in out else Ok(out["cbor"])
         read = from_canonical(form)
         assert read_as(read) == want, f"{row['name']}: read {read!r}"
         if form.weight <= 1 << 20:

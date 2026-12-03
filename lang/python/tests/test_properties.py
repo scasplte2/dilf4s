@@ -26,7 +26,7 @@ from dilf4s.core import (
     json_parse,
     json_render,
 )
-from dilf4s.errors import build, canonical, decode_reason, decode_refusal, number, render, schema_reason
+from dilf4s.errors import build, canonical, decode_reason, decode_refusal, encode, number, render, schema_reason
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import hash as hash_errors
 from dilf4s.errors import key as key_errors
@@ -688,6 +688,18 @@ def test_a_built_value_asks_for_no_more_than_the_platform_holds() -> None:
     too_deep = build.Canonical(cause=canonical.DepthExceeded(limit=MAX_DEPTH))
     assert core.build_value(null, [("wrap", pair, 2**64 - 1)]) == Err(too_deep)
     assert ok(core.build_value(null, [("wrap", pair, 40)]), "2**40 nulls").weight == 2**41 - 1
+
+
+def test_a_budget_past_the_wire_limit_is_refused_at_that_limit() -> None:
+    """A limit past 2**63 - 1, the largest a refusal holds, is applied as that one: no encoding is longer."""
+    pair = bytes.fromhex("8261246124")
+    saturated = ok(core.build_value(bytes.fromhex("f6"), [("wrap", pair, 70)]), "2**70 nulls")
+    ceiling = 2**63 - 1
+    assert saturated.weight == ceiling
+    assert core.cbor_encoded_length_within(saturated, 2**64 - 1) == Err(encode.TooLarge(limit=ceiling))
+    assert core.cbor_encode_within(saturated, 2**64 - 1) == Err(encode.TooLarge(limit=ceiling))
+    assert core.json_render(saturated, 2**64 - 1) == Err(render.TooLarge(limit=ceiling))
+    assert core.cbor_encode_within(saturated, 5) == Err(encode.TooLarge(limit=5)), "a lower limit as given"
 
 
 # ------------------------------------------------------------------------------------------------ threads
