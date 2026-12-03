@@ -63,12 +63,13 @@ object IoCharges {
   /**
    * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02
    * (GasRatios against the anchor, jlvm.md §7 "Calibration"), rounded up: the JVM is the higher backend for each, Rust
-   * 3 to 30 times lower.
+   * about 1.7 to 1.8 times lower for exponents and rationals and about 3 to 16 times lower per byte.
    *   - `programByte`: 100,000 integer literals parsed and compiled, 207.5 a byte (EPYC 9V74; job median 189);
    *   - `dataByte`: a map of 46,656 short keys parsed as data, 48.8 a byte (decoded data at most 46.3);
    *   - `inputRationalLimbs2`: 64 rationals of 4096-bit parts decoded, 2.89 a unit (a same-length byte-string control
    *     2.98, an upper bound that includes reading the bytes);
-   *   - `literalExponent`: `7e-9999` in a program's text, 5.62 a unit (Xeon 6973P-C; other models 3.7 to 4.6);
+   *   - `literalExponent`: `7e-9999` in a program's text, 5.62 a unit (Xeon 6973P-C; other models 3.7 to 4.6); `7e-9`
+   *     measures 12.9 a unit, a fixed cost of about 116 gas a literal that its 4 bytes pay at `programByte`;
    *   - `resultByte`: 1024 chains of 250 nested arrays encoded, 43.9 a byte (Xeon 6975P-C), in a slow state 2 of 24
    *     JVM processes reached; without it, at most 24.2 (262,144 empty maps).
    */

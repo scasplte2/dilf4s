@@ -788,7 +788,7 @@ GasCalibration measures these with the argument `metering`.
 | Literal | `literal`. |
 | Variable | `varAccess + perPathSegment × segments`. A `$name` counts as one segment, and every segment counts once more per 32 UTF-16 units of its length (it is compared on a hit, and rendered in a warning). A non-empty plain path inside callbacks may consult every enclosing frame, and each compares the first segment with its element (work that grows with the length the keys share), so the first segment's count is added once more per enclosing frame. An enclosing frame whose element is a map is searched for the first segment as `get` searches: the path also pays `(perLevel(get) + perBlock(get) × c) × L`, where `c` is the first segment's count and `L` the sum of `levels` (Map searches) over the enclosing frames whose element is a map, `n` being its entries. Other frames (a scalar or array element, `reduce`'s) compare at most two names, constant work paid by the per-frame charge. `L` is kept as frames are entered, so the charge is O(1) in the frame count. A computed path is evaluated first. Text then pays `perUnit(split) × weight` before it is parsed, and then the access and the segments it gives; an array pays the access and its segments (counted the same way) before they are converted. |
 | Array or map expression | `literal + element × n`, then each item. |
-| Strict operation | `base(op)`, then each argument, then `perUnit(op) × size(arguments)`, then the operation, with the charges above for `+`, `*`, `cat` and `join`. A spread first pays `element` per element of its array (each is an argument), then is charged the same way, on those elements. |
+| Strict operation | `base(op)`, then each argument, then `perUnit(op) × size(arguments)`, then the operation, with the charges above for `+`, `*`, `min`, `max`, `cat` and `join`. A spread first pays `element` per element of its array (each is an argument), then is charged the same way, on those elements. |
 | Lookup | `base(op)`, then each argument, then `perUnit(op) × size(arguments)` plus, for each key, `perUnit(split) × weight(key)` and, per enclosing frame, `perPathSegment` × the segment count of the whole key text, plus the map frames' search charge with that count (as `var` pays for its first segment; the whole text bounds the first segment, and prices the key without parsing it). A key of `""`, in `missing` and in `missing_some`, is the empty path: it reads the element itself, so it keeps the per-frame charge and pays no map search. Then the lookup. |
 | `if` | `base(if)`, then for each condition tested `element` and the condition, then the branch taken. |
 | `and`, `or`, `default` | `base(op)`, then only the subexpressions actually evaluated. |
@@ -840,15 +840,16 @@ The rates are provisional until schedule v2 activates. They come from the hosted
 2026-12-02: each case is the node's own work on an input or result of that kind (a program parsed or decoded and
 compiled, data parsed or decoded, a result measured and encoded), timed against the anchor as Calibration describes,
 and each rate is the highest process's gas per unit at the higher backend, rounded up. The JVM is the higher backend
-for every rate, Rust 3 to 30 times lower. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte
-(a map expression decoded, 192.6); `dataByte` a map of 46,656 short keys parsed, 48.8 a byte (decoded data at most
-46.3); `inputRationalLimbs2` 64 rationals of 4096-bit parts decoded, 2.89 a unit, under a same-length byte-string
-control's 2.98; `literalExponent` 64 `7e-9999` literals in a program, 5.62 a unit; `resultByte` 1024 chains of 250
-nested arrays encoded, 43.9 a byte. That last figure is a slow state 2 of the 24 JVM processes reached on deeply
-nested results, about 3.3 times the rest; without it the rate would be about 25 (262,144 empty maps, 24.2). Open
-before schedule v2 activates: the JVM encoder's slow layout on deeply nested results is to be investigated and
-re-measured, and `resultByte` lowered to about 25 if it is fixed. Schedule v1 is unchanged: its evaluations charge
-none of these.
+for every rate: Rust is about 1.7 to 1.8 times lower for exponents and rationals, and about 3 to 16 times lower per
+byte. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte (a map expression decoded, 192.6);
+`dataByte` a map of 46,656 short keys parsed, 48.8 a byte (decoded data at most 46.3); `inputRationalLimbs2` 64
+rationals of 4096-bit parts decoded, 2.89 a unit, under a same-length byte-string control's 2.98; `literalExponent` 64
+`7e-9999` literals in a program, 5.62 a unit (`7e-9` measures 12.9 a unit, but that is a fixed cost of about 116 gas a
+literal, which its 4 bytes pay at `programByte`); `resultByte` 1024 chains of 250 nested arrays encoded, 43.9 a byte.
+That last figure is a slow state 2 of the 24 JVM processes reached on deeply nested results, about 3.3 times the rest;
+without it the rate would be about 25 (262,144 empty maps, 24.2). Open before schedule v2 activates: the JVM encoder's
+slow layout on deeply nested results is to be investigated and re-measured, and `resultByte` lowered to about 25 if it
+is fixed. Schedule v1 is unchanged: its evaluations charge none of these.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
@@ -864,9 +865,9 @@ the hosted-runner calibration campaign of 2026-12-02, at the highest JVM process
 each), rounded up:
 - `unique`: 1,048,575 integers, 539.6 an element (the fit: 538 an element and 1.37 per unit of weight);
 - `intersect`: the same integers, 446 an element over both arrays;
-- `min` and `max`: a spread of 10,000 ones, 52.2 gas an operand; a 4096-bit rational accumulator against 999 smaller
-  ones, 1,436 gas a comparison, which `<`'s rates on the accumulator charged 3,935 and 1 per unit of its weight
-  charges 2,115;
+- `min` and `max`: a spread of 10,000 ones, 52.2 gas an operand; a 4096-bit rational accumulator of `max` against
+  999 smaller 4096-bit rationals, 1,436 gas a comparison. With the operand's own charge, each comparison was charged
+  3,935 under `<`'s rates on the accumulator, and is charged 2,115 under 1 per unit of its weight;
 - `map`: 4000 literal bodies at 1.06 times their charge under the former 15 an element, in one process (every other
   at most 0.74); the per-element rate also pays the running weight bound;
 - `ed25519_verify_strict`: a ground challenge, 20,835 gas.

@@ -846,9 +846,9 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
-   * Work an argument's size does not bound (jlvm.md §7): `min` and `max` pay `<`'s size charge on their accumulator
-   * before each comparison after the first, whether the winner stays or changes, and refuse a non-numeric operand or an
-   * empty spread before any comparison; a plain path or a `missing` key inside callbacks pays for searching each
+   * Work an argument's size does not bound (jlvm.md §7): `min` and `max` pay their own rate on their accumulator's
+   * weight ([[GasSchedule.compared]]) before each comparison after the first, whether the winner stays or changes, and
+   * refuse a non-numeric operand or an empty spread before any comparison; a plain path or a `missing` key inside callbacks pays for searching each
    * enclosing map element as `get` searches; and `map` refuses its result at the first body that takes it past the
    * result-weight bound, before any later body runs.
    */
