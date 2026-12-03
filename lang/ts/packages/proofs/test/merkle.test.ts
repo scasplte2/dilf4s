@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { cbor, models, Value, valueCommitment } from "@kd5ujc/dilf4s-core";
 
-import { merkle } from "../src/index.js";
+import { MAX_PROOF_WEIGHT, merkle } from "../src/index.js";
 import { bytes, bytesValue, expectErr, expectOk, loadVectors, valueOf, hexOf } from "./vectors.js";
 
 const vectors = loadVectors("merkle_v1.json", models.merkleVectors.MerkleVectors);
@@ -153,6 +153,33 @@ describe("JLVM merkle_verify", () => {
     expect(expectErr(merkle.merkleVerify(tagged, { root, size: -1n }, Value.null, proof2), "fails").kind).toBe("Encoding");
     const backwards = models.merkle.MerkleConsistency.encode({ old: 3n, new: 2n, path: [] });
     expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root, size: 3n }, { root, size: 2n }, expectOk(backwards, "encodes")), "fails")).toEqual({ kind: "InvalidSizes", oldSize: 3n, newSize: 2n });
+  });
+
+  it("cheap checks first: a root of the wrong width is Encoding, naming it, before the head's size, the leaf and the proof", () => {
+    let heavy: Value = Value.null;
+    for (let i = 0; i < 30; i++) heavy = expectOk(Value.array([heavy, heavy]), "array");
+    const short = root.slice(1);
+    expect(expectErr(merkle.merkleVerify(tagged, { root: short, size: -1n }, heavy, Value.null), "a 31-byte root, a size, a leaf and a proof all refused")).toEqual({
+      kind: "Encoding",
+      reason: "head.root is 31 bytes, not 32",
+    });
+    expect(expectErr(merkle.merkleVerify(tagged, { root, size: -1n }, heavy, Value.null), "a size and a leaf refused: the size first")).toEqual({
+      kind: "Encoding",
+      reason: "head.size of 0 bits is not a tree size",
+    });
+    expect(expectErr(merkle.merkleVerify(tagged, { root, size: 5n }, heavy, Value.null), "a leaf over the cap, a proof that does not decode")).toEqual({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
+    const backwards = expectOk(models.merkle.MerkleConsistency.encode({ old: 3n, new: 2n, path: [] }), "encodes");
+    expect(expectErr(merkle.merkleConsistencyVerify(tagged, { root: short, size: 3n }, { root, size: 2n }, backwards), "a 31-byte old root, sizes out of order")).toEqual({
+      kind: "Encoding",
+      reason: "oldHead.root is 31 bytes, not 32",
+    });
+    const tooShort = expectOk(merkle.InclusionProof.of(0n, 5n, []), "constructs");
+    expect(expectErr(merkle.checkInclusion(tagged, short, leafHashes[0] ?? new Uint8Array(0), tooShort), "a 31-byte root, a path too short")).toEqual({
+      kind: "Encoding",
+      reason: "root is 31 bytes, not 32",
+    });
+    const sizes = expectOk(merkle.ConsistencyProof.of(1n, 5n, []), "constructs");
+    expect(expectErr(merkle.checkConsistency(tagged, short, root, sizes), "a 31-byte old root, an empty path")).toEqual({ kind: "Encoding", reason: "old root is 31 bytes, not 32" });
   });
 
   it("consistency: heads whose sizes differ from the proof's are false", () => {

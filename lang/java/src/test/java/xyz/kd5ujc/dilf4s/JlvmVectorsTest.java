@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import xyz.kd5ujc.dilf4s.error.CryptoCause;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.Preview;
-import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind;
 
 /**
  * {@code shared/vectors/jlvm_v1.json} through the Java API: every case evaluated by {@link Jlvm#evaluate} on the
@@ -59,7 +58,7 @@ public class JlvmVectorsTest {
       final Value.Map outcome = map(get(r, "outcome"));
       final Result<Jlvm.Program, JlvmError> read = Jlvm.fromCanonical(form);
       if (outcome.get("error").isPresent()) {
-        assertEquals(kind(JlvmErrorKind::fromWire, str(outcome, "error")), kind(JlvmErrorKind::fromWire, err(read, str(r, "name")).kind()), str(r, "name"));
+        assertEquals(kind(JLVM_KINDS, str(outcome, "error")), err(read, str(r, "name")).kind(), str(r, "name"));
       } else {
         assertEquals(str(outcome, "cbor"), hex(ok(Jlvm.encode(ok(read, str(r, "name"))), "encode")), str(r, "name"));
       }
@@ -106,17 +105,17 @@ public class JlvmVectorsTest {
 
   private static Labels.Cause cause(CryptoCause c) {
     return switch (c) {
-      case CryptoCause.Signing s -> new Labels.Cause(Labels.CauseFamily.SIGNING, Labels.CauseFamily.SIGNING.kind(s.error().kind()));
-      case CryptoCause.Sigma s -> new Labels.Cause(Labels.CauseFamily.SIGMA, Labels.CauseFamily.SIGMA.kind(s.error().kind()));
-      case CryptoCause.Zk z -> new Labels.Cause(Labels.CauseFamily.ZK, Labels.CauseFamily.ZK.kind(z.error().kind()));
-      case CryptoCause.Groth16 g -> new Labels.Cause(Labels.CauseFamily.GROTH16, Labels.CauseFamily.GROTH16.kind(g.error().kind()));
-      case CryptoCause.Vrf v -> new Labels.Cause(Labels.CauseFamily.VRF, Labels.CauseFamily.VRF.kind(v.error().kind()));
-      case CryptoCause.Hash h -> new Labels.Cause(Labels.CauseFamily.HASH, Labels.CauseFamily.HASH.kind(h.error().kind()));
-      case CryptoCause.Merkle m -> new Labels.Cause(Labels.CauseFamily.MERKLE, Labels.CauseFamily.MERKLE.kind(m.error().kind()));
-      case CryptoCause.Trie t -> new Labels.Cause(Labels.CauseFamily.TRIE, Labels.CauseFamily.TRIE.kind(t.error().kind()));
-      case CryptoCause.Poseidon p -> new Labels.Cause(Labels.CauseFamily.POSEIDON, Labels.CauseFamily.POSEIDON.kind(p.error().kind()));
+      case CryptoCause.Signing s -> new Labels.Cause(Labels.CauseFamily.SIGNING, s.error().kind());
+      case CryptoCause.Sigma s -> new Labels.Cause(Labels.CauseFamily.SIGMA, s.error().kind());
+      case CryptoCause.Zk z -> new Labels.Cause(Labels.CauseFamily.ZK, z.error().kind());
+      case CryptoCause.Groth16 g -> new Labels.Cause(Labels.CauseFamily.GROTH16, g.error().kind());
+      case CryptoCause.Vrf v -> new Labels.Cause(Labels.CauseFamily.VRF, v.error().kind());
+      case CryptoCause.Hash h -> new Labels.Cause(Labels.CauseFamily.HASH, h.error().kind());
+      case CryptoCause.Merkle m -> new Labels.Cause(Labels.CauseFamily.MERKLE, m.error().kind());
+      case CryptoCause.Trie t -> new Labels.Cause(Labels.CauseFamily.TRIE, t.error().kind());
+      case CryptoCause.Poseidon p -> new Labels.Cause(Labels.CauseFamily.POSEIDON, p.error().kind());
       case CryptoCause.PoseidonMerkle p ->
-        new Labels.Cause(Labels.CauseFamily.POSEIDON_MERKLE, Labels.CauseFamily.POSEIDON_MERKLE.kind(p.error().kind()));
+        new Labels.Cause(Labels.CauseFamily.POSEIDON_MERKLE, p.error().kind());
     };
   }
 
@@ -165,7 +164,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3371, rows.size(), "the cases");
+    assertEquals(3435, rows.size(), "the cases");
     assertEquals(
       OMITTED.keySet(),
       rows.stream()
@@ -199,8 +198,8 @@ public class JlvmVectorsTest {
         }
         case Result.Err<Value, JlvmError> e -> {
           assertEquals(
-            opt(expected, "error").map(x -> kind(JlvmErrorKind::fromWire, text(x))),
-            Optional.of(kind(JlvmErrorKind::fromWire, e.error().kind())),
+            opt(expected, "error").map(x -> kind(JLVM_KINDS, text(x))),
+            Optional.of(e.error().kind()),
             name + ": the refusal"
           );
           assertEquals(opt(expected, "op").map(x -> Labels.Site.of(text(x))), op(e.error()), name + ": the refusal's op");
@@ -217,9 +216,9 @@ public class JlvmVectorsTest {
     final long causes = rows.stream().filter(c -> map(get(c, "outcome")).get("cause").isPresent()).count();
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
-      () -> assertEquals(1136L, values, "the cases with a value"),
-      () -> assertEquals(90L, causes, "the cases with a Crypto cause"),
-      () -> assertEquals(20L, built, "the cases with built bindings"),
+      () -> assertEquals(1156L, values, "the cases with a value"),
+      () -> assertEquals(106L, causes, "the cases with a Crypto cause"),
+      () -> assertEquals(21L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))
         .anyMatch(v -> v.weight() > (1L << 20)), "a built binding is far heavier than its description")
     );

@@ -85,6 +85,7 @@ JlvmSite: TypeAlias = Literal[
     "keccak256",
     "blake2b256",
     "ed25519_verify",
+    "ed25519_verify_strict",
     "secp256k1_verify",
     "bip340_verify",
     "ecrecover",
@@ -194,7 +195,7 @@ class Crypto:
         message: What was wrong.
         cause: The typed refusal of the cryptographic family the operation called, when one refused (normative by its
             family and kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a
-            head's fields).
+            head's fields), except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
     """
 
     op: JlvmSite

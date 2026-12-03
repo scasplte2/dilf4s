@@ -5,6 +5,8 @@
  */
 import { models } from "@kd5ujc/dilf4s-core";
 
+import type { RemovedOp } from "./error.js";
+
 /** An operation of language version 1, by its own wire name (never an alias). */
 export type JlvmOp = models.jlvm.JlvmOp;
 
@@ -30,6 +32,7 @@ export type FormOp = (typeof FORM_OPS)[number];
 /** The cryptographic and proof operations (jlvm.md section 6). Frozen. */
 export const CRYPTO_OPS = Object.freeze([
   "ed25519_verify",
+  "ed25519_verify_strict",
   "secp256k1_verify",
   "bip340_verify",
   "ecrecover",
@@ -117,20 +120,16 @@ export function isVariadic(op: JlvmOp): op is VariadicOp {
   return isString(op) && VARIADIC.has(op);
 }
 
-/** Names that are not operations although they read like one, each with what to write instead (`Parser.Removed`). */
-export function removed(name: string): string | undefined {
+/** Names that are not operations although they read like one (`Parser.Removed`); {@link removedHint} says what to write instead. */
+export function removed(name: string): RemovedOp | undefined {
   switch (name) {
     case "prove_dlog_verify":
-      return 'use a one-leaf sigma_verify over {"type": "dlog"} (docs/specs/sigma.md)';
     case "prove_dhtuple_verify":
-      return 'use a one-leaf sigma_verify over {"type": "dhtuple"} (docs/specs/sigma.md)';
     case "mpt_verify":
     case "smt_verify":
-      return "use trie_verify (docs/specs/trie.md)";
     case "mpt_prefix_verify":
-      return "use trie_prefix_verify (docs/specs/trie.md)";
     case "noop":
-      return "omit it: it does nothing";
+      return name;
     default:
       return undefined;
   }

@@ -50,6 +50,7 @@ const adapters: Record<string, Adapter> = {
     verifyBytes: ed25519.verifyBytes,
     verifyingKey: ed25519.verifyingKey,
   },
+  "Ed25519-strict": { fromSeed: () => expect.unreachable(), verifyBytes: ed25519.verifyStrictBytes, verifyingKey: ed25519.verifyingKey },
   "Ed25519-libsodium": { fromSeed: () => expect.unreachable(), verifyBytes: ed25519.verifyLibsodiumBytes, verifyingKey: ed25519.verifyingKey },
   "P-256-ECDSA": {
     fromSeed: (seed) => {
@@ -142,7 +143,7 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
   }
 
   test("verification verdicts: valid, invalid, or the part refused and its kind", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(458);
+    expect(vectors.verification.length).toBe(676);
     const mismatches: string[] = [];
     for (const c of vectors.verification) {
       const a = adapter(c.scheme);

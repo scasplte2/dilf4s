@@ -78,10 +78,9 @@ func DecodeSigmaOutcome(v core.Value) (SigmaOutcome, error) {
 		return SigmaOutcomeSigmaErrorKind{Value: cryptoerrors.SigmaErrorKindInvalidPoint}, nil
 	case 4:
 		return SigmaOutcomeSigmaErrorKind{Value: cryptoerrors.SigmaErrorKindProofLength}, nil
-	case 5:
+	default:
 		return SigmaOutcomeSigmaErrorKind{Value: cryptoerrors.SigmaErrorKindResponseOutOfRange}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // SigmaRefusal is `sigma-refusal` (shared/schemas/sigma-refusal-vectors.cddl).

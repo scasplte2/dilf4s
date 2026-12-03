@@ -8,8 +8,20 @@ reference's, and the shared vectors in `shared/vectors` hold for it as they do f
 
 - **No exceptions.** Every fallible call returns a sealed `Result<T, E>`, `Ok` or `Err`, so a `switch` over one is
   exhaustive. The refusals are the reference's error families (`xyz.kd5ujc.dilf4s.error`), one sealed interface per
-  family and one record per kind, with the kinds and fields of `shared/schemas/*-errors.cddl`. A null argument is the
-  shared `TypeMismatch`, which is a member of every family, as in the TypeScript SDK.
+  family and one record per kind, with the kinds and fields of `shared/schemas/*-errors.cddl`. Each family's `kind()`
+  is its own closed `enum Kind`, in the schema's order, so a `switch` over kinds is exhaustive too; `Kind.wire()` is
+  the name the schema and the vectors write, for presentation and the wire only.
+- **A null argument is a value.** Each family that a call taking a reference returns has its own `TypeMismatch`
+  record (`HashError.TypeMismatch`, `MerkleError.TypeMismatch`, ...), naming the argument by its role: `Argument`,
+  the parameter's name as a closed enum (`Argument.VERIFYING_KEY`). A call checks each argument for null in O(1), in
+  parameter order, then the parts of each argument (a list's elements, a record's components), and names the first
+  argument found absent. These calls run the reference's checks on sizes and fixed-width inputs alone (a count, a
+  range, a width, a depth) between the two, so they read no element before them: `Merkle.inclusionProof`, `consistencyProof`, `verifyInclusion` and `verifyConsistency`;
+  `Poseidon.hash`, `verifyInclusion`, `verifyAbsence`, `treeRoot` and `treeProof`; `VersionedTrie.verifyVersions`;
+  `Bip39.wordList`
+  (`docs/specs/conformance.md` section 4). `CanonicalError.TypeMismatch` holds a `Mismatch`: a null argument, a zero denominator (`Value.number`), or
+  the reference's typed `SchemaReason` (a scale bound outside `0..Json.MAX_SCALE`). A null value to render is
+  `RenderError.Canonical` holding that `TypeMismatch`.
 - **Records** for data, **sealed interfaces** for choices, `Optional` for absence, unmodifiable `List`s and `Map`s.
 - **Arrays are copied** at the boundary in both directions: changing an array you passed or got changes nothing.
 - **No Scala type** in any public signature (a test scans the API by reflection). The conversions from the reference's
@@ -65,10 +77,10 @@ the ones `Backends.load()` returns.
 - **Signing with fresh randomness, key generation and the sigma prover**: they draw from `SecureRandom[F]`, and the
   sigma prover has no public pure form. Sign with your own randomness where a scheme takes it (`Ristretto255.sign`,
   `Secp256k1.bip340Sign`, `Secp256k1.taggedSign`).
-  **`Ristretto255.sign` needs new randomness for every signature.** Its nonce is derived from the randomness and the
-  signing key only, not from the message (`docs/specs/signing.md` §1.5), so the same 32 bytes used by one key for two
-  different messages reveal that key to anyone who sees both signatures. Draw the bytes from `SecureRandom` on each
-  call.
+  **`Ristretto255.sign` should get new randomness for every signature.** Its nonce is hedged: derived from the
+  randomness, the signing key and the message (`docs/specs/signing.md` §1.5), so repeating 32 bytes for two different
+  messages no longer forces a repeated nonce and does not reveal the key. Fresh bytes can still mitigate some fault and
+  side-channel attacks, so draw them from `SecureRandom` on each call.
 - **BN254 on gnark**: `Zk` runs on the reference's pure engine (`Bn254Engine.reference`); the native one also loads
   only in an effect (`Bn254Engine.gnark[F]`). The JLVM's BN254 operations run on gnark, inside the loaded evaluator.
 - **BIP-39 word lists**: the reference reads its bundled lists in `WordList.load[F]`. Pass the 2048 words to

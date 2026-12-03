@@ -491,14 +491,13 @@ func DecodeCanonicalJsonCase(v core.Value) (CanonicalJsonCase, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeCanonicalJsonRejected(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // CanonicalJsonRejected is `canonical-json-rejected` (shared/schemas/canonical-vectors.cddl).
@@ -747,10 +746,9 @@ func DecodeCanonicalLimitKind(v core.Value) (CanonicalLimitKind, error) {
 		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindNonCanonical}, nil
 	case 13:
 		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindUnsupported}, nil
-	case 14:
+	default:
 		return CanonicalLimitKindCanonicalErrorKind{Value: core.CanonicalErrorKindInvalidUtf8}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // CanonicalLimitOutcome is `canonical-limit-outcome` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalLimitRefusal and CanonicalLimitOutcomeAccepted, each held by value (a pointer to one is no alternative).
@@ -792,10 +790,9 @@ func DecodeCanonicalLimitOutcome(v core.Value) (CanonicalLimitOutcome, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		return CanonicalLimitOutcomeAccepted{}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // CanonicalLimitRefusal is `canonical-limit-refusal` (shared/schemas/canonical-vectors.cddl).
@@ -1232,10 +1229,9 @@ func DecodeHashOutcome(v core.Value) (HashOutcome, error) {
 		return HashOutcomeHashErrorKind{Value: core.HashErrorKindInvalidDomainTag}, nil
 	case 4:
 		return HashOutcomeHashErrorKind{Value: core.HashErrorKindInvalidExpansion}, nil
-	case 5:
+	default:
 		return HashOutcomeHashErrorKind{Value: core.HashErrorKindUnknownAlgorithm}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // Hex is `hex` (shared/schemas/canonical-vectors.cddl).

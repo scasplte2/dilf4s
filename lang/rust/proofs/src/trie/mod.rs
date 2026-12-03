@@ -16,7 +16,7 @@ mod jlvm;
 mod proof;
 
 pub use build::{root_from_entries, root_from_sorted};
-pub use jlvm::{trie_prefix_verify, trie_range_verify, trie_verify};
+pub use jlvm::{root_of, trie_prefix_verify, trie_range_verify, trie_verify};
 pub use proof::{Listing, TrieProof, VerifiedProof};
 
 /// The value tag.

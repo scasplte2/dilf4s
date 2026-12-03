@@ -1,20 +1,27 @@
 {"let": [[
   ["s", {"var": "state"}],
-  ["c", {"var": "call"}],
-  ["payload", {"keccak256": {"cat": [
-    {"var": "$s.wallet"},
-    {"int_to_bytes": [{"var": "$s.nonce"}, 32]},
-    {"var": "$c.to"},
-    {"int_to_bytes": [{"var": "$c.value"}, 32]},
-    {"var": "$c.data"}
-  ]}}],
-  ["digest", {"keccak256": {"cat": ["0x19457468657265756d205369676e6564204d6573736167653a0a3332", {"var": "$payload"}]}}]
+  ["c", {"var": "call"}]
  ],
  {"if": [
   {"!=": [{"var": "$c.method"}, "execute"]},
   {"object": {"reject": "unknown method"}},
+  {"!=": [{"typeof": {"var": "$s.wallet"}}, "bytes"]},
+  {"object": {"reject": "the wallet id is not bytes"}},
+  {"or": [{"!=": [{"typeof": {"var": "$c.to"}}, "bytes"]}, {"!=": [{"length": {"var": "$c.to"}}, 20]}]},
+  {"object": {"reject": "the destination is not a 20-byte address"}},
+  {"!=": [{"typeof": {"var": "$c.data"}}, "bytes"]},
+  {"object": {"reject": "the call data is not bytes"}},
 
   {"let": [[
+    ["payload", {"keccak256": {"cat": [
+      {"keccak256": "dilf4s/example/multisig_wallet/execute/v1"},
+      {"keccak256": {"var": "$s.wallet"}},
+      {"int_to_bytes": [{"var": "$s.nonce"}, 32]},
+      {"var": "$c.to"},
+      {"int_to_bytes": [{"var": "$c.value"}, 32]},
+      {"keccak256": {"var": "$c.data"}}
+    ]}}],
+    ["digest", {"keccak256": {"cat": ["0x19457468657265756d205369676e6564204d6573736167653a0a3332", {"var": "$payload"}]}}],
     ["signers", {"unique": {"filter": [
       {"map": [{"var": "$c.signatures"}, {"ecrecover": [{"var": "$digest"}, {"var": "$current"}]}]},
       {"in": [{"var": "$current"}, {"var": "$s.owners"}]}

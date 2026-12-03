@@ -12,7 +12,7 @@ import xyz.kd5ujc.crypto.vrf._
 import cafe.cryptography.curve25519.{CompressedEdwardsY, Constants, Scalar}
 import io.circe.Json
 import io.circe.syntax._
-import scodec.bits.ByteVector
+import scodec.bits.{ByteVector, hex}
 
 /**
  * Verification verdicts for docs/specs/signing.md and vrf.md, for every SDK to reproduce: well-formed signatures that
@@ -149,21 +149,51 @@ object SigningRejections {
     val nonCanonicalA = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).compress().toByteArray) ++
       ByteVector.view(nonce.toByteArray)
     List(nonCanonicalR, nonCanonicalA).foreach(s => FixtureViolation.ensure(s.drop(32) != zero, FixtureInvariant.ZeroScalar))
-    def both(name: String, k: ByteVector, m: ByteVector, s: ByteVector, zip: VerificationVerdict, sodium: VerificationVerdict): List[Json] =
+    // An order-8 point T added to an honest R (or A) gives a mixed-order point: a canonical encoding, not of small order.
+    // The cofactored check (ZIP-215 and strict) clears T; libsodium's cofactorless check does not.
+    val torsion = edwards(smallOrder(4)).toTry.get
+    val secret = Scalar.fromBytesModOrder(clamped.toArray)
+    val mixedR = Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).add(torsion).compress().toByteArray
+    val mixedRChallenge = Scalar.fromBytesModOrderWide(sha512(ByteVector.view(mixedR) ++ vk ++ abc).toArray)
+    val mixedOrderR = ByteVector.view(mixedR) ++ ByteVector.view(mixedRChallenge.multiplyAndAdd(secret, nonce).toByteArray)
+    val mixedA = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(secret).add(torsion).compress().toByteArray)
+    val honestR = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(nonce).compress().toByteArray)
+    val mixedAChallenge = Scalar.fromBytesModOrderWide(sha512(honestR ++ mixedA ++ abc).toArray)
+    val mixedOrderA = honestR ++ ByteVector.view(mixedAChallenge.multiplyAndAdd(secret, nonce).toByteArray)
+    // A canonical small-order point in one role only: as A beside an honest R = [r]B with S = r, or as R under the seed's
+    // key with S = k·a. ZIP-215 clears the torsion; strict verification refuses the small-order point by itself.
+    val orderEight = smallOrder(4)
+    val smallOrderA = honestR ++ ByteVector.view(nonce.toByteArray)
+    val smallRChallenge = Scalar.fromBytesModOrderWide(sha512(orderEight ++ vk ++ abc).toArray)
+    val smallOrderR = orderEight ++ ByteVector.view(smallRChallenge.multiply(secret).toByteArray)
+    def rules(
+      name:   String,
+      k:      ByteVector,
+      m:      ByteVector,
+      s:      ByteVector,
+      zip:    VerificationVerdict,
+      sodium: VerificationVerdict,
+      strict: VerificationVerdict
+    ): List[Json] =
       List(
         row[Ed25519]("Ed25519", name, k, m, s, zip)(using codec, Ed25519.verifier),
-        row[Ed25519]("Ed25519-libsodium", name, k, m, s, sodium)(using codec, libsodium)
+        row[Ed25519]("Ed25519-libsodium", name, k, m, s, sodium)(using codec, libsodium),
+        row[Ed25519]("Ed25519-strict", name, k, m, s, strict)(using codec, Ed25519.strictVerifier)
       )
-    both("valid", vk, abc, sig, Valid, Valid) ++
-    both("wrong-message", vk, abd, sig, Invalid, Invalid) ++
-    both("s-plus-l", vk, abc, highS, Invalid, Invalid) ++
-    both("r-not-a-point", vk, abc, badR, Invalid, Invalid) ++
-    both("key-not-a-point", notAPoint, abc, sig, MalformedKey, MalformedKey) ++
-    both("short-key", vk.take(31), abc, sig, MalformedKey, MalformedKey) ++
-    both("short-signature", vk, abc, sig.take(63), MalformedSignature, MalformedSignature) ++
-    zip215.flatMap { case (name, a, s) => both(name, a, zcash, s, Valid, Invalid) } ++
-    both("non-canonical-r-nonzero-s", vk, abc, nonCanonicalR, Valid, Invalid) ++
-    both("non-canonical-a-nonzero-s", identity, abc, nonCanonicalA, Valid, Invalid)
+    rules("valid", vk, abc, sig, Valid, Valid, Valid) ++
+    rules("wrong-message", vk, abd, sig, Invalid, Invalid, Invalid) ++
+    rules("s-plus-l", vk, abc, highS, Invalid, Invalid, Invalid) ++
+    rules("r-not-a-point", vk, abc, badR, Invalid, Invalid, Invalid) ++
+    rules("key-not-a-point", notAPoint, abc, sig, MalformedKey, MalformedKey, MalformedKey) ++
+    rules("short-key", vk.take(31), abc, sig, MalformedKey, MalformedKey, MalformedKey) ++
+    rules("short-signature", vk, abc, sig.take(63), MalformedSignature, MalformedSignature, MalformedSignature) ++
+    zip215.flatMap { case (name, a, s) => rules(name, a, zcash, s, Valid, Invalid, Invalid) } ++
+    rules("non-canonical-r-nonzero-s", vk, abc, nonCanonicalR, Valid, Invalid, Invalid) ++
+    rules("non-canonical-a-nonzero-s", identity, abc, nonCanonicalA, Valid, Invalid, Invalid) ++
+    rules("mixed-order-r", vk, abc, mixedOrderR, Valid, Invalid, Valid) ++
+    rules("mixed-order-a", mixedA, abc, mixedOrderA, Valid, Invalid, Valid) ++
+    rules("small-order-a-only", orderEight, abc, smallOrderA, Valid, Invalid, Invalid) ++
+    rules("small-order-r-only", vk, abc, smallOrderR, Valid, Invalid, Invalid)
   }
 
   private def ecdsa[S](scheme: String, n: BigInt, kp: KeyPair[S], sig: ByteVector)(
@@ -233,10 +263,15 @@ object SigningRejections {
     val ristretto = {
       val kp = get(Ristretto255Schnorr.seedDerivation.fromSeed(seed))
       val vk = kp.verifying.bytes
-      val sig = get(Ristretto255Schnorr.signWithRandomness(kp.signing, abc, CryptoVectors.randomness)).bytes
+      val hedged = get(Ristretto255Schnorr.signWithRandomness(kp.signing, abc, CryptoVectors.randomness)).bytes
+      // signed under the earlier nonce, `SHA-512(ctx || "nonce" || a || sk) mod L` (`signing.md` 1.5), pinned so the
+      // mutated rows keep their bytes and an old signature keeps verifying
+      val sig =
+        hex"748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bd8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f40a"
       val scheme = "ristretto255-Schnorr"
       List(
-        row[Ristretto255Schnorr](scheme, "valid", vk, abc, sig, Valid),
+        row[Ristretto255Schnorr](scheme, "valid", vk, abc, hedged, Valid),
+        row[Ristretto255Schnorr](scheme, "legacy-nonce", vk, abc, sig, Valid),
         row[Ristretto255Schnorr](scheme, "wrong-message", vk, abd, sig, Invalid),
         row[Ristretto255Schnorr](scheme, "identity-key", ByteVector.low(32), abc, sig, MalformedKey),
         row[Ristretto255Schnorr](scheme, "non-canonical-key", ByteVector(1) ++ ByteVector.low(31), abc, sig, MalformedKey),

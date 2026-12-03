@@ -77,14 +77,13 @@ func DecodeBuiltStep(v core.Value) (BuiltStep, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeBuiltCopies(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // BuiltValue is `built-value` (shared/schemas/jlvm-vectors.cddl).
@@ -519,14 +518,13 @@ func DecodeJlvmCause(v core.Value) (JlvmCause, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 9:
+	default:
 		rec, err := DecodeJlvmPoseidonMerkleCause(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // JlvmDecoding is `jlvm-decoding` (shared/schemas/jlvm-vectors.cddl).
@@ -793,14 +791,13 @@ func DecodeJlvmOutcome(v core.Value) (JlvmOutcome, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeJlvmError(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // JlvmPoseidonCause is `jlvm-poseidon-cause` (shared/schemas/jlvm-vectors.cddl).

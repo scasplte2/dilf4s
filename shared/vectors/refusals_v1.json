@@ -534,6 +534,18 @@
     },
     {
       "outcome" : {
+        "versionedTrie" : "Malformed"
+      },
+      "name" : "state: precedence: an at version 2^63, against a 31-byte root: the root first",
+      "check" : "vt-state",
+      "root" : "25a097e7c4a9d273dfe9818aad3513ee3bb872e73201bd434835097266ea61",
+      "input" : {
+        "leaf" : "a4626174a1617648800000000000000063746f7085a26163036173a261624100616e06a26163036173a2616240616e00a26173a2616240616e00617658202c0e81550cd74eec1d1849b46c566a465a4cff24735f2cdc93d31aef7ec61633a26173a2616240616e0061765820caeeb67baa275d7657734665e5c263b73f63deaf75352d6b8c9014dcce1b22bea26173a261624100616e016176582013aa0a075919852e5e5a189e3cdb28f5fa25971ff7a21e554fbea06df362a0286468656164a3616858201f753025d771fd054bb44fffa7d533322563a493ae6209bf37fdadc922132bc261735820a2c537f4d13b0015853a0406b8921e11a5625e8582af881f7e768d90f4323a38617648000000000000000267686973746f727983a26163036173a26162480000000000000000616e183ea16168582005f4072d32b86d8463d1a9f68ae0f2b74869cb088eb4d7e0f2f8f55baa5946caa26173a261624100616e0161765820caeeb67baa275d7657734665e5c263b73f63deaf75352d6b8c9014dcce1b22be"
+      },
+      "stateKey" : "a/1"
+    },
+    {
+      "outcome" : {
         "versionedTrie" : "NotCovered"
       },
       "name" : "state: a/2, behind a stub of a proof of a/1",
@@ -644,6 +656,51 @@
       "outcome" : {
         "merkle" : "Encoding"
       },
+      "name" : "merkle inclusion: precedence: a path one digest short, against a 31-byte root: the root first",
+      "check" : "merkle-inclusion",
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b",
+      "leafHash" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "input" : {
+        "leaf" : "a364706174688158204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e76473697a650365696e64657800"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : "Encoding"
+      },
+      "name" : "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first",
+      "check" : "merkle-inclusion",
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "leafHash" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5",
+      "input" : {
+        "leaf" : "a364706174688258200000000000000000000000000000000000000000000000000000000000000000582000000000000000000000000000000000000000000000000000000000000000006473697a650365696e64657803"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : "Encoding"
+      },
+      "name" : "merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first",
+      "check" : "merkle-inclusion",
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d00",
+      "leafHash" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "input" : {
+        "leaf" : "582048fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+        "steps" : [
+          {
+            "copies" : 508400
+          },
+          {
+            "template" : "a3647061746861246473697a650165696e64657800",
+            "times" : 1
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : "Encoding"
+      },
       "name" : "merkle inclusion: a path of 508400 digests, over the weight cap",
       "check" : "merkle-inclusion",
       "root" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
@@ -679,6 +736,48 @@
       "check" : "merkle-consistency",
       "oldRoot" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
       "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : "Encoding"
+      },
+      "name" : "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first",
+      "check" : "merkle-consistency",
+      "oldRoot" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b",
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "input" : {
+        "leaf" : "a3636e657701636f6c6403647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : "Encoding"
+      },
+      "name" : "merkle consistency: precedence: a 31-byte old root, and a 33-byte new root: the old root first",
+      "check" : "merkle-consistency",
+      "oldRoot" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b",
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d00",
+      "input" : {
+        "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : "Encoding"
+      },
+      "name" : "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first",
+      "check" : "merkle-consistency",
+      "oldRoot" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d00",
       "input" : {
         "leaf" : "f6",
         "steps" : [
@@ -781,6 +880,42 @@
       "key" : "0100",
       "input" : {
         "leaf" : "85a26163036173a2616240616e00a26163036173a261624100616e05a26173a261624180616e016176582077e417b20f2e144a7c3a2636e980aaac8b8f6fabba500881b0d9b7cbfc9e2804a161685820aeea23ec67a11961055d885b909c06b154c1783ee979a47f035cf0b82aba8c41a16168582082c78868a61b23b32525479bda60de15aabdc64e4da6d6655c65d239b55bc494"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : "Encoding"
+      },
+      "name" : "trie: precedence: a proof invalid for the mode, against a 31-byte root: the root first",
+      "check" : "trie-lookup",
+      "mode" : {
+        "fixed" : 2
+      },
+      "root" : "39a0455449fb53815ff5126b3a49410ed91992142c6ab498f8cd2ddcbaba26",
+      "key" : "0100",
+      "input" : {
+        "leaf" : "85a26163036173a2616240616e00a26163036173a261624100616e05a26173a261624180616e016176582077e417b20f2e144a7c3a2636e980aaac8b8f6fabba500881b0d9b7cbfc9e2804a161685820aeea23ec67a11961055d885b909c06b154c1783ee979a47f035cf0b82aba8c41a16168582082c78868a61b23b32525479bda60de15aabdc64e4da6d6655c65d239b55bc494"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : "Encoding"
+      },
+      "name" : "trie: precedence: a saturated weight, against a 33-byte root: the root first",
+      "check" : "trie-lookup",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "39a0455449fb53815ff5126b3a49410ed91992142c6ab498f8cd2ddcbaba266500",
+      "key" : "01",
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
       }
     },
     {
@@ -1546,10 +1681,9 @@
     },
     {
       "outcome" : {
-        "trie" : "TooLarge",
-        "limit" : 16777216
+        "trie" : "Encoding"
       },
-      "name" : "trie verify: a claim over the cap with a 31-byte root: the claim is refused first",
+      "name" : "trie verify: precedence: a claim over the cap with a 31-byte root: the root first",
       "check" : "trie-verify",
       "mode" : {
         "fixed" : 1
@@ -1674,10 +1808,9 @@
     },
     {
       "outcome" : {
-        "trie" : "TooLarge",
-        "limit" : 16777216
+        "trie" : "Encoding"
       },
-      "name" : "trie verify: a claim over the cap with a 33-byte root: the claim is refused first",
+      "name" : "trie verify: precedence: a claim over the cap with a 33-byte root: the root first",
       "check" : "trie-verify",
       "mode" : {
         "fixed" : 1
@@ -1798,6 +1931,154 @@
       "key" : "01",
       "input" : {
         "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : "Encoding"
+      },
+      "name" : "trie verify: precedence: a two-byte key in a fixed(1) trie, with a 31-byte root: the root first",
+      "check" : "trie-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c",
+      "key" : "0100",
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : "InvalidKey"
+      },
+      "name" : "trie verify: precedence: a two-byte key in a fixed(1) trie, and a claim over the cap: the key first",
+      "check" : "trie-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c04",
+      "key" : "0100",
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      },
+      "claim" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8361246124f6",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          }
+        ]
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : "Encoding"
+      },
+      "name" : "trie verify: precedence: a saturated weight, against a 31-byte root: the root first",
+      "check" : "trie-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c",
+      "key" : "01",
+      "input" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 70
+          }
+        ]
       }
     },
     {
@@ -2210,6 +2491,238 @@
                 "times" : 1
               }
             ]
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : "Encoding"
+      },
+      "name" : "trie prefix verify: precedence: values together over the cap, against a 31-byte root: the root first",
+      "check" : "trie-prefix-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c",
+      "prefix" : "",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              }
+            ]
+          }
+        },
+        {
+          "key" : "02",
+          "value" : {
+            "leaf" : "f6",
+            "steps" : [
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              },
+              {
+                "template" : "8361246124f6",
+                "times" : 1
+              },
+              {
+                "template" : "8261246124",
+                "times" : 1
+              }
+            ]
+          }
+        }
+      ],
+      "input" : {
+        "leaf" : "83a26163036173a261624100616e06a26173a261624180616e0161765820c7114aee37d87470a87a89bdd112df0f96186992c4a4820ddc703ab752e627a9a26173a261624100616e016176582013bc821c142a9eb0dbe965bdd7885da9ca0a0d52e75471bcaf6871bbdf458eb6"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : "Encoding"
+      },
+      "name" : "trie prefix verify: precedence: an entry with a null value, against a 33-byte root: the root first",
+      "check" : "trie-prefix-verify",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "4934d7752ce86341652d14720f0a771a28fb2851bb2d67a64361a9bdae202c0400",
+      "prefix" : "",
+      "entries" : [
+        {
+          "key" : "01",
+          "value" : {
+            "leaf" : "f6"
           }
         }
       ],

@@ -179,24 +179,24 @@ final class Labels {
   sealed interface KesOutcome permits KesOutcome.Verdict, KesOutcome.Refused {
     record Verdict(boolean accepted) implements KesOutcome {}
 
-    record Refused(xyz.kd5ujc.models.crypto_errors.KesErrorKind kind) implements KesOutcome {}
+    record Refused(xyz.kd5ujc.dilf4s.error.KesError.Kind kind) implements KesOutcome {}
 
     static KesOutcome of(String label) {
       return V.find(SigmaVerdict.values(), label)
         .<KesOutcome>map(v -> new Verdict(v.accepted()))
-        .orElseGet(() -> new Refused(V.kind(xyz.kd5ujc.models.crypto_errors.KesErrorKind::fromWire, label)));
+        .orElseGet(() -> new Refused(V.kind(V.KES_KINDS, label)));
     }
   }
 
   sealed interface SigmaOutcome permits SigmaOutcome.Verdict, SigmaOutcome.Refused {
     record Verdict(boolean accepted) implements SigmaOutcome {}
 
-    record Refused(xyz.kd5ujc.models.crypto_errors.SigmaErrorKind kind) implements SigmaOutcome {}
+    record Refused(xyz.kd5ujc.dilf4s.error.SigmaError.Kind kind) implements SigmaOutcome {}
 
     static SigmaOutcome of(String label) {
       return V.find(SigmaVerdict.values(), label)
         .<SigmaOutcome>map(v -> new Verdict(v.accepted()))
-        .orElseGet(() -> new Refused(V.kind(xyz.kd5ujc.models.crypto_errors.SigmaErrorKind::fromWire, label)));
+        .orElseGet(() -> new Refused(V.kind(V.SIGMA_KINDS, label)));
     }
   }
 
@@ -237,12 +237,12 @@ final class Labels {
   sealed interface LimitKind permits LimitKind.TooLarge, LimitKind.Canonical {
     record TooLarge() implements LimitKind {}
 
-    record Canonical(xyz.kd5ujc.models.codec_errors.CanonicalErrorKind kind) implements LimitKind {}
+    record Canonical(xyz.kd5ujc.dilf4s.error.CanonicalError.Kind kind) implements LimitKind {}
 
     static LimitKind of(String label) {
       return V.find(TooLargeLiteral.values(), label)
         .<LimitKind>map(t -> new TooLarge())
-        .orElseGet(() -> new Canonical(V.kind(xyz.kd5ujc.models.codec_errors.CanonicalErrorKind::fromWire, label)));
+        .orElseGet(() -> new Canonical(V.kind(V.CANONICAL_KINDS, label)));
     }
   }
 
@@ -315,29 +315,30 @@ final class Labels {
       return wire;
     }
 
-    /** A kind label of this family, read into the family's generated kind enum. */
-    Object kind(String label) {
+    /** A kind label of this family, read into the family's kind enum. */
+    Enum<?> kind(String label) {
       return switch (this) {
-        case SIGNING -> V.kind(xyz.kd5ujc.models.crypto_errors.CryptoErrorKind::fromWire, label);
-        case SIGMA -> V.kind(xyz.kd5ujc.models.crypto_errors.SigmaErrorKind::fromWire, label);
-        case ZK -> V.kind(xyz.kd5ujc.models.crypto_errors.ZkErrorKind::fromWire, label);
-        case GROTH16 -> V.kind(xyz.kd5ujc.models.crypto_errors.Groth16ErrorKind::fromWire, label);
-        case VRF -> V.kind(xyz.kd5ujc.models.crypto_errors.VrfErrorKind::fromWire, label);
-        case HASH -> V.kind(xyz.kd5ujc.models.hash_errors.HashErrorKind::fromWire, label);
-        case MERKLE -> V.kind(xyz.kd5ujc.models.proofs_errors.MerkleErrorKind::fromWire, label);
-        case TRIE -> V.kind(xyz.kd5ujc.models.proofs_errors.TrieErrorKind::fromWire, label);
-        case POSEIDON -> V.kind(xyz.kd5ujc.models.proofs_errors.PoseidonErrorKind::fromWire, label);
-        case POSEIDON_MERKLE -> V.kind(xyz.kd5ujc.models.proofs_errors.PoseidonMerkleErrorKind::fromWire, label);
+        case SIGNING -> V.kind(V.CRYPTO_KINDS, label);
+        case SIGMA -> V.kind(V.SIGMA_KINDS, label);
+        case ZK -> V.kind(V.ZK_KINDS, label);
+        case GROTH16 -> V.kind(V.GROTH16_KINDS, label);
+        case VRF -> V.kind(V.VRF_KINDS, label);
+        case HASH -> V.kind(V.HASH_KINDS, label);
+        case MERKLE -> V.kind(V.MERKLE_KINDS, label);
+        case TRIE -> V.kind(V.TRIE_KINDS, label);
+        case POSEIDON -> V.kind(V.POSEIDON_KINDS, label);
+        case POSEIDON_MERKLE -> V.kind(V.POSEIDON_MERKLE_KINDS, label);
       };
     }
   }
 
   /** A JLVM {@code Crypto} error's cause, typed: its family, and the family's kind. */
-  record Cause(CauseFamily family, Object kind) {}
+  record Cause(CauseFamily family, Enum<?> kind) {}
 
   /** A signature scheme of {@code signing_v1.json}, by the name its rows write. */
   enum Scheme implements V.Wire {
     ED25519("Ed25519"),
+    ED25519_STRICT("Ed25519-strict"),
     ED25519_LIBSODIUM("Ed25519-libsodium"),
     P256("P-256-ECDSA"),
     RISTRETTO255("ristretto255-Schnorr"),
@@ -357,20 +358,16 @@ final class Labels {
       return wire;
     }
 
-    /** The name the binding's {@code CryptoError.InvalidEncoding} gives this scheme's {@code part} ({@code what}). */
-    String subject(Part part) {
-      final String keys = switch (this) {
-        case ED25519, ED25519_LIBSODIUM -> "Ed25519";
-        case P256 -> "P-256";
-        case RISTRETTO255 -> "ristretto255";
-        case SECP256K1 -> "secp256k1";
-        case BIP340 -> "BIP-340";
-        case TAGGED_SCHNORR -> "secp256k1-tagged-Schnorr";
-        case BLS_POP -> "BLS";
-      };
-      return switch (part) {
-        case VERIFYING_KEY -> this == BLS_POP ? "BLS public key" : keys + " verifying key";
-        case SIGNATURE -> keys + " signature";
+    /** The binding's typed scheme, which a {@code CryptoError.InvalidEncoding} subject names. */
+    xyz.kd5ujc.dilf4s.error.CryptoError.Scheme scheme() {
+      return switch (this) {
+        case ED25519, ED25519_STRICT, ED25519_LIBSODIUM -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.ED25519;
+        case P256 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.P256;
+        case RISTRETTO255 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.RISTRETTO255;
+        case SECP256K1 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.SECP256K1_ECDSA;
+        case BIP340 -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.BIP340;
+        case TAGGED_SCHNORR -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.TAGGED_SCHNORR;
+        case BLS_POP -> xyz.kd5ujc.dilf4s.error.CryptoError.Scheme.BLS;
       };
     }
   }

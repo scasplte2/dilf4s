@@ -7,14 +7,14 @@
  */
 import { IntValue, RationalValue } from "@kd5ujc/dilf4s-core";
 
-import { arithmetic } from "./error.js";
+import { arithmetic, limit } from "./error.js";
 import type { JlvmOp } from "./op.js";
-import { bad, good, parts, tooLarge, type Num, type Out } from "./values.js";
+import { bad, good, parts, type Num, type Out } from "./values.js";
 
 /** The number `n / d` (`d > 0`), reduced; within the data model's bound, as every result here is. */
 function number(op: JlvmOp, n: bigint, d: bigint): Out<Num> {
   const r = d === 1n ? IntValue.of(n) : RationalValue.number(n, d);
-  return r.ok ? good(r.value) : bad(tooLarge(op));
+  return r.ok ? good(r.value) : bad(limit({ kind: "NumberValue", op, cause: r.error }));
 }
 
 const integer = (op: JlvmOp, n: bigint): Out<Num> => number(op, n, 1n);
@@ -47,7 +47,7 @@ export function multiply(op: JlvmOp, a: Num, b: Num): Out<Num> {
 
 const isZero = (x: Num): boolean => x.kind === "int" && x.value === 0n;
 
-const divisionByZero = (op: JlvmOp) => bad<Num>(arithmetic(op, "division by zero"));
+const divisionByZero = (op: JlvmOp) => bad<Num>(arithmetic(op, { kind: "DivisionByZero" }));
 
 /** `a / b`; division by zero is an `Arithmetic` error. */
 export function divide(op: JlvmOp, a: Num, b: Num): Out<Num> {

@@ -53,7 +53,6 @@ object RefusalVectors {
   enum ReadError {
     case Json(cause: io.circe.Error)
     case InvalidHex(field: String, input: Preview)
-    case Hash(cause: HashError)
     case Canonical(cause: CanonicalError)
     case Built(cause: BuiltValues.ReadError)
     case MissingBuiltValue
@@ -150,8 +149,13 @@ object RefusalVectors {
   private def bytes(c: ACursor, name: String): Either[ReadError, ByteVector] =
     field[String](c, name).flatMap(s => ByteVector.fromHex(s).toRight(ReadError.InvalidHex(name, Preview.of(s))))
 
-  private def digest(c: ACursor, name: String): Either[ReadError, Digest[H]] =
-    bytes(c, name).flatMap(Digest.fromBytes[H](_).leftMap(ReadError.Hash(_)))
+  /** A caller's versioned-trie root, as an SDK parses it: one of the wrong width is `Malformed`, naming the root. */
+  private def versionedRoot(b: ByteVector): Either[VersionedTrieError, Digest[H]] =
+    Digest.fromBytes[H](b).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)))
+
+  /** A caller's Merkle digest, as an SDK parses it: one of the wrong width is `Encoding`, naming it. */
+  private def merkleDigest(subject: MerkleError.DigestSubject)(b: ByteVector): Either[MerkleError, Digest[H]] =
+    Digest.fromBytes[H](b).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
 
   /** A `built-value` from its JSON. */
   def built(j: ACursor): Either[ReadError, CanonicalValue] =
@@ -173,7 +177,7 @@ object RefusalVectors {
       .flatMap(_.leftMap(ReadError.Trie(_)))
   }
 
-  private val sha256: String = xyz.kd5ujc.core.hash.Hasher[Sha256].name
+  private val sha256: xyz.kd5ujc.core.hash.HashAlgorithm = xyz.kd5ujc.core.hash.Hasher[Sha256].algorithm
 
   /** A proof family's own refusal, before the vector projects it to its wire fields. */
   enum ProofRefusal {
@@ -222,17 +226,30 @@ object RefusalVectors {
     def merkleHolds(r: Either[MerkleError, Boolean]) = r.bimap(ProofRefusal.Merkle(_), ProofSuccess.Holds(_))
     def trieHolds(r:   Either[TrieError, Boolean]) = r.bimap(ProofRefusal.Trie(_), ProofSuccess.Holds(_))
     check match {
+      // the caller's digests are checked before the proof is decoded: one of the wrong width is the family's
+      // `Encoding`, naming it (conformance.md, "Decoding order")
       case ProofCheck.MerkleInclusion =>
-        (digest(c, "root"), digest(c, "leafHash"), input).mapN { (r, l, v) =>
-          merkleOf(MerkleCodec.decodeInclusion[H](v).flatMap(MerkleVerifier.inclusion(r, l, _)(using M)))
+        (bytes(c, "root"), bytes(c, "leafHash"), input).mapN { (rb, lb, v) =>
+          merkleOf(for {
+            r <- merkleDigest(MerkleError.DigestSubject.Root)(rb)
+            l <- merkleDigest(MerkleError.DigestSubject.LeafHash)(lb)
+            p <- MerkleCodec.decodeInclusion[H](v)
+            _ <- MerkleVerifier.inclusion(r, l, p)(using M)
+          } yield ())
         }
       case ProofCheck.MerkleConsistency =>
-        (digest(c, "oldRoot"), digest(c, "root"), input).mapN { (o, r, v) =>
-          merkleOf(MerkleCodec.decodeConsistency[H](v).flatMap(MerkleVerifier.consistency(o, r, _)(using M)))
+        (bytes(c, "oldRoot"), bytes(c, "root"), input).mapN { (ob, rb, v) =>
+          merkleOf(for {
+            o <- merkleDigest(MerkleError.DigestSubject.OldRoot)(ob)
+            r <- merkleDigest(MerkleError.DigestSubject.NewRoot)(rb)
+            p <- MerkleCodec.decodeConsistency[H](v)
+            _ <- MerkleVerifier.consistency(o, r, p)(using M)
+          } yield ())
         }
       case ProofCheck.TrieLookup =>
-        (mode(c), digest(c, "root"), bytes(c, "key"), input).mapN { (m, r, k, v) =>
+        (mode(c), bytes(c, "root"), bytes(c, "key"), input).mapN { (m, rb, k, v) =>
           trieHolds(for {
+            r        <- TrieProofs.trustedRoot[H](rb)
             p        <- TrieProofs.decode[H](v)
             verified <- TrieProofs.verify(m, r, p)(using T)
             path     <- m.path(k)
@@ -293,9 +310,13 @@ object RefusalVectors {
     check match {
       case VersionedCheck.Proof => proof.map(_.map(_ => VersionedSuccess.Decoded))
       case VersionedCheck.State =>
+        // the caller's root before the proof is decoded: one of the wrong width is `Malformed`, naming the root
         val stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
-        (digest(c, "root"), proof, stateKey).mapN { (r, p, k) =>
-          p.flatMap(VersionedTrieVerifier.verifyState(r, _)).flatMap(_.lookup(k)).map(h => VersionedSuccess.Found(h.map(_.bytes)))
+        (bytes(c, "root"), input, stateKey).mapN { (rb, v, k) =>
+          versionedRoot(rb)
+            .flatMap(r => VersionedTrieWire.decodeProof[Long, H](v).flatMap(VersionedTrieVerifier.verifyState(r, _)))
+            .flatMap(_.lookup(k))
+            .map(h => VersionedSuccess.Found(h.map(_.bytes)))
         }
     }
   }
@@ -310,18 +331,22 @@ object RefusalVectors {
   private def versionedOutcome(check: RefusalCheck, c: ACursor): Either[ReadError, Outcome] = {
     def input = built(c.downField("input"))
     def stateKey = field[String](c, "stateKey").flatMap(StateKey.parse(_).leftMap(ReadError.Key(_)))
-    def proof = input.map(VersionedTrieWire.decodeProof[Long, H](_))
     check match {
       case RefusalCheck.VtValue => (stateKey, input).mapN((k, v) => outcome(VersionedTrie.checkValue(k, v))(versioned))
       case RefusalCheck.VtChunk =>
         val chunk = c.get[Long]("zeros").toOption.fold(bytes(c, "chunk"))(n => ByteVector.fill(n)(0).asRight)
         chunk.map(b => outcome(VersionedTrieWire.decodeChunk[Long, H](b))(versioned))
-      case RefusalCheck.VtDelta => input.map(v => outcome(VersionedTrieWire.decodeDelta[Long, H](v))(versioned))
-      case RefusalCheck.VtProof => versionedResult(VersionedCheck.Proof, c).map(_.fold(versioned, _ => Accepted))
-      case RefusalCheck.VtState => versionedResult(VersionedCheck.State, c).map(_.fold(versioned, _ => Accepted))
+      case RefusalCheck.VtDelta      => input.map(v => outcome(VersionedTrieWire.decodeDelta[Long, H](v))(versioned))
+      case RefusalCheck.VtProof      => versionedResult(VersionedCheck.Proof, c).map(_.fold(versioned, _ => Accepted))
+      case RefusalCheck.VtState      => versionedResult(VersionedCheck.State, c).map(_.fold(versioned, _ => Accepted))
       case RefusalCheck.VtHistorical =>
-        (digest(c, "root"), proof, field[Long](c, "at"), stateKey).mapN { (r, p, u, k) =>
-          outcome(p.flatMap(VersionedTrieVerifier.verifyHistoricalKey(r, _, u)).flatMap(_.lookup(k)))(versioned)
+        // the caller's root before the proof is decoded, as vt-state
+        (bytes(c, "root"), input, field[Long](c, "at"), stateKey).mapN { (rb, v, u, k) =>
+          outcome(
+            versionedRoot(rb)
+              .flatMap(r => VersionedTrieWire.decodeProof[Long, H](v).flatMap(VersionedTrieVerifier.verifyHistoricalKey(r, _, u)))
+              .flatMap(_.lookup(k))
+          )(versioned)
         }
       case RefusalCheck.VtReplica =>
         c.downField("inputs").as[List[Json]].leftMap(ReadError.Json(_)).flatMap(_.traverse(j => built(j.hcursor))).map { ds =>
@@ -587,6 +612,14 @@ object RefusalVectors {
       List("root" -> hex(s.oldRoot.bytes), input(literal(s.keys)), "stateKey" -> "a/1".asJson),
       versioned = Some(Left(VersionedTrieError.RootMismatch(VtRootComponent.Root, Some(s.oldRoot.bytes), Some(s.root.bytes))))
     ),
+    // the caller's root before the proof: a 31-byte root answers before a version no version key decodes
+    Case(
+      "state: precedence: an at version 2^63, against a 31-byte root: the root first",
+      RefusalCheck.VtState,
+      List("root" -> hex(s.root.bytes.take(31)), input(literal(badAt(s.absent3))), "stateKey" -> "a/1".asJson),
+      versioned =
+        Some(Left(VersionedTrieError.Malformed(MalformedReason.Digest(HashError.InvalidLength(sha256, 32L, 31L), DigestSubject.Root))))
+    ),
     Case(
       "state: a/2, behind a stub of a proof of a/1",
       RefusalCheck.VtState,
@@ -624,13 +657,20 @@ object RefusalVectors {
     val copies = ((ProofInput.MaxProofWeight - around) / digestV.weight + 1).toInt
     val padded = BuiltValues.of(digestV).copies(copies).wrap(obj("index" -> int(0), "size" -> int(1), "path" -> Hole))
     require(get(BuiltValues.build(padded)).weight > ProofInput.MaxProofWeight, "the padded proof is over the cap")
-    def inc(name: String, root: Digest[H], leaf: Digest[H], b: Built, expected: Option[Either[ProofRefusal, ProofSuccess]]) =
+    def incBytes(name: String, root: ByteVector, leaf: Digest[H], b: Built, expected: Option[Either[ProofRefusal, ProofSuccess]]) =
       Case(
         s"merkle inclusion: $name",
         RefusalCheck.MerkleInclusion,
-        List("root" -> hex(root.bytes), "leafHash" -> hex(leaf.bytes), input(b)),
+        List("root" -> hex(root), "leafHash" -> hex(leaf.bytes), input(b)),
         expected
       )
+    def inc(name: String, root: Digest[H], leaf: Digest[H], b: Built, expected: Option[Either[ProofRefusal, ProofSuccess]]) =
+      incBytes(name, root.bytes, leaf, b, expected)
+    def digestWidth(subject: MerkleError.DigestSubject, actual: Long) = refused(
+      ProofRefusal.Merkle(
+        MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, HashError.InvalidLength(sha256, 32L, actual)))
+      )
+    )
     val pathShort = refused(
       ProofRefusal.Merkle(MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Inclusion)))
     )
@@ -659,6 +699,35 @@ object RefusalVectors {
           )
         )
       ),
+      // the caller's root is checked before the proof is decoded: a 31-byte root answers before the short path
+      incBytes(
+        "precedence: a path one digest short, against a 31-byte root: the root first",
+        tree.root.bytes.take(31),
+        leaves.head,
+        literal(short),
+        digestWidth(MerkleError.DigestSubject.Root, 31L)
+      ),
+      // then the leaf hash, the caller's second digest, still before the proof is decoded: a 31-byte leaf hash answers
+      // before a proof whose decoding refuses its index (IndexOutOfRange, were it decoded first)
+      Case(
+        "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first",
+        RefusalCheck.MerkleInclusion,
+        List(
+          "root"     -> hex(tree.root.bytes),
+          "leafHash" -> hex(leaves.head.bytes.take(31)),
+          input(
+            literal(obj("index" -> int(3), "size" -> int(3), "path" -> arr(CBytes(ByteVector.fill(32)(0)), CBytes(ByteVector.fill(32)(0)))))
+          )
+        ),
+        digestWidth(MerkleError.DigestSubject.LeafHash, 31L)
+      ),
+      incBytes(
+        "precedence: a proof over the weight cap, against a 33-byte root: the root first",
+        tree.root.bytes ++ ByteVector(0x00),
+        leaves.head,
+        padded,
+        digestWidth(MerkleError.DigestSubject.Root, 33L)
+      ),
       inc(
         s"a path of $copies digests, over the weight cap",
         MerkleTree.fromLeafHashes[H](leaves.take(1)).root,
@@ -677,6 +746,33 @@ object RefusalVectors {
         RefusalCheck.MerkleConsistency,
         List("oldRoot" -> hex(tree.root.bytes), "root" -> hex(tree.root.bytes), input(BuiltValues.of(CNull).wrap(Pair, 70))),
         proofWeight
+      ),
+      // the caller's roots, in order, before the proof is decoded
+      Case(
+        "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first",
+        RefusalCheck.MerkleConsistency,
+        List(
+          "oldRoot" -> hex(tree.root.bytes.take(31)),
+          "root"    -> hex(tree.root.bytes),
+          input(literal(obj("old" -> int(3), "new" -> int(1), "path" -> arr())))
+        ),
+        digestWidth(MerkleError.DigestSubject.OldRoot, 31L)
+      ),
+      Case(
+        "merkle consistency: precedence: a 31-byte old root, and a 33-byte new root: the old root first",
+        RefusalCheck.MerkleConsistency,
+        List("oldRoot" -> hex(tree.root.bytes.take(31)), "root" -> hex(tree.root.bytes ++ ByteVector(0x00)), input(literal(c1))),
+        digestWidth(MerkleError.DigestSubject.OldRoot, 31L)
+      ),
+      Case(
+        "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first",
+        RefusalCheck.MerkleConsistency,
+        List(
+          "oldRoot" -> hex(tree.root.bytes),
+          "root"    -> hex(tree.root.bytes ++ ByteVector(0x00)),
+          input(BuiltValues.of(CNull).wrap(Pair, 70))
+        ),
+        digestWidth(MerkleError.DigestSubject.NewRoot, 33L)
       )
     )
   }
@@ -731,6 +827,40 @@ object RefusalVectors {
           input(literal(proof))
         ),
         trieRefused(TrieError.InvalidProof(TrieError.ProofReason.LeafEnd(8L, get(KeyMode.fixed(2)))))
+      ),
+      // the caller's root is checked before the proof is decoded: a 31-byte root answers before the structure
+      Case(
+        "trie: precedence: a proof invalid for the mode, against a 31-byte root: the root first",
+        RefusalCheck.TrieLookup,
+        List(
+          "mode" -> Json.obj("fixed" -> 2.asJson),
+          "root" -> hex(t.root.bytes.take(31)),
+          "key"  -> hex(ByteVector(0x01, 0x00)),
+          input(literal(proof))
+        ),
+        trieRefused(
+          TrieError.Encoding(
+            TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, HashError.InvalidLength(sha256, 32L, 31L))
+          )
+        )
+      ),
+      c(
+        "precedence: a saturated weight, against a 33-byte root: the root first",
+        t.root,
+        ByteVector(0x01),
+        BuiltValues.of(CNull).wrap(Pair, 70),
+        trieRefused(
+          TrieError.Encoding(
+            TrieError.EncodingReason.InvalidDigest(TrieError.DigestSubject.Root, HashError.InvalidLength(sha256, 32L, 33L))
+          )
+        )
+      ).copy(fields =
+        List(
+          "mode" -> Json.obj("fixed" -> 1.asJson),
+          "root" -> hex(t.root.bytes ++ ByteVector(0x00)),
+          "key"  -> hex(ByteVector(0x01)),
+          input(BuiltValues.of(CNull).wrap(Pair, 70))
+        )
       )
     )
   }
@@ -899,9 +1029,9 @@ object RefusalVectors {
       claim("absence claimed", None, holds(false)),
       claim("a value of weight exactly 2^24", Some(BuiltValues.ofWeight(cap)), holds(false)),
       claim("a value of weight 2^24 + 1, refused before it is hashed", Some(BuiltValues.ofWeight(cap + 1)), trieTooLarge),
-      // competing refusals: the claim is checked before the root is read, so a 31-byte root does not answer first
+      // competing refusals: the caller's arguments in order, the root's width before the claim's weight
       Case(
-        "trie verify: a claim over the cap with a 31-byte root: the claim is refused first",
+        "trie verify: precedence: a claim over the cap with a 31-byte root: the root first",
         RefusalCheck.TrieVerify,
         List(
           "mode" -> Json.obj("fixed" -> 1.asJson),
@@ -910,7 +1040,7 @@ object RefusalVectors {
           input(literal(proof)),
           "claim" -> builtJson(BuiltValues.ofWeight(cap + 1))
         ),
-        trieTooLarge
+        rootWidth(31L)
       ),
       claim("a value within the cap with a 31-byte root", None, rootWidth(31L)).copy(
         name = "trie verify: a 31-byte root, with no claim to refuse first",
@@ -921,9 +1051,9 @@ object RefusalVectors {
           input(literal(proof))
         )
       ),
-      // a root past the digest's size is read at the same stage as a short one: the claim still answers first
+      // a root past the digest's size is read at the same stage as a short one: it still answers before the claim
       Case(
-        "trie verify: a claim over the cap with a 33-byte root: the claim is refused first",
+        "trie verify: precedence: a claim over the cap with a 33-byte root: the root first",
         RefusalCheck.TrieVerify,
         List(
           "mode" -> Json.obj("fixed" -> 1.asJson),
@@ -932,7 +1062,7 @@ object RefusalVectors {
           input(literal(proof)),
           "claim" -> builtJson(BuiltValues.ofWeight(cap + 1))
         ),
-        trieTooLarge
+        rootWidth(33L)
       ),
       claim("a value within the cap with a 33-byte root", None, rootWidth(33L)).copy(
         name = "trie verify: a 33-byte root, with no claim to refuse first",
@@ -943,8 +1073,68 @@ object RefusalVectors {
           input(literal(proof))
         )
       ),
+      // the root before the key, and the key before the claim's weight
+      Case(
+        "trie verify: precedence: a two-byte key in a fixed(1) trie, with a 31-byte root: the root first",
+        RefusalCheck.TrieVerify,
+        List(
+          "mode" -> Json.obj("fixed" -> 1.asJson),
+          "root" -> hex(t.root.bytes.take(31)),
+          "key"  -> hex(ByteVector(0x01, 0x00)),
+          input(literal(proof))
+        ),
+        rootWidth(31L)
+      ),
+      Case(
+        "trie verify: precedence: a two-byte key in a fixed(1) trie, and a claim over the cap: the key first",
+        RefusalCheck.TrieVerify,
+        List(
+          "mode" -> Json.obj("fixed" -> 1.asJson),
+          "root" -> hex(t.root.bytes),
+          "key"  -> hex(ByteVector(0x01, 0x00)),
+          input(literal(proof)),
+          "claim" -> builtJson(BuiltValues.ofWeight(cap + 1))
+        ),
+        refused(ProofRefusal.Trie(TrieError.InvalidKey(TrieError.KeyReason.FixedLength(1, 2L))))
+      ),
+      // the root's width before a proof that does not decode
+      Case(
+        "trie verify: precedence: a saturated weight, against a 31-byte root: the root first",
+        RefusalCheck.TrieVerify,
+        List(
+          "mode" -> Json.obj("fixed" -> 1.asJson),
+          "root" -> hex(t.root.bytes.take(31)),
+          "key"  -> hex(ByteVector(0x01)),
+          input(BuiltValues.of(CNull).wrap(Pair, 70))
+        ),
+        rootWidth(31L)
+      ),
       listing("two values of 2^23, together 2^24", cap / 2, cap / 2, holds(false)),
-      listing("values of 2^23 and 2^23 + 1, each under the cap, together over it", cap / 2, cap / 2 + 1, trieTooLarge)
+      listing("values of 2^23 and 2^23 + 1, each under the cap, together over it", cap / 2, cap / 2 + 1, trieTooLarge),
+      listing("values of 2^23 and 2^23 + 1, against a 31-byte root", cap / 2, cap / 2 + 1, rootWidth(31L)).copy(
+        name = "trie prefix verify: precedence: values together over the cap, against a 31-byte root: the root first",
+        fields = List(
+          "mode"   -> Json.obj("fixed" -> 1.asJson),
+          "root"   -> hex(t.root.bytes.take(31)),
+          "prefix" -> hex(ByteVector.empty),
+          "entries" -> List(0x01 -> cap / 2, 0x02 -> (cap / 2 + 1)).map {
+            case (k, w) => Json.obj("key" -> hex(ByteVector(k)), "value" -> builtJson(BuiltValues.ofWeight(w)))
+          }.asJson,
+          input(literal(proof))
+        )
+      ),
+      Case(
+        "trie prefix verify: precedence: an entry with a null value, against a 33-byte root: the root first",
+        RefusalCheck.TriePrefixVerify,
+        List(
+          "mode"    -> Json.obj("fixed" -> 1.asJson),
+          "root"    -> hex(t.root.bytes ++ ByteVector(0x00)),
+          "prefix"  -> hex(ByteVector.empty),
+          "entries" -> List(Json.obj("key" -> hex(ByteVector(0x01)), "value" -> builtJson(BuiltValues.of(CNull)))).asJson,
+          input(literal(proof))
+        ),
+        rootWidth(33L)
+      )
     )
   }
 
@@ -1061,15 +1251,23 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "merkle inclusion: a path one digest short",
       "merkle inclusion: precedence: a path one digest short, against another root: the path first",
       "merkle inclusion: precedence: an index not below the size, and a 31-byte path digest: the path first",
+      "merkle inclusion: precedence: a path one digest short, against a 31-byte root: the root first",
+      "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first",
+      "merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first",
       "merkle inclusion: a path of 508400 digests, over the weight cap",
       "merkle consistency: 1 to 3",
       "merkle consistency: a saturated weight",
+      "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first",
+      "merkle consistency: precedence: a 31-byte old root, and a 33-byte new root: the old root first",
+      "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first",
       "trie: key 0x01",
       "trie: against another root",
       "trie: key 0x02, behind a stub",
       "trie: a two-byte key in a fixed(1) trie",
       "trie: a saturated weight",
       "trie: precedence: a proof invalid for the mode, against another root: the structure first",
+      "trie: precedence: a proof invalid for the mode, against a 31-byte root: the root first",
+      "trie: precedence: a saturated weight, against a 33-byte root: the root first",
       "poseidon: position 3 of depth 2",
       "poseidon: position 4 of depth 2",
       "poseidon: precedence: a sibling not below r, and position 4 of depth 2: the siblings first",
@@ -1083,12 +1281,17 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "trie verify: absence claimed",
       "trie verify: a value of weight exactly 2^24",
       "trie verify: a value of weight 2^24 + 1, refused before it is hashed",
-      "trie verify: a claim over the cap with a 31-byte root: the claim is refused first",
+      "trie verify: precedence: a claim over the cap with a 31-byte root: the root first",
       "trie verify: a 31-byte root, with no claim to refuse first",
-      "trie verify: a claim over the cap with a 33-byte root: the claim is refused first",
+      "trie verify: precedence: a claim over the cap with a 33-byte root: the root first",
       "trie verify: a 33-byte root, with no claim to refuse first",
+      "trie verify: precedence: a two-byte key in a fixed(1) trie, with a 31-byte root: the root first",
+      "trie verify: precedence: a two-byte key in a fixed(1) trie, and a claim over the cap: the key first",
+      "trie verify: precedence: a saturated weight, against a 31-byte root: the root first",
       "trie prefix verify: two values of 2^23, together 2^24",
-      "trie prefix verify: values of 2^23 and 2^23 + 1, each under the cap, together over it"
+      "trie prefix verify: values of 2^23 and 2^23 + 1, each under the cap, together over it",
+      "trie prefix verify: precedence: values together over the cap, against a 31-byte root: the root first",
+      "trie prefix verify: precedence: an entry with a null value, against a 33-byte root: the root first"
     )
     // the committed rows, each by its name, read with typed refusals: a row that does not read stops the test with its cause
     val rows: IO[List[(String, Json)]] =
@@ -1121,6 +1324,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
           "proof: a saturated weight, refused before decoding",
           "state: a/1 at the head",
           "state: against another root",
+          "state: precedence: an at version 2^63, against a 31-byte root: the root first",
           "state: a/2, behind a stub of a proof of a/1"
         )
         val pinned = generated.filter(c => RefusalVectors.VersionedCheck.of(c.check).isDefined)

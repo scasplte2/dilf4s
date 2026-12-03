@@ -280,7 +280,7 @@ impl From<dilf4s_jlvm::Warning> for Warning {
         match warning {
             dilf4s_jlvm::Warning::AmbiguousPath(path) => Self::AmbiguousPath {
                 head: path.head().to_string(),
-                length: u64::try_from(path.length()).unwrap_or(u64::MAX),
+                length: path.length(),
                 truncated: path.is_truncated(),
             },
         }
@@ -327,7 +327,7 @@ pub enum Body {
 
 /// A `Crypto` error's normative cause as `Family.Kind` (`Sigma.InvalidPoint`), as [`vectors`] renders a row's.
 fn cause(e: &JlvmError) -> Option<String> {
-    let JlvmError::Crypto { cause: Some(c), .. } = e else { return None };
+    let c = e.cause()?;
     let kind = match c {
         dilf4s_jlvm::CryptoCause::Signing { error } => error.kind().to_string(),
         dilf4s_jlvm::CryptoCause::Sigma { error } => error.kind().to_string(),

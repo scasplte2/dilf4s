@@ -350,7 +350,7 @@ func refusedAtTheFirst[T any](t *testing.T, n int, bound uint64) {
 	t.Helper()
 	refuse := func(v Value) (T, error) {
 		var zero T
-		return zero, expected("no null", v)
+		return zero, expected(v, ValueKindBool, ValueKindInt, ValueKindRational, ValueKindText, ValueKindBytes, ValueKindArray, ValueKindMap)
 	}
 	nulls := must(t)(arrayOf(make([]Value, n)))
 	keys := make([]string, n)
@@ -386,7 +386,7 @@ func TestADecodedContainerGrowsAsItsElementsDecode(t *testing.T) {
 		var out wide
 		b, ok := v.AsBytes()
 		if !ok || len(b) != len(out) {
-			return out, expected("64 KiB of bytes", v)
+			return out, expected(v, ValueKindBytes)
 		}
 		copy(out[:], b)
 		return out, nil
@@ -581,5 +581,19 @@ func TestAKeyIsRefusedByItsLengthBeforeItIsChecked(t *testing.T) {
 	}
 	if _, err := maps.Encode(dropped, EncodingWithin(2*DefaultEncodingWeight)); !errors.As(err, &invalid) || invalid.Offset != DefaultEncodingWeight {
 		t.Errorf("a dropped key within the allowance: %v", err)
+	}
+}
+
+// A canonical text's preview, read no further than its head, is the preview PreviewOf gives the same text.
+func TestACanonicalTextsPreviewIsPreviewOfs(t *testing.T) {
+	texts := []string{
+		"", "a", "abc", "héllo", "\ufffd", "\U0001F600",
+		strings.Repeat("a", 31), strings.Repeat("a", 32), strings.Repeat("a", 33),
+		strings.Repeat("é", 40), strings.Repeat("\U0001F600", 33), strings.Repeat("a", 1<<20),
+	}
+	for _, s := range texts {
+		if got, want := previewOfText(s), PreviewOf(s); got != want {
+			t.Errorf("%.40q: %#v, want %#v", s, got, want)
+		}
 	}
 }

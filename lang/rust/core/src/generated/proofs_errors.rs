@@ -76,6 +76,79 @@ impl core::fmt::Display for MerkleError {
 
 impl core::error::Error for MerkleError {}
 
+impl c::Model for MerkleError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::IndexOutOfRange { index: a0, size: a1 } => c::record([
+                c::field("kind", &c::LiteralText("IndexOutOfRange"), &(), inner)?,
+                c::field("index", &MERKLE_POSITION, a0, inner)?,
+                c::field("size", &MERKLE_POSITION, a1, inner)?,
+            ]),
+            Self::InvalidSizes { old_size: a0, new_size: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidSizes"), &(), inner)?,
+                c::field("oldSize", &MERKLE_POSITION, a0, inner)?,
+                c::field("newSize", &MERKLE_POSITION, a1, inner)?,
+            ]),
+            Self::InvalidProof { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidProof"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::RootMismatch { expected: a0, computed: a1 } => c::record([
+                c::field("kind", &c::LiteralText("RootMismatch"), &(), inner)?,
+                c::field("expected", &c::Text, a0, inner)?,
+                c::field("computed", &c::Text, a1, inner)?,
+            ]),
+            Self::Encoding { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::TooLarge { limit: a0 } => c::record([
+                c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["IndexOutOfRange", "InvalidSizes", "InvalidProof", "RootMismatch", "Encoding", "TooLarge"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "index", "size"])?;
+                let f0 = fields.required("index", &MERKLE_POSITION)?;
+                let f1 = fields.required("size", &MERKLE_POSITION)?;
+                Ok(Self::IndexOutOfRange { index: f0, size: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "oldSize", "newSize"])?;
+                let f0 = fields.required("oldSize", &MERKLE_POSITION)?;
+                let f1 = fields.required("newSize", &MERKLE_POSITION)?;
+                Ok(Self::InvalidSizes { old_size: f0, new_size: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidProof { reason: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "computed"])?;
+                let f0 = fields.required("expected", &c::Text)?;
+                let f1 = fields.required("computed", &c::Text)?;
+                Ok(Self::RootMismatch { expected: f0, computed: f1 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Encoding { reason: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "limit"])?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooLarge { limit: f0 })
+            },
+        }
+    }
+}
+
 /// `merkle-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
 /// Every kind of MerkleError, in the family's order.
@@ -109,13 +182,12 @@ impl c::Model for MerkleErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["IndexOutOfRange", "InvalidSizes", "InvalidProof", "RootMismatch", "Encoding", "TooLarge"])? {
-            c::Alternative::Text(0) => Ok(Self::IndexOutOfRange),
-            c::Alternative::Text(1) => Ok(Self::InvalidSizes),
-            c::Alternative::Text(2) => Ok(Self::InvalidProof),
-            c::Alternative::Text(3) => Ok(Self::RootMismatch),
-            c::Alternative::Text(4) => Ok(Self::Encoding),
-            c::Alternative::Text(5) => Ok(Self::TooLarge),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::IndexOutOfRange),
+            1 => Ok(Self::InvalidSizes),
+            2 => Ok(Self::InvalidProof),
+            3 => Ok(Self::RootMismatch),
+            4 => Ok(Self::Encoding),
+            _ => Ok(Self::TooLarge),
         }
     }
 }
@@ -189,6 +261,39 @@ impl core::fmt::Display for PoseidonError {
 
 impl core::error::Error for PoseidonError {}
 
+impl c::Model for PoseidonError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::InputCount { count: a0, max: a1 } => c::record([
+                c::field("kind", &c::LiteralText("InputCount"), &(), inner)?,
+                c::field("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::NonCanonical { bits: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NonCanonical"), &(), inner)?,
+                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["InputCount", "NonCanonical"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "count", "max"])?;
+                let f0 = fields.required("count", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("max", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::InputCount { count: f0, max: f1 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "bits"])?;
+                let f0 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::NonCanonical { bits: f0 })
+            },
+        }
+    }
+}
+
 /// `poseidon-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
 /// Every kind of PoseidonError, in the family's order.
@@ -210,9 +315,8 @@ impl c::Model for PoseidonErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["InputCount", "NonCanonical"])? {
-            c::Alternative::Text(0) => Ok(Self::InputCount),
-            c::Alternative::Text(1) => Ok(Self::NonCanonical),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::InputCount),
+            _ => Ok(Self::NonCanonical),
         }
     }
 }
@@ -258,6 +362,13 @@ pub enum PoseidonMerkleError {
         /// Why.
         reason: String,
     },
+    /// A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
+    DepthMismatch {
+        /// The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+        expected: u64,
+        /// The proof's number of siblings: normative.
+        actual: u64,
+    },
 }
 
 impl PoseidonMerkleError {
@@ -268,6 +379,7 @@ impl PoseidonMerkleError {
             Self::Depth { .. } => PoseidonMerkleErrorKind::Depth,
             Self::OccupiedPosition { .. } => PoseidonMerkleErrorKind::OccupiedPosition,
             Self::Encoding { .. } => PoseidonMerkleErrorKind::Encoding,
+            Self::DepthMismatch { .. } => PoseidonMerkleErrorKind::DepthMismatch,
         }
     }
 }
@@ -279,11 +391,74 @@ impl core::fmt::Display for PoseidonMerkleError {
             Self::Depth { depth: a0 } => write!(f, "Depth (depth: {a0})"),
             Self::OccupiedPosition { position_bits: a0 } => write!(f, "OccupiedPosition (positionBits: {a0})"),
             Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
+            Self::DepthMismatch { expected: a0, actual: a1 } => write!(f, "DepthMismatch (expected: {a0}, actual: {a1})"),
         }
     }
 }
 
 impl core::error::Error for PoseidonMerkleError {}
+
+impl c::Model for PoseidonMerkleError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Position { position_bits: a0, depth: a1 } => c::record([
+                c::field("kind", &c::LiteralText("Position"), &(), inner)?,
+                c::field("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::Depth { depth: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Depth"), &(), inner)?,
+                c::field("depth", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::OccupiedPosition { position_bits: a0 } => c::record([
+                c::field("kind", &c::LiteralText("OccupiedPosition"), &(), inner)?,
+                c::field("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+            Self::Encoding { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::DepthMismatch { expected: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("DepthMismatch"), &(), inner)?,
+                c::field("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "positionBits", "depth"])?;
+                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Position { position_bits: f0, depth: f1 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "depth"])?;
+                let f0 = fields.required("depth", &c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::Depth { depth: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "positionBits"])?;
+                let f0 = fields.required("positionBits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::OccupiedPosition { position_bits: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Encoding { reason: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
+                let f0 = fields.required("expected", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::DepthMismatch { expected: f0, actual: f1 })
+            },
+        }
+    }
+}
 
 /// `poseidon-merkle-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
@@ -298,6 +473,8 @@ pub enum PoseidonMerkleErrorKind {
     OccupiedPosition,
     /// The text `Encoding`.
     Encoding,
+    /// The text `DepthMismatch`.
+    DepthMismatch,
 }
 
 impl c::Model for PoseidonMerkleErrorKind {
@@ -307,23 +484,24 @@ impl c::Model for PoseidonMerkleErrorKind {
             Self::Depth => Ok(c::Value::text("Depth")),
             Self::OccupiedPosition => Ok(c::Value::text("OccupiedPosition")),
             Self::Encoding => Ok(c::Value::text("Encoding")),
+            Self::DepthMismatch => Ok(c::Value::text("DepthMismatch")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Position", "Depth", "OccupiedPosition", "Encoding"])? {
-            c::Alternative::Text(0) => Ok(Self::Position),
-            c::Alternative::Text(1) => Ok(Self::Depth),
-            c::Alternative::Text(2) => Ok(Self::OccupiedPosition),
-            c::Alternative::Text(3) => Ok(Self::Encoding),
-            other => Err(c::unknown_alternative(other)),
+        match c::select_alternative(value, &[], &["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"])? {
+            0 => Ok(Self::Position),
+            1 => Ok(Self::Depth),
+            2 => Ok(Self::OccupiedPosition),
+            3 => Ok(Self::Encoding),
+            _ => Ok(Self::DepthMismatch),
         }
     }
 }
 
 impl PoseidonMerkleErrorKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 4] = [Self::Position, Self::Depth, Self::OccupiedPosition, Self::Encoding];
+    pub const ALL: [Self; 5] = [Self::Position, Self::Depth, Self::OccupiedPosition, Self::Encoding, Self::DepthMismatch];
 }
 
 impl core::fmt::Display for PoseidonMerkleErrorKind {
@@ -333,6 +511,7 @@ impl core::fmt::Display for PoseidonMerkleErrorKind {
             Self::Depth => f.write_str("Depth"),
             Self::OccupiedPosition => f.write_str("OccupiedPosition"),
             Self::Encoding => f.write_str("Encoding"),
+            Self::DepthMismatch => f.write_str("DepthMismatch"),
         }
     }
 }
@@ -421,6 +600,93 @@ impl core::fmt::Display for TrieError {
 
 impl core::error::Error for TrieError {}
 
+impl c::Model for TrieError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::InvalidKey { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidKey"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::MissingNode { hash: a0 } => c::record([
+                c::field("kind", &c::LiteralText("MissingNode"), &(), inner)?,
+                c::field("hash", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidNode { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidNode"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::InvalidProof { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidProof"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::RootMismatch { expected: a0, computed: a1 } => c::record([
+                c::field("kind", &c::LiteralText("RootMismatch"), &(), inner)?,
+                c::field("expected", &c::Text, a0, inner)?,
+                c::field("computed", &c::Text, a1, inner)?,
+            ]),
+            Self::Encoding { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Encoding"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::NotCovered { what: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NotCovered"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+            ]),
+            Self::TooLarge { limit: a0 } => c::record([
+                c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["InvalidKey", "MissingNode", "InvalidNode", "InvalidProof", "RootMismatch", "Encoding", "NotCovered", "TooLarge"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidKey { reason: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "hash"])?;
+                let f0 = fields.required("hash", &c::Text)?;
+                Ok(Self::MissingNode { hash: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidNode { reason: f0 })
+            },
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidProof { reason: f0 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "computed"])?;
+                let f0 = fields.required("expected", &c::Text)?;
+                let f1 = fields.required("computed", &c::Text)?;
+                Ok(Self::RootMismatch { expected: f0, computed: f1 })
+            },
+            5 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Encoding { reason: f0 })
+            },
+            6 => {
+                let fields = c::Fields::of(value, &["kind", "what"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                Ok(Self::NotCovered { what: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "limit"])?;
+                let f0 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooLarge { limit: f0 })
+            },
+        }
+    }
+}
+
 /// `trie-error-kind` (`shared/schemas/proofs-errors.cddl`).
 ///
 /// Every kind of TrieError, in the family's order.
@@ -460,15 +726,14 @@ impl c::Model for TrieErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["InvalidKey", "MissingNode", "InvalidNode", "InvalidProof", "RootMismatch", "Encoding", "NotCovered", "TooLarge"])? {
-            c::Alternative::Text(0) => Ok(Self::InvalidKey),
-            c::Alternative::Text(1) => Ok(Self::MissingNode),
-            c::Alternative::Text(2) => Ok(Self::InvalidNode),
-            c::Alternative::Text(3) => Ok(Self::InvalidProof),
-            c::Alternative::Text(4) => Ok(Self::RootMismatch),
-            c::Alternative::Text(5) => Ok(Self::Encoding),
-            c::Alternative::Text(6) => Ok(Self::NotCovered),
-            c::Alternative::Text(7) => Ok(Self::TooLarge),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::InvalidKey),
+            1 => Ok(Self::MissingNode),
+            2 => Ok(Self::InvalidNode),
+            3 => Ok(Self::InvalidProof),
+            4 => Ok(Self::RootMismatch),
+            5 => Ok(Self::Encoding),
+            6 => Ok(Self::NotCovered),
+            _ => Ok(Self::TooLarge),
         }
     }
 }
@@ -647,6 +912,163 @@ impl core::fmt::Display for VersionedTrieError {
 
 impl core::error::Error for VersionedTrieError {}
 
+impl c::Model for VersionedTrieError {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        match self {
+            Self::Key { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Key"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::codec_errors::StateKeyError>::NEW, a0, inner)?,
+            ]),
+            Self::InvalidVersion { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("InvalidVersion"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::Empty => c::record([
+                c::field("kind", &c::LiteralText("Empty"), &(), inner)?,
+            ]),
+            Self::VersionNotIncreasing { head: a0, next: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VersionNotIncreasing"), &(), inner)?,
+                c::field("head", &VERSION_KEY_HEX, a0, inner)?,
+                c::field("next", &VERSION_KEY_HEX, a1, inner)?,
+            ]),
+            Self::VersionConflict { expected: a0, actual: a1 } => c::record([
+                c::field("kind", &c::LiteralText("VersionConflict"), &(), inner)?,
+                c::optional_field("expected", &VERSION_KEY_HEX, a0.as_ref(), inner)?,
+                c::optional_field("actual", &VERSION_KEY_HEX, a1.as_ref(), inner)?,
+            ]),
+            Self::CommitRewrite { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("CommitRewrite"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::NotRetained { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NotRetained"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::UnknownVersion { version: a0 } => c::record([
+                c::field("kind", &c::LiteralText("UnknownVersion"), &(), inner)?,
+                c::field("version", &VERSION_KEY_HEX, a0, inner)?,
+            ]),
+            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => c::record([
+                c::field("kind", &c::LiteralText("RootMismatch"), &(), inner)?,
+                c::field("component", &c::ModelOf::<VtRootComponent>::NEW, a0, inner)?,
+                c::field("expected", &c::Text, a1, inner)?,
+                c::field("computed", &c::Text, a2, inner)?,
+            ]),
+            Self::NotCovered { what: a0 } => c::record([
+                c::field("kind", &c::LiteralText("NotCovered"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+            ]),
+            Self::Malformed { reason: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Malformed"), &(), inner)?,
+                c::field("reason", &c::Text, a0, inner)?,
+            ]),
+            Self::TooLarge { what: a0, limit: a1 } => c::record([
+                c::field("kind", &c::LiteralText("TooLarge"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+            ]),
+            Self::TooDeep { what: a0, depth: a1, limit: a2 } => c::record([
+                c::field("kind", &c::LiteralText("TooDeep"), &(), inner)?,
+                c::field("what", &c::Text, a0, inner)?,
+                c::field("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a2, inner)?,
+            ]),
+            Self::Store { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Store"), &(), inner)?,
+                c::field("error", &c::ModelOf::<super::store_errors::StoreError>::NEW, a0, inner)?,
+            ]),
+            Self::Trie { error: a0 } => c::record([
+                c::field("kind", &c::LiteralText("Trie"), &(), inner)?,
+                c::field("error", &c::ModelOf::<TrieError>::NEW, a0, inner)?,
+            ]),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::kind_of(value, &["Key", "InvalidVersion", "Empty", "VersionNotIncreasing", "VersionConflict", "CommitRewrite", "NotRetained", "UnknownVersion", "RootMismatch", "NotCovered", "Malformed", "TooLarge", "TooDeep", "Store", "Trie"])? {
+            0 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::codec_errors::StateKeyError>::NEW)?;
+                Ok(Self::Key { error: f0 })
+            },
+            1 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::InvalidVersion { reason: f0 })
+            },
+            2 => c::Fields::of(value, &["kind"]).map(|_| Self::Empty),
+            3 => {
+                let fields = c::Fields::of(value, &["kind", "head", "next"])?;
+                let f0 = fields.required("head", &VERSION_KEY_HEX)?;
+                let f1 = fields.required("next", &VERSION_KEY_HEX)?;
+                Ok(Self::VersionNotIncreasing { head: f0, next: f1 })
+            },
+            4 => {
+                let fields = c::Fields::of(value, &["kind", "expected", "actual"])?;
+                let f0 = fields.optional("expected", &VERSION_KEY_HEX)?;
+                let f1 = fields.optional("actual", &VERSION_KEY_HEX)?;
+                Ok(Self::VersionConflict { expected: f0, actual: f1 })
+            },
+            5 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::CommitRewrite { version: f0 })
+            },
+            6 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::NotRetained { version: f0 })
+            },
+            7 => {
+                let fields = c::Fields::of(value, &["kind", "version"])?;
+                let f0 = fields.required("version", &VERSION_KEY_HEX)?;
+                Ok(Self::UnknownVersion { version: f0 })
+            },
+            8 => {
+                let fields = c::Fields::of(value, &["kind", "component", "expected", "computed"])?;
+                let f0 = fields.required("component", &c::ModelOf::<VtRootComponent>::NEW)?;
+                let f1 = fields.required("expected", &c::Text)?;
+                let f2 = fields.required("computed", &c::Text)?;
+                Ok(Self::RootMismatch { component: f0, expected: f1, computed: f2 })
+            },
+            9 => {
+                let fields = c::Fields::of(value, &["kind", "what"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                Ok(Self::NotCovered { what: f0 })
+            },
+            10 => {
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::Text)?;
+                Ok(Self::Malformed { reason: f0 })
+            },
+            11 => {
+                let fields = c::Fields::of(value, &["kind", "what", "limit"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                let f1 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooLarge { what: f0, limit: f1 })
+            },
+            12 => {
+                let fields = c::Fields::of(value, &["kind", "what", "depth", "limit"])?;
+                let f0 = fields.required("what", &c::Text)?;
+                let f1 = fields.required("depth", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f2 = fields.required("limit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                Ok(Self::TooDeep { what: f0, depth: f1, limit: f2 })
+            },
+            13 => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<super::store_errors::StoreError>::NEW)?;
+                Ok(Self::Store { error: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "error"])?;
+                let f0 = fields.required("error", &c::ModelOf::<TrieError>::NEW)?;
+                Ok(Self::Trie { error: f0 })
+            },
+        }
+    }
+}
+
 impl From<TrieError> for VersionedTrieError {
     fn from(error: TrieError) -> Self {
         Self::Trie { error }
@@ -725,22 +1147,21 @@ impl c::Model for VersionedTrieErrorKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["Key", "InvalidVersion", "Empty", "VersionNotIncreasing", "VersionConflict", "CommitRewrite", "NotRetained", "UnknownVersion", "RootMismatch", "NotCovered", "Malformed", "TooLarge", "TooDeep", "Store", "Trie"])? {
-            c::Alternative::Text(0) => Ok(Self::Key),
-            c::Alternative::Text(1) => Ok(Self::InvalidVersion),
-            c::Alternative::Text(2) => Ok(Self::Empty),
-            c::Alternative::Text(3) => Ok(Self::VersionNotIncreasing),
-            c::Alternative::Text(4) => Ok(Self::VersionConflict),
-            c::Alternative::Text(5) => Ok(Self::CommitRewrite),
-            c::Alternative::Text(6) => Ok(Self::NotRetained),
-            c::Alternative::Text(7) => Ok(Self::UnknownVersion),
-            c::Alternative::Text(8) => Ok(Self::RootMismatch),
-            c::Alternative::Text(9) => Ok(Self::NotCovered),
-            c::Alternative::Text(10) => Ok(Self::Malformed),
-            c::Alternative::Text(11) => Ok(Self::TooLarge),
-            c::Alternative::Text(12) => Ok(Self::TooDeep),
-            c::Alternative::Text(13) => Ok(Self::Store),
-            c::Alternative::Text(14) => Ok(Self::Trie),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Key),
+            1 => Ok(Self::InvalidVersion),
+            2 => Ok(Self::Empty),
+            3 => Ok(Self::VersionNotIncreasing),
+            4 => Ok(Self::VersionConflict),
+            5 => Ok(Self::CommitRewrite),
+            6 => Ok(Self::NotRetained),
+            7 => Ok(Self::UnknownVersion),
+            8 => Ok(Self::RootMismatch),
+            9 => Ok(Self::NotCovered),
+            10 => Ok(Self::Malformed),
+            11 => Ok(Self::TooLarge),
+            12 => Ok(Self::TooDeep),
+            13 => Ok(Self::Store),
+            _ => Ok(Self::Trie),
         }
     }
 }
@@ -800,11 +1221,10 @@ impl c::Model for VtRootComponent {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["root", "state", "history", "parent"])? {
-            c::Alternative::Text(0) => Ok(Self::Root),
-            c::Alternative::Text(1) => Ok(Self::State),
-            c::Alternative::Text(2) => Ok(Self::History),
-            c::Alternative::Text(3) => Ok(Self::Parent),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Root),
+            1 => Ok(Self::State),
+            2 => Ok(Self::History),
+            _ => Ok(Self::Parent),
         }
     }
 }

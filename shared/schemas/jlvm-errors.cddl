@@ -6,7 +6,7 @@
 ; defines the crypto families: `jlvm-error` is a choice of maps, each led by a distinct "kind" literal, and
 ; `jlvm-error-kind` lists the same kinds in the same order. The reference and the Rust SDK evaluate programs with it as
 ; their error type (Scala `xyz.kd5ujc.jlvm.JlvmError`, Rust `dilf4s_jlvm::JlvmError`); the TypeScript SDK, which has no
-; evaluator, gets the type and its kinds. No codec is generated for a family.
+; evaluator, gets the type and its kinds. Each family has the generated codec every model has.
 
 ; A parse or evaluation failure, reported with the gas it used. The kind, the `op` of the operation-level kinds and a
 ; Crypto error's `cause` (its family and that family's kind) are normative (jlvm.md section 3); messages, the cause's
@@ -48,7 +48,8 @@ jlvm-error = {
   ; What was wrong.
   "message": text,
   ; The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
-  ; kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields).
+  ; kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
+  ; except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
   ? "cause": jlvm-crypto-cause //
   ; A resource bound: value depth or size, program depth or size.
   "kind": "Limit",
@@ -108,7 +109,8 @@ jlvm-crypto-cause = {
   "kind": "Poseidon",
   ; The refusal.
   "error": proofs.poseidon-error //
-  ; A Poseidon Merkle path whose index does not fit its depth (pmt_verify).
+  ; A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+  ; (pmt_verify).
   "kind": "PoseidonMerkle",
   ; The refusal.
   "error": proofs.poseidon-merkle-error

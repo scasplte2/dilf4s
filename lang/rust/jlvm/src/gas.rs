@@ -2,7 +2,8 @@
 
 use dilf4s_core::Value;
 
-use crate::error::{JlvmError, Raise as _};
+use crate::error::{JlvmError, LimitReason, Raise as _};
+use crate::io_charges::IoCharges;
 use crate::op::Op;
 use crate::values;
 
@@ -217,7 +218,7 @@ impl OpCost {
 pub struct GasSchedule {
     /// The schedule version.
     pub version: u32,
-    costs: fn(Op) -> OpCost,
+    pub(crate) costs: fn(Op) -> OpCost,
     /// Each literal node.
     pub literal: Gas,
     /// Each item of an array or map expression, each condition `if` tests, each `let` insertion.
@@ -230,6 +231,8 @@ pub struct GasSchedule {
     pub callback_run: Gas,
     /// Per unit of `(RENDER_LIMBS + floor(bits / 64))^2` of each number `cat` and `join` render.
     pub rendering: Gas,
+    /// From schedule v2, the charges for what an evaluation reads and returns (`IoCharges`).
+    pub io: Option<IoCharges>,
 }
 
 impl GasSchedule {
@@ -243,6 +246,7 @@ impl GasSchedule {
         per_path_segment: Gas::new(4),
         callback_run: Gas::new(18),
         rendering: Gas::new(2),
+        io: None,
     };
 
     /// The latest schedule.
@@ -267,6 +271,13 @@ impl GasSchedule {
     /// weight, before it is parsed.
     pub fn path_text(&self, path: &Value) -> Gas {
         self.per_unit(Op::Split).times(path.weight())
+    }
+
+    /// `min`'s or `max`'s charge on its accumulator before each comparison after the first (`GasSchedule.compared`): the
+    /// operation's own rate on it (1 per unit of weight), without the further rates its operands pay.
+    pub fn compared(&self, op: Op, accumulator: &Value) -> Gas {
+        let c = self.cost(op);
+        Gas::new(c.per_unit).times(c.unit.units(accumulator))
     }
 
     /// Rendering numbers as decimal text (`cat`, `join`): `rendering` per unit of `(RENDER_LIMBS + floor(bits/64))^2`, for the
@@ -378,8 +389,8 @@ const fn v1(op: Op) -> OpCost {
         Op::Mul => c(40, 10, Weight).plus(7, RationalLimbs2).plus(40, Elements),
         Op::Div => c(340, 2, Weight).plus(9, Limbs2),
         Op::Mod => c(340, 2, Weight).plus(9, Limbs2).plus(8, RationalLimbs2),
-        Op::Min => c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
-        Op::Max => c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
+        Op::Min => c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
+        Op::Max => c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
         Op::Abs => c(60, 0, None).plus(2, RationalLimbs2),
         Op::Round => c(60, 8, Weight),
         Op::RoundHalfUp => c(140, 8, Weight),
@@ -387,7 +398,7 @@ const fn v1(op: Op) -> OpCost {
         Op::Ceil => c(60, 8, Weight),
         // priced at its worst case, a 4096-bit rational result
         Op::Pow => c(20000, 0, None),
-        Op::Map => c(40, 15, Elements),
+        Op::Map => c(40, 18, Elements),
         Op::Filter => c(40, 15, Elements),
         Op::Reduce => c(40, 8, Elements),
         Op::All => c(40, 8, Elements),
@@ -397,8 +408,10 @@ const fn v1(op: Op) -> OpCost {
         Op::Count => c(45, 2, Elements),
         Op::Merge => c(210, 8, Weight).merging_maps(12, 2),
         Op::In => c(70, 1, Weight).plus(1, Elements),
-        Op::Intersect => c(50, 17, Weight),
-        Op::Unique => c(60, 23, Weight),
+        // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
+        // keys' bytes); both arrays for intersect. Provisional: the cost per element grows with the array's size
+        Op::Intersect => c(50, 450, Elements).plus(2, Weight),
+        Op::Unique => c(60, 540, Elements).plus(2, Weight),
         Op::Slice => c(120, 7, Elements),
         Op::Reverse => c(55, 12, Elements),
         Op::Flatten => c(70, 7, Weight),
@@ -433,6 +446,7 @@ const fn v1(op: Op) -> OpCost {
         Op::Keccak256 => c(150, 1, Weight),
         Op::Blake2b256 => c(115, 1, Weight),
         Op::Ed25519Verify => c(20000, 1, Weight),
+        Op::Ed25519VerifyStrict => c(21000, 1, Weight),
         Op::Secp256k1Verify => c(7200, 1, Weight),
         Op::Bip340Verify => c(9000, 1, Weight),
         Op::Ecrecover => c(32500, 0, None),
@@ -440,7 +454,8 @@ const fn v1(op: Op) -> OpCost {
         // the message is only hashed: it pays the hashing rate per unit of weight, as sigma_verify's does
         Op::BlsAggregateVerify => c(250_000, 33000, Elements).at(1, 1, Weight),
         Op::Poseidon => c(1800, 3900, Elements),
-        Op::PmtVerify => c(1000, 11000, Elements),
+        // the depth is a scalar compared once, which the base pays for: it has no size charge
+        Op::PmtVerify => c(1000, 11000, Elements).at(4, 0, None),
         Op::Groth16Verify => c(480_000, 1, Weight),
         Op::EcvrfVerify => c(130_000, 1, Weight),
         Op::Bn254Add => c(700, 0, None),
@@ -471,10 +486,8 @@ impl GasLimit {
 
     /// The refusal of a limit over [`GasLimit::MAX`], which names the limit by its bit length.
     pub(crate) fn refusal(self) -> Option<JlvmError> {
-        (self.0 > Self::MAX.0).then(|| {
-            let bits = u64::BITS.saturating_sub(self.0.value().leading_zeros());
-            JlvmError::limit(alloc::format!("a gas limit of {bits} bits is over 2^53 - 1"))
-        })
+        (self.0 > Self::MAX.0)
+            .then(|| JlvmError::limit(LimitReason::GasRange { requested: self.0.value(), max: Self::MAX.0.value() }))
     }
 }
 

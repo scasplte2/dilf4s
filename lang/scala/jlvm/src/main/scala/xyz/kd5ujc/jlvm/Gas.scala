@@ -118,7 +118,8 @@ final case class GasSchedule(
   varAccess:      Gas,
   perPathSegment: Gas,
   callbackRun:    Gas,
-  rendering:      Gas
+  rendering:      Gas,
+  io:             Option[IoCharges] = scala.None
 ) {
   def cost(op: Op): OpCost = ops.getOrElse(op, OpCost(Gas(1), Gas.Zero, SizeUnit.None))
 
@@ -127,6 +128,16 @@ final case class GasSchedule(
    * unit of its weight, before it is parsed. A path has at most as many segments as its weight.
    */
   def pathText(path: CanonicalValue): Gas = cost(Op.Split).perUnit * path.weight
+
+  /**
+   * `min`'s or `max`'s charge on its accumulator before each comparison after the first: the operation's own rate on it
+   * (1 per unit of weight), without the further rates its operands pay. Comparing the accumulator again reads it once
+   * more; `<`'s rates on it overcharged wide rationals (jlvm.md §7, "Provisional prices").
+   */
+  def compared(op: Op, accumulator: CanonicalValue): Gas = {
+    val c = cost(op)
+    c.perUnit * GasSchedule.units(c.unit, accumulator)
+  }
 
   /**
    * Rendering numbers as decimal text (`cat`, `join`): `rendering` per unit of `(4 + ⌊bits/64⌋)^2`, for the bits of each
@@ -278,27 +289,30 @@ object GasSchedule {
       Mul         -> c(40, 10, Weight).plus(7, RationalLimbs2).plus(40, Elements),
       Div         -> c(340, 2, Weight).plus(9, Limbs2),
       Mod         -> c(340, 2, Weight).plus(9, Limbs2).plus(8, RationalLimbs2),
-      Min         -> c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
-      Max         -> c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
+      Min         -> c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
+      Max         -> c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
       Abs         -> c(60).plus(2, RationalLimbs2),
       Round       -> c(60, 8, Weight),
       RoundHalfUp -> c(140, 8, Weight),
       Floor       -> c(60, 8, Weight),
       Ceil        -> c(60, 8, Weight),
       // priced at its worst case, a 4096-bit rational result: the result's size is not known from the arguments
-      Pow       -> c(20000),
-      MapOp     -> c(40, 15, Elements),
-      Filter    -> c(40, 15, Elements),
-      Reduce    -> c(40, 8, Elements),
-      All       -> c(40, 8, Elements),
-      SomeOp    -> c(40, 8, Elements),
-      NoneOp    -> c(40, 8, Elements),
-      Find      -> c(40, 8, Elements),
-      Count     -> c(45, 2, Elements),
-      Merge     -> c(210, 8, Weight).mergingMaps(12, 2),
-      In        -> c(70, 1, Weight).plus(1, Elements),
-      Intersect -> c(50, 17, Weight),
-      Unique    -> c(60, 23, Weight),
+      Pow    -> c(20000),
+      MapOp  -> c(40, 18, Elements),
+      Filter -> c(40, 15, Elements),
+      Reduce -> c(40, 8, Elements),
+      All    -> c(40, 8, Elements),
+      SomeOp -> c(40, 8, Elements),
+      NoneOp -> c(40, 8, Elements),
+      Find   -> c(40, 8, Elements),
+      Count  -> c(45, 2, Elements),
+      Merge  -> c(210, 8, Weight).mergingMaps(12, 2),
+      In     -> c(70, 1, Weight).plus(1, Elements),
+      // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
+      // keys' bytes); both arrays for intersect. Provisional: the highest JVM process at 1,048,575 integers (calibration,
+      // 2026-12-02), unique 539.6 and intersect 446 an element; the cost per element grows with the array's size
+      Intersect -> c(50, 450, Elements).plus(2, Weight),
+      Unique    -> c(60, 540, Elements).plus(2, Weight),
       Slice     -> c(120, 7, Elements),
       Reverse   -> c(55, 12, Elements),
       Flatten   -> c(70, 7, Weight),
@@ -337,19 +351,23 @@ object GasSchedule {
       Blake2b256  -> c(115, 1, Weight),
       // the anchor: libsecp256k1 (native, JNI) on the JVM, k256 on Rust. Ed25519 (ZIP-215) is the pure-Scala
       // edwards25519 core on the JVM, its slowest node; BLS is blst (JNI) on the JVM and zkcrypto's bls12_381 on Rust
-      Ed25519Verify   -> c(20000, 1, Weight),
-      Secp256k1Verify -> c(7200, 1, Weight),
-      Bip340Verify    -> c(9000, 1, Weight),
-      Ecrecover       -> c(32500),
-      BlsVerify       -> c(290000, 1, Weight),
+      Ed25519Verify -> c(20000, 1, Weight),
+      // ZIP-215's check plus two encodings and two cofactor multiplications: a ground challenge measures 20,835 gas on
+      // the JVM (calibration, 2026-12-02), where ZIP-215's stays under 20,000
+      Ed25519VerifyStrict -> c(21000, 1, Weight),
+      Secp256k1Verify     -> c(7200, 1, Weight),
+      Bip340Verify        -> c(9000, 1, Weight),
+      Ecrecover           -> c(32500),
+      BlsVerify           -> c(290000, 1, Weight),
       // a key is an element; the message is hashed to G2, so it pays the hashing rate by weight, as bls_verify's does
       BlsAggregateVerify -> c(250000, 33000, Elements).at(1, 1, Weight),
       // BN254 and Groth16: gnark (JNI) on the JVM, substrate-bn on Rust, which is the slower (a pairing about 2.3 times
       // the JVM's), so they are priced from Rust, well above EIP-1108. Poseidon is convex in the width, so the linear
-      // fit bounds two and three inputs; pmt_verify's elements are its siblings plus three. ecvrf_verify's base pays for
-      // 64 hash-to-curve counters: an alpha whose first k counters fail takes about 2^k tries to find (jlvm.md §7)
+      // fit bounds two and three inputs; pmt_verify's elements are its siblings plus three, and its depth (a scalar
+      // compared twice before any hashing) is paid for by the base. ecvrf_verify's base pays for 64 hash-to-curve
+      // counters: an alpha whose first k counters fail takes about 2^k tries to find (jlvm.md §7)
       Poseidon      -> c(1800, 3900, Elements),
-      PmtVerify     -> c(1000, 11000, Elements),
+      PmtVerify     -> c(1000, 11000, Elements).at(4, 0, SizeUnit.None),
       Groth16Verify -> c(480000, 1, Weight),
       EcvrfVerify   -> c(130000, 1, Weight),
       Bn254Add      -> c(700),

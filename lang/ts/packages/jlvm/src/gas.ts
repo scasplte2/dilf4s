@@ -10,6 +10,7 @@
  */
 import { models, type Value } from "@kd5ujc/dilf4s-core";
 
+import type { IoCharges } from "./io-charges.js";
 import type { JlvmOp } from "./op.js";
 import { elements, renderedBits, SEARCH_BLOCK } from "./values.js";
 
@@ -157,8 +158,8 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   "*": and(and(c(40, 10, "Weight"), 7, "RationalLimbs2"), 40, "Elements"),
   "/": and(c(340, 2, "Weight"), 9, "Limbs2"),
   "%": and(and(c(340, 2, "Weight"), 9, "Limbs2"), 8, "RationalLimbs2"),
-  min: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 35, "Elements"),
-  max: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 35, "Elements"),
+  min: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 40, "Elements"),
+  max: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 40, "Elements"),
   abs: and(c(60, 0, "None"), 2, "RationalLimbs2"),
   round: c(60, 8, "Weight"),
   round_half_up: c(140, 8, "Weight"),
@@ -166,7 +167,7 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   ceil: c(60, 8, "Weight"),
   // priced at its worst case, a 4096-bit rational result
   pow: c(20000, 0, "None"),
-  map: c(40, 15, "Elements"),
+  map: c(40, 18, "Elements"),
   filter: c(40, 15, "Elements"),
   reduce: c(40, 8, "Elements"),
   all: c(40, 8, "Elements"),
@@ -176,8 +177,10 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   count: c(45, 2, "Elements"),
   merge: mergingMaps(c(210, 8, "Weight"), 12, 2),
   in: and(c(70, 1, "Weight"), 1, "Elements"),
-  intersect: c(50, 17, "Weight"),
-  unique: c(60, 23, "Weight"),
+  // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the keys'
+  // bytes); both arrays for intersect. Provisional: the cost per element grows with the array's size
+  intersect: and(c(50, 450, "Elements"), 2, "Weight"),
+  unique: and(c(60, 540, "Elements"), 2, "Weight"),
   slice: c(120, 7, "Elements"),
   reverse: c(55, 12, "Elements"),
   flatten: c(70, 7, "Weight"),
@@ -212,6 +215,7 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   keccak256: c(150, 1, "Weight"),
   blake2b256: c(115, 1, "Weight"),
   ed25519_verify: c(20000, 1, "Weight"),
+  ed25519_verify_strict: c(21000, 1, "Weight"),
   secp256k1_verify: c(7200, 1, "Weight"),
   bip340_verify: c(9000, 1, "Weight"),
   ecrecover: c(32500, 0, "None"),
@@ -219,7 +223,8 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   // the message is only hashed: it pays the hashing rate per unit of weight, as sigma_verify's does
   bls_aggregate_verify: at(c(250_000, 33000, "Elements"), 1, 1, "Weight"),
   poseidon: c(1800, 3900, "Elements"),
-  pmt_verify: c(1000, 11000, "Elements"),
+  // the depth is a scalar compared once, with no size charge: the base pays for it
+  pmt_verify: at(c(1000, 11000, "Elements"), 4, 0, "None"),
   groth16_verify: c(480_000, 1, "Weight"),
   ecvrf_verify: c(130_000, 1, "Weight"),
   bn254_add: c(700, 0, "None"),
@@ -253,6 +258,8 @@ export interface GasSchedule {
   readonly callbackRun: number;
   /** Per unit of `(RENDER_LIMBS + floor(bits / 64))^2` of each number `cat` and `join` render. */
   readonly rendering: number;
+  /** From schedule v2, the charges for what an evaluation reads and returns (`IoCharges`). */
+  readonly io?: IoCharges;
 }
 
 /**
@@ -299,6 +306,15 @@ export const perUnit = (s: GasSchedule, op: JlvmOp): number => s.costs[op].perUn
 
 /** A path parsed at run time (a computed `var` path, a `missing` key) is charged at `split`'s rate per unit of its weight. */
 export const pathText = (s: GasSchedule, path: Value): number => times(perUnit(s, "split"), amount(path.weight));
+
+/**
+ * `min`'s or `max`'s charge on its accumulator before each comparison after the first (`GasSchedule.compared`): the
+ * operation's own rate on it (1 per unit of weight), without the further rates its operands pay.
+ */
+export function compared(s: GasSchedule, op: "min" | "max", accumulator: Value): number {
+  const cost = s.costs[op];
+  return times(cost.perUnit, units(cost.unit, accumulator));
+}
 
 /** Rendering numbers as decimal text (`cat`, `join`): `rendering` per unit of `(RENDER_LIMBS + floor(bits/64))^2`. */
 export function rendered(s: GasSchedule, numbers: readonly Value[]): number {

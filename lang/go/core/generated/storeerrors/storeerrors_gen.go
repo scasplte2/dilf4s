@@ -162,6 +162,216 @@ func (e StoreErrorCorrupt) Error() string {
 	return fmt.Sprintf("Corrupt (reason: %v)", e.Reason)
 }
 
+// EncodeStoreError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of StoreError held by value, is a TypeMismatch.
+func EncodeStoreError(x StoreError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case StoreErrorEncoding:
+		f0, err := core.EncodeLiteralText("Encoding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Context, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("context", f1), core.Req("reason", f2))
+	case StoreErrorNotFound:
+		f0, err := core.EncodeLiteralText("NotFound", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.KeyBytes, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodePreview(e.Prefix, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("keyBytes", f1), core.Req("prefix", f2))
+	case StoreErrorVersionConflict:
+		f0, err := core.EncodeLiteralText("VersionConflict", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("actual", f2))
+	case StoreErrorUnknownVersion:
+		f0, err := core.EncodeLiteralText("UnknownVersion", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Requested, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Latest, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("requested", f1), core.Req("latest", f2))
+	case StoreErrorPruned:
+		f0, err := core.EncodeLiteralText("Pruned", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Requested, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Floor, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("requested", f1), core.Req("floor", f2))
+	case StoreErrorBackend:
+		f0, err := core.EncodeLiteralText("Backend", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Operation, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("operation", f1), core.Req("reason", f2))
+	case StoreErrorCorrupt:
+		f0, err := core.EncodeLiteralText("Corrupt", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	}
+	return core.Value{}, core.NoAlternative("StoreError")
+}
+
+// DecodeStoreError is the StoreError that v is, by its "kind" first.
+func DecodeStoreError(v core.Value) (StoreError, error) {
+	i, err := core.KindOf(v, []string{"Encoding", "NotFound", "VersionConflict", "UnknownVersion", "Pruned", "Backend", "Corrupt"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "context", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "context", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorEncoding{Context: f0, Reason: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "keyBytes", "prefix")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "keyBytes", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "prefix", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorNotFound{KeyBytes: f0, Prefix: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorVersionConflict{Expected: f0, Actual: f1}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "requested", "latest")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "requested", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "latest", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorUnknownVersion{Requested: f0, Latest: f1}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "requested", "floor")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "requested", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "floor", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorPruned{Requested: f0, Floor: f1}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "operation", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "operation", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorBackend{Operation: f0, Reason: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return StoreErrorCorrupt{Reason: f0}, nil
+	}
+}
+
 // StoreErrorKind is `store-error-kind` (shared/schemas/store-errors.cddl).
 //
 // Every kind of StoreError, in the family's order.

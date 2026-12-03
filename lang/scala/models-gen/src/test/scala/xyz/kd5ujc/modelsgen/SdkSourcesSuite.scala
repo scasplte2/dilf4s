@@ -111,7 +111,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(351, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(391, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
@@ -453,23 +453,55 @@ object SdkSourcesSuite extends SimpleIOSuite {
     "refusal = \"a\" / \"b\"\n" +
     "outcome = \"fine\" / e-kind\n"
 
-  pureTest("an error family is a sealed trait, an enum with kind(), and a union on kind; no codec") {
+  pureTest("an error family is a sealed trait, an enum with kind(), and a union on kind, each with its codec") {
     val out = gen(family)
     val rust = out.map(_.rust.toMap.getOrElse("t.rs", ""))
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
-    val scala = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
+    // Scala emits a family once it holds no free text: the reference's own types hold its reasons until then
+    val textual = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
+    val scala = Main.generate(Vector("t" -> family.replace("\"what\": text", "\"what\": uint .le 9")), "p").map(_.foldMap(_._2))
     expect(
-      scala.exists(_.contains("sealed trait E extends Product with Serializable {")),
-      scala.map(identity).fixtureAt("the generated sources")
+      textual.exists(s => !s.contains("sealed trait E ") && s.contains("enum EKind(val wire: String)")),
+      textual.map(identity).fixtureAt("a family holding free text, in Scala")
     )
       .and(
         expect(
-          scala.exists(_.contains("final case class Bad(what: String, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
+          scala.exists(_.contains("sealed trait E extends Product with Serializable {")),
+          scala.map(identity).fixtureAt("the generated sources")
+        )
+      )
+      .and(
+        expect(
+          scala.exists(_.contains("final case class Bad(what: Int, count: Option[Int]) extends E {\n    def kind: EKind = EKind.Bad")),
           "a kind with fields"
         )
       )
       .and(expect(scala.exists(_.contains("case object Gone extends E {")), "a kind without fields"))
-      .and(expect(scala.exists(s => !s.contains("object E {\n  lazy val codec")), "no Scala codec"))
+      .and(
+        expect(
+          scala.exists(
+            _.contains(
+              "  lazy val codec: Codec[E] = Codec(\n    {\n      case a: E.Bad =>\n        Codec.record(List(\n" +
+              "          Codec.field(\"kind\", Codec.text, \"Bad\"),\n          Codec.field(\"what\", Codec.intIn(0, 9), a.what),\n" +
+              "          Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count)\n        ))\n      case E.Gone =>\n" +
+              "        Codec.record(List(\n          Codec.field(\"kind\", Codec.text, \"Gone\")\n        ))"
+            )
+          ),
+          "the Scala encoder: the kind, then the fields"
+        )
+      )
+      .and(
+        expect(
+          scala.exists(
+            _.contains(
+              "    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[E](\n" +
+              "      \"Bad\" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[E](Set(\"kind\", \"what\", \"count\")) { fields$ =>"
+            )
+          ),
+          "the Scala decoder, by kind"
+        )
+      )
+      .and(expect(scala.exists(_.contains("  given xyz.kd5ujc.core.canonical.Canonical[E] = codec.canonical")), "Scala givens"))
       .and(expect(rust.exists(_.contains("pub enum E {")), rust.map(identity).fixtureAt("the generated sources")))
       .and(
         expect(
@@ -487,7 +519,39 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
       .and(expect(rust.exists(_.contains("Self::Hit { r: a0 } => write!(f, \"Hit (r: {a0:?})\"),")), "a kind field renders by Debug"))
       .and(expect(rust.exists(_.contains("impl core::error::Error for E {}")), "Error"))
-      .and(expect(rust.exists(s => !s.contains("impl c::Model for E ")), "no Rust codec"))
+      .and(
+        expect(
+          rust.exists(
+            _.contains(
+              "            Self::Bad { what: a0, count: a1 } => c::record([\n" +
+              "                c::field(\"kind\", &c::LiteralText(\"Bad\"), &(), inner)?,\n" +
+              "                c::field(\"what\", &c::Text, a0, inner)?,\n" +
+              "                c::optional_field(\"count\", &c::U32In { lo: 0, hi: 10 }, a1.as_ref(), inner)?,\n            ]),"
+            )
+          ),
+          "the Rust encoder: the kind, then the fields"
+        )
+      )
+      .and(
+        expect(
+          rust.exists(
+            _.contains(
+              "        match c::kind_of(value, &[\"Bad\", \"Gone\", \"Hit\"])? {\n            0 => {\n" +
+              "                let fields = c::Fields::of(value, &[\"kind\", \"what\", \"count\"])?;\n"
+            )
+          ),
+          "the Rust decoder, by kind"
+        )
+      )
+      .and(
+        expect(rust.exists(_.contains("            1 => c::Fields::of(value, &[\"kind\"]).map(|_| Self::Gone),")), "a kind without fields")
+      )
+      .and(
+        expect(
+          rust.exists(_.contains("            _ => {\n                let fields = c::Fields::of(value, &[\"kind\", \"r\"])?;")),
+          "the last kind"
+        )
+      )
       .and(
         expect(
           ts.exists(_.contains("  | { readonly kind: \"Bad\"; readonly what: string; readonly count?: number }")),
@@ -495,7 +559,55 @@ object SdkSourcesSuite extends SimpleIOSuite {
         )
       )
       .and(expect(ts.exists(_.contains("  | { readonly kind: \"Gone\" }")), "a kind without fields"))
-      .and(expect(ts.exists(s => !s.contains("export const E:")), "no TypeScript codec"))
+      .and(
+        expect(
+          ts.exists(
+            _.contains(
+              "export const E: c.Codec<E> = c.family<E>(\"E\", {\n" +
+              "  Bad: c.record<Extract<E, { readonly kind: \"Bad\" }>>({ kind: c.required(\"kind\", c.literalText(\"Bad\")), " +
+              "what: c.required(\"what\", c.text), count: c.optional(\"count\", c.safeInteger(0n, 10n)) }),\n" +
+              "  Gone: c.record<Extract<E, { readonly kind: \"Gone\" }>>({ kind: c.required(\"kind\", c.literalText(\"Gone\")) }),\n"
+            )
+          ),
+          "the TypeScript codec: a record per kind, an integer a safe number"
+        )
+      )
+  }
+
+  pureTest("Rust decodes a choice by the selector's index, its last alternative the default, and an enumeration by G3's typed reason") {
+    val rust = gen("u = r / \"x\" / \"y\"\nr = { \"n\": uint }\nn = &(a: 1, b: 2)\nop = op-not / op-eq\nop-not = \"!\"\nop-eq = \"==\"\n")
+      .map(_.rust.toMap.getOrElse("t.rs", ""))
+    expect(
+      rust.exists(
+        _.contains(
+          "        match c::select_alternative(value, &[(&[\"n\"], &[\"n\"])], &[\"x\", \"y\"])? {\n" +
+          "            0 => <R as c::Model>::from_value(value).map(Self::R),\n" +
+          "            1 => Ok(Self::X),\n            _ => Ok(Self::Y),\n        }"
+        )
+      ),
+      rust.map(identity).fixtureAt("the generated sources")
+    )
+      .and(
+        expect(
+          rust.exists(
+            _.contains(
+              "        Ok(match c::enum_case(value, &[1, 2], \"N\")? {\n            0 => Self::A,\n            _ => Self::B,\n        })"
+            )
+          ),
+          "G3: an integer of any width that is no case, by the selector's index; no text built at the site"
+        )
+      )
+      .and(
+        expect(
+          rust.exists(
+            _.contains(
+              "        Ok(match c::select_alternative(value, &[], &[\"!\", \"==\"])? {\n            0 => Self::Not,\n            _ => Self::Eq,\n        })"
+            )
+          ),
+          "named texts"
+        )
+      )
+      .and(expect(rust.exists(s => !s.contains("unknown_alternative") && !s.contains("c::Alternative")), "no unreachable arm"))
   }
 
   pureTest("a choice naming a choice of texts takes its texts, and is typed by it") {
@@ -504,7 +616,12 @@ object SdkSourcesSuite extends SimpleIOSuite {
     val ts = out.map(_.typescript.toMap.getOrElse("t.ts", ""))
     val scala = Main.generate(Vector("t" -> family), "p").map(_.foldMap(_._2))
     expect(rust.exists(_.contains("    /// A [`EKind`].\n    EKind(EKind),")), rust.map(identity).fixtureAt("the generated sources"))
-      .and(expect(rust.exists(_.contains("c::Alternative::Text(3) => Ok(Self::EKind(EKind::Hit)),")), "its texts select it"))
+      .and(
+        expect(
+          rust.exists(_.contains("            2 => Ok(Self::EKind(EKind::Gone)),\n            _ => Ok(Self::EKind(EKind::Hit)),")),
+          "its texts select it"
+        )
+      )
       .and(
         expect(
           rust.exists(
@@ -534,7 +651,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
   private val previewed =
     "e-kind = \"Unknown\" / \"Gone\"\n" +
     "e = { \"kind\": \"Unknown\", \"name\": preview, ? \"alias\": preview // \"kind\": \"Gone\" }\n" +
-    "preview = { \"head\": text, \"length\": uint }\n"
+    "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
 
   pureTest("an error's preview field is each SDK's Preview, and the rule preview is not generated") {
     val out = gen(previewed)
@@ -557,6 +674,9 @@ object SdkSourcesSuite extends SimpleIOSuite {
         )
       )
       .and(expect(rust.exists(s => !s.contains("pub struct Preview")), "no Rust Preview type"))
+      .and(expect(rust.exists(_.contains("                c::field(\"name\", &c::Previewed, a0, inner)?,\n")), "the Rust preview codec"))
+      .and(expect(scala.exists(_.contains("Codec.field(\"name\", Codec.preview, a.name)")), "the Scala preview codec"))
+      .and(expect(ts.exists(_.contains("name: c.required(\"name\", c.preview)")), "the TypeScript preview codec"))
       .and(
         expect(
           ts.exists(_.contains("import type { Preview } from \"../preview.js\";")),
@@ -572,7 +692,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   pureTest("a preview is an error's field only, and the rule preview has the preview's fields") {
     def both(cddl: String) = outside(gen(cddl)) && outside(Main.generate(Vector("t" -> cddl), "p"))
-    val p = "preview = { \"head\": text, \"length\": uint }\n"
+    val p = "preview = { \"head\": text, \"length\": uint .le 9007199254740991 }\n"
     expect(both(p + "r = { \"p\": preview }\n"), "a record field")
       .and(expect(both(p + "r = [* preview]\n"), "an array element"))
       .and(expect(both(p + "r = { * text => preview }\n"), "a map value"))
@@ -585,6 +705,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
         )
       )
       .and(expect(both("preview = { \"head\": text }\n"), "a preview without its length"))
+      .and(expect(both("preview = { \"head\": text, \"length\": uint }\n"), "a length past 2^53 - 1, which an SDK could not hold"))
       .and(expect(both("preview = { \"head\": text, \"length\": uint, \"x\": uint }\n"), "a preview with another field"))
       .and(expect(gen(p).isRight, "the rule alone is fine"))
       .and(

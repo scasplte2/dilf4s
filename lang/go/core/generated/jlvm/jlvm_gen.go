@@ -174,14 +174,13 @@ func DecodeJlvmExpr(v core.Value) (JlvmExpr, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 7:
+	default:
 		rec, err := DecodeJlvmMap(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // JlvmFields is `jlvm-fields` (shared/schemas/jlvm.cddl).
@@ -512,6 +511,9 @@ const JlvmOpBlake2b256 JlvmOp = "blake2b256"
 // Ed25519 under ZIP-215 rules.
 const JlvmOpEd25519Verify JlvmOp = "ed25519_verify"
 
+// Ed25519 under strict rules: canonical A and R, neither of small order.
+const JlvmOpEd25519VerifyStrict JlvmOp = "ed25519_verify_strict"
+
 // ECDSA on secp256k1 over SHA-256, low-S.
 const JlvmOpSecp256k1Verify JlvmOp = "secp256k1_verify"
 
@@ -572,7 +574,7 @@ const JlvmOpTrieRangeVerify JlvmOp = "trie_range_verify"
 // Valid reports whether x is a member of JlvmOp.
 func (x JlvmOp) Valid() bool {
 	switch x {
-	case JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpStrictEq, JlvmOpStrictNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify:
+	case JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpStrictEq, JlvmOpStrictNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpEd25519VerifyStrict, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify:
 		return true
 	}
 	return false
@@ -580,7 +582,7 @@ func (x JlvmOp) Valid() bool {
 
 // AllJlvmOp is every member of JlvmOp, in schema order: a fresh slice.
 func AllJlvmOp() []JlvmOp {
-	return []JlvmOp{JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpStrictEq, JlvmOpStrictNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify}
+	return []JlvmOp{JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpStrictEq, JlvmOpStrictNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpEd25519VerifyStrict, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify}
 }
 
 // EncodeJlvmOp is the canonical value of x; a value that is not a member is a TypeMismatch.

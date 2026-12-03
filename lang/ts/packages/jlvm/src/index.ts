@@ -20,10 +20,11 @@ import { isRevokedProxy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { decodeProgram, fromCanonicalValue, isProgram, Program } from "./ast.js";
 import { Bindings, isBindings } from "./bindings.js";
-import { limit as limitError, siteOf } from "./error.js";
+import { limit as limitError, messageOf, siteOf, toWire } from "./error.js";
 import { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed } from "./op.js";
 import type { JlvmError } from "./error.js";
 import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V1, type GasSchedule } from "./gas.js";
+import { dataCharge, exponentCharge, IO_CHARGES_V2, programCharge, rationalCharge, resultCharge } from "./io-charges.js";
 import { run, type Warning } from "./machine.js";
 import { compile as compileNode, type Node } from "./node.js";
 import { renderProgram } from "./render.js";
@@ -31,9 +32,35 @@ import { parseData, parseProgram } from "./surface.js";
 
 export { Bindings, isBindings } from "./bindings.js";
 export { MAX_CANONICAL_WEIGHT, MAX_PROGRAM_DEPTH, MAX_PROGRAM_SIZE, MAX_SURFACE_DEPTH, PROGRAM_TAG, Program, VERSION } from "./ast.js";
-export type { JlvmError, JlvmErrorKind, JlvmSite } from "./error.js";
-export { NOT_A_JLVM_ERROR, siteOf } from "./error.js";
+export type {
+  ArgumentCount,
+  ArithmeticReason,
+  CallName,
+  Construct,
+  CryptoFacility,
+  CryptoFamily,
+  CryptoReason,
+  DomainReason,
+  ExpectedKind,
+  FamilyError,
+  HeadRole,
+  JlvmCryptoCause,
+  JlvmError,
+  JlvmErrorKind,
+  JlvmSite,
+  JlvmWireError,
+  LimitReason,
+  MalformedReason,
+  NumberCause,
+  Refusal,
+  RemovedOp,
+  Role,
+  TypeReason,
+  ValueKind,
+} from "./error.js";
+export { messageOf, NOT_A_JLVM_ERROR, siteOf, toWire } from "./error.js";
 export { DEFAULT_GAS_LIMIT, GCD_LIMBS, LATEST_SCHEDULE, MAX_GAS_LIMIT, RENDER_LIMBS, SCHEDULE_V1, type GasSchedule, type Merging, type OpCost, type Rate, type Search, type SizeUnit } from "./gas.js";
+export { dataCharge, exponentCharge, IO_CHARGES_V2, programCharge, rationalCharge, resultCharge, type IoCharges } from "./io-charges.js";
 export { MAX_WARNINGS, type Warning } from "./machine.js";
 export { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed, type CryptoOp, type FormOp, type JlvmOp, type StrictOp, type VariadicOp } from "./op.js";
 export { MAX_EXPONENT, MAX_INT_BYTES } from "./ops.js";
@@ -171,8 +198,8 @@ export function evaluate(program: Program | Compiled, data: Value, options: Eval
   if (published === undefined) return notA("a published gas schedule");
   // a limit outside [0, 2^53 - 1] is Limit, as in every language, checked before the program is compiled: a negative
   // one (a host's arithmetic gone below zero), or one over the maximum, named by its bit length
-  if (gasLimit < 0) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError("a gas limit is negative") }, warnings: [] } };
-  if (gasLimit > MAX_GAS_LIMIT) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError(`a gas limit of ${BigInt(gasLimit).toString(2).length.toString()} bits is over 2^53 - 1`) }, warnings: [] } };
+  if (gasLimit < 0) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError({ kind: "NegativeGas", requested: gasLimit }) }, warnings: [] } };
+  if (gasLimit > MAX_GAS_LIMIT) return { ok: true, value: { gasUsed: 0, result: { ok: false, error: limitError({ kind: "GasRange", requested: gasLimit, max: MAX_GAS_LIMIT }) }, warnings: [] } };
   let root: Node;
   if (isCompiled(program)) root = rootOf(program);
   else {
@@ -189,7 +216,7 @@ export function evaluate(program: Program | Compiled, data: Value, options: Eval
 // evaluation reads, or hang state on the package. An explicit stack; the exports form a small tree of the package's
 // own objects, and a core value they hold is frozen already
 // every export that is an object or a function, listed here (a test checks that none is missed)
-const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Bindings, isBindings, Program, siteOf, SCHEDULE_V1, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
+const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Bindings, isBindings, Program, siteOf, messageOf, toWire, SCHEDULE_V1, IO_CHARGES_V2, programCharge, dataCharge, rationalCharge, exponentCharge, resultCharge, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
 const frozenAlready = new WeakSet();
 for (let x = freezing.pop(); x !== undefined; x = freezing.pop()) {
   if (typeof x !== "object" && typeof x !== "function") continue;

@@ -1,16 +1,18 @@
 package xyz.kd5ujc.dilf4s;
 
+import static xyz.kd5ujc.dilf4s.error.Argument.*;
+
 import xyz.kd5ujc.dilf4s.error.CryptoError;
 import xyz.kd5ujc.dilf4s.internal.Signatures;
 
 /**
  * Schnorr signatures over ristretto255: 32-byte keys, 64-byte signatures, nonces from the caller's randomness.
  *
- * <p><strong>Nonce reuse reveals the signing key.</strong> The nonce is derived from the randomness and the signing key
- * alone ({@code docs/specs/signing.md} section 1.5: {@code k = H3(randomness || sk)}); the message is not part of it.
- * Two signatures by one key over <em>different</em> messages with the <em>same</em> randomness therefore share a nonce,
- * and anyone holding both computes the signing key from them. This binding has no signing form that draws its own
- * randomness, so the caller alone is responsible: see {@link #sign}.
+ * <p>The nonce is hedged: it is derived from the randomness, the signing key and the message ({@code
+ * docs/specs/signing.md} section 1.5: {@code k = Hn(randomness || sk || message)}). Repeating the randomness for a
+ * different message therefore no longer forces a repeated nonce, and does not reveal the key the way a shared nonce
+ * does, but the randomness should still be fresh for every signature. This binding has no signing form that draws its
+ * own randomness: see {@link #sign}.
  */
 public final class Ristretto255 {
   private Ristretto255() {}
@@ -27,19 +29,18 @@ public final class Ristretto255 {
    * @return whether it verifies, or the refusal of a malformed key or signature
    */
   public static Result<Boolean, CryptoError> verify(byte[] verifyingKey, byte[] message, byte[] signature) {
-    return verifyingKey == null || message == null || signature == null
-      ? Result.err(Wrap.nullArgument("a key, a message and a signature"))
-      : Signatures.ristrettoVerify(verifyingKey, message, signature);
+    return Args.of(VERIFYING_KEY, verifyingKey).and(MESSAGE, message).and(SIGNATURE, signature)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoVerify(verifyingKey, message, signature));
   }
 
   /**
    * The signature of {@code message} with {@code randomness} for its nonce.
    *
-   * <p><strong>{@code randomness} must be fresh for every signature.</strong> Draw {@link #RANDOMNESS_LENGTH} new
-   * bytes from {@link java.security.SecureRandom} for each call. Never reuse a value, and never keep one to sign
-   * again: the nonce does not depend on the message, so the same randomness under the same key for two different
-   * messages reveals the signing key to anyone who sees both signatures. Signing the same message twice with the same
-   * randomness gives the same signature and reveals nothing more.
+   * <p><strong>{@code randomness} should be fresh for every signature.</strong> Draw {@link #RANDOMNESS_LENGTH} new
+   * bytes from {@link java.security.SecureRandom} for each call. The nonce also depends on the message, so the same
+   * randomness under the same key for two different messages no longer forces a repeated nonce and does not reveal the
+   * key. Fresh randomness can still mitigate some fault and side-channel attacks. Signing the same message twice with
+   * the same randomness gives the same signature.
    *
    * @param signingKey 32 bytes
    * @param message the message
@@ -47,9 +48,8 @@ public final class Ristretto255 {
    * @return the signature, or the refusal
    */
   public static Result<byte[], CryptoError> sign(byte[] signingKey, byte[] message, byte[] randomness) {
-    return signingKey == null || message == null || randomness == null
-      ? Result.err(Wrap.nullArgument("a key, a message and randomness"))
-      : Signatures.ristrettoSign(signingKey, message, randomness);
+    return Args.of(SIGNING_KEY, signingKey).and(MESSAGE, message).and(RANDOMNESS, randomness)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoSign(signingKey, message, randomness));
   }
 
   /**
@@ -59,7 +59,8 @@ public final class Ristretto255 {
    * @return the verifying key, or the refusal
    */
   public static Result<byte[], CryptoError> publicKey(byte[] signingKey) {
-    return signingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.ristrettoPublicKey(signingKey);
+    return Args.of(SIGNING_KEY, signingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoPublicKey(signingKey));
   }
 
   /**
@@ -69,7 +70,8 @@ public final class Ristretto255 {
    * @return the pair, or the refusal
    */
   public static Result<Signing.KeyPair, CryptoError> fromSeed(byte[] seed) {
-    return seed == null ? Result.err(Wrap.nullArgument("a seed")) : Signatures.ristrettoFromSeed(seed);
+    return Args.of(SEED, seed)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoFromSeed(seed));
   }
 
   /**
@@ -79,6 +81,7 @@ public final class Ristretto255 {
    * @return a copy of the key, or the refusal
    */
   public static Result<byte[], CryptoError> checkVerifyingKey(byte[] verifyingKey) {
-    return verifyingKey == null ? Result.err(Wrap.nullArgument("a key")) : Signatures.ristrettoCheckKey(verifyingKey);
+    return Args.of(VERIFYING_KEY, verifyingKey)
+      .then(CryptoError.TypeMismatch::new, () -> Signatures.ristrettoCheckKey(verifyingKey));
   }
 }

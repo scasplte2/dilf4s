@@ -43,9 +43,9 @@ object PureOps {
     import Op.{Map => MapOp, None => NoneOp, Set => SetOp, Some => SomeOp, _}
     op match {
       case If | And | Or | Default | Let | MapOp | Filter | Reduce | All | SomeOp | NoneOp | Find | Missing | MissingSome | Ed25519Verify |
-          Secp256k1Verify | Bip340Verify | Ecrecover | BlsVerify | BlsAggregateVerify | Poseidon | PmtVerify | Groth16Verify | EcvrfVerify |
-          Bn254Add | Bn254Mul | Bn254Pairing | SchnorrVerify | SigmaVerify | MerkleVerify | MerkleConsistencyVerify | TrieVerify |
-          TriePrefixVerify | TrieRangeVerify =>
+          Ed25519VerifyStrict | Secp256k1Verify | Bip340Verify | Ecrecover | BlsVerify | BlsAggregateVerify | Poseidon | PmtVerify |
+          Groth16Verify | EcvrfVerify | Bn254Add | Bn254Mul | Bn254Pairing | SchnorrVerify | SigmaVerify | MerkleVerify |
+          MerkleConsistencyVerify | TrieVerify | TriePrefixVerify | TrieRangeVerify =>
         Option.empty
 
       case Not    => Option(unary(op, args)(v => bool(!truthy(v)).asRight))

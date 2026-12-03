@@ -91,15 +91,14 @@ impl c::Model for JlvmExpr {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&[], &[]), (&["lit"], &["lit"]), (&["var"], &["default", "var"]), (&["path"], &["default", "path"]), (&["args", "op"], &["args", "op"]), (&["arg", "spread"], &["arg", "spread"]), (&["arr"], &["arr"]), (&["map"], &["map"])], &[])? {
-            c::Alternative::Record(0) => <JlvmNull as c::Model>::from_value(value).map(Self::JlvmNull),
-            c::Alternative::Record(1) => <JlvmLit as c::Model>::from_value(value).map(Self::JlvmLit),
-            c::Alternative::Record(2) => <JlvmVar as c::Model>::from_value(value).map(Self::JlvmVar),
-            c::Alternative::Record(3) => <JlvmVarAt as c::Model>::from_value(value).map(Self::JlvmVarAt),
-            c::Alternative::Record(4) => <JlvmApply as c::Model>::from_value(value).map(Self::JlvmApply),
-            c::Alternative::Record(5) => <JlvmSpread as c::Model>::from_value(value).map(Self::JlvmSpread),
-            c::Alternative::Record(6) => <JlvmArray as c::Model>::from_value(value).map(Self::JlvmArray),
-            c::Alternative::Record(7) => <JlvmMap as c::Model>::from_value(value).map(Self::JlvmMap),
-            other => Err(c::unknown_alternative(other)),
+            0 => <JlvmNull as c::Model>::from_value(value).map(Self::JlvmNull),
+            1 => <JlvmLit as c::Model>::from_value(value).map(Self::JlvmLit),
+            2 => <JlvmVar as c::Model>::from_value(value).map(Self::JlvmVar),
+            3 => <JlvmVarAt as c::Model>::from_value(value).map(Self::JlvmVarAt),
+            4 => <JlvmApply as c::Model>::from_value(value).map(Self::JlvmApply),
+            5 => <JlvmSpread as c::Model>::from_value(value).map(Self::JlvmSpread),
+            6 => <JlvmArray as c::Model>::from_value(value).map(Self::JlvmArray),
+            _ => <JlvmMap as c::Model>::from_value(value).map(Self::JlvmMap),
         }
     }
 }
@@ -326,6 +325,8 @@ pub enum JlvmOp {
     Blake2b256,
     /// Ed25519 under ZIP-215 rules.
     Ed25519Verify,
+    /// Ed25519 under strict rules: canonical A and R, neither of small order.
+    Ed25519VerifyStrict,
     /// ECDSA on secp256k1 over SHA-256, low-S.
     Secp256k1Verify,
     /// BIP-340 Schnorr.
@@ -368,7 +369,7 @@ pub enum JlvmOp {
 
 impl JlvmOp {
     /// Every member, in schema order.
-    pub const ALL: [Self; 93] = [Self::If, Self::And, Self::Or, Self::Not, Self::Truthy, Self::Default, Self::Let, Self::Eq, Self::Ne, Self::StrictEq, Self::StrictNe, Self::Lt, Self::Le, Self::Gt, Self::Ge, Self::Add, Self::Sub, Self::Mul, Self::Div, Self::Mod, Self::Min, Self::Max, Self::Abs, Self::Round, Self::RoundHalfUp, Self::Floor, Self::Ceil, Self::Pow, Self::Map, Self::Filter, Self::Reduce, Self::All, Self::Some, Self::None, Self::Find, Self::Count, Self::Merge, Self::In, Self::Intersect, Self::Unique, Self::Slice, Self::Reverse, Self::Flatten, Self::Length, Self::Cat, Self::Substr, Self::Lower, Self::Upper, Self::Join, Self::Split, Self::Trim, Self::StartsWith, Self::EndsWith, Self::Keys, Self::Values, Self::Entries, Self::Get, Self::Has, Self::Set, Self::Unset, Self::Exists, Self::Missing, Self::MissingSome, Self::TypeOf, Self::Hex, Self::Unhex, Self::HexToInt, Self::BytesToInt, Self::IntToBytes, Self::Sha256, Self::Sha3_256, Self::Keccak256, Self::Blake2b256, Self::Ed25519Verify, Self::Secp256k1Verify, Self::Bip340Verify, Self::Ecrecover, Self::BlsVerify, Self::BlsAggregateVerify, Self::Poseidon, Self::PmtVerify, Self::Groth16Verify, Self::EcvrfVerify, Self::Bn254Add, Self::Bn254Mul, Self::Bn254Pairing, Self::SchnorrVerify, Self::SigmaVerify, Self::MerkleVerify, Self::MerkleConsistencyVerify, Self::TrieVerify, Self::TriePrefixVerify, Self::TrieRangeVerify];
+    pub const ALL: [Self; 94] = [Self::If, Self::And, Self::Or, Self::Not, Self::Truthy, Self::Default, Self::Let, Self::Eq, Self::Ne, Self::StrictEq, Self::StrictNe, Self::Lt, Self::Le, Self::Gt, Self::Ge, Self::Add, Self::Sub, Self::Mul, Self::Div, Self::Mod, Self::Min, Self::Max, Self::Abs, Self::Round, Self::RoundHalfUp, Self::Floor, Self::Ceil, Self::Pow, Self::Map, Self::Filter, Self::Reduce, Self::All, Self::Some, Self::None, Self::Find, Self::Count, Self::Merge, Self::In, Self::Intersect, Self::Unique, Self::Slice, Self::Reverse, Self::Flatten, Self::Length, Self::Cat, Self::Substr, Self::Lower, Self::Upper, Self::Join, Self::Split, Self::Trim, Self::StartsWith, Self::EndsWith, Self::Keys, Self::Values, Self::Entries, Self::Get, Self::Has, Self::Set, Self::Unset, Self::Exists, Self::Missing, Self::MissingSome, Self::TypeOf, Self::Hex, Self::Unhex, Self::HexToInt, Self::BytesToInt, Self::IntToBytes, Self::Sha256, Self::Sha3_256, Self::Keccak256, Self::Blake2b256, Self::Ed25519Verify, Self::Ed25519VerifyStrict, Self::Secp256k1Verify, Self::Bip340Verify, Self::Ecrecover, Self::BlsVerify, Self::BlsAggregateVerify, Self::Poseidon, Self::PmtVerify, Self::Groth16Verify, Self::EcvrfVerify, Self::Bn254Add, Self::Bn254Mul, Self::Bn254Pairing, Self::SchnorrVerify, Self::SigmaVerify, Self::MerkleVerify, Self::MerkleConsistencyVerify, Self::TrieVerify, Self::TriePrefixVerify, Self::TrieRangeVerify];
 
     /// The text this member is written as.
     pub const fn wire(self) -> &'static str {
@@ -447,6 +448,7 @@ impl JlvmOp {
             Self::Keccak256 => "keccak256",
             Self::Blake2b256 => "blake2b256",
             Self::Ed25519Verify => "ed25519_verify",
+            Self::Ed25519VerifyStrict => "ed25519_verify_strict",
             Self::Secp256k1Verify => "secp256k1_verify",
             Self::Bip340Verify => "bip340_verify",
             Self::Ecrecover => "ecrecover",
@@ -546,6 +548,7 @@ impl JlvmOp {
             "keccak256" => Some(Self::Keccak256),
             "blake2b256" => Some(Self::Blake2b256),
             "ed25519_verify" => Some(Self::Ed25519Verify),
+            "ed25519_verify_strict" => Some(Self::Ed25519VerifyStrict),
             "secp256k1_verify" => Some(Self::Secp256k1Verify),
             "bip340_verify" => Some(Self::Bip340Verify),
             "ecrecover" => Some(Self::Ecrecover),
@@ -582,10 +585,102 @@ impl c::Model for JlvmOp {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"])? {
-            c::Alternative::Text(i) => Self::ALL.get(i).copied().ok_or_else(|| c::unknown_alternative(c::Alternative::Text(i))),
-            record @ c::Alternative::Record(_) => Err(c::unknown_alternative(record)),
-        }
+        Ok(match c::select_alternative(value, &[], &["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"])? {
+            0 => Self::If,
+            1 => Self::And,
+            2 => Self::Or,
+            3 => Self::Not,
+            4 => Self::Truthy,
+            5 => Self::Default,
+            6 => Self::Let,
+            7 => Self::Eq,
+            8 => Self::Ne,
+            9 => Self::StrictEq,
+            10 => Self::StrictNe,
+            11 => Self::Lt,
+            12 => Self::Le,
+            13 => Self::Gt,
+            14 => Self::Ge,
+            15 => Self::Add,
+            16 => Self::Sub,
+            17 => Self::Mul,
+            18 => Self::Div,
+            19 => Self::Mod,
+            20 => Self::Min,
+            21 => Self::Max,
+            22 => Self::Abs,
+            23 => Self::Round,
+            24 => Self::RoundHalfUp,
+            25 => Self::Floor,
+            26 => Self::Ceil,
+            27 => Self::Pow,
+            28 => Self::Map,
+            29 => Self::Filter,
+            30 => Self::Reduce,
+            31 => Self::All,
+            32 => Self::Some,
+            33 => Self::None,
+            34 => Self::Find,
+            35 => Self::Count,
+            36 => Self::Merge,
+            37 => Self::In,
+            38 => Self::Intersect,
+            39 => Self::Unique,
+            40 => Self::Slice,
+            41 => Self::Reverse,
+            42 => Self::Flatten,
+            43 => Self::Length,
+            44 => Self::Cat,
+            45 => Self::Substr,
+            46 => Self::Lower,
+            47 => Self::Upper,
+            48 => Self::Join,
+            49 => Self::Split,
+            50 => Self::Trim,
+            51 => Self::StartsWith,
+            52 => Self::EndsWith,
+            53 => Self::Keys,
+            54 => Self::Values,
+            55 => Self::Entries,
+            56 => Self::Get,
+            57 => Self::Has,
+            58 => Self::Set,
+            59 => Self::Unset,
+            60 => Self::Exists,
+            61 => Self::Missing,
+            62 => Self::MissingSome,
+            63 => Self::TypeOf,
+            64 => Self::Hex,
+            65 => Self::Unhex,
+            66 => Self::HexToInt,
+            67 => Self::BytesToInt,
+            68 => Self::IntToBytes,
+            69 => Self::Sha256,
+            70 => Self::Sha3_256,
+            71 => Self::Keccak256,
+            72 => Self::Blake2b256,
+            73 => Self::Ed25519Verify,
+            74 => Self::Ed25519VerifyStrict,
+            75 => Self::Secp256k1Verify,
+            76 => Self::Bip340Verify,
+            77 => Self::Ecrecover,
+            78 => Self::BlsVerify,
+            79 => Self::BlsAggregateVerify,
+            80 => Self::Poseidon,
+            81 => Self::PmtVerify,
+            82 => Self::Groth16Verify,
+            83 => Self::EcvrfVerify,
+            84 => Self::Bn254Add,
+            85 => Self::Bn254Mul,
+            86 => Self::Bn254Pairing,
+            87 => Self::SchnorrVerify,
+            88 => Self::SigmaVerify,
+            89 => Self::MerkleVerify,
+            90 => Self::MerkleConsistencyVerify,
+            91 => Self::TrieVerify,
+            92 => Self::TriePrefixVerify,
+            _ => Self::TrieRangeVerify,
+        })
     }
 }
 

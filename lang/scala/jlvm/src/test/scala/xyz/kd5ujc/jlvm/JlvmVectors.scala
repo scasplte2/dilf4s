@@ -306,7 +306,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3371, in.cases.size))
+        }.and(expect.same(3435, in.cases.size))
       }
   }
 
@@ -560,7 +560,7 @@ object JlvmVectorsSuite extends IOSuite {
           "metakit gas oog: sigma_verify dlog at 90004",
           "dilf4s gas boundary: nested + at its cost 286",
           "dilf4s gas boundary: var lookup at its cost 74",
-          "dilf4s gas boundary: map callback at its cost 1360"
+          "dilf4s gas boundary: map callback at its cost 1375"
         )
         val read = GasSchedule.V1.varAccess.value + GasSchedule.V1.perPathSegment.value
         def named(name: String): Option[Outcome] = in.cases.find(_.name == name).map(JlvmVectors.run(jlvm, _))
@@ -608,7 +608,7 @@ object JlvmVectorsSuite extends IOSuite {
         val rough = scanned.collect { case (name, (_, r)) if r > 0 => name }
         val seen = scanned.map(_._2._1).sum
         expect
-          .same(95, seen)
+          .same(96, seen)
           .and(expect(rough.isEmpty, s"${rough.size} outcomes hold a rope: ${rough.take(5).mkString("; ")}"))
       }
   }

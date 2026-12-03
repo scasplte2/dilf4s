@@ -152,14 +152,13 @@ func DecodeZkBoolResult(v core.Value) (ZkBoolResult, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeZkFailure(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // ZkFailure is `zk-failure` (shared/schemas/zk-vectors.cddl).
@@ -245,10 +244,9 @@ func DecodeZkGroth16Result(v core.Value) (ZkGroth16Result, error) {
 		return ZkGroth16ResultGroth16ErrorKind{Value: cryptoerrors.Groth16ErrorKindInvalidProof}, nil
 	case 3:
 		return ZkGroth16ResultGroth16ErrorKind{Value: cryptoerrors.Groth16ErrorKindPairingCheckFailed}, nil
-	case 4:
+	default:
 		return ZkGroth16ResultGroth16ErrorKind{Value: cryptoerrors.Groth16ErrorKindRejected}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // ZkMul is `zk-mul` (shared/schemas/zk-vectors.cddl).
@@ -481,14 +479,13 @@ func DecodeZkPointResult(v core.Value) (ZkPointResult, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := DecodeZkFailure(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // ZkSp1Groth16 is `zk-sp1-groth16` (shared/schemas/zk-vectors.cddl).

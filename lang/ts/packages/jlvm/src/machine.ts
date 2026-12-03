@@ -13,12 +13,13 @@ import type { MapShape } from "@kd5ujc/dilf4s-core/internal";
 
 import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
-import { arity, domain, malformed, typeError, type JlvmError } from "./error.js";
-import { base, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
+import { arity, domain, exactly, expectedKind, malformed, typeError, type JlvmError } from "./error.js";
+import { amount, base, compared, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
+import { resultedCharge } from "./io-charges.js";
 import { position, type Bindings as LetBindings, type Iteration, type Logical, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
-import { array, at, bad, bool, count, FALSE, integer, kindName, mapResult, NULL, num, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
+import { array, at, bad, bool, compareNumbers, count, FALSE, integer, mapResult, MAX_RESULT_WEIGHT, NULL, num, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
 
 /** A lint finding recorded during evaluation. It never changes a result or its gas. */
 export interface Warning {
@@ -78,12 +79,21 @@ interface Scope {
   readonly bindings: Bindings;
   readonly frames: Frames | undefined;
   readonly frameCount: number;
+  /** The levels a plain path's lookup searches across the frames (`Machine.scala` `Scope.levels`). */
+  readonly frameLevels: number;
 }
+
+/**
+ * The levels a plain path's lookup in `frame` searches (`Machine.scala` `Scope.levels`): a map element's
+ * {@link levels}, as `get` pays; any other frame compares its key with at most two names.
+ */
+const frameLevels = (f: Frame): number => (f.t === "element" && f.value.kind === "map" ? levels(f.value.size) : 0);
 
 const enter = (scope: Scope, bindings: Bindings, frame: Frame): Scope => ({
   bindings,
   frames: { frame, parent: scope.frames },
   frameCount: scope.frameCount + 1,
+  frameLevels: plus(scope.frameLevels, frameLevels(frame)),
 });
 
 /**
@@ -192,6 +202,8 @@ type Then =
   | { readonly t: "foldRun"; readonly vs: Elements; readonly body: Node; readonly scope: Scope; readonly i: number; readonly acc: Value }
   /** `Machine.scala:325-326`: one step of `+` or `*`, after its accumulator's charge. */
   | { readonly t: "accumulate"; readonly op: "+" | "*"; readonly rest: readonly Num[]; readonly i: number; readonly acc: Num }
+  /** `Machine.scala` `extremum`: one comparison of `min` or `max`, after its accumulator's charge. */
+  | { readonly t: "extremum"; readonly op: "min" | "max"; readonly rest: readonly Num[]; readonly i: number; readonly acc: Num }
   /** `Machine.scala:308`: renders `join`'s pieces, after the rendering charge. */
   | { readonly t: "joinPieces"; readonly vs: Elements }
   /** `Machine.scala:308`: builds a `join`, after its separators' charge. */
@@ -309,7 +321,7 @@ class Machine {
   /** The direct driver (`Machine.direct`): the step, an explicit stack of continuations, and the meter. */
   run(root: Node, env: HostEnv | undefined): Ran {
     const ks: Kont[] = [];
-    let step = this.start(root, { bindings: { t: "host", env }, frames: undefined, frameCount: 0 });
+    let step = this.start(root, { bindings: { t: "host", env }, frames: undefined, frameCount: 0, frameLevels: 0 });
     for (let steps = 1; ; steps++) {
       switch (step.t) {
         case "done": {
@@ -318,7 +330,7 @@ class Machine {
             step = this.resume(k, step.value);
             break;
           }
-          return this.ran({ ok: true, value: step.value }, steps);
+          return this.ran(this.returned(step.value), steps);
         }
         case "fail":
           return this.ran({ ok: false, error: step.error }, steps);
@@ -344,7 +356,21 @@ class Machine {
     }
   }
 
-  private ran(result: Ran["result"], steps: number): Ran {
+  /** A schedule with I/O charges charges the value returned per byte of its encoding, last (jlvm.md section 7). */
+  private returned(value: Value): Ran["result"] {
+    const io = this.schedule.io;
+    if (io === undefined) return { ok: true, value };
+    const charge = resultedCharge(io, value, this.limit - this.#used);
+    if (charge.t === "over") {
+      const required = plus(this.#used, charge.gas);
+      this.#used = this.limit;
+      return { ok: false, error: { kind: "OutOfGas", required, available: this.limit } };
+    }
+    this.#used = plus(this.#used, charge.gas);
+    return { ok: true, value };
+  }
+
+    private ran(result: Ran["result"], steps: number): Ran {
     return { used: this.#used, result, warnings: [...this.#warnings], steps };
   }
 
@@ -409,7 +435,7 @@ class Machine {
         return this.lookup(then.ref, then.default, then.scope);
       case "parsePath": {
         const r = parseVar(then.text);
-        return r.ok ? this.read(r.value, then.default, then.scope) : fail(domain("var", r.error.kind === "Malformed" ? r.error.message : "a malformed path"));
+        return r.ok ? this.read(r.value, then.default, then.scope) : fail(domain("var", { kind: "ComputedPath", cause: r.error }));
       }
       case "segmentPath": {
         const p: string[] = [];
@@ -459,6 +485,8 @@ class Machine {
       }
       case "accumulate":
         return this.combine(then.op, then.rest, then.i, then.acc);
+      case "extremum":
+        return this.compare(then.op, then.rest, then.i, then.acc);
       case "joinPieces": {
         const j = ops.joining(then.vs);
         return j.ok ? charge(times(perUnit(this.schedule, "join"), ops.separatorBytes(j.value)), { t: "joinBuild", j: j.value }) : fail(j.error);
@@ -496,14 +524,14 @@ class Machine {
           }
           return charge(g, { t: "segmentPath", segments: items, default: k.default, scope: k.scope });
         }
-        return fail(typeError("var", `a computed path is text or an array of segments, got ${kindName(v)}`));
+        return fail(typeError("var", { kind: "ComputedPath", actual: v.kind }));
       }
       case "all":
         k.acc.push(v);
         return this.all(k.args, k.i + 1, k.acc, k.scope, k.then);
       // the elements are sized where they are, and taken out of the array only once that is paid
       case "spread": {
-        if (v.kind !== "array") return fail(typeError(k.op, `a spread argument is an array, got ${kindName(v)}`));
+        if (v.kind !== "array") return fail(typeError(k.op, { kind: "SpreadArgument", actual: v.kind }));
         // each element is an argument: it pays `element` first, so sizing a long spread is paid for
         const per = times(this.schedule.element, v.length);
         const left = this.left();
@@ -529,7 +557,7 @@ class Machine {
       case "collection":
         if (v.kind === "array") return charge(times(perUnit(this.schedule, k.op), v.length), { t: "proceed", then: k.then, vs: v.items });
         if (v.kind === "null") return this.proceed(k.then, []);
-        return fail(typeError(k.op, `expected an array, got ${kindName(v)}`));
+        return fail(expectedKind(k.op, "array", v));
       case "quorumMin": {
         const n = integer("some", v);
         if (!n.ok) return fail(n.error);
@@ -559,10 +587,15 @@ class Machine {
 
   /**
    * A plain path inside callbacks may consult every enclosing frame, and each compares its first key with the
-   * frame's element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count.
+   * frame's element: O(the key's length) where keys share a prefix. So each frame pays the first segment's count. A
+   * frame whose element is a map is searched for that key as `get` searches: `get`'s search rates per level of each
+   * such map, with the first segment's count bounding the key's blocks (`Machine.scala` `frameCost`). A path with no
+   * first key (a binding, or the empty path) searches no frame.
    */
-  private frameCost(scope: Scope, firstSegment: number): number {
-    return times(times(this.schedule.perPathSegment, scope.frameCount), firstSegment);
+  private frameCost(scope: Scope, firstSegment: number, searches: boolean = firstSegment > 0): number {
+    const s = this.schedule.costs.get.search;
+    const searched = s === undefined || !searches ? 0 : times(plus(s.perLevel, times(s.perBlock, firstSegment)), scope.frameLevels);
+    return plus(times(times(this.schedule.perPathSegment, scope.frameCount), firstSegment), searched);
   }
 
   /** Charges for the access, each segment and each frame searched, then reads (`Machine.scala:249-257`). */
@@ -584,7 +617,7 @@ class Machine {
     }
     const v = binding(this.#slots, scope, ref.name);
     if (v !== undefined) return done(orDefault(at(v, ref.path)));
-    return d !== undefined ? done(d) : fail(malformed(`the binding ${Preview.of(ref.name).toString()} is not bound`));
+    return d !== undefined ? done(d) : fail(malformed({ kind: "UnboundBinding", name: Preview.of(ref.name) }));
   }
 
   // ---- strict operations
@@ -612,7 +645,8 @@ class Machine {
         const left = this.left();
         let g = sized(this.schedule, then.op, vs);
         for (const k of lookupPaths(then.op, vs)) {
-          g = plus(plus(g, pathText(this.schedule, k)), this.frameCost(scope, pathSegments(k)));
+          // a key of "" is the empty path, which searches no frame
+          g = plus(plus(g, pathText(this.schedule, k)), this.frameCost(scope, pathSegments(k), !(k.kind === "text" && k.value === "")));
           if (g > left) break;
         }
         return charge(g, { t: "lookupRun", op: then.op, vs, scope });
@@ -632,6 +666,13 @@ class Machine {
       if (!rs.ok) return fail(rs.error);
       const [first, ...rest] = rs.value;
       return first === undefined ? result(ops.identity(op)) : this.accumulate(op, rest, 0, first);
+    }
+    if (op === "min" || op === "max") {
+      const rs = ops.operands(op, vs);
+      if (!rs.ok) return fail(rs.error);
+      const [first, ...rest] = rs.value;
+      // no operand: refused as the operation refuses it
+      return first === undefined ? result(ops.STRICT[op](vs)) : this.extremum(op, rest, 0, first);
     }
     if (op === "join") return charge(renderCharge(this.schedule, ops.rendered(op, vs)), { t: "joinPieces", vs });
     if (op === "cat") return charge(renderCharge(this.schedule, ops.rendered(op, vs)), { t: "cat", vs });
@@ -653,6 +694,23 @@ class Machine {
     return r.ok ? this.accumulate(op, rest, i + 1, r.value) : fail(r.error);
   }
 
+  /**
+   * `min` or `max`, left to right, keeping the first of equal operands (`Machine.scala` `extremum`): each comparison
+   * after the first pays {@link compared} on the accumulator before it runs.
+   */
+  private extremum(op: "min" | "max", rest: readonly Num[], i: number, acc: Num): Step {
+    if (i >= rest.length) return done(acc);
+    if (i === 0) return this.compare(op, rest, i, acc);
+    return charge(compared(this.schedule, op, acc), { t: "extremum", op, rest, i, acc });
+  }
+
+  private compare(op: "min" | "max", rest: readonly Num[], i: number, acc: Num): Step {
+    const x = rest[i];
+    if (x === undefined) return done(acc);
+    const c = compareNumbers(acc, x);
+    return this.extremum(op, rest, i + 1, (op === "min" ? c <= 0 : c >= 0) ? acc : x);
+  }
+
   // ---- lazy forms
 
   /** Each condition tested is charged one element (`Machine.scala:332-337`). */
@@ -669,7 +727,7 @@ class Machine {
 
   /** Binding `i`, seeing the ones before it; then the body, seeing all (`Machine.scala:361-365`). */
   private bind(node: LetBindings, body: Node, slot: number, i: number, outer: Scope): Step {
-    const scope: Scope = { bindings: { t: "let", parent: outer.bindings, node, slot, count: i }, frames: outer.frames, frameCount: outer.frameCount };
+    const scope: Scope = { bindings: { t: "let", parent: outer.bindings, node, slot, count: i }, frames: outer.frames, frameCount: outer.frameCount, frameLevels: outer.frameLevels };
     const b = node.bindings[i];
     return b === undefined ? evaluate(body, scope, { t: "bindDone" }) : evaluate(b[1], scope, { t: "bindValue", node, body, slot, i, outer });
   }
@@ -696,9 +754,13 @@ class Machine {
     const t = truthy(v);
     const next = { ...it, i: it.i + 1 };
     switch (it.kind) {
-      case "map":
+      case "map": {
+        // the result weighs 1 plus its elements' weights: `n` keeps their sum, refused at the first excess
+        const held = plus(it.n, amount(v.weight));
+        if (plus(held, 1) > amount(MAX_RESULT_WEIGHT)) return fail(overWeight("map"));
         it.acc.push(v);
-        return this.iterate(next);
+        return this.iterate({ ...next, n: held });
+      }
       case "filter":
         if (t) it.picked.push(it.i);
         return this.iterate(next);
@@ -771,9 +833,9 @@ function segment(v: Value): Out<string> {
   if (v.kind === "text") return { ok: true, value: v.value };
   if (v.kind === "int") {
     const t = smallIntegerText(v.value);
-    return t === undefined ? bad(domain("var", "an integer path segment must fit in 64 bits")) : { ok: true, value: t };
+    return t === undefined ? bad(domain("var", { kind: "PathSegmentWidth" })) : { ok: true, value: t };
   }
-  return bad(typeError("var", `a path segment is text or an integer, got ${kindName(v)}`));
+  return bad(typeError("var", { kind: "PathSegment", actual: v.kind }));
 }
 
 // ---- lookups (Lookups.scala)
@@ -795,7 +857,7 @@ function lookups(op: "missing" | "missing_some", args: Elements, absent: (path: 
     const list = ks.length === 1 && only?.kind === "array" ? only.items : ks;
     const out: TextValue[] = [];
     for (const k of list) {
-      if (k.kind !== "text") return bad(typeError(op, `a key is a string path, got ${kindName(k)}`));
+      if (k.kind !== "text") return bad(typeError(op, { kind: "KeyPath", actual: k.kind }));
       out.push(k);
     }
     return { ok: true, value: out };
@@ -807,7 +869,7 @@ function lookups(op: "missing" | "missing_some", args: Elements, absent: (path: 
     return array(op, missing(ks.value));
   }
   const [min, ks] = args;
-  if (args.length !== 2 || min === undefined || ks?.kind !== "array") return bad(arity(op, "takes [minimum, [keys]]"));
+  if (args.length !== 2 || min === undefined || ks?.kind !== "array") return bad(arity(op, exactly(2), args.length));
   const n = integer(op, min);
   if (!n.ok) return n;
   const all = keys([ks]);

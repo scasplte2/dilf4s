@@ -156,6 +156,10 @@ object Signatures {
       case xyz.kd5ujc.dilf4s.Bip39.Language.PORTUGUESE          => Bip39.Language.Portuguese
     }
 
+  /** `WordList`'s count check, on the list's size alone: before a word is read or normalised. */
+  def wordListCountFits(l: xyz.kd5ujc.dilf4s.Bip39.Language, count: Int): Result[java.lang.Boolean, JKeyError] =
+    keys(Either.cond(count == 2048, java.lang.Boolean.TRUE, KeyError.InvalidWordList(language(l), KeyError.WordListReason.Count(count))))
+
   def wordList(l: xyz.kd5ujc.dilf4s.Bip39.Language, words: java.util.List[String]): Result[WordList, JKeyError] =
     keys(WordList(language(l), words.asScala.toVector))
 

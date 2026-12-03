@@ -63,6 +63,16 @@ export type StoreError =
       readonly reason: string;
     };
 
+export const StoreError: c.Codec<StoreError> = c.family<StoreError>("StoreError", {
+  Encoding: c.record<Extract<StoreError, { readonly kind: "Encoding" }>>({ kind: c.required("kind", c.literalText("Encoding")), context: c.required("context", c.text), reason: c.required("reason", c.text) }),
+  NotFound: c.record<Extract<StoreError, { readonly kind: "NotFound" }>>({ kind: c.required("kind", c.literalText("NotFound")), keyBytes: c.required("keyBytes", c.safeInteger(0n, 9223372036854775807n)), prefix: c.required("prefix", c.preview) }),
+  VersionConflict: c.record<Extract<StoreError, { readonly kind: "VersionConflict" }>>({ kind: c.required("kind", c.literalText("VersionConflict")), expected: c.required("expected", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
+  UnknownVersion: c.record<Extract<StoreError, { readonly kind: "UnknownVersion" }>>({ kind: c.required("kind", c.literalText("UnknownVersion")), requested: c.required("requested", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), latest: c.required("latest", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
+  Pruned: c.record<Extract<StoreError, { readonly kind: "Pruned" }>>({ kind: c.required("kind", c.literalText("Pruned")), requested: c.required("requested", c.safeInteger(-9223372036854775808n, 9223372036854775807n)), floor: c.required("floor", c.safeInteger(-9223372036854775808n, 9223372036854775807n)) }),
+  Backend: c.record<Extract<StoreError, { readonly kind: "Backend" }>>({ kind: c.required("kind", c.literalText("Backend")), operation: c.required("operation", c.text), reason: c.required("reason", c.text) }),
+  Corrupt: c.record<Extract<StoreError, { readonly kind: "Corrupt" }>>({ kind: c.required("kind", c.literalText("Corrupt")), reason: c.required("reason", c.text) }),
+});
+
 /**
  * `store-error-kind` (`shared/schemas/store-errors.cddl`).
  *

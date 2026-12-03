@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { models, Value, type Result } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, trie } from "../src/index.js";
+import { TRIE } from "../src/trie-internal.js";
 import { boolValue, bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf } from "./vectors.js";
 
 const vectors = loadVectors("trie_v1.json", models.trieVectors.TrieVectors);
@@ -89,9 +90,10 @@ describe("trie_v1.json", () => {
       expect(expectOk(trie.verify(T, mode, other, proof), "verdict")).toBeNull();
       const mismatch = expectErr(trie.check(T, mode, other, proof), "mismatch");
       expect(mismatch.kind).toBe("RootMismatch");
-      // conformance.md section 8: a root of the wrong width is named by its length, never hex-encoded whole
+      // conformance.md sections 5 and 8: a root of the wrong width is the root's Encoding, before the proof is hashed,
+      // and named by its length, never hex-encoded whole
       const huge = expectErr(trie.check(T, mode, new Uint8Array(1 << 20), proof), "a 1 MiB root");
-      expect(huge).toMatchObject({ kind: "RootMismatch", expected: "a root of 1048576 bytes" });
+      expect(huge).toEqual({ kind: "Encoding", reason: "the root is 32 bytes, got 1048576" });
     });
   });
 });
@@ -207,6 +209,27 @@ describe("JLVM trie operations", () => {
     expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, oddLeaf), "odd leaf").kind).toBe("InvalidProof");
   });
 
+  it("cheap checks first: a root of the wrong width is Encoding, before the key, the claims and the proof", () => {
+    let heavy: Value = Value.null;
+    for (let i = 0; i < 30; i++) heavy = expectOk(Value.array([heavy, heavy]), "array");
+    const short = root.slice(1);
+    const rootWidth = (n: number): unknown => ({ kind: "Encoding", reason: `the root is 32 bytes, got ${n.toString()}` });
+    expect(expectErr(trie.trieVerify(T, variable, short, Uint8Array.of(0x61), heavy, full), "a 31-byte root, a claim over the cap")).toEqual(rootWidth(31));
+    expect(expectErr(trie.trieVerify(T, fixed2, short, Uint8Array.of(0x61), null, full), "a 31-byte root, a key the mode refuses")).toEqual(rootWidth(31));
+    expect(expectErr(trie.trieVerify(T, variable, new Uint8Array(33), Uint8Array.of(0x61), null, Value.null), "a 33-byte root, a proof that does not decode")).toEqual(rootWidth(33));
+    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61), heavy, full), "a key the mode refuses, a claim over the cap")).toEqual({
+      kind: "InvalidKey",
+      reason: "fixed(2) mode needs 2-byte keys, got 1",
+    });
+    expect(expectErr(trie.triePrefixVerify(T, variable, short, new Uint8Array(0), [[Uint8Array.of(0x61), heavy]], full), "prefix: a 31-byte root, claims over the cap")).toEqual(rootWidth(31));
+    expect(expectErr(trie.trieRangeVerify(T, variable, short, new Uint8Array(0), null, [[Uint8Array.of(0x61), heavy]], full), "range: a 31-byte root, claims over the cap")).toEqual(rootWidth(31));
+    // check and verify: a proof the mode forbids against a root of the wrong width is the root's refusal, never RootMismatch
+    const p = expectOk(trie.TrieProof.decode(T, full), "decodes");
+    expect(expectErr(trie.check(T, fixed2, short, p), "check: a 31-byte root, a proof the mode forbids")).toEqual(rootWidth(31));
+    expect(expectErr(trie.verify(T, fixed2, short, p), "verify: a 31-byte root, a proof the mode forbids")).toEqual(rootWidth(31));
+    expect(expectErr(trie.check(T, variable, new Uint8Array(33), p), "check: a 33-byte root")).toEqual(rootWidth(33));
+  });
+
   it("malformed records are Encoding errors", () => {
     const decode = (rs: readonly models.trie.TrieRecord[]): { kind: string; reason: string } => {
       const e = expectErr(trie.TrieProof.decode(T, records(rs)), "malformed");
@@ -286,10 +309,58 @@ describe("refusals name a number by its size", () => {
 });
 
 describe("producing proofs", () => {
-  it("a proof over MAX_PROOF_WEIGHT is never emitted: TooLarge at encoding", () => {
-    const leaf = (n: number): trie.TrieProof =>
-      expectOk(trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(n * 8), b: new Uint8Array(n) }, v: new Uint8Array(32) }]), "a one-leaf proof");
-    expect(expectErr(leaf(Number(MAX_PROOF_WEIGHT)).encode(), "over")).toEqual({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
-    expect(expectOk(leaf(1024).encode(), "under").weight <= MAX_PROOF_WEIGHT).toBe(true);
+  // Every proof is built from records or a value, each bounded by MAX_PROOF_WEIGHT, so the heaviest weighs the limit
+  // and encodes; one byte more is refused when it is built (Encoding), before encode's TooLarge could apply. A one-leaf
+  // proof weighs 46 and its segment's bytes.
+  it("a proof over MAX_PROOF_WEIGHT is never emitted: refused when built", () => {
+    const leaf = (n: number): Result<trie.TrieProof, unknown> =>
+      trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(n * 8), b: new Uint8Array(n) }, v: new Uint8Array(32) }]);
+    const heaviest = Number(MAX_PROOF_WEIGHT) - 46;
+    expect(expectOk(expectOk(leaf(heaviest), "the heaviest").encode(), "encodes").weight).toBe(MAX_PROOF_WEIGHT);
+    expect(expectErr(leaf(heaviest + 1), "over")).toEqual({ kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` });
+    expect(expectOk(expectOk(leaf(1024), "under").encode(), "under").weight <= MAX_PROOF_WEIGHT).toBe(true);
+  });
+
+  // Records whose value would weigh over MAX_PROOF_WEIGHT are refused as decode refuses their value (parity.md GAP-22,
+  // closed); at exactly the limit both go on to the same checks. Each shape pads one field: a stub's digest (kept as its
+  // measured length past the digest size), a leaf's value, a branch's segment bytes beside its value and child, and a
+  // valid proof's trailing stub.
+  it("records over MAX_PROOF_WEIGHT are refused as their value is", () => {
+    const limit = Number(MAX_PROOF_WEIGHT);
+    const over = { kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` };
+    const digest = (pad: number): unknown => ({ kind: "Encoding", reason: `a digest is 32 bytes, got ${pad.toString()}` });
+    const segment = (pad: number): unknown => ({ kind: "Encoding", reason: `segment of 8 bits in ${pad.toString()} bytes` });
+    // each shape, and the exact refusal it gets at the limit, from its padded field
+    const shapes: readonly [string, (pad: number) => models.trie.TrieProof, (pad: number) => unknown][] = [
+      ["stub", (pad) => [{ h: new Uint8Array(pad) }], digest],
+      ["leaf", (pad) => [{ s: { n: 0n, b: new Uint8Array() }, v: new Uint8Array(pad) }], digest],
+      ["branch with a value", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, v: new Uint8Array(32), c: "left" }, { h: new Uint8Array(32) }], segment],
+      ["branch with two children", (pad) => [{ s: { n: 8n, b: new Uint8Array(pad) }, c: "both" }, { h: new Uint8Array(32) }, { h: new Uint8Array(32) }], segment],
+      ["trailing", (pad) => [{ h: new Uint8Array(32) }, { h: new Uint8Array(pad) }], () => ({ kind: "Encoding", reason: "trailing proof records" })],
+    ];
+    for (const [shape, records, atLimit] of shapes) {
+      const base = Number(expectOk(models.trie.TrieProof.encode(records(0)), shape).weight);
+      const at = records(limit - base);
+      const past = records(limit - base + 1);
+      const atValue = expectOk(models.trie.TrieProof.encode(at), shape);
+      const pastValue = expectOk(models.trie.TrieProof.encode(past), shape);
+      expect([atValue.weight, pastValue.weight], shape).toEqual([MAX_PROOF_WEIGHT, MAX_PROOF_WEIGHT + 1n]);
+      expect(expectErr(trie.TrieProof.fromRecords(T, at), shape), `${shape} at the limit`).toEqual(atLimit(limit - base));
+      expect(expectErr(trie.TrieProof.decode(T, atValue), shape), `${shape} at the limit, as a value`).toEqual(atLimit(limit - base));
+      expect(expectErr(trie.TrieProof.fromRecords(T, past), shape), `${shape} past the limit`).toEqual(over);
+      expect(expectErr(trie.TrieProof.decode(T, pastValue), shape), `${shape} past the limit, as a value`).toEqual(over);
+      // the internal rebuilder, which the versioned proofs' parts take, is bounded too
+      expect(expectErr(TRIE.fromRecords(T, past), shape), `${shape} past the limit, internally`).toEqual(over);
+      expect(expectErr(TRIE.fromRecords(T, at), shape), `${shape} at the limit, internally`).toEqual(atLimit(limit - base));
+    }
+  });
+
+  it("segment bytes wider than MAX_PROOF_WEIGHT, whose count matches them, are refused by their length, uncopied", () => {
+    const over = { kind: "Encoding", reason: `<root>: the value weighs over ${MAX_PROOF_WEIGHT.toString()}` };
+    const huge = new Uint8Array(new SharedArrayBuffer(64 << 20));
+    const before = process.memoryUsage().arrayBuffers;
+    const refused = trie.TrieProof.fromRecords(T, [{ s: { n: BigInt(huge.length) * 8n, b: huge }, v: new Uint8Array(32) }]);
+    expect(process.memoryUsage().arrayBuffers - before, "the 64 MiB segment was not copied").toBeLessThan(1 << 20);
+    expect(expectErr(refused, "over"), "refused by its weight").toEqual(over);
   });
 });

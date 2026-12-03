@@ -5,6 +5,8 @@ import java.nio.file.{Files, Paths}
 
 import cats.syntax.all._
 
+import xyz.kd5ujc.test.fixtureAt
+
 import weaver.FunSuite
 
 object CanonicalEmitterSuite extends FunSuite {
@@ -52,14 +54,88 @@ object CanonicalEmitterSuite extends FunSuite {
       QName("proofs-errors", "merkle-error"),
       QName("proofs-errors", "trie-error"),
       QName("proofs-errors", "poseidon-merkle-error"),
-      QName("proofs-errors", "versioned-trie-error")
+      QName("proofs-errors", "versioned-trie-error"),
+      QName("store-errors", "store-error")
     )
     val cddl = """extra-kind = "Failed" / "Missing"
                   |extra = { "kind": "Failed" // "kind": "Missing" }
                   |""".stripMargin
     val generated = Main.generate(Vector("jlvm-errors" -> cddl), "p").map(_.map(_._2).mkString)
+    val view = Main
+      .generate(
+        Vector(
+          "store-errors" -> "store-error-kind = \"Closed\" / \"Other\"\nstore-error = { \"kind\": \"Closed\" // \"kind\": \"Other\" }\n"
+        ),
+        "p"
+      )
+      .map(_.map(_._2).mkString)
+    val textual = Main
+      .generate(
+        Vector(
+          "store-errors" -> "store-error-kind = \"Closed\" / \"Other\"\nstore-error = { \"kind\": \"Closed\", \"why\": text // \"kind\": \"Other\" }\n"
+        ),
+        "p"
+      )
+      .map(_.map(_._2).mkString)
+    val nestedText = Main
+      .generate(
+        Vector(
+          "store-errors" -> ("reason-kind = \"Said\" / \"Quiet\"\nreason = { \"kind\": \"Said\", \"what\": text // \"kind\": \"Quiet\" }\n" +
+          "store-error-kind = \"Closed\" / \"Other\"\nstore-error = { \"kind\": \"Closed\", \"why\": reason // \"kind\": \"Other\" }\n")
+        ),
+        "p"
+      )
+      .map(_.map(_._2).mkString)
     expect
       .same(rules, NativeErrorFamily.values.toVector.map(_.rule))
+      .and(
+        expect.same(
+          Vector(
+            "xyz.kd5ujc.core.canonical.CanonicalError",
+            "xyz.kd5ujc.jlvm.JlvmError",
+            "xyz.kd5ujc.jlvm.CryptoCause",
+            "xyz.kd5ujc.crypto.sigma.SigmaError",
+            "xyz.kd5ujc.crypto.signing.CryptoError",
+            "xyz.kd5ujc.crypto.keys.KeyError",
+            "xyz.kd5ujc.crypto.vrf.VrfError",
+            "xyz.kd5ujc.crypto.kes.KesError",
+            "xyz.kd5ujc.crypto.zk.ZkError",
+            "xyz.kd5ujc.crypto.zk.Groth16Error",
+            "xyz.kd5ujc.accumulators.merkle.MerkleError",
+            "xyz.kd5ujc.accumulators.trie.TrieError",
+            "xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError",
+            "xyz.kd5ujc.accumulators.versioned.VersionedTrieError",
+            "xyz.kd5ujc.storage.StoreError"
+          ),
+          NativeErrorFamily.values.toVector.map(_.native)
+        )
+      )
+      .and(
+        expect(
+          view.exists(
+            _.contains(
+              " * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which projects onto it through a\n" +
+              " * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.storage.StoreError, StoreError]` (conformance.md section 6).\n"
+            )
+          ),
+          view.map(identity).fixtureAt("a native family's view")
+        )
+      )
+      .and(expect(view.exists(_.contains("  lazy val codec: Codec[StoreError] = Codec(")), "a native family's view has its codec (G4)"))
+      .and(
+        expect(
+          textual.exists(s => !s.contains("sealed trait StoreError") && s.contains("enum StoreErrorKind")),
+          "a native family holding free text has no view, only its kinds: it could be no vector's, and would hold text"
+        )
+      )
+      .and(
+        expect(
+          nestedText.exists(s =>
+            !s.contains("sealed trait StoreError") && !s.contains("sealed trait Reason") && s.contains("enum StoreErrorKind")
+          ),
+          "nor one holding it through a nested family (which holds it itself)"
+        )
+      )
       .and(expect.same(NativeErrorFamily.values.toVector.map(Some(_)), rules.map(NativeErrorFamily.fromRule)))
       .and(expect.same(None, NativeErrorFamily.fromRule(QName("jlvm-errors", "extra"))))
       .and(expect.same(Vector.fill(rules.size)(None), rules.map(q => NativeErrorFamily.fromRule(QName("other", q.name)))))
@@ -116,11 +192,20 @@ object CanonicalEmitterSuite extends FunSuite {
 
   test("diagnostics distinguish field, member and declaration names") {
     val cases = Vector(
-      ProfileRefusal.InvalidKeyIdentifier("x-y")                -> "key \"x-y\" has no identifier form",
-      ProfileRefusal.InvalidMemberIdentifier("X")               -> "member X has no identifier form",
-      ProfileRefusal.NoExportedFieldName("x")                   -> "key \"x\" has no exported Go name",
-      ProfileRefusal.NoExportedTypeName("D")                    -> "name D has no exported Go form",
-      ProfileRefusal.ErrorField(FieldType.Ref(QName("m", "r"))) -> "error field of type r (text, an integer, a boolean, a kind or an error)"
+      ProfileRefusal.InvalidKeyIdentifier("x-y")  -> "key \"x-y\" has no identifier form",
+      ProfileRefusal.InvalidMemberIdentifier("X") -> "member X has no identifier form",
+      ProfileRefusal.NoExportedFieldName("x")     -> "key \"x\" has no exported Go name",
+      ProfileRefusal.NoExportedTypeName("D")      -> "name D has no exported Go form",
+      ProfileRefusal.ErrorField(FieldType.Ref(QName("m", "r"))) ->
+      "error field of type r (text, an integer, a boolean, a kind, an error or a bounded array)",
+      ProfileRefusal.UnboundedErrorArray -> "an unbounded array in an error (an error's array has a finite maximum, [m*n T])",
+      ProfileRefusal.ErrorFamilyInField(
+        QName("m", "e")
+      ) -> "error family e in field position (only a vector schema, *-vectors, holds an error)",
+      ProfileRefusal.ErrorFamilyReached(QName("m", "e")) ->
+      "a wire type reaching error family e (only a vector schema, *-vectors, holds an error)",
+      ProfileRefusal.FreeTextInVector(QName("m", "e"), "A", "what") ->
+      "error family e in a vector holds free text (kind A, field \"what\"): vectors record no free text"
     )
     cases.foldLeft(success) { case (acc, (reason, expected)) => acc.and(expect.same(expected, reason.message)) }
   }
@@ -180,7 +265,6 @@ object CanonicalEmitterSuite extends FunSuite {
       "canonical-entries" -> "CanonicalEntries",
       "canonical-value"   -> "CanonicalValue",
       "codec"             -> "Codec",
-      "decode-reason"     -> "DecodeReason",
       "int"               -> "Int",
       "list"              -> "List",
       "long"              -> "Long",
@@ -195,6 +279,14 @@ object CanonicalEmitterSuite extends FunSuite {
     names.foldMap {
       case (rule, scala) => expect.same(Left(GenError.ReservedName("t", Language.Scala, scala)), gen(s"$rule = { \"x\": uint }\n"))
     }.and(expect(gen("either = { \"x\": uint }\nseq = uint\n").isRight, "names the generated code never uses stay available"))
+      .and(
+        expect(
+          gen("decode-reason = { \"x\": uint }\ne = &(a: 1, b: 2)\n").exists(
+            _.contains("toRight(xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(")
+          ),
+          "the core's DecodeReason is named in full, so a rule may be named like it (codec-errors' decode-reason)"
+        )
+      )
   }
 
   test("an enumeration case named like a term its body refers to is a ReservedName in Scala") {
@@ -204,7 +296,7 @@ object CanonicalEmitterSuite extends FunSuite {
       .and(
         expect.same(Left(GenError.ReservedName("t:e", Language.Scala, "CanonicalDecoder")), gen("e = &(canonical-decoder: 1, other: 2)\n"))
       )
-      .and(expect.same(Left(GenError.ReservedName("t:e", Language.Scala, "DecodeReason")), gen("e = &(decode-reason: 1, other: 2)\n")))
+      .and(expect(gen("e = &(decode-reason: 1, other: 2)\n").isRight, "the core's DecodeReason is named in full"))
       .and(expect(gen("e = &(canonical: 1, string: 2)\n").isRight, "a case is a term, so it shadows no type"))
   }
 

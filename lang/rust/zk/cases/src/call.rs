@@ -1,9 +1,11 @@
 //! One JLVM call and the statement the SP1 guest `dilf4s-zk-jlvm-call` commits for it (`docs/specs/zk-jlvm.md`,
 //! `shared/schemas/zk-jlvm.cddl`). The guest and the host compute it with this same code.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 
 use dilf4s_core::codec::Model as _;
 use dilf4s_core::commitment::value_commitment_into;
@@ -12,11 +14,11 @@ use dilf4s_core::generated::jlvm_vectors::{
     JlvmPoseidonMerkleCause, JlvmSigmaCause, JlvmSigningCause, JlvmTrieCause, JlvmVrfCause, JlvmZkCause,
 };
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmOutcome, ZkJlvmResult, ZkJlvmStatement};
-use dilf4s_core::hash::{DomainTag, HashAlgorithm, Sha256, TaggedHash};
-use dilf4s_core::{CanonicalError, cbor};
+use dilf4s_core::hash::{DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
+use dilf4s_core::{CanonicalError, DecodeFailure, cbor};
 use dilf4s_jlvm::{
-    Config, CryptoCause, ErrorSite as _, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Program, VERSION, Value,
-    decode, parse, parse_value,
+    Config, CryptoCause, CryptoFailure, ErrorSite as _, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Program,
+    VERSION, Value, decode, parse, parse_value,
 };
 use serde::{Deserialize, Serialize};
 
@@ -100,7 +102,27 @@ pub enum Unparsed {
     /// The input data does not parse.
     Data(JlvmError),
     /// A binding's value does not parse.
-    Binding(String, JlvmError),
+    // boxed: a JLVM error holding a typed decode failure is large
+    Binding(String, Box<JlvmError>),
+}
+
+impl fmt::Display for Unparsed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Program(e) => write!(f, "the program does not parse: {e}"),
+            Self::Data(e) => write!(f, "the input data does not parse: {e}"),
+            Self::Binding(name, e) => write!(f, "binding {name:?} does not parse: {e}"),
+        }
+    }
+}
+
+impl core::error::Error for Unparsed {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Program(e) | Self::Data(e) => Some(e),
+            Self::Binding(_, e) => Some(e.as_ref()),
+        }
+    }
 }
 
 impl Call {
@@ -115,7 +137,7 @@ impl Call {
             .map(|(name, text)| {
                 parse_value(text)
                     .map(|v| Binding { name: name.clone(), value: cbor::encode(&v) })
-                    .map_err(|e| Unparsed::Binding(name.clone(), e))
+                    .map_err(|e| Unparsed::Binding(name.clone(), Box::new(e)))
             })
             .collect::<Result<_, _>>()?;
         Ok(Self { program, data, env, gas_limit })
@@ -134,8 +156,37 @@ pub enum Rejected {
     Binding(String, CanonicalError),
     /// A binding is named twice.
     Duplicate(String),
-    /// A digest or the statement could not be built.
-    Encoding(String),
+    /// A digest's tag is not a domain tag.
+    Tag(HashError),
+    /// A digest of other than 32 bytes, of this many.
+    DigestWidth(usize),
+    /// The program's identity could not be computed.
+    ProgramId(JlvmError),
+}
+
+impl fmt::Display for Rejected {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Program(e) => write!(f, "the program is not a program's canonical form: {e}"),
+            Self::Data(e) => write!(f, "the input data is not canonical CBOR: {e}"),
+            Self::Binding(name, e) => write!(f, "binding {name:?} is not canonical CBOR: {e}"),
+            Self::Duplicate(name) => write!(f, "binding {name:?} is named twice"),
+            Self::Tag(e) => write!(f, "a digest's tag: {e}"),
+            Self::DigestWidth(n) => write!(f, "a digest of {n} bytes"),
+            Self::ProgramId(e) => write!(f, "the program's identity: {e}"),
+        }
+    }
+}
+
+impl core::error::Error for Rejected {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Program(e) | Self::ProgramId(e) => Some(e),
+            Self::Data(e) | Self::Binding(_, e) => Some(e),
+            Self::Tag(e) => Some(e),
+            Self::Duplicate(_) | Self::DigestWidth(_) => None,
+        }
+    }
 }
 
 /// The decoded call: the program, the data and the bindings by name.
@@ -159,11 +210,11 @@ fn decode_call(call: &Call) -> Result<Decoded, Rejected> {
 }
 
 fn tagged(tag: &str) -> Result<TaggedHash<Sha256>, Rejected> {
-    DomainTag::new(tag).map(TaggedHash::new).map_err(|e| Rejected::Encoding(alloc::format!("{e}")))
+    DomainTag::new(tag).map(TaggedHash::new).map_err(Rejected::Tag)
 }
 
 fn word(bytes: &[u8]) -> Result<[u8; 32], Rejected> {
-    bytes.try_into().map_err(|_| Rejected::Encoding(alloc::format!("a digest of {} bytes", bytes.len())))
+    bytes.try_into().map_err(|_| Rejected::DigestWidth(bytes.len()))
 }
 
 /// `taggedHash_SHA-256(tag, commit(value))`, the commitment streamed into the hash.
@@ -208,18 +259,14 @@ fn cause(c: &CryptoCause) -> JlvmCause {
 /// An error's normative fields (jlvm.md section 3): its kind, its `op`, and a `Crypto` error's cause. Never its
 /// message, which is informative.
 pub fn error_record(e: &JlvmError) -> ErrorRecord {
-    let cause = match e {
-        JlvmError::Crypto { cause: Some(c), .. } => Some(cause(c)),
-        _ => None,
-    };
-    ErrorRecord { error: e.kind(), op: e.site(), cause }
+    ErrorRecord { error: e.kind(), op: e.site(), cause: e.cause().map(cause) }
 }
 
 /// Evaluates `call` and builds its statement. `Err` only for a call that has none ([`Rejected`]); an evaluation that
 /// fails is a statement of that failure.
 pub fn statement(jlvm: &Jlvm<Native>, call: &Call) -> Result<ZkJlvmStatement, Rejected> {
     let Decoded { program, data, env } = decode_call(call)?;
-    let id = program.id(HashAlgorithm::Sha256).map_err(|e| Rejected::Encoding(alloc::format!("{e}")))?;
+    let id = program.id(HashAlgorithm::Sha256).map_err(Rejected::ProgramId)?;
     let schedule = GasSchedule::LATEST;
     let config = Config { limit: GasLimit(dilf4s_jlvm::Gas::new(call.gas_limit)), schedule };
     let outcome = jlvm.evaluate(&program, &data, &env, &config);
@@ -244,20 +291,50 @@ pub fn public_values(s: &ZkJlvmStatement) -> Result<Vec<u8>, CanonicalError> {
     s.to_value().map(|v| cbor::encode(&v))
 }
 
-/// Public values decoded as a statement: canonical CBOR of exactly one `zk-jlvm-statement`, nothing before or after.
-pub fn decode_statement(bytes: &[u8]) -> Result<ZkJlvmStatement, String> {
-    let value = cbor::decode(bytes).map_err(|e| alloc::format!("{e}"))?;
-    let statement = ZkJlvmStatement::from_value(&value).map_err(|e| alloc::format!("{e}"))?;
-    // one encoding per statement: anything the decoder tolerates that the encoder would not write is refused
-    let again = public_values(&statement).map_err(|e| alloc::format!("{e}"))?;
-    if again.as_slice() == bytes {
-        Ok(statement)
-    } else {
-        Err(String::from("the public values are not the statement's canonical encoding"))
+/// Why public values are not a statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Undecodable {
+    /// They are not canonical CBOR.
+    Cbor(CanonicalError),
+    /// They are not a `zk-jlvm-statement`.
+    Statement(DecodeFailure),
+    /// The decoded statement cannot be encoded again.
+    Encode(CanonicalError),
+    /// They are not the decoded statement's canonical encoding.
+    NotCanonical,
+}
+
+impl fmt::Display for Undecodable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cbor(e) => write!(f, "the public values are not canonical CBOR: {e}"),
+            Self::Statement(e) => write!(f, "the public values are not a statement: {e}"),
+            Self::Encode(e) => write!(f, "the statement does not encode: {e}"),
+            Self::NotCanonical => f.write_str("the public values are not the statement's canonical encoding"),
+        }
     }
 }
 
-/// The JLVM the statement evaluates with.
-pub fn jlvm() -> Result<Jlvm<Native>, String> {
-    Native::new().map(Jlvm::new).map_err(|e| alloc::format!("{e:?}"))
+impl core::error::Error for Undecodable {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Cbor(e) | Self::Encode(e) => Some(e),
+            Self::Statement(e) => Some(e),
+            Self::NotCanonical => None,
+        }
+    }
+}
+
+/// Public values decoded as a statement: canonical CBOR of exactly one `zk-jlvm-statement`, nothing before or after.
+pub fn decode_statement(bytes: &[u8]) -> Result<ZkJlvmStatement, Undecodable> {
+    let value = cbor::decode(bytes).map_err(Undecodable::Cbor)?;
+    let statement = ZkJlvmStatement::from_value(&value).map_err(Undecodable::Statement)?;
+    // one encoding per statement: anything the decoder tolerates that the encoder would not write is refused
+    let again = public_values(&statement).map_err(Undecodable::Encode)?;
+    if again.as_slice() == bytes { Ok(statement) } else { Err(Undecodable::NotCanonical) }
+}
+
+/// The JLVM the statement evaluates with; `Err` when the backend cannot start (its Groth16 verifying key).
+pub fn jlvm() -> Result<Jlvm<Native>, CryptoFailure> {
+    Native::new().map(Jlvm::new)
 }

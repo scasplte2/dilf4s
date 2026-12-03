@@ -323,15 +323,15 @@
           "signatures" : [
             {
               "message" : "",
-              "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bf274c88962741d69d427700df799eddd01653defb8a4dae6d1dbd2eacc90a60e"
+              "signature" : "36d1050491669565316df2cdf1b5b01d87aa0eb976d183d8efb6661bacf0345b27bb4b2c517f5e868c98ef51a9ffae6f3589a3fba5ba330ba4e0ff517a41ef0b"
             },
             {
               "message" : "616263",
-              "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bd8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f40a"
+              "signature" : "4afd14c49037dcf2b0bf2b54f98528903bea496450a8a0c326288c06afde7065bad8a526069591f0137119e622b6f363f251bf8c76ac3989a9c3178200d7f308"
             },
             {
               "message" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfe",
-              "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bb77d2b1693317025972e0df79cc34167d0035be6db53d920c59bc5eb29226108"
+              "signature" : "3cdb2cc9c13c0f730e269bbb02423b504d8ed9a9a901354b28096a6a7468fd0e37745d2ce3c645fed90340b15772240569e89dac4a4da686a1ad34ebb9291906"
             }
           ]
         },
@@ -342,15 +342,15 @@
           "signatures" : [
             {
               "message" : "",
-              "signature" : "5208a7e008ab2604e43fd67f748d902858435202d4bd0e8fc68730f7db1fe97240c18083356a3ecd3a0dbc316aab81934cc3a2247286fd11b7f2f6d9e4c03d09"
+              "signature" : "94ea888b453c6754bfbf6c13d0dd5f028e867310072f8fda8ba4a62df8ddff1aa07e13b11821bc09994ff299d67b62bc860db6586b6ab8db6c6d92527fa82207"
             },
             {
               "message" : "616263",
-              "signature" : "5208a7e008ab2604e43fd67f748d902858435202d4bd0e8fc68730f7db1fe97247fc96c24e7a0dc3fc810fb44736640c3b1252aaff8a82a7e97de32030e2e50c"
+              "signature" : "be47c2bde172fabe63c18a045d819ce9e381a69eb2d22e33caa3816ec9b64e3c6f1be39161c34a7fb2351fd7096cd677d0c1d15751e2983d7e96cc4a04bfb300"
             },
             {
               "message" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfe",
-              "signature" : "5208a7e008ab2604e43fd67f748d902858435202d4bd0e8fc68730f7db1fe972642c622350abe23ac644f2f73a1e525c18acd0a13341fcb402af74a4ac32700c"
+              "signature" : "d0d30781a14775a9c990147c4b385faee6b1874d37932100dc48aa339f96c65dc841f8a6a9d4aa738556835ee178b995abe3ca8b4d7e3afe6caa3ee6f4bb5c08"
             }
           ]
         },
@@ -361,15 +361,15 @@
           "signatures" : [
             {
               "message" : "",
-              "signature" : "d60dd136f7fbde1af3484bc8b6022e7a4f73cf51cb4bca33faca46ba22337468f7e74569806be8862eca32469bbdfcbbe2bbe03f79bc202c31697d9b9df9a507"
+              "signature" : "ac55a0f9544eb936804de0edced23be0d2f7107a98e0ff32d9b85fc949cecc78913694e4a5882b26a9835b91e4c84e3c1575a5889a3039c799a6ca3afabff70e"
             },
             {
               "message" : "616263",
-              "signature" : "d60dd136f7fbde1af3484bc8b6022e7a4f73cf51cb4bca33faca46ba22337468c1de5fc3abd53051a3410253a880047a4f6e29fc5130a7ee7f59c609af86c60f"
+              "signature" : "62d2d16b1803e9587e1eb0c6d5efa767f75d055638a21660142b5e850f53b9519fcdd074cd6a1a7bac9e92322eb972a275689b579075f16099f3ecad9912a302"
             },
             {
               "message" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfe",
-              "signature" : "d60dd136f7fbde1af3484bc8b6022e7a4f73cf51cb4bca33faca46ba223374682335b855489b175cf32d8da5abb244268aa9255a04516b69f8303deb343b6b01"
+              "signature" : "7c2a623f76dec45a6454692c2567fce7999659aa78e0170903ab486bab939c03d58c4f1cba94c64f0f0192b470a4666e6f62774347b9fcba0c3c9e942341c408"
             }
           ]
         }
@@ -584,6 +584,14 @@
       "result" : "valid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "valid",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
+      "result" : "valid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "wrong-message",
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
@@ -593,6 +601,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "wrong-message",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616264",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "wrong-message",
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "message" : "616264",
@@ -609,6 +625,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "s-plus-l",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeaafae5c0a5431079b202d1b11880196ed057e3443dc5abfc9986967ee7213a417",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "s-plus-l",
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "message" : "616263",
@@ -625,6 +649,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "r-not-a-point",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "0200000000000000000000000000000000000000000000000000000000000000c2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "r-not-a-point",
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "message" : "616263",
@@ -644,6 +676,17 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "key-not-a-point",
+      "verifyingKey" : "0200000000000000000000000000000000000000000000000000000000000000",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
+      "result" : {
+        "part" : "verifyingKey",
+        "kind" : "InvalidKey"
+      }
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "key-not-a-point",
       "verifyingKey" : "0200000000000000000000000000000000000000000000000000000000000000",
       "message" : "616263",
@@ -676,6 +719,17 @@
       }
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "short-key",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
+      "result" : {
+        "part" : "verifyingKey",
+        "kind" : "InvalidEncoding"
+      }
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "short-signature",
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
@@ -688,6 +742,17 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "short-signature",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a4",
+      "result" : {
+        "part" : "signature",
+        "kind" : "InvalidEncoding"
+      }
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "short-signature",
       "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "message" : "616263",
@@ -714,6 +779,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a0-r0",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a0-r1",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
@@ -723,6 +796,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a0-r1",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a0-r1",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -746,6 +827,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a0-r2",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a0-r3",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
@@ -755,6 +844,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a0-r3",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a0-r3",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -778,6 +875,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a0-r4",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a0-r5",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
@@ -787,6 +892,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a0-r5",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a0-r5",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -810,6 +923,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a0-r6",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a0-r7",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
@@ -819,6 +940,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a0-r7",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a0-r7",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -842,6 +971,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a0-r8",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a0-r9",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
@@ -851,6 +988,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a0-r9",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a0-r9",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -874,6 +1019,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a0-r10",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a0-r11",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
@@ -883,6 +1036,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a0-r11",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a0-r11",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -906,6 +1067,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a0-r12",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a0-r13",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
@@ -915,6 +1084,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a0-r13",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a0-r13",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -938,6 +1115,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a1-r0",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a1-r1",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -947,6 +1132,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a1-r1",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a1-r1",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -970,6 +1163,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a1-r2",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a1-r3",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -979,6 +1180,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a1-r3",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a1-r3",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -1002,6 +1211,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a1-r4",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a1-r5",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -1011,6 +1228,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a1-r5",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a1-r5",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -1034,6 +1259,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a1-r6",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a1-r7",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -1043,6 +1276,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a1-r7",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a1-r7",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -1066,6 +1307,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a1-r8",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a1-r9",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -1075,6 +1324,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a1-r9",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a1-r9",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -1098,6 +1355,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a1-r10",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a1-r11",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -1107,6 +1372,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a1-r11",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a1-r11",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -1130,6 +1403,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a1-r12",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a1-r13",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -1139,6 +1420,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a1-r13",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a1-r13",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -1162,6 +1451,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a2-r0",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a2-r1",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
@@ -1171,6 +1468,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a2-r1",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a2-r1",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -1194,6 +1499,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a2-r2",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a2-r3",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
@@ -1203,6 +1516,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a2-r3",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a2-r3",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -1226,6 +1547,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a2-r4",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a2-r5",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
@@ -1235,6 +1564,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a2-r5",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a2-r5",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -1258,6 +1595,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a2-r6",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a2-r7",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
@@ -1267,6 +1612,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a2-r7",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a2-r7",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -1290,6 +1643,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a2-r8",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a2-r9",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
@@ -1299,6 +1660,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a2-r9",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a2-r9",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -1322,6 +1691,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a2-r10",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a2-r11",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
@@ -1331,6 +1708,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a2-r11",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a2-r11",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -1354,6 +1739,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a2-r12",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a2-r13",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
@@ -1363,6 +1756,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a2-r13",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a2-r13",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000000",
       "message" : "5a63617368",
@@ -1386,6 +1787,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a3-r0",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a3-r1",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
@@ -1395,6 +1804,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a3-r1",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a3-r1",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -1418,6 +1835,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a3-r2",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a3-r3",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
@@ -1427,6 +1852,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a3-r3",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a3-r3",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -1450,6 +1883,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a3-r4",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a3-r5",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
@@ -1459,6 +1900,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a3-r5",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a3-r5",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -1482,6 +1931,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a3-r6",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a3-r7",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
@@ -1491,6 +1948,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a3-r7",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a3-r7",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -1514,6 +1979,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a3-r8",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a3-r9",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
@@ -1523,6 +1996,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a3-r9",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a3-r9",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -1546,6 +2027,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a3-r10",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a3-r11",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
@@ -1555,6 +2044,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a3-r11",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a3-r11",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -1578,6 +2075,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a3-r12",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a3-r13",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
@@ -1587,6 +2092,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a3-r13",
+      "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a3-r13",
       "verifyingKey" : "0000000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -1610,6 +2123,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a4-r0",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a4-r1",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
@@ -1619,6 +2140,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a4-r1",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a4-r1",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "message" : "5a63617368",
@@ -1642,6 +2171,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a4-r2",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a4-r3",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
@@ -1651,6 +2188,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a4-r3",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a4-r3",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "message" : "5a63617368",
@@ -1674,6 +2219,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a4-r4",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a4-r5",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
@@ -1683,6 +2236,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a4-r5",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a4-r5",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "message" : "5a63617368",
@@ -1706,6 +2267,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a4-r6",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a4-r7",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
@@ -1715,6 +2284,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a4-r7",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a4-r7",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "message" : "5a63617368",
@@ -1738,6 +2315,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a4-r8",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a4-r9",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
@@ -1747,6 +2332,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a4-r9",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a4-r9",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "message" : "5a63617368",
@@ -1770,6 +2363,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a4-r10",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a4-r11",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
@@ -1779,6 +2380,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a4-r11",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a4-r11",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "message" : "5a63617368",
@@ -1802,6 +2411,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a4-r12",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a4-r13",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
@@ -1811,6 +2428,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a4-r13",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a4-r13",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
       "message" : "5a63617368",
@@ -1834,6 +2459,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a5-r0",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a5-r1",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
@@ -1843,6 +2476,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a5-r1",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a5-r1",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
       "message" : "5a63617368",
@@ -1866,6 +2507,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a5-r2",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a5-r3",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
@@ -1875,6 +2524,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a5-r3",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a5-r3",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
       "message" : "5a63617368",
@@ -1898,6 +2555,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a5-r4",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a5-r5",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
@@ -1907,6 +2572,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a5-r5",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a5-r5",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
       "message" : "5a63617368",
@@ -1930,6 +2603,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a5-r6",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a5-r7",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
@@ -1939,6 +2620,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a5-r7",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a5-r7",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
       "message" : "5a63617368",
@@ -1962,6 +2651,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a5-r8",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a5-r9",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
@@ -1971,6 +2668,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a5-r9",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a5-r9",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
       "message" : "5a63617368",
@@ -1994,6 +2699,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a5-r10",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a5-r11",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
@@ -2003,6 +2716,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a5-r11",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a5-r11",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
       "message" : "5a63617368",
@@ -2026,6 +2747,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a5-r12",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a5-r13",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
@@ -2035,6 +2764,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a5-r13",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a5-r13",
       "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
       "message" : "5a63617368",
@@ -2058,6 +2795,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a6-r0",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a6-r1",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
@@ -2067,6 +2812,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a6-r1",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a6-r1",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
       "message" : "5a63617368",
@@ -2090,6 +2843,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a6-r2",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a6-r3",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
@@ -2099,6 +2860,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a6-r3",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a6-r3",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
       "message" : "5a63617368",
@@ -2122,6 +2891,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a6-r4",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a6-r5",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
@@ -2131,6 +2908,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a6-r5",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a6-r5",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
       "message" : "5a63617368",
@@ -2154,6 +2939,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a6-r6",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a6-r7",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
@@ -2163,6 +2956,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a6-r7",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a6-r7",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
       "message" : "5a63617368",
@@ -2186,6 +2987,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a6-r8",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a6-r9",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
@@ -2195,6 +3004,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a6-r9",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a6-r9",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
       "message" : "5a63617368",
@@ -2218,6 +3035,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a6-r10",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a6-r11",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
@@ -2227,6 +3052,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a6-r11",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a6-r11",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
       "message" : "5a63617368",
@@ -2250,6 +3083,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a6-r12",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a6-r13",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
@@ -2259,6 +3100,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a6-r13",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a6-r13",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
       "message" : "5a63617368",
@@ -2282,6 +3131,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a7-r0",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a7-r1",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
@@ -2291,6 +3148,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a7-r1",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a7-r1",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
       "message" : "5a63617368",
@@ -2314,6 +3179,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a7-r2",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a7-r3",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
@@ -2323,6 +3196,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a7-r3",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a7-r3",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
       "message" : "5a63617368",
@@ -2346,6 +3227,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a7-r4",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a7-r5",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
@@ -2355,6 +3244,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a7-r5",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a7-r5",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
       "message" : "5a63617368",
@@ -2378,6 +3275,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a7-r6",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a7-r7",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
@@ -2387,6 +3292,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a7-r7",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a7-r7",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
       "message" : "5a63617368",
@@ -2410,6 +3323,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a7-r8",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a7-r9",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
@@ -2419,6 +3340,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a7-r9",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a7-r9",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
       "message" : "5a63617368",
@@ -2442,6 +3371,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a7-r10",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a7-r11",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
@@ -2451,6 +3388,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a7-r11",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a7-r11",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
       "message" : "5a63617368",
@@ -2474,6 +3419,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a7-r12",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a7-r13",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
@@ -2483,6 +3436,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a7-r13",
+      "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a7-r13",
       "verifyingKey" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
       "message" : "5a63617368",
@@ -2506,6 +3467,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a8-r0",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a8-r1",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
@@ -2515,6 +3484,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a8-r1",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a8-r1",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -2538,6 +3515,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a8-r2",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a8-r3",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
@@ -2547,6 +3532,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a8-r3",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a8-r3",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -2570,6 +3563,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a8-r4",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a8-r5",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
@@ -2579,6 +3580,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a8-r5",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a8-r5",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -2602,6 +3611,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a8-r6",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a8-r7",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
@@ -2611,6 +3628,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a8-r7",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a8-r7",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -2634,6 +3659,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a8-r8",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a8-r9",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
@@ -2643,6 +3676,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a8-r9",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a8-r9",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -2666,6 +3707,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a8-r10",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a8-r11",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
@@ -2675,6 +3724,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a8-r11",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a8-r11",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -2698,6 +3755,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a8-r12",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a8-r13",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
@@ -2707,6 +3772,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a8-r13",
+      "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a8-r13",
       "verifyingKey" : "0100000000000000000000000000000000000000000000000000000000000080",
       "message" : "5a63617368",
@@ -2730,6 +3803,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a9-r0",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a9-r1",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2739,6 +3820,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a9-r1",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a9-r1",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -2762,6 +3851,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a9-r2",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a9-r3",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2771,6 +3868,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a9-r3",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a9-r3",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -2794,6 +3899,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a9-r4",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a9-r5",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2803,6 +3916,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a9-r5",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a9-r5",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -2826,6 +3947,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a9-r6",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a9-r7",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2835,6 +3964,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a9-r7",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a9-r7",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -2858,6 +3995,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a9-r8",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a9-r9",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2867,6 +4012,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a9-r9",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a9-r9",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -2890,6 +4043,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a9-r10",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a9-r11",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2899,6 +4060,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a9-r11",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a9-r11",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -2922,6 +4091,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a9-r12",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a9-r13",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2931,6 +4108,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a9-r13",
+      "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a9-r13",
       "verifyingKey" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -2954,6 +4139,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a10-r0",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a10-r1",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -2963,6 +4156,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a10-r1",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a10-r1",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -2986,6 +4187,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a10-r2",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a10-r3",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -2995,6 +4204,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a10-r3",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a10-r3",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3018,6 +4235,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a10-r4",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a10-r5",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3027,6 +4252,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a10-r5",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a10-r5",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3050,6 +4283,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a10-r6",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a10-r7",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3059,6 +4300,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a10-r7",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a10-r7",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3082,6 +4331,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a10-r8",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a10-r9",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3091,6 +4348,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a10-r9",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a10-r9",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3114,6 +4379,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a10-r10",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a10-r11",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3123,6 +4396,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a10-r11",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a10-r11",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3146,6 +4427,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a10-r12",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a10-r13",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3155,6 +4444,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a10-r13",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a10-r13",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3178,6 +4475,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a11-r0",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a11-r1",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3187,6 +4492,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a11-r1",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a11-r1",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3210,6 +4523,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a11-r2",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a11-r3",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3219,6 +4540,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a11-r3",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a11-r3",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3242,6 +4571,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a11-r4",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a11-r5",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3251,6 +4588,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a11-r5",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a11-r5",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3274,6 +4619,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a11-r6",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a11-r7",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3283,6 +4636,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a11-r7",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a11-r7",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3306,6 +4667,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a11-r8",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a11-r9",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3315,6 +4684,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a11-r9",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a11-r9",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3338,6 +4715,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a11-r10",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a11-r11",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3347,6 +4732,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a11-r11",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a11-r11",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3370,6 +4763,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a11-r12",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a11-r13",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3379,6 +4780,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a11-r13",
+      "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a11-r13",
       "verifyingKey" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3402,6 +4811,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a12-r0",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a12-r1",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3411,6 +4828,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a12-r1",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a12-r1",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3434,6 +4859,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a12-r2",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a12-r3",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3443,6 +4876,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a12-r3",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a12-r3",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3466,6 +4907,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a12-r4",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a12-r5",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3475,6 +4924,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a12-r5",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a12-r5",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3498,6 +4955,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a12-r6",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a12-r7",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3507,6 +4972,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a12-r7",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a12-r7",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3530,6 +5003,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a12-r8",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a12-r9",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3539,6 +5020,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a12-r9",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a12-r9",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3562,6 +5051,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a12-r10",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a12-r11",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3571,6 +5068,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a12-r11",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a12-r11",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3594,6 +5099,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a12-r12",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a12-r13",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3603,6 +5116,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a12-r13",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a12-r13",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "5a63617368",
@@ -3626,6 +5147,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a13-r0",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a13-r1",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3635,6 +5164,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a13-r1",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a13-r1",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3658,6 +5195,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a13-r2",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a13-r3",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3667,6 +5212,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a13-r3",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "00000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a13-r3",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3690,6 +5243,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a13-r4",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc050000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a13-r5",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3699,6 +5260,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a13-r5",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc850000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a13-r5",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3722,6 +5291,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a13-r6",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a13-r7",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3731,6 +5308,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a13-r7",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a13-r7",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3754,6 +5339,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a13-r8",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "01000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a13-r9",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3763,6 +5356,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a13-r9",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a13-r9",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3786,6 +5387,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a13-r10",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a13-r11",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3795,6 +5404,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a13-r11",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a13-r11",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3818,6 +5435,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a13-r12",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "small-order-a13-r13",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -3827,6 +5452,14 @@
     },
     {
       "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a13-r13",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "message" : "5a63617368",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
       "name" : "small-order-a13-r13",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message" : "5a63617368",
@@ -3850,6 +5483,14 @@
       "result" : "invalid"
     },
     {
+      "scheme" : "Ed25519-strict",
+      "name" : "non-canonical-r-nonzero-s",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fd7268e7047d59aa1861952e61b5ef95dad7501bde84daf4ae97fd0422c435902",
+      "result" : "invalid"
+    },
+    {
       "scheme" : "Ed25519",
       "name" : "non-canonical-a-nonzero-s",
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
@@ -3863,6 +5504,110 @@
       "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
       "message" : "616263",
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
+      "name" : "non-canonical-a-nonzero-s",
+      "verifyingKey" : "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519",
+      "name" : "mixed-order-r",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "9c552dd1ee19e75962c4cac6678a857dca64348e6c76f507341fcd8b2d74f2a531da8a031629225a4ebcf1d4fcddf74c92ee4ec0e338adc24b59799276a9a208",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519-libsodium",
+      "name" : "mixed-order-r",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "9c552dd1ee19e75962c4cac6678a857dca64348e6c76f507341fcd8b2d74f2a531da8a031629225a4ebcf1d4fcddf74c92ee4ec0e338adc24b59799276a9a208",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
+      "name" : "mixed-order-r",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "9c552dd1ee19e75962c4cac6678a857dca64348e6c76f507341fcd8b2d74f2a531da8a031629225a4ebcf1d4fcddf74c92ee4ec0e338adc24b59799276a9a208",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519",
+      "name" : "mixed-order-a",
+      "verifyingKey" : "b154bd62188ae283dd187fefe8c31f5e276edf083b4cff11c9d5cff856c74440",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea725c1ff9d9fa7da5b1498fb5ef9b39a12cc4958542fe9b30fce941743123ba0b",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519-libsodium",
+      "name" : "mixed-order-a",
+      "verifyingKey" : "b154bd62188ae283dd187fefe8c31f5e276edf083b4cff11c9d5cff856c74440",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea725c1ff9d9fa7da5b1498fb5ef9b39a12cc4958542fe9b30fce941743123ba0b",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
+      "name" : "mixed-order-a",
+      "verifyingKey" : "b154bd62188ae283dd187fefe8c31f5e276edf083b4cff11c9d5cff856c74440",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea725c1ff9d9fa7da5b1498fb5ef9b39a12cc4958542fe9b30fce941743123ba0b",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519",
+      "name" : "small-order-a-only",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-a-only",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-a-only",
+      "verifyingKey" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message" : "616263",
+      "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaea53affcbd0765cf957956e586b8c771047374b012be697c5e93192e35044b6d01",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519",
+      "name" : "small-order-r-only",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05004950a6c5bd894643e9292da07c9a05964af81ca8481f568bb0abc0f4bff700",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "Ed25519-libsodium",
+      "name" : "small-order-r-only",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05004950a6c5bd894643e9292da07c9a05964af81ca8481f568bb0abc0f4bff700",
+      "result" : "invalid"
+    },
+    {
+      "scheme" : "Ed25519-strict",
+      "name" : "small-order-r-only",
+      "verifyingKey" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "message" : "616263",
+      "signature" : "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05004950a6c5bd894643e9292da07c9a05964af81ca8481f568bb0abc0f4bff700",
       "result" : "invalid"
     },
     {
@@ -4170,6 +5915,14 @@
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "valid",
+      "verifyingKey" : "d64a13d307f563cb51b994c7942248e036113983b9666cd52e4ab8b92fd58a7b",
+      "message" : "616263",
+      "signature" : "4afd14c49037dcf2b0bf2b54f98528903bea496450a8a0c326288c06afde7065bad8a526069591f0137119e622b6f363f251bf8c76ac3989a9c3178200d7f308",
+      "result" : "valid"
+    },
+    {
+      "scheme" : "ristretto255-Schnorr",
+      "name" : "legacy-nonce",
       "verifyingKey" : "d64a13d307f563cb51b994c7942248e036113983b9666cd52e4ab8b92fd58a7b",
       "message" : "616263",
       "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bd8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f40a",

@@ -52,6 +52,68 @@ func (e InnerErrorGone) Error() string {
 	return fmt.Sprintf("Gone (name: %v)", e.Name)
 }
 
+// EncodeInnerError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of InnerError held by value, is a TypeMismatch.
+func EncodeInnerError(x InnerError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case InnerErrorBroken:
+		f0, err := core.EncodeLiteralText("Broken", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1))
+	case InnerErrorGone:
+		f0, err := core.EncodeLiteralText("Gone", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Name, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("name", f1))
+	}
+	return core.Value{}, core.NoAlternative("InnerError")
+}
+
+// DecodeInnerError is the InnerError that v is, by its "kind" first.
+func DecodeInnerError(v core.Value) (InnerError, error) {
+	i, err := core.KindOf(v, []string{"Broken", "Gone"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "what")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return InnerErrorBroken{What: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "name", core.DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return InnerErrorGone{Name: f0}, nil
+	}
+}
+
 // InnerErrorKind is `inner-error-kind` (lang/go/internal/fixtures/schemas/fixture-a.cddl).
 type InnerErrorKind string
 

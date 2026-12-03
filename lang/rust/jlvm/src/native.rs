@@ -2,7 +2,6 @@
 //! (`CryptoOps.scala`, `ZkOps.scala`, `ProofOps.scala`): malformed input is a failure (a `Crypto` error), a well-formed
 //! input that does not verify is `false`.
 
-use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use dilf4s_core::hash::{Digest, Sha256};
@@ -16,73 +15,73 @@ use dilf4s_signing::{bls, ecdsa, ecrecover, ed25519, schnorr, sigma};
 use num_bigint::Sign;
 
 use crate::crypto::{CryptoBackend, CryptoFailure, KeyMode, MerkleProfile, TrieEntry};
-use crate::error::CryptoCause;
+use crate::error::{CryptoCause, ValueKind};
 
 type R<T> = Result<T, CryptoFailure>;
 
 /// A refusal as a `Crypto` error holds it: every family's refusal (the signature schemes', sigma's, zk's, Groth16's,
 /// VRF's, the hash's, and the Merkle, trie and Poseidon structures') is its typed cause.
-trait Failure: ToString {
-    fn cause(self) -> Option<CryptoCause>;
+trait Failure {
+    fn cause(self) -> CryptoCause;
 }
 
 impl Failure for dilf4s_signing::CryptoError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Signing { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Signing { error: self }
     }
 }
 
 impl Failure for dilf4s_signing::SigmaError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Sigma { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Sigma { error: self }
     }
 }
 
 impl Failure for zk::ZkError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Zk { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Zk { error: self }
     }
 }
 
 impl Failure for groth16::Groth16Error {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Groth16 { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Groth16 { error: self }
     }
 }
 
 impl Failure for dilf4s_signing::VrfError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Vrf { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Vrf { error: self }
     }
 }
 
 impl Failure for dilf4s_core::hash::HashError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Hash { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Hash { error: self }
     }
 }
 
 impl Failure for merkle::MerkleError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Merkle { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Merkle { error: self }
     }
 }
 
 impl Failure for trie::TrieError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Trie { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Trie { error: self }
     }
 }
 
 impl Failure for poseidon::PoseidonError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::Poseidon { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::Poseidon { error: self }
     }
 }
 
 impl Failure for pmt::PoseidonMerkleError {
-    fn cause(self) -> Option<CryptoCause> {
-        Some(CryptoCause::PoseidonMerkle { error: self })
+    fn cause(self) -> CryptoCause {
+        CryptoCause::PoseidonMerkle { error: self }
     }
 }
 
@@ -93,8 +92,7 @@ fn bit_length(n: &BigInt) -> u64 {
 }
 
 fn fail(e: impl Failure) -> CryptoFailure {
-    let message = e.to_string();
-    CryptoFailure { cause: e.cause(), message }
+    CryptoFailure::Refused(e.cause())
 }
 
 /// The native backend. It holds what is decoded once: SP1's Groth16 verifying key, and the Merkle and trie hashings.
@@ -144,6 +142,10 @@ impl CryptoBackend for Native {
         ed25519::verify_bytes(key, message, signature).map_err(fail)
     }
 
+    fn ed25519_verify_strict(&self, key: &[u8], message: &[u8], signature: &[u8]) -> R<bool> {
+        ed25519::verify_strict_bytes(key, message, signature).map_err(fail)
+    }
+
     fn secp256k1_verify(&self, key: &[u8], message: &[u8], signature: &[u8]) -> R<bool> {
         ecdsa::secp256k1::verify_bytes(key, message, signature).map_err(fail)
     }
@@ -163,9 +165,7 @@ impl CryptoBackend for Native {
     }
 
     fn ecrecover(&self, digest: &[u8], signature: &[u8]) -> R<Vec<u8>> {
-        ecrecover::recover(digest, signature).map_err(fail)?.map(|a| a.to_vec()).ok_or_else(|| {
-            CryptoFailure::new("the signature recovers no key (r or s out of range, high s, or r not an x-coordinate)")
-        })
+        ecrecover::recover(digest, signature).map_err(fail)?.map(|a| a.to_vec()).ok_or(CryptoFailure::NoRecoveredKey)
     }
 
     fn schnorr_verify(&self, key: &[u8], message: &[u8], proof: &[u8]) -> R<bool> {
@@ -185,29 +185,24 @@ impl CryptoBackend for Native {
         poseidon::hash(&xs).map(|h| poseidon::fr_to_be_bytes(h).to_vec()).map_err(fail)
     }
 
-    fn pmt_verify(&self, root: &[u8], leaf: &[u8], index: &BigInt, siblings: &[&[u8]]) -> R<bool> {
+    fn pmt_verify(&self, root: &[u8], leaf: &[u8], index: &BigInt, siblings: &[&[u8]], depth: usize) -> R<bool> {
+        // the verifier's depth and the path's length first, as the library checks them, then the index against the
+        // depth, before any element is read (conformance.md's decoding order)
+        pmt::check_depth(siblings.len(), depth).map_err(fail)?;
+        // decided on the borrowed index, before any copy, and never rendered: it may be millions of bits; the cause is
+        // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
+        let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
+        if index.sign() == Sign::Minus || index.bits() > depth_bits {
+            return Err(CryptoFailure::Refused(CryptoCause::PoseidonMerkle {
+                error: pmt::PoseidonMerkleError::Position { position_bits: bit_length(index), depth: depth_bits },
+            }));
+        }
         let fr = |b: &[u8]| poseidon::fr_from_be_bytes(b).map_err(fail);
         let (root, leaf) = (fr(root)?, fr(leaf)?);
         let sibs = siblings.iter().map(|b| fr(b)).collect::<R<Vec<_>>>()?;
-        let depth = sibs.len();
-        // decided on the borrowed index, before any copy, and never rendered: it may be millions of bits; the cause is
-        // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
-        let out_of_range = || CryptoFailure {
-            cause: Some(CryptoCause::PoseidonMerkle {
-                error: pmt::PoseidonMerkleError::Position {
-                    position_bits: bit_length(index),
-                    depth: u64::try_from(depth).unwrap_or(u64::MAX),
-                },
-            }),
-            message: alloc::format!("index is out of range for depth {depth}"),
-        };
-        let fits = u64::try_from(depth).is_ok_and(|d| index.bits() <= d);
-        if index.sign() == Sign::Minus || !fits {
-            return Err(out_of_range());
-        }
         let position = index.magnitude().clone();
         let proof = pmt::PoseidonMerkleProof::new(position, sibs).map_err(fail)?;
-        Ok(pmt::verify_inclusion(leaf, &proof, root))
+        pmt::verify_inclusion(leaf, &proof, root, depth).map_err(fail)
     }
 
     fn groth16_verify(&self, vkey: &[u8], public_values: &[u8], proof: &[u8]) -> R<bool> {
@@ -259,7 +254,7 @@ impl CryptoBackend for Native {
                 let profile = Rfc6962::<Sha256>::new();
                 merkle_verdict(merkle::verify_inclusion(&profile, &root, &profile.leaf_hash(b), &p))
             }
-            (MerkleProfile::Rfc6962, _) => Err(CryptoFailure::new("an rfc6962 leaf is bytes")),
+            (MerkleProfile::Rfc6962, other) => Err(CryptoFailure::Rfc6962Leaf(ValueKind::of(other))),
         }
     }
 

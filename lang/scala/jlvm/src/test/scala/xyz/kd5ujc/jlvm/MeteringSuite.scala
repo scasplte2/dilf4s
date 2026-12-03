@@ -363,9 +363,11 @@ object MeteringSuite extends IOSuite {
     def gas(frames: Int, key: String): Long = eval(jlvm, nested(frames, key), data).gasUsed.value
     // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame
     val extra = 3L * S.perPathSegment.value
+    // and each frame's one-entry map is searched as `get` searches, over its 2 levels: `get`'s per-block rate for each
+    val searched = 3L * S.cost(Op.Get).search.fold(0L)(_.perBlock.value) * GasSchedule.levels(1L)
     IO.pure((1 to 3).toList.foldMap { frames =>
       val delta = gas(frames, "k" * 95 + "a") - gas(frames, "a")
-      expect.same(extra * (1 + frames), delta)
+      expect.same(extra * (1 + frames) + searched * frames, delta)
     })
   }
 
@@ -795,6 +797,26 @@ object MeteringSuite extends IOSuite {
     )
   }
 
+  test("min and max pay 1 per unit of the accumulator's weight for each comparison after the first, not <'s rational rate") { jlvm =>
+    // a wide rational stays the accumulator (the largest for max, the smallest for min): each operand after it adds its
+    // literal, its size charge and one comparison
+    def wide(sign: Int): CanonicalValue = get(CanonicalValue.number(Ratio.of((BigInt(2).pow(4000) + 1) * sign, BigInt(3)).fixture))
+    val (largest, smallest) = (wide(1), wide(-1))
+    val data = obj("max" -> largest, "min" -> smallest)
+    def gas(op: Op, ones: Int): Long =
+      eval(jlvm, program(s"""{"${op.wire}": [{"var": "${op.wire}"}${", 1" * ones}]}"""), data).gasUsed.value
+    def step(op: Op, acc: CanonicalValue): Long = S.literal.value + S.sized(op, Vector(CInt(1))).value + S.compared(op, acc).value
+    IO(
+      expect
+        .same(largest.weight, S.compared(Op.Max, largest).value)
+        .and(expect.same(smallest.weight, S.compared(Op.Min, smallest).value))
+        .and(expect.same(S.sized(Op.Lt, Vector(largest)).value - 14L * largest.weight, S.compared(Op.Max, largest).value))
+        .and(expect.same(step(Op.Max, largest), gas(Op.Max, 3) - gas(Op.Max, 2)))
+        .and(expect.same(step(Op.Min, smallest), gas(Op.Min, 3) - gas(Op.Min, 2)))
+        .and(expect.same(S.literal.value + S.sized(Op.Max, Vector(CInt(1))).value, gas(Op.Max, 1) - gas(Op.Max, 0)))
+    )
+  }
+
   test("a spread of a million elements is sized only as far as the gas left pays for") { jlvm =>
     val p = program("""{"max": {"var": "xs"}}""")
     val n = 1000000
@@ -803,7 +825,8 @@ object MeteringSuite extends IOSuite {
     // an empty spread pays everything but the elements; each element then pays `element`, before any is sized
     val before = eval(jlvm, p, data(0)).gasUsed.value
     val counted = before + S.element.value * n
-    val whole = counted + per * n
+    // each comparison after the first pays max's own rate on the accumulator
+    val whole = counted + per * n + S.compared(Op.Max, CInt(1)).value * (n - 2)
     IO(
       expect(per > 0, s"max sizes each argument: $per")
         .and(paidAt(jlvm, p, data(n), whole, CInt(1)))
@@ -909,6 +932,8 @@ object MeteringSuite extends IOSuite {
     def data(elements: Int) = obj("xs" -> arr(Vector.fill(elements)(CInt(1))))
     val before = eval(jlvm, p, data(0)).gasUsed.value
     def counted(elements: Int) = before + S.element.value * elements
+    // each comparison after the first pays max's own rate on the accumulator, once every element is sized
+    val compared = S.compared(Op.Max, CInt(1)).value * 998
     val n = 1000000
     val million = data(n)
     def sizing(d: Config.Driver, limit: Long, over: CanonicalValue): IO[(Outcome, Long)] =
@@ -923,7 +948,7 @@ object MeteringSuite extends IOSuite {
       for {
         ten  <- sizing(d, counted(n) + per * 10, million)
         none <- sizing(d, counted(n), million)
-        all  <- sizing(d, counted(1000) + per * 1000, data(1000))
+        all  <- sizing(d, counted(1000) + per * 1000 + compared, data(1000))
       } yield
         expect
           .same(11L, ten._2)
@@ -932,7 +957,7 @@ object MeteringSuite extends IOSuite {
           .and(expect.same(Left(JlvmError.OutOfGas(counted(n) + per, counted(n))), none._1.result))
           .and(expect.same(1000L, all._2))
           .and(expect.same(Right(CInt(1)), all._1.result))
-          .and(expect.same(counted(1000) + per * 1000, all._1.gasUsed.value))
+          .and(expect.same(counted(1000) + per * 1000 + compared, all._1.gasUsed.value))
     }
   }
 }

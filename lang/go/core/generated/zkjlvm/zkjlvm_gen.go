@@ -50,14 +50,13 @@ func DecodeZkJlvmOutcome(v core.Value) (ZkJlvmOutcome, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
+	default:
 		rec, err := jlvmvectors.DecodeJlvmError(v)
 		if err != nil {
 			return nil, err
 		}
 		return ZkJlvmOutcomeJlvmError{Value: rec}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // ZkJlvmResult is `zk-jlvm-result` (shared/schemas/zk-jlvm.cddl).

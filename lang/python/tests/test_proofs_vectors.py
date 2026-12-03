@@ -7,10 +7,13 @@ from dilf4s.core import Data, TypeMismatch, cbor_decode, cbor_encode, tagged_has
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import merkle as merkle_errors
 from dilf4s.errors import poseidon as poseidon_errors
+from dilf4s.errors import poseidon_merkle as pmt_errors
+from dilf4s.errors import trie as trie_errors
 from dilf4s.errors import zk as zk_errors
 from dilf4s.jlvm import Outcome, evaluate, parse, parse_value
 from dilf4s.proofs import (
     FR_MODULUS,
+    MAX_PROOF_WEIGHT,
     Absent,
     ConsistencyProof,
     Groth16VerifyingKey,
@@ -25,6 +28,7 @@ from dilf4s.proofs import (
     bn254_add,
     bn254_mul,
     bn254_pairing,
+    merkle_check_consistency,
     merkle_check_inclusion,
     merkle_consistency_verify,
     merkle_head,
@@ -41,8 +45,10 @@ from dilf4s.proofs import (
     sp1_hash_public_values,
     sp1_verify,
     trie_check,
+    trie_prefix_verify,
     trie_range_verify,
     trie_root,
+    trie_verify,
     trie_verify_proof,
 )
 from tests.support import Json, err, failures, kind_of, load, ok, untyped
@@ -366,16 +372,52 @@ def test_poseidon_merkle_vectors() -> None:
         assert ok(PoseidonMerkleProof.decode(ok(proof.encode(), "encode")), "decode") == proof, "round trip"
         if position in leaves:
             leaf = leaves[position]
-            assert poseidon_verify_inclusion(leaf, proof, root) == Ok(True), f"position {position}"
-            assert poseidon_verify_absence(proof, root) == Ok(False)
-            assert poseidon_verify_inclusion(leaf + 1, proof, root) == Ok(False)
+            assert poseidon_verify_inclusion(leaf, proof, root, depth) == Ok(True), f"position {position}"
+            assert poseidon_verify_absence(proof, root, depth) == Ok(False)
+            assert poseidon_verify_inclusion(leaf + 1, proof, root, depth) == Ok(False)
         else:
-            assert poseidon_verify_absence(proof, root) == Ok(True), f"position {position} empty"
-            assert poseidon_verify_inclusion(1, proof, root) == Ok(False)
+            assert poseidon_verify_absence(proof, root, depth) == Ok(True), f"position {position} empty"
+            assert poseidon_verify_inclusion(1, proof, root, depth) == Ok(False)
         assert poseidon_merkle_root(0, proof) != poseidon_merkle_root(5, proof)
     zeros = ok(poseidon_zero_hashes(depth), "zeros")
     empty = ok(PoseidonMerkleProof.of(3, list(reversed(zeros[:depth]))), "empty proof")
-    assert poseidon_verify_absence(empty, zeros[depth]) == Ok(True), "an empty tree's root is the top zero hash"
+    assert poseidon_verify_absence(empty, zeros[depth], depth) == Ok(True), "an empty tree's root is the top zero hash"
+
+
+def test_poseidon_verifier_depth_binds_the_proof() -> None:
+    leaf, right = 5, 7
+    node = ok(poseidon_compress(leaf, right), "node")
+    root = ok(poseidon_compress(node, 0), "root")
+    full = ok(PoseidonMerkleProof.of(0, [0, right]), "full")
+    assert poseidon_verify_inclusion(leaf, full, root, 2) == Ok(True)
+    assert poseidon_verify_inclusion(leaf, full, root + 1, 2) == Ok(False)
+    # the inner node as a leaf, through a path one level short, and the root through an empty one
+    short = ok(PoseidonMerkleProof.of(0, [0]), "short")
+    assert poseidon_merkle_root(node, short) == Ok(root)
+    forged = err(poseidon_verify_inclusion(node, short, root, 2), "forged")
+    assert forged == pmt_errors.DepthMismatch(expected=2, actual=1)
+    empty = ok(PoseidonMerkleProof.of(0, []), "empty")
+    as_leaf = err(poseidon_verify_inclusion(root, empty, root, 1), "root")
+    assert as_leaf == pmt_errors.DepthMismatch(expected=1, actual=0)
+    assert err(poseidon_verify_absence(full, root, 1), "longer") == pmt_errors.DepthMismatch(expected=1, actual=2)
+    # the depth's range first, whatever the path
+    assert err(poseidon_verify_absence(full, root, 0), "zero") == pmt_errors.Depth(depth=0)
+    assert err(poseidon_verify_absence(full, root, 257), "257") == pmt_errors.Depth(depth=257)
+    assert err(poseidon_verify_absence(full, root, -1), "negative") == pmt_errors.Depth(depth=-1)
+    assert err(poseidon_verify_absence(full, root, 2**100), "wide") == pmt_errors.Depth(depth=2**63 - 1)
+    assert err(poseidon_verify_absence(full, root, -(2**100)), "wide") == pmt_errors.Depth(depth=-(2**63))
+    assert isinstance(err(poseidon_verify_absence(full, root, untyped("2")), "text"), TypeMismatch)
+    # the depth is checked before the leaf, the proof or the root is read
+    not_a_proof = untyped("a proof")
+    assert err(poseidon_verify_inclusion(FR_MODULUS, not_a_proof, FR_MODULUS, 0), "first") == pmt_errors.Depth(depth=0)
+    assert err(poseidon_verify_absence(not_a_proof, FR_MODULUS, 257), "first") == pmt_errors.Depth(depth=257)
+    # the path's length comes before the leaf and the root are read
+    length_first = err(poseidon_verify_inclusion(FR_MODULUS, short, FR_MODULUS, 2), "length first")
+    assert length_first == pmt_errors.DepthMismatch(expected=2, actual=1)
+    assert err(poseidon_verify_absence(short, FR_MODULUS, 2), "length first") == pmt_errors.DepthMismatch(
+        expected=2, actual=1
+    )
+    assert isinstance(err(poseidon_verify_absence(not_a_proof, root, 2), "proof"), TypeMismatch)
 
 
 def test_poseidon_malformed_proofs() -> None:
@@ -521,3 +563,42 @@ def test_each_pinned_proof_verifies_under_the_guests_key_and_only_for_its_public
         assert ok(run(vkey, other), "evaluate").result == Ok(false), "other public values"
         key = vkey[:31] + bytes([vkey[31] ^ 1])
         assert ok(run(key, public), "evaluate").result == Ok(false), "another key"
+
+
+def test_caller_arguments_are_checked_before_the_proof() -> None:
+    """Cheap checks first (conformance.md, decoding order): a root of the wrong width is `Encoding` naming the root,
+    before the claim, the key, the entries or the proof is read."""
+    tree = next(t for t in MERKLE["trees"] if t["size"] == 5)
+    hashes = [bytes.fromhex(h) for h in MERKLE["leafHashes"][:5]]
+    root = ok(merkle_root(TAGGED, hashes), "root")
+    proof = value_of(tree["inclusion"][0])
+    heavy = ok(Value.bytes(bytes(MAX_PROOF_WEIGHT)), "a leaf over the cap")
+    merkle_root_refusal = Err(merkle_errors.Encoding(reason="root: a digest is 32 bytes, got 31"))
+    assert merkle_verify(TAGGED, root[:31], 5, heavy, proof) == merkle_root_refusal, "the head before the leaf"
+    decoded = ok(InclusionProof.decode(TAGGED, proof), "proof")
+    assert merkle_check_inclusion(TAGGED, root[:31], hashes[0][:31], decoded) == merkle_root_refusal, "root first"
+    assert merkle_check_inclusion(TAGGED, root, hashes[0][:31], decoded) == Err(
+        merkle_errors.Encoding(reason="leaf hash: a digest is 32 bytes, got 31")
+    ), "then the leaf hash"
+    q = ok(ConsistencyProof.of(TAGGED, 1, 5, []), "consistency")
+    assert merkle_check_consistency(TAGGED, root[:31], root[:30], q) == Err(
+        merkle_errors.Encoding(reason="old root: a digest is 32 bytes, got 31")
+    ), "the old root first"
+    assert merkle_check_consistency(TAGGED, root, root[:30], q) == Err(
+        merkle_errors.Encoding(reason="new root: a digest is 32 bytes, got 30")
+    ), "then the new root"
+
+    trie_root_refusal = Err(
+        trie_errors.Encoding(reason="root: InvalidLength (algorithm: Sha256, expected: 32, actual: 31)")
+    )
+    mode = ok(KeyMode.fixed(1), "mode")
+    not_a_proof = ok(Value.int(1), "not a proof")
+    assert trie_check(T, mode, root[:31], not_a_proof) == trie_root_refusal, "trie check: the root before the proof"
+    assert trie_verify(T, mode, root[:31], b"\x01\x02", heavy, not_a_proof) == trie_root_refusal, "verify: root first"
+    assert trie_verify(T, mode, root, b"\x01\x02", heavy, not_a_proof) == Err(
+        trie_errors.InvalidKey(reason="fixed(1) mode needs 1-byte keys, got 2")
+    ), "then the key"
+    assert trie_verify(T, mode, root, b"\x01", heavy, not_a_proof) == Err(
+        trie_errors.TooLarge(limit=MAX_PROOF_WEIGHT)
+    ), "then the claim, before the proof"
+    assert trie_prefix_verify(T, mode, root[:31], b"", [(b"\x01", heavy)], not_a_proof) == trie_root_refusal

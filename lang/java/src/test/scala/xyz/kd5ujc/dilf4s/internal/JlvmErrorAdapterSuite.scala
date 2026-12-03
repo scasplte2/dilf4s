@@ -28,6 +28,7 @@ object JlvmErrorAdapterSuite extends FunSuite {
     expect
       .same(JlvmErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.jlvmError(c._1))))
+      .and(expect.same(JError.Kind.values.toVector.filterNot(_ == JError.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   test("a retained Sigma point cause renders its exact role at the Java boundary") {

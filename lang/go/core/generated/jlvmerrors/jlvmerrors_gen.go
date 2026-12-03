@@ -229,7 +229,8 @@ func (e JlvmCryptoCausePoseidon) Unwrap() error {
 	return e.Err
 }
 
-// A Poseidon Merkle path whose index does not fit its depth (pmt_verify).
+// A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+// (pmt_verify).
 type JlvmCryptoCausePoseidonMerkle struct {
 	// The refusal.
 	Err proofserrors.PoseidonMerkleError
@@ -250,6 +251,228 @@ func (e JlvmCryptoCausePoseidonMerkle) Error() string {
 // Unwrap is the error this one wraps.
 func (e JlvmCryptoCausePoseidonMerkle) Unwrap() error {
 	return e.Err
+}
+
+// EncodeJlvmCryptoCause is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmCryptoCause held by value, is a TypeMismatch.
+func EncodeJlvmCryptoCause(x JlvmCryptoCause, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmCryptoCauseSigning:
+		f0, err := core.EncodeLiteralText("Signing", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := cryptoerrors.EncodeCryptoError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCauseSigma:
+		f0, err := core.EncodeLiteralText("Sigma", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := cryptoerrors.EncodeSigmaError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCauseZk:
+		f0, err := core.EncodeLiteralText("Zk", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := cryptoerrors.EncodeZkError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCauseGroth16:
+		f0, err := core.EncodeLiteralText("Groth16", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := cryptoerrors.EncodeGroth16Error(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCauseVrf:
+		f0, err := core.EncodeLiteralText("Vrf", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := cryptoerrors.EncodeVrfError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCauseHash:
+		f0, err := core.EncodeLiteralText("Hash", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeHashError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCauseMerkle:
+		f0, err := core.EncodeLiteralText("Merkle", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := proofserrors.EncodeMerkleError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCauseTrie:
+		f0, err := core.EncodeLiteralText("Trie", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := proofserrors.EncodeTrieError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCausePoseidon:
+		f0, err := core.EncodeLiteralText("Poseidon", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := proofserrors.EncodePoseidonError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case JlvmCryptoCausePoseidonMerkle:
+		f0, err := core.EncodeLiteralText("PoseidonMerkle", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := proofserrors.EncodePoseidonMerkleError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	}
+	return core.Value{}, core.NoAlternative("JlvmCryptoCause")
+}
+
+// DecodeJlvmCryptoCause is the JlvmCryptoCause that v is, by its "kind" first.
+func DecodeJlvmCryptoCause(v core.Value) (JlvmCryptoCause, error) {
+	i, err := core.KindOf(v, []string{"Signing", "Sigma", "Zk", "Groth16", "Vrf", "Hash", "Merkle", "Trie", "Poseidon", "PoseidonMerkle"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseSigning{Err: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", cryptoerrors.DecodeSigmaError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseSigma{Err: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", cryptoerrors.DecodeZkError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseZk{Err: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", cryptoerrors.DecodeGroth16Error)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseGroth16{Err: f0}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", cryptoerrors.DecodeVrfError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseVrf{Err: f0}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", core.DecodeHashError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseHash{Err: f0}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", proofserrors.DecodeMerkleError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseMerkle{Err: f0}, nil
+	case 7:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", proofserrors.DecodeTrieError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCauseTrie{Err: f0}, nil
+	case 8:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", proofserrors.DecodePoseidonError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCausePoseidon{Err: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", proofserrors.DecodePoseidonMerkleError)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmCryptoCausePoseidonMerkle{Err: f0}, nil
+	}
 }
 
 // JlvmCryptoCauseKind is `jlvm-crypto-cause-kind` (shared/schemas/jlvm-errors.cddl).
@@ -433,7 +656,8 @@ type JlvmErrorCrypto struct {
 	Message string
 
 	// The typed refusal of the cryptographic family the operation called, when one refused (normative by its family and
-	// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields).
+	// kind); absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields),
+	// except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
 	Cause core.Optional[JlvmCryptoCause]
 }
 
@@ -487,6 +711,244 @@ func (JlvmErrorOutOfGas) isJlvmError() {}
 // Error is the kind and its fields.
 func (e JlvmErrorOutOfGas) Error() string {
 	return fmt.Sprintf("OutOfGas (required: %v, available: %v)", e.Required, e.Available)
+}
+
+// EncodeJlvmError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of JlvmError held by value, is a TypeMismatch.
+func EncodeJlvmError(x JlvmError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case JlvmErrorMalformed:
+		f0, err := core.EncodeLiteralText("Malformed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Message, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("message", f1))
+	case JlvmErrorType:
+		f0, err := core.EncodeLiteralText("Type", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmSite(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Message, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+	case JlvmErrorArity:
+		f0, err := core.EncodeLiteralText("Arity", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmSite(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Message, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+	case JlvmErrorArithmetic:
+		f0, err := core.EncodeLiteralText("Arithmetic", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmSite(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Message, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+	case JlvmErrorDomain:
+		f0, err := core.EncodeLiteralText("Domain", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmSite(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Message, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2))
+	case JlvmErrorCrypto:
+		f0, err := core.EncodeLiteralText("Crypto", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeJlvmSite(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Message, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.EncodeOptional(e.Cause, inner, EncodeJlvmCryptoCause)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("message", f2), core.Opt("cause", f3))
+	case JlvmErrorLimit:
+		f0, err := core.EncodeLiteralText("Limit", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Message, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("message", f1))
+	case JlvmErrorOutOfGas:
+		f0, err := core.EncodeLiteralText("OutOfGas", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Required, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Available, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("required", f1), core.Req("available", f2))
+	}
+	return core.Value{}, core.NoAlternative("JlvmError")
+}
+
+// DecodeJlvmError is the JlvmError that v is, by its "kind" first.
+func DecodeJlvmError(v core.Value) (JlvmError, error) {
+	i, err := core.KindOf(v, []string{"Malformed", "Type", "Arity", "Arithmetic", "Domain", "Crypto", "Limit", "OutOfGas"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "message")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "message", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorMalformed{Message: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "op", "message")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "message", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorType{Op: f0, Message: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "op", "message")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "message", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorArity{Op: f0, Message: f1}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "op", "message")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "message", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorArithmetic{Op: f0, Message: f1}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "op", "message")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "message", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorDomain{Op: f0, Message: f1}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "op", "message", "cause")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", DecodeJlvmSite)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "message", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.OptionalField(f, "cause", DecodeJlvmCryptoCause)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorCrypto{Op: f0, Message: f1, Cause: f2}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "message")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "message", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorLimit{Message: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "required", "available")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "required", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "available", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmErrorOutOfGas{Required: f0, Available: f1}, nil
+	}
 }
 
 // JlvmErrorKind is `jlvm-error-kind` (shared/schemas/jlvm-errors.cddl).
@@ -575,7 +1037,7 @@ func EncodeJlvmSite(x JlvmSite, at core.Encoding) (core.Value, error) {
 
 // DecodeJlvmSite is the alternative of JlvmSite that v is: a record by its keys, a text by itself.
 func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"})
+	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"})
 	if err != nil {
 		return nil, err
 	}
@@ -731,43 +1193,44 @@ func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
 	case 74:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEd25519Verify}, nil
 	case 75:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSecp256k1Verify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEd25519VerifyStrict}, nil
 	case 76:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBip340Verify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSecp256k1Verify}, nil
 	case 77:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcrecover}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBip340Verify}, nil
 	case 78:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcrecover}, nil
 	case 79:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsAggregateVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsVerify}, nil
 	case 80:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPoseidon}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsAggregateVerify}, nil
 	case 81:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPmtVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPoseidon}, nil
 	case 82:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGroth16Verify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPmtVerify}, nil
 	case 83:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcvrfVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGroth16Verify}, nil
 	case 84:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Add}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcvrfVerify}, nil
 	case 85:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Mul}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Add}, nil
 	case 86:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Pairing}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Mul}, nil
 	case 87:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSchnorrVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Pairing}, nil
 	case 88:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSigmaVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSchnorrVerify}, nil
 	case 89:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSigmaVerify}, nil
 	case 90:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleConsistencyVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleVerify}, nil
 	case 91:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleConsistencyVerify}, nil
 	case 92:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTriePrefixVerify}, nil
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieVerify}, nil
 	case 93:
+		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTriePrefixVerify}, nil
+	default:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieRangeVerify}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }

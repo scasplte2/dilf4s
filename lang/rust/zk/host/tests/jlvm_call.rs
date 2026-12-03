@@ -15,8 +15,11 @@
 )]
 
 use dilf4s_core::codec::Model as _;
+use dilf4s_core::generated::codec_errors::{CanonicalError, DecodeReason, NonCanonicalReason, UnsupportedItem};
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram, JlvmSpread, JlvmVar};
-use dilf4s_zk_cases::call::{Call, decode_statement, jlvm, public_values, statement};
+use dilf4s_core::{DecodeFailure, Preview};
+use dilf4s_jlvm::{JlvmError, MalformedReason};
+use dilf4s_zk_cases::call::{Call, Rejected, decode_statement, jlvm, public_values, statement};
 use dilf4s_zk_host::{GuestKey, execute_call, guest_key, vector};
 use sp1_core_executor::SyscallCode;
 use sp1_sdk::{SP1Proof, SP1ProofWithPublicValues};
@@ -58,16 +61,52 @@ async fn a_call_with_no_statement_halts_with_exit_code_1_and_commits_nothing() {
     // a spread of a non-variadic operation: a jlvm-program by the schema, but no surface writes it (jlvm.md section 1)
     let var = JlvmExpr::JlvmVar(JlvmVar { var: "xs".into(), default: None });
     let spread = JlvmProgram { expr: JlvmExpr::JlvmSpread(JlvmSpread { spread: JlvmOp::Sub, arg: Box::new(var) }) };
-    for (what, c) in [
-        ("a program's bytes that are not CBOR", with(base(), |c| c.program = vec![0xff])),
-        ("a program's form that is no program", with(base(), |c| c.program = vec![0xa0])),
-        ("a program's form no surface writes", with(base(), |c| c.program = spread.to_cbor().unwrap())),
-        ("a program's form with trailing bytes", with(base(), |c| c.program.push(0xf6))),
-        ("data that is not canonical CBOR", with(base(), |c| c.data = vec![0x18, 0x01])),
-        ("a binding that is not CBOR", with(base(), |c| c.env[0].value = vec![0xff])),
-        ("a binding named twice", call("{\"var\": \"$x\"}", &[("x", "1"), ("x", "2")])),
+    let not_cbor = CanonicalError::Unsupported { offset: 0, item: UnsupportedItem::FloatOrSimple { info: 31 } };
+    let malformed = |reason| Rejected::Program(JlvmError::Malformed(reason));
+    let no_version = DecodeFailure {
+        path: vec![Preview::of("jlvm")],
+        reason: DecodeReason::MissingKey { key: Preview::of("jlvm") },
+    };
+    let trailing = with(base(), |c| c.program.push(0xf6));
+    let trailing_at = u64::try_from(trailing.program.len() - 1).unwrap();
+    for (what, c, rejected) in [
+        (
+            "a program's bytes that are not CBOR",
+            with(base(), |c| c.program = vec![0xff]),
+            malformed(MalformedReason::Canonical(not_cbor.clone())),
+        ),
+        (
+            "a program's form that is no program",
+            with(base(), |c| c.program = vec![0xa0]),
+            malformed(MalformedReason::Decode(no_version)),
+        ),
+        (
+            "a program's form no surface writes",
+            with(base(), |c| c.program = spread.to_cbor().unwrap()),
+            malformed(MalformedReason::SpreadUnsupported(JlvmOp::Sub)),
+        ),
+        (
+            "a program's form with trailing bytes",
+            trailing,
+            malformed(MalformedReason::Canonical(CanonicalError::TrailingBytes { offset: trailing_at })),
+        ),
+        (
+            "data that is not canonical CBOR",
+            with(base(), |c| c.data = vec![0x18, 0x01]),
+            Rejected::Data(CanonicalError::NonCanonical { offset: 0, reason: NonCanonicalReason::NonShortestArgument }),
+        ),
+        (
+            "a binding that is not CBOR",
+            with(base(), |c| c.env[0].value = vec![0xff]),
+            Rejected::Binding("x".into(), not_cbor.clone()),
+        ),
+        (
+            "a binding named twice",
+            call("{\"var\": \"$x\"}", &[("x", "1"), ("x", "2")]),
+            Rejected::Duplicate("x".into()),
+        ),
     ] {
-        assert!(statement(&jlvm, &c).is_err(), "{what}: natively, no statement");
+        assert_eq!(statement(&jlvm, &c), Err(rejected), "{what}: natively, no statement");
         let run = execute_call(&c).await.unwrap();
         assert_eq!(run.exit_code, 1, "{what}: exit code");
         assert!(run.public_values.is_empty(), "{what}: committed {:?}", run.public_values);

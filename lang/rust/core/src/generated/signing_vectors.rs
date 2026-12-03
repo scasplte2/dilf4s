@@ -283,15 +283,14 @@ impl c::Model for KeyCheck {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["bip39-entropy", "bip39-phrase", "bip39-seed", "word-list", "slip10", "bip32", "bip32-public", "icarus-public"])? {
-            c::Alternative::Text(0) => Ok(Self::Bip39Entropy),
-            c::Alternative::Text(1) => Ok(Self::Bip39Phrase),
-            c::Alternative::Text(2) => Ok(Self::Bip39Seed),
-            c::Alternative::Text(3) => Ok(Self::WordList),
-            c::Alternative::Text(4) => Ok(Self::Slip10),
-            c::Alternative::Text(5) => Ok(Self::Bip32),
-            c::Alternative::Text(6) => Ok(Self::Bip32Public),
-            c::Alternative::Text(7) => Ok(Self::IcarusPublic),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Bip39Entropy),
+            1 => Ok(Self::Bip39Phrase),
+            2 => Ok(Self::Bip39Seed),
+            3 => Ok(Self::WordList),
+            4 => Ok(Self::Slip10),
+            5 => Ok(Self::Bip32),
+            6 => Ok(Self::Bip32Public),
+            _ => Ok(Self::IcarusPublic),
         }
     }
 }
@@ -378,11 +377,10 @@ impl c::Model for KeyDecodingResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["accepted", "InvalidEncoding", "InvalidKey", "BackendFailure"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidEncoding)),
-            c::Alternative::Text(2) => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidKey)),
-            c::Alternative::Text(3) => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::BackendFailure)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Accepted),
+            1 => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidEncoding)),
+            2 => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::InvalidKey)),
+            _ => Ok(Self::CryptoErrorKind(super::crypto_errors::CryptoErrorKind::BackendFailure)),
         }
     }
 }
@@ -420,9 +418,8 @@ impl c::Model for KeyPart {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["signingKey", "verifyingKey"])? {
-            c::Alternative::Text(0) => Ok(Self::SigningKey),
-            c::Alternative::Text(1) => Ok(Self::VerifyingKey),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::SigningKey),
+            _ => Ok(Self::VerifyingKey),
         }
     }
 }
@@ -581,14 +578,13 @@ impl c::Model for PathResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["indices"], &["indices"])], &["missingMaster", "malformed", "leadingZero", "tooManyDigits", "outOfRange", "tooDeep"])? {
-            c::Alternative::Record(0) => <PathIndices as c::Model>::from_value(value).map(Self::PathIndices),
-            c::Alternative::Text(0) => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::MissingMaster)),
-            c::Alternative::Text(1) => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::Malformed)),
-            c::Alternative::Text(2) => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::LeadingZero)),
-            c::Alternative::Text(3) => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::TooManyDigits)),
-            c::Alternative::Text(4) => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::OutOfRange)),
-            c::Alternative::Text(5) => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::TooDeep)),
-            other => Err(c::unknown_alternative(other)),
+            0 => <PathIndices as c::Model>::from_value(value).map(Self::PathIndices),
+            1 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::MissingMaster)),
+            2 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::Malformed)),
+            3 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::LeadingZero)),
+            4 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::TooManyDigits)),
+            5 => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::OutOfRange)),
+            _ => Ok(Self::PathRefusal(super::crypto_errors::PathRefusal::TooDeep)),
         }
     }
 }
@@ -788,8 +784,8 @@ impl c::Model for Slip10Vector {
 ///
 /// A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
 /// recorded as the part refused and its CryptoError kind; a decoded pair verifies ("valid") or not ("invalid").
-/// "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215 and "Ed25519-libsodium" under libsodium's
-/// rule.
+/// "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
+/// verification and "Ed25519-libsodium" under libsodium's rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerificationCase {
     /// The `scheme` entry.
@@ -850,9 +846,8 @@ impl c::Model for VerificationPart {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["verifyingKey", "signature"])? {
-            c::Alternative::Text(0) => Ok(Self::VerifyingKey),
-            c::Alternative::Text(1) => Ok(Self::Signature),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::VerifyingKey),
+            _ => Ok(Self::Signature),
         }
     }
 }
@@ -919,10 +914,9 @@ impl c::Model for VerificationResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["kind", "part"], &["kind", "part"])], &["valid", "invalid"])? {
-            c::Alternative::Record(0) => <VerificationRefusal as c::Model>::from_value(value).map(Self::VerificationRefusal),
-            c::Alternative::Text(0) => Ok(Self::Valid),
-            c::Alternative::Text(1) => Ok(Self::Invalid),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VerificationRefusal as c::Model>::from_value(value).map(Self::VerificationRefusal),
+            1 => Ok(Self::Valid),
+            _ => Ok(Self::Invalid),
         }
     }
 }

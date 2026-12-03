@@ -12,7 +12,7 @@ import { merkle, poseidon, trie, versioned, zk } from "../src/index.js";
 import { WIDTH3 } from "../src/poseidon-constants.js";
 import { Oversized } from "../src/check.js";
 import { TRIE } from "../src/trie-internal.js";
-import { bytes, expectOk, loadVectors } from "./vectors.js";
+import { bytes, expectOk, loadVectors, snapshotBudget } from "./vectors.js";
 
 /** `x` as a `T`, past the types, as a JavaScript caller passes it. */
 const bad = (x: unknown): never => x as never;
@@ -168,8 +168,8 @@ describe("no write to a proof class, its prototype or the package's tables chang
       trie.verify(hashing, mode, new Uint8Array(32), trieProof),
       expectOk(trie.check(hashing, mode, trieRoot, trieProof), "verified").lookup(Uint8Array.of(1)),
       expectOk(trie.check(hashing, mode, trieRoot, trieProof), "verified").lookup(Uint8Array.of(2)),
-      poseidon.verifyInclusion(leaf, poseidonProof, poseidonRoot),
-      poseidon.verifyInclusion(poseidon.Fr.zero, poseidonProof, poseidonRoot),
+      poseidon.verifyInclusion(leaf, poseidonProof, poseidonRoot, 1),
+      poseidon.verifyInclusion(poseidon.Fr.zero, poseidonProof, poseidonRoot, 1),
       expectOk(poseidon.hash([leaf]), "a hash").value,
       vt.checkValue(expectOk(versioned.StateKey.parse("a/b"), "a key"), Value.null),
       zk.groth16.sp1.verifyWith(sp1Key, programVKey, publicValues, proofBytes),
@@ -268,7 +268,7 @@ describe("a refusal the package gives more than one caller cannot change what th
     ["not a trie proof", () => trie.verify(hashing, mode, trieRoot, bad([]))],
     ["not a field element", () => poseidon.compress(bad(1n), leaf)],
     ["not a bigint", () => poseidon.Fr.of(bad(1))],
-    ["not a Poseidon proof", () => poseidon.verifyInclusion(leaf, bad(null), poseidonRoot)],
+    ["not a Poseidon proof", () => poseidon.verifyInclusion(leaf, bad(null), poseidonRoot, 1)],
     ["not a versioned trie", () => versioned.VersionedTrie.prototype.checkValue.call(bad({}), expectOk(versioned.StateKey.parse("a"), "a key"), Value.null)],
     ["not a string", () => versioned.StateKey.parse(bad(1))],
   ];
@@ -327,7 +327,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
       { kind: "state", entries: states[1] },
       { kind: "history", versions: history },
     ];
-    const reader = chunks.reduce((r, c) => expectOk(r.feed(c), "a chunk"), expectOk(versioned.SnapshotReader.start(profile, second), "a reader"));
+    const reader = chunks.reduce((r, c) => expectOk(r.feed(c), "a chunk"), expectOk(versioned.SnapshotReader.start(profile, second, snapshotBudget), "a reader"));
     return { keys, replica, reader };
   }
 
@@ -336,13 +336,13 @@ describe("a populated replica and a finished snapshot reader hold state no calle
   /** The checks, for one profile's replica and reader. */
   function checks<V>(what: string, { keys, replica, reader }: ReturnType<typeof populated<V>>): void {
     it(`${what}: every object reachable from them is frozen`, () => {
-      // a finished snapshot is the one caller's own copy (its arrays and bytes fresh each time), as a result is
-      const reached = reachable([replica, reader]);
+      const reached = reachable([replica, reader, expectOk(reader.finish(), "a verified replica")]);
       expect(reached.filter((o) => !Object.isFrozen(o)).map((o) => Object.prototype.toString.call(o))).toEqual([]);
     });
 
     it(`${what}: changing what they hand out changes nothing they answer`, () => {
-      const probe = (): unknown => [replica.head, replica.root(), keys.map((k) => replica.get(k)), replica.history(), replica.entries(), reader.trusted, reader.finish()];
+      const restored = expectOk(reader.finish(), "a verified replica");
+      const probe = (): unknown => [replica.head, replica.root(), keys.map((k) => replica.get(k)), replica.history(), replica.entries(), reader.trusted, restored.head, restored.entries(), restored.history()];
       const before = structuredClone(probe());
       const flip = (b: unknown): void => {
         if (b instanceof Uint8Array && b.length > 0) b[0] = (b[0] ?? 0) ^ 0xff;
@@ -355,13 +355,13 @@ describe("a populated replica and a finished snapshot reader hold state no calle
       flip(s);
       flip(reader.trusted.stateRoot);
       flip(reader.trusted.version);
-      const snapshot = expectOk(reader.finish(), "a snapshot");
-      flip(snapshot.head.historyRoot);
-      flip(snapshot.history[0]?.[1]);
-      flip(snapshot.history[0]?.[0]);
-      expect(Object.isFrozen(snapshot.entries[0]), "a snapshot's entry").toBe(true);
-      expect(Reflect.set(snapshot.entries[0] ?? [], 1, Value.null), "an entry's value").toBe(false);
+      flip(restored.head?.historyRoot);
+      const [restoredVersion, restoredRoot] = restored.history()[0] ?? [];
+      flip(restoredRoot);
+      flip(restoredVersion);
+      Reflect.set(restored.entries()[0] ?? [], 1, Value.null);
       expect(structuredClone(probe())).toEqual(before);
+      expect(expectOk(reader.finish(), "the reader can finish again").history()).toEqual(restored.history());
     });
   }
 
@@ -370,7 +370,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
     const odd = Uint8Array.of(0, 0, 0, 8);
     Object.defineProperty(odd, Symbol.iterator, { get: () => 123 });
     const { keys, replica, reader } = populated(byBytes, [foreign, odd], 4);
-    const probe = (): unknown => [replica.head, replica.root(), replica.history(), reader.trusted, reader.finish(), keys.map((k) => replica.get(k))];
+    const probe = (): unknown => [replica.head, replica.root(), replica.history(), reader.trusted, expectOk(reader.finish(), "a verified replica").history(), keys.map((k) => replica.get(k))];
     const before = structuredClone(probe());
     foreign[3] = 0x77;
     odd[3] = 0x78;
@@ -378,7 +378,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
     if (head === null) throw new Error("a head");
     head.version[3] = 0x79;
     expect(structuredClone(probe()), "the replica and the reader").toEqual(before);
-    const restored = versioned.Replica.fromSnapshot(byBytes, replica.head ?? head, { head: replica.head ?? head, entries: replica.entries(), history: replica.history() });
+    const restored = versioned.Replica.fromSnapshot(byBytes, replica.head ?? head, { head: replica.head ?? head, entries: replica.entries(), history: replica.history() }, snapshotBudget);
     expect(restored.ok, "the replica restores from what it hands out").toBe(true);
   });
 
@@ -386,7 +386,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
     const huge = new Uint8Array(16 << 20);
     const head = { version: huge, stateRoot: new Uint8Array(32), historyRoot: new Uint8Array(32) };
     const before = process.memoryUsage().arrayBuffers;
-    const reader = versioned.SnapshotReader.start(byBytes, head);
+    const reader = versioned.SnapshotReader.start(byBytes, head, snapshotBudget);
     const delta = expectOk(versioned.Replica.empty(byBytes), "empty").applyDelta({ head, upserts: [], removes: [] });
     expect(process.memoryUsage().arrayBuffers - before, "no copy of the 16 MiB version").toBeLessThan(1 << 20);
     expect(reader.ok, "the reader starts: the version is encoded when the history is read").toBe(true);
@@ -413,7 +413,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
     const delta = expectOk(versioned.Replica.empty(byBytes), "empty").applyDelta({ head: bad(shrinking().head), upserts: [], removes: [] });
     expect(delta, "refused by the length first measured").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: "a version key is 4 bytes, got 1025" } });
     const { head, version } = shrinking();
-    const reader = expectOk(versioned.SnapshotReader.start(byBytes, bad(head)), "a reader");
+    const reader = expectOk(versioned.SnapshotReader.start(byBytes, bad(head), snapshotBudget), "a reader");
     const kept = reader.trusted.version;
     expect(kept, "never the caller's array").not.toBe(version);
     version.set([0, 0, 0, 8]);

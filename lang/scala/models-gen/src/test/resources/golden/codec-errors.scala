@@ -35,6 +35,373 @@ object CanonicalErrorKind {
 }
 
 /**
+ * A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
+ * ("schemaNames") and a family or an enumeration of no cases ("schemaCases") are one in every SDK that can be given
+ * them, refused before the value is read; the rest only TypeScript's and Go's callers can do, as their types do not
+ * rule out every argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+ * or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
+ * decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
+ * is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a
+ * decoder.
+ */
+enum CodecMisuse(val wire: String) {
+  case SchemaFunctions extends CodecMisuse("schemaFunctions")
+  case SchemaIntegerBounds extends CodecMisuse("schemaIntegerBounds")
+  case SchemaSizeBounds extends CodecMisuse("schemaSizeBounds")
+  case SchemaPattern extends CodecMisuse("schemaPattern")
+  case SchemaTextLiteral extends CodecMisuse("schemaTextLiteral")
+  case SchemaIntegerLiteral extends CodecMisuse("schemaIntegerLiteral")
+  case SchemaName extends CodecMisuse("schemaName")
+  case SchemaCases extends CodecMisuse("schemaCases")
+  case SchemaFields extends CodecMisuse("schemaFields")
+  case SchemaNames extends CodecMisuse("schemaNames")
+  case RevokedFunction extends CodecMisuse("revokedFunction")
+  case NotAValue extends CodecMisuse("notAValue")
+  case WeightBudget extends CodecMisuse("weightBudget")
+  case NotAResult extends CodecMisuse("notAResult")
+  case NotACodec extends CodecMisuse("notACodec")
+  case CircularCodec extends CodecMisuse("circularCodec")
+  case NoDecoder extends CodecMisuse("noDecoder")
+}
+
+object CodecMisuse {
+
+  private lazy val byWire = CodecMisuse.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[CodecMisuse] = byWire.get(wire)
+
+  lazy val codec: Codec[CodecMisuse] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[CodecMisuse](v, List(), List(("schemaFunctions", CodecMisuse.SchemaFunctions), ("schemaIntegerBounds", CodecMisuse.SchemaIntegerBounds), ("schemaSizeBounds", CodecMisuse.SchemaSizeBounds), ("schemaPattern", CodecMisuse.SchemaPattern), ("schemaTextLiteral", CodecMisuse.SchemaTextLiteral), ("schemaIntegerLiteral", CodecMisuse.SchemaIntegerLiteral), ("schemaName", CodecMisuse.SchemaName), ("schemaCases", CodecMisuse.SchemaCases), ("schemaFields", CodecMisuse.SchemaFields), ("schemaNames", CodecMisuse.SchemaNames), ("revokedFunction", CodecMisuse.RevokedFunction), ("notAValue", CodecMisuse.NotAValue), ("weightBudget", CodecMisuse.WeightBudget), ("notAResult", CodecMisuse.NotAResult), ("notACodec", CodecMisuse.NotACodec), ("circularCodec", CodecMisuse.CircularCodec), ("noDecoder", CodecMisuse.NoDecoder)))
+  )
+}
+
+enum DecodeReasonKind(val wire: String) {
+  case ExpectedType extends DecodeReasonKind("ExpectedType")
+  case IntegerRange extends DecodeReasonKind("IntegerRange")
+  case ByteLength extends DecodeReasonKind("ByteLength")
+  case TextLength extends DecodeReasonKind("TextLength")
+  case ArrayLength extends DecodeReasonKind("ArrayLength")
+  case MissingKey extends DecodeReasonKind("MissingKey")
+  case UnknownKeys extends DecodeReasonKind("UnknownKeys")
+  case IntegerLiteral extends DecodeReasonKind("IntegerLiteral")
+  case TextLiteral extends DecodeReasonKind("TextLiteral")
+  case PatternMismatch extends DecodeReasonKind("PatternMismatch")
+  case UnknownTextAlternative extends DecodeReasonKind("UnknownTextAlternative")
+  case NoMapAlternative extends DecodeReasonKind("NoMapAlternative")
+  case UnknownEnumInteger extends DecodeReasonKind("UnknownEnumInteger")
+  case InvalidPreview extends DecodeReasonKind("InvalidPreview")
+  case OverWeight extends DecodeReasonKind("OverWeight")
+  case Canonical extends DecodeReasonKind("Canonical")
+  case Misuse extends DecodeReasonKind("Misuse")
+}
+
+object DecodeReasonKind {
+
+  private lazy val byWire = DecodeReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[DecodeReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[DecodeReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[DecodeReasonKind](v, List(), List(("ExpectedType", DecodeReasonKind.ExpectedType), ("IntegerRange", DecodeReasonKind.IntegerRange), ("ByteLength", DecodeReasonKind.ByteLength), ("TextLength", DecodeReasonKind.TextLength), ("ArrayLength", DecodeReasonKind.ArrayLength), ("MissingKey", DecodeReasonKind.MissingKey), ("UnknownKeys", DecodeReasonKind.UnknownKeys), ("IntegerLiteral", DecodeReasonKind.IntegerLiteral), ("TextLiteral", DecodeReasonKind.TextLiteral), ("PatternMismatch", DecodeReasonKind.PatternMismatch), ("UnknownTextAlternative", DecodeReasonKind.UnknownTextAlternative), ("NoMapAlternative", DecodeReasonKind.NoMapAlternative), ("UnknownEnumInteger", DecodeReasonKind.UnknownEnumInteger), ("InvalidPreview", DecodeReasonKind.InvalidPreview), ("OverWeight", DecodeReasonKind.OverWeight), ("Canonical", DecodeReasonKind.Canonical), ("Misuse", DecodeReasonKind.Misuse)))
+  )
+}
+
+enum DecodeRefusalKind(val wire: String) {
+  case Canonical extends DecodeRefusalKind("Canonical")
+  case Decode extends DecodeRefusalKind("Decode")
+}
+
+object DecodeRefusalKind {
+
+  private lazy val byWire = DecodeRefusalKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[DecodeRefusalKind] = byWire.get(wire)
+
+  lazy val codec: Codec[DecodeRefusalKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[DecodeRefusalKind](v, List(), List(("Canonical", DecodeRefusalKind.Canonical), ("Decode", DecodeRefusalKind.Decode)))
+  )
+}
+
+/**
+ * `integer-bound` (`shared/schemas/codec-errors.cddl`): an error family, by kind ([[IntegerBoundKind]]).
+ *
+ * An end of a schema's integer range as a refusal holds it: exactly within 128 bits, which covers every CDDL integer
+ * type, and a wider end by its sign and bit length.
+ */
+sealed trait IntegerBound extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: IntegerBoundKind
+}
+
+object IntegerBound {
+  /**
+   * An end of at most 128 bits.
+   *
+   * @param value The end.
+   */
+  final case class Exact(value: BigInt) extends IntegerBound {
+    def kind: IntegerBoundKind = IntegerBoundKind.Exact
+  }
+
+  /**
+   * An end wider than 128 bits.
+   *
+   * @param negative Whether it is negative.
+   * @param bits Its bit length, past 128.
+   */
+  final case class Wide(negative: Boolean, bits: Long) extends IntegerBound {
+    def kind: IntegerBoundKind = IntegerBoundKind.Wide
+  }
+
+  lazy val codec: Codec[IntegerBound] = Codec(
+    {
+      case a: IntegerBound.Exact =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Exact"),
+          Codec.field("value", Codec.intRange(Some(BigInt("-340282366920938463463374607431768211456")), Some(BigInt("340282366920938463463374607431768211455"))), a.value)
+        ))
+      case a: IntegerBound.Wide =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Wide"),
+          Codec.field("negative", Codec.bool, a.negative),
+          Codec.field("bits", Codec.longIn(129L, 9223372036854775807L), a.bits)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[IntegerBound](
+      "Exact" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[IntegerBound](Set("kind", "value")) { fields$ =>
+          for {
+            value <- fields$.required("value")(using Codec.intRange(Some(BigInt("-340282366920938463463374607431768211456")), Some(BigInt("340282366920938463463374607431768211455"))).decoder)
+          } yield IntegerBound.Exact(value)
+        },
+      "Wide" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[IntegerBound](Set("kind", "negative", "bits")) { fields$ =>
+          for {
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(129L, 9223372036854775807L).decoder)
+          } yield IntegerBound.Wide(negative, bits)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[IntegerBound] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[IntegerBound] = codec.decoder
+}
+
+enum IntegerBoundKind(val wire: String) {
+  case Exact extends IntegerBoundKind("Exact")
+  case Wide extends IntegerBoundKind("Wide")
+}
+
+object IntegerBoundKind {
+
+  private lazy val byWire = IntegerBoundKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[IntegerBoundKind] = byWire.get(wire)
+
+  lazy val codec: Codec[IntegerBoundKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[IntegerBoundKind](v, List(), List(("Exact", IntegerBoundKind.Exact), ("Wide", IntegerBoundKind.Wide)))
+  )
+}
+
+/**
+ * `json-decoder-path` (`shared/schemas/codec-errors.cddl`): an error family, by kind ([[JsonDecoderPathKind]]).
+ *
+ * Where a JSON decoder refused, from the root.
+ */
+sealed trait JsonDecoderPath extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: JsonDecoderPathKind
+}
+
+object JsonDecoderPath {
+  /** The decoder's history names no path from the root. */
+  case object Unnamed extends JsonDecoderPath {
+    def kind: JsonDecoderPathKind = JsonDecoderPathKind.Unnamed
+  }
+
+  /**
+   * A path from the root.
+   *
+   * @param segments Its first 16 steps.
+   * @param depth Its whole number of steps.
+   */
+  final case class Path(segments: Vector[xyz.kd5ujc.models.codec_errors.PathSegment], depth: Long) extends JsonDecoderPath {
+    def kind: JsonDecoderPathKind = JsonDecoderPathKind.Path
+  }
+
+  lazy val codec: Codec[JsonDecoderPath] = Codec(
+    {
+      case JsonDecoderPath.Unnamed =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Unnamed")
+        ))
+      case a: JsonDecoderPath.Path =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Path"),
+          Codec.field("segments", Codec.vector(Codec.defer(xyz.kd5ujc.models.codec_errors.PathSegment.codec), 0, Some(16)), a.segments),
+          Codec.field("depth", Codec.longIn(0L, 9223372036854775807L), a.depth)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JsonDecoderPath](
+      "Unnamed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JsonDecoderPath](Set("kind")) { _ => scala.util.Right(JsonDecoderPath.Unnamed) },
+      "Path" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JsonDecoderPath](Set("kind", "segments", "depth")) { fields$ =>
+          for {
+            segments <- fields$.required("segments")(using Codec.vector(Codec.defer(xyz.kd5ujc.models.codec_errors.PathSegment.codec), 0, Some(16)).decoder)
+            depth <- fields$.required("depth")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield JsonDecoderPath.Path(segments, depth)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[JsonDecoderPath] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[JsonDecoderPath] = codec.decoder
+}
+
+enum JsonDecoderPathKind(val wire: String) {
+  case Unnamed extends JsonDecoderPathKind("Unnamed")
+  case Path extends JsonDecoderPathKind("Path")
+}
+
+object JsonDecoderPathKind {
+
+  private lazy val byWire = JsonDecoderPathKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[JsonDecoderPathKind] = byWire.get(wire)
+
+  lazy val codec: Codec[JsonDecoderPathKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[JsonDecoderPathKind](v, List(), List(("Unnamed", JsonDecoderPathKind.Unnamed), ("Path", JsonDecoderPathKind.Path)))
+  )
+}
+
+/**
+ * `json-decoder-reason` (`shared/schemas/codec-errors.cddl`): an error family, by kind ([[JsonDecoderReasonKind]]).
+ *
+ * Why a JSON decoder (the reference's circe, through CanonicalCirce) refused a value, projected to bounded typed details
+ * (conformance.md section 8).
+ */
+sealed trait JsonDecoderReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: JsonDecoderReasonKind
+}
+
+object JsonDecoderReason {
+  /**
+   * The decoder expected another type.
+   *
+   * @param expected The decoder's own name for the type it expected, previewed.
+   * @param actual The kind of the value it was given.
+   */
+  final case class WrongType(expected: xyz.kd5ujc.core.canonical.Preview, actual: xyz.kd5ujc.models.codec_errors.JsonKind) extends JsonDecoderReason {
+    def kind: JsonDecoderReasonKind = JsonDecoderReasonKind.WrongType
+  }
+
+  /** A required object member was absent: the path names it. */
+  case object MissingField extends JsonDecoderReason {
+    def kind: JsonDecoderReasonKind = JsonDecoderReasonKind.MissingField
+  }
+
+  /**
+   * The decoder's own reason.
+   *
+   * @param reason The reason, previewed.
+   */
+  final case class Custom(reason: xyz.kd5ujc.core.canonical.Preview) extends JsonDecoderReason {
+    def kind: JsonDecoderReasonKind = JsonDecoderReasonKind.Custom
+  }
+
+  lazy val codec: Codec[JsonDecoderReason] = Codec(
+    {
+      case a: JsonDecoderReason.WrongType =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "WrongType"),
+          Codec.field("expected", Codec.preview, a.expected),
+          Codec.field("actual", Codec.defer(xyz.kd5ujc.models.codec_errors.JsonKind.codec), a.actual)
+        ))
+      case JsonDecoderReason.MissingField =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingField")
+        ))
+      case a: JsonDecoderReason.Custom =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Custom"),
+          Codec.field("reason", Codec.preview, a.reason)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JsonDecoderReason](
+      "WrongType" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JsonDecoderReason](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.preview.decoder)
+            actual <- fields$.required("actual")(using Codec.defer(xyz.kd5ujc.models.codec_errors.JsonKind.codec).decoder)
+          } yield JsonDecoderReason.WrongType(expected, actual)
+        },
+      "MissingField" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JsonDecoderReason](Set("kind")) { _ => scala.util.Right(JsonDecoderReason.MissingField) },
+      "Custom" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JsonDecoderReason](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.preview.decoder)
+          } yield JsonDecoderReason.Custom(reason)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[JsonDecoderReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[JsonDecoderReason] = codec.decoder
+}
+
+enum JsonDecoderReasonKind(val wire: String) {
+  case WrongType extends JsonDecoderReasonKind("WrongType")
+  case MissingField extends JsonDecoderReasonKind("MissingField")
+  case Custom extends JsonDecoderReasonKind("Custom")
+}
+
+object JsonDecoderReasonKind {
+
+  private lazy val byWire = JsonDecoderReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[JsonDecoderReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[JsonDecoderReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[JsonDecoderReasonKind](v, List(), List(("WrongType", JsonDecoderReasonKind.WrongType), ("MissingField", JsonDecoderReasonKind.MissingField), ("Custom", JsonDecoderReasonKind.Custom)))
+  )
+}
+
+/**
+ * A JSON value's kind, as a JSON decoder's refusal names the value it was given; each member is named by its rule, so
+ * the kind "string" is the member Text in every SDK.
+ */
+enum JsonKind(val wire: String) {
+  case Null extends JsonKind("null")
+  case Boolean extends JsonKind("boolean")
+  case Number extends JsonKind("number")
+  case Text extends JsonKind("string")
+  case Array extends JsonKind("array")
+  case Object extends JsonKind("object")
+}
+
+object JsonKind {
+
+  private lazy val byWire = JsonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[JsonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[JsonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[JsonKind](v, List(), List(("null", JsonKind.Null), ("boolean", JsonKind.Boolean), ("number", JsonKind.Number), ("string", JsonKind.Text), ("array", JsonKind.Array), ("object", JsonKind.Object)))
+  )
+}
+
+/**
  * The JSON syntax rule that failed: a value, a member name, `:`, `,` or `]`, `,` or `}` expected; content after the
  * top-level value; a string with no closing quote; a control character inside a string; an unknown or truncated escape.
  */
@@ -161,6 +528,51 @@ object NumberBound {
   final case class Exponents(exponents: Long, limit: Long) extends NumberBound {
     def kind: NumberBoundKind = NumberBoundKind.Exponents
   }
+
+  lazy val codec: Codec[NumberBound] = Codec(
+    {
+      case a: NumberBound.Digits =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Digits"),
+          Codec.field("digits", Codec.longIn(0L, 9223372036854775807L), a.digits),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case a: NumberBound.Scale =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Scale"),
+          Codec.field("scale", Codec.intIn(-2147483648, 2147483647), a.scale),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case a: NumberBound.Exponents =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Exponents"),
+          Codec.field("exponents", Codec.longIn(0L, 9223372036854775807L), a.exponents),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[NumberBound](
+      "Digits" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[NumberBound](Set("kind", "digits", "limit")) { fields$ =>
+          for {
+            digits <- fields$.required("digits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield NumberBound.Digits(digits, limit)
+        },
+      "Scale" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[NumberBound](Set("kind", "scale", "limit")) { fields$ =>
+          for {
+            scale <- fields$.required("scale")(using Codec.intIn(-2147483648, 2147483647).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield NumberBound.Scale(scale, limit)
+        },
+      "Exponents" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[NumberBound](Set("kind", "exponents", "limit")) { fields$ =>
+          for {
+            exponents <- fields$.required("exponents")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield NumberBound.Exponents(exponents, limit)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[NumberBound] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[NumberBound] = codec.decoder
 }
 
 enum NumberBoundKind(val wire: String) {
@@ -179,6 +591,341 @@ object NumberBoundKind {
   lazy val codec: Codec[NumberBoundKind] = Codec(
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[NumberBoundKind](v, List(), List(("Digits", NumberBoundKind.Digits), ("Scale", NumberBoundKind.Scale), ("Exponents", NumberBoundKind.Exponents)))
+  )
+}
+
+/**
+ * `path-segment` (`shared/schemas/codec-errors.cddl`): an error family, by kind ([[PathSegmentKind]]).
+ *
+ * One step of a path from the root: a map key, previewed (it may be the caller's), or an array index.
+ */
+sealed trait PathSegment extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: PathSegmentKind
+}
+
+object PathSegment {
+  /**
+   * A map key or JSON object member.
+   *
+   * @param key The key, previewed.
+   */
+  final case class Key(key: xyz.kd5ujc.core.canonical.Preview) extends PathSegment {
+    def kind: PathSegmentKind = PathSegmentKind.Key
+  }
+
+  /**
+   * An array element.
+   *
+   * @param index Its index, from 0.
+   */
+  final case class Index(index: Long) extends PathSegment {
+    def kind: PathSegmentKind = PathSegmentKind.Index
+  }
+
+  lazy val codec: Codec[PathSegment] = Codec(
+    {
+      case a: PathSegment.Key =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Key"),
+          Codec.field("key", Codec.preview, a.key)
+        ))
+      case a: PathSegment.Index =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Index"),
+          Codec.field("index", Codec.longIn(0L, 9223372036854775807L), a.index)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PathSegment](
+      "Key" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PathSegment](Set("kind", "key")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+          } yield PathSegment.Key(key)
+        },
+      "Index" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PathSegment](Set("kind", "index")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PathSegment.Index(index)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[PathSegment] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[PathSegment] = codec.decoder
+}
+
+enum PathSegmentKind(val wire: String) {
+  case Key extends PathSegmentKind("Key")
+  case Index extends PathSegmentKind("Index")
+}
+
+object PathSegmentKind {
+
+  private lazy val byWire = PathSegmentKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[PathSegmentKind] = byWire.get(wire)
+
+  lazy val codec: Codec[PathSegmentKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[PathSegmentKind](v, List(), List(("Key", PathSegmentKind.Key), ("Index", PathSegmentKind.Index)))
+  )
+}
+
+/**
+ * Why a decoded `{"head", "length"}` pair is no preview (conformance.md section 8), checked in this order: a head of
+ * more than 32 code points; a length below the head's UTF-8 length; a head of fewer than 32 code points whose length
+ * says the text was longer (a preview keeps the first 32 code points of a longer text).
+ */
+enum PreviewRefusal(val wire: String) {
+  case HeadTooLong extends PreviewRefusal("headTooLong")
+  case LengthBelowHead extends PreviewRefusal("lengthBelowHead")
+  case HeadNotFull extends PreviewRefusal("headNotFull")
+}
+
+object PreviewRefusal {
+
+  private lazy val byWire = PreviewRefusal.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[PreviewRefusal] = byWire.get(wire)
+
+  lazy val codec: Codec[PreviewRefusal] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[PreviewRefusal](v, List(), List(("headTooLong", PreviewRefusal.HeadTooLong), ("lengthBelowHead", PreviewRefusal.LengthBelowHead), ("headNotFull", PreviewRefusal.HeadNotFull)))
+  )
+}
+
+/**
+ * A `.regexp` pattern of the profile (shared/schemas/README.md): lowercase hex of whole bytes, the same after `0x`, a
+ * decimal without leading zeros, and the versioned trie's state-key grammar.
+ */
+enum ProfilePattern(val wire: String) {
+  case Hex extends ProfilePattern("([0-9a-f]{2})*")
+  case Hex0x extends ProfilePattern("0x([0-9a-f]{2})*")
+  case Decimal extends ProfilePattern("0|[1-9][0-9]*")
+  case StateKey extends ProfilePattern("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*")
+}
+
+object ProfilePattern {
+
+  private lazy val byWire = ProfilePattern.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[ProfilePattern] = byWire.get(wire)
+
+  lazy val codec: Codec[ProfilePattern] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[ProfilePattern](v, List(), List(("([0-9a-f]{2})*", ProfilePattern.Hex), ("0x([0-9a-f]{2})*", ProfilePattern.Hex0x), ("0|[1-9][0-9]*", ProfilePattern.Decimal), ("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*", ProfilePattern.StateKey)))
+  )
+}
+
+/**
+ * `schema-reason` (`shared/schemas/codec-errors.cddl`): an error family, by kind ([[SchemaReasonKind]]).
+ *
+ * Why a typed encoder refused a value outside its schema (TypeMismatch's reason), spelled as decode-reason where it
+ * means the same. The SDKs' argument checks are added with their host types.
+ */
+sealed trait SchemaReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: SchemaReasonKind
+}
+
+object SchemaReason {
+  /**
+   * A decimal scale bound that is not an integer from 0 to the maximum.
+   *
+   * @param actual The bound given.
+   * @param maximum The largest accepted.
+   */
+  final case class ScaleBound(actual: Int, maximum: Int) extends SchemaReason {
+    def kind: SchemaReasonKind = SchemaReasonKind.ScaleBound
+  }
+
+  /**
+   * A JSON decoder refused the value.
+   *
+   * @param reason Why.
+   * @param path Where.
+   */
+  final case class JsonDecoderRefusal(reason: xyz.kd5ujc.models.codec_errors.JsonDecoderReason, path: xyz.kd5ujc.models.codec_errors.JsonDecoderPath) extends SchemaReason {
+    def kind: SchemaReasonKind = SchemaReasonKind.JsonDecoderRefusal
+  }
+
+  /**
+   * An integer outside the schema's range.
+   *
+   * @param bits Its bit length, never its digits.
+   * @param lower The range's lower end, if it has one.
+   * @param upper The range's upper end, if it has one.
+   */
+  final case class IntegerRange(bits: Long, lower: Option[xyz.kd5ujc.models.codec_errors.IntegerBound], upper: Option[xyz.kd5ujc.models.codec_errors.IntegerBound]) extends SchemaReason {
+    def kind: SchemaReasonKind = SchemaReasonKind.IntegerRange
+  }
+
+  /**
+   * A byte string outside the schema's size.
+   *
+   * @param actual Its length in bytes.
+   * @param lower The least length.
+   * @param upper The greatest length, if bounded.
+   */
+  final case class ByteLength(actual: Long, lower: Long, upper: Option[Long]) extends SchemaReason {
+    def kind: SchemaReasonKind = SchemaReasonKind.ByteLength
+  }
+
+  /**
+   * A text outside the schema's size.
+   *
+   * @param actual Its length in UTF-8 bytes.
+   * @param lower The least length.
+   * @param upper The greatest length, if bounded.
+   */
+  final case class TextLength(actual: Long, lower: Long, upper: Option[Long]) extends SchemaReason {
+    def kind: SchemaReasonKind = SchemaReasonKind.TextLength
+  }
+
+  /**
+   * An array outside the schema's size.
+   *
+   * @param actual Its number of elements.
+   * @param lower The least number.
+   * @param upper The greatest number, if bounded.
+   */
+  final case class ArrayLength(actual: Long, lower: Long, upper: Option[Long]) extends SchemaReason {
+    def kind: SchemaReasonKind = SchemaReasonKind.ArrayLength
+  }
+
+  /**
+   * A text that does not match the schema's pattern.
+   *
+   * @param pattern The pattern.
+   */
+  final case class PatternMismatch(pattern: xyz.kd5ujc.models.codec_errors.ProfilePattern) extends SchemaReason {
+    def kind: SchemaReasonKind = SchemaReasonKind.PatternMismatch
+  }
+
+  lazy val codec: Codec[SchemaReason] = Codec(
+    {
+      case a: SchemaReason.ScaleBound =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ScaleBound"),
+          Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual),
+          Codec.field("maximum", Codec.intIn(-2147483648, 2147483647), a.maximum)
+        ))
+      case a: SchemaReason.JsonDecoderRefusal =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "JsonDecoderRefusal"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.codec_errors.JsonDecoderReason.codec), a.reason),
+          Codec.field("path", Codec.defer(xyz.kd5ujc.models.codec_errors.JsonDecoderPath.codec), a.path)
+        ))
+      case a: SchemaReason.IntegerRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IntegerRange"),
+          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits),
+          Codec.optionalField("lower", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.lower),
+          Codec.optionalField("upper", Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec), a.upper)
+        ))
+      case a: SchemaReason.ByteLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ByteLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
+          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+        ))
+      case a: SchemaReason.TextLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TextLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
+          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+        ))
+      case a: SchemaReason.ArrayLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ArrayLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual),
+          Codec.field("lower", Codec.longIn(0L, 9223372036854775807L), a.lower),
+          Codec.optionalField("upper", Codec.longIn(0L, 9223372036854775807L), a.upper)
+        ))
+      case a: SchemaReason.PatternMismatch =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "PatternMismatch"),
+          Codec.field("pattern", Codec.defer(xyz.kd5ujc.models.codec_errors.ProfilePattern.codec), a.pattern)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[SchemaReason](
+      "ScaleBound" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "maximum")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.intIn(-2147483648, 2147483647).decoder)
+            maximum <- fields$.required("maximum")(using Codec.intIn(-2147483648, 2147483647).decoder)
+          } yield SchemaReason.ScaleBound(actual, maximum)
+        },
+      "JsonDecoderRefusal" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "reason", "path")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.codec_errors.JsonDecoderReason.codec).decoder)
+            path <- fields$.required("path")(using Codec.defer(xyz.kd5ujc.models.codec_errors.JsonDecoderPath.codec).decoder)
+          } yield SchemaReason.JsonDecoderRefusal(reason, path)
+        },
+      "IntegerRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "bits", "lower", "upper")) { fields$ =>
+          for {
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.optional("lower")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
+            upper <- fields$.optional("upper")(using Codec.defer(xyz.kd5ujc.models.codec_errors.IntegerBound.codec).decoder)
+          } yield SchemaReason.IntegerRange(bits, lower, upper)
+        },
+      "ByteLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield SchemaReason.ByteLength(actual, lower, upper)
+        },
+      "TextLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield SchemaReason.TextLength(actual, lower, upper)
+        },
+      "ArrayLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "actual", "lower", "upper")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            lower <- fields$.required("lower")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            upper <- fields$.optional("upper")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield SchemaReason.ArrayLength(actual, lower, upper)
+        },
+      "PatternMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[SchemaReason](Set("kind", "pattern")) { fields$ =>
+          for {
+            pattern <- fields$.required("pattern")(using Codec.defer(xyz.kd5ujc.models.codec_errors.ProfilePattern.codec).decoder)
+          } yield SchemaReason.PatternMismatch(pattern)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[SchemaReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[SchemaReason] = codec.decoder
+}
+
+enum SchemaReasonKind(val wire: String) {
+  case ScaleBound extends SchemaReasonKind("ScaleBound")
+  case JsonDecoderRefusal extends SchemaReasonKind("JsonDecoderRefusal")
+  case IntegerRange extends SchemaReasonKind("IntegerRange")
+  case ByteLength extends SchemaReasonKind("ByteLength")
+  case TextLength extends SchemaReasonKind("TextLength")
+  case ArrayLength extends SchemaReasonKind("ArrayLength")
+  case PatternMismatch extends SchemaReasonKind("PatternMismatch")
+}
+
+object SchemaReasonKind {
+
+  private lazy val byWire = SchemaReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[SchemaReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[SchemaReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[SchemaReasonKind](v, List(), List(("ScaleBound", SchemaReasonKind.ScaleBound), ("JsonDecoderRefusal", SchemaReasonKind.JsonDecoderRefusal), ("IntegerRange", SchemaReasonKind.IntegerRange), ("ByteLength", SchemaReasonKind.ByteLength), ("TextLength", SchemaReasonKind.TextLength), ("ArrayLength", SchemaReasonKind.ArrayLength), ("PatternMismatch", SchemaReasonKind.PatternMismatch)))
   )
 }
 
@@ -253,6 +1000,83 @@ object StateKeyError {
   final case class NamespaceFull(namespace: xyz.kd5ujc.core.canonical.Preview) extends StateKeyError {
     def kind: StateKeyErrorKind = StateKeyErrorKind.NamespaceFull
   }
+
+  lazy val codec: Codec[StateKeyError] = Codec(
+    {
+      case StateKeyError.Empty =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Empty")
+        ))
+      case a: StateKeyError.TooLong =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TooLong"),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case StateKeyError.NotUtf8 =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotUtf8")
+        ))
+      case a: StateKeyError.TooManySegments =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TooManySegments"),
+          Codec.field("key", Codec.preview, a.key),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case a: StateKeyError.InvalidSegment =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidSegment"),
+          Codec.field("key", Codec.preview, a.key),
+          Codec.field("segment", Codec.longIn(0L, 9223372036854775807L), a.segment)
+        ))
+      case a: StateKeyError.SegmentTooLong =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SegmentTooLong"),
+          Codec.field("key", Codec.preview, a.key),
+          Codec.field("segment", Codec.longIn(0L, 9223372036854775807L), a.segment),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case a: StateKeyError.NamespaceFull =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NamespaceFull"),
+          Codec.field("namespace", Codec.preview, a.namespace)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[StateKeyError](
+      "Empty" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StateKeyError](Set("kind")) { _ => scala.util.Right(StateKeyError.Empty) },
+      "TooLong" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StateKeyError](Set("kind", "limit")) { fields$ =>
+          for {
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StateKeyError.TooLong(limit)
+        },
+      "NotUtf8" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StateKeyError](Set("kind")) { _ => scala.util.Right(StateKeyError.NotUtf8) },
+      "TooManySegments" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StateKeyError](Set("kind", "key", "limit")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StateKeyError.TooManySegments(key, limit)
+        },
+      "InvalidSegment" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StateKeyError](Set("kind", "key", "segment")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+            segment <- fields$.required("segment")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StateKeyError.InvalidSegment(key, segment)
+        },
+      "SegmentTooLong" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StateKeyError](Set("kind", "key", "segment", "limit")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+            segment <- fields$.required("segment")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield StateKeyError.SegmentTooLong(key, segment, limit)
+        },
+      "NamespaceFull" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[StateKeyError](Set("kind", "namespace")) { fields$ =>
+          for {
+            namespace <- fields$.required("namespace")(using Codec.preview.decoder)
+          } yield StateKeyError.NamespaceFull(namespace)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[StateKeyError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[StateKeyError] = codec.decoder
 }
 
 /** Every kind of StateKeyError, in the family's order. */
@@ -336,6 +1160,65 @@ object UnsupportedItem {
   case object NonTextKey extends UnsupportedItem {
     def kind: UnsupportedItemKind = UnsupportedItemKind.NonTextKey
   }
+
+  lazy val codec: Codec[UnsupportedItem] = Codec(
+    {
+      case a: UnsupportedItem.FloatOrSimple =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "FloatOrSimple"),
+          Codec.field("info", Codec.intIn(0, 255), a.info)
+        ))
+      case a: UnsupportedItem.SimpleValue =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SimpleValue"),
+          Codec.field("value", Codec.intIn(0, 255), a.value)
+        ))
+      case UnsupportedItem.IndefiniteLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IndefiniteLength")
+        ))
+      case a: UnsupportedItem.ReservedInfo =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ReservedInfo"),
+          Codec.field("info", Codec.intIn(0, 255), a.info)
+        ))
+      case a: UnsupportedItem.Tag =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Tag"),
+          Codec.field("tag", Codec.uint, a.tag)
+        ))
+      case UnsupportedItem.NonTextKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NonTextKey")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[UnsupportedItem](
+      "FloatOrSimple" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[UnsupportedItem](Set("kind", "info")) { fields$ =>
+          for {
+            info <- fields$.required("info")(using Codec.intIn(0, 255).decoder)
+          } yield UnsupportedItem.FloatOrSimple(info)
+        },
+      "SimpleValue" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[UnsupportedItem](Set("kind", "value")) { fields$ =>
+          for {
+            value <- fields$.required("value")(using Codec.intIn(0, 255).decoder)
+          } yield UnsupportedItem.SimpleValue(value)
+        },
+      "IndefiniteLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[UnsupportedItem](Set("kind")) { _ => scala.util.Right(UnsupportedItem.IndefiniteLength) },
+      "ReservedInfo" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[UnsupportedItem](Set("kind", "info")) { fields$ =>
+          for {
+            info <- fields$.required("info")(using Codec.intIn(0, 255).decoder)
+          } yield UnsupportedItem.ReservedInfo(info)
+        },
+      "Tag" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[UnsupportedItem](Set("kind", "tag")) { fields$ =>
+          for {
+            tag <- fields$.required("tag")(using Codec.uint.decoder)
+          } yield UnsupportedItem.Tag(tag)
+        },
+      "NonTextKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[UnsupportedItem](Set("kind")) { _ => scala.util.Right(UnsupportedItem.NonTextKey) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[UnsupportedItem] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[UnsupportedItem] = codec.decoder
 }
 
 enum UnsupportedItemKind(val wire: String) {
@@ -357,5 +1240,30 @@ object UnsupportedItemKind {
   lazy val codec: Codec[UnsupportedItemKind] = Codec(
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[UnsupportedItemKind](v, List(), List(("FloatOrSimple", UnsupportedItemKind.FloatOrSimple), ("SimpleValue", UnsupportedItemKind.SimpleValue), ("IndefiniteLength", UnsupportedItemKind.IndefiniteLength), ("ReservedInfo", UnsupportedItemKind.ReservedInfo), ("Tag", UnsupportedItemKind.Tag), ("NonTextKey", UnsupportedItemKind.NonTextKey)))
+  )
+}
+
+/** A canonical value's kind (canonical-encoding.md section 1). */
+enum ValueKind(val wire: String) {
+  case Null extends ValueKind("null")
+  case Bool extends ValueKind("bool")
+  case Int extends ValueKind("int")
+  case Rational extends ValueKind("rational")
+  case Text extends ValueKind("text")
+  case Bytes extends ValueKind("bytes")
+  case Array extends ValueKind("array")
+  case Map extends ValueKind("map")
+}
+
+object ValueKind {
+
+  private lazy val byWire = ValueKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[ValueKind] = byWire.get(wire)
+
+  lazy val codec: Codec[ValueKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[ValueKind](v, List(), List(("null", ValueKind.Null), ("bool", ValueKind.Bool), ("int", ValueKind.Int), ("rational", ValueKind.Rational), ("text", ValueKind.Text), ("bytes", ValueKind.Bytes), ("array", ValueKind.Array), ("map", ValueKind.Map)))
   )
 }

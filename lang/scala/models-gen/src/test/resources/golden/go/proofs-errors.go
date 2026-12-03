@@ -137,6 +137,172 @@ func (e MerkleErrorTooLarge) Error() string {
 	return fmt.Sprintf("TooLarge (limit: %v)", e.Limit)
 }
 
+// EncodeMerkleError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of MerkleError held by value, is a TypeMismatch.
+func EncodeMerkleError(x MerkleError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case MerkleErrorIndexOutOfRange:
+		f0, err := core.EncodeLiteralText("IndexOutOfRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeMerklePosition(e.Index, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeMerklePosition(e.Size, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("index", f1), core.Req("size", f2))
+	case MerkleErrorInvalidSizes:
+		f0, err := core.EncodeLiteralText("InvalidSizes", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeMerklePosition(e.OldSize, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeMerklePosition(e.NewSize, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("oldSize", f1), core.Req("newSize", f2))
+	case MerkleErrorInvalidProof:
+		f0, err := core.EncodeLiteralText("InvalidProof", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case MerkleErrorRootMismatch:
+		f0, err := core.EncodeLiteralText("RootMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Computed, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("computed", f2))
+	case MerkleErrorEncoding:
+		f0, err := core.EncodeLiteralText("Encoding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case MerkleErrorTooLarge:
+		f0, err := core.EncodeLiteralText("TooLarge", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("limit", f1))
+	}
+	return core.Value{}, core.NoAlternative("MerkleError")
+}
+
+// DecodeMerkleError is the MerkleError that v is, by its "kind" first.
+func DecodeMerkleError(v core.Value) (MerkleError, error) {
+	i, err := core.KindOf(v, []string{"IndexOutOfRange", "InvalidSizes", "InvalidProof", "RootMismatch", "Encoding", "TooLarge"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "index", "size")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "index", DecodeMerklePosition)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "size", DecodeMerklePosition)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleErrorIndexOutOfRange{Index: f0, Size: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "oldSize", "newSize")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "oldSize", DecodeMerklePosition)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "newSize", DecodeMerklePosition)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleErrorInvalidSizes{OldSize: f0, NewSize: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleErrorInvalidProof{Reason: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "expected", "computed")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "computed", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleErrorRootMismatch{Expected: f0, Computed: f1}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleErrorEncoding{Reason: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleErrorTooLarge{Limit: f0}, nil
+	}
+}
+
 // MerkleErrorKind is `merkle-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of MerkleError, in the family's order.
@@ -249,6 +415,76 @@ func (PoseidonErrorNonCanonical) isPoseidonError() {}
 // Error is the kind and its fields.
 func (e PoseidonErrorNonCanonical) Error() string {
 	return fmt.Sprintf("NonCanonical (bits: %v)", e.Bits)
+}
+
+// EncodePoseidonError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of PoseidonError held by value, is a TypeMismatch.
+func EncodePoseidonError(x PoseidonError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case PoseidonErrorInputCount:
+		f0, err := core.EncodeLiteralText("InputCount", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Count, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Max, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("count", f1), core.Req("max", f2))
+	case PoseidonErrorNonCanonical:
+		f0, err := core.EncodeLiteralText("NonCanonical", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("bits", f1))
+	}
+	return core.Value{}, core.NoAlternative("PoseidonError")
+}
+
+// DecodePoseidonError is the PoseidonError that v is, by its "kind" first.
+func DecodePoseidonError(v core.Value) (PoseidonError, error) {
+	i, err := core.KindOf(v, []string{"InputCount", "NonCanonical"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "count", "max")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "count", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "max", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonErrorInputCount{Count: f0, Max: f1}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "bits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "bits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonErrorNonCanonical{Bits: f0}, nil
+	}
 }
 
 // PoseidonErrorKind is `poseidon-error-kind` (shared/schemas/proofs-errors.cddl).
@@ -371,6 +607,165 @@ func (e PoseidonMerkleErrorEncoding) Error() string {
 	return fmt.Sprintf("Encoding (reason: %v)", e.Reason)
 }
 
+// A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
+type PoseidonMerkleErrorDepthMismatch struct {
+	// The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+	Expected uint64
+
+	// The proof's number of siblings: normative.
+	Actual uint64
+}
+
+// Kind is PoseidonMerkleErrorKindDepthMismatch.
+func (PoseidonMerkleErrorDepthMismatch) Kind() PoseidonMerkleErrorKind {
+	return PoseidonMerkleErrorKindDepthMismatch
+}
+
+func (PoseidonMerkleErrorDepthMismatch) isPoseidonMerkleError() {}
+
+// Error is the kind and its fields.
+func (e PoseidonMerkleErrorDepthMismatch) Error() string {
+	return fmt.Sprintf("DepthMismatch (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// EncodePoseidonMerkleError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of PoseidonMerkleError held by value, is a TypeMismatch.
+func EncodePoseidonMerkleError(x PoseidonMerkleError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case PoseidonMerkleErrorPosition:
+		f0, err := core.EncodeLiteralText("Position", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.PositionBits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("positionBits", f1), core.Req("depth", f2))
+	case PoseidonMerkleErrorDepth:
+		f0, err := core.EncodeLiteralText("Depth", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("depth", f1))
+	case PoseidonMerkleErrorOccupiedPosition:
+		f0, err := core.EncodeLiteralText("OccupiedPosition", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.PositionBits, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("positionBits", f1))
+	case PoseidonMerkleErrorEncoding:
+		f0, err := core.EncodeLiteralText("Encoding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case PoseidonMerkleErrorDepthMismatch:
+		f0, err := core.EncodeLiteralText("DepthMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("actual", f2))
+	}
+	return core.Value{}, core.NoAlternative("PoseidonMerkleError")
+}
+
+// DecodePoseidonMerkleError is the PoseidonMerkleError that v is, by its "kind" first.
+func DecodePoseidonMerkleError(v core.Value) (PoseidonMerkleError, error) {
+	i, err := core.KindOf(v, []string{"Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "positionBits", "depth")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonMerkleErrorPosition{PositionBits: f0, Depth: f1}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "depth")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "depth", core.Int64In{Lo: -9223372036854775808, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonMerkleErrorDepth{Depth: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "positionBits")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "positionBits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonMerkleErrorOccupiedPosition{PositionBits: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonMerkleErrorEncoding{Reason: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return PoseidonMerkleErrorDepthMismatch{Expected: f0, Actual: f1}, nil
+	}
+}
+
 // PoseidonMerkleErrorKind is `poseidon-merkle-error-kind` (shared/schemas/proofs-errors.cddl).
 //
 // Every kind of PoseidonMerkleError, in the family's order.
@@ -388,10 +783,13 @@ const PoseidonMerkleErrorKindOccupiedPosition PoseidonMerkleErrorKind = "Occupie
 // PoseidonMerkleErrorKindEncoding is the text "Encoding".
 const PoseidonMerkleErrorKindEncoding PoseidonMerkleErrorKind = "Encoding"
 
+// PoseidonMerkleErrorKindDepthMismatch is the text "DepthMismatch".
+const PoseidonMerkleErrorKindDepthMismatch PoseidonMerkleErrorKind = "DepthMismatch"
+
 // Valid reports whether x is a member of PoseidonMerkleErrorKind.
 func (x PoseidonMerkleErrorKind) Valid() bool {
 	switch x {
-	case PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding:
+	case PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding, PoseidonMerkleErrorKindDepthMismatch:
 		return true
 	}
 	return false
@@ -399,7 +797,7 @@ func (x PoseidonMerkleErrorKind) Valid() bool {
 
 // AllPoseidonMerkleErrorKind is every member of PoseidonMerkleErrorKind, in schema order: a fresh slice.
 func AllPoseidonMerkleErrorKind() []PoseidonMerkleErrorKind {
-	return []PoseidonMerkleErrorKind{PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding}
+	return []PoseidonMerkleErrorKind{PoseidonMerkleErrorKindPosition, PoseidonMerkleErrorKindDepth, PoseidonMerkleErrorKindOccupiedPosition, PoseidonMerkleErrorKindEncoding, PoseidonMerkleErrorKindDepthMismatch}
 }
 
 // EncodePoseidonMerkleErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -569,6 +967,196 @@ func (TrieErrorTooLarge) isTrieError() {}
 // Error is the kind and its fields.
 func (e TrieErrorTooLarge) Error() string {
 	return fmt.Sprintf("TooLarge (limit: %v)", e.Limit)
+}
+
+// EncodeTrieError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of TrieError held by value, is a TypeMismatch.
+func EncodeTrieError(x TrieError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case TrieErrorInvalidKey:
+		f0, err := core.EncodeLiteralText("InvalidKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case TrieErrorMissingNode:
+		f0, err := core.EncodeLiteralText("MissingNode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Hash, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("hash", f1))
+	case TrieErrorInvalidNode:
+		f0, err := core.EncodeLiteralText("InvalidNode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case TrieErrorInvalidProof:
+		f0, err := core.EncodeLiteralText("InvalidProof", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case TrieErrorRootMismatch:
+		f0, err := core.EncodeLiteralText("RootMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Computed, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("computed", f2))
+	case TrieErrorEncoding:
+		f0, err := core.EncodeLiteralText("Encoding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case TrieErrorNotCovered:
+		f0, err := core.EncodeLiteralText("NotCovered", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1))
+	case TrieErrorTooLarge:
+		f0, err := core.EncodeLiteralText("TooLarge", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("limit", f1))
+	}
+	return core.Value{}, core.NoAlternative("TrieError")
+}
+
+// DecodeTrieError is the TrieError that v is, by its "kind" first.
+func DecodeTrieError(v core.Value) (TrieError, error) {
+	i, err := core.KindOf(v, []string{"InvalidKey", "MissingNode", "InvalidNode", "InvalidProof", "RootMismatch", "Encoding", "NotCovered", "TooLarge"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorInvalidKey{Reason: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "hash")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "hash", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorMissingNode{Hash: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorInvalidNode{Reason: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorInvalidProof{Reason: f0}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "expected", "computed")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "computed", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorRootMismatch{Expected: f0, Computed: f1}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorEncoding{Reason: f0}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "what")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorNotCovered{What: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return TrieErrorTooLarge{Limit: f0}, nil
+	}
 }
 
 // TrieErrorKind is `trie-error-kind` (shared/schemas/proofs-errors.cddl).
@@ -956,6 +1544,375 @@ func (e VersionedTrieErrorTrie) Error() string {
 // Unwrap is the error this one wraps.
 func (e VersionedTrieErrorTrie) Unwrap() error {
 	return e.Err
+}
+
+// EncodeVersionedTrieError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of VersionedTrieError held by value, is a TypeMismatch.
+func EncodeVersionedTrieError(x VersionedTrieError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case VersionedTrieErrorKey:
+		f0, err := core.EncodeLiteralText("Key", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeStateKeyError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case VersionedTrieErrorInvalidVersion:
+		f0, err := core.EncodeLiteralText("InvalidVersion", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case VersionedTrieErrorEmpty:
+		f0, err := core.EncodeLiteralText("Empty", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case VersionedTrieErrorVersionNotIncreasing:
+		f0, err := core.EncodeLiteralText("VersionNotIncreasing", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Head, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := EncodeVersionKeyHex(e.Next, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("head", f1), core.Req("next", f2))
+	case VersionedTrieErrorVersionConflict:
+		f0, err := core.EncodeLiteralText("VersionConflict", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeOptional(e.Expected, inner, EncodeVersionKeyHex)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeOptional(e.Actual, inner, EncodeVersionKeyHex)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Opt("expected", f1), core.Opt("actual", f2))
+	case VersionedTrieErrorCommitRewrite:
+		f0, err := core.EncodeLiteralText("CommitRewrite", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	case VersionedTrieErrorNotRetained:
+		f0, err := core.EncodeLiteralText("NotRetained", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	case VersionedTrieErrorUnknownVersion:
+		f0, err := core.EncodeLiteralText("UnknownVersion", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVersionKeyHex(e.Version, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("version", f1))
+	case VersionedTrieErrorRootMismatch:
+		f0, err := core.EncodeLiteralText("RootMismatch", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeVtRootComponent(e.Component, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.EncodeText(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.EncodeText(e.Computed, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("component", f1), core.Req("expected", f2), core.Req("computed", f3))
+	case VersionedTrieErrorNotCovered:
+		f0, err := core.EncodeLiteralText("NotCovered", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1))
+	case VersionedTrieErrorMalformed:
+		f0, err := core.EncodeLiteralText("Malformed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.Reason, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+	case VersionedTrieErrorTooLarge:
+		f0, err := core.EncodeLiteralText("TooLarge", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("limit", f2))
+	case VersionedTrieErrorTooDeep:
+		f0, err := core.EncodeLiteralText("TooDeep", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeText(e.What, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Depth, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f3, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("depth", f2), core.Req("limit", f3))
+	case VersionedTrieErrorStore:
+		f0, err := core.EncodeLiteralText("Store", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := storeerrors.EncodeStoreError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	case VersionedTrieErrorTrie:
+		f0, err := core.EncodeLiteralText("Trie", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeTrieError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	}
+	return core.Value{}, core.NoAlternative("VersionedTrieError")
+}
+
+// DecodeVersionedTrieError is the VersionedTrieError that v is, by its "kind" first.
+func DecodeVersionedTrieError(v core.Value) (VersionedTrieError, error) {
+	i, err := core.KindOf(v, []string{"Key", "InvalidVersion", "Empty", "VersionNotIncreasing", "VersionConflict", "CommitRewrite", "NotRetained", "UnknownVersion", "RootMismatch", "NotCovered", "Malformed", "TooLarge", "TooDeep", "Store", "Trie"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", core.DecodeStateKeyError)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorKey{Err: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorInvalidVersion{Reason: f0}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorEmpty{}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "head", "next")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "head", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "next", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorVersionNotIncreasing{Head: f0, Next: f1}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.OptionalField(f, "expected", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.OptionalField(f, "actual", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorVersionConflict{Expected: f0, Actual: f1}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorCommitRewrite{Version: f0}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorNotRetained{Version: f0}, nil
+	case 7:
+		f, err := core.RecordFields(v, "kind", "version")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "version", DecodeVersionKeyHex)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorUnknownVersion{Version: f0}, nil
+	case 8:
+		f, err := core.RecordFields(v, "kind", "component", "expected", "computed")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "component", DecodeVtRootComponent)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "expected", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "computed", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorRootMismatch{Component: f0, Expected: f1, Computed: f2}, nil
+	case 9:
+		f, err := core.RecordFields(v, "kind", "what")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorNotCovered{What: f0}, nil
+	case 10:
+		f, err := core.RecordFields(v, "kind", "reason")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "reason", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorMalformed{Reason: f0}, nil
+	case 11:
+		f, err := core.RecordFields(v, "kind", "what", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorTooLarge{What: f0, Limit: f1}, nil
+	case 12:
+		f, err := core.RecordFields(v, "kind", "what", "depth", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "what", core.DecodeText)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "depth", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := core.Required(f, "limit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorTooDeep{What: f0, Depth: f1, Limit: f2}, nil
+	case 13:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", storeerrors.DecodeStoreError)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorStore{Err: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", DecodeTrieError)
+		if err != nil {
+			return nil, err
+		}
+		return VersionedTrieErrorTrie{Err: f0}, nil
+	}
 }
 
 // VersionedTrieErrorKind is `versioned-trie-error-kind` (shared/schemas/proofs-errors.cddl).

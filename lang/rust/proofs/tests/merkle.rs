@@ -323,3 +323,32 @@ fn constructors_refuse_sizes_past_2_63_minus_1() {
     assert!(InclusionProof::<H>::new(max - 1, max, Vec::new()).unwrap().to_value().is_ok());
     assert!(ConsistencyProof::<H>::new(max, max, Vec::new()).unwrap().to_value().is_ok());
 }
+
+/// Cheap checks first: a head's size past the tree-index range is refused before the proof is decoded, as every SDK does.
+#[test]
+fn consistency_heads_are_checked_before_the_proof() {
+    let tagged = Tagged::<H>::new();
+    let root = merkle::root(&tagged, &[]);
+    let wide = TreeHead { root: root.clone(), size: 1 << 63 };
+    let empty = TreeHead { root, size: 0 };
+    // a proof of sizes 0 to 0 that decodes, one with sizes 3 to 1 (InvalidSizes, were it decoded first), and one that
+    // does not decode: the head answers first each time
+    let p = ConsistencyProof::<H>::new(0, 0, vec![]).unwrap().to_value().unwrap();
+    let backwards = Value::map([
+        (String::from("old"), Value::int(3)),
+        (String::from("new"), Value::int(1)),
+        (String::from("path"), Value::array(vec![]).unwrap()),
+    ])
+    .unwrap();
+    assert_eq!(
+        merkle_consistency_verify(&tagged, &empty, &empty, &backwards),
+        Err(MerkleError::InvalidSizes { old_size: 3, new_size: 1 }),
+        "the backwards proof, with heads in range"
+    );
+    for proof in [&p, &backwards, &Value::int(1)] {
+        let old = merkle_consistency_verify(&tagged, &wide, &empty, proof).unwrap_err();
+        assert_eq!(old.kind(), MerkleErrorKind::Encoding, "the old head: {old:?}");
+        let new = merkle_consistency_verify(&tagged, &empty, &wide, proof).unwrap_err();
+        assert_eq!(new.kind(), MerkleErrorKind::Encoding, "the new head: {new:?}");
+    }
+}

@@ -18,7 +18,7 @@ import weaver.SimpleIOSuite
 
 /** The Java records render the native proof errors' typed reasons only at this boundary, kind for kind. */
 object ProofErrorAdapterSuite extends SimpleIOSuite {
-  private val short = HashError.InvalidLength("SHA-256", 32L, 31L)
+  private val short = HashError.InvalidLength(xyz.kd5ujc.core.hash.HashAlgorithm.Sha256, 32L, 31L)
   private val missing = DecodeFailure(Nil, DecodeReason.MissingKey(Preview.of("index")))
 
   pureTest("every Merkle case maps to its Java record, roots as hex") {
@@ -29,12 +29,13 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       new JMerkle.InvalidProof("path is too short for the tree size"),
       MerkleError.RootMismatch(ByteVector(0x01), ByteVector(0xab)) -> new JMerkle.RootMismatch("01", "ab"),
       MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(MerkleError.DigestSubject.OldRoot, short)) ->
-      new JMerkle.Encoding("old root: InvalidLength(SHA-256,32,31)"),
+      new JMerkle.Encoding("old root: InvalidLength(Sha256,32,31)"),
       MerkleError.TooLarge(16777216L) -> new JMerkle.TooLarge(16777216L)
     )
     expect
       .same(MerkleErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.merkleError(c._1))))
+      .and(expect.same(JMerkle.Kind.values.toVector.filterNot(_ == JMerkle.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   pureTest("every trie case maps to its Java record, digests as hex and queries by their label") {
@@ -56,6 +57,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     expect
       .same(TrieErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.trieError(c._1))))
+      .and(expect.same(JTrie.Kind.values.toVector.filterNot(_ == JTrie.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
   pureTest("every Poseidon Merkle case maps to its Java record") {
@@ -65,11 +67,15 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       PoseidonMerkleError.OccupiedPosition(3L) -> new JPoseidonMerkle.OccupiedPosition(3L),
       PoseidonMerkleError.Encoding(
         PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(254L))
-      ) -> new JPoseidonMerkle.Encoding("the root is outside [0, r) (254 bits)")
+      )                                          -> new JPoseidonMerkle.Encoding("the root is outside [0, r) (254 bits)"),
+      PoseidonMerkleError.DepthMismatch(16L, 1L) -> new JPoseidonMerkle.DepthMismatch(16L, 1L)
     )
     expect
       .same(PoseidonMerkleErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.poseidonMerkleError(c._1))))
+      .and(
+        expect.same(JPoseidonMerkle.Kind.values.toVector.filterNot(_ == JPoseidonMerkle.Kind.TYPE_MISMATCH), cases.map(_._2.kind))
+      )
   }
 
   /** A list whose elements past the first must never be read: reading one stops the test with that index. */
@@ -87,12 +93,12 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     val entry: java.util.Map.Entry[Array[Byte], Array[Byte]] = new java.util.AbstractMap.SimpleEntry(Array[Byte](0), new Array[Byte](31))
     expect
       .same(
-        Some(new JMerkle.Encoding("leaf hash 0: InvalidLength(SHA-256,32,31)")),
+        Some(new JMerkle.Encoding("leaf hash 0: InvalidLength(Sha256,32,31)")),
         err(Proofs.merkleRoot(true, Algorithm.SHA_256, onlyFirst(new Array[Byte](31))))
       )
       .and(
         expect.same(
-          Some(new JTrie.Encoding("value hash 0: InvalidLength(SHA-256,32,31)")),
+          Some(new JTrie.Encoding("value hash 0: InvalidLength(Sha256,32,31)")),
           err(Proofs.trieRoot(Algorithm.SHA_256, KeyMode.fixed(1).toOption.get, onlyFirst(entry)))
         )
       )
@@ -104,7 +110,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       case _                   => None
     }
     val fixed1 = KeyMode.fixed(1).toOption.get
-    val refused = Some(new JTrie.Encoding("root: InvalidLength(SHA-256,32,33)"))
+    val refused = Some(new JTrie.Encoding("root: InvalidLength(Sha256,32,33)"))
     val proof = xyz.kd5ujc.core.canonical.CanonicalValue.EmptyMap
     expect
       .same(
@@ -132,8 +138,8 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       case _                             => None
     }
     expect
-      .same(Some(new JMerkle.Encoding("head.root: InvalidLength(SHA-256,32,31)")), verify(new Array[Byte](31)))
-      .and(expect.same(Some(new JMerkle.Encoding("head.root: InvalidLength(SHA-256,32,33)")), verify(new Array[Byte](33))))
+      .same(Some(new JMerkle.Encoding("head.root: InvalidLength(Sha256,32,31)")), verify(new Array[Byte](31)))
+      .and(expect.same(Some(new JMerkle.Encoding("head.root: InvalidLength(Sha256,32,33)")), verify(new Array[Byte](33))))
   }
 
   pureTest("the Java API's own arguments are named by their typed subjects") {
@@ -160,20 +166,48 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
             Proofs.poseidonVerifyInclusion(
               BigInteger.valueOf(-2),
               new Poseidon.MerkleProof(BigInteger.ZERO, List(BigInteger.ZERO).asJava),
-              BigInteger.ZERO
+              BigInteger.ZERO,
+              1
             )
           )
         )
       )
       .and(
         expect.same(
-          Some(new JMerkle.Encoding("root: InvalidLength(SHA-256,32,31)")),
+          // the verifier's depth is checked before the leaf is read, and the path's length before a sibling
+          Some(new JPoseidonMerkle.Depth(0L)),
+          err(
+            Proofs.poseidonVerifyInclusion(
+              BigInteger.valueOf(-2),
+              new Poseidon.MerkleProof(BigInteger.ZERO, List(BigInteger.ZERO).asJava),
+              BigInteger.ZERO,
+              0
+            )
+          )
+        )
+      )
+      .and(
+        expect.same(
+          Some(new JPoseidonMerkle.DepthMismatch(2L, 1L)),
+          err(
+            Proofs.poseidonVerifyInclusion(
+              BigInteger.ZERO,
+              new Poseidon.MerkleProof(BigInteger.valueOf(5), List(BigInteger.valueOf(-1)).asJava),
+              BigInteger.ZERO,
+              2
+            )
+          )
+        )
+      )
+      .and(
+        expect.same(
+          Some(new JMerkle.Encoding("root: InvalidLength(Sha256,32,31)")),
           err(Proofs.verifyInclusion(true, Algorithm.SHA_256, new Array[Byte](31), new Array[Byte](32), inclusion))
         )
       )
       .and(
         expect.same(
-          Some(new JMerkle.Encoding("leaf hash 1: InvalidLength(SHA-256,32,31)")),
+          Some(new JMerkle.Encoding("leaf hash 1: InvalidLength(Sha256,32,31)")),
           err(Proofs.merkleRoot(true, Algorithm.SHA_256, List(new Array[Byte](32), new Array[Byte](31)).asJava))
         )
       )

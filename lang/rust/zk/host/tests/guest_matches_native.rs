@@ -92,8 +92,8 @@ async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode],
     assert!(failures.is_empty(), "{family}: {} failures:\n{}", failures.len(), failures.join("\n"));
 }
 
-fn scheme(names: &'static [&'static str]) -> impl Fn(&str) -> bool {
-    move |s| names.contains(&s)
+fn scheme(kinds: &'static [VectorScheme]) -> impl Fn(&str) -> bool {
+    move |s| kinds.contains(&VectorScheme::from_name(s))
 }
 
 /// `signing_v1.json`, decoded into its generated type.
@@ -107,6 +107,7 @@ fn signing_vectors() -> SigningVectors {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VectorScheme {
     Ed25519,
+    Ed25519Strict,
     Ed25519Libsodium,
     P256Ecdsa,
     Secp256k1Ecdsa,
@@ -121,6 +122,7 @@ impl VectorScheme {
     fn from_name(name: &str) -> Self {
         match name {
             "Ed25519" => Self::Ed25519,
+            "Ed25519-strict" => Self::Ed25519Strict,
             "Ed25519-libsodium" => Self::Ed25519Libsodium,
             "P-256-ECDSA" => Self::P256Ecdsa,
             "secp256k1-ECDSA" => Self::Secp256k1Ecdsa,
@@ -132,10 +134,10 @@ impl VectorScheme {
         }
     }
 
-    /// Whether the scheme verifies Ed25519 signatures, under either rule.
+    /// Whether the scheme verifies Ed25519 signatures, under any of the three rules.
     fn is_ed25519(self) -> bool {
         match self {
-            Self::Ed25519 | Self::Ed25519Libsodium => true,
+            Self::Ed25519 | Self::Ed25519Strict | Self::Ed25519Libsodium => true,
             Self::P256Ecdsa
             | Self::Secp256k1Ecdsa
             | Self::Bip340
@@ -157,36 +159,49 @@ async fn ed25519() {
         .filter(|s| VectorScheme::from_name(&s.scheme).is_ed25519())
         .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
         .collect();
-    assert_eq!(rows, 410, "ed25519: verification rows under the two rules");
+    assert_eq!(rows, 627, "ed25519: verification rows under the three rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
-    let keep = scheme(&["Ed25519", "Ed25519-libsodium"]);
-    let cases = vectors::signatures(keep).unwrap();
-    assert_eq!(cases.len(), 419, "ed25519: every verification row and committed signature is a case");
+    let cases = vectors::signatures(|s: &str| VectorScheme::from_name(s).is_ed25519()).unwrap();
+    assert_eq!(cases.len(), 636, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
 #[tokio::test]
 async fn ristretto255() {
-    let cases = vectors::signatures(scheme(&["ristretto255-Schnorr"])).unwrap();
+    let v = signing_vectors();
+    let ristretto = |s: &str| matches!(VectorScheme::from_name(s), VectorScheme::Ristretto255Schnorr);
+    let rows = v.verification.iter().filter(|c| ristretto(&c.scheme)).count();
+    let committed: Vec<usize> = v
+        .signing
+        .iter()
+        .filter(|s| ristretto(&s.scheme))
+        .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
+        .collect();
+    assert_eq!(rows, 8, "ristretto255: verification rows, the hedged and legacy nonces among them");
+    assert_eq!(committed, [3, 3, 3], "ristretto255: committed signatures per key");
+    let cases = vectors::signatures(ristretto).unwrap();
+    assert_eq!(cases.len(), 17, "ristretto255: every verification row and committed signature is a case");
     check("ristretto255", cases, &[SyscallCode::ED_ADD]).await;
 }
 
 #[tokio::test]
 async fn secp256k1() {
-    let cases = vectors::signatures(scheme(&["secp256k1-ECDSA", "BIP-340", "secp256k1-tagged-Schnorr"])).unwrap();
+    let cases =
+        vectors::signatures(scheme(&[VectorScheme::Secp256k1Ecdsa, VectorScheme::Bip340, VectorScheme::TaggedSchnorr]))
+            .unwrap();
     check("secp256k1", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE, SyscallCode::SHA_COMPRESS])
         .await;
 }
 
 #[tokio::test]
 async fn p256() {
-    let cases = vectors::signatures(scheme(&["P-256-ECDSA"])).unwrap();
+    let cases = vectors::signatures(scheme(&[VectorScheme::P256Ecdsa])).unwrap();
     check("p256", cases, &[SyscallCode::SECP256R1_ADD, SyscallCode::SECP256R1_DOUBLE]).await;
 }
 
 #[tokio::test]
 async fn bls() {
-    let cases = vectors::signatures(scheme(&["BLS12-381-PoP"])).unwrap();
+    let cases = vectors::signatures(scheme(&[VectorScheme::BlsPop])).unwrap();
     check("bls", cases, &[SyscallCode::BLS12381_FP_MUL, SyscallCode::BLS12381_FP2_MUL]).await;
 }
 
@@ -295,6 +310,7 @@ const fn gives(op: JlvmOp) -> Gives {
         | JlvmOp::EndsWith
         | JlvmOp::Has
         | JlvmOp::Ed25519Verify
+        | JlvmOp::Ed25519VerifyStrict
         | JlvmOp::Secp256k1Verify
         | JlvmOp::Bip340Verify
         | JlvmOp::BlsVerify
@@ -405,7 +421,7 @@ const fn patched(op: JlvmOp) -> Patched {
         JlvmOp::Ecrecover => {
             Patched::Calls(&[SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE, SyscallCode::KECCAK_PERMUTE])
         }
-        JlvmOp::Ed25519Verify | JlvmOp::EcvrfVerify => Patched::Calls(&[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]),
+        JlvmOp::Ed25519Verify | JlvmOp::Ed25519VerifyStrict | JlvmOp::EcvrfVerify => Patched::Calls(&[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]),
         JlvmOp::BlsVerify | JlvmOp::BlsAggregateVerify => {
             Patched::Calls(&[SyscallCode::BLS12381_FP_MUL, SyscallCode::BLS12381_FP2_MUL])
         }
@@ -573,8 +589,8 @@ fn the_jlvm_sample_keeps_every_warning_row() {
             _ => None,
         })
         .collect();
-    assert_eq!(warnings.len(), 7, "every warning-bearing row is executed");
-    assert_eq!(warnings.iter().map(|w| w.len()).sum::<usize>(), 71, "all warning entries are checked");
+    assert_eq!(warnings.len(), 8, "every warning-bearing row is executed");
+    assert_eq!(warnings.iter().map(|w| w.len()).sum::<usize>(), 72, "all warning entries are checked");
 }
 
 #[test]
@@ -632,7 +648,8 @@ fn the_selector_reads_operations_not_names() {
             }
         }
     }
-    assert!(pairs >= 10, "only {pairs} operations' names are inside another's");
+    // 43 pairs, among them `if` in `ed25519_verify_strict` and `ed25519_verify` in `ed25519_verify_strict`
+    assert_eq!(pairs, 43, "operations' names inside another's");
     for (alias, op) in
         [("getKey", JlvmOp::Get), ("setKey", JlvmOp::Set), ("deleteKey", JlvmOp::Unset), ("size", JlvmOp::Length)]
     {

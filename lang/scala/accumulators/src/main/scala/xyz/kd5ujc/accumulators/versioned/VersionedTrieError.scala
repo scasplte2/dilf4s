@@ -110,12 +110,19 @@ enum LimitSubject {
   case Proof, Delta, SnapshotChunk, ValueCommitment
   case StateValue(key: Preview)
 
+  /**
+   * A snapshot chunk that would take a reader's total over its budget (§7): the limit is the budget's, and `reached`
+   * the exact total the chunk would reach. Only the limit crosses the wire.
+   */
+  case SnapshotTotal(resource: SnapshotResource, reached: Long)
+
   def message: String = this match {
-    case Proof           => "the proof"
-    case Delta           => "the delta"
-    case SnapshotChunk   => "a snapshot chunk"
-    case ValueCommitment => "the value's commitment"
-    case StateValue(key) => s"the value of ${key.short}"
+    case Proof                      => "the proof"
+    case Delta                      => "the delta"
+    case SnapshotChunk              => "a snapshot chunk"
+    case ValueCommitment            => "the value's commitment"
+    case StateValue(key)            => s"the value of ${key.short}"
+    case SnapshotTotal(resource, _) => resource.message
   }
 }
 
@@ -124,6 +131,21 @@ enum SnapshotPart {
   def label: String = this match {
     case State   => "state"
     case History => "history"
+  }
+}
+
+/** What a snapshot reader's budget limits (docs/specs/versioned-trie.md §7). */
+enum SnapshotResource {
+
+  /** State entries plus history entries. */
+  case Items
+
+  /** Each state entry's key and canonical CBOR value, plus each history entry's version key and state root. */
+  case Bytes
+
+  def message: String = this match {
+    case Items => "a snapshot's items"
+    case Bytes => "a snapshot's bytes"
   }
 }
 

@@ -3,14 +3,15 @@
 ; choice of maps, each led by a distinct "kind" literal and holding that kind's fields; `x-error-kind` lists the same
 ; kinds in the same order (the generator checks both). Each SDK gets the family as its error type (Scala a sealed
 ; trait, Rust an enum with `kind()`, TypeScript a union on `kind`) and the kinds as a closed type, which the vector
-; schemas name, so a kind added here is a new case in every language. An error is a value, not a wire format: no
-; codec is generated for a family. Its fields are informative (conformance.md sections 2 and 3): text the
-; implementation writes, naming caller input only by size or position, sizes, and previews of caller text (the rule
-; `preview` of hash-errors.cddl: each SDK's own Preview, conformance.md section 8).
+; schemas name, so a kind added here is a new case in every language. Each family has the generated codec every model
+; has: a map of its "kind" and that kind's fields, which a vector schema may hold once the family holds no free text
+; (conformance.md sections 2 and 6). Its fields are text the implementation writes, naming caller input only by size or
+; position, sizes, and previews of caller text (the rule `preview` of hash-errors.cddl: each SDK's own Preview,
+; conformance.md section 8).
 
 ; Sizes and periods are `uint .le 9223372036854775807`: the reference holds them as a 64-bit signed integer that is
-; never negative. TypeScript holds an error's integers as `number`s, the type of its own sizes and periods: an error
-; is built by the SDK from its arguments, never decoded.
+; never negative. TypeScript holds an error's integers as `number`s, the type of its own sizes and periods, and decodes
+; one only up to 2^53 - 1.
 
 crypto-error-kind = "InvalidEncoding" / "InvalidKey" / "BackendFailure"
 

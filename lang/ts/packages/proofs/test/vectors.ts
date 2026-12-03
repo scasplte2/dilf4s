@@ -5,6 +5,9 @@ import { type BoolValue, type BytesValue, cbor, type codec, describeFailure, fro
 
 type Codec<T> = codec.Codec<T>;
 
+/** A permissive budget for existing fixtures whose assertions concern other snapshot rules. */
+export const snapshotBudget = Object.freeze({ items: Number.MAX_SAFE_INTEGER, bytes: Number.MAX_SAFE_INTEGER });
+
 /** The repository root, for the shared vectors and the Scala reference files. */
 export const repoDir = fileURLToPath(new URL("../../../../../", import.meta.url));
 

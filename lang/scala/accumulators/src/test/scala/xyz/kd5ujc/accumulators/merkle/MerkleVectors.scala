@@ -61,7 +61,7 @@ object MerkleVectors {
 
   private def int(i: BigInt): CanonicalValue = xyz.kd5ujc.core.canonical.CanonicalGens.int(i)
 
-  private val sha256 = xyz.kd5ujc.core.hash.Hasher[Sha256].name
+  private val sha256 = xyz.kd5ujc.core.hash.Hasher[Sha256].algorithm
 
   /** A tree index or size outside `0..2^63 - 1`: the schema's refusal, at its field, by the integer's bit length. */
   private def treeIndex(field: String, bits: Int): MerkleError =

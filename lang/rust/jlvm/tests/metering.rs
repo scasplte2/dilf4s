@@ -11,9 +11,10 @@ use alloc::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use dilf4s_core::BigInt;
+use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
-    Compiled, Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, Outcome, Site, Value, Warning, parse,
-    parse_value,
+    Compiled, Config, Construct, CryptoCause, CryptoReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, LimitReason,
+    MAX_WEIGHT, Native, Op, Outcome, Role, Site, Value, Warning, parse, parse_value,
 };
 
 const S: GasSchedule = GasSchedule::V1;
@@ -127,6 +128,27 @@ fn each_step_pays_for_its_accumulator() {
     assert!(gas(&o) >= S.cost(Op::Mul).per_unit * accumulators, "gas {}", gas(&o));
 }
 
+#[test]
+fn min_and_max_pay_one_per_unit_of_the_accumulators_weight_for_each_comparison_after_the_first() {
+    // a wide rational stays the accumulator (the largest for max, the smallest for min): each operand after it adds its
+    // literal, its size charge and one comparison, which pays the operation's own rate on it and not `<`'s rational rate
+    let wide = |sign: i64| {
+        Value::number(&(((BigInt::from(1) << 4000) + 1) * BigInt::from(sign)), &BigInt::from(3))
+            .unwrap_or_else(|e| panic!("{e:?}"))
+    };
+    let (largest, smallest) = (wide(1), wide(-1));
+    let data = obj(vec![("max", largest.clone()), ("min", smallest.clone())]);
+    let run =
+        |op: &str, ones: usize| gas(&eval(&format!(r#"{{"{op}": [{{"var": "{op}"}}{}]}}"#, ", 1".repeat(ones)), &data));
+    let step = |op: Op, acc: &Value| S.literal.value() + S.sized(op, [&int(1)]).value() + S.compared(op, acc).value();
+    assert_eq!(S.compared(Op::Max, &largest).value(), largest.weight());
+    assert_eq!(S.compared(Op::Min, &smallest).value(), smallest.weight());
+    assert_eq!(S.compared(Op::Max, &largest).value(), S.sized(Op::Lt, [&largest]).value() - 14 * largest.weight());
+    assert_eq!(run("max", 3) - run("max", 2), step(Op::Max, &largest));
+    assert_eq!(run("min", 3) - run("min", 2), step(Op::Min, &smallest));
+    assert_eq!(run("max", 1) - run("max", 0), S.literal.value() + S.sized(Op::Max, [&int(1)]).value());
+}
+
 // ---- 3. unique and intersect
 
 #[test]
@@ -193,10 +215,13 @@ fn each_frame_a_read_searches_pays_for_its_first_keys_length() {
     let long = format!("{}a", "k".repeat(95));
     // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame
     let extra = 3 * S.per_path_segment.value();
+    // and each frame's one-entry map is searched as `get` searches, over its 2 levels: `get`'s per-block rate for each
+    let per_block = S.cost(Op::Get).search.map_or(0, |s| s.per_block);
+    let searched = 3 * per_block * 2;
     for frames in 1..=3u64 {
         let n = usize::try_from(frames).unwrap_or_else(|e| panic!("{e}"));
         let delta = gas(&eval(&nested(n, &long), &data)) - gas(&eval(&nested(n, "a"), &data));
-        assert_eq!(delta, extra * (1 + frames), "{frames} frames");
+        assert_eq!(delta, extra * (1 + frames) + searched * frames, "{frames} frames");
     }
 }
 
@@ -509,8 +534,37 @@ fn a_starved_charge_copies_nothing_it_has_not_paid_for() {
     }
     // a pmt_verify index of 33219 bits, charged as one element, is refused before it is copied or rendered
     let zero = format!("0x{}", "00".repeat(32));
-    let pmt = eval(&format!(r#"{{"pmt_verify": ["{zero}", "{zero}", {{"var": "n"}}, []]}}"#), &obj(vec![("n", huge)]));
-    assert!(matches!(pmt.result, Err(JlvmError::Crypto { .. })), "{:?}", pmt.result);
+    let pmt = eval(
+        &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", {{"var": "n"}}, ["{zero}"], 1]}}"#),
+        &obj(vec![("n", huge.clone())]),
+    );
+    assert_eq!(
+        pmt.result,
+        Err(JlvmError::Crypto {
+            op: Site::JlvmOp(Op::PmtVerify),
+            reason: CryptoReason::Refused {
+                cause: CryptoCause::PoseidonMerkle {
+                    error: PoseidonMerkleError::Position { position_bits: 33219, depth: 1 }
+                },
+                role: Role::Index,
+            },
+        })
+    );
+    // and a depth of 33219 bits is refused by its range, reported saturated to 64 bits, before any sibling is read
+    let deep = eval(
+        &format!(r#"{{"pmt_verify": ["{zero}", "{zero}", 0, ["{zero}"], {{"var": "n"}}]}}"#),
+        &obj(vec![("n", huge)]),
+    );
+    assert_eq!(
+        deep.result,
+        Err(JlvmError::Crypto {
+            op: Site::JlvmOp(Op::PmtVerify),
+            reason: CryptoReason::Refused {
+                cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: i64::MAX } },
+                role: Role::Depth,
+            },
+        })
+    );
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
 
@@ -522,7 +576,10 @@ fn a_map_to_a_large_value_shares_it_and_stops_at_the_weight_bound() {
     let data = obj(vec![("xs", arr(vec![int(1); 10_000])), ("big", t(&"b".repeat(1 << 20)))]);
     let start = std::time::Instant::now();
     let o = eval(r#"{"map": [{"var": "xs"}, {"var": "big"}]}"#, &data);
-    assert!(is_limit(&o), "{:?}", o.result);
+    assert_eq!(
+        o.result,
+        Err(JlvmError::Limit(LimitReason::ValueWeight { at: Construct::Operation(Op::Map), max: MAX_WEIGHT }))
+    );
     assert!(gas(&o) < 2_000_000, "{} gas", gas(&o));
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
     // the same text kept by a filter is shared too
@@ -683,4 +740,50 @@ fn production_dedup_keys_preserve_unsigned_bytes_unicode_and_first_occurrences()
         Ok(Value::Bool(false))
     );
     assert_eq!(eval_limit(r#"{"intersect":[["ÿ"],["Ā"]]}"#, &Value::Null, 1 << 24).result, Ok(Value::Bool(false)));
+}
+
+/// The backend, called directly, checks the verifier's depth and the path's length before it reads the index or a
+/// sibling: an index of 1 on the empty path at depth 1 is `DepthMismatch`, never a `Position` of depth 0.
+#[test]
+fn the_backend_checks_the_depth_before_the_index() {
+    use dilf4s_jlvm::{CryptoBackend, CryptoFailure};
+    let native = Native::new().unwrap();
+    let zero = [0u8; 32];
+    let cause = |r: Result<bool, CryptoFailure>| r.err().and_then(|f| f.cause().cloned());
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[], 1)),
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::DepthMismatch { expected: 1, actual: 0 } })
+    );
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(1), &[&[0xff; 32]], 0)),
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Depth { depth: 0 } })
+    );
+    assert_eq!(native.pmt_verify(&zero, &zero, &BigInt::from(0), &[&zero], 1), Ok(false));
+}
+
+/// The backend, called directly, checks the index against the depth before it decodes any element (conformance.md's
+/// decoding order): a sibling not below `r` is never read when the index is outside `[0, 2^depth)`.
+#[test]
+fn the_backend_checks_the_index_before_any_element() {
+    use dilf4s_core::generated::proofs_errors::PoseidonError;
+    use dilf4s_jlvm::{CryptoBackend, CryptoFailure};
+    let native = Native::new().unwrap();
+    let zero = [0u8; 32];
+    let not_below_r =
+        dilf4s_core::hex::decode("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001").unwrap();
+    let cause = |r: Result<bool, CryptoFailure>| r.err().and_then(|f| f.cause().cloned());
+    let position = |position_bits| {
+        Some(CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } })
+    };
+    for sibling in [&not_below_r[..], &zero[..]] {
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(4), &[sibling, &zero], 2)), position(3));
+        assert_eq!(cause(native.pmt_verify(&zero, &zero, &BigInt::from(-1), &[sibling, &zero], 2)), position(0));
+    }
+    // not before the root or the leaf either
+    assert_eq!(cause(native.pmt_verify(&not_below_r, &not_below_r, &BigInt::from(4), &[&zero, &zero], 2)), position(3));
+    // within [0, 2^depth) the sibling is decoded, and refused by its own fault
+    assert_eq!(
+        cause(native.pmt_verify(&zero, &zero, &BigInt::from(3), &[&not_below_r, &zero], 2)),
+        Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } })
+    );
 }

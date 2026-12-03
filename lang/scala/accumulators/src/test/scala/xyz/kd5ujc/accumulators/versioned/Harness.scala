@@ -58,11 +58,26 @@ object Harness {
       }
       .map(_._2)
 
-  /** A snapshot read against the head its own first chunk claims (tests that check trust pass the head explicitly). */
+  /**
+   * A snapshot read against the head its own first chunk claims (tests that check trust pass the head explicitly):
+   * its chunks' contents, once the reader has rebuilt both roots from them.
+   */
   def assemble(chunks: List[SnapshotChunk[Long, H]]): Either[FixtureIssue, Snapshot[Long, H]] =
-    chunks.headOption.collect { case SnapshotChunk.Top(h) => h }
-      .toRight(FixtureIssue.MissingHead)
-      .flatMap(Snapshot.read(_, chunks).leftMap(FixtureIssue.Versioned(_)))
+    for {
+      head <- chunks.headOption.collect { case SnapshotChunk.Top(h) => h }.toRight(FixtureIssue.MissingHead)
+      _    <- Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(chunks)).leftMap(FixtureIssue.Versioned(_))
+    } yield
+      Snapshot(
+        head,
+        chunks.flatMap {
+          case SnapshotChunk.State(es) => es.toList
+          case _                       => Nil
+        },
+        chunks.flatMap {
+          case SnapshotChunk.History(vs) => vs.toList
+          case _                         => Nil
+        }
+      )
 
   // ---- reference model
 

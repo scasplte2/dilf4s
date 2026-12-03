@@ -40,6 +40,57 @@ func DecodeExpansionRefusal(v Value) (ExpansionRefusal, error) {
 	return DecodeTextChoice(v, ExpansionRefusal.Valid)
 }
 
+// HashAlgorithm is `hash-algorithm` (shared/schemas/hash-errors.cddl).
+//
+// The seven hash functions of canonical-encoding.md section 4, by the names the specs and vectors write: a closed
+// type in every SDK, so an error names its algorithm as a member, never as text.
+type HashAlgorithm string
+
+// SHA-256 (FIPS 180-4).
+const HashAlgorithmSha256 HashAlgorithm = "SHA-256"
+
+// SHA-512 (FIPS 180-4).
+const HashAlgorithmSha512 HashAlgorithm = "SHA-512"
+
+// SHA3-256 (FIPS 202).
+const HashAlgorithmSha3_256 HashAlgorithm = "SHA3-256"
+
+// SHA3-512 (FIPS 202).
+const HashAlgorithmSha3_512 HashAlgorithm = "SHA3-512"
+
+// Keccak-256 as Ethereum uses it: the pre-standard padding, not SHA3-256's.
+const HashAlgorithmKeccak256 HashAlgorithm = "Keccak-256"
+
+// BLAKE2b with a 32-byte output parameter (RFC 7693), not a truncated BLAKE2b-512.
+const HashAlgorithmBlake2b256 HashAlgorithm = "BLAKE2b-256"
+
+// BLAKE2b-512 (RFC 7693).
+const HashAlgorithmBlake2b512 HashAlgorithm = "BLAKE2b-512"
+
+// Valid reports whether x is a member of HashAlgorithm.
+func (x HashAlgorithm) Valid() bool {
+	switch x {
+	case HashAlgorithmSha256, HashAlgorithmSha512, HashAlgorithmSha3_256, HashAlgorithmSha3_512, HashAlgorithmKeccak256, HashAlgorithmBlake2b256, HashAlgorithmBlake2b512:
+		return true
+	}
+	return false
+}
+
+// AllHashAlgorithm is every member of HashAlgorithm, in schema order: a fresh slice.
+func AllHashAlgorithm() []HashAlgorithm {
+	return []HashAlgorithm{HashAlgorithmSha256, HashAlgorithmSha512, HashAlgorithmSha3_256, HashAlgorithmSha3_512, HashAlgorithmKeccak256, HashAlgorithmBlake2b256, HashAlgorithmBlake2b512}
+}
+
+// EncodeHashAlgorithm is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeHashAlgorithm(x HashAlgorithm, at Encoding) (Value, error) {
+	return EncodeTextChoice(x, x.Valid(), "HashAlgorithm", at)
+}
+
+// DecodeHashAlgorithm is the member of HashAlgorithm that v is.
+func DecodeHashAlgorithm(v Value) (HashAlgorithm, error) {
+	return DecodeTextChoice(v, HashAlgorithm.Valid)
+}
+
 // HashError is `hash-error` (shared/schemas/hash-errors.cddl): an error family, by kind (HashErrorKind).
 //
 // A digest of the wrong length (`expected`, the algorithm's output size, and `actual`); text that is not hexadecimal
@@ -56,7 +107,7 @@ type HashError interface {
 // HashErrorInvalidLength is the kind InvalidLength.
 type HashErrorInvalidLength struct {
 	// Algorithm is its `algorithm`.
-	Algorithm string
+	Algorithm HashAlgorithm
 
 	// Expected is its `expected`.
 	Expected uint64
@@ -119,7 +170,7 @@ type HashErrorInvalidExpansion struct {
 	Refusal ExpansionRefusal
 
 	// Algorithm is its `algorithm`.
-	Algorithm string
+	Algorithm HashAlgorithm
 
 	// Limit is its `limit`.
 	Limit uint64
@@ -153,6 +204,160 @@ func (HashErrorUnknownAlgorithm) isHashError() {}
 // Error is the kind and its fields.
 func (e HashErrorUnknownAlgorithm) Error() string {
 	return fmt.Sprintf("UnknownAlgorithm (name: %v)", e.Name)
+}
+
+// EncodeHashError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of HashError held by value, is a TypeMismatch.
+func EncodeHashError(x HashError, at Encoding) (Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return Value{}, err
+	}
+	switch e := x.(type) {
+	case HashErrorInvalidLength:
+		f0, err := EncodeLiteralText("InvalidLength", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeHashAlgorithm(e.Algorithm, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("algorithm", f1), Req("expected", f2), Req("actual", f3))
+	case HashErrorInvalidHex:
+		f0, err := EncodeLiteralText("InvalidHex", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Offset, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("offset", f1))
+	case HashErrorInvalidDomainTag:
+		f0, err := EncodeLiteralText("InvalidDomainTag", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Tag, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("tag", f1))
+	case HashErrorInvalidExpansion:
+		f0, err := EncodeLiteralText("InvalidExpansion", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodeExpansionRefusal(e.Refusal, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f2, err := EncodeHashAlgorithm(e.Algorithm, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f3, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Limit, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("refusal", f1), Req("algorithm", f2), Req("limit", f3))
+	case HashErrorUnknownAlgorithm:
+		f0, err := EncodeLiteralText("UnknownAlgorithm", inner)
+		if err != nil {
+			return Value{}, err
+		}
+		f1, err := EncodePreview(e.Name, inner)
+		if err != nil {
+			return Value{}, err
+		}
+		return inner.Record(Req("kind", f0), Req("name", f1))
+	}
+	return Value{}, NoAlternative("HashError")
+}
+
+// DecodeHashError is the HashError that v is, by its "kind" first.
+func DecodeHashError(v Value) (HashError, error) {
+	i, err := KindOf(v, []string{"InvalidLength", "InvalidHex", "InvalidDomainTag", "InvalidExpansion", "UnknownAlgorithm"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := RecordFields(v, "kind", "algorithm", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "algorithm", DecodeHashAlgorithm)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "expected", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := Required(f, "actual", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidLength{Algorithm: f0, Expected: f1, Actual: f2}, nil
+	case 1:
+		f, err := RecordFields(v, "kind", "offset")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "offset", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidHex{Offset: f0}, nil
+	case 2:
+		f, err := RecordFields(v, "kind", "tag")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "tag", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidDomainTag{Tag: f0}, nil
+	case 3:
+		f, err := RecordFields(v, "kind", "refusal", "algorithm", "limit")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "refusal", DecodeExpansionRefusal)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := Required(f, "algorithm", DecodeHashAlgorithm)
+		if err != nil {
+			return nil, err
+		}
+		f2, err := Required(f, "limit", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorInvalidExpansion{Refusal: f0, Algorithm: f1, Limit: f2}, nil
+	default:
+		f, err := RecordFields(v, "kind", "name")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := Required(f, "name", DecodePreview)
+		if err != nil {
+			return nil, err
+		}
+		return HashErrorUnknownAlgorithm{Name: f0}, nil
+	}
 }
 
 // HashErrorKind is `hash-error-kind` (shared/schemas/hash-errors.cddl).

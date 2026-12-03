@@ -264,10 +264,9 @@ impl c::Model for TrieLookupResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["present"], &["present"])], &["absent", "notCovered"])? {
-            c::Alternative::Record(0) => <TriePresent as c::Model>::from_value(value).map(Self::TriePresent),
-            c::Alternative::Text(0) => Ok(Self::Absent),
-            c::Alternative::Text(1) => Ok(Self::NotCovered),
-            other => Err(c::unknown_alternative(other)),
+            0 => <TriePresent as c::Model>::from_value(value).map(Self::TriePresent),
+            1 => Ok(Self::Absent),
+            _ => Ok(Self::NotCovered),
         }
     }
 }
@@ -341,9 +340,8 @@ impl c::Model for TrieMode {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["fixed"], &["fixed"]), (&["variable"], &["variable"])], &[])? {
-            c::Alternative::Record(0) => <TrieFixedMode as c::Model>::from_value(value).map(Self::TrieFixedMode),
-            c::Alternative::Record(1) => <TrieVariableMode as c::Model>::from_value(value).map(Self::TrieVariableMode),
-            other => Err(c::unknown_alternative(other)),
+            0 => <TrieFixedMode as c::Model>::from_value(value).map(Self::TrieFixedMode),
+            _ => <TrieVariableMode as c::Model>::from_value(value).map(Self::TrieVariableMode),
         }
     }
 }
@@ -571,9 +569,8 @@ impl c::Model for TrieRangeResult {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["entries"], &["entries"])], &["notCovered"])? {
-            c::Alternative::Record(0) => <TrieRangeEntries as c::Model>::from_value(value).map(Self::TrieRangeEntries),
-            c::Alternative::Text(0) => Ok(Self::NotCovered),
-            other => Err(c::unknown_alternative(other)),
+            0 => <TrieRangeEntries as c::Model>::from_value(value).map(Self::TrieRangeEntries),
+            _ => Ok(Self::NotCovered),
         }
     }
 }

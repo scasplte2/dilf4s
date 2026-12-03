@@ -2,6 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import cats.Show
 import cats.effect.{IO, Resource}
+import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
@@ -128,8 +129,8 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       cs.zipWithIndex.map { case (c, i) => check(i, c) }
         .foldLeft(expect.same(54, cs.size))(_ and _)
         .and(expect.same(errorRows.keySet, cs.zipWithIndex.collect { case (c, i) if c.error.isDefined => i }.toSet))
-        .and(expect.same(48, cs.count(_.status == Provenance.Ported)))
-        .and(expect.same(6, cs.count(_.status == Provenance.Adapted)))
+        .and(expect.same(40, cs.count(_.status == Provenance.Ported)))
+        .and(expect.same(14, cs.count(_.status == Provenance.Adapted)))
         .and(expect.same(zkOps, cs.map(_.op).toSet))
     }
   }
@@ -236,35 +237,79 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       )
   }
 
-  zkTest("pmt_verify: a depth-0 proof checks leaf == root; shapes and bounds are typed errors") {
+  private def pmtRefusal(role: Role, e: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError): Either[JlvmError, CanonicalValue] =
+    Left(JlvmError.Crypto(Op.PmtVerify, CryptoReason.Refused(CryptoCause.PoseidonMerkle(e), role)))
+
+  zkTest("pmt_verify binds the verifier's depth: a path of another length is refused, so no inner node is a leaf") {
+    import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.{Depth, DepthMismatch}
     val zero = CInt(0)
+    val notASibling = JlvmFixtureFailure.value(CanonicalValue.text("not a field element"))
+    // root = compress(leaf, sib): a depth-1 tree, which a depth-2 verifier must not accept, nor the root as a leaf
+    val (leafF, sibF) = (Fr.from(BigInt(1)).toOption.get, Fr.from(BigInt(2)).toOption.get)
+    val rootV = b(Bn254.be32(PoseidonHash.compress(leafF, sibF).value))
     expect
-      .same(Right(True), run(Op.PmtVerify, one, one, zero, a()))
-      .and(expect.same(Right(False), run(Op.PmtVerify, one, two, zero, a())))
-      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.PmtVerify, one, one, CInt(-1), a()))))
-      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.PmtVerify, one, one, CInt(1), a()))))
-      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.PmtVerify, one, one, zero, a(Vector.fill(ZkOps.MaxSiblings + 1)(one)*)))))
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.PmtVerify, one, one, one, a()))))
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.PmtVerify, one, one, zero, one))))
-      .and(expect.same(Some(JlvmErrorKind.Arity), kind(run(Op.PmtVerify, one, one, zero))))
+      .same(Right(True), run(Op.PmtVerify, rootV, one, zero, a(two), CInt(1)))
+      .and(expect.same(Right(False), run(Op.PmtVerify, rootV, two, zero, a(two), CInt(1))))
+      .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(2L, 1L)), run(Op.PmtVerify, rootV, one, zero, a(two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(1L, 0L)), run(Op.PmtVerify, rootV, rootV, zero, a(), CInt(1))))
+      .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(1L, 2L)), run(Op.PmtVerify, rootV, one, zero, a(two, two), CInt(1))))
+      // the depth's range comes before the path's length, which comes before any sibling is read
+      .and(List(0L, -1L, ZkOps.MaxSiblings + 1L).foldMap { d =>
+        expect.same(pmtRefusal(Role.Depth, Depth(d)), run(Op.PmtVerify, rootV, one, zero, a(notASibling), CInt(d)))
+      })
+      .and(
+        expect.same(
+          pmtRefusal(Role.Depth, Depth(Long.MaxValue)),
+          // a depth beyond 64 bits is named by the nearest 64-bit value
+          run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(BigInt(1) << 100))
+        )
+      )
+      .and(
+        expect.same(
+          pmtRefusal(Role.Depth, Depth(Long.MinValue)),
+          run(Op.PmtVerify, rootV, one, zero, a(), xyz.kd5ujc.core.canonical.CanonicalGens.int(-(BigInt(1) << 100)))
+        )
+      )
+      .and(expect.same(pmtRefusal(Role.Siblings, DepthMismatch(2L, 1L)), run(Op.PmtVerify, rootV, one, zero, a(notASibling), CInt(2))))
+      .and(
+        expect.same(
+          Left(JlvmError.Type(Op.PmtVerify, TypeReason.Expected(Vector(ValueKind.Int), ValueKind.Bytes, Role.Depth))),
+          run(Op.PmtVerify, rootV, one, zero, a(two), one)
+        )
+      )
+      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.PmtVerify, one, one, CInt(-1), a(two), CInt(1)))))
+      .and(expect.same(Some(JlvmErrorKind.Crypto), kind(run(Op.PmtVerify, one, one, CInt(2), a(two), CInt(1)))))
+      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.PmtVerify, one, one, one, a(two), CInt(1)))))
+      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.PmtVerify, one, one, zero, one, CInt(1)))))
+      .and(expect.same(Left(JlvmError.Arity(Op.PmtVerify, ArgumentCount.Exactly(5), 4)), run(Op.PmtVerify, one, one, zero, a())))
+  }
+
+  zkTest("pmt_verify: the index's range is checked against the depth before any sibling is read") {
+    import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position
+    import xyz.kd5ujc.core.hash.PoseidonError.NonCanonical
+    val notASibling = JlvmFixtureFailure.value(CanonicalValue.text("not a field element"))
+    val notBelowR = b(Bn254.be32(Fr.Modulus))
+    val notBelowRCause = JlvmError.Crypto(
+      Op.PmtVerify,
+      CryptoReason.Refused(CryptoCause.Poseidon(NonCanonical(Fr.Modulus.bitLength.toLong)), Role.Sibling(0))
+    )
+    val notBytes = JlvmError.Type(Op.PmtVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, Role.Sibling(0)))
+    expect
+      .same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notBelowR, two), CInt(2)))
+      .and(expect.same(pmtRefusal(Role.Index, Position(3L, 2L)), run(Op.PmtVerify, one, one, CInt(4), a(notASibling, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notBelowR, two), CInt(2))))
+      .and(expect.same(pmtRefusal(Role.Index, Position(0L, 2L)), run(Op.PmtVerify, one, one, CInt(-1), a(notASibling, two), CInt(2))))
+      // within [0, 2^depth) the index passes, and the sibling is refused by its own fault
+      .and(expect.same(Left(notBelowRCause), run(Op.PmtVerify, one, one, CInt(3), a(notBelowR, two), CInt(2))))
+      .and(expect.same(Left(notBytes), run(Op.PmtVerify, one, one, CInt(0), a(notASibling, two), CInt(2))))
   }
 
   zkTest("pmt_verify: an index of any size is refused without rendering it") {
     val huge = xyz.kd5ujc.core.canonical.CanonicalGens.int((BigInt(1) << CanonicalValue.MaxIntegerBits) - 1)
     expect.same(
       // the cause names the index by its bit length, never its digits
-      Left(
-        JlvmError.Crypto(
-          Op.PmtVerify,
-          CryptoReason.Refused(
-            CryptoCause.PoseidonMerkle(
-              xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(CanonicalValue.MaxIntegerBits.toLong, 1L)
-            ),
-            Role.Index
-          )
-        )
-      ),
-      run(Op.PmtVerify, one, one, huge, a(one))
+      pmtRefusal(Role.Index, xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError.Position(CanonicalValue.MaxIntegerBits.toLong, 1L)),
+      run(Op.PmtVerify, one, one, huge, a(one), CInt(1))
     )
   }
 
@@ -352,7 +397,7 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .map(h => b(Bn254.be32(h.value)))
     expect(expected.isDefined, s"the digest decodes as a field element: $digest")
       .and(expect.same(expected, digest.flatMap(d => run(Op.Poseidon, d)).toOption))
-      .and(expect.same(Right(True), digest.flatMap(d => run(Op.PmtVerify, d, d, CInt(0), a()))))
+      .and(expect.same(Right(False), digest.flatMap(d => run(Op.PmtVerify, d, d, CInt(0), a(d), CInt(1)))))
   }
 }
 

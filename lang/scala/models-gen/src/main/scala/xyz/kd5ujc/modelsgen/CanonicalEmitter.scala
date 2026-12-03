@@ -12,7 +12,10 @@ import cats.syntax.all._
  *   - a choice of map rules is a union type, decoded by key set; the choice must be unambiguous (some required key of
  *     one alternative is outside the other, for every pair), which is checked here, not at run time. A choice of texts
  *     only also lists them (`values`)
- *   - an error family is a sealed trait with a case class (or object) per kind, each giving its `kind`; no codec
+ *   - an error family is a sealed trait with a case class (or object) per kind, each giving its `kind`, and a codec of
+ *     a map of its `"kind"` and that kind's fields. A family the reference implements natively
+ *     ([[CanonicalEmitter.NativeErrorFamily]]) is emitted the same way, as its wire view. A family is emitted once it
+ *     holds no free text at any depth: before, no vector can hold it, and the reference's own types are its errors
  *   - anything else in the profile (a primitive, a range, a sized string, a homogeneous array, a reference) is an alias
  *
  * Everything outside the profile (integer map keys, tags, floats, groups, inline choices) is a typed [[GenError]].
@@ -28,8 +31,11 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
   private def qualified(from: String, q: QName): String =
     if (q.module == from) typeName(q) else s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}"
 
-  /** Scala type and codec expression of a type in field or element position. */
-  private def tc(rule: QName, t: FieldType): (String, String) = t match {
+  /**
+   * Scala type and codec expression of a type in field or element position. `full` names every rule in full, as an
+   * error family's companion does: one of its kinds may be named like a rule its fields hold.
+   */
+  private def tc(rule: QName, t: FieldType, full: Boolean = false): (String, String) = t match {
     case FieldType.Uint                                                           => ("BigInt", "Codec.uint")
     case FieldType.Int                                                            => ("BigInt", "Codec.int")
     case FieldType.Nint                                                           => ("BigInt", "Codec.nint")
@@ -41,19 +47,21 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     case FieldType.IntRange(lo, hi)   => ("BigInt", s"""Codec.intRange(Some(BigInt("$lo")), Some(BigInt("$hi")))""")
     case FieldType.SizedBytes(lo, hi) => ("ByteVector", s"Codec.sizedBytes(${lo}L, ${bound(hi, "L")})")
     case FieldType.SizedText(lo, hi)  => ("String", s"Codec.sizedText($lo, ${bound(hi, "")})")
-    case FieldType.Ref(q)             => (qualified(rule.module, q), s"Codec.defer(${qualified(rule.module, q)}.codec)")
-    case FieldType.AnyValue           => ("CanonicalValue", "Codec.any")
-    case FieldType.LitInt(v)          => (s"$v", s"Codec.literalInt[$v]($v)")
-    case FieldType.LitText(v)         => (literal(v), s"Codec.literalText[${literal(v)}](${literal(v)})")
-    case FieldType.Matching(pattern)  => ("String", s"Codec.matching(${literal(pattern)}.r)")
+    case FieldType.Ref(q) =>
+      val name = if (full) s"$packagePrefix.${CanonicalEmitter.packageSegment(q.module)}.${typeName(q)}" else qualified(rule.module, q)
+      (name, s"Codec.defer($name.codec)")
+    case FieldType.AnyValue          => ("CanonicalValue", "Codec.any")
+    case FieldType.LitInt(v)         => (s"$v", s"Codec.literalInt[$v]($v)")
+    case FieldType.LitText(v)        => (literal(v), s"Codec.literalText[${literal(v)}](${literal(v)})")
+    case FieldType.Matching(pattern) => ("String", s"Codec.matching(${literal(pattern)}.r)")
     case FieldType.TextMap(value) =>
-      val (t, c) = tc(rule, value)
+      val (t, c) = tc(rule, value, full)
       (s"CanonicalEntries[$t]", s"Codec.textMap($c)")
     case FieldType.Vec(element, min, max) =>
-      val (et, ec) = tc(rule, element)
+      val (et, ec) = tc(rule, element, full)
       (s"Vector[$et]", s"Codec.vector($ec, $min, ${max.fold("None")(m => s"Some($m)")})")
-    // an error's field only (Profile refuses it in a wire type), so it has no codec
-    case FieldType.Preview => ("xyz.kd5ujc.core.canonical.Preview", "")
+    // an error's field: the core's Preview, decoded only as `Preview.of` could have built it
+    case FieldType.Preview => ("xyz.kd5ujc.core.canonical.Preview", "Codec.preview")
   }
 
   /** A record's documentation: its rule's, then each documented field's as a Scaladoc `@param`. */
@@ -69,9 +77,9 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
 
   private final case class Field(key: String, name: String, tpe: String, codec: String, optional: Boolean)
 
-  private def fields(rule: QName, profiled: Vector[ProfileField]): Either[GenError, Vector[Field]] = {
+  private def fields(rule: QName, profiled: Vector[ProfileField], full: Boolean = false): Either[GenError, Vector[Field]] = {
     val fs = profiled.map { f =>
-      val (t, c) = tc(rule, f.tpe)
+      val (t, c) = tc(rule, f.tpe, full)
       Field(f.key, fieldName(f.key), t, c, f.optional)
     }
     fs.groupBy(_.name)
@@ -126,7 +134,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
        |object $n {
        |  lazy val codec: Codec[$n] = Codec(
        |    e => Codec.int.encode(e.wire),
-       |    CanonicalDecoder.int.emap(i => $n.values.find(_.wire == i).toRight(DecodeReason.UnknownEnumInteger(xyz.kd5ujc.core.canonical.Preview.of("$n"), i.bitLength)))
+       |    CanonicalDecoder.int.emap(i => $n.values.find(_.wire == i).toRight(xyz.kd5ujc.core.canonical.DecodeReason.UnknownEnumInteger(xyz.kd5ujc.core.canonical.Preview.of("$n"), i.bitLength)))
        |  )
        |  given Canonical[$n] = codec.canonical
        |  given CanonicalDecoder[$n] = codec.decoder
@@ -186,15 +194,20 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       }
   }
 
-  /** A sealed trait with one case per kind; a kind without fields is a case object. */
+  /**
+   * A sealed trait with one case per kind (a kind without fields is a case object), and its codec: a map of the kind's
+   * `"kind"` and fields, decoded by its kind first ([[xyz.kd5ujc.core.canonical.CanonicalDecoder.family]]). The
+   * companion names the core's `Canonical` and `CanonicalDecoder` in full, so a kind may be named like them
+   * (`decode-reason`'s `Canonical`). A native family's view says which native type projects onto it.
+   */
   private def errorFamily(rule: QName, kinds: QName, cases: Vector[ErrorCase]): Either[GenError, String] = {
     val n = typeName(rule)
     val k = qualified(rule.module, kinds)
     val clash = cases.collectFirst {
-      case c if reservedTypes(c.kind) || c.kind == n || c.kind == typeName(kinds) =>
+      case c if (reservedTypes(c.kind) && !familyQualified(c.kind)) || c.kind == n || c.kind == typeName(kinds) =>
         GenError.ReservedName(rule.toString, Language.Scala, c.kind)
     }
-    clash.toLeft(()).flatMap(_ => cases.traverse(c => fields(rule, c.fields).map(c -> _))).map { withFields =>
+    clash.toLeft(()).flatMap(_ => cases.traverse(c => fields(rule, c.fields, full = true).map(c -> _))).map { withFields =>
       val members = withFields.map {
         case (c, fs) =>
           val body = s" extends $n {\n    def kind: $k = $k.${c.member}\n  }"
@@ -207,10 +220,45 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
           else
             s"$kindDoc  final case class ${c.kind}(${fs.map(f => s"${f.name}: ${if (f.optional) s"Option[${f.tpe}]" else f.tpe}").mkString(", ")})$body"
       }
+      val encodes = withFields.map {
+        case (c, fs) =>
+          val kind = s"""          Codec.field("kind", Codec.text, ${literal(c.kind)})"""
+          val entries =
+            kind +: fs.map(f => s"""          Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${f.codec}, a.${f.name})""")
+          // kinds named through the family, so a kind named like a core type is never taken for an import of it
+          val pattern = if (fs.isEmpty) s"$n.${c.kind}" else s"a: $n.${c.kind}"
+          s"      case $pattern =>\n        Codec.record(List(\n${entries.mkString(",\n")}\n        ))"
+      }
+      val decodes = withFields.map {
+        case (c, fs) =>
+          val keys = ("kind" +: fs.map(_.key)).map(literal).mkString(", ")
+          val build =
+            if (fs.isEmpty) s"{ _ => scala.util.Right($n.${c.kind}) }"
+            else {
+              val dec = fs
+                .map(f =>
+                  s"""            ${f.name} <- fields$$.${
+                      if (f.optional) "optional" else "required"
+                    }("${f.key}")(using ${f.codec}.decoder)"""
+                )
+                .mkString("\n")
+              s"{ fields$$ =>\n          for {\n$dec\n          } yield $n.${c.kind}(${fs.map(_.name).mkString(", ")})\n        }"
+            }
+          s"      ${literal(c.kind)} -> $Core.CanonicalDecoder.record[$n](Set($keys)) $build"
+      }
+      val view = NativeErrorFamily
+        .fromRule(rule)
+        .fold(Vector.empty[String])(f =>
+          Vector(
+            "",
+            s"The wire view of the reference's native `${f.native}`, which projects onto it through a",
+            s"`xyz.kd5ujc.core.canonical.WireProjection[${f.native}, $n]` (conformance.md section 6)."
+          )
+        )
       s"""${scaladoc(
           Vector(s"`${rule.name}` (`shared/schemas/${rule.module}.cddl`): an error family, by kind ([[$k]]).") ++ paragraph(
             schema.doc(rule)
-          ),
+          ) ++ view,
           ""
         )}sealed trait $n extends Product with Serializable {
          |
@@ -220,6 +268,17 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
          |
          |object $n {
          |${members.mkString("\n\n")}
+         |
+         |  lazy val codec: Codec[$n] = Codec(
+         |    {
+         |${encodes.mkString("\n")}
+         |    },
+         |    $Core.CanonicalDecoder.family[$n](
+         |${decodes.mkString(",\n")}
+         |    )
+         |  )
+         |  given $Core.Canonical[$n] = codec.canonical
+         |  given $Core.CanonicalDecoder[$n] = codec.decoder
          |}
          |""".stripMargin
     }
@@ -295,8 +354,10 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
     case ModelRule.Record(fs)                  => record(q, fs).map(Some(_))
     case ModelRule.Enumeration(cs)             => enumeration(q, cs).map(Some(_))
     case ModelRule.Union(alts, texts, choices) => union(q, alts, texts, choices).map(Some(_))
+    // a family (a native family's wire view) once it holds no free text at any depth: before, it could be no vector's,
+    // and would be a text-holding error type beside the reference's typed one
     case ModelRule.ErrorFamily(kinds, cases) =>
-      NativeErrorFamily.fromRule(q).fold(errorFamily(q, kinds, cases).map(Some(_)))(_ => None.asRight)
+      profile.freeText(q).flatMap(text => text.fold(errorFamily(q, kinds, cases).map(Some(_)))(_ => None.asRight))
     case ModelRule.Alias(t)            => Some(alias(q, t)).asRight
     case ModelRule.Constant(v)         => Some(constant(q, v)).asRight
     case ModelRule.PreviewType         => None.asRight
@@ -322,9 +383,16 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
         case None =>
           rules.traverse(q => profile.rule(q).flatMap(emitRule(q, _))).map { bodies =>
             val code = bodies.flatten.mkString("\n")
+            // what the code refers to unqualified: comments, string literals, declarations and qualified names are not
+            // references to an import
+            val references = code.linesIterator
+              .filterNot(l => l.trim.startsWith("/**") || l.trim.startsWith("*"))
+              .mkString("\n")
+              .replaceAll("\"(\\\\.|[^\"\\\\])*\"", "\"\"")
+              .replaceAll("(case class|case object|case|trait|object|enum|type) \\w+", "")
             val canonical =
-              List("Canonical", "CanonicalDecoder", "CanonicalEntries", "CanonicalValue", "Codec", "DecodeReason")
-                .filter(i => s"\\b$i\\b".r.findFirstIn(code).isDefined)
+              List("Canonical", "CanonicalDecoder", "CanonicalEntries", "CanonicalValue", "Codec")
+                .filter(i => s"(?<![.\\w])$i\\b".r.findFirstIn(references).isDefined)
             val imports = List(
               Option.when(code.contains("ByteVector"))("import scodec.bits.ByteVector"),
               Option.when(canonical.nonEmpty)(s"import xyz.kd5ujc.core.canonical.{${canonical.mkString(", ")}}")
@@ -339,21 +407,35 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
 }
 
 object CanonicalEmitter {
-  enum NativeErrorFamily(val rule: QName) {
-    case Canonical extends NativeErrorFamily(QName("codec-errors", "canonical-error"))
-    case Jlvm extends NativeErrorFamily(QName("jlvm-errors", "jlvm-error"))
-    case JlvmCause extends NativeErrorFamily(QName("jlvm-errors", "jlvm-crypto-cause"))
-    case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"))
-    case Signing extends NativeErrorFamily(QName("crypto-errors", "crypto-error"))
-    case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"))
-    case Vrf extends NativeErrorFamily(QName("crypto-errors", "vrf-error"))
-    case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"))
-    case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"))
-    case Groth16 extends NativeErrorFamily(QName("crypto-errors", "groth16-error"))
-    case Merkle extends NativeErrorFamily(QName("proofs-errors", "merkle-error"))
-    case Trie extends NativeErrorFamily(QName("proofs-errors", "trie-error"))
-    case PoseidonMerkle extends NativeErrorFamily(QName("proofs-errors", "poseidon-merkle-error"))
-    case VersionedTrie extends NativeErrorFamily(QName("proofs-errors", "versioned-trie-error"))
+
+  /** The core package, named in full where a generated name could shadow one of its types. */
+  private val Core = "xyz.kd5ujc.core.canonical"
+
+  /** Core types an error family's companion names in full, so a kind may be named like them. */
+  private val familyQualified = Set("Canonical", "CanonicalDecoder")
+
+  /**
+   * The families the reference implements as native ADTs, each with its native type: their generated bodies are wire
+   * views, onto which the native type projects (`xyz.kd5ujc.core.canonical.WireProjection`).
+   */
+  enum NativeErrorFamily(val rule: QName, val native: String) {
+    case Canonical extends NativeErrorFamily(QName("codec-errors", "canonical-error"), "xyz.kd5ujc.core.canonical.CanonicalError")
+    case Jlvm extends NativeErrorFamily(QName("jlvm-errors", "jlvm-error"), "xyz.kd5ujc.jlvm.JlvmError")
+    case JlvmCause extends NativeErrorFamily(QName("jlvm-errors", "jlvm-crypto-cause"), "xyz.kd5ujc.jlvm.CryptoCause")
+    case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"), "xyz.kd5ujc.crypto.sigma.SigmaError")
+    case Signing extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError")
+    case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"), "xyz.kd5ujc.crypto.keys.KeyError")
+    case Vrf extends NativeErrorFamily(QName("crypto-errors", "vrf-error"), "xyz.kd5ujc.crypto.vrf.VrfError")
+    case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"), "xyz.kd5ujc.crypto.kes.KesError")
+    case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"), "xyz.kd5ujc.crypto.zk.ZkError")
+    case Groth16 extends NativeErrorFamily(QName("crypto-errors", "groth16-error"), "xyz.kd5ujc.crypto.zk.Groth16Error")
+    case Merkle extends NativeErrorFamily(QName("proofs-errors", "merkle-error"), "xyz.kd5ujc.accumulators.merkle.MerkleError")
+    case Trie extends NativeErrorFamily(QName("proofs-errors", "trie-error"), "xyz.kd5ujc.accumulators.trie.TrieError")
+    case PoseidonMerkle
+        extends NativeErrorFamily(QName("proofs-errors", "poseidon-merkle-error"), "xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError")
+    case VersionedTrie
+        extends NativeErrorFamily(QName("proofs-errors", "versioned-trie-error"), "xyz.kd5ujc.accumulators.versioned.VersionedTrieError")
+    case Store extends NativeErrorFamily(QName("store-errors", "store-error"), "xyz.kd5ujc.storage.StoreError")
   }
 
   object NativeErrorFamily {
@@ -421,7 +503,6 @@ object CanonicalEmitter {
     "CanonicalEntries",
     "CanonicalValue",
     "Codec",
-    "DecodeReason",
     "Int",
     "List",
     "Long",
@@ -435,7 +516,7 @@ object CanonicalEmitter {
   )
 
   /** Terms an enumeration's own body refers to, which one of its cases would shadow. */
-  private val reservedCases = Set("BigInt", "CanonicalDecoder", "Codec", "DecodeReason")
+  private val reservedCases = Set("BigInt", "CanonicalDecoder", "Codec")
 
   /** Members of every case class that a field cannot override (Scala requires `override`, or they are final). */
   private val reservedFields = Set(

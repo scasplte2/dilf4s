@@ -169,7 +169,7 @@ object EcrecoverSuite extends IOSuite with Checkers {
       tagged(7, gx, negGy),
       tagged(6, gx, negGy),
       tagged(7, gx, gy),
-      // the compact form of RustCrypto's sec1 crate, which the Rust implementation reads (parity.md GAP-24)
+      // the compact form of RustCrypto's sec1 crate, which the Rust implementation refuses too (parity.md GAP-24, closed)
       tagged(5, gx),
       tagged(4, gx),
       tagged(2, gx, gy),

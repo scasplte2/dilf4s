@@ -54,7 +54,7 @@ object Proofs {
     as.asScala.to(LazyList).foldLeftM(Vector.empty[B])((done, a) => f(a, done.size).map(done :+ _))
 
   /**
-   * A trusted root for a verifier that checks its width itself, after the key and the claims: copied only at the
+   * A trusted root for a verifier that checks its width itself, before its other arguments: copied only at the
    * digest's width. A root of any other width is passed as a view, which the verifier only measures before refusing it.
    */
   private def rootBytes[H](root: Array[Byte])(using h: Hasher[H]): ByteVector =
@@ -73,13 +73,115 @@ object Proofs {
   private def digest[H](d: Array[Byte], subject: MerkleError.DigestSubject)(using h: Hasher[H]): Either[MerkleError, Digest[H]] =
     digestOf[H](d).leftMap(e => MerkleError.Encoding(MerkleError.EncodingReason.InvalidDigest(subject, e)))
 
+  // ---- fixed-cost checks a Java call runs before it reads an element of a caller's collection (cheapest first): each
+  // is the reference's own check, on sizes and fixed-width inputs alone
+
+  /** `MerkleTree.inclusionProof`'s range check, on the leaf count alone: before a leaf hash is read or hashed. */
+  def inclusionIndexFits(size: Int, index: Long): Result[java.lang.Boolean, JMerkleError] =
+    merkle(Either.cond(index >= 0 && index < size, java.lang.Boolean.TRUE, MerkleError.IndexOutOfRange(index, size.toLong)))
+
+  /** `MerkleTree.consistencyProof`'s range check, on the leaf count alone: before a leaf hash is read or hashed. */
+  def consistencySizeFits(size: Int, oldSize: Long): Result[java.lang.Boolean, JMerkleError] =
+    merkle(Either.cond(oldSize >= 0 && oldSize <= size, java.lang.Boolean.TRUE, MerkleError.InvalidSizes(oldSize, size.toLong)))
+
+  /**
+   * An inclusion verifier's root and leaf hash, each a digest of `a`'s width, then the proof's index within its size
+   * (`MerkleVerifier.inclusion`'s first check): before the proof's path is read.
+   */
+  def inclusionShapeFits(
+    a:        Algorithm,
+    root:     Array[Byte],
+    leafHash: Array[Byte],
+    index:    Long,
+    size:     Long
+  ): Result[java.lang.Boolean, JMerkleError] = inclusionShapeFitsOf(Hashes.hasher(a), root, leafHash, index, size)
+
+  private def inclusionShapeFitsOf[H](h: Hasher[H], root: Array[Byte], leafHash: Array[Byte], index: Long, size: Long) = {
+    given Hasher[H] = h
+    merkle(
+      digest[H](root, MerkleError.DigestSubject.Root)
+        .flatMap(_ => digest[H](leafHash, MerkleError.DigestSubject.LeafHash))
+        .flatMap(_ => Either.cond(index >= 0 && index < size, java.lang.Boolean.TRUE, MerkleError.IndexOutOfRange(index, size)))
+    )
+  }
+
+  /**
+   * A consistency verifier's two roots, each a digest of `a`'s width, then the proof's old size within its new size
+   * (`MerkleVerifier.consistency`'s first check): before the proof's path is read.
+   */
+  def consistencyShapeFits(
+    a:       Algorithm,
+    oldRoot: Array[Byte],
+    newRoot: Array[Byte],
+    oldSize: Long,
+    newSize: Long
+  ): Result[java.lang.Boolean, JMerkleError] = consistencyShapeFitsOf(Hashes.hasher(a), oldRoot, newRoot, oldSize, newSize)
+
+  private def consistencyShapeFitsOf[H](h: Hasher[H], oldRoot: Array[Byte], newRoot: Array[Byte], oldSize: Long, newSize: Long) = {
+    given Hasher[H] = h
+    merkle(
+      digest[H](oldRoot, MerkleError.DigestSubject.OldRoot)
+        .flatMap(_ => digest[H](newRoot, MerkleError.DigestSubject.NewRoot))
+        .flatMap(_ => Either.cond(oldSize >= 0 && oldSize <= newSize, java.lang.Boolean.TRUE, MerkleError.InvalidSizes(oldSize, newSize)))
+    )
+  }
+
+  /** `PoseidonMerkleTree`'s depth checks, on the verifier's depth and the proof's sibling count alone. */
+  def poseidonDepthFits(depth: Int, siblings: Int): Result[java.lang.Boolean, JPoseidonMerkleError] =
+    poseidonTree(depthFits(depth, siblings).as(java.lang.Boolean.TRUE))
+
+  /** `PoseidonMerkleTree.empty`'s depth check, on the depth alone: before an entry is read. */
+  def poseidonTreeDepthFits(depth: Int): Result[java.lang.Boolean, JPoseidonMerkleError] =
+    poseidonTree(treeDepthFits(depth))
+
+  /** The depth check, then the tree's position check (`checkPosition`, in `0..2^depth`): before an entry is read. */
+  def poseidonTreePositionFits(depth: Int, position: java.math.BigInteger): Result[java.lang.Boolean, JPoseidonMerkleError] =
+    poseidonTree(
+      treeDepthFits(depth).flatMap { _ =>
+        val p = BigInt(position)
+        Either
+          .cond(p >= 0 && p < (BigInt(1) << depth), java.lang.Boolean.TRUE, PoseidonMerkleError.Position(p.bitLength.toLong, depth.toLong))
+      }
+    )
+
+  private def treeDepthFits(depth: Int): Either[PoseidonMerkleError, java.lang.Boolean] =
+    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.Depth(depth.toLong))
+
+  /** `Poseidon.hash`'s arity check, on the input count alone: 1 to `Poseidon.MaxInputs` inputs. */
+  def poseidonArityFits(count: Int): Result[java.lang.Boolean, JPoseidonError] =
+    poseidon(
+      Either.cond(
+        count >= 1 && count <= Poseidon.MaxInputs,
+        java.lang.Boolean.TRUE,
+        xyz.kd5ujc.core.hash.PoseidonError.InputCount(count.toLong, Poseidon.MaxInputs.toLong)
+      )
+    )
+
+  /** A versioned-trie verifier's version-key width and root, as `withVersions` checks them: before a claim is read. */
+  def versionsFit(width: Int, a: Algorithm, root: Array[Byte]): Result[java.lang.Boolean, JVersionedTrieError] =
+    versionsFitOf(Hashes.hasher(a), width, root)
+
+  private def versionsFitOf[H](h: Hasher[H], width: Int, root: Array[Byte]) = {
+    given Hasher[H] = h
+    versioned(
+      VersionKey
+        .unsignedLong(width)
+        .flatMap(_ =>
+          digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+        )
+        .as(java.lang.Boolean.TRUE)
+    )
+  }
+
   // ---- Merkle trees (docs/specs/merkle.md)
 
   /** A dilf4s leaf's hash: the tagged hash of the value's commitment ([[ValueCommitment]]). */
   def merkleLeaf(a: Algorithm, v: CanonicalValue): Result[Array[Byte], EncodeError] = merkleLeafOf(Hashes.hasher(a), v)
 
   private def merkleLeafOf[H](h: Hasher[H], v: CanonicalValue): Result[Array[Byte], EncodeError] =
-    Values.result(ValueCommitment.source(v).bimap(e => new TooLarge(e.limit), MerkleHashing.tagged[H](using h).leafOf(_).bytes.toArray))
+    Values.result(
+      ValueCommitment.source(v).bimap(e => new EncodeError.TooLarge(e.limit), MerkleHashing.tagged[H](using h).leafOf(_).bytes.toArray)
+    )
 
   /** A leaf's hash over its bytes as they are (`MerkleHashing.leaf`): the tagged leaf hash, or RFC 6962's `H(0x00 || leaf)`. */
   def bytesLeaf(tagged: Boolean, a: Algorithm, leaf: Array[Byte]): Array[Byte] = bytesLeafOf(Hashes.hasher(a), tagged, leaf)
@@ -168,13 +270,12 @@ object Proofs {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
     merkle(
-      (
-        digest[H](root, MerkleError.DigestSubject.Root),
-        digest[H](leafHash, MerkleError.DigestSubject.LeafHash),
-        inclusion[H](proof)
-      ).tupled.flatMap {
-        case (r, l, p) => verdict(MerkleVerifier.inclusion(r, l, p))
-      }
+      for {
+        r <- digest[H](root, MerkleError.DigestSubject.Root)
+        l <- digest[H](leafHash, MerkleError.DigestSubject.LeafHash)
+        p <- inclusion[H](proof)
+        v <- verdict(MerkleVerifier.inclusion(r, l, p))
+      } yield v
     )
   }
 
@@ -197,13 +298,12 @@ object Proofs {
     given Hasher[H] = h
     given MerkleHashing[H] = hashing[H](tagged)
     merkle(
-      (
-        digest[H](oldRoot, MerkleError.DigestSubject.OldRoot),
-        digest[H](newRoot, MerkleError.DigestSubject.NewRoot),
-        consistency[H](proof)
-      ).tupled.flatMap {
-        case (o, n, p) => verdict(MerkleVerifier.consistency(o, n, p))
-      }
+      for {
+        o <- digest[H](oldRoot, MerkleError.DigestSubject.OldRoot)
+        n <- digest[H](newRoot, MerkleError.DigestSubject.NewRoot)
+        p <- consistency[H](proof)
+        v <- verdict(MerkleVerifier.consistency(o, n, p))
+      } yield v
     )
   }
 
@@ -276,7 +376,9 @@ object Proofs {
   def trieValue(a: Algorithm, v: CanonicalValue): Result[Array[Byte], EncodeError] = trieValueOf(Hashes.hasher(a), v)
 
   private def trieValueOf[H](h: Hasher[H], v: CanonicalValue): Result[Array[Byte], EncodeError] =
-    Values.result(ValueCommitment.source(v).bimap(e => new TooLarge(e.limit), TrieHashing.tagged[H](using h).valueOf(_).bytes.toArray))
+    Values.result(
+      ValueCommitment.source(v).bimap(e => new EncodeError.TooLarge(e.limit), TrieHashing.tagged[H](using h).valueOf(_).bytes.toArray)
+    )
 
   def trieRoot(
     a:       Algorithm,
@@ -312,9 +414,9 @@ object Proofs {
   }
 
   /**
-   * `TrieProofs.verify`: the proof decoded and its root recomputed under `m`; another root is `RootMismatch`. The proof
-   * is decoded and its structure checked before the root is read, so a root of another width is no root of this trie:
-   * `RootMismatch` naming it by its length (docs/specs/conformance.md §8), as the TypeScript and Python SDKs answer.
+   * `TrieProofs.verify`: the proof decoded and its root recomputed under `m`; another root is `RootMismatch`. The
+   * caller's root is checked first: one of the wrong width is `Encoding`, naming the root, before the proof is decoded
+   * (docs/specs/conformance.md, "Decoding order").
    */
   def trieCheck(a: Algorithm, m: KeyMode, root: Array[Byte], proof: CanonicalValue): Result[VerifiedTrie, JTrieError] =
     trieCheckOf(Hashes.hasher(a), m, root, proof)
@@ -327,14 +429,9 @@ object Proofs {
     }
     Values.result(
       for {
+        r <- digestOf[H](root).leftMap(e => Errors.trieError(trieDigest(TrieError.DigestSubject.Root)(e)))
         p <- TrieProofs.decode[H](proof).leftMap(Errors.trieError)
-        v <-
-          if (root.length.toLong == h.outputSize)
-            digestOf[H](root)
-              .leftMap(trieDigest(TrieError.DigestSubject.Root))
-              .flatMap(TrieProofs.verify(m, _, p))
-              .leftMap(Errors.trieError)
-          else TrieProofs.computedRoot(m, p).leftMap(Errors.trieError).flatMap(Errors.trieRootWidth(root.length, _).asLeft)
+        v <- TrieProofs.verify(m, r, p).leftMap(Errors.trieError)
       } yield
         new VerifiedTrie(
           key =>
@@ -404,7 +501,7 @@ object Proofs {
 
   /**
    * `trie_range_verify`: whether `entries`, in key order, are exactly the trie's entries in `[from, until)`, checked in
-   * the order of `verifyPrefixClaims`: each entry's key against the mode, the claims' weight, then the root, the proof.
+   * the order of `verifyPrefixClaims`: the root, each entry's key against the mode, the claims' weight, then the proof.
    */
   def trieRangeVerify(
     a:       Algorithm,
@@ -430,6 +527,7 @@ object Proofs {
     val upper = Option.when(until.isPresent)(until.orElse(Array.emptyByteArray)).map(bv(_).bits)
     trie(
       for {
+        r <- TrieProofs.trustedRoot[H](rootBytes[H](root))
         paths <- pairs(entries).traverse {
           case (k, v) =>
             if (v == CanonicalValue.CNull) (TrieError.Encoding(TrieError.EncodingReason.NullEntryValue): TrieError).asLeft
@@ -440,7 +538,6 @@ object Proofs {
           case (p, v) =>
             ValueCommitment.source(v).bimap(e => TrieError.TooLarge(e.limit): TrieError, s => p -> summon[TrieHashing[H]].valueOf(s))
         }
-        r <- digestOf[H](root).leftMap(trieDigest(TrieError.DigestSubject.Root))
         p <- TrieProofs.decode[H](proof)
         v <- TrieProofs.verify(m, r, p) match {
           case Right(v)                           => Option(v).asRight
@@ -512,9 +609,7 @@ object Proofs {
   )(using h: Hasher[H]): Either[VersionedTrieError, A] =
     for {
       v <- VersionKey.unsignedLong(width)
-      r <- Digest
-        .fromBytes[H](bv(root))
-        .leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+      r <- digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
       p <- VersionedTrieWire.decodeProof[Long, H](proof)(using v, h)
       x <- f(v, r, p)
     } yield x
@@ -698,26 +793,48 @@ object Proofs {
   ): Result[java.math.BigInteger, JPoseidonMerkleError] =
     poseidonTree((element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p)).mapN(PoseidonMerkleTree.computeRoot).map(out))
 
-  /** `PoseidonMerkleTree.verifyInclusion`: the leaf, the proof and the root checked first, each as the reference types it. */
+  /**
+   * The verifier's depth, in `1..MaxDepth`, then a path of exactly that many siblings: both checked before the leaf, a
+   * sibling, the position or the root is read.
+   */
+  private def expectedDepth(depth: Int, p: xyz.kd5ujc.dilf4s.Poseidon.MerkleProof): Either[PoseidonMerkleError, Int] =
+    depthFits(depth, p.siblings().size)
+
+  private def depthFits(depth: Int, siblings: Int): Either[PoseidonMerkleError, Int] =
+    Either
+      .cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.Depth(depth.toLong))
+      .flatMap(d => Either.cond(siblings == d, d, PoseidonMerkleError.DepthMismatch(d.toLong, siblings.toLong)))
+
+  /**
+   * `PoseidonMerkleTree.verifyInclusion`: the depth's range first, then the leaf, the proof and the root, each as the
+   * reference types it.
+   */
   def poseidonVerifyInclusion(
-    leaf: java.math.BigInteger,
-    p:    xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
-    root: java.math.BigInteger
+    leaf:  java.math.BigInteger,
+    p:     xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
+    root:  java.math.BigInteger,
+    depth: Int
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      (element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
-        .mapN(PoseidonMerkleTree.verifyInclusion)
+      expectedDepth(depth, p)
+        .flatMap(d =>
+          (element(PoseidonMerkleError.ElementSubject.Leaf, leaf), proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
+            .flatMapN(PoseidonMerkleTree.verifyInclusion(_, _, _, d))
+        )
         .map(java.lang.Boolean.valueOf)
     )
 
-  /** `PoseidonMerkleTree.verifyAbsence`: the proof and the root checked first. */
+  /** `PoseidonMerkleTree.verifyAbsence`: the depth's range first, then the proof and the root. */
   def poseidonVerifyAbsence(
-    p:    xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
-    root: java.math.BigInteger
+    p:     xyz.kd5ujc.dilf4s.Poseidon.MerkleProof,
+    root:  java.math.BigInteger,
+    depth: Int
   ): Result[java.lang.Boolean, JPoseidonMerkleError] =
     poseidonTree(
-      (proof(p), element(PoseidonMerkleError.ElementSubject.Root, root))
-        .mapN(PoseidonMerkleTree.verifyAbsence)
+      expectedDepth(depth, p)
+        .flatMap(d =>
+          (proof(p), element(PoseidonMerkleError.ElementSubject.Root, root)).flatMapN(PoseidonMerkleTree.verifyAbsence(_, _, d))
+        )
         .map(java.lang.Boolean.valueOf)
     )
 

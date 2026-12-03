@@ -160,6 +160,9 @@ private[modelsgen] object GenResult:
 enum ProfileRefusal {
   case ConstantInField(rule: QName)
   case ErrorFamilyInField(rule: QName)
+  case ErrorFamilyReached(family: QName)
+  case FreeTextInVector(family: QName, kind: String, field: String)
+  case UnboundedErrorArray
   case UnsupportedPattern(pattern: String)
   case FieldTypeInPosition(value: RT)
   case MapEntry(occurrence: Ast.Occ, key: Option[RKey])
@@ -193,7 +196,11 @@ enum ProfileRefusal {
 
   def message: String = this match {
     case ConstantInField(q)    => s"constant ${q.name} in field position (a constant is a value: name it in a range or size bound)"
-    case ErrorFamilyInField(q) => s"error family ${q.name} in field position (an error is not a wire type: name its kinds)"
+    case ErrorFamilyInField(q) => s"error family ${q.name} in field position (only a vector schema, *-vectors, holds an error)"
+    case ErrorFamilyReached(q) => s"a wire type reaching error family ${q.name} (only a vector schema, *-vectors, holds an error)"
+    case FreeTextInVector(q, kind, field) =>
+      s"error family ${q.name} in a vector holds free text (kind $kind, field ${CanonicalEmitter.literal(field)}): vectors record no free text"
+    case UnboundedErrorArray => "an unbounded array in an error (an error's array has a finite maximum, [m*n T])"
     case UnsupportedPattern(pattern) =>
       s".regexp ${CanonicalEmitter.literal(pattern)} (supported: ${Profile.Patterns.map(CanonicalEmitter.literal).mkString(", ")})"
     case FieldTypeInPosition(t)           => s"${SyntaxSummary(t)} in field position (name it as its own rule)"
@@ -211,14 +218,14 @@ enum ProfileRefusal {
     case RepeatedTexts(values)            => s"choice with repeated texts: ${values.map(CanonicalEmitter.literal).mkString(", ")}"
     case AliasCycle(q)                    => s"alias cycle through ${q.name}"
     case NestedError(from, to)            => s"error family ${from.name} nests ${to.name} (an error cannot hold itself)"
-    case ErrorField(FieldType.Ref(q))     => s"error field of type ${q.name} (text, an integer, a boolean, a kind or an error)"
-    case ErrorField(t)                    => s"error field of type $t (text, an integer, a boolean, a kind or an error)"
-    case InvalidErrorKind(kind)           => s"error kind ${CanonicalEmitter.literal(kind)} (a kind is a PascalCase identifier)"
-    case ErrorKindField(_)                => "error family alternative without exactly one \"kind\", a required text literal"
-    case RepeatedErrorKinds(kinds)        => s"error family with repeated kinds: ${kinds.mkString(", ")}"
+    case ErrorField(FieldType.Ref(q)) => s"error field of type ${q.name} (text, an integer, a boolean, a kind, an error or a bounded array)"
+    case ErrorField(t)                => s"error field of type $t (text, an integer, a boolean, a kind, an error or a bounded array)"
+    case InvalidErrorKind(kind)       => s"error kind ${CanonicalEmitter.literal(kind)} (a kind is a PascalCase identifier)"
+    case ErrorKindField(_)            => "error family alternative without exactly one \"kind\", a required text literal"
+    case RepeatedErrorKinds(kinds)    => s"error family with repeated kinds: ${kinds.mkString(", ")}"
     case ErrorKindOrder(rule, kinds, _) =>
       s"error family whose kinds are not listed, in order, by ${rule.name} = ${kinds.map(CanonicalEmitter.literal).mkString(" / ")}"
-    case PreviewShape(_)           => "preview that is not { \"head\": text, \"length\": uint }"
+    case PreviewShape(_)           => "preview that is not { \"head\": text, \"length\": uint .le 9007199254740991 }"
     case ConstantOutOfRange(value) => s"constant $value (a constant is a uint, 0..2^64-1)"
     case InlineChoice(_)           => "inline choice (a choice is of named map rules and text literals; use an enumeration for integers)"
     case GroupRule                 => "group rule"

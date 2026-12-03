@@ -34,8 +34,6 @@ export interface TrieInternals {
   trieRoot(h: TrieHashing, mode: KeyMode, entries: readonly (readonly [Uint8Array, Uint8Array])[]): Result<Uint8Array, TrieError>;
   /** Whether `x` is a `TrieProof` made by `trie.ts` (a private-brand check). */
   isProof(x: unknown): x is TrieProof;
-  /** A trusted root as a `RootMismatch` names it: its hex when it has the digest's `width`, otherwise its length. */
-  rootText(root: Uint8Array, width: number): string;
   /** The SHA-256 hashing and the `fixed(1)` mode, for the fields of an instance built from outside (never used by it). */
   defaultHashing: TrieHashing;
   defaultMode: KeyMode;

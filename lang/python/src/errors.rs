@@ -81,6 +81,7 @@ text_field!(
     dilf4s_core::generated::codec_errors::NotJson,
     dilf4s_core::generated::crypto_errors::PathRefusal,
     dilf4s_core::generated::hash_errors::ExpansionRefusal,
+    dilf4s_core::generated::hash_errors::HashAlgorithm,
     dilf4s_core::generated::proofs_errors::VtRootComponent,
     dilf4s_core::generated::jlvm_errors::JlvmSite
 );
@@ -349,6 +350,7 @@ impl Refusal for PoseidonMerkleError {
             Self::Depth { depth } => kind!(py, m, &k, depth),
             Self::OccupiedPosition { position_bits } => kind!(py, m, &k, position_bits),
             Self::Encoding { reason } => kind!(py, m, &k, reason),
+            Self::DepthMismatch { expected, actual } => kind!(py, m, &k, expected, actual),
         }
     }
 }
@@ -407,6 +409,13 @@ impl Refusal for JlvmError {
             Self::Crypto { op, message, cause } => kind!(py, m, &k, op, message, cause),
             Self::OutOfGas { required, available } => kind!(py, m, &k, required, available),
         }
+    }
+}
+
+/// The native error, through its wire and presentation view: the normative fields and the message it renders.
+impl Refusal for dilf4s_jlvm::JlvmError {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.view().py(py)
     }
 }
 

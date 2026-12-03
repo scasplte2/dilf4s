@@ -272,9 +272,8 @@ impl c::Model for CanonicalJsonCase {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["cbor", "contentHash", "json", "render"], &["cbor", "contentHash", "json", "render"]), (&["error", "json"], &["error", "json", "limit"])], &[])? {
-            c::Alternative::Record(0) => <CanonicalJsonAccepted as c::Model>::from_value(value).map(Self::CanonicalJsonAccepted),
-            c::Alternative::Record(1) => <CanonicalJsonRejected as c::Model>::from_value(value).map(Self::CanonicalJsonRejected),
-            other => Err(c::unknown_alternative(other)),
+            0 => <CanonicalJsonAccepted as c::Model>::from_value(value).map(Self::CanonicalJsonAccepted),
+            _ => <CanonicalJsonRejected as c::Model>::from_value(value).map(Self::CanonicalJsonRejected),
         }
     }
 }
@@ -377,9 +376,8 @@ impl c::Model for CanonicalLimitEncoding {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["cbor", "json"])? {
-            c::Alternative::Text(0) => Ok(Self::Cbor),
-            c::Alternative::Text(1) => Ok(Self::Json),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Cbor),
+            _ => Ok(Self::Json),
         }
     }
 }
@@ -417,22 +415,21 @@ impl c::Model for CanonicalLimitKind {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["TooLarge", "UnpairedSurrogate", "DuplicateKey", "RationalTooWide", "IntegerTooWide", "JsonSyntax", "InvalidNumber", "NotJsonRepresentable", "TypeMismatch", "UnexpectedEnd", "TrailingBytes", "DepthExceeded", "NonCanonical", "Unsupported", "InvalidUtf8"])? {
-            c::Alternative::Text(0) => Ok(Self::TooLarge),
-            c::Alternative::Text(1) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnpairedSurrogate)),
-            c::Alternative::Text(2) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DuplicateKey)),
-            c::Alternative::Text(3) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::RationalTooWide)),
-            c::Alternative::Text(4) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::IntegerTooWide)),
-            c::Alternative::Text(5) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::JsonSyntax)),
-            c::Alternative::Text(6) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidNumber)),
-            c::Alternative::Text(7) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NotJsonRepresentable)),
-            c::Alternative::Text(8) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TypeMismatch)),
-            c::Alternative::Text(9) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnexpectedEnd)),
-            c::Alternative::Text(10) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TrailingBytes)),
-            c::Alternative::Text(11) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DepthExceeded)),
-            c::Alternative::Text(12) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NonCanonical)),
-            c::Alternative::Text(13) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::Unsupported)),
-            c::Alternative::Text(14) => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidUtf8)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::TooLarge),
+            1 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnpairedSurrogate)),
+            2 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DuplicateKey)),
+            3 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::RationalTooWide)),
+            4 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::IntegerTooWide)),
+            5 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::JsonSyntax)),
+            6 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidNumber)),
+            7 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NotJsonRepresentable)),
+            8 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TypeMismatch)),
+            9 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::UnexpectedEnd)),
+            10 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::TrailingBytes)),
+            11 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::DepthExceeded)),
+            12 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::NonCanonical)),
+            13 => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::Unsupported)),
+            _ => Ok(Self::CanonicalErrorKind(super::codec_errors::CanonicalErrorKind::InvalidUtf8)),
         }
     }
 }
@@ -472,9 +469,8 @@ impl c::Model for CanonicalLimitOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["kind"], &["kind", "limit"])], &["accepted"])? {
-            c::Alternative::Record(0) => <CanonicalLimitRefusal as c::Model>::from_value(value).map(Self::CanonicalLimitRefusal),
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            other => Err(c::unknown_alternative(other)),
+            0 => <CanonicalLimitRefusal as c::Model>::from_value(value).map(Self::CanonicalLimitRefusal),
+            _ => Ok(Self::Accepted),
         }
     }
 }
@@ -697,13 +693,12 @@ impl c::Model for HashOutcome {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[], &["accepted", "InvalidLength", "InvalidHex", "InvalidDomainTag", "InvalidExpansion", "UnknownAlgorithm"])? {
-            c::Alternative::Text(0) => Ok(Self::Accepted),
-            c::Alternative::Text(1) => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidLength)),
-            c::Alternative::Text(2) => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidHex)),
-            c::Alternative::Text(3) => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidDomainTag)),
-            c::Alternative::Text(4) => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidExpansion)),
-            c::Alternative::Text(5) => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::UnknownAlgorithm)),
-            other => Err(c::unknown_alternative(other)),
+            0 => Ok(Self::Accepted),
+            1 => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidLength)),
+            2 => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidHex)),
+            3 => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidDomainTag)),
+            4 => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::InvalidExpansion)),
+            _ => Ok(Self::HashErrorKind(super::hash_errors::HashErrorKind::UnknownAlgorithm)),
         }
     }
 }

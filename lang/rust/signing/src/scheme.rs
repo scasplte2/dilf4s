@@ -68,6 +68,10 @@ scheme!(
     Ed25519, "Ed25519", ed25519::VerifyingKey, ed25519::Signature, ed25519::verify
 );
 scheme!(
+    /// Ed25519 with RFC 8032 strict verification.
+    Ed25519Strict, "Ed25519-strict", ed25519::VerifyingKey, ed25519::Signature, ed25519::verify_strict
+);
+scheme!(
     /// Ed25519 with libsodium's verification rule.
     Ed25519Libsodium, "Ed25519-libsodium", ed25519::VerifyingKey, ed25519::Signature, ed25519::verify_libsodium
 );
@@ -127,6 +131,8 @@ impl Scheme for Bip340 {
 pub enum SchemeId {
     /// [`Ed25519`] (ZIP-215); Ed25519-BIP32 signatures verify under it too.
     Ed25519,
+    /// [`Ed25519Strict`].
+    Ed25519Strict,
     /// [`Ed25519Libsodium`].
     Ed25519Libsodium,
     /// [`P256Ecdsa`].
@@ -145,8 +151,9 @@ pub enum SchemeId {
 
 impl SchemeId {
     /// Every scheme.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Ed25519,
+        Self::Ed25519Strict,
         Self::Ed25519Libsodium,
         Self::P256Ecdsa,
         Self::Secp256k1Ecdsa,
@@ -160,6 +167,7 @@ impl SchemeId {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Ed25519 => Ed25519::NAME,
+            Self::Ed25519Strict => Ed25519Strict::NAME,
             Self::Ed25519Libsodium => Ed25519Libsodium::NAME,
             Self::P256Ecdsa => P256Ecdsa::NAME,
             Self::Secp256k1Ecdsa => Secp256k1Ecdsa::NAME,
@@ -179,6 +187,7 @@ impl SchemeId {
     pub fn verify_bytes(self, key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
         match self {
             Self::Ed25519 => Ed25519::verify_bytes(key, message, signature),
+            Self::Ed25519Strict => Ed25519Strict::verify_bytes(key, message, signature),
             Self::Ed25519Libsodium => Ed25519Libsodium::verify_bytes(key, message, signature),
             Self::P256Ecdsa => P256Ecdsa::verify_bytes(key, message, signature),
             Self::Secp256k1Ecdsa => Secp256k1Ecdsa::verify_bytes(key, message, signature),

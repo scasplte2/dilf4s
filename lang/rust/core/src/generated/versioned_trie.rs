@@ -166,10 +166,9 @@ impl c::Model for VersionedTrieSnapshotChunk {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         match c::select_alternative(value, &[(&["head"], &["head"]), (&["state"], &["state"]), (&["history"], &["history"])], &[])? {
-            c::Alternative::Record(0) => <VersionedTrieSnapshotHead as c::Model>::from_value(value).map(Self::VersionedTrieSnapshotHead),
-            c::Alternative::Record(1) => <VersionedTrieSnapshotState as c::Model>::from_value(value).map(Self::VersionedTrieSnapshotState),
-            c::Alternative::Record(2) => <VersionedTrieSnapshotHistory as c::Model>::from_value(value).map(Self::VersionedTrieSnapshotHistory),
-            other => Err(c::unknown_alternative(other)),
+            0 => <VersionedTrieSnapshotHead as c::Model>::from_value(value).map(Self::VersionedTrieSnapshotHead),
+            1 => <VersionedTrieSnapshotState as c::Model>::from_value(value).map(Self::VersionedTrieSnapshotState),
+            _ => <VersionedTrieSnapshotHistory as c::Model>::from_value(value).map(Self::VersionedTrieSnapshotHistory),
         }
     }
 }

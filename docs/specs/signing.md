@@ -40,15 +40,35 @@ Signing follows RFC 8032 §5.1.6 (pure Ed25519, no context). The secret key is t
 - `S` must be canonical (`S < L`).
 - Accept if and only if `[8]([S]B − R − [k]A) = 0`, where `k = SHA-512(R ‖ A ‖ M) mod L` over the encodings as given.
 
-A third rule, **libsodium** (`crypto_sign_ed25519_verify_detached`), exists only for compatibility with systems built on
+Another rule, **libsodium** (`crypto_sign_ed25519_verify_detached`), exists only for compatibility with systems built on
 it, such as Cardano KES leaves. It requires all of the following:
 
 - `S < L`;
 - `A` with canonical `y` and not of small order;
 - `[S]B − [k]A`, computed cofactorless, encodes exactly to `R` and is not of small order.
 
-ZIP-215 fixes the accept set exactly, so every implementation agrees on every signature (batch-compatible). An
-RFC 8032 strict verifier, which additionally requires canonical `A` and `R`, may be offered but is not the default.
+**Strict verification** is RFC 8032 §5.1.7 with its open choices fixed, plus one policy of its own: neither `A` nor
+`R` may be of small order, which RFC 8032 does not require. It is offered beside ZIP-215, never in place of it, and
+requires all of the following:
+
+- `S < L`;
+- `A` and `R` canonical encodings: `y < p`, and no sign bit when `x = 0`. Equivalently, each decodes and re-encodes to
+  the same 32 bytes;
+- neither `A` nor `R` of small order (`[8]P ≠ 0`);
+- the cofactored equation `[8]([S]B − R − [k]A) = 0`, with `k = SHA-512(R ‖ A ‖ M) mod L`.
+
+Strict verification accepts a signature only if ZIP-215 accepts it. ZIP-215 also accepts non-canonical encodings and
+small-order points when its own checks pass, and strict verification refuses them. Among them is the all-zero
+signature under a small-order key. Both rules are cofactored, so a mixed-order `A` or `R` (a canonical point with a
+torsion component) fails neither of them by itself, and verifies when the remaining checks pass. The libsodium rule
+above, as this specification defines it, checks the cofactorless equation, so a mixed-order signature passes it only
+when the torsion components of `R` and `[k]A` cancel. Use ZIP-215 where every node must reach the same verdict, as in
+consensus and batch verification. Use strict verification where a signature must bind its key: under ZIP-215, a
+small-order key accepts an `S = 0` signature on every message.
+
+ZIP-215 fixes the accept set exactly, so every implementation agrees on every signature (batch-compatible). Strict
+verification and libsodium's rule are fixed exactly too. A verifying key decodes under ZIP-215 in every mode, so a
+non-canonical or small-order key is a key, and strict verification reports `false` for it rather than a refusal.
 
 **A small-order key authorises anything.** ZIP-215 does not refuse a key `A` of small order (one of the eight points
 of order dividing 8, under any encoding it accepts). Under such a key, `S = 0` with a small-order `R` verifies for
@@ -114,17 +134,43 @@ In both schemes:
 
 ### 1.5 ristretto255 Schnorr (FROST ciphersuite)
 
-This is the single-signer form of FROST(ristretto255, SHA-512), RFC 9591. Let `ctx = "FROST-RISTRETTO255-SHA512-v1"`:
+This is a single-signer Schnorr signature that verifies under the rule of FROST(ristretto255, SHA-512), RFC 9591. Its
+signer is a dilf4s construction: the nonce is hedged, bound to the message as well as to fresh randomness and the
+secret. Let `ctx = "FROST-RISTRETTO255-SHA512-v1"`. Each hash below reads its 64-byte SHA-512 digest as a
+little-endian integer and reduces it modulo `L`:
 
-- `H2(m) = SHA-512(ctx ‖ "chal" ‖ m) mod L`
-- `H3(m) = SHA-512(ctx ‖ "nonce" ‖ m) mod L`
+- `H2(m) = SHA-512(ctx ‖ "chal" ‖ m) mod L`, the ciphersuite's challenge hash.
+- `Hn(m) = SHA-512(ctx ‖ "hedged-nonce-v1" ‖ m) mod L`, the signer's nonce hash.
 
 Signing:
 
-- `k = H3(a ‖ sk)`, where `a` is 32 bytes of fresh randomness (`42…42` in the vectors).
+- `k = Hn(a ‖ sk ‖ M)`, where `a` is 32 bytes of fresh randomness (`42…42` in the vectors), `sk` is the 32-byte
+  canonical little-endian secret scalar, and `M` is the message bytes, of any length including zero. `a` and `sk` are
+  fixed width, so the input needs no length prefix.
 - `R = [k]G`.
 - `c = H2(R ‖ PK ‖ M)`.
 - `z = k + c · sk mod L`.
+
+The nonce follows the precedents that bind it to the message. RFC 8032 derives it deterministically from the secret
+and the message. BIP-340 hashes fresh auxiliary randomness, the secret and the message. schnorrkel (sr25519) draws it
+from a transcript that has absorbed the message and is then keyed with the secret and fresh randomness. Two different
+messages give two different inputs to `Hn`, so repeating `a` under one key no longer forces a repeated nonce, and
+signatures over two messages with the same `a` do not reveal `sk` the way a shared nonce does. `a` should still be fresh
+for every signature: fresh randomness can mitigate some fault and side-channel attacks on the deterministic part. A
+repeated `a` with the same message repeats the same signature.
+
+`Hn`'s label begins with a byte that none of the labels of FROST(ristretto255, SHA-512)'s hashes `H1` to `H5`
+(`rho`, `chal`, `nonce`, `msg`, `com`) begins with, so no nonce input collides with an input of those hashes. In
+particular an empty `M` does not reproduce RFC 9591's `nonce_generate(secret)`, which is `H3(random_bytes ‖ secret_enc)`
+with `H3(m) = SHA-512(ctx ‖ "nonce" ‖ m) mod L`.
+
+FROST threshold signing is outside this rule. Its first round takes no message: each participant generates and commits
+to its nonces with `nonce_generate` (RFC 9591 §4.1, §5.1), and the coordinator supplies the message only in the second
+round.
+
+Signatures made under the earlier derivation, `k = SHA-512(ctx ‖ "nonce" ‖ a ‖ sk) mod L`, still verify: the
+verification rule never sees the nonce. The `verification` vectors keep one such signature (`legacy-nonce`), and their
+mutated rows are built from it.
 
 Verification:
 

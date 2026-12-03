@@ -185,10 +185,9 @@ func DecodeKesOutcome(v core.Value) (KesOutcome, error) {
 		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindPeriodOutOfRange}, nil
 	case 4:
 		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindExhausted}, nil
-	case 5:
+	default:
 		return KesOutcomeKesErrorKind{Value: cryptoerrors.KesErrorKindInconsistentKey}, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // KesParameters is `kes-parameters` (shared/schemas/kes-vectors.cddl): a choice of KesSumParameters, KesProductParameters and KesCardanoParameters, each held by value (a pointer to one is no alternative).
@@ -235,14 +234,13 @@ func DecodeKesParameters(v core.Value) (KesParameters, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 2:
+	default:
 		rec, err := DecodeKesCardanoParameters(v)
 		if err != nil {
 			return nil, err
 		}
 		return rec, nil
 	}
-	return nil, core.UnknownAlternative(i)
 }
 
 // KesPeriod is `kes-period` (shared/schemas/kes-vectors.cddl).

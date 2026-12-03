@@ -12,7 +12,7 @@ use dilf4s_core::generated::jlvm as w;
 use dilf4s_core::hash::{DomainTag, HashAlgorithm};
 use dilf4s_core::{CanonicalError, Preview, Value, cbor};
 
-use crate::error::{JlvmError, Raise};
+use crate::error::{JlvmError, LimitReason, MalformedReason as M, Raise};
 use crate::op::{Op, OpClass, call_name};
 use crate::values::utf16_len;
 
@@ -50,14 +50,14 @@ impl VarRef {
         }
         let segments = Self::segments(s);
         if segments.iter().any(String::is_empty) {
-            return Err(JlvmError::malformed(alloc::format!("empty segment in var path {}", Preview::of(s))));
+            return Err(JlvmError::malformed(M::EmptyPathSegment(Preview::of(s))));
         }
         let mut it = segments.into_iter();
         match it.next() {
             Some(h) if h.starts_with('$') => {
                 let name = String::from(h.get(1..).unwrap_or(""));
                 if name.is_empty() {
-                    Err(JlvmError::malformed(alloc::format!("empty binding name in {}", Preview::of(s))))
+                    Err(JlvmError::malformed(M::EmptyBindingName(Preview::of(s))))
                 } else {
                     Ok(Self::Bound(name, it.collect()))
                 }
@@ -162,9 +162,7 @@ impl Program {
         check(&expr)?;
         let surface = surface_depth(&expr);
         if surface > MAX_SURFACE_DEPTH {
-            return Err(JlvmError::limit(alloc::format!(
-                "the program's JSON surface nests {surface} deep, deeper than {MAX_SURFACE_DEPTH}"
-            )));
+            return Err(JlvmError::limit(LimitReason::SurfaceDepth { actual: surface, max: MAX_SURFACE_DEPTH }));
         }
         let program = Self { expr };
         program.canonical()?;
@@ -183,7 +181,7 @@ impl Program {
 
     /// The program's identity: the tagged hash of its canonical form.
     pub fn id(&self, hash: HashAlgorithm) -> Result<alloc::vec::Vec<u8>, JlvmError> {
-        let tag = DomainTag::new(PROGRAM_TAG).map_err(|e| JlvmError::malformed(alloc::format!("{e}")))?;
+        let tag = DomainTag::new(PROGRAM_TAG).map_err(|e| JlvmError::malformed(M::ProgramTag(e)))?;
         self.encode().map(|bytes| hash.tagged_hash(&tag, &bytes))
     }
 }
@@ -191,10 +189,8 @@ impl Program {
 /// A depth bound is `Limit`, however it is reached; anything else malformed is `Malformed`.
 pub(crate) fn canonical_error(e: CanonicalError) -> JlvmError {
     match e {
-        CanonicalError::DepthExceeded { limit } => {
-            JlvmError::limit(alloc::format!("the program nests deeper than its canonical form allows ({limit} levels)"))
-        }
-        other => JlvmError::malformed(alloc::format!("{other}")),
+        CanonicalError::DepthExceeded { limit } => JlvmError::limit(LimitReason::CanonicalDepth(limit)),
+        other => JlvmError::malformed(M::Canonical(other)),
     }
 }
 
@@ -204,7 +200,7 @@ type Pending<'e> = (&'e [Expr], usize, u64, &'e [(String, Expr)]);
 /// The size and depth bounds, before anything else reads the tree: each node counts as it is reached, and the walk
 /// stops as soon as a bound is exceeded. An explicit stack of (siblings, next index, depth).
 fn measure(root: &Expr) -> Result<(), JlvmError> {
-    let too_large = || JlvmError::limit(alloc::format!("the program is larger than {MAX_SIZE}"));
+    let too_large = || JlvmError::limit(LimitReason::ProgramSize(MAX_SIZE));
     let mut todo: Vec<Pending<'_>> = alloc::vec![(core::slice::from_ref(root), 0usize, 0u64, &[][..])];
     let mut seen = 0u64;
     loop {
@@ -220,7 +216,7 @@ fn measure(root: &Expr) -> Result<(), JlvmError> {
             continue;
         };
         if d > MAX_DEPTH {
-            return Err(JlvmError::limit(alloc::format!("the program nests deeper than {MAX_DEPTH}")));
+            return Err(JlvmError::limit(LimitReason::ProgramDepth(MAX_DEPTH)));
         }
         todo.push((items, i.saturating_add(1), d, fields));
         let own: &[(String, Expr)] = if let Expr::Obj(fs) = e { fs } else { &[] };
@@ -230,11 +226,7 @@ fn measure(root: &Expr) -> Result<(), JlvmError> {
 }
 
 fn unspellable(r: &VarRef) -> JlvmError {
-    JlvmError::malformed(alloc::format!(
-        "the var path {} has no text form: it reads back as another path; read a key holding '.', an empty key or a \
-         key starting with '$' with the exact-segment form {{\"var\": [[...]]}}",
-        Preview::of(&r.render())
-    ))
+    JlvmError::malformed(M::UnspellablePath(Preview::of(&r.render())))
 }
 
 /// The shapes no surface text can produce. Runs once [`measure`] has bounded the tree; an explicit stack.
@@ -243,18 +235,13 @@ fn check(root: &Expr) -> Result<(), JlvmError> {
     while let Some(e) = todo.pop() {
         match e {
             Expr::Spread(op, _) if !op.is_variadic() => {
-                return Err(JlvmError::malformed(alloc::format!("{} does not spread its argument", op.wire())));
+                return Err(JlvmError::malformed(M::SpreadUnsupported(*op)));
             }
             Expr::Spread(op, a) if matches!(**a, Expr::Arr(_)) => {
-                return Err(JlvmError::malformed(alloc::format!(
-                    "a spread {} takes one expression, not an argument list",
-                    op.wire()
-                )));
+                return Err(JlvmError::malformed(M::SpreadArgumentList(*op)));
             }
             Expr::Var(_, Some(Value::Null)) | Expr::VarAt(_, Some(Value::Null)) => {
-                return Err(JlvmError::malformed(
-                    "a var default is never null: the canonical form cannot tell it from no default",
-                ));
+                return Err(JlvmError::malformed(M::NullDefault));
             }
             Expr::Var(r, _) if VarRef::parse(&r.render()).ok().as_ref() != Some(r) => return Err(unspellable(r)),
             _ => {}

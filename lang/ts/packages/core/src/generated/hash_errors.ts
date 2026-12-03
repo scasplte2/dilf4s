@@ -13,6 +13,30 @@ export type ExpansionRefusal = "emptyDst" | "outputLength";
 export const ExpansionRefusal: c.Codec<ExpansionRefusal> = c.union<ExpansionRefusal>("ExpansionRefusal", [], ["emptyDst", "outputLength"]);
 
 /**
+ * `hash-algorithm` (`shared/schemas/hash-errors.cddl`).
+ *
+ * The seven hash functions of canonical-encoding.md section 4, by the names the specs and vectors write: a closed
+ * type in every SDK, so an error names its algorithm as a member, never as text.
+ */
+export type HashAlgorithm =
+  /** SHA-256 (FIPS 180-4). */
+  | "SHA-256"
+  /** SHA-512 (FIPS 180-4). */
+  | "SHA-512"
+  /** SHA3-256 (FIPS 202). */
+  | "SHA3-256"
+  /** SHA3-512 (FIPS 202). */
+  | "SHA3-512"
+  /** Keccak-256 as Ethereum uses it: the pre-standard padding, not SHA3-256's. */
+  | "Keccak-256"
+  /** BLAKE2b with a 32-byte output parameter (RFC 7693), not a truncated BLAKE2b-512. */
+  | "BLAKE2b-256"
+  /** BLAKE2b-512 (RFC 7693). */
+  | "BLAKE2b-512";
+
+export const HashAlgorithm: c.Codec<HashAlgorithm> = c.union<HashAlgorithm>("HashAlgorithm", [], ["SHA-256", "SHA-512", "SHA3-256", "SHA3-512", "Keccak-256", "BLAKE2b-256", "BLAKE2b-512"]);
+
+/**
  * `hash-error` (`shared/schemas/hash-errors.cddl`): an error family, by `kind` (`HashErrorKind`).
  *
  * A digest of the wrong length (`expected`, the algorithm's output size, and `actual`); text that is not hexadecimal
@@ -21,11 +45,19 @@ export const ExpansionRefusal: c.Codec<ExpansionRefusal> = c.union<ExpansionRefu
  * the most bytes the algorithm expands to); a hash function name that is not one of the seven.
  */
 export type HashError =
-  | { readonly kind: "InvalidLength"; readonly algorithm: string; readonly expected: number; readonly actual: number }
+  | { readonly kind: "InvalidLength"; readonly algorithm: HashAlgorithm; readonly expected: number; readonly actual: number }
   | { readonly kind: "InvalidHex"; readonly offset: number }
   | { readonly kind: "InvalidDomainTag"; readonly tag: Preview }
-  | { readonly kind: "InvalidExpansion"; readonly refusal: ExpansionRefusal; readonly algorithm: string; readonly limit: number }
+  | { readonly kind: "InvalidExpansion"; readonly refusal: ExpansionRefusal; readonly algorithm: HashAlgorithm; readonly limit: number }
   | { readonly kind: "UnknownAlgorithm"; readonly name: Preview };
+
+export const HashError: c.Codec<HashError> = c.family<HashError>("HashError", {
+  InvalidLength: c.record<Extract<HashError, { readonly kind: "InvalidLength" }>>({ kind: c.required("kind", c.literalText("InvalidLength")), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidHex: c.record<Extract<HashError, { readonly kind: "InvalidHex" }>>({ kind: c.required("kind", c.literalText("InvalidHex")), offset: c.required("offset", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidDomainTag: c.record<Extract<HashError, { readonly kind: "InvalidDomainTag" }>>({ kind: c.required("kind", c.literalText("InvalidDomainTag")), tag: c.required("tag", c.preview) }),
+  InvalidExpansion: c.record<Extract<HashError, { readonly kind: "InvalidExpansion" }>>({ kind: c.required("kind", c.literalText("InvalidExpansion")), refusal: c.required("refusal", c.defer(() => ExpansionRefusal)), algorithm: c.required("algorithm", c.defer(() => HashAlgorithm)), limit: c.required("limit", c.safeInteger(0n, 9223372036854775807n)) }),
+  UnknownAlgorithm: c.record<Extract<HashError, { readonly kind: "UnknownAlgorithm" }>>({ kind: c.required("kind", c.literalText("UnknownAlgorithm")), name: c.required("name", c.preview) }),
+});
 
 /** `hash-error-kind` (`shared/schemas/hash-errors.cddl`). */
 export type HashErrorKind = "InvalidLength" | "InvalidHex" | "InvalidDomainTag" | "InvalidExpansion" | "UnknownAlgorithm";

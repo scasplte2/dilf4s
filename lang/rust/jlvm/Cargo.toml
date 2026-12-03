@@ -17,5 +17,9 @@ num-bigint.workspace = true
 num-integer.workspace = true
 num-traits.workspace = true
 
+[dev-dependencies]
+# tests/typed_errors.rs parses the evaluator's sources to refuse string-valued errors
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
+
 [lints]
 workspace = true

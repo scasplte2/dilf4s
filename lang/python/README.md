@@ -11,14 +11,18 @@ runs through this package's API in its tests.
 - `dilf4s.errors`: every refusal, one module per error family of `shared/schemas`.
 
 Every call that can refuse returns `Ok(value)` or `Err(error)`, frozen and matched by class, and never raises for a
-refusal. An argument of the wrong type is `Err(TypeMismatch(...))`.
+refusal. An argument of the wrong type is `Err(TypeMismatch(...))`. No caller code runs while an argument is read, with
+one exception: `Replica.restore` also takes an iterator of chunks (a generator streaming a snapshot, say). It takes
+each chunk only when it is ready for it and none after a refusal, and an exception the iterator raises propagates
+unchanged, except `StopIteration` (or a subclass), which Python's iterator protocol reads as the end of the chunks: the
+snapshot is then judged on the chunks taken, and one that is not complete is refused.
 
 ## Signing with ristretto255: new randomness every time
 
 `SigningKey.sign` takes 32 bytes of `randomness` for the randomised schemes. For `"ristretto255-Schnorr"` the nonce is
-derived from that randomness and the signing key only, not from the message (`docs/specs/signing.md` §1.5). Reusing
-the same 32 bytes with one key for two different messages reveals the signing key to anyone who sees both signatures.
-Pass `secrets.token_bytes(32)` on every call, and never reuse a value.
+hedged: derived from that randomness, the signing key and the message (`docs/specs/signing.md` §1.5). Repeating the
+same 32 bytes with one key for two different messages no longer forces a repeated nonce and does not reveal the key, but
+fresh randomness can still mitigate some fault and side-channel attacks. Pass `secrets.token_bytes(32)` on every call.
 
 ## Building
 

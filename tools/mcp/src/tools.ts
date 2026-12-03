@@ -13,6 +13,7 @@ import {
   DEFAULT_GAS_LIMIT,
   evaluate,
   LATEST_SCHEDULE,
+  NOT_A_JLVM_ERROR,
   opNamed,
   parse,
   parseValue,
@@ -203,7 +204,7 @@ const family = (kind: string): string => kind.charAt(0).toLowerCase() + kind.sli
 function record(e: JlvmError): models.jlvmVectors.JlvmError {
   const op = siteOf(e);
   const cause = e.kind === "Crypto" && e.cause !== undefined ? { [family(e.cause.kind)]: e.cause.error.kind } : undefined;
-  return { error: e.kind, ...(op === undefined || op === "<not a JLVM error>" ? {} : { op }), ...(cause === undefined ? {} : { cause }) } as models.jlvmVectors.JlvmError;
+  return { error: e.kind, ...(op === undefined || op === NOT_A_JLVM_ERROR ? {} : { op }), ...(cause === undefined ? {} : { cause }) } as models.jlvmVectors.JlvmError;
 }
 
 /** An error as the result shows it: its normative record, then its informative fields. */

@@ -99,7 +99,7 @@ fn actual(o: &Outcome) -> String {
 
 /// A Crypto error's cause as the vectors record it: its family and that family's kind.
 fn cause(e: &JlvmError) -> Option<JlvmCause> {
-    let JlvmError::Crypto { cause: Some(c), .. } = e else { return None };
+    let c = e.cause()?;
     Some(match c {
         CryptoCause::Signing { error } => JlvmCause::JlvmSigningCause(JlvmSigningCause { signing: error.kind() }),
         CryptoCause::Sigma { error } => JlvmCause::JlvmSigmaCause(JlvmSigmaCause { sigma: error.kind() }),
@@ -139,11 +139,7 @@ fn warnings(o: &Outcome) -> Vec<JlvmWarning> {
         .iter()
         .map(|w| match w {
             Warning::AmbiguousPath(p) => JlvmWarning {
-                path: JlvmWarningPreview {
-                    head: p.head().to_owned(),
-                    length: u64::try_from(p.length()).unwrap_or(u64::MAX),
-                    truncated: p.is_truncated(),
-                },
+                path: JlvmWarningPreview { head: p.head().to_owned(), length: p.length(), truncated: p.is_truncated() },
             },
         })
         .collect()
@@ -179,7 +175,7 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
 #[test]
 fn conformance_vectors() {
     let vectors = load();
-    assert_eq!(vectors.cases.len(), 3371, "conformance corpus");
+    assert_eq!(vectors.cases.len(), 3435, "conformance corpus");
     let filter = std::env::var("JLVM_CASE").ok();
     let jlvm = Jlvm::new(Native::new().unwrap());
     let mut passed = 0usize;
@@ -281,7 +277,7 @@ fn every_canonical_form_is_read_as_its_row_says() {
 #[test]
 fn every_vector_program_round_trips_through_its_canonical_form() {
     let vectors = load();
-    let programs = programs::read(&vectors, |text| parse(text).map_err(|e| format!("{:?}", e.kind())));
+    let programs = programs::read(&vectors, |text| parse(text).map_err(|e| e.kind()));
     for p in programs {
         let text = format!("{p:?}");
         let bytes = p.encode().unwrap();

@@ -8,6 +8,7 @@
 import { ArrayValue, MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
+import { compared, sized } from "../src/gas.js";
 import { DEFAULT_GAS_LIMIT, evaluate, parse, parseValue, SCHEDULE_V1, type Outcome } from "../src/index.js";
 import { expectOk } from "./vectors.js";
 
@@ -84,6 +85,25 @@ describe("metering", { timeout: 120_000 }, () => {
     expect(o.gasUsed).toBeGreaterThanOrEqual(S.costs["*"].perUnit * accumulators);
   });
 
+  it("min and max pay 1 per unit of the accumulator's weight for each comparison after the first", () => {
+    // a wide rational stays the accumulator (the largest for max, the smallest for min): each operand after it adds its
+    // literal, its size charge and one comparison, which pays the operation's own rate on it and not <'s rational rate
+    const wide = (sign: bigint): V => expectOk(Value.number(((1n << 4000n) + 1n) * sign, 3n), "a wide rational");
+    const [largest, smallest] = [wide(1n), wide(-1n)];
+    const data = obj([
+      ["max", largest],
+      ["min", smallest],
+    ]);
+    const run = (op: "min" | "max", ones: number): number => evaluated(`{"${op}": [{"var": "${op}"}${", 1".repeat(ones)}]}`, data).gasUsed;
+    const step = (op: "min" | "max", acc: V): number => S.literal + sized(S, op, [int(1)]) + compared(S, op, acc);
+    expect(compared(S, "max", largest)).toBe(Number(largest.weight));
+    expect(compared(S, "min", smallest)).toBe(Number(smallest.weight));
+    expect(compared(S, "max", largest)).toBe(sized(S, "<", [largest]) - 14 * Number(largest.weight));
+    expect(run("max", 3) - run("max", 2)).toBe(step("max", largest));
+    expect(run("min", 3) - run("min", 2)).toBe(step("min", smallest));
+    expect(run("max", 1) - run("max", 0)).toBe(S.literal + sized(S, "max", [int(1)]));
+  });
+
   it("unique and intersect cost the same for colliding strings", () => {
     const same = arr(colliding(13).map(t));
     const other = arr(control(13).map(t));
@@ -134,10 +154,12 @@ describe("metering", { timeout: 120_000 }, () => {
     // every frame's element holds a 96-character key the query shares all but its last character with
     const data = obj([["xs", arr([obj([[`${"k".repeat(95)}b`, t("v")]])])]]);
     const nested = (frames: number, key: string): string => Array.from({ length: frames }).reduce<string>((inner) => `{"map": [{"var": "xs"}, ${inner}]}`, `{"var": "${key}"}`);
-    // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame
+    // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame;
+    // and each frame's one-entry map is searched as `get` searches, over its 2 levels: `get`'s per-block rate for each
+    const searched = 3 * (S.costs.get.search?.perBlock ?? 0) * 2;
     for (const frames of [1, 2, 3]) {
       const delta = evaluated(nested(frames, `${"k".repeat(95)}a`), data).gasUsed - evaluated(nested(frames, "a"), data).gasUsed;
-      expect(delta, `${frames.toString()} frames`).toBe(3 * S.perPathSegment * (1 + frames));
+      expect(delta, `${frames.toString()} frames`).toBe(3 * S.perPathSegment * (1 + frames) + searched * frames);
     }
   });
 

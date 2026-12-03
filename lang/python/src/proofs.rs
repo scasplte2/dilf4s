@@ -25,8 +25,9 @@ use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
-    Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, instance, items, items_within, mismatch,
-    py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg, value,
+    Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, i64_saturating_arg, instance, is_int,
+    items, items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg,
+    value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -121,6 +122,32 @@ fn merkle_encoding(reason: String) -> MerkleError {
 
 fn merkle_digest<H: Hasher>(b: &[u8]) -> Result<Digest<H>, MerkleError> {
     digest_of::<H, _>(b, |n| merkle_encoding(alloc::format!("a digest is {} bytes, got {n}", H::OUTPUT_SIZE)))
+}
+
+/// A caller's Merkle digest argument, by which it is: a wrong width is refused naming it, before the proof is read.
+#[derive(Clone, Copy)]
+enum MerkleArgument {
+    Root,
+    LeafHash,
+    OldRoot,
+    NewRoot,
+}
+
+impl core::fmt::Display for MerkleArgument {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Root => "root",
+            Self::LeafHash => "leaf hash",
+            Self::OldRoot => "old root",
+            Self::NewRoot => "new root",
+        })
+    }
+}
+
+fn merkle_argument<H: Hasher>(b: &[u8], argument: MerkleArgument) -> Result<Digest<H>, MerkleError> {
+    digest_of::<H, _>(b, |n| {
+        merkle_encoding(alloc::format!("{argument}: a digest is {} bytes, got {n}", H::OUTPUT_SIZE))
+    })
 }
 
 fn merkle_digests<H: Hasher>(path: &[Vec<u8>]) -> Result<Vec<Digest<H>>, MerkleError> {
@@ -480,7 +507,7 @@ fn inclusion(
         let p = inclusion_of(proof, m.alg)?;
         let e = merkle_err(py);
         with_hasher!(m.alg, H => {
-            let (r, l, p) = (merkle_digest::<H>(&r).map_err(&e)?, merkle_digest::<H>(&l).map_err(&e)?, p.typed::<H>().map_err(&e)?);
+            let (r, l, p) = (merkle_argument::<H>(&r, MerkleArgument::Root).map_err(&e)?, merkle_argument::<H>(&l, MerkleArgument::LeafHash).map_err(&e)?, p.typed::<H>().map_err(&e)?);
             let out = match (m.profile, verdict) {
                 (Profile::Tagged, false) => merkle::check_inclusion(&Tagged::<H>::new(), &r, &l, &p).map(|()| None),
                 (Profile::Rfc6962, false) => merkle::check_inclusion(&Rfc6962::<H>::new(), &r, &l, &p).map(|()| None),
@@ -528,7 +555,7 @@ fn consistency(
         let p = consistency_of(proof, m.alg)?;
         let e = merkle_err(py);
         with_hasher!(m.alg, H => {
-            let (o, n, p) = (merkle_digest::<H>(&o).map_err(&e)?, merkle_digest::<H>(&n).map_err(&e)?, p.typed::<H>().map_err(&e)?);
+            let (o, n, p) = (merkle_argument::<H>(&o, MerkleArgument::OldRoot).map_err(&e)?, merkle_argument::<H>(&n, MerkleArgument::NewRoot).map_err(&e)?, p.typed::<H>().map_err(&e)?);
             let out = match (m.profile, verdict) {
                 (Profile::Tagged, false) => merkle::check_consistency(&Tagged::<H>::new(), &o, &n, &p).map(|()| None),
                 (Profile::Rfc6962, false) => merkle::check_consistency(&Rfc6962::<H>::new(), &o, &n, &p).map(|()| None),
@@ -542,8 +569,13 @@ fn consistency(
 
 /// A trusted head's root and size: the root a digest of the profile's (`Encoding` otherwise, checked first, as the
 /// caller of the JLVM's `merkle_verify` parses its head), the size below 2**63.
-fn head<H: Hasher>(root: &[u8], size: u64) -> Result<TreeHead<H>, MerkleError> {
-    Ok(TreeHead { root: merkle_digest::<H>(root)?, size })
+fn head<H: Hasher>(root: &[u8], size: u64, argument: MerkleArgument) -> Result<TreeHead<H>, MerkleError> {
+    let root = merkle_argument::<H>(root, argument)?;
+    // the head's size right after its root, before the next argument (cheap checks first, conformance.md)
+    if i64::try_from(size).is_err() {
+        return Err(merkle_encoding(alloc::format!("{argument}: a tree size is below 2**63")));
+    }
+    Ok(TreeHead { root, size })
 }
 
 /// The JLVM's `merkle_verify`: the leaf (a `Value` for the tagged profile, bytes for RFC 6962) is at the proof's index
@@ -566,14 +598,14 @@ fn merkle_verify(
             Profile::Tagged => {
                 let (l, p) = (value(leaf)?, value(proof)?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s).map_err(&e)?;
+                    let h = head::<H>(&r, s, MerkleArgument::Root).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Tagged::<H>::new(), &h, &l, &p))
                 })
             }
             Profile::Rfc6962 => {
                 let (l, p) = (bytes(leaf)?, value(proof)?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s).map_err(&e)?;
+                    let h = head::<H>(&r, s, MerkleArgument::Root).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Rfc6962::<H>::new(), &h, &l, &p))
                 })
             }
@@ -601,7 +633,7 @@ fn merkle_consistency_verify(
         let p = value(proof)?;
         let e = merkle_err(py);
         let verdict = with_hasher!(m.alg, H => {
-            let (o, n) = (head::<H>(&or, os).map_err(&e)?, head::<H>(&nr, ns).map_err(&e)?);
+            let (o, n) = (head::<H>(&or, os, MerkleArgument::OldRoot).map_err(&e)?, head::<H>(&nr, ns, MerkleArgument::NewRoot).map_err(&e)?);
             match m.profile {
                 Profile::Tagged => merkle::merkle_consistency_verify(&Tagged::<H>::new(), &o, &n, &p),
                 Profile::Rfc6962 => merkle::merkle_consistency_verify(&Rfc6962::<H>::new(), &o, &n, &p),
@@ -1163,13 +1195,10 @@ fn trie_checked<'py>(
     let e = trie_err(py);
     let checked: Option<Box<dyn CheckedTrie>> = with_hasher!(alg, H => {
         let hashing = TrieHashing::<H>::new();
+        // cheap checks first: the caller's root (a wrong width is `Encoding`, naming the root), then the proof
+        let root = trie::root_of::<H>(&r).map_err(&e)?;
         let proof = TrieProof::<H>::from_value(&p).map_err(&e)?;
-        // a root of the wrong width is no root of this trie: refused as the proof check refuses another root
-        let root = Digest::<H>::from_slice(&r).map_err(|_| TrieError::RootMismatch {
-            expected: alloc::format!("a root of {} bytes", r.len()),
-            computed: String::from("a root of the hashing's size"),
-        });
-        match root.and_then(|root| Checked::<H>::new(proof, &hashing, m, &root)) {
+        match Checked::<H>::new(proof, &hashing, m, &root) {
             Ok(checked) => {
                 let c: Box<dyn CheckedTrie> = Box::new(checked);
                 Some(c)
@@ -1222,10 +1251,14 @@ fn pmt_err<'py>(py: Python<'py>) -> impl Fn(PoseidonMerkleError) -> Fail<'py> {
 fn java_bits<'py>(obj: &Bound<'py, PyAny>) -> Result<u64, Fail<'py>> {
     let py = obj.py();
     let int_type = py.get_type::<pyo3::types::PyInt>();
-    // `int`'s own comparison, never a subclass's
-    let negative: bool = int_type.getattr("__lt__")?.call1((obj, 0))?.extract()?;
-    let magnitude = if negative { int_type.getattr("__invert__")?.call1((obj,))? } else { obj.clone() };
+    let magnitude = if negative(obj)? { int_type.getattr("__invert__")?.call1((obj,))? } else { obj.clone() };
     Ok(int_type.getattr("bit_length")?.call1((magnitude,))?.extract()?)
+}
+
+/// Whether an `int` is negative, by `int`'s own comparison, never a subclass's, and without converting it.
+fn negative<'py>(obj: &Bound<'py, PyAny>) -> Result<bool, Fail<'py>> {
+    let int_type = obj.py().get_type::<pyo3::types::PyInt>();
+    Ok(int_type.getattr("__lt__")?.call1((obj, 0))?.extract()?)
 }
 
 /// A BN254 scalar field element: an `int` in `[0, r)`, else `NonCanonical` with its bit length.
@@ -1296,20 +1329,37 @@ fn pmt_of<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<&'a PoseidonMerkleProof
 
 #[pymethods]
 impl PyPoseidonProof {
-    /// A proof of a position (below `2**depth`) and its siblings, at most `MAX_DEPTH` of them.
+    /// A proof of a position (below `2**depth`) and its siblings, at most `MAX_DEPTH` of them. The position is refused
+    /// against the siblings' number before any sibling is read as a field element.
     #[staticmethod]
     fn of(position: &Bound<'_, PyAny>, siblings: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = position.py();
         call(py, || {
-            let Some(p) = bigint(position, u64::MAX)? else {
+            // the position's type, sign and width by `int`'s own methods: it is converted only once it fits
+            if !is_int(position) {
                 return Err(mismatch(py, "expected an int"));
-            };
-            let Some(p) = p.to_biguint() else {
+            }
+            if negative(position)? {
                 return Err(mismatch(py, "expected a non-negative position"));
+            }
+            let bits = java_bits(position)?;
+            let outside = |depth: usize| {
+                let depth = u64::try_from(depth).unwrap_or(u64::MAX);
+                PoseidonMerkleError::Position { position_bits: bits, depth }.refuse(py)
             };
             // past MAX_DEPTH siblings Rust refuses the depth whatever they are, so they are refused by their count
-            let s = frs_within(siblings, "the siblings", dilf4s_proofs::poseidon::merkle::MAX_DEPTH)?
-                .map_err(|depth| PoseidonMerkleError::Position { position_bits: p.bits(), depth }.refuse(py))?;
+            let items =
+                items_within(siblings, "the siblings", dilf4s_proofs::poseidon::merkle::MAX_DEPTH)?.map_err(outside)?;
+            // each sibling an int (the boundary's type), then the position against their number, an O(1) check, before
+            // any is converted or read as a field element (conformance.md's decoding order)
+            if !items.iter().all(is_int) {
+                return Err(mismatch(py, "expected an int"));
+            }
+            if u64::try_from(items.len()).is_ok_and(|d| bits > d) {
+                return Err(outside(items.len()));
+            }
+            let p = bigint(position, bits)?.and_then(|p| p.to_biguint()).ok_or_else(|| outside(items.len()))?;
+            let s = items.iter().map(fr).collect::<Result<Vec<_>, _>>()?;
             Ok(Bound::new(py, Self(PoseidonMerkleProof::new(p, s).map_err(pmt_err(py))?))?.into_any())
         })
     }
@@ -1363,24 +1413,52 @@ fn poseidon_merkle_root(leaf: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> Py
     call(py, || Ok(py_fr(py, dilf4s_proofs::poseidon::merkle::compute_root(fr(leaf)?, pmt_of(proof)?))?))
 }
 
-/// Whether the leaf is at the proof's position under `root`.
+/// The verifier's depth, read before the leaf, proof and root: an int (else a `TypeMismatch`) in `1..=MAX_DEPTH`, else
+/// `Depth`, saturated to 64 bits.
+fn pmt_depth<'py>(depth: &Bound<'py, PyAny>) -> Result<usize, Fail<'py>> {
+    let py = depth.py();
+    let d = i64_saturating_arg(depth, "the depth")?;
+    usize::try_from(d)
+        .ok()
+        .filter(|n| (1..=dilf4s_proofs::poseidon::merkle::MAX_DEPTH).contains(n))
+        .ok_or_else(|| PoseidonMerkleError::Depth { depth: d }.refuse(py))
+}
+
+/// Whether the leaf is at the proof's position in the tree of `depth` under `root`: the depth is the caller's, never
+/// the proof's; a proof with another number of siblings is `DepthMismatch`.
 #[pyfunction]
 fn poseidon_verify_inclusion(
     leaf: &Bound<'_, PyAny>,
     proof: &Bound<'_, PyAny>,
     root: &Bound<'_, PyAny>,
+    depth: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyAny>> {
     let py = leaf.py();
     call(py, || {
-        Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_inclusion(fr(leaf)?, pmt_of(proof)?, fr(root)?)))
+        // the depth, then the path's length, before the leaf or the root is read
+        let (d, p) = (pmt_depth(depth)?, pmt_of(proof)?);
+        dilf4s_proofs::poseidon::merkle::check_depth(p.depth(), d).map_err(pmt_err(py))?;
+        let (l, r) = (fr(leaf)?, fr(root)?);
+        Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_inclusion(l, p, r, d).map_err(pmt_err(py))?))
     })
 }
 
-/// Whether the proof's position is empty (the zero leaf) under `root`.
+/// Whether the proof's position is empty (the zero leaf) in the tree of `depth` under `root`, refused as
+/// `poseidon_verify_inclusion` refuses.
 #[pyfunction]
-fn poseidon_verify_absence(proof: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+fn poseidon_verify_absence(
+    proof: &Bound<'_, PyAny>,
+    root: &Bound<'_, PyAny>,
+    depth: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
     let py = proof.py();
-    call(py, || Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_absence(pmt_of(proof)?, fr(root)?))))
+    call(py, || {
+        // the depth, then the path's length, before the root is read
+        let (d, p) = (pmt_depth(depth)?, pmt_of(proof)?);
+        dilf4s_proofs::poseidon::merkle::check_depth(p.depth(), d).map_err(pmt_err(py))?;
+        let r = fr(root)?;
+        Ok(py_bool(py, dilf4s_proofs::poseidon::merkle::verify_absence(p, r, d).map_err(pmt_err(py))?))
+    })
 }
 
 /// The empty subtrees' roots, from the leaf (0) up to `depth`, at most `MAX_DEPTH`.
@@ -1642,7 +1720,7 @@ mod tests {
     use core::cell::Cell;
 
     use dilf4s_core::generated::trie::{TrieLeaf, TrieRecord, TrieSegment};
-    use dilf4s_core::hash::{Digest, Hasher, Sha256};
+    use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
     use dilf4s_proofs::trie::{KeyMode, TrieError, TrieHashing, TrieProof, VerifiedProof};
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyList};
@@ -1659,7 +1737,7 @@ mod tests {
     enum Counted {}
 
     impl Hasher for Counted {
-        const NAME: &'static str = Sha256::NAME;
+        const ALGORITHM: HashAlgorithm = Sha256::ALGORITHM;
         const OUTPUT_SIZE: usize = Sha256::OUTPUT_SIZE;
         type Output = <Sha256 as Hasher>::Output;
         type State = <Sha256 as Hasher>::State;

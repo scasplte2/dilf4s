@@ -1,12 +1,21 @@
 package xyz.kd5ujc.accumulators.versioned
 
-import cats.effect.IO
+import java.io.StringWriter
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import javax.tools.{Diagnostic, DiagnosticCollector, JavaCompiler, JavaFileObject, SimpleJavaFileObject, ToolProvider}
+
+import cats.effect.{IO, Resource}
 import cats.mtl.Handle
 import cats.syntax.all._
 
+import scala.compiletime.testing.{ErrorKind, typeCheckErrors}
+import scala.jdk.CollectionConverters._
+
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
-import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.storage.{Batch, ByteRange, Generations, RawStore, WatchedRawStore}
 
 import fs2.Stream
@@ -39,7 +48,7 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
       chunks <- a._2.snapshot(chunkEntries).compile.toList
       _      <- a._2.prune(steps.last._1)
       b      <- fresh
-      _      <- b._2.restoreFrom(heads.last, Stream.emits(chunks))
+      _      <- b._2.restoreFrom(heads.last, SnapshotBudget.Largest, Stream.emits(chunks))
     } yield (a, b, heads.last)
 
   private final case class VersionObservation(
@@ -135,14 +144,14 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
         raw      <- RawStore.inMemory[IO].flatMap(WatchedRawStore(_))
         b        <- open(raw)
         _        <- raw.crashNextWrites(true)
-        crashed  <- b.restore(heads.last, snap).attempt
+        crashed  <- b.restore(heads.last, SnapshotBudget.Largest, snap).attempt
         _        <- raw.crashNextWrites(false)
         empty    <- raw.contents
         w0       <- raw.writes
-        restored <- b.restore(heads.last, snap)
+        restored <- b.restore(heads.last, SnapshotBudget.Largest, snap)
         w1       <- raw.writes
-        again    <- h.attempt(b.restore(heads.last, snap))
-        busy     <- h.attempt(a._2.restore(heads.last, snap))
+        again    <- h.attempt(b.restore(heads.last, SnapshotBudget.Largest, snap))
+        busy     <- h.attempt(a._2.restore(heads.last, SnapshotBudget.Largest, snap))
       } yield (crashed, empty, w1._2 - w0._2, w1._1 - w0._1, restored, again, busy, heads.last)
     }) {
       case (crashed, empty, writeIfs, writes, restored, again, busy, head) =>
@@ -167,7 +176,10 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
           (heads(1), snap),
           (heads.last, snap.copy(entries = snap.entries.map { case (k, _) => k -> int(7) })),
           (heads.last, snap.copy(history = snap.history.init))
-        ).traverse { case (trusted, s) => fresh.flatMap(b => h.attempt(b._2.restore(trusted, s)).flatMap(r => contents(b._1).map(r -> _))) }
+        ).traverse {
+          case (trusted, s) =>
+            fresh.flatMap(b => h.attempt(b._2.restore(trusted, SnapshotBudget.Largest, s)).flatMap(r => contents(b._1).map(r -> _)))
+        }
       } yield tries
     }) { tries =>
       tries.foldMap { case (r, c) => expect(r.isLeft, s"$r").and(expect(c.isEmpty, "nothing written")) }
@@ -191,7 +203,7 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
         val top = chunks.head
         val states = chunks.collect { case s: SnapshotChunk.State[Long, H] => s: SnapshotChunk[Long, H] }
         val hist = chunks.collect { case s: SnapshotChunk.History[Long, H] => s: SnapshotChunk[Long, H] }
-        def readUpTo(cs: List[SnapshotChunk[Long, H]]) = cs.foldM(SnapshotReader.start(head))(_.feed(_))
+        def readUpTo(cs: List[SnapshotChunk[Long, H]]) = cs.foldM(SnapshotReader.start(head, SnapshotBudget.Largest))(_.feed(_))
         def keyHex(k:    String) = xyz.kd5ujc.core.canonical.Preview.of(key(k).bytes.toHex)
         val bad: List[(SnapshotRefusal, List[SnapshotChunk[Long, H]])] = List(
           SnapshotRefusal.UntrustedHead                            -> List(SnapshotChunk.Top(heads.head)),
@@ -225,6 +237,203 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
     }
   }
 
+  test("a restore is accepted exactly at the reader's budget and refused one past it, pulling and writing nothing more") {
+    val steps = List(
+      1L -> (Batch.put(key("a"), int(1)) ++ Batch.put(key("b"), int(70000))),
+      2L -> Batch.put(key("c"), int(3))
+    )
+    ok(attempt { implicit h =>
+      for {
+        a      <- fresh
+        heads  <- commitAll(a._2, steps)
+        chunks <- a._2.snapshot(1).compile.toList
+        // the totals the budget counts (§7): a state entry's key and canonical value, a history entry's key and root
+        charges = chunks.map {
+          case SnapshotChunk.Top(_)      => (0L, 0L)
+          case SnapshotChunk.State(es)   => (es.size.toLong, es.foldMap { case (k, v) => k.bytes.size + Cbor.encodedLength(v) })
+          case SnapshotChunk.History(vs) => (vs.size.toLong, vs.foldMap { case (u, s) => vk(u).size + s.bytes.size })
+        }
+        (items, bytes) = charges.combineAll
+        firstHistory = chunks.indexWhere { case SnapshotChunk.History(_) => true; case _ => false }
+        stateItems = charges.take(firstHistory).foldMap(_._1)
+        restore = (budget: SnapshotBudget, tail: Stream[IO, SnapshotChunk[Long, H]]) =>
+          fresh.flatMap(b =>
+            h.attempt(b._2.restoreFrom(heads.last, budget, Stream.emits(chunks) ++ tail)).flatMap(r => contents(b._1).map(r -> _))
+          )
+        exact     <- restore(get(SnapshotBudget.of(items, bytes)), Stream.empty)
+        overItems <- restore(get(SnapshotBudget.of(items - 1L, bytes)), Stream.empty)
+        overBytes <- restore(get(SnapshotBudget.of(items, bytes - 1L)), Stream.empty)
+        // the state fills this budget: the first history chunk is refused, and the stream is not pulled past it
+        historyOver <- fresh.flatMap { b =>
+          h.attempt(
+            b._2.restoreFrom(
+              heads.last,
+              get(SnapshotBudget.of(stateItems, bytes)),
+              Stream.emits(chunks.take(firstHistory + 1)) ++ Stream.raiseError[IO](new IllegalStateException("read on"))
+            )
+          ).flatMap(r => contents(b._1).map(r -> _))
+        }
+      } yield (heads.last, items, bytes, stateItems, charges(firstHistory)._1, exact, overItems, overBytes, historyOver)
+    }) {
+      case (head, items, bytes, stateItems, firstHistoryItems, exact, overItems, overBytes, historyOver) =>
+        expect
+          .same(Right(head), exact._1)
+          .and(expect(exact._2.nonEmpty, "the restore at the budget is written"))
+          .and(
+            expect.same(
+              Left(VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(SnapshotResource.Items, items), items - 1L)),
+              overItems._1
+            )
+          )
+          .and(expect.same(Nil, overItems._2))
+          .and(
+            expect
+              .same(Left(VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(SnapshotResource.Bytes, bytes), bytes - 1L)), overBytes._1)
+          )
+          .and(expect.same(Nil, overBytes._2))
+          .and(
+            expect.same(
+              Left(
+                VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(SnapshotResource.Items, stateItems + firstHistoryItems), stateItems)
+              ),
+              historyOver._1
+            )
+          )
+          .and(expect.same(Nil, historyOver._2))
+          .and(expect.same("a snapshot's items", LimitSubject.SnapshotTotal(SnapshotResource.Items, 1L).message))
+    }
+  }
+
+  pureTest("a chunk is checked for its item count, the item total, its other rules, then the byte total") {
+    val root = T.empty
+    val head = Head[Long, H](1L, root, root)
+    val top: SnapshotChunk[Long, H] = SnapshotChunk.Top(head)
+    val nul: SnapshotChunk[Long, H] = SnapshotChunk.State(Vector(key("a") -> CanonicalValue.CNull))
+    val one: SnapshotChunk[Long, H] = SnapshotChunk.State(Vector(key("a") -> int(1)))
+    def feed(budget: SnapshotBudget, c: SnapshotChunk[Long, H]) = SnapshotReader.start(head, budget).feed(top).flatMap(_.feed(c))
+    val noItems = get(SnapshotBudget.of(0L, SnapshotBudget.MaxLimit))
+    val noBytes = get(SnapshotBudget.of(SnapshotBudget.MaxLimit, 0L))
+    expect
+      .same(Left(VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(SnapshotResource.Items, 1L), 0L)), feed(noItems, nul))
+      .and(
+        expect.same(
+          Left(VersionedTrieError.Malformed(MalformedReason.Snapshot(SnapshotRefusal.NullValue(key("a").preview)))),
+          feed(noBytes, nul)
+        )
+      )
+      .and(
+        expect.same(
+          Left(VersionedTrieError.TooLarge(LimitSubject.SnapshotTotal(SnapshotResource.Bytes, key("a").bytes.size + 1L), 0L)),
+          feed(noBytes, one)
+        )
+      )
+      .and(expect.same(Left(SnapshotBudget.OutOfRange(SnapshotResource.Items, -1L)), SnapshotBudget.of(-1L, 0L)))
+      .and(
+        expect.same(
+          Left(SnapshotBudget.OutOfRange(SnapshotResource.Bytes, SnapshotBudget.MaxLimit + 1L)),
+          SnapshotBudget.of(0L, SnapshotBudget.MaxLimit + 1L)
+        )
+      )
+      .and(expect(SnapshotBudget.of(SnapshotBudget.MaxLimit, SnapshotBudget.MaxLimit).isRight, "the largest budget"))
+  }
+
+  pureTest("Scala reaches a budget only through of and Largest: no constructor, apply, copy or Mirror") {
+    val rejected = List(
+      typeCheckErrors("new SnapshotBudget(-1L, 0L)"),
+      typeCheckErrors("SnapshotBudget(-1L, 0L)"),
+      typeCheckErrors("SnapshotBudget.Largest.copy(items = -1L)"),
+      typeCheckErrors("summon[scala.deriving.Mirror.ProductOf[SnapshotBudget]]")
+    )
+    expect
+      .same(List.empty, typeCheckErrors("SnapshotBudget.of(-1L, 0L)") ++ typeCheckErrors("SnapshotBudget.Largest"))
+      .and(expect.same(List.fill(4)(List(ErrorKind.Typer)), rejected.map(_.map(_.kind))))
+  }
+
+  /** A Java compilation unit held in memory. */
+  private final class JavaSource(name: String, code: String)
+      extends SimpleJavaFileObject(URI.create(s"string:///$name.java"), JavaFileObject.Kind.SOURCE) {
+    override def getCharContent(ignoreEncodingErrors: Boolean): CharSequence = code
+  }
+
+  test("Java reaches a budget only through of and Largest: the constructor is private in the class file") {
+    val budget = "xyz.kd5ujc.accumulators.versioned.SnapshotBudget"
+    // line 4 is the only one that does not compile
+    val probe = List(
+      "final class BudgetProbe {",
+      s"  static Object checked() { return $budget.of(-1L, 0L); }",
+      s"  static Object largest() { return $budget.Largest; }",
+      s"  static Object forged() { return new $budget(-1L, 0L); }",
+      "}"
+    ).mkString("\n")
+    def compile(javac: JavaCompiler): IO[(Boolean, List[(Diagnostic.Kind, Long)])] =
+      (for {
+        diagnostics <- Resource.eval(IO.delay(new DiagnosticCollector[JavaFileObject]))
+        files <- Resource.fromAutoCloseable(
+          IO.blocking(javac.getStandardFileManager(diagnostics, Locale.ROOT, StandardCharsets.UTF_8))
+        )
+      } yield diagnostics -> files).use {
+        case (diagnostics, files) =>
+          IO.blocking(
+            javac
+              .getTask(
+                new StringWriter,
+                files,
+                diagnostics,
+                List("-proc:none", "-classpath", sys.props.getOrElse("java.class.path", "")).asJava,
+                List.empty[String].asJava,
+                List(new JavaSource("BudgetProbe", probe)).asJava
+              )
+              .call()
+              .booleanValue
+          ).map(_ -> diagnostics.getDiagnostics.asScala.toList.map(d => d.getKind -> d.getLineNumber))
+      }
+    Option(ToolProvider.getSystemJavaCompiler).fold(IO.pure(failure("no system Java compiler: the tests need a JDK"))) { javac =>
+      compile(javac).map {
+        case (compiled, found) =>
+          expect(!compiled, "the probe compiled, so Java can call the constructor")
+            .and(expect.same(List(Diagnostic.Kind.ERROR -> 4L), found))
+      }
+    }
+  }
+
+  test("a forged entry is refused when the reader finishes, so no unchecked entry is ever handed out") {
+    ok(attempt { implicit h =>
+      for {
+        a      <- fresh
+        heads  <- commitAll(a._2, List(1L -> (Batch.put(key("a"), int(1)) ++ Batch.put(key("b"), int(2)))))
+        chunks <- a._2.snapshot(1).compile.toList
+        // the state root the forged entries rebuild: a store that committed them
+        f      <- fresh
+        forged <- commitAll(f._2, List(1L -> (Batch.put(key("a"), int(9)) ++ Batch.put(key("b"), int(2)))))
+      } yield (heads.last, chunks, forged.last.stateRoot)
+    }) {
+      case (head, chunks, forgedRoot) =>
+        val forged = chunks.map {
+          case SnapshotChunk.State(Vector((k, _))) if k == key("a") => SnapshotChunk.State[Long, H](Vector(k -> int(9)))
+          case c                                                    => c
+        }
+        expect
+          .same(
+            Left(VersionedTrieError.rootMismatch(VtRootComponent.State, Some(head.stateRoot.bytes), Some(forgedRoot.bytes))),
+            Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(forged)).map(_.head)
+          )
+          .and(expect.same(Right(Some(head)), Snapshot.read(head, SnapshotBudget.Largest, LazyList.from(chunks)).map(_.head)))
+          // a whole snapshot whose history ends before the trusted version is incomplete, though its roots rebuild
+          .and(
+            expect.same(
+              Left(VersionedTrieError.Malformed(MalformedReason.Snapshot(SnapshotRefusal.IncompleteHistory))),
+              Replica
+                .fromSnapshot(
+                  head.copy(version = 2L),
+                  SnapshotBudget.Largest,
+                  Snapshot(head, List(key("a") -> int(1), key("b") -> int(2)), List(1L -> head.stateRoot))
+                )
+                .map(_.head)
+            )
+          )
+    }
+  }
+
   test("a restore from a stream stops at the first bad chunk without reading on") {
     ok(attempt { implicit h =>
       for {
@@ -236,6 +445,7 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
         r <- h.attempt(
           b._2.restoreFrom(
             heads.last,
+            SnapshotBudget.Largest,
             Stream.emits(chunks.take(2) :+ chunks(1)) ++ Stream.raiseError[IO](new IllegalStateException("read on"))
           )
         )
@@ -334,7 +544,7 @@ object RestoreSuite extends SimpleIOSuite with Checkers {
               .leftMap(FixtureFailure(_))
           )
         )
-        _     <- b._2.restoreFrom(head, Stream.emits(copied))
+        _     <- b._2.restoreFrom(head, SnapshotBudget.Largest, Stream.emits(copied))
         value <- b._2.get(key("deep"))
       } yield (copied == chunks, delta, tooDeep, preview, value)
     }) {

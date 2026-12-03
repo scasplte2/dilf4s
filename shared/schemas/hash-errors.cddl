@@ -2,7 +2,7 @@
 ; crypto-errors.cddl defines the crypto families: `hash-error` is a choice of maps, each led by a distinct "kind"
 ; literal, and `hash-error-kind` lists the same kinds in the same order. Each SDK gets the family as its error type
 ; (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core::hash::HashError`, TypeScript `HashError`) and the kinds
-; as a closed type, which canonical-vectors.cddl names. No codec is generated for a family.
+; as a closed type, which canonical-vectors.cddl names. The family has the generated codec every model has.
 
 ; Sizes, offsets and limits are `uint .le 9223372036854775807` (Scala `Long`, Rust `u64`, TypeScript `number`).
 ; Caller text is held as a preview, never as itself.
@@ -14,18 +14,38 @@ hash-error-kind = "InvalidLength" / "InvalidHex" / "InvalidDomainTag" / "Invalid
 ; number); a domain tag outside the grammar; an `expand_message_xmd` the reference refuses (`refusal`, and `limit`,
 ; the most bytes the algorithm expands to); a hash function name that is not one of the seven.
 hash-error = {
-  "kind": "InvalidLength", "algorithm": text, "expected": uint .le 9223372036854775807,
+  "kind": "InvalidLength", "algorithm": hash-algorithm, "expected": uint .le 9223372036854775807,
     "actual": uint .le 9223372036854775807 //
   "kind": "InvalidHex", "offset": uint .le 9223372036854775807 //
   "kind": "InvalidDomainTag", "tag": preview //
-  "kind": "InvalidExpansion", "refusal": expansion-refusal, "algorithm": text, "limit": uint .le 9223372036854775807 //
+  "kind": "InvalidExpansion", "refusal": expansion-refusal, "algorithm": hash-algorithm, "limit": uint .le 9223372036854775807 //
   "kind": "UnknownAlgorithm", "name": preview
 }
+
+; The seven hash functions of canonical-encoding.md section 4, by the names the specs and vectors write: a closed
+; type in every SDK, so an error names its algorithm as a member, never as text.
+hash-algorithm = algorithm-sha-256 / algorithm-sha-512 / algorithm-sha3_256 / algorithm-sha3_512 / algorithm-keccak-256 /
+  algorithm-blake2b-256 / algorithm-blake2b-512
+; SHA-256 (FIPS 180-4).
+algorithm-sha-256 = "SHA-256"
+; SHA-512 (FIPS 180-4).
+algorithm-sha-512 = "SHA-512"
+; SHA3-256 (FIPS 202).
+algorithm-sha3_256 = "SHA3-256"
+; SHA3-512 (FIPS 202).
+algorithm-sha3_512 = "SHA3-512"
+; Keccak-256 as Ethereum uses it: the pre-standard padding, not SHA3-256's.
+algorithm-keccak-256 = "Keccak-256"
+; BLAKE2b with a 32-byte output parameter (RFC 7693), not a truncated BLAKE2b-512.
+algorithm-blake2b-256 = "BLAKE2b-256"
+; BLAKE2b-512 (RFC 7693).
+algorithm-blake2b-512 = "BLAKE2b-512"
 
 ; Why `expand_message_xmd` (RFC 9380 section 5.3.1) is refused, checked in this order: "emptyDst" (the domain
 ; separation tag is empty), "outputLength" (the length asked for is not 1 to `limit`).
 expansion-refusal = "emptyDst" / "outputLength"
 
 ; Caller text as an error holds it: each SDK's own Preview (conformance.md section 8), whose normative fields these
-; are. It is not generated; an error's field naming it holds the SDK's Preview.
-preview = { "head": text, "length": uint }
+; are. It is not generated; an error's field naming it holds the SDK's Preview. Its length is at most 2^53 - 1 UTF-8
+; bytes, which every SDK holds exactly.
+preview = { "head": text, "length": uint .le 9007199254740991 }
