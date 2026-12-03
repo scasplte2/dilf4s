@@ -150,7 +150,7 @@ pub fn signatures(keep: impl Fn(&str) -> bool) -> Result<Vec<Named>, Error> {
             VerificationResult::Valid => Expect::Output(Output::Bool(true)),
             VerificationResult::Invalid => Expect::Output(Output::Bool(false)),
             // the guest verifies the pair at once, so the refused part shows only through the kind
-            VerificationResult::VerificationRefusal(r) => Expect::Kind(format!("{:?}", r.kind)),
+            VerificationResult::VerificationRefusal(r) => Expect::Kind(format!("{:?}", r.error.kind())),
         };
         let case = Case::Verify {
             scheme: c.scheme.clone(),

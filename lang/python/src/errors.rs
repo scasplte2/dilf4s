@@ -15,9 +15,10 @@ use dilf4s_core::error::{
 };
 use dilf4s_core::generated::codec_errors::{CanonicalError, NumberBound, StateKeyError, UnsupportedItem};
 use dilf4s_core::generated::crypto_errors::{
-    CryptoError, Groth16Error, Groth16InvalidReason, Groth16MalformedReason, GroupDecodeReason, KesError,
-    KesInconsistency, KesMalformedReason, KeyError, SigmaError, SigmaPropositionReason, VrfError, ZkError,
-    ZkMalformedReason, ZkPointReason,
+    CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, DerivationReason, EcrecoverError,
+    EcrecoverKeyFault, Groth16Error, Groth16InvalidReason, Groth16MalformedReason, GroupDecodeReason, KesError,
+    KesInconsistency, KesMalformedReason, KeyError, MnemonicReason, SigmaError, SigmaPropositionReason, VrfError,
+    WordListReason, ZkError, ZkMalformedReason, ZkPointReason,
 };
 use dilf4s_core::generated::hash_errors::HashError;
 use dilf4s_core::generated::jlvm_errors::{
@@ -115,6 +116,9 @@ text_field!(
     dilf4s_core::generated::codec_errors::NonCanonicalReason,
     dilf4s_core::generated::codec_errors::NotJson,
     dilf4s_core::generated::crypto_errors::PathRefusal,
+    dilf4s_core::generated::crypto_errors::SigningScheme,
+    dilf4s_core::generated::crypto_errors::CryptoBackendOperation,
+    dilf4s_core::generated::crypto_errors::PassphraseReason,
     dilf4s_core::generated::hash_errors::ExpansionRefusal,
     dilf4s_core::generated::hash_errors::HashAlgorithm,
     dilf4s_core::generated::proofs_errors::VtRootComponent,
@@ -439,9 +443,88 @@ impl Refusal for CryptoError {
         let k = self.kind().to_string();
         let m = Module::Crypto;
         match self {
-            Self::InvalidEncoding { what, reason } => kind!(py, m, &k, what, reason),
+            Self::InvalidEncoding { subject, reason } => kind!(py, m, &k, subject, reason),
             Self::InvalidKey { reason } => kind!(py, m, &k, reason),
-            Self::BackendFailure { operation, reason } => kind!(py, m, &k, operation, reason),
+            Self::BackendFailure { operation } => kind!(py, m, &k, operation),
+        }
+    }
+}
+
+impl Refusal for CryptoSubject {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::CryptoSubject;
+        match self {
+            Self::SigningKey { scheme } | Self::VerifyingKey { scheme } | Self::Signature { scheme } => {
+                kind!(py, m, &k, scheme)
+            }
+            Self::Bip340Message
+            | Self::Bip340AuxiliaryRandomness
+            | Self::NonceRandomness
+            | Self::RistrettoSeed
+            | Self::BlsAggregate
+            | Self::HashToCurveDst
+            | Self::EcrecoverDigest
+            | Self::EcrecoverSignature => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for CryptoEncodingReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::CryptoEncodingReason;
+        match self {
+            Self::Width { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::ScalarRange
+            | Self::HighS
+            | Self::NotAPoint
+            | Self::Identity
+            | Self::NotInGroup
+            | Self::EmptyAggregate
+            | Self::InvalidDst => kind!(py, m, &k),
+            Self::Recovery { error } => kind!(py, m, &k, error),
+        }
+    }
+}
+
+impl Refusal for CryptoKeyReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::CryptoKeyReason;
+        match self {
+            Self::ScalarRange { scheme }
+            | Self::NotCompressed { scheme }
+            | Self::NotAPoint { scheme }
+            | Self::NotInGroup { scheme }
+            | Self::Identity { scheme } => kind!(py, m, &k, scheme),
+            Self::Ed25519Bip32Scalar | Self::Eip2333Index | Self::ZeroNonce => kind!(py, m, &k),
+            Self::Eip2333SeedLength { actual } => kind!(py, m, &k, actual),
+            Self::Recovery { error } => kind!(py, m, &k, error),
+        }
+    }
+}
+
+impl Refusal for EcrecoverError {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::Ecrecover;
+        match self {
+            Self::DigestLength { actual } | Self::SignatureLength { actual } => kind!(py, m, &k, actual),
+            Self::InvalidRecoveryId { actual } => kind!(py, m, &k, actual),
+            Self::InvalidPublicKey { fault } => kind!(py, m, &k, fault),
+        }
+    }
+}
+
+impl Refusal for EcrecoverKeyFault {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::EcrecoverKeyFault;
+        match self {
+            Self::Length { actual } => kind!(py, m, &k, actual),
+            Self::Prefix { actual, length } => kind!(py, m, &k, actual, length),
+            Self::NotOnCurve => kind!(py, m, &k),
         }
     }
 }
@@ -451,14 +534,55 @@ impl Refusal for KeyError {
         let k = self.kind().to_string();
         let m = Module::Key;
         match self {
-            Self::InvalidEntropy { reason }
-            | Self::InvalidMnemonic { reason }
-            | Self::InvalidPassphrase { reason }
-            | Self::InvalidDerivation { reason } => {
-                kind!(py, m, &k, reason)
-            }
+            Self::InvalidEntropy { actual } => kind!(py, m, &k, actual),
+            Self::InvalidMnemonic { reason } => kind!(py, m, &k, reason),
             Self::InvalidWordList { reason, separator } => kind!(py, m, &k, reason, separator),
-            Self::InvalidPath { refusal, reason } => kind!(py, m, &k, refusal, reason),
+            Self::InvalidPassphrase { reason } => kind!(py, m, &k, reason),
+            Self::InvalidDerivation { reason } => kind!(py, m, &k, reason),
+            Self::InvalidPath { refusal, segment, digits } => kind!(py, m, &k, refusal, segment, digits),
+        }
+    }
+}
+
+impl Refusal for MnemonicReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::MnemonicReason;
+        match self {
+            Self::UnassignedCodePoint | Self::RuntimeUnicode | Self::Checksum => kind!(py, m, &k),
+            Self::WordCount { actual } => kind!(py, m, &k, actual),
+            Self::UnknownWord { word } => kind!(py, m, &k, word),
+        }
+    }
+}
+
+impl Refusal for WordListReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::WordListReason;
+        match self {
+            Self::Count { actual } => kind!(py, m, &k, actual),
+            Self::UnassignedCodePoint { word } | Self::RuntimeUnicode { word } => kind!(py, m, &k, word),
+            Self::Separator | Self::InvalidWords | Self::MissingResource => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for DerivationReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::DerivationReason;
+        match self {
+            Self::IndexRange
+            | Self::HardenedOnly
+            | Self::PrivateKeyRequired
+            | Self::NonCanonicalPoint
+            | Self::TweakRange
+            | Self::ZeroKey => kind!(py, m, &k),
+            Self::SeedLength { actual } | Self::RootLength { actual } | Self::ChainCodeLength { actual } => {
+                kind!(py, m, &k, actual)
+            }
+            Self::Crypto { error } => kind!(py, m, &k, error),
         }
     }
 }

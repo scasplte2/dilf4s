@@ -29,7 +29,7 @@ object SigningRejections {
 
   /**
    * The verdict of a scheme's decoders and verifier, in that order: `valid` or `invalid`, or the part whose decoding
-   * failed (`malformedKey`, `malformedSignature`) with the [[CryptoError]] kind of the refusal.
+   * failed (`malformedKey`, `malformedSignature`) with the whole [[CryptoError]] of the refusal, as its view.
    */
   private def verdict[S](vk: ByteVector, m: ByteVector, sig: ByteVector)(
     implicit C: SchemeCodec[S],
@@ -37,11 +37,11 @@ object SigningRejections {
   ): (VerificationVerdict, Json) =
     C.verifyingKey(vk)
       .fold(
-        e => MalformedKey -> Json.obj("part" -> "verifyingKey".asJson, "kind" -> e.kind.wire.asJson),
+        e => MalformedKey -> Json.obj("part" -> "verifyingKey".asJson, "error" -> WireJson.of(e)),
         k =>
           C.signature(sig)
             .fold(
-              e => MalformedSignature -> Json.obj("part" -> "signature".asJson, "kind" -> e.kind.wire.asJson),
+              e => MalformedSignature -> Json.obj("part" -> "signature".asJson, "error" -> WireJson.of(e)),
               s => if (V.verify(k, m, s)) Valid -> "valid".asJson else Invalid -> "invalid".asJson
             )
       )
@@ -290,6 +290,9 @@ object SigningRejections {
       val scheme = "BLS12-381-PoP"
       val identityKey = ByteVector(0xc0) ++ ByteVector.low(47)
       val identitySig = ByteVector(0xc0) ++ ByteVector.low(95)
+      // on the curves but outside the order-r subgroups (ethereum/bls12-381-tests' not_in_G1, not_in_G2)
+      val keyNotInG1 = BlsOffSubgroup.g1
+      val sigNotInG2 = BlsOffSubgroup.g2
       List(
         row[BlsPop](scheme, "valid", vk, abc, sig, Valid),
         row[BlsPop](scheme, "wrong-message", vk, abd, sig, Invalid),
@@ -300,7 +303,9 @@ object SigningRejections {
         row[BlsPop](scheme, "uncompressed-flag-key", vk.update(0, (vk(0) & 0x7f).toByte), abc, sig, MalformedKey),
         row[BlsPop](scheme, "uncompressed-flag-signature", vk, abc, sig.update(0, (sig(0) & 0x7f).toByte), MalformedSignature),
         row[BlsPop](scheme, "key-off-curve", offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48), abc, sig, MalformedKey),
-        row[BlsPop](scheme, "short-signature", vk, abc, sig.take(95), MalformedSignature)
+        row[BlsPop](scheme, "short-signature", vk, abc, sig.take(95), MalformedSignature),
+        row[BlsPop](scheme, "key-not-in-G1", keyNotInG1, abc, sig, MalformedKey),
+        row[BlsPop](scheme, "signature-not-in-G2", vk, abc, sigNotInG2, MalformedSignature)
       )
     }
 
@@ -312,20 +317,22 @@ object SigningRejections {
 
   // ---- key decoding: which typed error each decoder gives
 
-  /** The decoder's verdict: `"accepted"`, or the [[CryptoError]] kind. */
-  private def decoded(r: Either[CryptoError, ?]): Option[CryptoErrorKind] = r.left.toOption.map(_.kind)
-
+  /**
+   * A decoder's row: `"accepted"`, or the whole [[CryptoError]] as its view; `expected` checks the kind the case is
+   * for.
+   */
   private def keyRow(scheme: String, name: String, part: String, bytes: ByteVector, expected: Option[CryptoErrorKind])(
     decode: ByteVector => Either[CryptoError, ?]
   ): Json = {
-    val result = decoded(decode(bytes))
+    val refusal = decode(bytes).left.toOption
+    val result = refusal.map(_.kind)
     FixtureViolation.ensure(expected == result, FixtureInvariant.KeyDecode(expected, result))
     Json.obj(
       "scheme" -> scheme.asJson,
       "name"   -> name.asJson,
       "part"   -> part.asJson,
       "bytes"  -> bytes.toHex.asJson,
-      "result" -> result.fold("accepted")(_.wire).asJson
+      "result" -> refusal.fold("accepted".asJson)(e => Json.obj("error" -> WireJson.of(e)))
     )
   }
 
@@ -436,7 +443,10 @@ object SigningRejections {
       List(
         "identity"          -> (ByteVector(0xc0) ++ ByteVector.low(47)),
         "uncompressed-flag" -> blsKp.verifying.bytes.update(0, (blsKp.verifying.bytes(0) & 0x7f).toByte),
-        "off-curve"         -> offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48)
+        "off-curve"         -> offCurve(bls.codec.verifyingKey, ByteVector(0x80), 48),
+        "not-in-G1"         -> BlsOffSubgroup.g1,
+        // (0, 2): on the curve, of order 3
+        "x-zero" -> (ByteVector(0x80) ++ ByteVector.low(47))
       )
     )(using bls.codec)
   }
@@ -534,4 +544,15 @@ object SigningRejections {
     vrfKeys[EcVrfTai](Vrf.Suite.Tai) ++ vrfKeys[EcVrfEll2](Vrf.Suite.Ell2) ++ vrfKeys[EcVrfDraft03](Vrf.Suite.Draft03) :+
     vrfKeyRow[EcVrfDraft03]("other-public-key", sk.take(32) ++ other.drop(32), Some(VrfError.KeyMismatch))
   }
+}
+
+/**
+ * BLS12-381 points on the curves but outside the order-r subgroups, from ethereum/bls12-381-tests v0.1.2
+ * (`deserialization_fails_not_in_G1`, `deserialization_fails_not_in_G2`): each SDK's decoder refuses them as it refuses a
+ * non-point (`NotInGroup`).
+ */
+private[crypto] object BlsOffSubgroup {
+  val g1: ByteVector = hex"8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  val g2: ByteVector =
+    hex"8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }

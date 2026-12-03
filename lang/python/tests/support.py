@@ -59,9 +59,11 @@ def kind_of(error: object) -> str:
 
 
 def as_row(error: object) -> Json:
-    """An SDK error as a vector row writes it (conformance.md section 2): its kind and each field under its schema key,
-    a nested error the same way, an absent optional field left out, so a row's error compares whole. The converse of
-    `wire`, which reads a row's error into the family's dataclasses."""
+    """An SDK error as a vector row writes it (conformance.md sections 2 and 6): its kind and each field under its schema
+    key (camelCase), a nested error the same way, a preview as its own map, an absent optional field left out, so a
+    row's error compares whole. The converse of `wire`, which reads a row's error into the family's dataclasses."""
+    if isinstance(error, Preview):
+        return {"head": error.head, "length": error.length}
     if dataclasses.is_dataclass(error) and not isinstance(error, type):
         fields = ((f.name, getattr(error, f.name)) for f in dataclasses.fields(error))
         return {re.sub(r"_([a-z0-9])", lambda m: m[1].upper(), name): as_row(v) for name, v in fields if v is not None}

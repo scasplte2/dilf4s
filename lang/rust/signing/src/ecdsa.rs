@@ -5,12 +5,15 @@
 //! p256 accepts high-S and its k256 normalises, and neither choice is this rule.
 
 macro_rules! ecdsa_scheme {
-    ($krate:ident, $label:literal) => {
+    ($krate:ident, $label:literal, $scheme:ident) => {
         use $krate::ecdsa::signature::hazmat::PrehashVerifier;
         use $krate::elliptic_curve::scalar::IsHigh;
 
-        use crate::error::CryptoError;
-        use crate::util::{exact, halves, sha256};
+        use crate::error::{CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+        use crate::util::{exact, halves, invalid_key, malformed, sha256};
+
+        /// The scheme, as an error names it.
+        const SCHEME: SigningScheme = SigningScheme::$scheme;
 
         /// Verifying key length (compressed SEC1).
         pub const VERIFYING_KEY_LENGTH: usize = 33;
@@ -27,18 +30,16 @@ macro_rules! ecdsa_scheme {
         }
 
         impl VerifyingKey {
-            /// Decodes 33 bytes: a wrong length is `InvalidEncoding`, anything but a compressed curve point
-            /// `InvalidKey`.
+            /// Decodes 33 bytes: a wrong length is `InvalidEncoding`; a first byte other than `02` or `03` is
+            /// `InvalidKey` (`NotCompressed`), then an `x` naming no curve point `InvalidKey` (`NotAPoint`).
             pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-                let bytes: [u8; 33] = exact(concat!($label, " verifying key"), bytes)?;
-                let invalid = || CryptoError::InvalidKey {
-                    reason: concat!($label, " verifying key is not a valid point").into(),
-                };
+                let bytes: [u8; 33] = exact(CryptoSubject::VerifyingKey { scheme: SCHEME }, bytes)?;
                 // the SEC1 parser also takes other tags (0x05 parses); only the compressed tags are keys here
                 if !matches!(bytes.first(), Some(0x02 | 0x03)) {
-                    return Err(invalid());
+                    return Err(invalid_key(CryptoKeyReason::NotCompressed { scheme: SCHEME }));
                 }
-                let inner = $krate::ecdsa::VerifyingKey::from_sec1_bytes(&bytes).map_err(|_| invalid())?;
+                let inner = $krate::ecdsa::VerifyingKey::from_sec1_bytes(&bytes)
+                    .map_err(|_| invalid_key(CryptoKeyReason::NotAPoint { scheme: SCHEME }))?;
                 Ok(Self { bytes, inner })
             }
 
@@ -52,13 +53,13 @@ macro_rules! ecdsa_scheme {
                 self.inner.as_affine()
             }
 
+            /// The key of a point; none for the identity, which is no verifying key.
             #[cfg(feature = "sign")]
             #[allow(dead_code, reason = "not every curve derives keys")]
-            pub(crate) fn from_affine(point: $krate::AffinePoint) -> Result<Self, CryptoError> {
+            pub(crate) fn from_affine(point: $krate::AffinePoint) -> Option<Self> {
                 use $krate::elliptic_curve::group::GroupEncoding as _;
-                let inner = $krate::ecdsa::VerifyingKey::from_affine(point)
-                    .map_err(|_| CryptoError::InvalidKey { reason: "the identity is not a verifying key".into() })?;
-                Ok(Self { bytes: point.to_bytes().into(), inner })
+                let inner = $krate::ecdsa::VerifyingKey::from_affine(point).ok()?;
+                Some(Self { bytes: point.to_bytes().into(), inner })
             }
         }
 
@@ -70,20 +71,16 @@ macro_rules! ecdsa_scheme {
         }
 
         impl Signature {
-            /// Decodes 64 bytes: a wrong length, `r` or `s` outside `[1, n)`, or `s > n/2`, is `InvalidEncoding`.
+            /// Decodes 64 bytes: a wrong length, `r` or `s` outside `[1, n)` (`ScalarRange`), or `s > n/2`
+            /// (`HighS`), in that order, is `InvalidEncoding`.
             pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-                const WHAT: &str = concat!($label, " signature");
-                let bytes: [u8; 64] = exact(WHAT, bytes)?;
+                const SUBJECT: CryptoSubject = CryptoSubject::Signature { scheme: SCHEME };
+                let bytes: [u8; 64] = exact(SUBJECT, bytes)?;
                 let (r, s) = halves(&bytes);
-                let inner = $krate::ecdsa::Signature::from_scalars(r, s).map_err(|_| CryptoError::InvalidEncoding {
-                    what: WHAT.into(),
-                    reason: "r and s must be in [1, n)".into(),
-                })?;
+                let inner = $krate::ecdsa::Signature::from_scalars(r, s)
+                    .map_err(|_| malformed(SUBJECT, CryptoEncodingReason::ScalarRange))?;
                 if bool::from(inner.s().is_high()) {
-                    return Err(CryptoError::InvalidEncoding {
-                        what: WHAT.into(),
-                        reason: "s must be low (s <= n/2)".into(),
-                    });
+                    return Err(malformed(SUBJECT, CryptoEncodingReason::HighS));
                 }
                 Ok(Self { bytes, inner })
             }
@@ -115,9 +112,9 @@ macro_rules! ecdsa_scheme {
 
             use $krate::ecdsa::signature::hazmat::PrehashSigner;
 
-            use super::{Signature, VerifyingKey};
-            use crate::error::CryptoError;
-            use crate::util::{exact, sha256};
+            use super::{SCHEME, Signature, VerifyingKey};
+            use crate::error::{CryptoBackendOperation, CryptoError, CryptoKeyReason, CryptoSubject};
+            use crate::util::{exact, invalid_key, sha256};
 
             /// A secret scalar in `[1, n)` (zeroized on drop by the wrapped key).
             #[derive(Clone)]
@@ -129,13 +126,11 @@ macro_rules! ecdsa_scheme {
                 /// Decodes 32 big-endian bytes: a wrong length is `InvalidEncoding`, a scalar outside `[1, n)`
                 /// `InvalidKey`.
                 pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-                    let bytes: [u8; 32] = exact(concat!($label, " signing key"), bytes)?;
+                    let bytes: [u8; 32] = exact(CryptoSubject::SigningKey { scheme: SCHEME }, bytes)?;
                     let bytes = zeroize::Zeroizing::new(bytes);
-                    $krate::ecdsa::SigningKey::from_bytes(&(*bytes).into()).map(|inner| Self { inner }).map_err(|_| {
-                        CryptoError::InvalidKey {
-                            reason: concat!($label, " secret key must be a scalar in [1, n)").into(),
-                        }
-                    })
+                    $krate::ecdsa::SigningKey::from_bytes(&(*bytes).into())
+                        .map(|inner| Self { inner })
+                        .map_err(|_| invalid_key(CryptoKeyReason::ScalarRange { scheme: SCHEME }))
                 }
 
                 /// The big-endian scalar.
@@ -155,12 +150,14 @@ macro_rules! ecdsa_scheme {
                     VerifyingKey { bytes: inner.as_affine().to_bytes().into(), inner }
                 }
 
-                /// RFC 6979 over `SHA-256(message)` with HMAC-SHA-256, then `s` replaced by `n - s` if high.
+                /// RFC 6979 over `SHA-256(message)` with HMAC-SHA-256, then `s` replaced by `n - s` if high. The
+                /// library refuses only a nonce giving `r = 0` or `s = 0` (RFC 6979 would try the next one), which no
+                /// input is known to reach: a `BackendFailure`.
                 pub fn sign(&self, message: &[u8]) -> Result<Signature, CryptoError> {
                     let inner: $krate::ecdsa::Signature = self
                         .inner
                         .sign_prehash(&sha256(&[message]))
-                        .map_err(|_| CryptoError::InvalidKey { reason: "signing failed".into() })?;
+                        .map_err(|_| CryptoError::BackendFailure { operation: CryptoBackendOperation::EcdsaSign })?;
                     // `normalize_s` is `None` when `s` is already low
                     let inner = inner.normalize_s().unwrap_or(inner);
                     Ok(Signature { bytes: inner.to_bytes().into(), inner })
@@ -197,10 +194,10 @@ macro_rules! ecdsa_scheme {
 
 /// NIST P-256 (secp256r1) ECDSA.
 pub mod p256 {
-    ecdsa_scheme!(p256, "P-256");
+    ecdsa_scheme!(p256, "P-256", P256Ecdsa);
 }
 
 /// secp256k1 ECDSA.
 pub mod secp256k1 {
-    ecdsa_scheme!(k256, "secp256k1");
+    ecdsa_scheme!(k256, "secp256k1", Secp256k1Ecdsa);
 }

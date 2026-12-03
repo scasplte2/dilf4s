@@ -9,8 +9,8 @@ use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
 use curve25519_dalek::scalar::Scalar;
 use curve25519_dalek::traits::IsIdentity;
 
-use crate::error::CryptoError;
-use crate::util::{canonical_y, exact, halves, sha512};
+use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme};
+use crate::util::{canonical_y, exact, halves, invalid_key, sha512};
 
 /// Verifying key length.
 pub const VERIFYING_KEY_LENGTH: usize = 32;
@@ -29,9 +29,9 @@ pub struct VerifyingKey {
 impl VerifyingKey {
     /// Decodes 32 bytes: a wrong length is `InvalidEncoding`, a non-point `InvalidKey`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        let bytes: [u8; 32] = exact("Ed25519 verifying key", bytes)?;
+        let bytes: [u8; 32] = exact(CryptoSubject::VerifyingKey { scheme: SigningScheme::Ed25519 }, bytes)?;
         let point = decode_zip215(&bytes)
-            .ok_or_else(|| CryptoError::InvalidKey { reason: "Ed25519 verifying key is not a valid point".into() })?;
+            .ok_or_else(|| invalid_key(CryptoKeyReason::NotAPoint { scheme: SigningScheme::Ed25519 }))?;
         Ok(Self { bytes, point })
     }
 
@@ -62,7 +62,7 @@ pub struct Signature([u8; 64]);
 impl Signature {
     /// Decodes 64 bytes.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        exact("Ed25519 signature", bytes).map(Self)
+        exact(CryptoSubject::Signature { scheme: SigningScheme::Ed25519 }, bytes).map(Self)
     }
 
     /// The encoding.
@@ -189,7 +189,7 @@ mod signing {
     use zeroize::{Zeroize, ZeroizeOnDrop};
 
     use super::{Signature, VerifyingKey};
-    use crate::error::CryptoError;
+    use crate::error::{CryptoError, CryptoSubject, SigningScheme};
     use crate::util::{exact, join, sha512};
 
     /// An RFC 8032 secret key: the 32-byte seed.
@@ -201,7 +201,7 @@ mod signing {
     impl SigningKey {
         /// Any 32 bytes are a seed; a wrong length is `InvalidEncoding`.
         pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-            exact("Ed25519 signing key", bytes).map(|seed| Self { seed })
+            exact(CryptoSubject::SigningKey { scheme: SigningScheme::Ed25519 }, bytes).map(|seed| Self { seed })
         }
 
         /// The seed.

@@ -1363,8 +1363,8 @@ fn a_crypto_refusal_keeps_its_cause_as_the_source() {
     assert_eq!(
         *error,
         dilf4s_signing::CryptoError::InvalidEncoding {
-            what: String::from("Ed25519 verifying key"),
-            reason: String::from("expected 32 bytes, got 1"),
+            subject: dilf4s_signing::CryptoSubject::VerifyingKey { scheme: dilf4s_signing::SigningScheme::Ed25519 },
+            reason: dilf4s_signing::CryptoEncodingReason::Width { expected: 32, actual: 1 },
         }
     );
     assert_eq!(e.cause(), Some(&**cause), "the normative cause is the refusal's");

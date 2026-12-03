@@ -9,7 +9,7 @@
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { argumentType, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 
-import { lengthError, type CryptoError } from "./errors.js";
+import { lengthError, type CryptoError, type CryptoSubject } from "./errors.js";
 import { ownSignature, ownSigningKey, ownVerifyingKey, Signature, SigningKey, VerifyingKey, type KeyPair, type SchemeName } from "./keys.js";
 import { movedTo, signedOf, verdict, viewOf } from "./internal/check.js";
 import { INTERNAL } from "./internal/token.js";
@@ -58,12 +58,12 @@ export const signatureOf = <S extends SchemeName>(scheme: S, bytes: Uint8Array):
  * length before anything is copied (bytes of another length are refused unread), then copied once from their own
  * memory, so the bytes a decoder validates are the bytes it keeps, whatever another thread or a subclass does.
  */
-export function sized(what: string, expected: number, bytes: Uint8Array, position = 0): Result<Uint8Array, CryptoRefusal> {
+export function sized(subject: CryptoSubject, expected: number, bytes: Uint8Array, position = 0): Result<Uint8Array, CryptoRefusal> {
   // measured before it is copied: bytes longer are refused uncopied, shorter ones once copied (they are short)
   const own = ownCopy(bytes, expected);
   if (own === undefined) return err(argumentType("bytes", position));
   const got = typeof own === "number" ? own : own.length;
-  return typeof own !== "number" && got === expected ? ok(own) : err(lengthError(what, expected, got));
+  return typeof own !== "number" && got === expected ? ok(own) : err(lengthError(subject, expected, got));
 }
 
 /**

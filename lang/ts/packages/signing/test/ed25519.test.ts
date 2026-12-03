@@ -41,7 +41,14 @@ describe("Ed25519", { timeout: 60_000 }, () => {
 
   test("an off-curve key is InvalidKey, a short one InvalidEncoding, a non-canonical one decodes", () => {
     const offCurve = ed25519.verifyingKey(h("0200000000000000000000000000000000000000000000000000000000000000"));
-    expect(offCurve.ok ? "ok" : offCurve.error.kind).toBe("InvalidKey");
+    expect(offCurve).toEqual({ ok: false, error: { kind: "InvalidKey", reason: { kind: "NotAPoint", scheme: "Ed25519" } } });
+    // the refusal is shared by every call that gives it: frozen whole, so no caller changes the next one's
+    if (!offCurve.ok && offCurve.error.kind === "InvalidKey") {
+      expect(Reflect.set(offCurve.error.reason, "kind", "Identity"), "its reason").toBe(false);
+      expect(Reflect.set(offCurve.error, "kind", "BackendFailure"), "the error").toBe(false);
+    }
+    expect(ed25519.verifyingKey(h("0200000000000000000000000000000000000000000000000000000000000000"))).toEqual(offCurve);
+    expect(offCurve).toEqual({ ok: false, error: { kind: "InvalidKey", reason: { kind: "NotAPoint", scheme: "Ed25519" } } });
     const short = ed25519.verifyingKey(new Uint8Array(31));
     expect(short.ok ? "ok" : short.error.kind).toBe("InvalidEncoding");
     // y = p + 1: a non-canonical encoding of the identity

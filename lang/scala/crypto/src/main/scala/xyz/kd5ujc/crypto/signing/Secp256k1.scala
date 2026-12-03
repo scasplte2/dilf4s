@@ -87,17 +87,19 @@ final class Secp256k1 private (native: Native) {
             .as(VerifyingKey[Secp256k1Ecdsa](b))
         )
 
-    /** 64-byte compact `r || s` with `1 <= r < n` and `1 <= s <= n/2`: the high-S twin is rejected (malleability). */
+    /**
+     * 64-byte compact `r || s` with `1 <= r < n` and `1 <= s < n` (`EcdsaScalarRange`), then `s <= n/2` (`HighS`): the
+     * high-S twin is rejected (malleability).
+     */
     def signature(bytes: ByteVector): Either[CryptoError, Signature[Secp256k1Ecdsa]] =
       if (bytes.size != 64L)
         CryptoError.InvalidEncoding(Subject.Signature(Scheme.Secp256k1Ecdsa), EncodingReason.Length(64, bytes.size)).asLeft
       else {
         val (r, s) = (BigInt(1, bytes.take(32).toArray), BigInt(1, bytes.drop(32).toArray))
-        Either.cond(
-          r >= 1 && r < n && s >= 1 && s <= n / 2,
-          Signature[Secp256k1Ecdsa](bytes),
-          CryptoError.InvalidEncoding(Subject.Signature(Scheme.Secp256k1Ecdsa), EncodingReason.NonCanonicalEcdsa)
-        )
+        val refused = (reason: EncodingReason) => CryptoError.InvalidEncoding(Subject.Signature(Scheme.Secp256k1Ecdsa), reason)
+        Either
+          .cond(r >= 1 && r < n && s >= 1 && s < n, (), refused(EncodingReason.EcdsaScalarRange))
+          .flatMap(_ => Either.cond(s <= n / 2, Signature[Secp256k1Ecdsa](bytes), refused(EncodingReason.HighS)))
       }
   }
 

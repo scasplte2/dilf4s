@@ -5,16 +5,65 @@
  */
 import type { models } from "@kd5ujc/dilf4s-core";
 
-/** A key or signature its scheme does not accept, or a signing failure. `BackendFailure` is the JVM's alone. */
+/**
+ * A key or signature its scheme does not accept: what the bytes were read as (`subject`) and the first rule they break
+ * (`reason`), or a key's reason. `BackendFailure` is a library's own failure: in this package only noble's BIP-340
+ * signer refusing a signature it made (`s = 0`, which no input is known to reach).
+ */
 export type CryptoError = models.cryptoErrors.CryptoError;
+
+/**
+ * A `BackendFailure` this package gives, with the library's own failure kept beside it as it was thrown (TypeScript
+ * only: `cause` is not on the wire, and the family's codec writes only `kind` and `operation`).
+ */
+export type BackendFailure = Extract<CryptoError, { readonly kind: "BackendFailure" }> & { readonly cause: unknown };
+
+/**
+ * A Schnorr signer's own failure once its arguments passed, with what noble's signer threw kept beside it as `cause`
+ * (TypeScript only, as {@link BackendFailure}'s): BIP-340's zero nonce when `k'` is confirmed zero, else the signer's
+ * `BackendFailure`.
+ */
+export type SignerFailure =
+  | { readonly kind: "InvalidKey"; readonly reason: { readonly kind: "ZeroNonce" }; readonly cause: unknown }
+  | BackendFailure;
+
+/** A `CryptoError` of kind `InvalidEncoding`. */
+export type InvalidEncoding = Extract<CryptoError, { readonly kind: "InvalidEncoding" }>;
+
+/** What refused bytes were read as: a scheme's key or signature, or another input of a scheme's operation. */
+export type CryptoSubject = models.cryptoErrors.CryptoSubject;
+
+/** Why bytes are not their subject (`InvalidEncoding`). */
+export type CryptoEncodingReason = models.cryptoErrors.CryptoEncodingReason;
+
+/** Why a key of the right length is not a key (`InvalidKey`). */
+export type CryptoKeyReason = models.cryptoErrors.CryptoKeyReason;
+
+/** A signature scheme, as an error names it. */
+export type SigningScheme = models.cryptoErrors.SigningScheme;
+
+/** Why ecrecover refused its input (`Recovery`). */
+export type EcrecoverError = models.cryptoErrors.EcrecoverError;
 
 /** A key-derivation failure. */
 export type KeyError = models.cryptoErrors.KeyError;
 
+/** Why a BIP-39 phrase is refused. */
+export type MnemonicReason = models.cryptoErrors.MnemonicReason;
+
+/** Why a caller's BIP-39 word list is refused. */
+export type WordListReason = models.cryptoErrors.WordListReason;
+
+/** Why a passphrase is refused. */
+export type PassphraseReason = models.cryptoErrors.PassphraseReason;
+
+/** Why an HD derivation is refused. */
+export type DerivationReason = models.cryptoErrors.DerivationReason;
+
 /** Why a derivation path is refused: the first rule it breaks, its segments checked in order (`signing.md` 3). */
 export type PathRefusal = models.cryptoErrors.PathRefusal;
 
-/** A derivation path `parsePath` refuses; `reason` is a message, not normative. */
+/** A derivation path `parsePath` refuses: the rule, and the segment (and its digits) where the rule names them. */
 export type InvalidPath = Extract<KeyError, { readonly kind: "InvalidPath" }>;
 
 /** A VRF failure. `Malformed` is a wrong length; every other kind is a rejection (the JLVM's `{valid: false}`). */
@@ -26,7 +75,12 @@ export type KesError = models.cryptoErrors.KesError;
 /** Malformed sigma input (`sigma.md` section 6); a well-formed proof that fails is `false`, never one of these. */
 export type SigmaError = models.cryptoErrors.SigmaError;
 
-export const invalidEncoding = (what: string, reason: string): CryptoError => ({ kind: "InvalidEncoding", what, reason });
-export const invalidKey = (reason: string): CryptoError => ({ kind: "InvalidKey", reason });
-export const lengthError = (what: string, expected: number, got: number): CryptoError =>
-  invalidEncoding(what, `expected ${String(expected)} bytes, got ${String(got)}`);
+export const invalidEncoding = (subject: CryptoSubject, reason: CryptoEncodingReason): InvalidEncoding => ({ kind: "InvalidEncoding", subject, reason });
+export const invalidKey = (reason: CryptoKeyReason): CryptoError => ({ kind: "InvalidKey", reason });
+export const lengthError = (subject: CryptoSubject, expected: number, actual: number): InvalidEncoding =>
+  invalidEncoding(subject, { kind: "Width", expected, actual });
+
+/** A scheme's signing key, verifying key or signature, as a refusal's subject. */
+export const signingKeySubject = (scheme: SigningScheme): CryptoSubject => ({ kind: "SigningKey", scheme });
+export const verifyingKeySubject = (scheme: SigningScheme): CryptoSubject => ({ kind: "VerifyingKey", scheme });
+export const signatureSubject = (scheme: SigningScheme): CryptoSubject => ({ kind: "Signature", scheme });

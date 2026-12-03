@@ -40,7 +40,9 @@ mod util;
 pub mod vrf;
 
 pub use error::{
-    CryptoError, CryptoErrorKind, KesError, KesErrorKind, KeyError, KeyErrorKind, PathError, PathRefusal, SigmaError,
-    SigmaErrorKind, VrfError, VrfErrorKind,
+    CryptoBackendOperation, CryptoEncodingReason, CryptoError, CryptoErrorKind, CryptoKeyReason, CryptoSubject,
+    DerivationReason, EcrecoverError, EcrecoverKeyFault, KesError, KesErrorKind, KeyError, KeyErrorKind,
+    MnemonicReason, PassphraseReason, PathError, PathRefusal, SigmaError, SigmaErrorKind, SigningScheme, VrfError,
+    VrfErrorKind, WordListReason,
 };
 pub use scheme::{Scheme, SchemeId};

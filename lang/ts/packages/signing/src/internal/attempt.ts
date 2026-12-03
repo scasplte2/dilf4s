@@ -13,3 +13,15 @@ export function attempt<T>(f: () => T): T | undefined {
     return undefined;
   }
 }
+
+/** {@link attempt}'s outcome, keeping what was thrown: a library's own failure, retained as a refusal's cause. */
+export type Attempted<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly thrown: unknown };
+
+/** As {@link attempt}, but a throw is kept whole (its identity, stack and chain), never read or rendered. */
+export function attemptKeeping<T>(f: () => T): Attempted<T> {
+  try {
+    return { ok: true, value: f() };
+  } catch (thrown) {
+    return { ok: false, thrown };
+  }
+}

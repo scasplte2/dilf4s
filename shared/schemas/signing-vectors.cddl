@@ -17,9 +17,9 @@ signing-vectors = {
   "keyRefusals": [* key-refusal],
 }
 
-; How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or the kind of its typed
-; error (CryptoError, crypto-errors.cddl). A wrong length is "InvalidEncoding"; bytes of the right length that are not
-; a key are "InvalidKey".
+; How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or its typed error (CryptoError,
+; crypto-errors.cddl), whole. A wrong length is "InvalidEncoding"; bytes of the right length that are not a key are
+; "InvalidKey".
 ; "Ed25519-BIP32" has signing keys only (its verifying keys are Ed25519's).
 key-decoding-case = {
   "scheme": text,
@@ -31,13 +31,20 @@ key-decoding-case = {
 
 key-part = "signingKey" / "verifyingKey"
 
-key-decoding-result = "accepted" / errors.crypto-error-kind
+key-decoding-result = "accepted" / crypto-refusal
+
+; A refusal, as the whole typed error: every field is normative (conformance.md section 2).
+crypto-refusal = { "error": errors.crypto-error }
 
 ; A derivation path (section 3) and its serialised indices (bit 31 set when hardened), or why it is refused.
 path-case = { "path": text, "result": path-result }
 
-; A refusal names the first rule the path breaks (PathRefusal, crypto-errors.cddl).
-path-result = path-indices / errors.path-refusal
+; A refusal is the whole InvalidPath error (KeyError, crypto-errors.cddl): the first rule the path breaks, and the
+; segment and its digits where the rule names them.
+path-result = path-indices / key-refusal-error
+
+; A key-derivation refusal, as the whole typed error.
+key-refusal-error = { "error": errors.key-error }
 
 path-indices = { "indices": [* uint] }
 
@@ -45,7 +52,7 @@ path-indices = { "indices": [* uint] }
 bls-pop-vector = { "signingKey": hex, "verifyingKey": hex, "proof": hex }
 
 ; A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
-; recorded as the part refused and its CryptoError kind; a decoded pair verifies ("valid") or not ("invalid").
+; recorded as the part refused and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid").
 ; "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
 ; verification and "Ed25519-libsodium" under libsodium's rule.
 verification-case = {
@@ -59,11 +66,11 @@ verification-case = {
 
 verification-result = "valid" / "invalid" / verification-refusal
 
-verification-refusal = { "part": verification-part, "kind": errors.crypto-error-kind }
+verification-refusal = { "part": verification-part, "error": errors.crypto-error }
 
 verification-part = "verifyingKey" / "signature"
 
-; A key-derivation call the reference refuses, with its KeyError kind (signing.md sections 2 and 3). "check" names it:
+; A key-derivation call the reference refuses, with its whole KeyError (signing.md sections 2 and 3). "check" names it:
 ; "bip39-entropy" (BIP-39 entropy to a mnemonic: "entropy"), "bip39-phrase" (a phrase to its entropy, English list:
 ; "phrase"), "bip39-seed" (a valid "phrase", English list, and "passphrase" to the seed), "word-list" (an English
 ; word list from "words"), "slip10" and "bip32" (derivation from "seed" along "path"),
@@ -80,7 +87,7 @@ key-refusal = {
   ? "verifyingKey": hex,
   ? "chainCode": hex,
   ? "path": text,
-  "kind": errors.key-error-kind,
+  "error": errors.key-error,
 }
 
 key-check =

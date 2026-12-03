@@ -63,11 +63,10 @@ object P256Ecdsa {
       if (bytes.size != 64L) CryptoError.InvalidEncoding(Subject.Signature(Scheme.P256), EncodingReason.Length(64, bytes.size)).asLeft
       else {
         val (r, s) = (scalar(bytes.take(32)), scalar(bytes.drop(32)))
-        Either.cond(
-          r >= 1 && r < n && s >= 1 && s <= n / 2,
-          Signature[P256Ecdsa](bytes),
-          CryptoError.InvalidEncoding(Subject.Signature(Scheme.P256), EncodingReason.NonCanonicalEcdsa)
-        )
+        val refused = (reason: EncodingReason) => CryptoError.InvalidEncoding(Subject.Signature(Scheme.P256), reason)
+        Either
+          .cond(r >= 1 && r < n && s >= 1 && s < n, (), refused(EncodingReason.EcdsaScalarRange))
+          .flatMap(_ => Either.cond(s <= n / 2, Signature[P256Ecdsa](bytes), refused(EncodingReason.HighS)))
       }
   }
 

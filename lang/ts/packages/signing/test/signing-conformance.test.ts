@@ -142,9 +142,10 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
     });
   }
 
-  test("verification verdicts: valid, invalid, or the part refused and its kind", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(676);
+  test("verification verdicts: valid, invalid, or the part refused and its whole error", { timeout: 60_000 }, () => {
+    expect(vectors.verification.length).toBe(678);
     const mismatches: string[] = [];
+    const outcomes: { readonly name: string; readonly result: unknown }[] = [];
     for (const c of vectors.verification) {
       const a = adapter(c.scheme);
       const r = a.verifyBytes(h(c.verifyingKey), h(c.message), h(c.signature));
@@ -155,12 +156,13 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
           : "invalid"
         : r.error.kind === "TypeMismatch"
           ? "invalid"
-          : { part: a.verifyingKey(h(c.verifyingKey)).ok ? "signature" : "verifyingKey", kind: r.error.kind };
+          : { part: a.verifyingKey(h(c.verifyingKey)).ok ? "signature" : "verifyingKey", error: r.error };
       // a vector's inputs are bytes, so a TypeMismatch is a failure of this test, never a verdict
       if (!r.ok && r.error.kind === "TypeMismatch") mismatches.push(`${c.scheme}/${c.name}: ${describeSchemaReason(r.error.reason)}`);
-      if (JSON.stringify(actual) !== JSON.stringify(c.result)) mismatches.push(`${c.scheme}/${c.name}: expected ${JSON.stringify(c.result)}, got ${JSON.stringify(actual)}`);
+      outcomes.push({ name: `${c.scheme}/${c.name}`, result: actual });
     }
     expect(mismatches).toEqual([]);
+    expect(outcomes).toEqual(vectors.verification.map((c) => ({ name: `${c.scheme}/${c.name}`, result: c.result })));
   });
 
   /** What a `keyRefusals` row's call gives. */
@@ -209,14 +211,13 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
     }
   };
 
-  test("key-derivation refusals: each row's call is refused with its KeyError kind", () => {
+  test("key-derivation refusals: each row's call is refused with its whole KeyError", () => {
     expect(vectors.keyRefusals.length).toBe(23);
-    const mismatches = vectors.keyRefusals.flatMap((c) => {
+    const outcomes = vectors.keyRefusals.map((c) => {
       const r = keyCall(c);
-      const actual = r.ok ? "accepted" : r.error.kind;
-      return actual === c.kind ? [] : [`${c.check}/${c.name}: expected ${c.kind}, got ${actual}`];
+      return { name: `${c.check}/${c.name}`, error: r.ok ? "accepted" : r.error };
     });
-    expect(mismatches).toEqual([]);
+    expect(outcomes).toEqual(vectors.keyRefusals.map((c) => ({ name: `${c.check}/${c.name}`, error: c.error })));
   });
 
   test("coverage (conformance.md section 6): every CryptoError and KeyError kind has a row by kind", () => {
@@ -236,11 +237,11 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
       InvalidDerivation: "keyRefusals",
       InvalidPath: "paths",
     };
-    const decoded = new Set<string>(vectors.keyDecoding.map((c) => c.result));
-    const verified = new Set<string>(vectors.verification.flatMap((c) => (typeof c.result === "string" ? [] : [c.result.kind])));
+    const decoded = new Set<string>(vectors.keyDecoding.flatMap((c) => (typeof c.result === "string" ? [] : [c.result.error.kind])));
+    const verified = new Set<string>(vectors.verification.flatMap((c) => (typeof c.result === "string" ? [] : [c.result.error.kind])));
     expect(Object.entries(signing).filter(([k, v]) => (v === "rows") !== (decoded.has(k) && verified.has(k)) || (v === "exempt" && (decoded.has(k) || verified.has(k))))).toEqual([]);
-    const refused = new Set<string>(vectors.keyRefusals.map((c) => c.kind));
-    expect(Object.entries(keys).filter(([k, v]) => (v === "paths" ? !vectors.paths.some((p) => typeof p.result === "string") : !refused.has(k)))).toEqual([]);
+    const refused = new Set<string>(vectors.keyRefusals.map((c) => c.error.kind));
+    expect(Object.entries(keys).filter(([k, v]) => (v === "paths" ? !vectors.paths.some((p) => "error" in p.result && p.result.error.kind === "InvalidPath") : !refused.has(k)))).toEqual([]);
   });
 
   // a signing-key decoder per scheme, and the verifying-key decoder of each (Ed25519-BIP32 keys verify as Ed25519)
@@ -255,9 +256,10 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
     "BLS12-381-PoP": blsPop.signingKey,
   };
 
-  test("key decoding: a wrong length is InvalidEncoding, a well-sized non-key InvalidKey", () => {
-    expect(vectors.keyDecoding.length).toBe(103);
+  test("key decoding: a wrong length is InvalidEncoding, a well-sized non-key InvalidKey, each whole", () => {
+    expect(vectors.keyDecoding.length).toBe(105);
     const mismatches: string[] = [];
+    const outcomes: { readonly name: string; readonly result: unknown }[] = [];
     for (const c of vectors.keyDecoding) {
       const a = adapters[c.scheme];
       const decode = c.part === "signingKey" ? signingKeyOf[c.scheme] : a && ((b: Uint8Array) => a.verifyingKey(b));
@@ -266,24 +268,20 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
         continue;
       }
       const r = decode(h(c.bytes));
-      const actual = r.ok ? "accepted" : r.error.kind;
-      if (actual !== c.result) mismatches.push(`${c.scheme} ${c.part} ${c.name}: expected ${c.result}, got ${actual}`);
+      outcomes.push({ name: `${c.scheme} ${c.part} ${c.name}`, result: r.ok ? "accepted" : { error: r.error } });
     }
     expect(mismatches).toEqual([]);
+    expect(outcomes).toEqual(vectors.keyDecoding.map((c) => ({ name: `${c.scheme} ${c.part} ${c.name}`, result: c.result })));
   });
 
-  test("paths are strict, and a refused one is InvalidPath with the row's refusal", () => {
-    // the schema's refusals and the SDK's are the same set: each is assignable to the other
-    type SchemaRefusal = Exclude<models.signingVectors.PathResult, models.signingVectors.PathIndices>;
-    const toSdk = (r: SchemaRefusal): PathRefusal => r;
-    const toSchema = (r: PathRefusal): SchemaRefusal => r;
+  test("paths are strict, and a refused one is the row's whole InvalidPath", () => {
     expect(vectors.paths.length).toBe(54);
     const seen = new Set<PathRefusal>();
     for (const c of vectors.paths) {
       const r = parsePath(c.path);
-      const actual = r.ok ? { indices: r.value.map((i) => BigInt(i.serialized)) } : r.error.kind === "InvalidPath" ? toSchema(r.error.refusal) : r.error.kind;
+      const actual = r.ok ? { indices: r.value.map((i) => BigInt(i.serialized)) } : { error: r.error };
       expect(actual, JSON.stringify(c.path.slice(0, 40))).toEqual(c.result);
-      if (typeof c.result === "string") seen.add(toSdk(c.result));
+      if ("error" in c.result && c.result.error.kind === "InvalidPath") seen.add(c.result.error.refusal);
     }
     // coverage (conformance.md section 6): a Record over the SDK's refusals, so a refusal added to PathRefusal does not
     // compile until it is listed here, and then needs a row

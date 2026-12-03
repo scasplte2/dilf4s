@@ -222,14 +222,32 @@ object Signatures {
     key:       Array[Byte],
     chainCode: Array[Byte],
     i:         Signing.ChildIndex
-  ): Result[Signing.PublicChild, JKeyError] =
+  ): Result[Signing.PublicChild, JKeyError] = {
+    val crypto = (e: CryptoError) => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)): KeyError
+    val subject = CryptoError.Subject.VerifyingKey(CryptoError.Scheme.Secp256k1Ecdsa)
+    // in argument order (conformance.md section 5): the key's width, the chain code's (both from the arrays' lengths,
+    // which never change), the index's range and hardening; then one copy of each array, and only then the key's point
     keys(
-      b.ecdsaCodec
-        .verifyingKey(bv(key))
-        .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)): KeyError)
-        .flatMap(vk => index(i).flatMap(new Bip32Secp256k1(b).publicChild(vk, bv(chainCode), _)))
-        .map { case (vk, cc) => new Signing.PublicChild(vk.bytes.toArray, cc.toArray) }
+      for {
+        _ <- Either.cond(
+          key.length == 33,
+          (),
+          crypto(CryptoError.InvalidEncoding(subject, CryptoError.EncodingReason.Length(33, key.length.toLong)))
+        )
+        _ <- Either.cond(
+          chainCode.length == 32,
+          (),
+          KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(chainCode.length.toLong)): KeyError
+        )
+        idx <- index(i)
+        _   <- Either.cond(!idx.hardened, (), KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired): KeyError)
+        k = bv(key)
+        cc = bv(chainCode)
+        vk  <- b.ecdsaCodec.verifyingKey(k).leftMap(crypto)
+        out <- new Bip32Secp256k1(b).publicChild(vk, cc, idx)
+      } yield new Signing.PublicChild(out._1.bytes.toArray, out._2.toArray)
     )
+  }
 
   // ---- BLS12-381, Ethereum's proof-of-possession profile (blst, loaded by the caller)
 

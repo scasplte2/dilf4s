@@ -1,8 +1,8 @@
 package xyz.kd5ujc.dilf4s.error;
 
 /**
- * Why the native backends did not load ({@code Backends.load}): which backend, and what it raised, by the throwable's
- * class and its message, bounded in length.
+ * Why the native backends did not load ({@code Backends.load}): which backend, and what it raised, kept whole as the
+ * cause (never rendered to text here; {@link #message()} renders it for presentation).
  */
 public sealed interface LoadError permits LoadError.Failed, LoadError.Unlinked {
 
@@ -20,6 +20,24 @@ public sealed interface LoadError permits LoadError.Failed, LoadError.Unlinked {
    */
   Backend backend();
 
+  /**
+   * What the load raised.
+   *
+   * @return the throwable, as it was raised
+   */
+  Throwable cause();
+
+  /**
+   * The failure, for presentation only: the backend, then the cause's class and message (or its class alone, when it has
+   * none). Never parse it.
+   *
+   * @return the message
+   */
+  default String message() {
+    final String detail = cause().getMessage();
+    return backend() + ": " + cause().getClass().getName() + (detail == null ? "" : ": " + detail);
+  }
+
   /** The native backends, in the order they are loaded. */
   enum Backend {
     /** libsecp256k1, through ACINQ's JNI bindings. */
@@ -34,10 +52,9 @@ public sealed interface LoadError permits LoadError.Failed, LoadError.Unlinked {
    * The load raised a non-fatal failure (an unsupported platform, the BLS self-check).
    *
    * @param backend the backend
-   * @param error the throwable's class
-   * @param message its message, at most {@code Backends.MAX_MESSAGE} code points (and a trailing ellipsis if cut)
+   * @param cause what the load raised
    */
-  record Failed(Backend backend, String error, String message) implements LoadError {
+  record Failed(Backend backend, Throwable cause) implements LoadError {
     @Override
     public Kind kind() {
       return Kind.FAILED;
@@ -49,10 +66,9 @@ public sealed interface LoadError permits LoadError.Failed, LoadError.Unlinked {
    * ExceptionInInitializerError}, ...), which the effect runtime treats as fatal.
    *
    * @param backend the backend
-   * @param error the throwable's class
-   * @param message its message, at most {@code Backends.MAX_MESSAGE} code points (and a trailing ellipsis if cut)
+   * @param cause the linkage error
    */
-  record Unlinked(Backend backend, String error, String message) implements LoadError {
+  record Unlinked(Backend backend, LinkageError cause) implements LoadError {
     @Override
     public Kind kind() {
       return Kind.UNLINKED;

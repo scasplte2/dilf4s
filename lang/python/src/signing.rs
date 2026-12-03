@@ -6,11 +6,12 @@
 //! `repr` never shows their bytes; their Rust values are zeroized when the last reference drops. `to_bytes` hands
 //! Python a copy, which Python cannot zeroize.
 
+use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use dilf4s_core::error::{HostType, SchemaReason};
+use dilf4s_core::error::HostType;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_signing::error::SigmaPropositionReason;
 use dilf4s_signing::kes::{CardanoKey, CardanoSumKes, KesProduct, KesSum, ProductKey, SumKey};
@@ -20,8 +21,9 @@ use dilf4s_signing::keys::{ExtendedKey, bip32, bip39, icarus, path, slip10};
 use dilf4s_signing::sigma::{self, Proposition};
 use dilf4s_signing::vrf::{self, SuiteId};
 use dilf4s_signing::{
-    CryptoError, KesError, KeyError, SchemeId, SigmaError, VrfError, bls, ecdsa, ecrecover, ed25519, ed25519_bip32,
-    ristretto255, schnorr,
+    CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, DerivationReason, KesError, KeyError,
+    MnemonicReason, PassphraseReason, SchemeId, SigmaError, SigningScheme, VrfError, WordListReason, bls, ecdsa,
+    ecrecover, ed25519, ed25519_bip32, ristretto255, schnorr,
 };
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -29,8 +31,8 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use unicode_normalization::UnicodeNormalization as _;
 
 use crate::boundary::{
-    Answer, At, Fail, Reads, at, bytes, bytes_len, call, count, i64_arg, items, name, py_bool, py_bytes, py_none,
-    py_str, py_tuple, py_u64, receiver, text, tuple_of, u32_arg, usize_arg, value,
+    Answer, At, Fail, Reads, at, bytes, bytes_len, call, count, i64_arg, is_int, items, name, py_bool, py_bytes,
+    py_none, py_str, py_tuple, py_u64, receiver, text, tuple_of, u32_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -42,31 +44,6 @@ fn crypto<'py>(py: Python<'py>) -> impl Fn(CryptoError) -> Fail<'py> {
 
 fn key_error<'py>(py: Python<'py>) -> impl Fn(KeyError) -> Fail<'py> {
     move |e| e.refuse(py)
-}
-
-/// A chain code: 32 bytes, else a `TypeMismatch` (`bytes`, or the `ByteLength` of bytes of another length).
-fn chain_code_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<[u8; 32], Fail<'py>> {
-    // measured first: bytes of another length are refused by it, never copied
-    let n = bytes_len(obj, place)?;
-    let other_length = || {
-        let actual = u64::try_from(n).unwrap_or(u64::MAX);
-        Fail::Mismatch(SchemaReason::ByteLength { actual, lower: 32, upper: Some(32) })
-    };
-    if n != 32 {
-        return Err(other_length());
-    }
-    <[u8; 32]>::try_from(bytes(obj, place)?.as_ref()).map_err(|_| other_length())
-}
-
-/// A randomised scheme's randomness: 32 bytes (measured before they are copied), else a `TypeMismatch`
-/// (`randomness`); what reading them raises passes through.
-fn randomness_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<[u8; 32], Fail<'py>> {
-    let as_randomness = |f: Fail<'py>| f.refused_as(place, HostType::Randomness);
-    if bytes_len(obj, place).map_err(as_randomness)? != 32 {
-        return Err(place.refused(HostType::Randomness));
-    }
-    <[u8; 32]>::try_from(bytes(obj, place).map_err(as_randomness)?.as_ref())
-        .map_err(|_| place.refused(HostType::Randomness))
 }
 
 // ------------------------------------------------------------------------------------------------ verification
@@ -374,27 +351,43 @@ impl Secret {
     }
 }
 
+/// A signer's name (`signing.SIGNERS`, the argument at `place`), parsed once into the schema's closed type: any other
+/// text, or anything else, is a `TypeMismatch` (`signingScheme`).
+fn signer<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<SigningScheme, Fail<'py>> {
+    let n = name(obj, HostType::SigningScheme, place)?;
+    SigningScheme::ALL
+        .into_iter()
+        .find(|s| s.wire() == n.as_ref())
+        .ok_or_else(|| place.refused(HostType::SigningScheme))
+}
+
 fn secret_of<'py>(scheme_name: &Bound<'py, PyAny>, key: &[u8], from_seed: bool) -> Result<Secret, Fail<'py>> {
     let py = scheme_name.py();
-    let n = name(scheme_name, HostType::SigningScheme, at(0))?;
     let e = crypto(py);
-    Ok(match (n.as_ref(), from_seed) {
-        ("Ed25519", true) => Secret::Ed25519(ed25519::from_seed(key).map_err(e)?.0),
-        ("Ed25519", false) => Secret::Ed25519(ed25519::SigningKey::from_bytes(key).map_err(e)?),
-        ("Ed25519-BIP32", _) => Secret::Ed25519Bip32(ed25519_bip32::SigningKey::from_bytes(key).map_err(e)?),
-        ("P-256-ECDSA", true) => Secret::P256(ecdsa::p256::from_seed(key).map_err(e)?.0),
-        ("P-256-ECDSA", false) => Secret::P256(ecdsa::p256::SigningKey::from_bytes(key).map_err(e)?),
-        ("secp256k1-ECDSA", true) => Secret::Secp256k1(ecdsa::secp256k1::from_seed(key).map_err(e)?.0),
-        ("secp256k1-ECDSA", false) => Secret::Secp256k1(ecdsa::secp256k1::SigningKey::from_bytes(key).map_err(e)?),
-        ("BIP-340", true) => Secret::Bip340(schnorr::bip340::from_seed(key).map_err(e)?.0),
-        ("BIP-340", false) => Secret::Bip340(schnorr::bip340::SigningKey::from_bytes(key).map_err(e)?),
-        ("secp256k1-tagged-Schnorr", true) => Secret::Tagged(schnorr::tagged::from_seed(key).map_err(e)?.0),
-        ("secp256k1-tagged-Schnorr", false) => Secret::Tagged(schnorr::tagged::SigningKey::from_bytes(key).map_err(e)?),
-        ("ristretto255-Schnorr", true) => Secret::Ristretto(ristretto255::from_seed(key).map_err(e)?.0),
-        ("ristretto255-Schnorr", false) => Secret::Ristretto(ristretto255::SigningKey::from_bytes(key).map_err(e)?),
-        ("BLS12-381-PoP", true) => Secret::Bls(bls::from_seed(key).map_err(e)?.0),
-        ("BLS12-381-PoP", false) => Secret::Bls(bls::SigningKey::from_bytes(key).map_err(e)?),
-        _ => return Err(at(0).refused(HostType::SigningScheme)),
+    Ok(match (signer(scheme_name, at(0))?, from_seed) {
+        (SigningScheme::Ed25519, true) => Secret::Ed25519(ed25519::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Ed25519, false) => Secret::Ed25519(ed25519::SigningKey::from_bytes(key).map_err(e)?),
+        (SigningScheme::Ed25519Bip32, _) => {
+            Secret::Ed25519Bip32(ed25519_bip32::SigningKey::from_bytes(key).map_err(e)?)
+        }
+        (SigningScheme::P256Ecdsa, true) => Secret::P256(ecdsa::p256::from_seed(key).map_err(e)?.0),
+        (SigningScheme::P256Ecdsa, false) => Secret::P256(ecdsa::p256::SigningKey::from_bytes(key).map_err(e)?),
+        (SigningScheme::Secp256k1Ecdsa, true) => Secret::Secp256k1(ecdsa::secp256k1::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Secp256k1Ecdsa, false) => {
+            Secret::Secp256k1(ecdsa::secp256k1::SigningKey::from_bytes(key).map_err(e)?)
+        }
+        (SigningScheme::Bip340, true) => Secret::Bip340(schnorr::bip340::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Bip340, false) => Secret::Bip340(schnorr::bip340::SigningKey::from_bytes(key).map_err(e)?),
+        (SigningScheme::Secp256k1TaggedSchnorr, true) => Secret::Tagged(schnorr::tagged::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Secp256k1TaggedSchnorr, false) => {
+            Secret::Tagged(schnorr::tagged::SigningKey::from_bytes(key).map_err(e)?)
+        }
+        (SigningScheme::Ristretto255Schnorr, true) => Secret::Ristretto(ristretto255::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Ristretto255Schnorr, false) => {
+            Secret::Ristretto(ristretto255::SigningKey::from_bytes(key).map_err(e)?)
+        }
+        (SigningScheme::Bls12381Pop, true) => Secret::Bls(bls::from_seed(key).map_err(e)?.0),
+        (SigningScheme::Bls12381Pop, false) => Secret::Bls(bls::SigningKey::from_bytes(key).map_err(e)?),
     })
 }
 
@@ -402,11 +395,44 @@ fn py_signing_key(py: Python<'_>, s: Secret) -> PyResult<Bound<'_, PyAny>> {
     Bound::new(py, PySigningKey(s)).map(Bound::into_any)
 }
 
+/// A randomised scheme's 32 bytes of randomness, refused as the scheme refuses another length: BIP-340's auxiliary
+/// randomness, or ristretto255's nonce randomness.
+fn randomness_of(secret: &Secret, r: &[u8]) -> Result<[u8; 32], CryptoError> {
+    let subject = randomness_subject(secret);
+    <[u8; 32]>::try_from(r).map_err(|_| CryptoError::InvalidEncoding {
+        subject,
+        reason: CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(r.len()).unwrap_or(u64::MAX) },
+    })
+}
+
+/// A 32-byte argument's width, refused as the scheme refuses it before the argument is read.
+fn width(subject: CryptoSubject, actual: usize) -> Result<(), CryptoError> {
+    if actual == 32 {
+        return Ok(());
+    }
+    let reason = CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(actual).unwrap_or(u64::MAX) };
+    Err(CryptoError::InvalidEncoding { subject, reason })
+}
+
+/// What a scheme's randomness is read as: ristretto255's nonce randomness, the BIP-340 schemes' auxiliary randomness.
+fn randomness_subject(secret: &Secret) -> CryptoSubject {
+    match secret {
+        Secret::Ristretto(_) => CryptoSubject::NonceRandomness,
+        Secret::Bip340(_)
+        | Secret::Tagged(_)
+        | Secret::Ed25519(_)
+        | Secret::Ed25519Bip32(_)
+        | Secret::P256(_)
+        | Secret::Secp256k1(_)
+        | Secret::Bls(_) => CryptoSubject::Bip340AuxiliaryRandomness,
+    }
+}
+
 /// A BIP-340 message: exactly 32 bytes, refused as the scheme's message decoding refuses it.
 fn bip340_message(m: &[u8]) -> Result<[u8; 32], CryptoError> {
     <[u8; 32]>::try_from(m).map_err(|_| CryptoError::InvalidEncoding {
-        what: "BIP-340 message".into(),
-        reason: alloc::format!("expected 32 bytes, got {}", m.len()),
+        subject: CryptoSubject::Bip340Message,
+        reason: CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(m.len()).unwrap_or(u64::MAX) },
     })
 }
 
@@ -472,14 +498,32 @@ impl PySigningKey {
     fn sign(&self, message: &Bound<'_, PyAny>, randomness: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = message.py();
         call(py, || {
-            let m = bytes(message, at(0))?;
-            let aux: Option<[u8; 32]> = match (self.0.randomised(), randomness.filter(|r| !r.is_none())) {
-                (true, Some(r)) => Some(randomness_of(r, at(1))?),
+            // each argument's host type, then the fixed widths in argument order (BIP-340's message, then the
+            // randomness), measured without copying; bytes of another width are the scheme's typed refusal, as every
+            // SDK gives it
+            let message_len = bytes_len(message, at(0))?;
+            let given = match (self.0.randomised(), randomness.filter(|r| !r.is_none())) {
+                (true, Some(r)) => {
+                    Some((r, bytes_len(r, at(1)).map_err(|f| f.refused_as(at(1), HostType::Randomness))?))
+                }
                 (true, None) => return Err(at(1).refused(HostType::Randomness)),
                 (false, Some(_)) => return Err(at(1).refused(HostType::NoRandomness)),
                 (false, None) => None,
             };
-            let a = aux.unwrap_or_default();
+            if matches!(self.0, Secret::Bip340(_)) {
+                width(CryptoSubject::Bip340Message, message_len).map_err(crypto(py))?;
+            }
+            if let Some((_, n)) = given {
+                width(randomness_subject(&self.0), n).map_err(crypto(py))?;
+            }
+            let m = bytes(message, at(0))?;
+            let a: [u8; 32] = match given {
+                Some((r, _)) => {
+                    randomness_of(&self.0, &bytes(r, at(1)).map_err(|f| f.refused_as(at(1), HostType::Randomness))?)
+                        .map_err(crypto(py))?
+                }
+                None => [0; 32],
+            };
             let e = crypto(py);
             let sig: Vec<u8> = match &self.0 {
                 Secret::Ed25519(k) => k.sign(&m).as_bytes().to_vec(),
@@ -507,7 +551,13 @@ impl PySigningKey {
     fn bls_derive_child(&self, index: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = index.py();
         call(py, || {
-            let i = u32_arg(index, at(0))?;
+            // an int that is no 32-bit index is the scheme's typed refusal, as every SDK gives it
+            if !is_int(index) {
+                return Err(at(0).refused(HostType::Integer));
+            }
+            let i = index
+                .extract::<u32>()
+                .map_err(|_| crypto(py)(CryptoError::InvalidKey { reason: CryptoKeyReason::Eip2333Index }))?;
             match &self.0 {
                 Secret::Bls(k) => Ok(py_signing_key(py, Secret::Bls(bls::derive_child_sk(k, i).map_err(crypto(py))?))?),
                 _ => Err(receiver(HostType::BlsSigningKey)),
@@ -543,11 +593,17 @@ impl PySigningKey {
 
 // ------------------------------------------------------------------------------------------------ key derivation
 
-/// A child index as BIP-32 serializes it: hardened from 2**31; anything but an int from 0 to 2**32 - 1 is a
-/// `TypeMismatch` (`childIndex`).
+/// A child index as BIP-32 serializes it: hardened from 2**31. An int outside 0 to 2**32 - 1 is no serialized index,
+/// refused as the derivation refuses an index out of range (`IndexRange`); anything but an int is a `TypeMismatch`
+/// (`childIndex`).
 fn child_index<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<ChildIndex, Fail<'py>> {
     let py = obj.py();
-    let i = u32_arg(obj, place).map_err(|f| f.refused_as(place, HostType::ChildIndex))?;
+    if !is_int(obj) {
+        return Err(place.refused(HostType::ChildIndex));
+    }
+    let i = obj
+        .extract::<u32>()
+        .map_err(|_| KeyError::InvalidDerivation { reason: DerivationReason::IndexRange }.refuse(py))?;
     let made = match i.checked_sub(HARDENED_OFFSET) {
         Some(h) => ChildIndex::hardened(h),
         None => ChildIndex::soft(i),
@@ -597,19 +653,37 @@ impl PyWordList {
     fn of(words: &Bound<'_, PyAny>, separator: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
         let py = words.py();
         call(py, || {
+            // each argument's host type first, in argument order (a list or tuple, its size held by the object; then
+            // a str), before the separator's rule and then the count's
+            let n = count(words, at(0))?;
             let sep = match separator.filter(|s| !s.is_none()) {
                 None => ' ',
                 Some(s) => {
-                    // a str of another length, or one holding a surrogate (which no Rust text holds), is no character
-                    let t = text(s, HostType::Character, at(1))?.unwrap_or_default();
-                    let mut chars = t.chars();
-                    match (chars.next(), chars.next()) {
-                        (Some(c), None) => c,
-                        _ => return Err(at(1).refused(HostType::Character)),
+                    // one code point, read by its length before its text (a str's length is its code points, held by
+                    // the object); any other is refused by its length, unread, and named by no preview
+                    let Ok(str) = s.cast::<PyString>() else {
+                        return Err(at(1).refused(HostType::Text));
+                    };
+                    // the str's own code points, never a subclass's `__len__`
+                    if str.code_point_len()? != 1 {
+                        return Err(
+                            KeyError::InvalidWordList { reason: WordListReason::Separator, separator: None }.refuse(py)
+                        );
+                    }
+                    let t = text(s, HostType::Text, at(1))?;
+                    match t.map(str::chars).and_then(|mut cs| cs.next()) {
+                        Some(c) => c,
+                        // a lone surrogate is one code point and no character: not a separator, and not previewed
+                        None => {
+                            return Err(KeyError::InvalidWordList {
+                                reason: WordListReason::Separator,
+                                separator: None,
+                            }
+                            .refuse(py));
+                        }
                     }
                 }
             };
-            let n = count(words, at(0))?;
             // the separator as Rust refuses it (given no words), at every count, before any word is read or copied;
             // then the count, in Rust's words and order
             match bip39::WordList::new(Vec::new(), sep) {
@@ -617,11 +691,10 @@ impl PyWordList {
                 Err(e) => return Err(e.refuse(py)),
             }
             if n != WORDS {
-                return Err(KeyError::InvalidWordList {
-                    reason: alloc::format!("expected {WORDS} distinct words without separators, got {n}"),
-                    separator: None,
-                }
-                .refuse(py));
+                let actual = u64::try_from(n).unwrap_or(u64::MAX);
+                return Err(
+                    KeyError::InvalidWordList { reason: WordListReason::Count { actual }, separator: None }.refuse(py)
+                );
             }
             let held = items(words, at(0))?;
             // Rust normalises every word (NFKD) and refuses fewer than 2048 distinct ones, naming how many it found.
@@ -630,12 +703,14 @@ impl PyWordList {
             let mut normal: Vec<String> = Vec::new();
             let mut met: BTreeSet<usize> = BTreeSet::new();
             for (i, w) in held.iter().enumerate() {
+                // a repeated object's text was read at its first position, which comes first
                 if met.insert(w.as_ptr().addr()) {
                     // a word holding a code point Unicode 15.0 does not assign, a lone surrogate included, is refused
-                    // before it is normalised, as Rust refuses it (signing.md section 2.1)
+                    // before it is normalised, as Rust refuses it (signing.md section 2.1), naming its position
                     let unassigned = || {
+                        let word = u64::try_from(i).unwrap_or(u64::MAX);
                         KeyError::InvalidWordList {
-                            reason: "a word holds a code point Unicode 15.0 does not assign".into(),
+                            reason: WordListReason::UnassignedCodePoint { word },
                             separator: None,
                         }
                         .refuse(py)
@@ -650,22 +725,25 @@ impl PyWordList {
             // the distinct words among the distinct objects: every reference's word is one of them
             let distinct = normal.iter().collect::<BTreeSet<_>>().len();
             if distinct != WORDS {
-                return Err(KeyError::InvalidWordList {
-                    reason: alloc::format!(
-                        "expected {WORDS} distinct words without separators, got {WORDS} ({distinct} distinct)"
-                    ),
-                    separator: None,
-                }
-                .refuse(py));
+                return Err(
+                    KeyError::InvalidWordList { reason: WordListReason::InvalidWords, separator: None }.refuse(py)
+                );
             }
             drop(normal);
-            // every word was read above, so each is text without surrogates
+            // every word was read above, so each is text without surrogates; one that were not is refused as above
             let ws = held
                 .iter()
                 .enumerate()
                 .map(|(i, w)| {
-                    let word = at(0).element(i);
-                    text(w, HostType::Text, word)?.map(String::from).ok_or_else(|| word.refused(HostType::ScalarText))
+                    let unassigned = || {
+                        let word = u64::try_from(i).unwrap_or(u64::MAX);
+                        KeyError::InvalidWordList {
+                            reason: WordListReason::UnassignedCodePoint { word },
+                            separator: None,
+                        }
+                        .refuse(py)
+                    };
+                    text(w, HostType::Text, at(0).element(i))?.map(String::from).ok_or_else(unassigned)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Bound::new(py, Self(bip39::WordList::new(ws, sep).map_err(key_error(py))?))?.into_any())
@@ -704,7 +782,8 @@ fn mnemonic_from_entropy(entropy: &Bound<'_, PyAny>, words: Option<&Bound<'_, Py
 /// are Rust text), refused as `InvalidMnemonic`, never repaired into another phrase.
 fn phrase<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<String, Fail<'py>> {
     let py = obj.py();
-    let refused = || KeyError::InvalidMnemonic { reason: "a mnemonic with an unpaired surrogate".into() }.refuse(py);
+    // a lone surrogate is a code point Unicode 15.0 does not assign (signing.md section 2.1)
+    let refused = || KeyError::InvalidMnemonic { reason: MnemonicReason::UnassignedCodePoint }.refuse(py);
     text(obj, HostType::Text, place)?.map(String::from).ok_or_else(refused)
 }
 
@@ -742,10 +821,7 @@ fn mnemonic_to_seed(
             None => String::new(),
             Some(Some(t)) => String::from(t),
             Some(None) => {
-                return Err(KeyError::InvalidPassphrase {
-                    reason: "the passphrase holds a code point Unicode 15.0 does not assign".into(),
-                }
-                .refuse(py));
+                return Err(KeyError::InvalidPassphrase { reason: PassphraseReason::UnassignedCodePoint }.refuse(py));
             }
         };
         let seed = py.detach(|| bip39::seed(&m, &pass)).map_err(key_error(py))?;
@@ -806,10 +882,10 @@ impl PyExtendedKey {
             let e = bytes(entropy, at(0))?;
             let pass = match passphrase.filter(|o| !o.is_none()) {
                 None => String::new(),
-                // a passphrase is hashed as its UTF-8, which a str holding a surrogate has none of
-                Some(o) => {
-                    String::from(text(o, HostType::Text, at(1))?.ok_or_else(|| at(1).refused(HostType::ScalarText))?)
-                }
+                // the passphrase is hashed as its UTF-8, which a lone surrogate has none of (signing.md section 2.4)
+                Some(o) => String::from(text(o, HostType::Text, at(1))?.ok_or_else(|| {
+                    KeyError::InvalidPassphrase { reason: PassphraseReason::LoneSurrogate }.refuse(py)
+                })?),
             };
             let root = py.detach(|| icarus::from_entropy(&e, &pass)).map_err(key_error(py))?;
             Ok(py_extended(py, Extended::Icarus(root))?)
@@ -874,6 +950,59 @@ impl PyExtendedKey {
     }
 }
 
+/// A derivation's refusal of its parent key: the scheme's refusal, nested whole.
+fn derivation_crypto(py: Python<'_>, error: CryptoError) -> Fail<'_> {
+    KeyError::InvalidDerivation { reason: DerivationReason::Crypto { error } }.refuse(py)
+}
+
+/// A public child's arguments: each argument's host type first (bytes, bytes, a child index: positions 0 to 2), then
+/// their rules in argument order (conformance.md section 5): the parent key's width, the chain code's, the index's
+/// range, then its hardening, all measured without copying. Each buffer is then read once; the key's point is decoded
+/// only after all of them pass.
+fn public_child_args<'a, 'py>(
+    key: &'a Bound<'py, PyAny>,
+    chain_code: &Bound<'py, PyAny>,
+    index: &Bound<'py, PyAny>,
+    scheme: SigningScheme,
+    width: usize,
+) -> Result<PublicChildArgs<'a>, Fail<'py>> {
+    let py = key.py();
+    let size = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    let key_len = bytes_len(key, at(0))?;
+    let chain_len = bytes_len(chain_code, at(1))?;
+    if !is_int(index) {
+        return Err(at(2).refused(HostType::ChildIndex));
+    }
+    if key_len != width {
+        let reason = CryptoEncodingReason::Width { expected: size(width), actual: size(key_len) };
+        return Err(derivation_crypto(
+            py,
+            CryptoError::InvalidEncoding { subject: CryptoSubject::VerifyingKey { scheme }, reason },
+        ));
+    }
+    let chain_length = |actual: usize| {
+        KeyError::InvalidDerivation { reason: DerivationReason::ChainCodeLength { actual: size(actual) } }.refuse(py)
+    };
+    if chain_len != 32 {
+        return Err(chain_length(chain_len));
+    }
+    let i = child_index(index, at(2))?;
+    if i.is_hardened() {
+        return Err(KeyError::InvalidDerivation { reason: DerivationReason::PrivateKeyRequired }.refuse(py));
+    }
+    let c = bytes(chain_code, at(1))?;
+    let cc = <[u8; 32]>::try_from(c.as_ref()).map_err(|_| chain_length(c.len()))?;
+    Ok(PublicChildArgs { key: bytes(key, at(0))?, chain_code: cc, index: i })
+}
+
+/// A public child's checked arguments: the parent key's bytes (a `bytes` object's own, else the one copy), the chain
+/// code and the soft index.
+struct PublicChildArgs<'a> {
+    key: Cow<'a, [u8]>,
+    chain_code: [u8; 32],
+    index: ChildIndex,
+}
+
 /// BIP-32 `CKDpub`: the child verifying key and chain code at a soft index, from a parent's (33-byte compressed key).
 #[pyfunction]
 fn bip32_public_child(
@@ -883,9 +1012,9 @@ fn bip32_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&bytes(key, at(0))?).map_err(crypto(py))?;
-        let cc = chain_code_of(chain_code, at(1))?;
-        let (child, code) = bip32::public_child(&vk, &cc, child_index(index, at(2))?).map_err(key_error(py))?;
+        let args = public_child_args(key, chain_code, index, SigningScheme::Secp256k1Ecdsa, 33)?;
+        let vk = ecdsa::secp256k1::VerifyingKey::from_bytes(&args.key).map_err(|e| derivation_crypto(py, e))?;
+        let (child, code) = bip32::public_child(&vk, &args.chain_code, args.index).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }
@@ -899,9 +1028,12 @@ fn icarus_public_child(
 ) -> PyResult<Py<PyAny>> {
     let py = key.py();
     call(py, || {
-        let vk = ed25519::VerifyingKey::from_bytes(&bytes(key, at(0))?).map_err(crypto(py))?;
-        let cc = chain_code_of(chain_code, at(1))?;
-        let (child, code) = icarus::public_child(&vk, &cc, child_index(index, at(2))?).map_err(key_error(py))?;
+        let args = public_child_args(key, chain_code, index, SigningScheme::Ed25519, 32)?;
+        // its width checked, a key the decoder refuses is no point, so no canonical point encoding, as Icarus refuses
+        // a non-canonical one (the reference and TypeScript decode it inside the derivation)
+        let vk = ed25519::VerifyingKey::from_bytes(&args.key)
+            .map_err(|_| KeyError::InvalidDerivation { reason: DerivationReason::NonCanonicalPoint }.refuse(py))?;
+        let (child, code) = icarus::public_child(&vk, &args.chain_code, args.index).map_err(key_error(py))?;
         Ok(py_tuple(py, vec![py_bytes(py, child.as_bytes()), py_bytes(py, &code)])?)
     })
 }

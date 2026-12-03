@@ -4,26 +4,411 @@ import type { Preview } from "../preview.js";
 import * as codecErrors from "./codec_errors.js";
 
 /**
+ * `crypto-backend-operation` (`shared/schemas/crypto-errors.cddl`).
+ *
+ * A library call that can fail on input its caller checked: the reference's libsecp256k1 and blst calls, and the Rust
+ * SDK's HKDF expansion (EIP-2333) and ECDSA signing.
+ */
+export type CryptoBackendOperation = "secp256k1SecKeyVerify" | "secp256k1PubkeyParse" | "secp256k1Verify" | "secp256k1PrivKeyTweakAdd" | "secp256k1PubKeyTweakAdd" | "secp256k1SignSchnorr" | "secp256k1VerifySchnorr" | "blsSecretKey" | "blsG1Decode" | "blsG2Decode" | "blsPublicKey" | "blsSign" | "blsVerify" | "blsAggregate" | "blsPairing" | "blsHashToCurve" | "blsMasterKey" | "blsChildKey" | "hkdfExpand" | "ecdsaSign";
+
+export const CryptoBackendOperation: c.Codec<CryptoBackendOperation> = c.union<CryptoBackendOperation>("CryptoBackendOperation", [], ["secp256k1SecKeyVerify", "secp256k1PubkeyParse", "secp256k1Verify", "secp256k1PrivKeyTweakAdd", "secp256k1PubKeyTweakAdd", "secp256k1SignSchnorr", "secp256k1VerifySchnorr", "blsSecretKey", "blsG1Decode", "blsG2Decode", "blsPublicKey", "blsSign", "blsVerify", "blsAggregate", "blsPairing", "blsHashToCurve", "blsMasterKey", "blsChildKey", "hkdfExpand", "ecdsaSign"]);
+
+/**
+ * `crypto-encoding-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`CryptoEncodingReasonKind`).
+ *
+ * Why bytes are not their subject (signing.md section 1), checked in this order: the length, then the subject's rules
+ * (a signature's point before its scalar).
+ */
+export type CryptoEncodingReason =
+  /** Not the subject's length. */
+  | {
+      readonly kind: "Width";
+      /** The subject's length in bytes. */
+      readonly expected: number;
+      /** The length given. */
+      readonly actual: number;
+    }
+  /** A signature's scalar outside its range: an ECDSA `r` or `s` outside [1, n), a ristretto255 `z` not below L. */
+  | { readonly kind: "ScalarRange" }
+  /** An ECDSA signature's `s` above n/2 (only low-S is valid). */
+  | { readonly kind: "HighS" }
+  /** A ristretto255 signature's `R` that is not a canonical encoding. */
+  | { readonly kind: "NotAPoint" }
+  /** A ristretto255 signature's `R` that is the identity. */
+  | { readonly kind: "Identity" }
+  /**
+   * Coarse: a BLS signature that is no compressed G2 point, or a point outside G2's order-r subgroup. The BLS libraries
+   * (blst, noble) check the subgroup while decoding, so no SDK tells the two apart.
+   */
+  | { readonly kind: "NotInGroup" }
+  /** A BLS aggregate of no signatures. */
+  | { readonly kind: "EmptyAggregate" }
+  /**
+   * A hash-to-curve domain separation tag that is not 1 to 255 bytes (the reference, which takes it as text, also
+   * requires printable ASCII).
+   */
+  | { readonly kind: "InvalidDst" }
+  /** An ecrecover digest or signature refused. */
+  | {
+      readonly kind: "Recovery";
+      /** How. */
+      readonly error: EcrecoverError;
+    };
+
+export const CryptoEncodingReason: c.Codec<CryptoEncodingReason> = c.family<CryptoEncodingReason>("CryptoEncodingReason", {
+  Width: c.record<Extract<CryptoEncodingReason, { readonly kind: "Width" }>>({ kind: c.required("kind", c.literalText("Width")), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  ScalarRange: c.record<Extract<CryptoEncodingReason, { readonly kind: "ScalarRange" }>>({ kind: c.required("kind", c.literalText("ScalarRange")) }),
+  HighS: c.record<Extract<CryptoEncodingReason, { readonly kind: "HighS" }>>({ kind: c.required("kind", c.literalText("HighS")) }),
+  NotAPoint: c.record<Extract<CryptoEncodingReason, { readonly kind: "NotAPoint" }>>({ kind: c.required("kind", c.literalText("NotAPoint")) }),
+  Identity: c.record<Extract<CryptoEncodingReason, { readonly kind: "Identity" }>>({ kind: c.required("kind", c.literalText("Identity")) }),
+  NotInGroup: c.record<Extract<CryptoEncodingReason, { readonly kind: "NotInGroup" }>>({ kind: c.required("kind", c.literalText("NotInGroup")) }),
+  EmptyAggregate: c.record<Extract<CryptoEncodingReason, { readonly kind: "EmptyAggregate" }>>({ kind: c.required("kind", c.literalText("EmptyAggregate")) }),
+  InvalidDst: c.record<Extract<CryptoEncodingReason, { readonly kind: "InvalidDst" }>>({ kind: c.required("kind", c.literalText("InvalidDst")) }),
+  Recovery: c.record<Extract<CryptoEncodingReason, { readonly kind: "Recovery" }>>({ kind: c.required("kind", c.literalText("Recovery")), error: c.required("error", c.defer(() => EcrecoverError)) }),
+});
+
+/** `crypto-encoding-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type CryptoEncodingReasonKind = "Width" | "ScalarRange" | "HighS" | "NotAPoint" | "Identity" | "NotInGroup" | "EmptyAggregate" | "InvalidDst" | "Recovery";
+
+export const CryptoEncodingReasonKind: c.Codec<CryptoEncodingReasonKind> = c.union<CryptoEncodingReasonKind>("CryptoEncodingReasonKind", [], ["Width", "ScalarRange", "HighS", "NotAPoint", "Identity", "NotInGroup", "EmptyAggregate", "InvalidDst", "Recovery"]);
+
+/**
  * `crypto-error` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`CryptoErrorKind`).
  *
- * A signing key, verifying key or signature that its scheme does not accept (signing.md section 4). BackendFailure is
- * a JVM provider's own failure: no SDK produces it.
+ * A signing key, verifying key, signature or other input of a signature scheme that the scheme does not accept
+ * (signing.md sections 1 and 4): a wrong length or a malformed signature is InvalidEncoding, a key of the right length
+ * that is not a key InvalidKey. BackendFailure is a library's own failure on input it should accept: no input is known
+ * to reach it, so no vector records one.
  */
 export type CryptoError =
-  | { readonly kind: "InvalidEncoding"; readonly what: string; readonly reason: string }
-  | { readonly kind: "InvalidKey"; readonly reason: string }
-  | { readonly kind: "BackendFailure"; readonly operation: string; readonly reason: string };
+  /** Bytes of the wrong length, or a signature or other input its scheme's rules refuse. */
+  | {
+      readonly kind: "InvalidEncoding";
+      /** What the bytes were read as. */
+      readonly subject: CryptoSubject;
+      /** The first rule they break. */
+      readonly reason: CryptoEncodingReason;
+    }
+  /** A key of the right length that is not a key. */
+  | {
+      readonly kind: "InvalidKey";
+      /** The first rule it breaks. */
+      readonly reason: CryptoKeyReason;
+    }
+  /**
+   * A library call that failed on input it should accept (the reference's JVM providers, Rust's HKDF and ECDSA signing).
+   * The implementation keeps the library's own failure as a retained cause where it has one.
+   */
+  | {
+      readonly kind: "BackendFailure";
+      /** The call. */
+      readonly operation: CryptoBackendOperation;
+    };
 
 export const CryptoError: c.Codec<CryptoError> = c.family<CryptoError>("CryptoError", {
-  InvalidEncoding: c.record<Extract<CryptoError, { readonly kind: "InvalidEncoding" }>>({ kind: c.required("kind", c.literalText("InvalidEncoding")), what: c.required("what", c.text), reason: c.required("reason", c.text) }),
-  InvalidKey: c.record<Extract<CryptoError, { readonly kind: "InvalidKey" }>>({ kind: c.required("kind", c.literalText("InvalidKey")), reason: c.required("reason", c.text) }),
-  BackendFailure: c.record<Extract<CryptoError, { readonly kind: "BackendFailure" }>>({ kind: c.required("kind", c.literalText("BackendFailure")), operation: c.required("operation", c.text), reason: c.required("reason", c.text) }),
+  InvalidEncoding: c.record<Extract<CryptoError, { readonly kind: "InvalidEncoding" }>>({ kind: c.required("kind", c.literalText("InvalidEncoding")), subject: c.required("subject", c.defer(() => CryptoSubject)), reason: c.required("reason", c.defer(() => CryptoEncodingReason)) }),
+  InvalidKey: c.record<Extract<CryptoError, { readonly kind: "InvalidKey" }>>({ kind: c.required("kind", c.literalText("InvalidKey")), reason: c.required("reason", c.defer(() => CryptoKeyReason)) }),
+  BackendFailure: c.record<Extract<CryptoError, { readonly kind: "BackendFailure" }>>({ kind: c.required("kind", c.literalText("BackendFailure")), operation: c.required("operation", c.defer(() => CryptoBackendOperation)) }),
 });
 
 /** `crypto-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type CryptoErrorKind = "InvalidEncoding" | "InvalidKey" | "BackendFailure";
 
 export const CryptoErrorKind: c.Codec<CryptoErrorKind> = c.union<CryptoErrorKind>("CryptoErrorKind", [], ["InvalidEncoding", "InvalidKey", "BackendFailure"]);
+
+/**
+ * `crypto-key-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`CryptoKeyReasonKind`).
+ *
+ * Why a key of the right length is not a key (signing.md section 1), checked in this order: an ECDSA key's tag, the
+ * point's encoding (with BLS's subgroup), the identity.
+ */
+export type CryptoKeyReason =
+  /**
+   * A secret key's scalar outside its scheme's range: [1, n) for ECDSA and BIP-340, [1, r) for BLS, a canonical
+   * non-zero scalar (in [1, L)) for ristretto255.
+   */
+  | {
+      readonly kind: "ScalarRange";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /** An Ed25519-BIP32 `kL` that is not a multiple of 8 below 2^255. */
+  | { readonly kind: "Ed25519Bip32Scalar" }
+  /** An ECDSA verifying key whose first byte is not 02 or 03 (compressed SEC1). */
+  | {
+      readonly kind: "NotCompressed";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /**
+   * A verifying key that is no point's encoding: an x with no curve point (ECDSA, BIP-340), a y with no point
+   * (Ed25519), a non-canonical ristretto255 encoding.
+   */
+  | {
+      readonly kind: "NotAPoint";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /**
+   * Coarse: a BLS verifying key that is no compressed G1 point, or a point outside G1's order-r subgroup. The BLS
+   * libraries (blst, noble) check the subgroup while decoding, so no SDK tells the two apart.
+   */
+  | {
+      readonly kind: "NotInGroup";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /** A verifying key that is the identity (ristretto255, BLS). */
+  | {
+      readonly kind: "Identity";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /** An EIP-2333 seed shorter than 32 bytes. */
+  | {
+      readonly kind: "Eip2333SeedLength";
+      /** Its length in bytes. */
+      readonly actual: number;
+    }
+  /** An EIP-2333 child index that is not a 32-bit unsigned integer. */
+  | { readonly kind: "Eip2333Index" }
+  /**
+   * A BIP-340 signature whose nonce k' is zero (BIP-340's "fail if k' = 0"): other auxiliary randomness signs. No input
+   * is known to reach it (probability about 2^-256); the reference's backend would report a BackendFailure.
+   */
+  | { readonly kind: "ZeroNonce" }
+  /** An ecrecover public key refused. */
+  | {
+      readonly kind: "Recovery";
+      /** How. */
+      readonly error: EcrecoverError;
+    };
+
+export const CryptoKeyReason: c.Codec<CryptoKeyReason> = c.family<CryptoKeyReason>("CryptoKeyReason", {
+  ScalarRange: c.record<Extract<CryptoKeyReason, { readonly kind: "ScalarRange" }>>({ kind: c.required("kind", c.literalText("ScalarRange")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  Ed25519Bip32Scalar: c.record<Extract<CryptoKeyReason, { readonly kind: "Ed25519Bip32Scalar" }>>({ kind: c.required("kind", c.literalText("Ed25519Bip32Scalar")) }),
+  NotCompressed: c.record<Extract<CryptoKeyReason, { readonly kind: "NotCompressed" }>>({ kind: c.required("kind", c.literalText("NotCompressed")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  NotAPoint: c.record<Extract<CryptoKeyReason, { readonly kind: "NotAPoint" }>>({ kind: c.required("kind", c.literalText("NotAPoint")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  NotInGroup: c.record<Extract<CryptoKeyReason, { readonly kind: "NotInGroup" }>>({ kind: c.required("kind", c.literalText("NotInGroup")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  Identity: c.record<Extract<CryptoKeyReason, { readonly kind: "Identity" }>>({ kind: c.required("kind", c.literalText("Identity")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  Eip2333SeedLength: c.record<Extract<CryptoKeyReason, { readonly kind: "Eip2333SeedLength" }>>({ kind: c.required("kind", c.literalText("Eip2333SeedLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Eip2333Index: c.record<Extract<CryptoKeyReason, { readonly kind: "Eip2333Index" }>>({ kind: c.required("kind", c.literalText("Eip2333Index")) }),
+  ZeroNonce: c.record<Extract<CryptoKeyReason, { readonly kind: "ZeroNonce" }>>({ kind: c.required("kind", c.literalText("ZeroNonce")) }),
+  Recovery: c.record<Extract<CryptoKeyReason, { readonly kind: "Recovery" }>>({ kind: c.required("kind", c.literalText("Recovery")), error: c.required("error", c.defer(() => EcrecoverError)) }),
+});
+
+/** `crypto-key-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type CryptoKeyReasonKind = "ScalarRange" | "Ed25519Bip32Scalar" | "NotCompressed" | "NotAPoint" | "NotInGroup" | "Identity" | "Eip2333SeedLength" | "Eip2333Index" | "ZeroNonce" | "Recovery";
+
+export const CryptoKeyReasonKind: c.Codec<CryptoKeyReasonKind> = c.union<CryptoKeyReasonKind>("CryptoKeyReasonKind", [], ["ScalarRange", "Ed25519Bip32Scalar", "NotCompressed", "NotAPoint", "NotInGroup", "Identity", "Eip2333SeedLength", "Eip2333Index", "ZeroNonce", "Recovery"]);
+
+/**
+ * `crypto-subject` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`CryptoSubjectKind`).
+ *
+ * What bytes a crypto refusal read: a scheme's key or signature, or another input of a scheme's operation.
+ */
+export type CryptoSubject =
+  /** A scheme's signing key. */
+  | {
+      readonly kind: "SigningKey";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /** A scheme's verifying key. */
+  | {
+      readonly kind: "VerifyingKey";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /** A scheme's signature. */
+  | {
+      readonly kind: "Signature";
+      /** The scheme. */
+      readonly scheme: SigningScheme;
+    }
+  /** A BIP-340 message (32 bytes). */
+  | { readonly kind: "Bip340Message" }
+  /** BIP-340 auxiliary randomness (32 bytes). */
+  | { readonly kind: "Bip340AuxiliaryRandomness" }
+  /** ristretto255-Schnorr nonce randomness (32 bytes). */
+  | { readonly kind: "NonceRandomness" }
+  /** A ristretto255-Schnorr seed (32 bytes). */
+  | { readonly kind: "RistrettoSeed" }
+  /** The signatures a BLS aggregate sums. */
+  | { readonly kind: "BlsAggregate" }
+  /** A hash-to-curve domain separation tag. */
+  | { readonly kind: "HashToCurveDst" }
+  /** An ecrecover digest. */
+  | { readonly kind: "EcrecoverDigest" }
+  /** An ecrecover signature `r || s || v`. */
+  | { readonly kind: "EcrecoverSignature" };
+
+export const CryptoSubject: c.Codec<CryptoSubject> = c.family<CryptoSubject>("CryptoSubject", {
+  SigningKey: c.record<Extract<CryptoSubject, { readonly kind: "SigningKey" }>>({ kind: c.required("kind", c.literalText("SigningKey")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  VerifyingKey: c.record<Extract<CryptoSubject, { readonly kind: "VerifyingKey" }>>({ kind: c.required("kind", c.literalText("VerifyingKey")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  Signature: c.record<Extract<CryptoSubject, { readonly kind: "Signature" }>>({ kind: c.required("kind", c.literalText("Signature")), scheme: c.required("scheme", c.defer(() => SigningScheme)) }),
+  Bip340Message: c.record<Extract<CryptoSubject, { readonly kind: "Bip340Message" }>>({ kind: c.required("kind", c.literalText("Bip340Message")) }),
+  Bip340AuxiliaryRandomness: c.record<Extract<CryptoSubject, { readonly kind: "Bip340AuxiliaryRandomness" }>>({ kind: c.required("kind", c.literalText("Bip340AuxiliaryRandomness")) }),
+  NonceRandomness: c.record<Extract<CryptoSubject, { readonly kind: "NonceRandomness" }>>({ kind: c.required("kind", c.literalText("NonceRandomness")) }),
+  RistrettoSeed: c.record<Extract<CryptoSubject, { readonly kind: "RistrettoSeed" }>>({ kind: c.required("kind", c.literalText("RistrettoSeed")) }),
+  BlsAggregate: c.record<Extract<CryptoSubject, { readonly kind: "BlsAggregate" }>>({ kind: c.required("kind", c.literalText("BlsAggregate")) }),
+  HashToCurveDst: c.record<Extract<CryptoSubject, { readonly kind: "HashToCurveDst" }>>({ kind: c.required("kind", c.literalText("HashToCurveDst")) }),
+  EcrecoverDigest: c.record<Extract<CryptoSubject, { readonly kind: "EcrecoverDigest" }>>({ kind: c.required("kind", c.literalText("EcrecoverDigest")) }),
+  EcrecoverSignature: c.record<Extract<CryptoSubject, { readonly kind: "EcrecoverSignature" }>>({ kind: c.required("kind", c.literalText("EcrecoverSignature")) }),
+});
+
+/** `crypto-subject-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type CryptoSubjectKind = "SigningKey" | "VerifyingKey" | "Signature" | "Bip340Message" | "Bip340AuxiliaryRandomness" | "NonceRandomness" | "RistrettoSeed" | "BlsAggregate" | "HashToCurveDst" | "EcrecoverDigest" | "EcrecoverSignature";
+
+export const CryptoSubjectKind: c.Codec<CryptoSubjectKind> = c.union<CryptoSubjectKind>("CryptoSubjectKind", [], ["SigningKey", "VerifyingKey", "Signature", "Bip340Message", "Bip340AuxiliaryRandomness", "NonceRandomness", "RistrettoSeed", "BlsAggregate", "HashToCurveDst", "EcrecoverDigest", "EcrecoverSignature"]);
+
+/**
+ * `derivation-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`DerivationReasonKind`).
+ *
+ * Why an HD derivation is refused (signing.md sections 2.2 to 2.4 and 3), its arguments checked before any key is
+ * derived, in argument order (conformance.md section 5): a seed's or root's length; for public derivation the chain
+ * code's length, then the index's hardening, then the key's point; then the derivation itself.
+ */
+export type DerivationReason =
+  /**
+   * A child index that is not an integer in [0, 2^31) (the reference's and TypeScript's indices, hardening apart; in
+   * Python, whose indices are serialized, hardened from 2^31, an int outside [0, 2^32)).
+   */
+  | { readonly kind: "IndexRange" }
+  /** A SLIP-10 or BIP32 seed that is not 16 to 64 bytes. */
+  | {
+      readonly kind: "SeedLength";
+      /** Its length in bytes. */
+      readonly actual: number;
+    }
+  /** An Icarus root that is not 96 bytes. */
+  | {
+      readonly kind: "RootLength";
+      /** Its length in bytes. */
+      readonly actual: number;
+    }
+  /** A chain code that is not 32 bytes. */
+  | {
+      readonly kind: "ChainCodeLength";
+      /** Its length in bytes. */
+      readonly actual: number;
+    }
+  /** A soft index for SLIP-10 Ed25519, which derives hardened children only. */
+  | { readonly kind: "HardenedOnly" }
+  /** A hardened index for public derivation, which needs the private key. */
+  | { readonly kind: "PrivateKeyRequired" }
+  /** An Icarus verifying key that is not a canonical point encoding (public derivation hashes its bytes). */
+  | { readonly kind: "NonCanonicalPoint" }
+  /** A BIP32 index whose `I[0:32]` is not below n: the caller moves to the next index. */
+  | { readonly kind: "TweakRange" }
+  /**
+   * A BIP32 key that is zero (a master's `I[0:32]`, a child's sum) or a public child that is the identity: the caller
+   * moves to the next index.
+   */
+  | { readonly kind: "ZeroKey" }
+  /** A derived key its scheme refuses, or a backend call that failed. */
+  | {
+      readonly kind: "Crypto";
+      /** The scheme's refusal. */
+      readonly error: CryptoError;
+    };
+
+export const DerivationReason: c.Codec<DerivationReason> = c.family<DerivationReason>("DerivationReason", {
+  IndexRange: c.record<Extract<DerivationReason, { readonly kind: "IndexRange" }>>({ kind: c.required("kind", c.literalText("IndexRange")) }),
+  SeedLength: c.record<Extract<DerivationReason, { readonly kind: "SeedLength" }>>({ kind: c.required("kind", c.literalText("SeedLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  RootLength: c.record<Extract<DerivationReason, { readonly kind: "RootLength" }>>({ kind: c.required("kind", c.literalText("RootLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  ChainCodeLength: c.record<Extract<DerivationReason, { readonly kind: "ChainCodeLength" }>>({ kind: c.required("kind", c.literalText("ChainCodeLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  HardenedOnly: c.record<Extract<DerivationReason, { readonly kind: "HardenedOnly" }>>({ kind: c.required("kind", c.literalText("HardenedOnly")) }),
+  PrivateKeyRequired: c.record<Extract<DerivationReason, { readonly kind: "PrivateKeyRequired" }>>({ kind: c.required("kind", c.literalText("PrivateKeyRequired")) }),
+  NonCanonicalPoint: c.record<Extract<DerivationReason, { readonly kind: "NonCanonicalPoint" }>>({ kind: c.required("kind", c.literalText("NonCanonicalPoint")) }),
+  TweakRange: c.record<Extract<DerivationReason, { readonly kind: "TweakRange" }>>({ kind: c.required("kind", c.literalText("TweakRange")) }),
+  ZeroKey: c.record<Extract<DerivationReason, { readonly kind: "ZeroKey" }>>({ kind: c.required("kind", c.literalText("ZeroKey")) }),
+  Crypto: c.record<Extract<DerivationReason, { readonly kind: "Crypto" }>>({ kind: c.required("kind", c.literalText("Crypto")), error: c.required("error", c.defer(() => CryptoError)) }),
+});
+
+/** `derivation-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type DerivationReasonKind = "IndexRange" | "SeedLength" | "RootLength" | "ChainCodeLength" | "HardenedOnly" | "PrivateKeyRequired" | "NonCanonicalPoint" | "TweakRange" | "ZeroKey" | "Crypto";
+
+export const DerivationReasonKind: c.Codec<DerivationReasonKind> = c.union<DerivationReasonKind>("DerivationReasonKind", [], ["IndexRange", "SeedLength", "RootLength", "ChainCodeLength", "HardenedOnly", "PrivateKeyRequired", "NonCanonicalPoint", "TweakRange", "ZeroKey", "Crypto"]);
+
+/**
+ * `ecrecover-error` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`EcrecoverErrorKind`).
+ *
+ * Why ecrecover (jlvm.md section 6) refused its input, checked in this order: the digest's length, the signature's
+ * length, its recovery ID `v`; and for a public key's address, the key's form.
+ */
+export type EcrecoverError =
+  /** A digest that is not 32 bytes. */
+  | {
+      readonly kind: "DigestLength";
+      /** Its length in bytes. */
+      readonly actual: number;
+    }
+  /** A signature that is not 65 bytes (`r || s || v`). */
+  | {
+      readonly kind: "SignatureLength";
+      /** Its length in bytes. */
+      readonly actual: number;
+    }
+  /** A `v` other than 27, 28, 0 and 1. */
+  | {
+      readonly kind: "InvalidRecoveryId";
+      /** The `v` given. */
+      readonly actual: number;
+    }
+  /** Bytes that are not a secp256k1 public key. */
+  | {
+      readonly kind: "InvalidPublicKey";
+      /** Why. */
+      readonly fault: EcrecoverKeyFault;
+    };
+
+export const EcrecoverError: c.Codec<EcrecoverError> = c.family<EcrecoverError>("EcrecoverError", {
+  DigestLength: c.record<Extract<EcrecoverError, { readonly kind: "DigestLength" }>>({ kind: c.required("kind", c.literalText("DigestLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  SignatureLength: c.record<Extract<EcrecoverError, { readonly kind: "SignatureLength" }>>({ kind: c.required("kind", c.literalText("SignatureLength")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidRecoveryId: c.record<Extract<EcrecoverError, { readonly kind: "InvalidRecoveryId" }>>({ kind: c.required("kind", c.literalText("InvalidRecoveryId")), actual: c.required("actual", c.safeInteger(0n, 255n)) }),
+  InvalidPublicKey: c.record<Extract<EcrecoverError, { readonly kind: "InvalidPublicKey" }>>({ kind: c.required("kind", c.literalText("InvalidPublicKey")), fault: c.required("fault", c.defer(() => EcrecoverKeyFault)) }),
+});
+
+/** `ecrecover-error-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type EcrecoverErrorKind = "DigestLength" | "SignatureLength" | "InvalidRecoveryId" | "InvalidPublicKey";
+
+export const EcrecoverErrorKind: c.Codec<EcrecoverErrorKind> = c.union<EcrecoverErrorKind>("EcrecoverErrorKind", [], ["DigestLength", "SignatureLength", "InvalidRecoveryId", "InvalidPublicKey"]);
+
+/**
+ * `ecrecover-key-fault` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`EcrecoverKeyFaultKind`).
+ *
+ * Why bytes are not a secp256k1 public key, checked in this order: SEC1's compressed form (`02` or `03`, then x: 33
+ * bytes) or its uncompressed form (`04`, then x and y: 65 bytes), then a point of the curve.
+ */
+export type EcrecoverKeyFault =
+  /** Neither 33 nor 65 bytes. */
+  | {
+      readonly kind: "Length";
+      /** The length in bytes. */
+      readonly actual: number;
+    }
+  /** A first byte that is not the tag of the form of that length. */
+  | {
+      readonly kind: "Prefix";
+      /** The first byte. */
+      readonly actual: number;
+      /** The length in bytes (33 or 65). */
+      readonly length: number;
+    }
+  /** A well-formed encoding of no point of the curve. */
+  | { readonly kind: "NotOnCurve" };
+
+export const EcrecoverKeyFault: c.Codec<EcrecoverKeyFault> = c.family<EcrecoverKeyFault>("EcrecoverKeyFault", {
+  Length: c.record<Extract<EcrecoverKeyFault, { readonly kind: "Length" }>>({ kind: c.required("kind", c.literalText("Length")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  Prefix: c.record<Extract<EcrecoverKeyFault, { readonly kind: "Prefix" }>>({ kind: c.required("kind", c.literalText("Prefix")), actual: c.required("actual", c.safeInteger(0n, 255n)), length: c.required("length", c.safeInteger(0n, 9223372036854775807n)) }),
+  NotOnCurve: c.record<Extract<EcrecoverKeyFault, { readonly kind: "NotOnCurve" }>>({ kind: c.required("kind", c.literalText("NotOnCurve")) }),
+});
+
+/** `ecrecover-key-fault-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type EcrecoverKeyFaultKind = "Length" | "Prefix" | "NotOnCurve";
+
+export const EcrecoverKeyFaultKind: c.Codec<EcrecoverKeyFaultKind> = c.union<EcrecoverKeyFaultKind>("EcrecoverKeyFaultKind", [], ["Length", "Prefix", "NotOnCurve"]);
 
 /**
  * `groth16-coordinate` (`shared/schemas/crypto-errors.cddl`).
@@ -463,33 +848,122 @@ export const KesTree: c.Codec<KesTree> = c.union<KesTree>("KesTree", [], ["sum",
 /**
  * `key-error` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`KeyErrorKind`).
  *
- * A key derivation the reference refuses (signing.md sections 2 and 3). InvalidMnemonic, InvalidWordList and
- * InvalidPassphrase include a phrase, a word or a passphrase holding a code point Unicode 15.0 does not assign
- * (section 2.1). InvalidPath carries the first rule the path breaks. InvalidWordList carries a caller's phrase separator that parsing does not split on as `separator`, a preview
- * (a separator of more than one character is refused by its length, before it is read, and has none); the reference's
- * word lists are its own languages', so it never names one.
+ * A key derivation the reference refuses (signing.md sections 2 and 3).
  */
 export type KeyError =
-  | { readonly kind: "InvalidEntropy"; readonly reason: string }
-  | { readonly kind: "InvalidMnemonic"; readonly reason: string }
-  | { readonly kind: "InvalidWordList"; readonly reason: string; readonly separator?: Preview }
-  | { readonly kind: "InvalidPassphrase"; readonly reason: string }
-  | { readonly kind: "InvalidDerivation"; readonly reason: string }
-  | { readonly kind: "InvalidPath"; readonly refusal: PathRefusal; readonly reason: string };
+  /** BIP-39 entropy that is not 16, 20, 24, 28 or 32 bytes. */
+  | {
+      readonly kind: "InvalidEntropy";
+      /** Its length in bytes; absent for a requested length that is no size (negative, or in TypeScript not an integer). */
+      readonly actual?: number;
+    }
+  /** A BIP-39 phrase refused. */
+  | {
+      readonly kind: "InvalidMnemonic";
+      /** Why. */
+      readonly reason: MnemonicReason;
+    }
+  /** A caller's BIP-39 word list refused. The reference's word lists are its own languages', so it never names one. */
+  | {
+      readonly kind: "InvalidWordList";
+      /** Why. */
+      readonly reason: WordListReason;
+      /**
+       * A phrase separator of one Unicode scalar value that parsing does not split on. Other text has none: it is refused in
+       * O(1), as word-list-reason's Separator states.
+       */
+      readonly separator?: Preview;
+    }
+  /** A passphrase refused. */
+  | {
+      readonly kind: "InvalidPassphrase";
+      /** Why. */
+      readonly reason: PassphraseReason;
+    }
+  /** An HD derivation refused (signing.md sections 2.2 to 2.4 and 3). */
+  | {
+      readonly kind: "InvalidDerivation";
+      /** Why. */
+      readonly reason: DerivationReason;
+    }
+  /** A derivation path refused (signing.md section 3). */
+  | {
+      readonly kind: "InvalidPath";
+      /** The first rule the path breaks (normative). */
+      readonly refusal: PathRefusal;
+      /** The segment that breaks it, by position (0 is the first after `m`); absent for "missingMaster" and "tooDeep". */
+      readonly segment?: number;
+      /** The segment's number of digits, for "tooManyDigits" only. */
+      readonly digits?: number;
+    };
 
 export const KeyError: c.Codec<KeyError> = c.family<KeyError>("KeyError", {
-  InvalidEntropy: c.record<Extract<KeyError, { readonly kind: "InvalidEntropy" }>>({ kind: c.required("kind", c.literalText("InvalidEntropy")), reason: c.required("reason", c.text) }),
-  InvalidMnemonic: c.record<Extract<KeyError, { readonly kind: "InvalidMnemonic" }>>({ kind: c.required("kind", c.literalText("InvalidMnemonic")), reason: c.required("reason", c.text) }),
-  InvalidWordList: c.record<Extract<KeyError, { readonly kind: "InvalidWordList" }>>({ kind: c.required("kind", c.literalText("InvalidWordList")), reason: c.required("reason", c.text), separator: c.optional("separator", c.preview) }),
-  InvalidPassphrase: c.record<Extract<KeyError, { readonly kind: "InvalidPassphrase" }>>({ kind: c.required("kind", c.literalText("InvalidPassphrase")), reason: c.required("reason", c.text) }),
-  InvalidDerivation: c.record<Extract<KeyError, { readonly kind: "InvalidDerivation" }>>({ kind: c.required("kind", c.literalText("InvalidDerivation")), reason: c.required("reason", c.text) }),
-  InvalidPath: c.record<Extract<KeyError, { readonly kind: "InvalidPath" }>>({ kind: c.required("kind", c.literalText("InvalidPath")), refusal: c.required("refusal", c.defer(() => PathRefusal)), reason: c.required("reason", c.text) }),
+  InvalidEntropy: c.record<Extract<KeyError, { readonly kind: "InvalidEntropy" }>>({ kind: c.required("kind", c.literalText("InvalidEntropy")), actual: c.optional("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidMnemonic: c.record<Extract<KeyError, { readonly kind: "InvalidMnemonic" }>>({ kind: c.required("kind", c.literalText("InvalidMnemonic")), reason: c.required("reason", c.defer(() => MnemonicReason)) }),
+  InvalidWordList: c.record<Extract<KeyError, { readonly kind: "InvalidWordList" }>>({ kind: c.required("kind", c.literalText("InvalidWordList")), reason: c.required("reason", c.defer(() => WordListReason)), separator: c.optional("separator", c.preview) }),
+  InvalidPassphrase: c.record<Extract<KeyError, { readonly kind: "InvalidPassphrase" }>>({ kind: c.required("kind", c.literalText("InvalidPassphrase")), reason: c.required("reason", c.defer(() => PassphraseReason)) }),
+  InvalidDerivation: c.record<Extract<KeyError, { readonly kind: "InvalidDerivation" }>>({ kind: c.required("kind", c.literalText("InvalidDerivation")), reason: c.required("reason", c.defer(() => DerivationReason)) }),
+  InvalidPath: c.record<Extract<KeyError, { readonly kind: "InvalidPath" }>>({ kind: c.required("kind", c.literalText("InvalidPath")), refusal: c.required("refusal", c.defer(() => PathRefusal)), segment: c.optional("segment", c.safeInteger(0n, 9223372036854775807n)), digits: c.optional("digits", c.safeInteger(0n, 9223372036854775807n)) }),
 });
 
 /** `key-error-kind` (`shared/schemas/crypto-errors.cddl`). */
 export type KeyErrorKind = "InvalidEntropy" | "InvalidMnemonic" | "InvalidWordList" | "InvalidPassphrase" | "InvalidDerivation" | "InvalidPath";
 
 export const KeyErrorKind: c.Codec<KeyErrorKind> = c.union<KeyErrorKind>("KeyErrorKind", [], ["InvalidEntropy", "InvalidMnemonic", "InvalidWordList", "InvalidPassphrase", "InvalidDerivation", "InvalidPath"]);
+
+/**
+ * `mnemonic-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`MnemonicReasonKind`).
+ *
+ * Why a BIP-39 phrase is refused (signing.md section 2.1), checked in this order: its code points, then (normalised and
+ * split) its word count, each word's membership in order, and the checksum.
+ */
+export type MnemonicReason =
+  /** A code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate. */
+  | { readonly kind: "UnassignedCodePoint" }
+  /**
+   * Text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only: it refuses what it would
+   * normalise differently).
+   */
+  | { readonly kind: "RuntimeUnicode" }
+  /** Not 12, 15, 18, 21 or 24 words. */
+  | {
+      readonly kind: "WordCount";
+      /** The number of words. */
+      readonly actual: number;
+    }
+  /** A word not in the list. */
+  | {
+      readonly kind: "UnknownWord";
+      /** The first such word's position, from 0. */
+      readonly word: number;
+    }
+  /** A checksum that does not match the entropy. */
+  | { readonly kind: "Checksum" };
+
+export const MnemonicReason: c.Codec<MnemonicReason> = c.family<MnemonicReason>("MnemonicReason", {
+  UnassignedCodePoint: c.record<Extract<MnemonicReason, { readonly kind: "UnassignedCodePoint" }>>({ kind: c.required("kind", c.literalText("UnassignedCodePoint")) }),
+  RuntimeUnicode: c.record<Extract<MnemonicReason, { readonly kind: "RuntimeUnicode" }>>({ kind: c.required("kind", c.literalText("RuntimeUnicode")) }),
+  WordCount: c.record<Extract<MnemonicReason, { readonly kind: "WordCount" }>>({ kind: c.required("kind", c.literalText("WordCount")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  UnknownWord: c.record<Extract<MnemonicReason, { readonly kind: "UnknownWord" }>>({ kind: c.required("kind", c.literalText("UnknownWord")), word: c.required("word", c.safeInteger(0n, 9223372036854775807n)) }),
+  Checksum: c.record<Extract<MnemonicReason, { readonly kind: "Checksum" }>>({ kind: c.required("kind", c.literalText("Checksum")) }),
+});
+
+/** `mnemonic-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type MnemonicReasonKind = "UnassignedCodePoint" | "RuntimeUnicode" | "WordCount" | "UnknownWord" | "Checksum";
+
+export const MnemonicReasonKind: c.Codec<MnemonicReasonKind> = c.union<MnemonicReasonKind>("MnemonicReasonKind", [], ["UnassignedCodePoint", "RuntimeUnicode", "WordCount", "UnknownWord", "Checksum"]);
+
+/**
+ * `passphrase-reason` (`shared/schemas/crypto-errors.cddl`).
+ *
+ * Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
+ * a lone surrogate (signing.md section 2.1); text other than ASCII on a runtime whose NFKD is older than Unicode 15.0
+ * (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; a host
+ * whose text can hold one: the reference's, TypeScript's, Python's).
+ */
+export type PassphraseReason = "unassignedCodePoint" | "runtimeUnicode" | "loneSurrogate";
+
+export const PassphraseReason: c.Codec<PassphraseReason> = c.union<PassphraseReason>("PassphraseReason", [], ["unassignedCodePoint", "runtimeUnicode", "loneSurrogate"]);
 
 /**
  * `path-refusal` (`shared/schemas/crypto-errors.cddl`).
@@ -736,6 +1210,31 @@ export type SigmaProverErrorKind = "InvalidProposition" | "InvalidChildren" | "U
 export const SigmaProverErrorKind: c.Codec<SigmaProverErrorKind> = c.union<SigmaProverErrorKind>("SigmaProverErrorKind", [], ["InvalidProposition", "InvalidChildren", "UnsatisfiedProposition", "InvalidChallengeLength", "MissingWitness", "ExpectedRealNode", "UnexpectedRealChild", "InvalidRealChildCount"]);
 
 /**
+ * `signing-scheme` (`shared/schemas/crypto-errors.cddl`).
+ *
+ * The signature schemes of signing.md section 1, by the names the specs and vectors write.
+ */
+export type SigningScheme =
+  /** Ed25519 (RFC 8032), whose verifying keys and signatures Ed25519-BIP32 shares. */
+  | "Ed25519"
+  /** Ed25519-BIP32 (Khovratovich-Law, Icarus): its own signing keys only. */
+  | "Ed25519-BIP32"
+  /** ECDSA over P-256. */
+  | "P-256-ECDSA"
+  /** ECDSA over secp256k1. */
+  | "secp256k1-ECDSA"
+  /** BIP-340 Schnorr over 32-byte messages. */
+  | "BIP-340"
+  /** BIP-340 over dilf4s's tagged digest. */
+  | "secp256k1-tagged-Schnorr"
+  /** Schnorr over ristretto255 (FROST's ciphersuite). */
+  | "ristretto255-Schnorr"
+  /** BLS12-381 with proofs of possession. */
+  | "BLS12-381-PoP";
+
+export const SigningScheme: c.Codec<SigningScheme> = c.union<SigningScheme>("SigningScheme", [], ["Ed25519", "Ed25519-BIP32", "P-256-ECDSA", "secp256k1-ECDSA", "BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr", "BLS12-381-PoP"]);
+
+/**
  * `vrf-error` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`VrfErrorKind`).
  *
  * A VRF refusal (vrf.md section 3). Malformed is a wrong length (the proof's is checked before the key's); KeyMismatch a
@@ -808,6 +1307,57 @@ export const VrfHashToCurveReason: c.Codec<VrfHashToCurveReason> = c.union<VrfHa
 export type VrfSubject = "signingKey" | "publicKey" | "proof" | "seed";
 
 export const VrfSubject: c.Codec<VrfSubject> = c.union<VrfSubject>("VrfSubject", [], ["signingKey", "publicKey", "proof", "seed"]);
+
+/**
+ * `word-list-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by `kind` (`WordListReasonKind`).
+ *
+ * Why a caller's BIP-39 word list is refused (signing.md section 2.1), checked in this order: the separator, the count,
+ * each word's code points in order, then (normalised) the words together.
+ */
+export type WordListReason =
+  /**
+   * A phrase separator parsing does not split on: one ASCII whitespace character or U+3000. Text that is not one Unicode
+   * scalar value is refused in O(1) (by its stored length and at most two UTF-16 units in TypeScript, by its stored
+   * code-point count and then its one code point in Python), and InvalidWordList names the separator only when it is one
+   * scalar value.
+   */
+  | { readonly kind: "Separator" }
+  /** Not 2048 words. */
+  | {
+      readonly kind: "Count";
+      /** The number of words. */
+      readonly actual: number;
+    }
+  /** A word holding a code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate. */
+  | {
+      readonly kind: "UnassignedCodePoint";
+      /** The first such word's position, from 0. */
+      readonly word: number;
+    }
+  /** A word of text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only). */
+  | {
+      readonly kind: "RuntimeUnicode";
+      /** The first such word's position, from 0. */
+      readonly word: number;
+    }
+  /** Normalised words that are not 2048 distinct, non-empty words free of separators. */
+  | { readonly kind: "InvalidWords" }
+  /** The reference's own word list for a language whose resource is missing (the reference only). */
+  | { readonly kind: "MissingResource" };
+
+export const WordListReason: c.Codec<WordListReason> = c.family<WordListReason>("WordListReason", {
+  Separator: c.record<Extract<WordListReason, { readonly kind: "Separator" }>>({ kind: c.required("kind", c.literalText("Separator")) }),
+  Count: c.record<Extract<WordListReason, { readonly kind: "Count" }>>({ kind: c.required("kind", c.literalText("Count")), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
+  UnassignedCodePoint: c.record<Extract<WordListReason, { readonly kind: "UnassignedCodePoint" }>>({ kind: c.required("kind", c.literalText("UnassignedCodePoint")), word: c.required("word", c.safeInteger(0n, 9223372036854775807n)) }),
+  RuntimeUnicode: c.record<Extract<WordListReason, { readonly kind: "RuntimeUnicode" }>>({ kind: c.required("kind", c.literalText("RuntimeUnicode")), word: c.required("word", c.safeInteger(0n, 9223372036854775807n)) }),
+  InvalidWords: c.record<Extract<WordListReason, { readonly kind: "InvalidWords" }>>({ kind: c.required("kind", c.literalText("InvalidWords")) }),
+  MissingResource: c.record<Extract<WordListReason, { readonly kind: "MissingResource" }>>({ kind: c.required("kind", c.literalText("MissingResource")) }),
+});
+
+/** `word-list-reason-kind` (`shared/schemas/crypto-errors.cddl`). */
+export type WordListReasonKind = "Separator" | "Count" | "UnassignedCodePoint" | "RuntimeUnicode" | "InvalidWords" | "MissingResource";
+
+export const WordListReasonKind: c.Codec<WordListReasonKind> = c.union<WordListReasonKind>("WordListReasonKind", [], ["Separator", "Count", "UnassignedCodePoint", "RuntimeUnicode", "InvalidWords", "MissingResource"]);
 
 /**
  * `zk-coordinate` (`shared/schemas/crypto-errors.cddl`).
