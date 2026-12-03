@@ -843,13 +843,14 @@ and each rate is the highest process's gas per unit at the higher backend, round
 for every rate: Rust is about 1.7 to 1.8 times lower for exponents and rationals, and about 3 to 16 times lower per
 byte. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte (a map expression decoded, 192.6);
 `dataByte` a map of 46,656 short keys parsed, 48.8 a byte (decoded data at most 46.3); `inputRationalLimbs2` 64
-rationals of 4096-bit parts decoded, 2.89 a unit, under a same-length byte-string control's 2.98; `literalExponent` 64
-`7e-9999` literals in a program, 5.62 a unit (`7e-9` measures 12.9 a unit, but that is a fixed cost of about 116 gas a
-literal, which its 4 bytes pay at `programByte`); `resultByte` 1024 chains of 250 nested arrays encoded, 43.9 a byte.
-That last figure is a slow state 2 of the 24 JVM processes reached on deeply nested results, about 3.3 times the rest;
-without it the rate would be about 25 (262,144 empty maps, 24.2). Open before schedule v2 activates: the JVM encoder's
-slow layout on deeply nested results is to be investigated and re-measured, and `resultByte` lowered to about 25 if it
-is fixed. Schedule v1 is unchanged: its evaluations charge none of these.
+rationals of 4096-bit parts decoded, 2.89 a unit, and rationals of 256-bit parts net of decoding a same-length byte
+string, 2.98; `literalExponent` 64 `7e-9999` literals in a program, 5.62 a unit (`7e-9` measures 12.9 a unit, but that
+is a fixed cost of about 116 gas a literal, which its 4 bytes pay at `programByte`); `resultByte` 1024 chains of 250
+nested arrays encoded, 43.9 a byte. That last figure is a slow state 2 of the 24 JVM processes reached on deeply
+nested results, about 3.3 times the rest; without it the rate would be about 25 (262,144 empty maps, 24.2). Open
+before schedule v2 activates: the JVM encoder's slow layout on deeply nested results is to be investigated and
+re-measured, and `resultByte` lowered to about 25 if it is fixed. Schedule v1 is unchanged: its evaluations charge
+none of these.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
@@ -866,8 +867,9 @@ each), rounded up:
 - `unique`: 1,048,575 integers, 539.6 an element (the fit: 538 an element and 1.37 per unit of weight);
 - `intersect`: the same integers, 446 an element over both arrays;
 - `min` and `max`: a spread of 10,000 ones, 52.2 gas an operand; a 4096-bit rational accumulator of `max` against
-  999 smaller 4096-bit rationals, 1,436 gas a comparison. With the operand's own charge, each comparison was charged
-  3,935 under `<`'s rates on the accumulator, and is charged 2,115 under 1 per unit of its weight;
+  999 smaller 4096-bit rationals, 1,436 gas a comparison on average. That case's charge net of its baseline, the
+  operands' charges included, averages about 3,928 a comparison under `<`'s rates on the accumulator, and about 2,115
+  under 1 per unit of its weight;
 - `map`: 4000 literal bodies at 1.06 times their charge under the former 15 an element, in one process (every other
   at most 0.74); the per-element rate also pays the running weight bound;
 - `ed25519_verify_strict`: a ground challenge, 20,835 gas.
