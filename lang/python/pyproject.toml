@@ -57,8 +57,9 @@ ignore = [
 # Tests assert, compare against literal vector values, and name their parameters after the vectors' fields
 "tests/**" = ["S101", "PLR2004", "D", "ANN401", "FBT", "PLR0911", "PLR0913", "C901", "PLR0912", "PLR0915", "SLF001", "E501"]
 # Generated from shared/schemas: one class per error kind, named as the schema names it
-# (and their unions are `TypeAlias` assignments, not `type` statements, so `isinstance` takes them)
-"python/dilf4s/errors/**" = ["N801", "E501", "D205", "D301", "D415", "D400", "A001", "A002", "A004", "UP040"]
+# (and their unions are `TypeAlias` assignments, not `type` statements, so `isinstance` takes them); the families'
+# modules import each other at run time, though their annotations are deferred, so `typing.get_type_hints` reads them
+"python/dilf4s/errors/**" = ["N801", "E501", "D205", "D301", "D415", "D400", "A001", "A002", "A004", "UP040", "TC001"]
 # The generator: a script that prints, and parses with many small branches
 "tools/**" = ["T201", "S105", "S603", "C901", "PLR0911", "PLR0912", "PLR0915"]
 

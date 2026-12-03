@@ -411,30 +411,30 @@ object TrieProofs {
       else TrieError.Encoding(TrieError.EncodingReason.ProofWeight(ProofInput.MaxProofWeight)).asLeft
     )
 
+  /** Where a segment of `bits` bits starting at `depth` ends, saturated at `Long.MaxValue`. */
+  private def endOf(depth: Long, bits: Long): Long = if (bits > Long.MaxValue - depth) Long.MaxValue else depth + bits
+
   private def hash[H](mode: KeyMode, node: ProofNode[H], depth: Long)(implicit T: TrieHashing[H]): Eval[Either[TrieError, Digest[H]]] =
     node match {
       case Stub(h) => Eval.now(h.asRight)
-      // a segment longer than the bits left is refused before any length is added: a host's lazy BitVector can be
-      // Long.MaxValue long, and the sum would wrap past every bound; depth is at most mode.maxBits, so nothing overflows
-      case PLeaf(segment, _) if segment.size > mode.maxBits - depth =>
-        Eval.now(TrieError.InvalidProof(TrieError.ProofReason.LeafSegment(segment.size, mode)).asLeft)
-      case PBranch(segment, _, _, _) if segment.size > mode.maxBits - depth - 1 =>
-        Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchSegment(segment.size, mode)).asLeft)
+      // where a segment ends, saturated: a host's lazy BitVector can be Long.MaxValue long, and the sum would wrap past
+      // every bound; depth is at most mode.maxBits, and a saturated end passes every mode's longest key
       case PLeaf(segment, v) =>
-        val bits = depth + segment.size
+        val bits = endOf(depth, segment.size)
         val lengthOk = mode match {
           case f: KeyMode.Fixed => bits == f.maxBits
           case _                => bits <= mode.maxBits && bits % 8 == 0
         }
         Eval.now(Either.cond(lengthOk, T.leaf(segment, v), TrieError.InvalidProof(TrieError.ProofReason.LeafEnd(bits, mode))))
+      // a branch's children, then its value, then its depth (trie.md section 4 step 2), as every SDK checks them
       case PBranch(segment, value, left, right) =>
-        val here = depth + segment.size
+        val here = endOf(depth, segment.size)
         val children = left.fold(0)(_ => 1) + right.fold(0)(_ => 1)
         if (!Node.validBranch(value, children))
           Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchChildren).asLeft)
         else if (value.isDefined && (!mode.allowsBranchValues || here % 8 != 0 || here > mode.maxBits))
           Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchValue(here, mode)).asLeft)
-        else if (here + 1 > mode.maxBits) Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchDepth(here, mode)).asLeft)
+        else if (here >= mode.maxBits) Eval.now(TrieError.InvalidProof(TrieError.ProofReason.BranchDepth(here, mode)).asLeft)
         else
           (
             left.traverse(c => Eval.defer(hash(mode, c, here + 1))).map(_.sequence),

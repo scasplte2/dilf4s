@@ -2,12 +2,14 @@
 
 use alloc::vec::Vec;
 
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ModelError};
 use dilf4s_core::generated::versioned_trie as w;
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
-use super::{Head, StateKey, VersionKey, VersionedTrie, VersionedTrieError, malformed};
+use super::{
+    Head, StateKey, VersionKey, VersionedTrie, VersionedTrieError, VtDigestSubject, VtMalformedReason, undecodable,
+};
 use crate::trie::TrieProof;
 
 /// A version `u` asked about, and its state root if it was committed (`None` claims it was not).
@@ -47,14 +49,28 @@ pub struct Delta<V, H: Hasher> {
     pub removes: Vec<StateKey>,
 }
 
-fn digest<H: Hasher>(bytes: &[u8]) -> Result<Digest<H>, VersionedTrieError> {
-    Digest::<H>::from_slice(bytes).map_err(malformed)
+/// A digest inside a decoded record: one of the wrong width is `Malformed` (`Encoded`).
+pub(super) fn digest<H: Hasher>(bytes: &[u8]) -> Result<Digest<H>, VersionedTrieError> {
+    Digest::<H>::from_slice(bytes)
+        .map_err(|error| VtMalformedReason::InvalidDigest { subject: VtDigestSubject::Encoded, error }.into())
 }
 
 impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     /// A head from its wire record.
     pub fn head_from_wire(&self, wire: &w::VersionedTrieHead) -> Result<Head<K::Version, H>, VersionedTrieError> {
         Ok(Head { version: self.key.decode(&wire.v)?, state_root: digest(&wire.s)?, history_root: digest(&wire.h)? })
+    }
+
+    /// A head from its canonical `versioned-trie-head` value: a value of another shape is `Malformed`, keeping the
+    /// codec's refusal.
+    pub fn decode_head(&self, value: &Value) -> Result<Head<K::Version, H>, VersionedTrieError> {
+        let wire = w::VersionedTrieHead::from_value(value).map_err(|f| undecodable(ModelError::Decode(f)))?;
+        self.head_from_wire(&wire)
+    }
+
+    /// A head's canonical `versioned-trie-head` value.
+    pub fn encode_head(&self, head: &Head<K::Version, H>) -> Result<Value, VersionedTrieError> {
+        self.head_to_wire(head)?.to_value().map_err(|e| undecodable(ModelError::Canonical(e)))
     }
 
     /// A head's wire record.
@@ -69,7 +85,8 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     /// Decodes a `versioned-trie-proof` value. A value heavier than [`crate::MAX_PROOF_WEIGHT`] is `Malformed`,
     /// refused before it is decoded.
     pub fn decode_proof(&self, value: &Value) -> Result<VersionedTrieProof<K::Version, H>, VersionedTrieError> {
-        let p = w::VersionedTrieProof::from_value_within(value, crate::MAX_PROOF_WEIGHT).map_err(malformed)?;
+        let p = w::VersionedTrieProof::from_value_within(value, crate::MAX_PROOF_WEIGHT)
+            .map_err(|f| undecodable(ModelError::Decode(f)))?;
         // the parts in the reference's order (versioned-trie.md section 5): head, top, at, history, state
         let head = self.head_from_wire(&p.head)?;
         let top = TrieProof::from_records(&p.top)?;
@@ -87,7 +104,8 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     /// Decodes a `versioned-trie-delta` value. A value heavier than [`crate::MAX_PROOF_WEIGHT`] is `Malformed`,
     /// refused before it is decoded: a delta's values are its own, so the whole delta is bounded.
     pub fn decode_delta(&self, value: &Value) -> Result<Delta<K::Version, H>, VersionedTrieError> {
-        let d = w::VersionedTrieDelta::from_value_within(value, crate::MAX_PROOF_WEIGHT).map_err(malformed)?;
+        let d = w::VersionedTrieDelta::from_value_within(value, crate::MAX_PROOF_WEIGHT)
+            .map_err(|f| undecodable(ModelError::Decode(f)))?;
         Ok(Delta {
             parent: d.parent.as_ref().map(|h| self.head_from_wire(h)).transpose()?,
             head: self.head_from_wire(&d.head)?,

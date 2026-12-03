@@ -6,6 +6,8 @@ decoder's refusal of a value outside its schema; it is also each SDK's refusal o
 type.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

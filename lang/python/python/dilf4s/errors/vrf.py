@@ -4,6 +4,8 @@ A VRF refusal (vrf.md section 3). Malformed is a wrong length; KeyMismatch a dra
 key is not its seed's; HashToCurveFailed is TAI finding no point in 256 counters (probability about 2^-256).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

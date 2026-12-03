@@ -4,6 +4,8 @@ An end of a schema's integer range as a refusal holds it: exactly within 128 bit
 and a wider end by its sign and bit length.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

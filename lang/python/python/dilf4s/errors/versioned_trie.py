@@ -5,10 +5,21 @@ the type does not depend on the version type. Empty, VersionConflict, CommitRewr
 reference store's own refusals; no SDK verifier reaches them.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 
-from dilf4s.errors import state_key, store, trie
+from dilf4s.errors import (
+    state_key,
+    store,
+    trie,
+    trusted_root,
+    version_refusal,
+    vt_limit_subject,
+    vt_malformed_reason,
+    vt_proof_query,
+)
 
 VtRootComponent: TypeAlias = Literal["root", "state", "history", "parent"]
 
@@ -53,7 +64,7 @@ class InvalidVersion:
         reason: Why.
     """
 
-    reason: str
+    reason: version_refusal.VersionRefusal
     kind: Literal["InvalidVersion"] = field(default="InvalidVersion", init=False)
 
 
@@ -141,13 +152,13 @@ class RootMismatch:
 
     Attributes:
         component: Which root (normative).
-        expected: The trusted or claimed root, hex (or `none`).
-        computed: The recomputed root, hex (or `none`).
+        expected: The trusted or claimed root (absent: none).
+        computed: The recomputed root (absent: none).
     """
 
     component: VtRootComponent
-    expected: str
-    computed: str
+    expected: trusted_root.TrustedRoot | None
+    computed: str | None
     kind: Literal["RootMismatch"] = field(default="RootMismatch", init=False)
 
 
@@ -157,10 +168,10 @@ class NotCovered:
     """A proof that does not reach the queried key, prefix, range or slot: neither presence nor absence is proven.
 
     Attributes:
-        what: What was queried.
+        query: What was queried.
     """
 
-    what: str
+    query: vt_proof_query.VtProofQuery
     kind: Literal["NotCovered"] = field(default="NotCovered", init=False)
 
 
@@ -173,7 +184,7 @@ class Malformed:
         reason: Why.
     """
 
-    reason: str
+    reason: vt_malformed_reason.VtMalformedReason
     kind: Literal["Malformed"] = field(default="Malformed", init=False)
 
 
@@ -184,11 +195,12 @@ class TooLarge:
     never a measured size: a value is measured no further than the limit.
 
     Attributes:
-        what: What (not normative).
-        limit: The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, or MaxProofWeight in weight.
+        subject: What.
+        limit: The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot
+            budget's.
     """
 
-    what: str
+    subject: vt_limit_subject.VtLimitSubject
     limit: int
     kind: Literal["TooLarge"] = field(default="TooLarge", init=False)
 
@@ -199,12 +211,12 @@ class TooDeep:
     """A value nested deeper than every wire format can carry (versioned-trie.md section 4).
 
     Attributes:
-        what: What (not normative).
+        subject: What.
         depth: The value's depth (normative).
         limit: The limit (normative): MaxValueDepth.
     """
 
-    what: str
+    subject: vt_limit_subject.VtLimitSubject
     depth: int
     limit: int
     kind: Literal["TooDeep"] = field(default="TooDeep", init=False)

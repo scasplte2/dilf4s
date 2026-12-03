@@ -4,6 +4,8 @@ A BN254 operation's refusal (zk.md section 1): a wrong length or a coordinate no
 twist, or a G2 point outside the order-r subgroup.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

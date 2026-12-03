@@ -1,3 +1,4 @@
+;# import codec-errors as codec
 ;# import hash-errors as hash
 ; The reference store's error family (docs/specs/storage.md), defined as crypto-errors.cddl defines the crypto
 ; families: `store-error` is a choice of maps, each led by a distinct "kind" literal, and `store-error-kind` lists the
@@ -7,16 +8,17 @@
 
 ; Versions and generations are the store's own signed 64-bit counters (Scala `Long`, Rust `i64`, TypeScript `number`).
 ; A caller's key appears as its length and a preview of its first bytes' hex, never as itself (conformance.md section
-; 8).
+; 8). Every reason is typed; a backend's own failure keeps its foreign cause natively (Scala's `Throwable`), never on
+; the wire.
 
 ; Typed storage failures, raised through `cats.mtl.Raise[F, StoreError]`.
 store-error = {
   ; A key or value failed to encode or decode.
   "kind": "Encoding",
   ; What was being encoded or decoded.
-  "context": text,
+  "context": store-context,
   ; Why.
-  "reason": text //
+  "reason": store-encoding-reason //
   ; No value at a key.
   "kind": "NotFound",
   ; The key's length in bytes.
@@ -41,17 +43,175 @@ store-error = {
   "requested": -9223372036854775808..9223372036854775807,
   ; The floor.
   "floor": -9223372036854775808..9223372036854775807 //
-  ; The backend reported a failure (I/O, corruption, lock contention).
+  ; The backend reported a failure (I/O, corruption, lock contention): its own failure is kept natively.
   "kind": "Backend",
   ; The operation that failed.
-  "operation": text,
-  ; Why.
-  "reason": text //
+  "operation": store-backend-operation //
   ; Stored bytes violate the layout this library wrote.
   "kind": "Corrupt",
-  ; Why.
-  "reason": text
+  ; How.
+  "reason": store-corruption-reason //
+  ; A backend refused to open with a setting it cannot honour.
+  "kind": "InvalidConfig",
+  ; Which setting, and the bound.
+  "reason": store-config-reason
 }
 
 ; Every kind of StoreError, in the family's order.
-store-error-kind = "Encoding" / "NotFound" / "VersionConflict" / "UnknownVersion" / "Pruned" / "Backend" / "Corrupt"
+store-error-kind = "Encoding" / "NotFound" / "VersionConflict" / "UnknownVersion" / "Pruned" / "Backend" / "Corrupt" / "InvalidConfig"
+
+; What a store was encoding or decoding: a key, a value, a namespace, a state key, a version record, a trie node record,
+; or a Merkle log's state.
+store-context = "key" / "value" / "namespace" / "stateKey" / "versionRecord" / "trieNode" / "merkleLogState"
+
+; Why a key or value failed to encode or decode.
+store-encoding-reason = {
+  ; A fixed-width key or field of another length.
+  "kind": "FixedWidth",
+  ; The width.
+  "expected": uint .le 9223372036854775807,
+  ; The length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; Text that is not well-formed UTF-8.
+  "kind": "InvalidUtf8" //
+  ; A key component without its terminator.
+  "kind": "UnterminatedComponent" //
+  ; A key component with an escape outside the layout.
+  "kind": "InvalidEscape" //
+  ; A value that does not decode as its model, or does not encode.
+  "kind": "Value",
+  ; The codec's refusal.
+  "cause": codec.decode-refusal //
+  ; A digest that is not one of the hash's.
+  "kind": "Hash",
+  ; The hash family's refusal.
+  "error": hash.hash-error //
+  ; An encoding over the byte limit.
+  "kind": "EncodedSize",
+  ; The limit (MaxEncodedBytes).
+  "limit": uint .le 9223372036854775807 //
+  ; A state key that breaks the grammar.
+  "kind": "StateKey",
+  ; The state key's refusal.
+  "error": codec.state-key-error //
+  ; A namespace of more characters than its bytes allow.
+  "kind": "NamespaceCharacters",
+  ; Its number of characters.
+  "actual": uint .le 9223372036854775807,
+  ; The most UTF-8 bytes it holds.
+  "maximum": uint .le 9223372036854775807 //
+  ; A namespace whose UTF-8 length is outside the bounds.
+  "kind": "NamespaceBytes",
+  ; The namespace.
+  "name": hash.preview,
+  ; The least UTF-8 bytes.
+  "minimum": uint .le 9223372036854775807,
+  ; The most UTF-8 bytes.
+  "maximum": uint .le 9223372036854775807
+}
+
+store-encoding-reason-kind =
+  "FixedWidth" / "InvalidUtf8" / "UnterminatedComponent" / "InvalidEscape" / "Value" / "Hash" / "EncodedSize" /
+  "StateKey" / "NamespaceCharacters" / "NamespaceBytes"
+
+; The backend operation that failed. Opening names no path on the wire (the reference keeps it natively).
+store-backend-operation =
+  "loadLibrary" / "open" / "compact" / "get" / "multiGet" / "batchPut" / "batchDelete" / "write" / "seek" / "iterate" /
+  "status"
+
+; A record of the store's own layout.
+store-record = "version" / "trieState" / "versionIndex"
+
+; How stored bytes violate the layout this library wrote.
+store-corruption-reason = {
+  ; A record of another width than its layout's.
+  "kind": "Width",
+  ; Which record.
+  "record": store-record,
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807,
+  ; Its layout's width.
+  "expected": uint .le 9223372036854775807 //
+  ; Another number of version records than expected.
+  "kind": "VersionRecordCount",
+  ; How many there are.
+  "actual": uint .le 9223372036854775807,
+  ; How many there should be.
+  "expected": uint .le 9223372036854775807 //
+  ; A stored value that does not decode as its model.
+  "kind": "Value",
+  ; What it is.
+  "context": store-context,
+  ; The codec's refusal.
+  "cause": codec.decode-refusal //
+  ; A stored digest that is not one of the hash's.
+  "kind": "Hash",
+  ; The hash family's refusal.
+  "error": hash.hash-error //
+  ; A stored trie node that breaks the branch invariant.
+  "kind": "TrieBranchInvariant" //
+  ; A stored node whose hash is not its key.
+  "kind": "NodeHashMismatch",
+  ; The node's key.
+  "expected": hash.digest-hex,
+  ; What it hashes to.
+  "computed": hash.digest-hex //
+  ; A perfect subtree's node that is not stored.
+  "kind": "MissingPerfectNode",
+  ; Its level.
+  "level": uint .le 9223372036854775807,
+  ; Its index at that level.
+  "index": uint .le 9223372036854775807 //
+  ; A sequence index record shorter than its layout.
+  "kind": "SequenceRecordTooShort",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807,
+  ; The least length.
+  "minimum": uint .le 9223372036854775807 //
+  ; A sequence without its index entry.
+  "kind": "MissingSequenceEntry",
+  ; The sequence.
+  "sequence": -9223372036854775808..9223372036854775807 //
+  ; A sequence without its head.
+  "kind": "MissingHead",
+  ; The sequence.
+  "sequence": -9223372036854775808..9223372036854775807 //
+  ; The state, history and value stores at different generations.
+  "kind": "StoresOutOfStep",
+  ; The state store's.
+  "state": -9223372036854775808..9223372036854775807,
+  ; The history store's.
+  "history": -9223372036854775808..9223372036854775807,
+  ; The value store's.
+  "values": -9223372036854775808..9223372036854775807 //
+  ; The version index out of step with its sequence.
+  "kind": "IndexOutOfStep",
+  ; The sequence.
+  "sequence": -9223372036854775808..9223372036854775807,
+  ; Whether the current entry is present.
+  "currentPresent": bool,
+  ; Whether the next entry is present.
+  "nextPresent": bool
+}
+
+store-corruption-reason-kind =
+  "Width" / "VersionRecordCount" / "Value" / "Hash" / "TrieBranchInvariant" / "NodeHashMismatch" / "MissingPerfectNode" /
+  "SequenceRecordTooShort" / "MissingSequenceEntry" / "MissingHead" / "StoresOutOfStep" / "IndexOutOfStep"
+
+; A backend setting outside the range it works in: the value given and the least one allowed.
+store-config-reason = {
+  ; The scan chunk size.
+  "kind": "ScanChunkSize",
+  ; The value given.
+  "actual": -2147483648..2147483647,
+  ; The least allowed.
+  "minimum": -2147483648..2147483647 //
+  ; The block cache's size in bytes.
+  "kind": "BlockCacheBytes",
+  ; The value given.
+  "actual": -9223372036854775808..9223372036854775807,
+  ; The least allowed.
+  "minimum": -9223372036854775808..9223372036854775807
+}
+
+store-config-reason-kind = "ScanChunkSize" / "BlockCacheBytes"

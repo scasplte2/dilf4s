@@ -390,7 +390,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
     const delta = expectOk(versioned.Replica.empty(byBytes), "empty").applyDelta({ head, upserts: [], removes: [] });
     expect(process.memoryUsage().arrayBuffers - before, "no copy of the 16 MiB version").toBeLessThan(1 << 20);
     expect(reader.ok, "the reader starts: the version is encoded when the history is read").toBe(true);
-    expect(delta, "the delta").toMatchObject({ ok: false, error: { kind: "InvalidVersion" } });
+    expect(delta, "the delta").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 4, actual: 16 << 20 } } });
   });
 
   it("a byte version in a resizable buffer, resized while its head is read or afterwards, is judged and kept as first measured", () => {
@@ -411,7 +411,7 @@ describe("a populated replica and a finished snapshot reader hold state no calle
       return { head, version };
     };
     const delta = expectOk(versioned.Replica.empty(byBytes), "empty").applyDelta({ head: bad(shrinking().head), upserts: [], removes: [] });
-    expect(delta, "refused by the length first measured").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: "a version key is 4 bytes, got 1025" } });
+    expect(delta, "refused by the length first measured").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 4, actual: 1025 } } });
     const { head, version } = shrinking();
     const reader = expectOk(versioned.SnapshotReader.start(byBytes, bad(head), snapshotBudget), "a reader");
     const kept = reader.trusted.version;

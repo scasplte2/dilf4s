@@ -14,8 +14,8 @@ import xyz.kd5ujc.dilf4s.internal.Proofs;
 
 /**
  * Versioned tries ({@code docs/specs/versioned-trie.md}): state keys and namespaces, version keys (unsigned integers of
- * a fixed width), and the verifiers of a versioned root's proofs. Every verifier binds the proof to the root first: a
- * proof of another root is a {@code RootMismatch}.
+ * a fixed width), and the verifiers of a versioned root's proofs. Every verifier checks the versions it is asked about,
+ * then binds the proof to the root before reading it: a proof of another root is a {@code RootMismatch}.
  */
 public final class VersionedTrie {
   private VersionedTrie() {}
@@ -247,7 +247,7 @@ public final class VersionedTrie {
       .and(CLAIMED, claimed)
       .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.versionsFit(width, algorithm, root))
       .flatMap(fits -> Args.present().entries(CLAIMED, claimed)
-        .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, claimed.stream().map(e -> Map.entry(e.getKey(), e.getValue().clone())).toList())));
+        .then(VersionedTrieError.TypeMismatch::new, () -> Proofs.verifyVersions(width, algorithm, root, Wrap.scala(proof), from, until, List.copyOf(claimed))));
   }
 
   /**

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use dilf4s_core::Preview;
 use dilf4s_core::generated::codec_errors::NotJson;
-use dilf4s_core::generated::proofs_errors::{PoseidonError, PoseidonMerkleError};
+use dilf4s_core::generated::proofs_errors::{PoseidonError, PoseidonMerkleError, TrieError, TrieKeyReason};
 use dilf4s_jlvm::{
     ArgumentCount, ArithmeticReason, Config, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit, GasSchedule, Jlvm,
     JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, RemovedOp, Role, Site, TypeReason, Value,
@@ -1354,7 +1354,7 @@ fn a_crypto_refusal_keeps_its_cause_as_the_source() {
         panic!("not a refusal: {e:?}")
     };
     assert_eq!((*op, *role), (Site::JlvmOp(Op::Ed25519Verify), Role::Argument));
-    let CryptoCause::Signing { error } = cause else { panic!("not a signing refusal: {cause:?}") };
+    let CryptoCause::Signing { error } = &**cause else { panic!("not a signing refusal: {cause:?}") };
     assert_eq!(
         *error,
         dilf4s_signing::CryptoError::InvalidEncoding {
@@ -1362,13 +1362,35 @@ fn a_crypto_refusal_keeps_its_cause_as_the_source() {
             reason: String::from("expected 32 bytes, got 1"),
         }
     );
-    assert_eq!(e.cause(), Some(cause), "the normative cause is the refusal's");
+    assert_eq!(e.cause(), Some(&**cause), "the normative cause is the refusal's");
     let source = e.source().unwrap_or_else(|| panic!("no source: {e:?}"));
     assert_eq!(
         source.downcast_ref::<dilf4s_signing::CryptoError>(),
         Some(error),
         "the source is the family's own error"
     );
+}
+
+/// A key its mode does not admit is the trie's `InvalidKey`, with the mode's bound and the key's length, as the
+/// reference's `KeyMode.path` refuses it.
+#[test]
+fn a_trie_key_the_mode_refuses_is_the_tries_typed_refusal() {
+    let root = format!("0x{}", "00".repeat(32));
+    let verify = |mode: &str| {
+        run(&format!(
+            r#"{{"trie_verify": [{{"object": {mode}}}, {{"unhex": "{root}"}}, {{"unhex": "0x0102"}}, null, null]}}"#
+        ))
+    };
+    let refused = |reason| JlvmError::Crypto {
+        op: Site::JlvmOp(Op::TrieVerify),
+        reason: CryptoReason::Refused {
+            cause: Box::new(CryptoCause::Trie { error: TrieError::InvalidKey { reason } }),
+            role: Role::Key,
+        },
+    };
+    assert_eq!(verify(r#"{"fixed": 1}"#), refused(TrieKeyReason::FixedLength { bytes: 1, actual: 2 }));
+    assert_eq!(verify(r#"{"fixed": 3}"#), refused(TrieKeyReason::FixedLength { bytes: 3, actual: 2 }));
+    assert_eq!(verify(r#"{"variable": 1}"#), refused(TrieKeyReason::VariableLength { max_bytes: 1, actual: 2 }));
 }
 
 #[test]
@@ -1402,7 +1424,7 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
     let op = Site::JlvmOp(Op::PmtVerify);
     let refused = |error, role| JlvmError::Crypto {
         op,
-        reason: CryptoReason::Refused { cause: CryptoCause::PoseidonMerkle { error }, role },
+        reason: CryptoReason::Refused { cause: Box::new(CryptoCause::PoseidonMerkle { error }), role },
     };
     assert_eq!(pmt(""), JlvmError::Arity { op, expected: ArgumentCount::Exactly(5), actual: 4 });
     assert_eq!(pmt(", 1, 1"), JlvmError::Arity { op, expected: ArgumentCount::Exactly(5), actual: 6 });
@@ -1434,7 +1456,9 @@ fn pmt_verify_refuses_the_index_against_the_depth_before_any_sibling_is_read() {
     let position = |position_bits| JlvmError::Crypto {
         op,
         reason: CryptoReason::Refused {
-            cause: CryptoCause::PoseidonMerkle { error: PoseidonMerkleError::Position { position_bits, depth: 2 } },
+            cause: Box::new(CryptoCause::PoseidonMerkle {
+                error: PoseidonMerkleError::Position { position_bits, depth: 2 },
+            }),
             role: Role::Index,
         },
     };
@@ -1448,7 +1472,7 @@ fn pmt_verify_refuses_the_index_against_the_depth_before_any_sibling_is_read() {
         JlvmError::Crypto {
             op,
             reason: CryptoReason::Refused {
-                cause: CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } },
+                cause: Box::new(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: 254 } }),
                 role: Role::Sibling(0),
             },
         }

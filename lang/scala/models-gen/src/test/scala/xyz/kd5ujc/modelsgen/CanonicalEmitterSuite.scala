@@ -32,6 +32,7 @@ object CanonicalEmitterSuite extends FunSuite {
         "jlvm-errors",
         "store-errors",
         "proofs-errors",
+        "bloom-errors",
         "limits"
       )
     val out = Main.generate(modules.toVector.map(m => m -> read(s"shared/schemas/$m.cddl")), "xyz.kd5ujc.models").map(_.toMap)
@@ -55,7 +56,8 @@ object CanonicalEmitterSuite extends FunSuite {
       QName("proofs-errors", "trie-error"),
       QName("proofs-errors", "poseidon-merkle-error"),
       QName("proofs-errors", "versioned-trie-error"),
-      QName("store-errors", "store-error")
+      QName("store-errors", "store-error"),
+      QName("bloom-errors", "bloom-error")
     )
     val cddl = """extra-kind = "Failed" / "Missing"
                   |extra = { "kind": "Failed" // "kind": "Missing" }
@@ -105,7 +107,8 @@ object CanonicalEmitterSuite extends FunSuite {
             "xyz.kd5ujc.accumulators.trie.TrieError",
             "xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError",
             "xyz.kd5ujc.accumulators.versioned.VersionedTrieError",
-            "xyz.kd5ujc.storage.StoreError"
+            "xyz.kd5ujc.storage.StoreError",
+            "xyz.kd5ujc.core.bloom.BloomError"
           ),
           NativeErrorFamily.values.toVector.map(_.native)
         )

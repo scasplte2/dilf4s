@@ -1,0 +1,48 @@
+; The Bloom filter's error family (docs/specs/bloom.md; conformance.md section 6), defined as crypto-errors.cddl defines
+; the crypto families: `bloom-error` is a choice of maps, each led by a distinct "kind" literal, and `bloom-error-kind`
+; lists the same kinds in the same order. The reference raises it (Scala `xyz.kd5ujc.core.bloom.BloomError`, which
+; projects onto its generated view); the other SDKs have no Bloom filter, so they get the type and its codec only, and
+; no vector pins it (bloom.cddl has no vector file). Sizes and counts are the reference's own: `int` widths and hash
+; counts (Scala `Int`) and byte lengths (Scala `Long`).
+
+; Why Bloom filter parameters, a combination of filters, or a filter's encoding are refused.
+bloom-error = {
+  ; A filter size that is not a power of two from `minimum` to `maximum` bits.
+  "kind": "InvalidBits",
+  ; The size given.
+  "actual": -2147483648..2147483647,
+  ; The least size (BloomMinBits).
+  "minimum": uint .le 2147483647,
+  ; The greatest size (BloomMaxBits).
+  "maximum": uint .le 2147483647 //
+  ; A hash count outside 1 to `maximum`.
+  "kind": "InvalidHashes",
+  ; The count given.
+  "actual": -2147483648..2147483647,
+  ; The greatest count (BloomMaxHashes).
+  "maximum": uint .le 2147483647 //
+  ; Two filters of different parameters combined.
+  "kind": "Mismatch",
+  ; The first filter's size in bits.
+  "leftBits": uint .le 2147483647,
+  ; The first filter's hash count.
+  "leftHashes": uint .le 2147483647,
+  ; The second filter's size in bits.
+  "rightBits": uint .le 2147483647,
+  ; The second filter's hash count.
+  "rightHashes": uint .le 2147483647 //
+  ; An encoding whose filter bytes are not `m / 8` bytes.
+  "kind": "ByteLength",
+  ; The bytes `m` needs.
+  "expected": uint .le 2147483647,
+  ; The bytes given.
+  "actual": uint .le 9223372036854775807 //
+  ; An encoding whose `m`, `k` or `b` is not of its type (an integer, an integer, bytes), or whose `m` or `k` is outside
+  ; the 32-bit range.
+  "kind": "InvalidFields" //
+  ; An encoding that is not a map of exactly `m`, `k` and `b`.
+  "kind": "InvalidShape"
+}
+
+; Every kind of BloomError, in the family's order.
+bloom-error-kind = "InvalidBits" / "InvalidHashes" / "Mismatch" / "ByteLength" / "InvalidFields" / "InvalidShape"

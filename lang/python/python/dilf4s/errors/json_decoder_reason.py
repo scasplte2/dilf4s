@@ -4,6 +4,8 @@ Why a JSON decoder (the reference's circe, through CanonicalCirce) refused a val
 (conformance.md section 8).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

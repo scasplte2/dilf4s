@@ -4,6 +4,8 @@ Why a canonical value is not a typed model's shape: each SDK's DecodeFailure rea
 counted on the value read, never on caller text past what the check reads.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 

@@ -3,8 +3,12 @@
 Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
+
+from dilf4s.errors import poseidon_encoding_reason
 
 PoseidonMerkleErrorKind: TypeAlias = Literal["Position", "Depth", "OccupiedPosition", "Encoding", "DepthMismatch"]
 
@@ -53,13 +57,13 @@ class OccupiedPosition:
 @final
 @dataclass(frozen=True, slots=True)
 class Encoding:
-    """A proof that does not decode, or a sibling outside `[0, r)`.
+    """A proof that does not decode, or a field element outside `[0, r)`.
 
     Attributes:
-        reason: Why.
+        reason: What is malformed.
     """
 
-    reason: str
+    reason: poseidon_encoding_reason.PoseidonEncodingReason
     kind: Literal["Encoding"] = field(default="Encoding", init=False)
 
 

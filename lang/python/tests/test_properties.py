@@ -28,12 +28,17 @@ from dilf4s.core import (
     json_parse,
     json_render,
 )
-from dilf4s.errors import canonical
+from dilf4s.errors import canonical, decode_reason, decode_refusal, vt_malformed_reason
 from dilf4s.errors import groth16 as groth16_errors
+from dilf4s.errors import hash as hash_errors
 from dilf4s.errors import key as key_errors
+from dilf4s.errors import merkle_digest_subject as merkle_subject
+from dilf4s.errors import merkle_encoding_reason as merkle_encoding
 from dilf4s.errors import poseidon as poseidon_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import sigma as sigma_errors
+from dilf4s.errors import trie_digest_subject as trie_subject
+from dilf4s.errors import trie_encoding_reason as trie_encoding
 from tests.support import err, kind_of, load, ok, untyped
 
 # ------------------------------------------------------------------------------------------------ strategies
@@ -610,7 +615,13 @@ for result in (
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc/self/status")
 def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -> None:
-    """Each argument is allocated, then the process may map only 32 MiB more: refusing it must not copy it."""
+    """Each argument is allocated, then the process may map only 32 MiB more: refusing it must not copy it. Each
+    refusal prints its reason (the typed ones by their whole value's representation) or its kind."""
+
+    def width(actual: int) -> hash_errors.InvalidLength:
+        return hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=actual)
+
+    not_a_map = decode_reason.ExpectedType(expected=("map",), actual="null")
     run = subprocess.run([sys.executable, "-c", CONSTRAINED], capture_output=True, text=True, check=False)  # noqa: S603
     assert run.returncode == 0, f"aborted ({run.returncode}): {run.stderr[-400:]}"
     assert run.stdout.splitlines() == [
@@ -621,21 +632,21 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
         "a connective has at most 255 children",
         "the separator is not one phrases are split on",
         "expected 2048 distinct words without separators, got 2048 (1 distinct)",
-        "a digest is 32 bytes, got 1000000",
+        repr(merkle_encoding.InvalidDigest(subject=merkle_subject.LeafHashes(index=0), error=width(1_000_000))),
         "a G1 point must be 64 bytes, got 1000000",
-        "a digest is 32 bytes, got 1000000",
+        repr(trie_encoding.InvalidDigest(subject=trie_subject.ValueHash(index=0), error=width(1_000_000))),
         "InvalidExpansion",
         "expected 96 bytes, got 5",
         "UnexpectedEnd",
         "expected None, a bool, an int, a Fraction, a str, bytes, a list, a tuple, a dict or a Value",
         "DepthExceeded",
         "DepthExceeded",
-        "<root>: expected map, got null",
+        repr(vt_malformed_reason.Value(cause=decode_refusal.Decode(reason=not_a_map, path=(), depth=0))),
         "expected 96 bytes, got 0",
         "expected 96 bytes, got 0",
         "the key's alpha is the identity",
         "expected 32 bytes, got 12582912",
-        "a digest is 32 bytes, got 16777216",
+        "InvalidLength",
     ]
 
 

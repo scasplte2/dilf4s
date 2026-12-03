@@ -11,31 +11,18 @@
 //! weight (`Encoding`); then its structure and root. So the work is bounded whatever the arguments share
 //! (docs/specs/conformance.md section 5).
 
-use core::fmt;
-
-use dilf4s_core::hash::{Digest, HashError, Hasher};
+use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
-use super::{KeyMode, Listing, Lookup, TrieError, TrieHashing, TrieProof, encoding};
-
-/// A caller's digest argument that is not a digest of the hash, by which argument it is.
-enum Argument {
-    /// The trusted root.
-    Root(HashError),
-}
-
-impl fmt::Display for Argument {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Root(e) => write!(f, "root: {e}"),
-        }
-    }
-}
+use super::{
+    KeyMode, Listing, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieProof, TrieQuery,
+};
 
 /// A caller's trusted root: a digest of `H`, or `Encoding` naming the root with the hash's expected and actual widths.
 /// Every trie verifier parses it first, before any other argument and before the proof is decoded.
 pub fn root_of<H: Hasher>(bytes: &[u8]) -> Result<Digest<H>, TrieError> {
-    Digest::<H>::from_slice(bytes).map_err(|e| encoding(Argument::Root(e)))
+    Digest::<H>::from_slice(bytes)
+        .map_err(|error| TrieEncodingReason::InvalidDigest { subject: TrieDigestSubject::Root, error }.into())
 }
 
 /// The claims' weight, checked before any is hashed.
@@ -53,7 +40,7 @@ fn claimed<H: Hasher>(
     // the entry's shape (a value) before its key, as Scala and TypeScript check them
     for (k, v) in entries {
         if **v == Value::Null {
-            return Err(encoding("an entry is [key, value], with a value"));
+            return Err(TrieEncodingReason::NullEntryValue.into());
         }
         mode.check_key(k)?;
     }
@@ -61,8 +48,9 @@ fn claimed<H: Hasher>(
     Ok(entries.iter().map(|(k, v)| (k.to_vec(), hashing.value_of(v))).collect())
 }
 
-fn listing(matched: Option<bool>) -> Result<bool, TrieError> {
-    matched.ok_or_else(|| TrieError::NotCovered { what: alloc::string::String::from("the whole query") })
+/// A listing's verdict, or `NotCovered` naming the query it was asked.
+fn listing(matched: Option<bool>, query: TrieQuery) -> Result<bool, TrieError> {
+    matched.ok_or(TrieError::NotCovered { query })
 }
 
 /// `trie_verify [mode, root, key, value, proof]`: `key` holds `value` (committed by `commit(v)`); a `Value::Null`
@@ -83,7 +71,7 @@ pub fn trie_verify<H: Hasher>(
     match v.lookup_bits(&path) {
         Lookup::Present(h) => Ok(*value != Value::Null && hashing.value_of(value) == h),
         Lookup::Absent => Ok(*value == Value::Null),
-        Lookup::NotCovered => Err(TrieError::NotCovered { what: alloc::string::String::from("the key") }),
+        Lookup::NotCovered => Err(TrieError::NotCovered { query: TrieQuery::Key }),
     }
 }
 
@@ -101,7 +89,7 @@ pub fn trie_prefix_verify<H: Hasher>(
     let claimed = claimed(hashing, mode, entries)?;
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
-    listing(v.lists_prefix(prefix, &claimed))
+    listing(v.lists_prefix(prefix, &claimed), TrieQuery::Prefix)
 }
 
 /// `trie_range_verify [mode, root, from, until, entries, proof]`: `entries` (in key order) are exactly the trie's
@@ -119,5 +107,5 @@ pub fn trie_range_verify<H: Hasher>(
     let claimed = claimed(hashing, mode, entries)?;
     let p = TrieProof::<H>::from_value(proof)?;
     let Some(v) = p.verify(hashing, mode, &r)? else { return Ok(false) };
-    listing(v.lists_range(from, until, &claimed))
+    listing(v.lists_range(from, until, &claimed), TrieQuery::Range)
 }
