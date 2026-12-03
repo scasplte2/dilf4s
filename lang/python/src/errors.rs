@@ -20,7 +20,10 @@ use dilf4s_core::generated::crypto_errors::{
     ZkMalformedReason, ZkPointReason,
 };
 use dilf4s_core::generated::hash_errors::HashError;
-use dilf4s_core::generated::jlvm_errors::{JlvmCryptoCause, JlvmError};
+use dilf4s_core::generated::jlvm_errors::{
+    JlvmArgumentCount, JlvmArithmeticReason, JlvmCallName, JlvmConstruct, JlvmCryptoCause, JlvmCryptoReason,
+    JlvmDomainReason, JlvmError, JlvmLimitReason, JlvmMalformedReason, JlvmPathRefusal, JlvmRole, JlvmTypeReason,
+};
 use dilf4s_core::generated::proofs_errors::{
     MerkleDigestSubject, MerkleEncodingReason, MerkleError, MerkleProofReason, PoseidonElementSubject,
     PoseidonEncodingReason, PoseidonError, PoseidonMerkleError, TrieDigestSubject, TrieEncodingReason, TrieError,
@@ -116,6 +119,10 @@ text_field!(
     dilf4s_core::generated::hash_errors::HashAlgorithm,
     dilf4s_core::generated::proofs_errors::VtRootComponent,
     dilf4s_core::generated::jlvm_errors::JlvmSite,
+    dilf4s_core::generated::jlvm::JlvmOp,
+    dilf4s_core::generated::jlvm_errors::JlvmOperationForm,
+    dilf4s_core::generated::jlvm_errors::JlvmRemovedOp,
+    dilf4s_core::generated::jlvm_errors::JlvmTreeHead,
     CodecMisuse,
     HostType,
     JsonKind,
@@ -1031,18 +1038,224 @@ impl Refusal for JlvmError {
         let k = self.kind().to_string();
         let m = Module::Jlvm;
         match self {
-            Self::Malformed { message } | Self::Limit { message } => kind!(py, m, &k, message),
-            Self::Type { op, message }
-            | Self::Arity { op, message }
-            | Self::Arithmetic { op, message }
-            | Self::Domain { op, message } => kind!(py, m, &k, op, message),
-            Self::Crypto { op, message, cause } => kind!(py, m, &k, op, message, cause),
-            Self::OutOfGas { required, available } => kind!(py, m, &k, required, available),
+            Self::Malformed { reason } => kind!(py, m, &k, reason),
+            Self::Type { op, reason } => kind!(py, m, &k, op, reason),
+            Self::Arity { op, expected, actual } => kind!(py, m, &k, op, expected, actual),
+            Self::Arithmetic { op, reason } => kind!(py, m, &k, op, reason),
+            Self::Domain { op, reason } => kind!(py, m, &k, op, reason),
+            Self::Crypto { op, reason, cause } => kind!(py, m, &k, op, reason, cause),
+            Self::Limit { reason } => kind!(py, m, &k, reason),
+            Self::OutOfGas { available } => kind!(py, m, &k, available),
         }
     }
 }
 
-/// The native error, through its wire and presentation view: the normative fields and the message it renders.
+impl Refusal for JlvmMalformedReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmMalformedReason;
+        match self {
+            Self::Canonical { cause } | Self::ObjectKey { cause } => kind!(py, m, &k, cause),
+            Self::Render { cause } => kind!(py, m, &k, cause),
+            Self::Decode { reason, path, depth } => kind!(py, m, &k, reason, path, depth),
+            Self::NotJson
+            | Self::HexTextSurface
+            | Self::MissingSubexpression
+            | Self::ObjectShape
+            | Self::VarPathShape
+            | Self::VarArguments
+            | Self::UnquotedDefault
+            | Self::NullDefault
+            | Self::BindingShape
+            | Self::BindingsShape
+            | Self::DuplicateBinding => kind!(py, m, &k),
+            Self::VarPath { refusal } => kind!(py, m, &k, refusal),
+            Self::UnspellablePath { path } => kind!(py, m, &k, path),
+            Self::SpreadUnsupported { op } | Self::SpreadArgumentList { op } => kind!(py, m, &k, op),
+            Self::SpreadKind { op, actual } => kind!(py, m, &k, op, actual),
+            Self::BindingShadow { path, name } => kind!(py, m, &k, path, name),
+            Self::FormArguments { op, expected, actual } => kind!(py, m, &k, op, expected, actual),
+            Self::BindingName { name } | Self::UnboundBinding { name } | Self::UnknownOperation { name } => {
+                kind!(py, m, &k, name)
+            }
+            Self::UnsupportedOperation { op, form } => kind!(py, m, &k, op, form),
+            Self::ArrayCall { call } => kind!(py, m, &k, call),
+            Self::RemovedOperation { op } => kind!(py, m, &k, op),
+        }
+    }
+}
+
+impl Refusal for JlvmPathRefusal {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmPathRefusal;
+        match self {
+            Self::EmptyPathSegment { path } | Self::EmptyBindingName { path } => kind!(py, m, &k, path),
+        }
+    }
+}
+
+impl Refusal for JlvmCallName {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmCallName;
+        match self {
+            Self::Operation { op, name } => kind!(py, m, &k, op, name),
+            Self::Variable => kind!(py, m, &k),
+            Self::Removed { op } => kind!(py, m, &k, op),
+        }
+    }
+}
+
+impl Refusal for JlvmArgumentCount {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmArgumentCount;
+        match self {
+            Self::Exactly { count } => kind!(py, m, &k, count),
+            Self::Between { min, max } => kind!(py, m, &k, min, max),
+            Self::AtLeast { min } => kind!(py, m, &k, min),
+        }
+    }
+}
+
+impl Refusal for JlvmTypeReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmTypeReason;
+        match self {
+            Self::Expected { expected, actual, role } => kind!(py, m, &k, expected, actual, role),
+            Self::Ordering { left, right } => kind!(py, m, &k, left, right),
+            Self::Length { actual } | Self::TextRendering { actual } => kind!(py, m, &k, actual),
+            Self::Membership { needle, haystack } => kind!(py, m, &k, needle, haystack),
+            Self::ResultText { cause } => kind!(py, m, &k, cause),
+            Self::Entry => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for JlvmRole {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmRole;
+        match self {
+            Self::Argument
+            | Self::Key
+            | Self::Keys
+            | Self::Mode
+            | Self::Entries
+            | Self::Prefix
+            | Self::From
+            | Self::Until
+            | Self::Root
+            | Self::Leaf
+            | Self::Rfc6962Leaf
+            | Self::Index
+            | Self::Siblings
+            | Self::Depth
+            | Self::Vkey
+            | Self::PublicValues
+            | Self::Proof
+            | Self::PublicKey
+            | Self::Alpha
+            | Self::A
+            | Self::B
+            | Self::Point
+            | Self::Scalar
+            | Self::Sum
+            | Self::Pairing
+            | Self::Path
+            | Self::Segment
+            | Self::Spread => kind!(py, m, &k),
+            Self::Head { head } | Self::HeadRoot { head } => kind!(py, m, &k, head),
+            Self::Input { index } | Self::Sibling { index } | Self::Pair { index } | Self::PairG1 { index } => {
+                kind!(py, m, &k, index)
+            }
+            Self::PairG2 { index } => kind!(py, m, &k, index),
+        }
+    }
+}
+
+impl Refusal for JlvmArithmeticReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmArithmeticReason;
+        match self {
+            Self::DivisionByZero => kind!(py, m, &k),
+            Self::ExponentRange { limit } => kind!(py, m, &k, limit),
+            Self::NonTerminatingDecimal { numerator_bits, denominator_bits } => {
+                kind!(py, m, &k, numerator_bits, denominator_bits)
+            }
+        }
+    }
+}
+
+impl Refusal for JlvmDomainReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmDomainReason;
+        match self {
+            Self::EmptySeparator
+            | Self::InvalidHex
+            | Self::NegativeInteger
+            | Self::PathSegmentWidth
+            | Self::MerkleProfile
+            | Self::TrieModeShape => kind!(py, m, &k),
+            Self::TrieMode { reason } => kind!(py, m, &k, reason),
+            Self::IntegerWidth { max } => kind!(py, m, &k, max),
+            Self::IntegerDoesNotFit { width } => kind!(py, m, &k, width),
+            Self::ComputedPath { refusal } => kind!(py, m, &k, refusal),
+        }
+    }
+}
+
+impl Refusal for JlvmCryptoReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmCryptoReason;
+        match self {
+            Self::Refused { role } => kind!(py, m, &k, role),
+            Self::Unavailable | Self::NoRecoveredKey => kind!(py, m, &k),
+            Self::ByteWidth { role, expected, actual } => kind!(py, m, &k, role, expected, actual),
+            Self::PairCount { max, actual } => kind!(py, m, &k, max, actual),
+            Self::PairWidth { index, actual } => kind!(py, m, &k, index, actual),
+            Self::TreeSize { head } | Self::TreeHead { head } => kind!(py, m, &k, head),
+        }
+    }
+}
+
+impl Refusal for JlvmConstruct {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmConstruct;
+        match self {
+            Self::Operation { op } => kind!(py, m, &k, op),
+            Self::ArrayLiteral | Self::ObjectLiteral => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for JlvmLimitReason {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        let k = self.kind().to_string();
+        let m = Module::JlvmLimitReason;
+        match self {
+            Self::NumberBits { op, max } | Self::ValueEncoding { op, max } => kind!(py, m, &k, op, max),
+            Self::ValueWeight { construct, max } => kind!(py, m, &k, construct, max),
+            Self::Canonical { construct, cause } => kind!(py, m, &k, construct, cause),
+            Self::NegativeGas => kind!(py, m, &k),
+            Self::GasRange { bits, max } => kind!(py, m, &k, bits, max),
+            Self::SurfaceDepth { actual, max } => kind!(py, m, &k, actual, max),
+            Self::ProgramSize { max }
+            | Self::ProgramDepth { max }
+            | Self::CanonicalDepth { max }
+            | Self::CanonicalWeight { max }
+            | Self::ProgramEncoding { max } => kind!(py, m, &k, max),
+        }
+    }
+}
+
+/// The native error, through its typed view: the normative fields, each reason typed.
 impl Refusal for dilf4s_jlvm::JlvmError {
     fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
         self.view().py(py)

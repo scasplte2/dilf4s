@@ -11,7 +11,7 @@ use dilf4s_core::value::{MapShape, Text};
 use dilf4s_core::{Preview, Value};
 
 use crate::ast::{Expr, Program, VarRef};
-use crate::error::{ArgumentCount, JlvmError, MalformedReason as M, Raise, ValueKind};
+use crate::error::{ArgumentCount, JlvmError, MalformedReason as M, Raise, ValueKind, kind_of};
 use crate::op::{Op, OpClass};
 use crate::values::segment_count;
 
@@ -198,7 +198,7 @@ fn node<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
             let not_array = |actual: ValueKind| malformed(M::SpreadKind { op: *op, actual });
             match node(a, lets)? {
                 n @ Node::Const(Value::Array(_)) => Ok(Node::Spread(*op, Box::new(n))),
-                Node::Const(v) => not_array(ValueKind::of(&v)),
+                Node::Const(v) => not_array(kind_of(&v)),
                 Node::ObjectOf(..) => not_array(ValueKind::Map),
                 n => Ok(Node::Spread(*op, Box::new(n))),
             }

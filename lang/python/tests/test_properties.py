@@ -33,6 +33,7 @@ from dilf4s.errors import (
     decode_refusal,
     encode,
     groth16_malformed_reason,
+    jlvm_malformed_reason,
     number,
     render,
     schema_reason,
@@ -41,6 +42,7 @@ from dilf4s.errors import (
 )
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import hash as hash_errors
+from dilf4s.errors import jlvm as jlvm_errors
 from dilf4s.errors import kes as kes_errors
 from dilf4s.errors import key as key_errors
 from dilf4s.errors import merkle as merkle_errors
@@ -55,7 +57,7 @@ from dilf4s.errors import trie_digest_subject as trie_subject
 from dilf4s.errors import trie_encoding_reason as trie_encoding
 from dilf4s.errors import versioned_trie as vt_errors
 from dilf4s.errors import zk as zk_errors
-from tests.support import argument, err, kind_of, load, mismatch, ok, untyped
+from tests.support import argument, load, mismatch, ok, untyped
 
 # ------------------------------------------------------------------------------------------------ strategies
 
@@ -738,7 +740,9 @@ def test_json_text_with_a_surrogate_is_refused_where_it_stands() -> None:
         assert parse('"\\\\\ud800"') == Err(canonical.UnpairedSurrogate()), "after an escaped backslash"
         assert parse("[1, \ud800]") == Err(canonical.JsonSyntax(offset=4, reason="expectedValue")), "outside"
         assert parse('"\ud800\\udc00"') == Ok(ok(Value.text("\U00010000"), "pair")), "a pair, as UTF-16 joins it"
-    assert kind_of(err(jlvm.parse_value('"\\\ud800"'), "JLVM data")) == "Malformed"
+    assert jlvm.parse_value('"\\\ud800"') == Err(
+        jlvm_errors.Malformed(reason=jlvm_malformed_reason.Canonical(cause=invalid_escape))
+    ), "JLVM data: the parser's own refusal, where it stands"
 
 
 def test_a_wide_int_subclass_is_read_with_ints_own_methods() -> None:

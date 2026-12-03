@@ -14,8 +14,8 @@ use dilf4s_signing::vrf::SuiteId;
 use dilf4s_signing::{bls, ecdsa, ecrecover, ed25519, schnorr, sigma};
 use num_bigint::Sign;
 
-use crate::crypto::{CryptoBackend, CryptoFailure, KeyMode, MerkleProfile, TrieEntry};
-use crate::error::{CryptoCause, ValueKind};
+use crate::crypto::{CryptoBackend, CryptoFailure, KeyMode, MerkleLeaf, MerkleProfile, TrieEntry};
+use crate::error::CryptoCause;
 
 type R<T> = Result<T, CryptoFailure>;
 
@@ -241,20 +241,18 @@ impl CryptoBackend for Native {
         InclusionProof::<Sha256>::from_value(proof).map(|p| p.size()).map_err(fail)
     }
 
-    fn merkle_inclusion_verify(&self, profile: MerkleProfile, root: &[u8], leaf: &Value, proof: &Value) -> R<bool> {
+    fn merkle_inclusion_verify(&self, root: &[u8], leaf: MerkleLeaf<'_>, proof: &Value) -> R<bool> {
+        use dilf4s_proofs::merkle::MerkleHashing;
         let root = digest(root)?;
         let p = InclusionProof::<Sha256>::from_value(proof).map_err(fail)?;
-        match (profile, leaf) {
-            (MerkleProfile::Tagged, v) => {
-                use dilf4s_proofs::merkle::MerkleHashing;
+        match leaf {
+            MerkleLeaf::Tagged(v) => {
                 merkle_verdict(merkle::verify_inclusion(&self.tagged, &root, &self.tagged.leaf_hash(v), &p))
             }
-            (MerkleProfile::Rfc6962, Value::Bytes(b)) => {
-                use dilf4s_proofs::merkle::MerkleHashing;
+            MerkleLeaf::Rfc6962(b) => {
                 let profile = Rfc6962::<Sha256>::new();
                 merkle_verdict(merkle::verify_inclusion(&profile, &root, &profile.leaf_hash(b), &p))
             }
-            (MerkleProfile::Rfc6962, other) => Err(CryptoFailure::Rfc6962Leaf(ValueKind::of(other))),
         }
     }
 

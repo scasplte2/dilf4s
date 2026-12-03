@@ -261,7 +261,7 @@ fn operation(op: Op, arg: &Json<'_>, r: &Spans) -> Result<Expr, JlvmError> {
 /// number's span is read back, so a nested computed path is read once, not once per level.
 fn path(j: &Json<'_>, default: Option<Value>, r: &Spans) -> Result<Expr, JlvmError> {
     if let Some(t) = j.as_str(r).or_else(|| j.as_integer(r)) {
-        return VarRef::parse(&t).map(|r| Expr::Var(r, default));
+        return VarRef::parsed(&t).map(|r| Expr::Var(r, default));
     }
     match &j.kind {
         Kind::Obj(_) => from_json(j, r).map(|p| Expr::VarAt(Box::new(p), default)),

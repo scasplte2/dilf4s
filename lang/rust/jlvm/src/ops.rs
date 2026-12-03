@@ -20,7 +20,7 @@ use num_traits::{Signed, ToPrimitive, Zero};
 
 use crate::error::{
     ArgumentCount, ArithmeticReason, DomainReason, JlvmError, LimitReason, MalformedReason, OperationForm, Raise, Role,
-    TypeReason, ValueKind,
+    TypeReason, ValueKind, kind_of,
 };
 use crate::op::Op;
 use crate::ratio::Ratio;
@@ -207,10 +207,11 @@ fn record(op: Op, v: Value) -> Result<dilf4s_core::Map> {
     }
 }
 
+/// `set`'s and `unset`'s key: an argument of the operation (`PureOps.key`), not a lookup's key.
 fn text_key(op: Op, v: Value) -> Result<Text> {
     match v {
         Value::Text(s) => Ok(s),
-        other => Err(JlvmError::expected(op, Role::Key, &[ValueKind::Text], &other)),
+        other => mismatch(op, &[ValueKind::Text], &other),
     }
 }
 
@@ -319,7 +320,7 @@ fn power(op: Op, base: &Ratio, exponent: &Ratio) -> Result<Ratio> {
         .ok_or_else(|| JlvmError::arithmetic(op, ArithmeticReason::ExponentRange(MAX_EXPONENT)))?;
     let bits = bit_length(base.numerator()).max(bit_length(base.denominator())).saturating_mul(e.unsigned_abs());
     if bits > MAX_NUMBER_BITS {
-        return Err(JlvmError::limit(LimitReason::ResultBits { op, max: MAX_NUMBER_BITS }));
+        return Err(JlvmError::limit(LimitReason::NumberBits { op, max: MAX_NUMBER_BITS }));
     }
     base.pow(e).ok_or_else(|| division_by_zero(op))
 }
@@ -354,7 +355,7 @@ fn piece(op: Op, v: Value) -> Result<(Text, u64)> {
             })?;
             Ok(rendered(s))
         }
-        other => type_error(op, TypeReason::TextRendering(ValueKind::of(&other))),
+        other => type_error(op, TypeReason::TextRendering(kind_of(&other))),
     }
 }
 
@@ -519,7 +520,7 @@ fn length(op: Op, v: &Value) -> Result<Value> {
         Value::Array(a) => Ok(count_usize(a.items().len())),
         Value::Bytes(b) => Ok(count_usize(b.len())),
         Value::Map(m) => Ok(count_usize(m.len())),
-        other => type_error(op, TypeReason::Length(ValueKind::of(other))),
+        other => type_error(op, TypeReason::Length(kind_of(other))),
     }
 }
 
@@ -557,7 +558,7 @@ fn contains(op: Op, needle: &Value, haystack: &Value) -> Result<Value> {
         (Value::Text(n), Value::Text(h)) => Ok(Value::Bool(values::contains_slice(h.as_bytes(), n.as_bytes()))),
         (Value::Bytes(n), Value::Bytes(h)) => Ok(Value::Bool(values::contains_slice(h, n))),
         (n, Value::Array(vs)) => Ok(Value::Bool(vs.items().contains(n))),
-        (n, h) => type_error(op, TypeReason::Membership { needle: ValueKind::of(n), haystack: ValueKind::of(h) }),
+        (n, h) => type_error(op, TypeReason::Membership { needle: kind_of(n), haystack: kind_of(h) }),
     }
 }
 

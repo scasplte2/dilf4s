@@ -9,10 +9,10 @@ use alloc::vec::Vec;
 
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::jlvm as w;
-use dilf4s_core::hash::{DomainTag, HashAlgorithm};
+use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{CanonicalError, Preview, Value, cbor};
 
-use crate::error::{JlvmError, LimitReason, MalformedReason as M, Raise};
+use crate::error::{JlvmError, LimitReason, MalformedReason as M, PathRefusal, Raise};
 use crate::op::{Op, OpClass, call_name};
 use crate::values::utf16_len;
 
@@ -44,20 +44,21 @@ impl VarRef {
         s.split('.').map(String::from).collect()
     }
 
-    pub(crate) fn parse(s: &str) -> Result<Self, JlvmError> {
+    /// The reference `s` spells, or why it spells none (`VarRef.parse`).
+    pub(crate) fn parse(s: &str) -> Result<Self, PathRefusal> {
         if s.is_empty() {
             return Ok(Self::Data(Vec::new()));
         }
         let segments = Self::segments(s);
         if segments.iter().any(String::is_empty) {
-            return Err(JlvmError::malformed(M::EmptyPathSegment(Preview::of(s))));
+            return Err(PathRefusal::EmptyPathSegment(Preview::of(s)));
         }
         let mut it = segments.into_iter();
         match it.next() {
             Some(h) if h.starts_with('$') => {
                 let name = String::from(h.get(1..).unwrap_or(""));
                 if name.is_empty() {
-                    Err(JlvmError::malformed(M::EmptyBindingName(Preview::of(s))))
+                    Err(PathRefusal::EmptyBindingName(Preview::of(s)))
                 } else {
                     Ok(Self::Bound(name, it.collect()))
                 }
@@ -69,6 +70,11 @@ impl VarRef {
             }
             None => Ok(Self::Data(Vec::new())),
         }
+    }
+
+    /// [`VarRef::parse`] of a path a program spells: one that does not parse is `Malformed` (`VarRef.parsed`).
+    pub(crate) fn parsed(s: &str) -> Result<Self, JlvmError> {
+        Self::parse(s).map_err(|r| JlvmError::malformed(M::VarPath(r)))
     }
 }
 
@@ -181,8 +187,9 @@ impl Program {
 
     /// The program's identity: the tagged hash of its canonical form.
     pub fn id(&self, hash: HashAlgorithm) -> Result<alloc::vec::Vec<u8>, JlvmError> {
-        let tag = DomainTag::new(PROGRAM_TAG).map_err(|e| JlvmError::malformed(M::ProgramTag(e)))?;
-        self.encode().map(|bytes| hash.tagged_hash(&tag, &bytes))
+        // `taggedHash(PROGRAM_TAG, encoding)`: the tag is a constant of the grammar, so nothing about it can fail
+        let tag = hash.digest(PROGRAM_TAG.as_bytes());
+        self.encode().map(|bytes| hash.hash_parts(&[&tag, &tag, &bytes]))
     }
 }
 

@@ -18,8 +18,7 @@ use alloc::collections::BTreeMap;
 
 use dilf4s_core::codec::Model;
 use dilf4s_core::commitment::value_commitment_into;
-use dilf4s_core::generated::jlvm_vectors::JlvmError as ErrorRecord;
-use dilf4s_core::generated::zk_jlvm::ZkJlvmStatement;
+use dilf4s_core::generated::zk_jlvm::{ZkJlvmError as ErrorRecord, ZkJlvmStatement};
 use dilf4s_core::generated::zk_jlvm_vectors::{
     ZkJlvmCall, ZkJlvmOutcomeHex, ZkJlvmResultHex, ZkJlvmStatementHex, ZkJlvmVectors,
 };
@@ -47,26 +46,30 @@ fn commitment_digest(tag: &str, v: &Value) -> String {
     digest(tag, |h| value_commitment_into(h, v))
 }
 
+/// The statement's error record (zk-jlvm.md): the kind, the `op` and a `Crypto` error's cause by its family and kind;
+/// never the reason, which is normative in vectors but not committed.
 fn record(e: &JlvmError) -> ErrorRecord {
-    use dilf4s_core::generated::jlvm_vectors as jv;
+    use dilf4s_core::generated::zk_jlvm as zj;
     let cause = e.cause().map(|c| match c {
         CryptoCause::Signing { error } => {
-            jv::JlvmCause::JlvmSigningCause(jv::JlvmSigningCause { signing: error.kind() })
+            zj::ZkJlvmCause::ZkJlvmSigningCause(zj::ZkJlvmSigningCause { signing: error.kind() })
         }
-        CryptoCause::Sigma { error } => jv::JlvmCause::JlvmSigmaCause(jv::JlvmSigmaCause { sigma: error.kind() }),
-        CryptoCause::Zk { error } => jv::JlvmCause::JlvmZkCause(jv::JlvmZkCause { zk: error.kind() }),
+        CryptoCause::Sigma { error } => zj::ZkJlvmCause::ZkJlvmSigmaCause(zj::ZkJlvmSigmaCause { sigma: error.kind() }),
+        CryptoCause::Zk { error } => zj::ZkJlvmCause::ZkJlvmZkCause(zj::ZkJlvmZkCause { zk: error.kind() }),
         CryptoCause::Groth16 { error } => {
-            jv::JlvmCause::JlvmGroth16Cause(jv::JlvmGroth16Cause { groth16: error.kind() })
+            zj::ZkJlvmCause::ZkJlvmGroth16Cause(zj::ZkJlvmGroth16Cause { groth16: error.kind() })
         }
-        CryptoCause::Vrf { error } => jv::JlvmCause::JlvmVrfCause(jv::JlvmVrfCause { vrf: error.kind() }),
-        CryptoCause::Hash { error } => jv::JlvmCause::JlvmHashCause(jv::JlvmHashCause { hash: error.kind() }),
-        CryptoCause::Merkle { error } => jv::JlvmCause::JlvmMerkleCause(jv::JlvmMerkleCause { merkle: error.kind() }),
-        CryptoCause::Trie { error } => jv::JlvmCause::JlvmTrieCause(jv::JlvmTrieCause { trie: error.kind() }),
+        CryptoCause::Vrf { error } => zj::ZkJlvmCause::ZkJlvmVrfCause(zj::ZkJlvmVrfCause { vrf: error.kind() }),
+        CryptoCause::Hash { error } => zj::ZkJlvmCause::ZkJlvmHashCause(zj::ZkJlvmHashCause { hash: error.kind() }),
+        CryptoCause::Merkle { error } => {
+            zj::ZkJlvmCause::ZkJlvmMerkleCause(zj::ZkJlvmMerkleCause { merkle: error.kind() })
+        }
+        CryptoCause::Trie { error } => zj::ZkJlvmCause::ZkJlvmTrieCause(zj::ZkJlvmTrieCause { trie: error.kind() }),
         CryptoCause::Poseidon { error } => {
-            jv::JlvmCause::JlvmPoseidonCause(jv::JlvmPoseidonCause { poseidon: error.kind() })
+            zj::ZkJlvmCause::ZkJlvmPoseidonCause(zj::ZkJlvmPoseidonCause { poseidon: error.kind() })
         }
         CryptoCause::PoseidonMerkle { error } => {
-            jv::JlvmCause::JlvmPoseidonMerkleCause(jv::JlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
+            zj::ZkJlvmCause::ZkJlvmPoseidonMerkleCause(zj::ZkJlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
         }
     });
     ErrorRecord { error: e.kind(), op: e.site(), cause }
@@ -101,7 +104,7 @@ fn statement(jlvm: &Jlvm<Native>, call: &ZkJlvmCall) -> ZkJlvmStatementHex {
             Ok(v) => ZkJlvmOutcomeHex::ZkJlvmResultHex(ZkJlvmResultHex {
                 result: commitment_digest("dilf4s/zk/jlvm/result/v1", v),
             }),
-            Err(e) => ZkJlvmOutcomeHex::JlvmError(record(e)),
+            Err(e) => ZkJlvmOutcomeHex::ZkJlvmError(record(e)),
         },
     }
 }
@@ -121,7 +124,7 @@ fn as_hex(s: &ZkJlvmStatement) -> ZkJlvmStatementHex {
             ZkJlvmOutcome::ZkJlvmResult(r) => {
                 ZkJlvmOutcomeHex::ZkJlvmResultHex(ZkJlvmResultHex { result: hex::encode(&r.result) })
             }
-            ZkJlvmOutcome::JlvmError(e) => ZkJlvmOutcomeHex::JlvmError(e.clone()),
+            ZkJlvmOutcome::ZkJlvmError(e) => ZkJlvmOutcomeHex::ZkJlvmError(e.clone()),
         },
     }
 }

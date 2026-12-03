@@ -6,7 +6,6 @@
 //! cites the reference line it ports, so the order of charges (which decides the gas of an out-of-gas run) can be read
 //! off side by side. The driver keeps the continuations on a `Vec`; nothing recurses on the program or the data.
 
-use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -530,7 +529,7 @@ impl<'a> Machine<'a> {
             Then::Lookup { path, default, scope } => self.lookup(path.get(), default, &scope),
             Then::ParsePath { text, default, scope } => match VarRef::parse(&text) {
                 Ok(r) => self.read(PathRef::Owned(r), default, scope),
-                Err(e) => Step::Fail(JlvmError::domain(Site::Var, DomainReason::ComputedPath(Box::new(e)))),
+                Err(r) => Step::Fail(JlvmError::domain(Site::Var, DomainReason::ComputedPath(r))),
             },
             Then::SegmentPath { segments, default, scope } => {
                 match segments.items().iter().map(segment).collect::<Result<Vec<_>, _>>() {

@@ -48,13 +48,14 @@ use alloc::vec::Vec;
 pub use ast::{MAX_CANONICAL_WEIGHT, MAX_DEPTH, MAX_SIZE, MAX_SURFACE_DEPTH, PROGRAM_TAG, Program, VERSION};
 pub use canonical::{decode, from_canonical};
 pub use crypto::{
-    CryptoBackend, CryptoFailure, KeyMode, MAX_FIXED_KEY_BYTES, MAX_VARIABLE_KEY_BYTES, MerkleProfile, TrieEntry,
+    CryptoBackend, CryptoFailure, KeyMode, MAX_FIXED_KEY_BYTES, MAX_VARIABLE_KEY_BYTES, MerkleLeaf, MerkleProfile,
+    TrieEntry,
 };
 pub use dilf4s_core::Value;
 pub use error::{
     ArgumentCount, ArithmeticReason, AtSite, CallName, Construct, CryptoCause, CryptoCauseKind, CryptoReason,
-    DomainReason, ErrorSite, FormKey, JlvmError, JlvmErrorKind, JlvmErrorView, LimitReason, MalformedReason, NUMBER,
-    OperationForm, RemovedOp, Role, Site, TreeHead, TypeReason, ValueKind, family_error,
+    DomainReason, ErrorSite, JlvmError, JlvmErrorKind, JlvmErrorView, LimitReason, MalformedReason, NUMBER,
+    OperationForm, PathRefusal, RemovedOp, Role, Site, TreeHead, TypeReason, ValueKind, family_error, kind_of,
 };
 pub use gas::{GCD_LIMBS, Gas, GasLimit, GasSchedule, Merging, OpCost, RENDER_LIMBS, Rate, Search, SizeUnit};
 pub use io_charges::IoCharges;

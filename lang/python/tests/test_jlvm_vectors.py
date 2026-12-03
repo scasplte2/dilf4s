@@ -12,8 +12,22 @@ import pytest
 
 from dilf4s import Err, Ok, Preview, Value, jlvm
 from dilf4s.core import TypeMismatch, cbor_encode, hash_algorithm
+from dilf4s.errors import (
+    canonical,
+    decode_reason,
+    jlvm_argument_count,
+    jlvm_crypto_cause,
+    jlvm_crypto_reason,
+    jlvm_domain_reason,
+    jlvm_limit_reason,
+    jlvm_malformed_reason,
+    jlvm_path_refusal,
+    jlvm_role,
+    jlvm_type_reason,
+    path_segment,
+)
+from dilf4s.errors import crypto as crypto_errors
 from dilf4s.errors import jlvm as jlvm_errors
-from dilf4s.errors import jlvm_crypto_cause
 from dilf4s.jlvm import (
     AmbiguousPath,
     JlvmError,
@@ -248,10 +262,95 @@ def test_a_gas_limit_outside_its_range_is_limit_through_both_entry_points() -> N
         at_max = ok(evaluate(target, data, None, jlvm.MAX_GAS_LIMIT), "at the maximum")
         assert at_max.result == Ok(ok(Value.int(3), "3")), "metered at the maximum"
         assert at_max.gas_used == 148, f"the gas at the maximum: {at_max.gas_used}"
-        for limit in (-1, -(2**64), 2**53, 2**63, 2**64, 2**200):
+        for limit in (-1, -(2**64), 2**53, 2**63, 2**64 - 1, 2**64, 2**200):
             o = ok(evaluate(target, data, None, limit), f"limit {limit}")
-            assert isinstance(o.result, Err), f"limit {limit}: refused, got {o.result!r}"
-            assert o.result.error.kind == "Limit", f"limit {limit}: Limit, got {o.result.error.kind}"
+            reason = (
+                jlvm_limit_reason.NegativeGas()
+                if limit < 0
+                else jlvm_limit_reason.GasRange(bits=limit.bit_length(), max=jlvm.MAX_GAS_LIMIT)
+            )
+            assert o.result == Err(jlvm_errors.Limit(reason=reason)), f"limit {limit}: {o.result!r}"
             assert o.gas_used == 0, f"limit {limit}: no gas used, got {o.gas_used}"
         for wrong in (1.5, "10", True):
             assert evaluate(target, data, None, wrong) == type_mismatch(argument("integer", 3)), f"limit {wrong!r}"  # type: ignore[arg-type]
+
+
+def preview(text: str) -> Preview:
+    """Short text as an error holds it."""
+    return Preview(head=text, length=len(text.encode("utf-8")), truncated=False)
+
+
+def refused(source: str) -> JlvmError:
+    """The error a program's evaluation gives, against null data."""
+    o = ok(evaluate(ok(parse(source), source), ok(parse_value("null"), "null")), source)
+    assert isinstance(o.result, Err), f"{source}: accepted as {o.result!r}"
+    return o.result.error
+
+
+def test_each_kind_holds_its_typed_reason() -> None:
+    """The errors' reasons, each typed and with its payload, as the reference projects them (jlvm-errors.cddl)."""
+    assert refused('{"upper": [1]}') == jlvm_errors.Type(
+        op="upper",
+        reason=jlvm_type_reason.Expected(expected=("text",), actual="int", role=jlvm_role.Argument()),
+    )
+    assert refused('{"upper": [1, 2]}') == jlvm_errors.Arity(
+        op="upper", expected=jlvm_argument_count.Exactly(count=1), actual=2
+    )
+    assert refused('{"split": ["a", ""]}') == jlvm_errors.Domain(op="split", reason=jlvm_domain_reason.EmptySeparator())
+    assert refused('{"var": {"cat": ["a..b"]}}') == jlvm_errors.Domain(
+        op="var",
+        reason=jlvm_domain_reason.ComputedPath(refusal=jlvm_path_refusal.EmptyPathSegment(path=preview("a..b"))),
+    )
+    assert refused('{"bn254_add": [{"unhex": "0x00"}, {"unhex": "0x00"}]}') == jlvm_errors.Crypto(
+        op="bn254_add",
+        reason=jlvm_crypto_reason.ByteWidth(role=jlvm_role.A(), expected=64, actual=1),
+        cause=None,
+    )
+    assert refused('{"ed25519_verify": [{"unhex": "0x01"}, {"unhex": "0x"}, {"unhex": "0x00"}]}') == (
+        jlvm_errors.Crypto(
+            op="ed25519_verify",
+            reason=jlvm_crypto_reason.Refused(role=jlvm_role.Argument()),
+            cause=jlvm_crypto_cause.Signing(
+                error=crypto_errors.InvalidEncoding(what="Ed25519 verifying key", reason="expected 32 bytes, got 1")
+            ),
+        )
+    )
+    o = ok(evaluate(ok(parse('{"+": [1, 2]}'), "+"), ok(parse_value("null"), "null"), None, 10), "out of gas")
+    assert o.result == Err(jlvm_errors.OutOfGas(available=10)), f"out of gas: {o.result!r}"
+    assert parse('{"var": "a..b"}') == Err(
+        jlvm_errors.Malformed(
+            reason=jlvm_malformed_reason.VarPath(refusal=jlvm_path_refusal.EmptyPathSegment(path=preview("a..b")))
+        )
+    )
+    assert parse('{"noop": []}') == Err(jlvm_errors.Malformed(reason=jlvm_malformed_reason.RemovedOperation(op="noop")))
+
+
+def test_a_canonical_forms_refusal_is_its_decoders_with_the_path_from_the_root() -> None:
+    form = ok(parse_value('{"jlvm": 1, "expr": {"op": "+", "args": [{"lit": 1}, {"var": 2}]}}'), "form")
+    path = (
+        path_segment.Key(key=preview("expr")),
+        path_segment.Key(key=preview("args")),
+        path_segment.Index(index=1),
+        path_segment.Key(key=preview("var")),
+    )
+    reason = decode_reason.ExpectedType(expected=("text",), actual="int")
+    want = Err(jlvm_errors.Malformed(reason=jlvm_malformed_reason.Decode(reason=reason, path=path, depth=4)))
+    assert from_canonical(form) == want, "from the form"
+    assert decode(ok(cbor_encode(form), "encode")) == want, "from its CBOR"
+
+
+def test_jlvm_text_with_a_surrogate_is_refused_where_it_stands() -> None:
+    """As the reference's strict parser refuses it: in a string, `UnpairedSurrogate`; elsewhere a syntax error at its
+    offset; each `Malformed` with that canonical refusal."""
+
+    def malformed(cause: canonical.CanonicalError) -> Err[JlvmError]:
+        return Err(jlvm_errors.Malformed(reason=jlvm_malformed_reason.Canonical(cause=cause)))
+
+    unpaired = malformed(canonical.UnpairedSurrogate())
+    assert parse_value('"\ud800"') == unpaired, "data: in a string"
+    assert parse_value('"\\\ud800"') == malformed(canonical.JsonSyntax(offset=1, reason="invalidEscape")), "escape"
+    assert parse_value("[1, \ud800]") == malformed(canonical.JsonSyntax(offset=4, reason="expectedValue")), "outside"
+    assert parse('{"cat": ["\ud800"]}') == unpaired, "a program's text literal"
+    assert parse('{"cat": ["a"], "x": \ud800}') == malformed(canonical.JsonSyntax(offset=20, reason="expectedValue")), (
+        "a program, outside a string"
+    )
