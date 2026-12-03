@@ -337,8 +337,10 @@ beside the reference's typed one; its kinds are always written. TypeScript decod
 `IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
 a family in a wire type (§2), as a record field, an array element or a map value, never as a choice alternative (a
 choice is told apart by its keys: `{ "merkle": errors.merkle-error }`), and only a family with no free text at any
-depth. Every crypto family holds no text: its rows hold the whole error (§2), so every field is normative (subjects
-and reasons; positions, sizes and bounds), and the one caller text a crypto family names, a BIP-39 phrase separator
+depth. Every crypto family holds no text. A family a vector records whole (§3's table: `crypto-error`, `key-error`,
+`vrf-error`, `kes-error`, `sigma-error`, `zk-error`, `groth16-error`) has every field normative, its nested families'
+included (subjects and reasons; positions, sizes and bounds); a family no vector records (`sigma-prover-error`, the
+reference's prover only) has none but its kind. The one caller text a crypto family names, a BIP-39 phrase separator
 parsing does not split on, is `InvalidWordList`'s `separator`, a preview.
 
 **The hash family.** `shared/schemas/hash-errors.cddl` defines `hash-error` the same way, in every language the hash
