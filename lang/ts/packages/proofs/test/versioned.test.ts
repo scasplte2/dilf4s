@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { cbor, models, Preview, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { cbor, describeSchemaReason, models, Preview, Value, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 
 import { trie, versioned } from "../src/index.js";
 import { VERSIONED } from "../src/versioned-internal.js";
-import { bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf, snapshotBudget } from "./vectors.js";
+import { argMismatch, bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf, snapshotBudget } from "./vectors.js";
 
 const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
 const versionKey = expectOk(versioned.VersionKey.unsignedLong(Number(vectors.width)), "version key");
@@ -30,8 +30,8 @@ const entriesHex = (es: readonly versioned.StateEntry[]): unknown => es.map(([k,
 function keyOutcome(r: { readonly ok: true } | { readonly ok: false; readonly error: versioned.StateKeyError | TypeMismatch }): models.versionedTrieVectors.VtStateKeyOutcome {
   if (r.ok) return "accepted";
   const e = r.error;
-  // a vector's key is text, so its parse is never a TypeMismatch
-  if (e.kind === "TypeMismatch") throw new Error(e.reason);
+  // a vector's key is text, so its parse is never a TypeMismatch: one fails the case, its reason shown
+  if (e.kind === "TypeMismatch") return expect.unreachable(`a TypeMismatch: ${describeSchemaReason(e.reason)}`);
   return e.kind === "InvalidSegment" || e.kind === "SegmentTooLong" ? { kind: e.kind, segment: BigInt(e.segment) } : { kind: e.kind };
 }
 
@@ -79,8 +79,13 @@ describe("versioned_trie_v1.json", () => {
 
   it.each(vectors.stateKeys.map((c) => [JSON.stringify(c.key).slice(0, 40), c] as const))("state key %s", (_, c) => {
     expect(keyOutcome(versioned.StateKey.parse(c.key)), "the grammar with its limits").toEqual(c.outcome);
+    // the schema pattern's typed encoder: accepted, or its whole refusal as the row holds it (decoded through the
+    // generated codec of codec-errors.cddl), compared with this SDK's own
+    const encoded = models.versionedTrie.StateKey.encode(c.key);
+    expect(encoded.ok ? "accepted" : { error: encoded.error }, "the schema pattern's encoder").toStrictEqual(c.schema);
+    // its decoder refuses the same texts
     const text = Value.text(c.key);
-    if (text.ok) expect(models.versionedTrie.StateKey.decode(text.value).ok, "the schema pattern").toBe(c.schema === "accepted");
+    if (text.ok) expect(models.versionedTrie.StateKey.decode(text.value).ok, "the schema pattern's decoder").toBe(c.schema === "accepted");
   });
 
   it.each(vectors.stateKeyBytes.map((c) => [c.bytes.slice(0, 40), c] as const))("state key bytes %s", (_, c) => {
@@ -578,7 +583,7 @@ describe("versioned_trie_v1.json versionErrors: a refusal names versions by thei
   it("a caller's version key wider than the history trie keys is a TypeMismatch; up to 1024 bytes it is accepted", () => {
     const own = (width: number): versioned.VersionKey<Uint8Array> => ({ width, encode: (v) => ({ ok: true, value: v }), decode: (b) => ({ ok: true, value: b }) });
     expect(versioned.VersionedTrie.of("SHA-256", own(1024)).ok).toBe(true);
-    expect(expectErr(versioned.VersionedTrie.of("SHA-256", own(1025)), "width 1025").kind).toBe("TypeMismatch");
+    expect(expectErr(versioned.VersionedTrie.of("SHA-256", own(1025)), "width 1025")).toStrictEqual(argMismatch("versionKey", 1));
     expect(expectErr(versioned.VersionKey.bytes(1025), "bytes key 1025")).toEqual({ kind: "InvalidVersion", reason: { kind: "Width", format: "bytes", maximum: 1024 } });
     expect(expectErr(versioned.VersionKey.bytes(0), "bytes key 0")).toEqual({ kind: "InvalidVersion", reason: { kind: "Width", format: "bytes", maximum: 1024 } });
     expect(expectErr(expectOk(versioned.VersionKey.bytes(4), "bytes key").encode(new Uint8Array(5)), "5 bytes")).toEqual({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 4, actual: 5 } });

@@ -19,6 +19,7 @@ use std::collections::BTreeSet;
 
 use common::{read_vectors, vectors_dir};
 use dilf4s_core::codec::Model;
+use dilf4s_core::error::PathSegment;
 use dilf4s_core::generated::{
     canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle, merkle_vectors,
     poseidon_vectors, refusal_vectors, sigma_refusal_vectors, sigma_vectors, signing_vectors, trie_vectors,
@@ -84,7 +85,11 @@ fn a_schema_violation_names_the_failing_path() {
         file.into_entries().into_iter().map(|(k, v)| if k == "leaves" { (k, not_hex.clone()) } else { (k, v) });
     let value = Value::map(entries).expect("a map");
     let failure = merkle_vectors::MerkleVectors::from_value(&value).expect_err("not hex");
-    assert_eq!(failure.path, vec![Preview::of("leaves"), Preview::of("[0]")], "{failure}");
+    assert_eq!(
+        failure.path,
+        vec![PathSegment::Key { key: Preview::of("leaves") }, PathSegment::Index { index: 0 }],
+        "{failure}"
+    );
     assert!(failure.to_string().starts_with("leaves.[0]: "), "{failure}");
 }
 

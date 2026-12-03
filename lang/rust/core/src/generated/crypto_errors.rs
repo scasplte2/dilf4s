@@ -223,10 +223,10 @@ impl Groth16Error {
 impl core::fmt::Display for Groth16Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0:?})"),
-            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0:?})"),
+            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0})"),
+            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0})"),
             Self::PairingCheckFailed => f.write_str("PairingCheckFailed"),
-            Self::Rejected { framing: a0 } => write!(f, "Rejected (framing: {a0:?})"),
+            Self::Rejected { framing: a0 } => write!(f, "Rejected (framing: {a0})"),
         }
     }
 }
@@ -420,9 +420,9 @@ impl Groth16InvalidReason {
 impl core::fmt::Display for Groth16InvalidReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Identity { point: a0 } => write!(f, "Identity (point: {a0:?})"),
+            Self::Identity { point: a0 } => write!(f, "Identity (point: {a0})"),
             Self::InputNotInField { index: a0 } => write!(f, "InputNotInField (index: {a0})"),
-            Self::Curve { reason: a0 } => write!(f, "Curve (reason: {a0:?})"),
+            Self::Curve { reason: a0 } => write!(f, "Curve (reason: {a0})"),
         }
     }
 }
@@ -636,12 +636,12 @@ impl Groth16MalformedReason {
 impl core::fmt::Display for Groth16MalformedReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Width { subject: a0, index: a1, expected: a2, actual: a3 } => write!(f, "Width (subject: {a0:?}, index: {a1:?}, expected: {a2}, actual: {a3})"),
+            Self::Width { subject: a0, index: a1, expected: a2, actual: a3 } => write!(f, "Width (subject: {a0}, index: {a1:?}, expected: {a2}, actual: {a3})"),
             Self::EmptyIc => f.write_str("EmptyIc"),
-            Self::KeyIdentity { point: a0, index: a1 } => write!(f, "KeyIdentity (point: {a0:?}, index: {a1:?})"),
-            Self::NonCanonical { coordinate: a0 } => write!(f, "NonCanonical (coordinate: {a0:?})"),
+            Self::KeyIdentity { point: a0, index: a1 } => write!(f, "KeyIdentity (point: {a0}, index: {a1:?})"),
+            Self::NonCanonical { coordinate: a0 } => write!(f, "NonCanonical (coordinate: {a0})"),
             Self::InputCount { expected: a0, actual: a1 } => write!(f, "InputCount (expected: {a0}, actual: {a1})"),
-            Self::Curve { reason: a0 } => write!(f, "Curve (reason: {a0:?})"),
+            Self::Curve { reason: a0 } => write!(f, "Curve (reason: {a0})"),
         }
     }
 }
@@ -1108,10 +1108,10 @@ impl KesError {
 impl core::fmt::Display for KesError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0:?})"),
+            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0})"),
             Self::PeriodOutOfRange { period: a0, first: a1, total: a2 } => write!(f, "PeriodOutOfRange (period: {a0}, first: {a1}, total: {a2})"),
             Self::Exhausted { period: a0 } => write!(f, "Exhausted (period: {a0})"),
-            Self::InconsistentKey { reason: a0 } => write!(f, "InconsistentKey (reason: {a0:?})"),
+            Self::InconsistentKey { reason: a0 } => write!(f, "InconsistentKey (reason: {a0})"),
         }
     }
 }
@@ -1299,10 +1299,10 @@ impl core::fmt::Display for KesInconsistency {
             Self::RightSeedState { period: a0, height: a1 } => write!(f, "RightSeedState (period: {a0}, height: {a1})"),
             Self::ActiveSubtree { height: a0 } => write!(f, "ActiveSubtree (height: {a0})"),
             Self::LeafKey => f.write_str("LeafKey"),
-            Self::LeafNotErased { tree: a0 } => write!(f, "LeafNotErased (tree: {a0:?})"),
-            Self::ErasedLeaf { tree: a0 } => write!(f, "ErasedLeaf (tree: {a0:?})"),
+            Self::LeafNotErased { tree: a0 } => write!(f, "LeafNotErased (tree: {a0})"),
+            Self::ErasedLeaf { tree: a0 } => write!(f, "ErasedLeaf (tree: {a0})"),
             Self::UncertifiedSubtree => f.write_str("UncertifiedSubtree"),
-            Self::Truncated { part: a0 } => write!(f, "Truncated (part: {a0:?})"),
+            Self::Truncated { part: a0 } => write!(f, "Truncated (part: {a0})"),
         }
     }
 }
@@ -1564,7 +1564,7 @@ impl KesMalformedReason {
 impl core::fmt::Display for KesMalformedReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Width { subject: a0, expected: a1, actual: a2 } => write!(f, "Width (subject: {a0:?}, expected: {a1}, actual: {a2})"),
+            Self::Width { subject: a0, expected: a1, actual: a2 } => write!(f, "Width (subject: {a0}, expected: {a1}, actual: {a2})"),
             Self::Depth { actual: a0, max: a1 } => write!(f, "Depth (actual: {a0}, max: {a1})"),
             Self::Height { actual: a0, max: a1 } => write!(f, "Height (actual: {a0}, max: {a1})"),
             Self::Heights { super_height: a0, sub_height: a1, max: a2 } => write!(f, "Heights (superHeight: {a0}, subHeight: {a1}, max: {a2})"),
@@ -1865,7 +1865,7 @@ impl core::fmt::Display for KeyError {
             Self::InvalidWordList { reason: a0, separator: a1 } => write!(f, "InvalidWordList (reason: {a0}, separator: {a1:?})"),
             Self::InvalidPassphrase { reason: a0 } => write!(f, "InvalidPassphrase (reason: {a0})"),
             Self::InvalidDerivation { reason: a0 } => write!(f, "InvalidDerivation (reason: {a0})"),
-            Self::InvalidPath { refusal: a0, reason: a1 } => write!(f, "InvalidPath (refusal: {a0:?}, reason: {a1})"),
+            Self::InvalidPath { refusal: a0, reason: a1 } => write!(f, "InvalidPath (refusal: {a0}, reason: {a1})"),
         }
     }
 }
@@ -2109,8 +2109,8 @@ impl SigmaError {
 impl core::fmt::Display for SigmaError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidProposition { reason: a0 } => write!(f, "InvalidProposition (reason: {a0:?})"),
-            Self::InvalidPoint { role: a0, reason: a1 } => write!(f, "InvalidPoint (role: {a0:?}, reason: {a1:?})"),
+            Self::InvalidProposition { reason: a0 } => write!(f, "InvalidProposition (reason: {a0})"),
+            Self::InvalidPoint { role: a0, reason: a1 } => write!(f, "InvalidPoint (role: {a0}, reason: {a1})"),
             Self::ProofLength { expected: a0, actual: a1 } => write!(f, "ProofLength (expected: {a0}, actual: {a1})"),
             Self::ResponseOutOfRange => f.write_str("ResponseOutOfRange"),
         }
@@ -2368,19 +2368,19 @@ impl SigmaPropositionReason {
 impl core::fmt::Display for SigmaPropositionReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Identity { role: a0 } => write!(f, "Identity (role: {a0:?})"),
+            Self::Identity { role: a0 } => write!(f, "Identity (role: {a0})"),
             Self::Depth { max: a0 } => write!(f, "Depth (max: {a0})"),
             Self::Leaves { max: a0 } => write!(f, "Leaves (max: {a0})"),
             Self::Threshold { k: a0, children: a1 } => write!(f, "Threshold (k: {a0}, children: {a1})"),
             Self::EmptyChildren => f.write_str("EmptyChildren"),
             Self::Children { max: a0 } => write!(f, "Children (max: {a0})"),
             Self::Weight { max: a0 } => write!(f, "Weight (max: {a0})"),
-            Self::PointBytes { role: a0, actual: a1 } => write!(f, "PointBytes (role: {a0:?}, actual: {a1:?})"),
+            Self::PointBytes { role: a0, actual: a1 } => write!(f, "PointBytes (role: {a0}, actual: {a1:?})"),
             Self::ChildrenArray => f.write_str("ChildrenArray"),
             Self::ThresholdInteger => f.write_str("ThresholdInteger"),
             Self::UnknownType => f.write_str("UnknownType"),
             Self::ExpectedObject => f.write_str("ExpectedObject"),
-            Self::Fields { proposition: a0, count: a1 } => write!(f, "Fields (proposition: {a0:?}, count: {a1})"),
+            Self::Fields { proposition: a0, count: a1 } => write!(f, "Fields (proposition: {a0}, count: {a1})"),
         }
     }
 }
@@ -2720,7 +2720,7 @@ impl SigmaProverError {
 impl core::fmt::Display for SigmaProverError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidProposition { error: a0 } => write!(f, "InvalidProposition (error: {a0:?})"),
+            Self::InvalidProposition { error: a0 } => write!(f, "InvalidProposition (error: {a0})"),
             Self::InvalidChildren { actual: a0, limit: a1 } => write!(f, "InvalidChildren (actual: {a0}, limit: {a1})"),
             Self::UnsatisfiedProposition => f.write_str("UnsatisfiedProposition"),
             Self::InvalidChallengeLength { expected: a0, actual: a1 } => write!(f, "InvalidChallengeLength (expected: {a0}, actual: {a1})"),
@@ -2951,14 +2951,14 @@ impl VrfError {
 impl core::fmt::Display for VrfError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Malformed { subject: a0, expected: a1, actual: a2 } => write!(f, "Malformed (subject: {a0:?}, expected: {a1}, actual: {a2})"),
+            Self::Malformed { subject: a0, expected: a1, actual: a2 } => write!(f, "Malformed (subject: {a0}, expected: {a1}, actual: {a2})"),
             Self::InvalidPublicKey => f.write_str("InvalidPublicKey"),
             Self::SmallOrderPublicKey => f.write_str("SmallOrderPublicKey"),
             Self::InvalidGamma => f.write_str("InvalidGamma"),
             Self::NonCanonicalScalar => f.write_str("NonCanonicalScalar"),
             Self::ChallengeMismatch => f.write_str("ChallengeMismatch"),
             Self::KeyMismatch => f.write_str("KeyMismatch"),
-            Self::HashToCurveFailed { reason: a0 } => write!(f, "HashToCurveFailed (reason: {a0:?})"),
+            Self::HashToCurveFailed { reason: a0 } => write!(f, "HashToCurveFailed (reason: {a0})"),
         }
     }
 }
@@ -3341,8 +3341,8 @@ impl ZkError {
 impl core::fmt::Display for ZkError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0:?})"),
-            Self::InvalidPoint { reason: a0 } => write!(f, "InvalidPoint (reason: {a0:?})"),
+            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0})"),
+            Self::InvalidPoint { reason: a0 } => write!(f, "InvalidPoint (reason: {a0})"),
         }
     }
 }
@@ -3532,11 +3532,11 @@ impl ZkMalformedReason {
 impl core::fmt::Display for ZkMalformedReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Width { encoding: a0, expected: a1, actual: a2 } => write!(f, "Width (encoding: {a0:?}, expected: {a1}, actual: {a2})"),
+            Self::Width { encoding: a0, expected: a1, actual: a2 } => write!(f, "Width (encoding: {a0}, expected: {a1}, actual: {a2})"),
             Self::PairingInputWidth { actual: a0 } => write!(f, "PairingInputWidth (actual: {a0})"),
-            Self::NonCanonical { coordinate: a0 } => write!(f, "NonCanonical (coordinate: {a0:?})"),
-            Self::Backend { operation: a0, status: a1, input_width: a2 } => write!(f, "Backend (operation: {a0:?}, status: {a1}, inputWidth: {a2})"),
-            Self::BackendFailure { operation: a0, input_width: a1 } => write!(f, "BackendFailure (operation: {a0:?}, inputWidth: {a1})"),
+            Self::NonCanonical { coordinate: a0 } => write!(f, "NonCanonical (coordinate: {a0})"),
+            Self::Backend { operation: a0, status: a1, input_width: a2 } => write!(f, "Backend (operation: {a0}, status: {a1}, inputWidth: {a2})"),
+            Self::BackendFailure { operation: a0, input_width: a1 } => write!(f, "BackendFailure (operation: {a0}, inputWidth: {a1})"),
         }
     }
 }
@@ -3750,9 +3750,9 @@ impl ZkPointReason {
 impl core::fmt::Display for ZkPointReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::NotOnCurve { group: a0 } => write!(f, "NotOnCurve (group: {a0:?})"),
+            Self::NotOnCurve { group: a0 } => write!(f, "NotOnCurve (group: {a0})"),
             Self::NotInSubgroup => f.write_str("NotInSubgroup"),
-            Self::Backend { operation: a0, status: a1, input_width: a2 } => write!(f, "Backend (operation: {a0:?}, status: {a1}, inputWidth: {a2})"),
+            Self::Backend { operation: a0, status: a1, input_width: a2 } => write!(f, "Backend (operation: {a0}, status: {a1}, inputWidth: {a2})"),
         }
     }
 }

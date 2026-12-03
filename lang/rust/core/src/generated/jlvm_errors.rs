@@ -83,16 +83,16 @@ impl JlvmCryptoCause {
 impl core::fmt::Display for JlvmCryptoCause {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Signing { error: a0 } => write!(f, "Signing (error: {a0:?})"),
-            Self::Sigma { error: a0 } => write!(f, "Sigma (error: {a0:?})"),
-            Self::Zk { error: a0 } => write!(f, "Zk (error: {a0:?})"),
-            Self::Groth16 { error: a0 } => write!(f, "Groth16 (error: {a0:?})"),
-            Self::Vrf { error: a0 } => write!(f, "Vrf (error: {a0:?})"),
-            Self::Hash { error: a0 } => write!(f, "Hash (error: {a0:?})"),
-            Self::Merkle { error: a0 } => write!(f, "Merkle (error: {a0:?})"),
-            Self::Trie { error: a0 } => write!(f, "Trie (error: {a0:?})"),
-            Self::Poseidon { error: a0 } => write!(f, "Poseidon (error: {a0:?})"),
-            Self::PoseidonMerkle { error: a0 } => write!(f, "PoseidonMerkle (error: {a0:?})"),
+            Self::Signing { error: a0 } => write!(f, "Signing (error: {a0})"),
+            Self::Sigma { error: a0 } => write!(f, "Sigma (error: {a0})"),
+            Self::Zk { error: a0 } => write!(f, "Zk (error: {a0})"),
+            Self::Groth16 { error: a0 } => write!(f, "Groth16 (error: {a0})"),
+            Self::Vrf { error: a0 } => write!(f, "Vrf (error: {a0})"),
+            Self::Hash { error: a0 } => write!(f, "Hash (error: {a0})"),
+            Self::Merkle { error: a0 } => write!(f, "Merkle (error: {a0})"),
+            Self::Trie { error: a0 } => write!(f, "Trie (error: {a0})"),
+            Self::Poseidon { error: a0 } => write!(f, "Poseidon (error: {a0})"),
+            Self::PoseidonMerkle { error: a0 } => write!(f, "PoseidonMerkle (error: {a0})"),
         }
     }
 }
@@ -428,11 +428,11 @@ impl core::fmt::Display for JlvmError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Malformed { message: a0 } => write!(f, "Malformed (message: {a0})"),
-            Self::Type { op: a0, message: a1 } => write!(f, "Type (op: {a0:?}, message: {a1})"),
-            Self::Arity { op: a0, message: a1 } => write!(f, "Arity (op: {a0:?}, message: {a1})"),
-            Self::Arithmetic { op: a0, message: a1 } => write!(f, "Arithmetic (op: {a0:?}, message: {a1})"),
-            Self::Domain { op: a0, message: a1 } => write!(f, "Domain (op: {a0:?}, message: {a1})"),
-            Self::Crypto { op: a0, message: a1, cause: a2 } => write!(f, "Crypto (op: {a0:?}, message: {a1}, cause: {a2:?})"),
+            Self::Type { op: a0, message: a1 } => write!(f, "Type (op: {a0}, message: {a1})"),
+            Self::Arity { op: a0, message: a1 } => write!(f, "Arity (op: {a0}, message: {a1})"),
+            Self::Arithmetic { op: a0, message: a1 } => write!(f, "Arithmetic (op: {a0}, message: {a1})"),
+            Self::Domain { op: a0, message: a1 } => write!(f, "Domain (op: {a0}, message: {a1})"),
+            Self::Crypto { op: a0, message: a1, cause: a2 } => write!(f, "Crypto (op: {a0}, message: {a1}, cause: {a2:?})"),
             Self::Limit { message: a0 } => write!(f, "Limit (message: {a0})"),
             Self::OutOfGas { required: a0, available: a1 } => write!(f, "OutOfGas (required: {a0}, available: {a1})"),
         }

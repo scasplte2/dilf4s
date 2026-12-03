@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use common::{bytes, load};
 use dilf4s_core::cbor;
 use dilf4s_core::codec::{Codec, DecodeReason, Model, ValueKind};
-use dilf4s_core::generated::codec_errors::DecodeRefusal;
+use dilf4s_core::generated::codec_errors::{DecodeRefusal, PathSegment};
 use dilf4s_core::generated::trie::{TRIE_PROOF, TrieBranch, TrieChildren, TrieLeaf, TrieRecord, TrieSegment, TrieStub};
 use dilf4s_core::generated::trie_vectors::{TrieLookupResult, TrieMode, TrieRangeResult, TrieVectors};
 use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
@@ -81,20 +81,20 @@ fn record_digest(index: u64, field: TrieRecordField, actual: u64) -> TrieError {
     })
 }
 
-/// A proof that does not decode, by the decoder's reason, at `depth` steps from the root.
-fn undecodable(reason: DecodeReason, depth: u64) -> TrieError {
-    encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path: Vec::new(), depth } })
+/// A proof that does not decode, by the decoder's reason, at `path` from the root (its depth the path's length).
+fn undecodable(reason: DecodeReason, path: Vec<PathSegment>) -> TrieError {
+    let depth = u64::try_from(path.len()).unwrap();
+    encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path, depth } })
 }
 
-/// The error with its decode cause's path cleared, so the reason and the outer kinds are compared: the decode path is
-/// pinned after `DecodeFailure`'s path is typed (lane L1).
-fn pathless(mut e: TrieError) -> TrieError {
-    if let TrieError::Encoding { reason: TrieEncodingReason::Value { cause: DecodeRefusal::Decode { path, .. } } } =
-        &mut e
-    {
-        path.clear();
-    }
-    e
+/// A path step into the map key `k`.
+fn key(k: &str) -> PathSegment {
+    PathSegment::Key { key: dilf4s_core::Preview::of(k) }
+}
+
+/// A path step into the array element `i`.
+const fn index(i: u64) -> PathSegment {
+    PathSegment::Index { index: i }
 }
 
 fn listing(entries: &[dilf4s_core::generated::trie_vectors::TrieListed]) -> Vec<(Vec<u8>, Digest<H>)> {
@@ -366,7 +366,10 @@ fn jlvm_trie_verify() {
     );
     assert_eq!(
         trie_verify(&t, c.mode, &c.root, b"a", &Value::Null, &Value::int(1)),
-        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int }, 0))
+        Err(undecodable(
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int },
+            vec![]
+        ))
     );
     // a stub on the key's path: not covered, an error; elsewhere: still answers
     let stubbed = c.proof(&[bits(b"ab")]);
@@ -521,12 +524,15 @@ fn malformed_records() {
         Value::array(vec![Value::map([("h".into(), Value::bytes(vec![0; 32])), ("s".into(), Value::int(1))]).unwrap()])
             .unwrap();
     assert_eq!(
-        TrieProof::<H>::from_value(&odd).map_err(pathless),
-        Err(undecodable(DecodeReason::NoMapAlternative { keys: 2 }, 1))
+        TrieProof::<H>::from_value(&odd),
+        Err(undecodable(DecodeReason::NoMapAlternative { keys: 2 }, vec![index(0)]))
     );
     assert_eq!(
         TrieProof::<H>::from_value(&Value::int(0)),
-        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int }, 0))
+        Err(undecodable(
+            DecodeReason::ExpectedType { expected: vec![ValueKind::Array], actual: ValueKind::Int },
+            vec![]
+        ))
     );
 }
 
@@ -705,8 +711,7 @@ fn malformed_vectors() {
     let expected: BTreeMap<&str, TrieError> = BTreeMap::from([
         ("branch-one-child-no-value", encoding(TrieEncodingReason::BranchChildren)),
         ("branch-one-child-no-value-fixed", encoding(TrieEncodingReason::BranchChildren)),
-        // a children code of 0 is no code at all: the schema refuses it, at the first record's "c"; the decode path is
-        // pinned after DecodeFailure's path is typed (lane L1)
+        // a children code of 0 is no code at all: the schema refuses it, at the first record's "c"
         (
             "branch-no-children",
             undecodable(
@@ -714,7 +719,7 @@ fn malformed_vectors() {
                     enum_name: dilf4s_core::Preview::of("TrieChildren"),
                     actual_bits: 0,
                 },
-                2,
+                vec![index(0), key("c")],
             ),
         ),
         ("non-zero-padding", encoding(TrieEncodingReason::SegmentPadding)),
@@ -738,8 +743,7 @@ fn malformed_vectors() {
     assert_eq!(v.malformed.len(), expected.len(), "no row repeats a name");
     for c in &v.malformed {
         let refused = TrieProof::<H>::from_value(&cbor::decode(&bytes(&c.cbor)).unwrap())
-            .and_then(|p| p.verify(&t, mode_of(&c.mode), &d(&c.root)).map(|_| ()))
-            .map_err(pathless);
+            .and_then(|p| p.verify(&t, mode_of(&c.mode), &d(&c.root)).map(|_| ()));
         assert_eq!(refused, Err(expected[c.name.as_str()].clone()), "{}", c.name);
         assert_eq!(refused.map_err(|e| e.kind()), Err(c.error), "{}: the row's kind", c.name);
     }
@@ -805,7 +809,7 @@ fn a_proof_over_max_proof_weight_is_never_emitted() {
     let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
     let heaviest = usize::try_from(limit - 46).unwrap();
     assert_eq!(leaf(heaviest).unwrap().to_value().map(|v| v.weight()), Ok(limit));
-    assert_eq!(leaf(heaviest + 1), Err(undecodable(DecodeReason::OverWeight { limit }, 0)));
+    assert_eq!(leaf(heaviest + 1), Err(undecodable(DecodeReason::OverWeight { limit }, vec![])));
     assert!(leaf(1024).unwrap().to_value().is_ok_and(|v| v.weight() <= limit));
 }
 
@@ -820,7 +824,7 @@ type Padded = (Box<dyn Fn(usize) -> Vec<TrieRecord>>, Box<dyn Fn(usize) -> TrieE
 #[test]
 fn records_over_the_proof_weight_are_refused_as_their_value_is() {
     let limit = dilf4s_proofs::MAX_PROOF_WEIGHT;
-    let over = Err(undecodable(DecodeReason::OverWeight { limit }, 0));
+    let over = Err(undecodable(DecodeReason::OverWeight { limit }, vec![]));
     let segment = |n: u64, b: Vec<u8>| TrieSegment { n, b };
     let wrong_digest = |field| move |pad: usize| record_digest(0, field, pad as u64);
     let wrong_segment = |pad: usize| encoding(TrieEncodingReason::SegmentLength { bits: 8, bytes: pad as u64 });

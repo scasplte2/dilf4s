@@ -1,13 +1,12 @@
 /** BIP-39 (`signing.md` 2.1): entropy to mnemonic and back, and mnemonic to seed. */
 import { err, ok, Preview, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { isArrayGuarded, isRevokedProxy, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isArrayGuarded, isRevokedProxy, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { KeyError } from "./errors.js";
 import { INSPECT, ownSecret, secretBytes, type Secret } from "./keys.js";
-import { expected, NOT_A_NUMBER, NOT_A_STRING } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { assignedText } from "./unicode15.js";
 import { ENGLISH } from "./wordlists/english.js";
@@ -167,10 +166,10 @@ function bitsOf(bytes: Uint8Array): number[] {
   return out;
 }
 
-/** A word list made by `WordList.of` (or the English one), or a `TypeMismatch`. */
+/** A word list made by `WordList.of` (or the English one), or a `TypeMismatch`: every call takes it as argument 1. */
 const wordListArg = (x: unknown): Result<WordList, TypeMismatch> => {
   const w = wordsOf(x);
-  return w === undefined ? err(expected("a WordList")) : ok(w);
+  return w === undefined ? err(argumentType("wordList", 1)) : ok(w);
 };
 
 /**
@@ -182,7 +181,7 @@ export function toMnemonic(entropy: Uint8Array | Secret, words: WordList = WordL
   // within the longest entropy: longer bytes are kept as their length (never copied), which the entropy's size check
   // refuses after the word list's type, as before
   const ent = secretBytes(entropy, 32);
-  if (ent === undefined) return err(expected("a Uint8Array or a Secret"));
+  if (ent === undefined) return err(argumentType("secret", 0));
   const list = wordListArg(words);
   if (!list.ok) return list;
   if (typeof ent === "number") return err(invalidEntropy(`entropy must be 16..32 bytes in steps of 4, got ${String(ent)}`));
@@ -211,13 +210,14 @@ export function generateMnemonic(
   words: WordList = WordList.english,
   random: (n: number) => Uint8Array = randomBytes,
 ): Result<Mnemonic, Bip39Refusal> {
-  if (typeof (entropyBytes as unknown) !== "number") return err(NOT_A_NUMBER);
+  if (typeof (entropyBytes as unknown) !== "number") return err(argumentType("number", 0));
   const list = wordListArg(words);
   if (!list.ok) return list;
-  if (typeof (random as unknown) !== "function" || isRevokedProxy(random)) return err(expected("a function"));
+  if (typeof (random as unknown) !== "function" || isRevokedProxy(random)) return err(argumentType("randomness", 2));
   if (!ENTROPY_SIZES.includes(entropyBytes)) return err(invalidEntropy(`entropy must be 16..32 bytes in steps of 4, got ${String(entropyBytes)}`));
   const ent = secretBytes(random(entropyBytes), entropyBytes);
-  if (ent === undefined) return err(expected("random bytes"));
+  // the randomness the source gave is not bytes: the source is not one (host type `randomness` names both)
+  if (ent === undefined) return err(argumentType("randomness", 2));
   if (typeof ent === "number") return err(invalidEntropy(`the randomness is ${String(ent)} bytes, not ${String(entropyBytes)}`));
   return ent.length === entropyBytes ? mnemonicOf(ent, list.value) : err(invalidEntropy(`the randomness is ${String(ent.length)} bytes, not ${String(entropyBytes)}`));
 }
@@ -228,7 +228,7 @@ export function generateMnemonic(
  * `TypeMismatch`.
  */
 export function toEntropy(phrase: string, words: WordList = WordList.english): Result<{ readonly mnemonic: Mnemonic; readonly entropy: Secret }, Bip39Refusal> {
-  if (typeof (phrase as unknown) !== "string") return err(NOT_A_STRING);
+  if (typeof (phrase as unknown) !== "string") return err(argumentType("text", 0));
   const list = wordListArg(words);
   if (!list.ok) return list;
   return entropyOf(phrase, list.value);
@@ -264,8 +264,8 @@ function entropyOf(phrase: string, words: WordList): Result<{ readonly mnemonic:
  */
 export function mnemonicToSeed(mnemonic: Mnemonic, passphrase = ""): Result<Secret, Bip39Refusal> {
   const words = mnemonicWords(mnemonic);
-  if (words === undefined) return err(expected("a Mnemonic"));
-  if (typeof (passphrase as unknown) !== "string") return err(NOT_A_STRING);
+  if (words === undefined) return err(argumentType("mnemonic", 0));
+  if (typeof (passphrase as unknown) !== "string") return err(argumentType("text", 1));
   if (!assignedText(passphrase)) return err({ kind: "InvalidPassphrase", reason: "the passphrase holds a code point Unicode 15.0 does not assign" });
   if (!normalisesAsUnicode15(passphrase)) return err({ kind: "InvalidPassphrase", reason: OLD_UNICODE });
   const password = utf8ToBytes(nfkd(words.join(" ")));

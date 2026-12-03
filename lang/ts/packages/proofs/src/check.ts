@@ -5,16 +5,12 @@
  * (a getter, a Proxy's trap or handler, an iterator's methods) propagates unchanged: `docs/specs/canonical-encoding.md` §1, "Caller code".
  * Internal: not exported from the package.
  */
-import { err, isValue, ok, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bytesLength, close, isAlgorithm, isArrayGuarded, isArrayLength, isResult, isRevokedProxy, NOT_A_RESULT, NOT_ITERABLE, openWith, ownBytes, ownCopy, readGuarded, UNBOUNDED, readStep, REVOKED, typeMismatch, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
+import { err, isValue, ok, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { argumentType, bytesLength, close, isAlgorithm, isArrayGuarded, isArrayLength, isResult, isRevokedProxy, openWith, ownBytes, ownCopy, readGuarded, UNBOUNDED, readStep, REVOKED, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
 import type { HashAlgorithm } from "@kd5ujc/dilf4s-core";
 
-export const NOT_BYTES = typeMismatch("expected a Uint8Array");
-export const NOT_A_VALUE = typeMismatch("expected a canonical value");
-export const NOT_A_BIGINT = typeMismatch("expected a bigint");
-export const NOT_A_NUMBER = typeMismatch("expected a number");
-export const NOT_A_STRING = typeMismatch("expected a string");
-export const NOT_AN_ALGORITHM = typeMismatch("expected a HashAlgorithm");
+// Each check names the argument it refuses by its position in the public call the caller made (from 0, a method's
+// receiver not counted) and the host type the call takes there (core's `argumentType`): never what was given.
 
 /**
  * `x` if it is a `Uint8Array` of exactly `width` bytes, through core's byte boundary (`ownBytes`: a view of stable
@@ -32,21 +28,15 @@ export function exactCopy(x: unknown, width: number): Uint8Array | number | unde
   return n === undefined || n !== width ? n : ownCopy(x, width);
 }
 
-/** The refusal of an argument that is not `what` (`a TrieProof`, `an array`, ...). */
-export const expected = (what: string): TypeMismatch => typeMismatch(`expected ${what}`);
-
-/** The refusal of an item of a caller's array that is not `what`, at index `i`. */
-export const expectedAt = (what: string, i: number): TypeMismatch => typeMismatch(`expected ${what} at index ${i.toString()}`);
-
 /**
  * `x` through core's byte boundary within `max` bytes (`ownBytes`: measured by its internal length, a view of stable
  * memory or else one copy), or a refusal; past `max`, uncopied. For bytes read before any caller code runs again;
  * bytes kept, or in use while caller code runs, take `ownCopy`.
  */
-export const bytesArg = (x: unknown): Result<Uint8Array, TypeMismatch> => {
+export const bytesArg = (x: unknown, position: number): Result<Uint8Array, TypeMismatch> => {
   // bytes with no bound of their own (data to hash, to commit): the boundary refuses only what is not bytes
   const view = ownBytes(x, UNBOUNDED);
-  return view === undefined || typeof view === "number" ? err(NOT_BYTES) : ok(view);
+  return view === undefined || typeof view === "number" ? err(argumentType("bytes", position)) : ok(view);
 };
 
 let oversizedOf!: (length: number) => Oversized;
@@ -100,39 +90,40 @@ export const isMeasuredBytes = (m: Measured): m is Uint8Array => !Oversized.is(m
 export const isSized = (m: Measured, size: number): m is Uint8Array => !Oversized.is(m) && m.length === size;
 
 /** `x` if it is a canonical value made by core (`isValue`, one private-brand check: no Proxy trap runs). */
-export const valueArg = (x: unknown): Result<Value, TypeMismatch> => (isValue(x) ? ok(x) : err(NOT_A_VALUE));
+export const valueArg = (x: unknown, position: number): Result<Value, TypeMismatch> => (isValue(x) ? ok(x) : err(argumentType("value", position)));
 
 /** `x` if it is a `bigint`, never converted. */
-export const bigintArg = (x: unknown): Result<bigint, TypeMismatch> => (typeof x === "bigint" ? ok(x) : err(NOT_A_BIGINT));
+export const bigintArg = (x: unknown, position: number): Result<bigint, TypeMismatch> => (typeof x === "bigint" ? ok(x) : err(argumentType("integer", position)));
 
 /** `x` if it is one of core's `HASH_ALGORITHMS`, compared with each name, never converted. */
-export const algorithmArg = (x: unknown): Result<HashAlgorithm, TypeMismatch> => (isAlgorithm(x) ? ok(x) : err(NOT_AN_ALGORITHM));
+export const algorithmArg = (x: unknown, position: number): Result<HashAlgorithm, TypeMismatch> => (isAlgorithm(x) ? ok(x) : err(argumentType("hashAlgorithm", position)));
 
 /** Whether `x` may have its properties read: an object (a Proxy's `get` traps are the caller's own code). */
 export const isObject = (x: unknown): x is object => ((typeof x === "object" && x !== null) || typeof x === "function") && !isRevokedProxy(x);
 
 /**
  * A caller's array, read by index: `isArrayGuarded` first (no trap runs on a Proxy for it, and a revoked Proxy is refused), then its length once and
- * each item once, each given to `item`, whose first refusal is the result. `what` names the array in a refusal.
- * `bound`, when given, refuses the length (read once) before any item is read: an array with a size limit is never
- * walked past it.
+ * each item once, each given to `item`, whose first refusal is the result. An array that is none (or is revoked while
+ * it is read) is refused as the argument at `position` that is not `expected`: the array itself, or the argument that
+ * holds it. `bound`, when given, refuses the length (read once) before any item is read: an array with a size limit
+ * is never walked past it.
  */
-export function readArray<T, E>(x: unknown, what: string, item: (v: unknown, i: number) => Result<T, E>, bound?: (length: number) => E | undefined): Result<T[], E | TypeMismatch> {
-  if (!isArrayGuarded(x)) return err(expected(what));
+export function readArray<T, E>(x: unknown, expected: HostType, position: number, item: (v: unknown, i: number) => Result<T, E>, bound?: (length: number) => E | undefined): Result<T[], E | TypeMismatch> {
+  if (!isArrayGuarded(x)) return err(argumentType(expected, position));
   const length: unknown = (x as readonly unknown[]).length;
-  if (!isArrayLength(length)) return err(expected(what));
+  if (!isArrayLength(length)) return err(argumentType(expected, position));
   const outside = bound?.(length);
   if (outside !== undefined) return err(outside);
-  return readArrayItems(x, what, item, 0, length);
+  return readArrayItems(x, expected, position, item, 0, length);
 }
 
-/** Reads a range of an array whose length has already been checked. */
-export function readArrayItems<T, E>(x: readonly unknown[], what: string, item: (v: unknown, i: number) => Result<T, E>, start: number, end: number): Result<T[], E | TypeMismatch> {
+/** Reads a range of an array whose length has already been checked, refused as {@link readArray} refuses it. */
+export function readArrayItems<T, E>(x: readonly unknown[], expected: HostType, position: number, item: (v: unknown, i: number) => Result<T, E>, start: number, end: number): Result<T[], E | TypeMismatch> {
   const out: T[] = [];
   for (let i = start; i < end; i++) {
     // guarded: an earlier read (the length's, an item's: a Proxy's trap) may have revoked the array
     const v: unknown = readGuarded(x, i);
-    if (v === REVOKED) return err(expected(what));
+    if (v === REVOKED) return err(argumentType(expected, position));
     const r = item(v, i);
     if (!r.ok) return r;
     out.push(r.value);
@@ -152,20 +143,21 @@ export function readPair(x: unknown): readonly unknown[] | undefined {
  * A caller's iterable, read once as `for...of` reads it (an array the intrinsic iterator walks is read by index), each
  * item folded into the state by `step`; the iterator is closed when `step` refuses an item or caller code throws while
  * one is read, as leaving `for...of` early closes it. What `for...of` throws a `TypeError` for (no iterator, a `next` or
- * a result not of the protocol's type) is a `TypeMismatch` instead.
+ * a result not of the protocol's type) is a `TypeMismatch` of the argument at `position` instead: not an `iterable`, or
+ * a step result that is not an object (`iteratorResult`).
  */
-export function foldIterable<S, E>(x: unknown, init: S, step: (s: S, v: unknown, i: number) => Result<S, E>): Result<S, E | TypeMismatch> {
-  if (!isResult(x)) return err(typeMismatch(NOT_ITERABLE));
+export function foldIterable<S, E>(x: unknown, position: number, init: S, step: (s: S, v: unknown, i: number) => Result<S, E>): Result<S, E | TypeMismatch> {
+  if (!isResult(x)) return err(argumentType("iterable", position));
   const method: unknown = Reflect.get(x, Symbol.iterator);
   let state = init;
   if (walksAsArray(x, method)) {
     // a Proxy of an array walks as one, and may report any length: only one an array can have is read up to
     // each read guarded: the iterator method's read, or an item's, may have revoked the array (a Proxy's trap)
     const length: unknown = readGuarded(x, "length");
-    if (!isArrayLength(length)) return err(typeMismatch(NOT_ITERABLE));
+    if (!isArrayLength(length)) return err(argumentType("iterable", position));
     for (let i = 0; i < length; i++) {
       const v: unknown = readGuarded(x, i);
-      if (v === REVOKED) return err(typeMismatch(NOT_ITERABLE));
+      if (v === REVOKED) return err(argumentType("iterable", position));
       const r = step(state, v, i);
       if (!r.ok) return r;
       state = r.value;
@@ -173,12 +165,12 @@ export function foldIterable<S, E>(x: unknown, init: S, step: (s: S, v: unknown,
     return ok(state);
   }
   const read = openWith<unknown>(x, method);
-  if (read === undefined) return err(typeMismatch(NOT_ITERABLE));
+  if (read === undefined) return err(argumentType("iterable", position));
   let reading = false;
   try {
     for (let i = 0; ; i++) {
       const r = readStep(read.next());
-      if (r === undefined) return err(typeMismatch(NOT_A_RESULT));
+      if (r === undefined) return err(argumentType("iteratorResult", position));
       if (r.done) return ok(state);
       const v: unknown = r.value;
       reading = true;
@@ -193,9 +185,9 @@ export function foldIterable<S, E>(x: unknown, init: S, step: (s: S, v: unknown,
 }
 
 /** A caller's iterable, read as {@link foldIterable} reads it, each item checked by `item` and kept in order. */
-export function readIterable<T, E>(x: unknown, item: (v: unknown, i: number) => Result<T, E>): Result<T[], E | TypeMismatch> {
+export function readIterable<T, E>(x: unknown, position: number, item: (v: unknown, i: number) => Result<T, E>): Result<T[], E | TypeMismatch> {
   const out: T[] = [];
-  const r = foldIterable(x, out, (o, v, i) => {
+  const r = foldIterable(x, position, out, (o, v, i) => {
     const checked = item(v, i);
     if (!checked.ok) return checked;
     o.push(checked.value);

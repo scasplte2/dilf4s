@@ -327,14 +327,38 @@
     },
     {
       "key" : "",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "",
+              "length" : 0
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "Empty"
       }
     },
     {
       "key" : "/",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "/",
+              "length" : 1
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -342,7 +366,19 @@
     },
     {
       "key" : "a/",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "a/",
+              "length" : 2
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 1
@@ -350,7 +386,19 @@
     },
     {
       "key" : "/a",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "/a",
+              "length" : 2
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -358,7 +406,19 @@
     },
     {
       "key" : "a//b",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "a//b",
+              "length" : 4
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 1
@@ -366,7 +426,19 @@
     },
     {
       "key" : "A",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "A",
+              "length" : 1
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -374,7 +446,19 @@
     },
     {
       "key" : "a/B",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "a/B",
+              "length" : 3
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 1
@@ -382,7 +466,19 @@
     },
     {
       "key" : ".a",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : ".a",
+              "length" : 2
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -390,7 +486,19 @@
     },
     {
       "key" : "-a",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "-a",
+              "length" : 2
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -398,7 +506,19 @@
     },
     {
       "key" : "_a",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "_a",
+              "length" : 2
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -406,7 +526,19 @@
     },
     {
       "key" : "a/.b",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "a/.b",
+              "length" : 4
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 1
@@ -414,7 +546,19 @@
     },
     {
       "key" : "a b",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "a b",
+              "length" : 3
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -422,7 +566,19 @@
     },
     {
       "key" : "é",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "é",
+              "length" : 2
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -430,7 +586,19 @@
     },
     {
       "key" : "a\n",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "a\n",
+              "length" : 2
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -438,14 +606,38 @@
     },
     {
       "key" : "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "éééééééééééééééééééééééééééééééé",
+              "length" : 258
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "TooLong"
       }
     },
     {
       "key" : "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "éééééééééééééééééééééééééééééééé",
+              "length" : 256
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -453,14 +645,38 @@
     },
     {
       "key" : "A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/a",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/A/",
+              "length" : 33
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "TooManySegments"
       }
     },
     {
       "key" : "éééééééééééééééééééééééééééééééééééééééé",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "éééééééééééééééééééééééééééééééé",
+              "length" : 80
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -468,7 +684,19 @@
     },
     {
       "key" : "Axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "Axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "length" : 71
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 0
@@ -476,7 +704,19 @@
     },
     {
       "key" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/A",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "length" : 72
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "SegmentTooLong",
         "segment" : 0
@@ -492,7 +732,19 @@
     },
     {
       "key" : "a/b/C/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-      "schema" : "TypeMismatch",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : {
+              "head" : "a/b/C/xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "length" : 71
+            },
+            "kind" : "PatternMismatch",
+            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+          }
+        }
+      },
       "outcome" : {
         "kind" : "InvalidSegment",
         "segment" : 2

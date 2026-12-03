@@ -214,10 +214,10 @@ impl MerkleEncodingReason {
 impl core::fmt::Display for MerkleEncodingReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
-            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0:?}, error: {a1:?})"),
-            Self::HeadShape { head: a0 } => write!(f, "HeadShape (head: {a0:?})"),
-            Self::HeadSize { head: a0, negative: a1, bits: a2 } => write!(f, "HeadSize (head: {a0:?}, negative: {a1}, bits: {a2})"),
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0})"),
+            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0}, error: {a1})"),
+            Self::HeadShape { head: a0 } => write!(f, "HeadShape (head: {a0})"),
+            Self::HeadSize { head: a0, negative: a1, bits: a2 } => write!(f, "HeadSize (head: {a0}, negative: {a1}, bits: {a2})"),
         }
     }
 }
@@ -397,9 +397,9 @@ impl core::fmt::Display for MerkleError {
         match self {
             Self::IndexOutOfRange { index: a0, size: a1 } => write!(f, "IndexOutOfRange (index: {a0}, size: {a1})"),
             Self::InvalidSizes { old_size: a0, new_size: a1 } => write!(f, "InvalidSizes (oldSize: {a0}, newSize: {a1})"),
-            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0:?})"),
+            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0})"),
             Self::RootMismatch { expected: a0, computed: a1 } => write!(f, "RootMismatch (expected: {a0}, computed: {a1})"),
-            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0:?})"),
+            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
             Self::TooLarge { limit: a0 } => write!(f, "TooLarge (limit: {a0})"),
         }
     }
@@ -690,8 +690,8 @@ impl MerkleProofReason {
 impl core::fmt::Display for MerkleProofReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::PathTooShort { proof: a0 } => write!(f, "PathTooShort (proof: {a0:?})"),
-            Self::PathTooLong { proof: a0 } => write!(f, "PathTooLong (proof: {a0:?})"),
+            Self::PathTooShort { proof: a0 } => write!(f, "PathTooShort (proof: {a0})"),
+            Self::PathTooLong { proof: a0 } => write!(f, "PathTooLong (proof: {a0})"),
             Self::EmptyOldTree => f.write_str("EmptyOldTree"),
             Self::EqualSizes => f.write_str("EqualSizes"),
             Self::EmptyPath => f.write_str("EmptyPath"),
@@ -965,8 +965,8 @@ impl PoseidonEncodingReason {
 impl core::fmt::Display for PoseidonEncodingReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
-            Self::Element { subject: a0, error: a1 } => write!(f, "Element (subject: {a0:?}, error: {a1:?})"),
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0})"),
+            Self::Element { subject: a0, error: a1 } => write!(f, "Element (subject: {a0}, error: {a1})"),
         }
     }
 }
@@ -1221,7 +1221,7 @@ impl core::fmt::Display for PoseidonMerkleError {
             Self::Position { position_bits: a0, depth: a1 } => write!(f, "Position (positionBits: {a0}, depth: {a1})"),
             Self::Depth { depth: a0 } => write!(f, "Depth (depth: {a0})"),
             Self::OccupiedPosition { position_bits: a0 } => write!(f, "OccupiedPosition (positionBits: {a0})"),
-            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0:?})"),
+            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
             Self::DepthMismatch { expected: a0, actual: a1 } => write!(f, "DepthMismatch (expected: {a0}, actual: {a1})"),
         }
     }
@@ -1390,7 +1390,7 @@ impl core::fmt::Display for TrieDigestSubject {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Root => f.write_str("Root"),
-            Self::Record { index: a0, field: a1 } => write!(f, "Record (index: {a0}, field: {a1:?})"),
+            Self::Record { index: a0, field: a1 } => write!(f, "Record (index: {a0}, field: {a1})"),
             Self::ValueHash { index: a0 } => write!(f, "ValueHash (index: {a0})"),
         }
     }
@@ -1539,8 +1539,8 @@ impl TrieEncodingReason {
 impl core::fmt::Display for TrieEncodingReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
-            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0:?}, error: {a1:?})"),
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0})"),
+            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0}, error: {a1})"),
             Self::SegmentLength { bits: a0, bytes: a1 } => write!(f, "SegmentLength (bits: {a0}, bytes: {a1})"),
             Self::SegmentPadding => f.write_str("SegmentPadding"),
             Self::BranchChildren => f.write_str("BranchChildren"),
@@ -1772,13 +1772,13 @@ impl TrieError {
 impl core::fmt::Display for TrieError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidKey { reason: a0 } => write!(f, "InvalidKey (reason: {a0:?})"),
+            Self::InvalidKey { reason: a0 } => write!(f, "InvalidKey (reason: {a0})"),
             Self::MissingNode { hash: a0 } => write!(f, "MissingNode (hash: {a0})"),
-            Self::InvalidNode { reason: a0 } => write!(f, "InvalidNode (reason: {a0:?})"),
-            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0:?})"),
+            Self::InvalidNode { reason: a0 } => write!(f, "InvalidNode (reason: {a0})"),
+            Self::InvalidProof { reason: a0 } => write!(f, "InvalidProof (reason: {a0})"),
             Self::RootMismatch { expected: a0, computed: a1 } => write!(f, "RootMismatch (expected: {a0}, computed: {a1})"),
-            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0:?})"),
-            Self::NotCovered { query: a0 } => write!(f, "NotCovered (query: {a0:?})"),
+            Self::Encoding { reason: a0 } => write!(f, "Encoding (reason: {a0})"),
+            Self::NotCovered { query: a0 } => write!(f, "NotCovered (query: {a0})"),
             Self::TooLarge { limit: a0 } => write!(f, "TooLarge (limit: {a0})"),
         }
     }
@@ -2131,7 +2131,7 @@ impl core::fmt::Display for TrieKeyReason {
             Self::VariableLength { max_bytes: a0, actual: a1 } => write!(f, "VariableLength (maxBytes: {a0}, actual: {a1})"),
             Self::FixedWidth { maximum: a0 } => write!(f, "FixedWidth (maximum: {a0})"),
             Self::VariableWidth { maximum: a0 } => write!(f, "VariableWidth (maximum: {a0})"),
-            Self::StoreMode { store: a0, trie: a1 } => write!(f, "StoreMode (store: {a0:?}, trie: {a1:?})"),
+            Self::StoreMode { store: a0, trie: a1 } => write!(f, "StoreMode (store: {a0}, trie: {a1})"),
             Self::KeyOrder => f.write_str("KeyOrder"),
         }
     }
@@ -2365,10 +2365,10 @@ impl TrieProofReason {
 impl core::fmt::Display for TrieProofReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::LeafEnd { bit: a0, mode: a1 } => write!(f, "LeafEnd (bit: {a0}, mode: {a1:?})"),
+            Self::LeafEnd { bit: a0, mode: a1 } => write!(f, "LeafEnd (bit: {a0}, mode: {a1})"),
             Self::BranchChildren => f.write_str("BranchChildren"),
-            Self::BranchValue { bit: a0, mode: a1 } => write!(f, "BranchValue (bit: {a0}, mode: {a1:?})"),
-            Self::BranchDepth { bit: a0, mode: a1 } => write!(f, "BranchDepth (bit: {a0}, mode: {a1:?})"),
+            Self::BranchValue { bit: a0, mode: a1 } => write!(f, "BranchValue (bit: {a0}, mode: {a1})"),
+            Self::BranchDepth { bit: a0, mode: a1 } => write!(f, "BranchDepth (bit: {a0}, mode: {a1})"),
             Self::IncompleteListing => f.write_str("IncompleteListing"),
         }
     }
@@ -2800,7 +2800,7 @@ impl VersionRefusal {
 impl core::fmt::Display for VersionRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Width { format: a0, maximum: a1 } => write!(f, "Width (format: {a0:?}, maximum: {a1})"),
+            Self::Width { format: a0, maximum: a1 } => write!(f, "Width (format: {a0}, maximum: {a1})"),
             Self::EncodedWidth { expected: a0, actual: a1 } => write!(f, "EncodedWidth (expected: {a0}, actual: {a1})"),
             Self::ValueRange { negative: a0, bits: a1, maximum: a2 } => write!(f, "ValueRange (negative: {a0}, bits: {a1}, maximum: {a2})"),
             Self::EncodedRange { bits: a0, maximum: a1 } => write!(f, "EncodedRange (bits: {a0}, maximum: {a1})"),
@@ -3050,21 +3050,21 @@ impl VersionedTrieError {
 impl core::fmt::Display for VersionedTrieError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Key { error: a0 } => write!(f, "Key (error: {a0:?})"),
-            Self::InvalidVersion { reason: a0 } => write!(f, "InvalidVersion (reason: {a0:?})"),
+            Self::Key { error: a0 } => write!(f, "Key (error: {a0})"),
+            Self::InvalidVersion { reason: a0 } => write!(f, "InvalidVersion (reason: {a0})"),
             Self::Empty => f.write_str("Empty"),
             Self::VersionNotIncreasing { head: a0, next: a1 } => write!(f, "VersionNotIncreasing (head: {a0}, next: {a1})"),
             Self::VersionConflict { expected: a0, actual: a1 } => write!(f, "VersionConflict (expected: {a0:?}, actual: {a1:?})"),
             Self::CommitRewrite { version: a0 } => write!(f, "CommitRewrite (version: {a0})"),
             Self::NotRetained { version: a0 } => write!(f, "NotRetained (version: {a0})"),
             Self::UnknownVersion { version: a0 } => write!(f, "UnknownVersion (version: {a0})"),
-            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => write!(f, "RootMismatch (component: {a0:?}, expected: {a1:?}, computed: {a2:?})"),
-            Self::NotCovered { query: a0 } => write!(f, "NotCovered (query: {a0:?})"),
-            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0:?})"),
-            Self::TooLarge { subject: a0, limit: a1 } => write!(f, "TooLarge (subject: {a0:?}, limit: {a1})"),
-            Self::TooDeep { subject: a0, depth: a1, limit: a2 } => write!(f, "TooDeep (subject: {a0:?}, depth: {a1}, limit: {a2})"),
-            Self::Store { error: a0 } => write!(f, "Store (error: {a0:?})"),
-            Self::Trie { error: a0 } => write!(f, "Trie (error: {a0:?})"),
+            Self::RootMismatch { component: a0, expected: a1, computed: a2 } => write!(f, "RootMismatch (component: {a0}, expected: {a1:?}, computed: {a2:?})"),
+            Self::NotCovered { query: a0 } => write!(f, "NotCovered (query: {a0})"),
+            Self::Malformed { reason: a0 } => write!(f, "Malformed (reason: {a0})"),
+            Self::TooLarge { subject: a0, limit: a1 } => write!(f, "TooLarge (subject: {a0}, limit: {a1})"),
+            Self::TooDeep { subject: a0, depth: a1, limit: a2 } => write!(f, "TooDeep (subject: {a0}, depth: {a1}, limit: {a2})"),
+            Self::Store { error: a0 } => write!(f, "Store (error: {a0})"),
+            Self::Trie { error: a0 } => write!(f, "Trie (error: {a0})"),
         }
     }
 }
@@ -3471,7 +3471,7 @@ impl core::fmt::Display for VtLimitSubject {
             Self::SnapshotChunk => f.write_str("SnapshotChunk"),
             Self::ValueCommitment => f.write_str("ValueCommitment"),
             Self::StateValue { key: a0 } => write!(f, "StateValue (key: {a0})"),
-            Self::SnapshotTotal { resource: a0 } => write!(f, "SnapshotTotal (resource: {a0:?})"),
+            Self::SnapshotTotal { resource: a0 } => write!(f, "SnapshotTotal (resource: {a0})"),
         }
     }
 }
@@ -3699,10 +3699,10 @@ impl VtMalformedReason {
 impl core::fmt::Display for VtMalformedReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
-            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0:?}, error: {a1:?})"),
-            Self::MissingProof { part: a0 } => write!(f, "MissingProof (part: {a0:?})"),
-            Self::WrongTopSlot { slot: a0 } => write!(f, "WrongTopSlot (slot: {a0:?})"),
+            Self::Value { cause: a0 } => write!(f, "Value (cause: {a0})"),
+            Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0}, error: {a1})"),
+            Self::MissingProof { part: a0 } => write!(f, "MissingProof (part: {a0})"),
+            Self::WrongTopSlot { slot: a0 } => write!(f, "WrongTopSlot (slot: {a0})"),
             Self::MissingVersion => f.write_str("MissingVersion"),
             Self::InvalidHeadHistory => f.write_str("InvalidHeadHistory"),
             Self::HistoricalProofForCurrent => f.write_str("HistoricalProofForCurrent"),
@@ -3716,7 +3716,7 @@ impl core::fmt::Display for VtMalformedReason {
             Self::AnswerAfterTarget { answer: a0, target: a1 } => write!(f, "AnswerAfterTarget (answer: {a0}, target: {a1})"),
             Self::WrongAsOfHistory { target: a0 } => write!(f, "WrongAsOfHistory (target: {a0})"),
             Self::NullUpsert { key: a0 } => write!(f, "NullUpsert (key: {a0})"),
-            Self::Snapshot { refusal: a0 } => write!(f, "Snapshot (refusal: {a0:?})"),
+            Self::Snapshot { refusal: a0 } => write!(f, "Snapshot (refusal: {a0})"),
         }
     }
 }
@@ -4123,7 +4123,7 @@ impl core::fmt::Display for VtProofQuery {
             Self::Key { key: a0 } => write!(f, "Key (key: {a0})"),
             Self::Namespace { namespace: a0 } => write!(f, "Namespace (namespace: {a0})"),
             Self::StateRange { from: a0, until: a1 } => write!(f, "StateRange (from: {a0}, until: {a1:?})"),
-            Self::TopSlot { slot: a0 } => write!(f, "TopSlot (slot: {a0:?})"),
+            Self::TopSlot { slot: a0 } => write!(f, "TopSlot (slot: {a0})"),
             Self::Version { version: a0 } => write!(f, "Version (version: {a0})"),
             Self::HistoryFromHead => f.write_str("HistoryFromHead"),
             Self::Versions { from: a0, until: a1 } => write!(f, "Versions (from: {a0}, until: {a1:?})"),
@@ -4464,7 +4464,7 @@ impl core::fmt::Display for VtSnapshotRefusal {
             Self::StateAfterHistory => f.write_str("StateAfterHistory"),
             Self::WrongHeadStateRoot => f.write_str("WrongHeadStateRoot"),
             Self::IncompleteHistory => f.write_str("IncompleteHistory"),
-            Self::ChunkSize { part: a0, actual: a1, maximum: a2 } => write!(f, "ChunkSize (part: {a0:?}, actual: {a1}, maximum: {a2})"),
+            Self::ChunkSize { part: a0, actual: a1, maximum: a2 } => write!(f, "ChunkSize (part: {a0}, actual: {a1}, maximum: {a2})"),
             Self::NullValue { key: a0 } => write!(f, "NullValue (key: {a0})"),
             Self::KeysOutOfOrder { previous: a0, next: a1 } => write!(f, "KeysOutOfOrder (previous: {a0}, next: {a1})"),
             Self::VersionsOutOfOrder { previous: a0, next: a1 } => write!(f, "VersionsOutOfOrder (previous: {a0}, next: {a1})"),

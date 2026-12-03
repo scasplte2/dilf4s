@@ -161,13 +161,13 @@ public sealed interface DecodeReason
   /**
    * Text that does not match the schema's pattern.
    *
-   * @param pattern the pattern, previewed
+   * @param pattern the profile's pattern
    * @param actual the text, previewed
    */
-  record PatternMismatch(Preview pattern, Preview actual) implements DecodeReason {
+  record PatternMismatch(ProfilePattern pattern, Preview actual) implements DecodeReason {
     @Override
     public String message() {
-      return Diagnostics.quoted(actual) + " does not match " + Diagnostics.brief(pattern);
+      return Diagnostics.quoted(actual) + " does not match " + pattern.wire();
     }
   }
 
@@ -339,7 +339,11 @@ public sealed interface DecodeReason
     /** A codec referring to itself without reading a container. */
     CIRCULAR_CODEC("circularCodec"),
     /** A codec without a decoder. */
-    NO_DECODER("noDecoder");
+    NO_DECODER("noDecoder"),
+    /** A codec without an encoder. */
+    NO_ENCODER("noEncoder"),
+    /** A hand-made encoder giving what is not a canonical value. */
+    ENCODED_NOT_A_VALUE("encodedNotAValue");
 
     private final String wire;
 

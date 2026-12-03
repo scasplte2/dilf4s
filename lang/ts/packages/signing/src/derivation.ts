@@ -6,7 +6,7 @@
  * extended keys and indices must be this package's own, of the scheme at hand.
  */
 import { err, models, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { mint, ownBytes, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, mint, ownBytes, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
@@ -20,7 +20,7 @@ import { INSPECT, secretBytes, signingKeyBytes, signingKeySchemeOf, verifyingKey
 import { secp256k1Ecdsa } from "./ecdsa.js";
 import { attempt } from "./internal/attempt.js";
 import { beToBig, bigToBE, bigToLE, concat, copy, leToBig, u32be, u32le } from "./internal/bytes.js";
-import { expected, expectedAt, NOT_A_NUMBER, NOT_A_STRING, readArray } from "./internal/check.js";
+import { readArray } from "./internal/check.js";
 import { decodeStrict, mulBase } from "./internal/edwards.js";
 import { extendedPublicKey } from "./ed25519.js";
 import { verifyingKeyOf } from "./scheme.js";
@@ -35,8 +35,8 @@ const HARDENED = 0x80000000;
 const INDEX = mint();
 let indexOf!: (i: number, hardened: boolean) => Result<ChildIndex, KeyRefusal>;
 
-/** `x` if it is a {@link ChildIndex} made here (a brand check: no Proxy trap or caller code runs). */
-const indexArg = (x: unknown): Result<ChildIndex, TypeMismatch> => (INDEX.has(x) ? ok(x as ChildIndex) : err(expected("a ChildIndex")));
+/** `x`, the argument at `position`, if it is a {@link ChildIndex} made here (a brand check: no Proxy trap or caller code runs). */
+const indexArg = (x: unknown, position: number): Result<ChildIndex, TypeMismatch> => (INDEX.has(x) ? ok(x as ChildIndex) : err(argumentType("childIndex", position)));
 
 /** A child index below 2^31; hardened indices are serialised with bit 31 set. */
 export class ChildIndex {
@@ -63,7 +63,7 @@ export class ChildIndex {
 
   static {
     indexOf = (i, hardened) => {
-      if (typeof (i as unknown) !== "number") return err(NOT_A_NUMBER);
+      if (typeof (i as unknown) !== "number") return err(argumentType("number", 0));
       return Number.isInteger(i) && i >= 0 && i < HARDENED ? ok(new ChildIndex(INTERNAL, i, hardened)) : err(invalid(`index ${String(i)} out of range`));
     };
   }
@@ -95,7 +95,7 @@ export const MAX_DEPTH = models.limits.PATH_MAX_DEPTH;
  * length; never by its text. A path that is not a string is a `TypeMismatch`, unread.
  */
 export function parsePath(path: string): Result<readonly ChildIndex[], InvalidPath | TypeMismatch> {
-  if (typeof (path as unknown) !== "string") return err(NOT_A_STRING);
+  if (typeof (path as unknown) !== "string") return err(argumentType("text", 0));
   if (path === "m") return ok([]);
   if (!path.startsWith("m/")) return err(refuse("missingMaster", "path must start with m"));
   const out: ChildIndex[] = [];
@@ -153,7 +153,7 @@ export class ExtendedKey<S extends SchemeName> {
 
   static {
     partsOf = <S extends SchemeName>(x: ExtendedKey<S>) => {
-      const secret = signingKeyBytes(x.key, x.key.scheme);
+      const secret = signingKeyBytes(x.key, x.key.scheme, 0);
       return { key: x.key, secret: secret.ok ? secret.value : new Uint8Array(0), chainCode: x.#chainCode };
     };
   }
@@ -163,10 +163,10 @@ export class ExtendedKey<S extends SchemeName> {
    * a `SigningKey` of this package's, or a chain code that is not a `Uint8Array`, is a `TypeMismatch`.
    */
   static of<S extends SchemeName>(key: SigningKey<S>, chainCode: Uint8Array): Result<ExtendedKey<S>, KeyRefusal> {
-    if (signingKeySchemeOf(key) === undefined) return err(expected("a SigningKey"));
+    if (signingKeySchemeOf(key) === undefined) return err(argumentType("signingKey", 0));
     // within its width: a longer one is refused uncopied
     const view = ownBytes(chainCode, 32);
-    if (view === undefined) return err(expected("a Uint8Array chain code"));
+    if (view === undefined) return err(argumentType("bytes", 1));
     return typeof view !== "number" && view.length === 32 ? ok(new ExtendedKey(INTERNAL, key, view)) : err(invalid(CHAIN_CODE));
   }
 
@@ -190,16 +190,16 @@ export class ExtendedKey<S extends SchemeName> {
 Object.freeze(ExtendedKey);
 Object.freeze(ExtendedKey.prototype);
 
-/** The parts of `x` if it is an `ExtendedKey` of this package's whose key is of `scheme`. */
+/** The parts of `x` if it is an `ExtendedKey` of this package's whose key is of `scheme`: every call takes it first. */
 function extendedArg<S extends SchemeName>(x: unknown, scheme: S): Result<Parts<S>, TypeMismatch> {
-  if (!EXTENDED.has(x)) return err(expected(`an ExtendedKey of ${scheme}`));
+  if (!EXTENDED.has(x)) return err(argumentType("extendedKey", 0));
   const parts = partsOf(x as ExtendedKey<S>);
-  return parts.key.scheme === scheme ? ok(parts) : err(expected(`an ExtendedKey of ${scheme}`));
+  return parts.key.scheme === scheme ? ok(parts) : err(argumentType("extendedKey", 0));
 }
 
-/** A caller's path: an array of `ChildIndex`es, read by index, each once. */
+/** A caller's path, argument 1 of every `derive`: an array of `ChildIndex`es, read by index, each once. */
 const pathArg = (path: unknown): Result<ChildIndex[], TypeMismatch> =>
-  readArray(path, "an array of ChildIndex", (i, n) => (INDEX.has(i) ? ok(i as ChildIndex) : err(expectedAt("a ChildIndex", n))));
+  readArray(path, "array", 1, (i, n) => (INDEX.has(i) ? ok(i as ChildIndex) : err(argumentType("childIndex", 1, n))));
 
 /** A public child: the verifying key and its chain code. */
 export interface PublicChild<S extends SchemeName> {
@@ -214,9 +214,10 @@ const hmac512 = (key: Uint8Array, data: Uint8Array): Uint8Array => hmac(sha512, 
  * Secret input: a `Secret` or a `Uint8Array` (copied through core's boundary), or a `TypeMismatch`. With `max` (a seed's
  * or a root's bound), longer input is refused as `too` words it, by its length, uncopied.
  */
+/** A seed, root secret or entropy: argument 0 of every call that takes one. */
 const secretArg = (x: unknown, max: number, too: string): Result<Uint8Array, KeyRefusal> => {
   const b = secretBytes(x, max);
-  if (b === undefined) return err(expected("a Uint8Array or a Secret"));
+  if (b === undefined) return err(argumentType("secret", 0));
   return typeof b === "number" ? err(invalid(too)) : ok(b);
 };
 const SEED_RANGE = "seed must be 16..64 bytes";
@@ -241,7 +242,7 @@ function foldPath<S extends SchemeName>(
 
 /** The parts of a key this package just derived (its own bytes). */
 function partsFrom<S extends SchemeName>(key: SigningKey<S>, chainCode: Uint8Array): Parts<S> {
-  const secret = signingKeyBytes(key, key.scheme);
+  const secret = signingKeyBytes(key, key.scheme, 0);
   return { key, secret: secret.ok ? secret.value : new Uint8Array(0), chainCode };
 }
 
@@ -250,7 +251,7 @@ function checkedChild<S extends SchemeName>(scheme: S, child: (k: Parts<S>, i: C
   return (parent: ExtendedKey<S>, index: ChildIndex): Result<ExtendedKey<S>, KeyRefusal> => {
     const p = extendedArg(parent, scheme);
     if (!p.ok) return p;
-    const i = indexArg(index);
+    const i = indexArg(index, 1);
     if (!i.ok) return i;
     const c = child(p.value, i.value);
     return c.ok ? ok(extended(c.value.key, c.value.chainCode)) : c;
@@ -322,11 +323,11 @@ function bip32Child(parent: Parts<"secp256k1-ECDSA">, index: ChildIndex): Result
 
 /** A soft public child's checked arguments: the key's own bytes, a 32-byte chain code (copied) and a soft index. */
 function publicChildArgs(scheme: SchemeName, key: unknown, chainCode: unknown, index: unknown): Result<readonly [Uint8Array, Uint8Array, ChildIndex], KeyRefusal> {
-  const k = verifyingKeyBytes(key, scheme);
+  const k = verifyingKeyBytes(key, scheme, 0);
   if (!k.ok) return k;
   const view = ownBytes(chainCode, 32);
-  if (view === undefined) return err(expected("a Uint8Array chain code"));
-  const i = indexArg(index);
+  if (view === undefined) return err(argumentType("bytes", 1));
+  const i = indexArg(index, 2);
   if (!i.ok) return i;
   if (i.value.hardened) return err(invalid("hardened children need the private key"));
   return typeof view !== "number" && view.length === 32 ? ok([k.value, Uint8Array.from(view), i.value]) : err(invalid(CHAIN_CODE));
@@ -411,7 +412,7 @@ export const icarus = Object.freeze({
     // PBKDF2's salt: entropy of any length is stretched
     const e = secretArg(entropy, UNBOUNDED, "");
     if (!e.ok) return e;
-    if (typeof (passphrase as unknown) !== "string") return err(NOT_A_STRING);
+    if (typeof (passphrase as unknown) !== "string") return err(argumentType("text", 1));
     return wellFormed(passphrase) ? foldPath(icarusRoot(pbkdf2(sha512, utf8ToBytes(passphrase), e.value, { c: 4096, dkLen: 96 })), [], icarusChild) : err(invalid("passphrase is not well-formed Unicode"));
   },
   /** A child; a parent or index not of this package's is a `TypeMismatch`. */

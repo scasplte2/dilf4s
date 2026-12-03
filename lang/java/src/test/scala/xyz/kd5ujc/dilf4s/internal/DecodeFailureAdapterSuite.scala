@@ -2,19 +2,21 @@ package xyz.kd5ujc.dilf4s.internal
 
 import java.math.BigInteger
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, DecodeReason, IntegerBound, Preview, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, DecodeReason, IntegerBound, Preview, TextPattern, ValueKind}
 import xyz.kd5ujc.dilf4s.error.{
   CanonicalError => JCanonical,
   DecodeFailure => JDecodeFailure,
   DecodeReason => JDecodeReason,
+  PathSegment => JPathSegment,
   Preview => JPreview,
+  ProfilePattern => JProfilePattern,
   SchemaReason => JSchema
 }
-import xyz.kd5ujc.models.codec_errors.{CodecMisuse, PreviewRefusal}
+import xyz.kd5ujc.models.codec_errors.{CodecMisuse, PathSegment, PreviewRefusal}
 
 import weaver.SimpleIOSuite
 
-/** A decoder's refusal reaches Java as its typed reason and its path's previews; only `message()` renders them. */
+/** A decoder's refusal reaches Java as its typed reason and its typed path; only `message()` renders them. */
 object DecodeFailureAdapterSuite extends SimpleIOSuite {
 
   private def preview(s: String): JPreview = new JPreview(s, s.length.toLong, false)
@@ -44,8 +46,8 @@ object DecodeFailureAdapterSuite extends SimpleIOSuite {
       DecodeReason.UnknownKeys(2, Preview.of("y"))               -> new JDecodeReason.UnknownKeys(2, preview("y")),
       DecodeReason.IntegerLiteral(1, 2)                          -> new JDecodeReason.IntegerLiteral(1, 2),
       DecodeReason.TextLiteral(Preview.of("a"), Preview.of("b")) -> new JDecodeReason.TextLiteral(preview("a"), preview("b")),
-      DecodeReason.PatternMismatch(Preview.of("[0-9a-f]*"), Preview.of("xyz")) ->
-      new JDecodeReason.PatternMismatch(preview("[0-9a-f]*"), preview("xyz")),
+      DecodeReason.PatternMismatch(TextPattern.Hex, Preview.of("xyz")) ->
+      new JDecodeReason.PatternMismatch(JProfilePattern.HEX, preview("xyz")),
       DecodeReason.UnknownTextAlternative(Preview.of("nope")) -> new JDecodeReason.UnknownTextAlternative(preview("nope")),
       DecodeReason.NoMapAlternative(3)                        -> new JDecodeReason.NoMapAlternative(3),
       DecodeReason.UnknownEnumInteger(Preview.of("hash-algorithm"), 8) ->
@@ -66,17 +68,24 @@ object DecodeFailureAdapterSuite extends SimpleIOSuite {
       .and(expect.same(causeFree.map(_.message), causeFree.map(f => Errors.canonicalDecodeFailure(f).message)))
   }
 
-  pureTest("a path keeps its key and index previews, outermost first, and renders as the reference's") {
+  pureTest("a path keeps its typed keys and indices, outermost first, and renders as the reference's") {
     val long = "k\"\\\n" + "x" * 40
-    val failure = DecodeFailure(List(Preview.of("proof"), Preview.of("[3]"), Preview.of(long)), DecodeReason.MissingKey(Preview.of(long)))
+    val failure =
+      DecodeFailure(
+        List(PathSegment.Key(Preview.of("proof")), PathSegment.Index(3), PathSegment.Key(Preview.of(long))),
+        DecodeReason.MissingKey(Preview.of(long))
+      )
     val longPreview = new JPreview("k\"\\\n" + "x" * 28, 44L, true)
     expect
       .same(
-        new JDecodeFailure(java.util.List.of(preview("proof"), preview("[3]"), longPreview), new JDecodeReason.MissingKey(longPreview)),
+        new JDecodeFailure(
+          java.util.List.of(new JPathSegment.Key(preview("proof")), new JPathSegment.Index(3), new JPathSegment.Key(longPreview)),
+          new JDecodeReason.MissingKey(longPreview)
+        ),
         Errors.canonicalDecodeFailure(failure)
       )
       .and(expect.same(failure.message, Errors.canonicalDecodeFailure(failure).message))
-      .and(expect.same(failure.at("outer").message, Errors.canonicalDecodeFailure(failure.at("outer")).message))
+      .and(expect.same(failure.atKey("outer").message, Errors.canonicalDecodeFailure(failure.atKey("outer")).message))
   }
 
   pureTest("every value kind, preview refusal and codec misuse mirrors the reference's, by name and in order") {

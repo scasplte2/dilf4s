@@ -10,22 +10,37 @@ export * as json from "./json.js";
 export * as models from "./generated/index.js";
 export { hashCommitment, valueCommitment, valueCommitmentWithin, BYTES_TAG, CBOR_TAG } from "./commitment.js";
 export type {
+  BuildError,
   CanonicalError,
   CanonicalErrorKind,
   CodecMisuse,
   DecodeFailure,
   DecodeReason,
   DecodeReasonKind,
+  DecodeRefusal,
+  EncodeError,
+  HostType,
+  IntegerBound,
+  JsonDecoderPath,
+  JsonDecoderReason,
+  JsonKind,
+  PathSegment,
   PreviewRefusal,
+  ProfilePattern,
   JsonSyntaxReason,
   NonCanonicalReason,
   NotJson,
   NumberBound,
+  NumberError,
+  RenderError,
+  SchemaReason,
+  SchemaReasonKind,
   TooLarge,
   TypeMismatch,
   UnsupportedItem,
+  ValueKind,
 } from "./error.js";
-export { describeFailure } from "./error.js";
+export { describeFailure, describePath, describeSchemaReason, refusalOf } from "./error.js";
 export {
   blockSize,
   contentHash,

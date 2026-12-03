@@ -19,9 +19,11 @@ reference's, and the shared vectors in `shared/vectors` hold for it as they do f
   range, a width, a depth) between the two, so they read no element before them: `Merkle.inclusionProof`, `consistencyProof`, `verifyInclusion` and `verifyConsistency`;
   `Poseidon.hash`, `verifyInclusion`, `verifyAbsence`, `treeRoot` and `treeProof`; `VersionedTrie.verifyVersions`;
   `Bip39.wordList`
-  (`docs/specs/conformance.md` section 4). `CanonicalError.TypeMismatch` holds a `Mismatch`: a null argument, a zero denominator (`Value.number`), or
-  the reference's typed `SchemaReason` (a scale bound outside `0..Json.MAX_SCALE`). A null value to render is
-  `RenderError.Canonical` holding that `TypeMismatch`.
+  (`docs/specs/conformance.md` section 4). `CanonicalError.TypeMismatch` holds a `SchemaReason`, named and shaped as the
+  schema's `schema-reason`: the reference's typed refusal (a scale bound outside `0..Json.MAX_SCALE`, a size, a range, a
+  pattern), or a null argument by its role (`SchemaReason.NullArgument`). A null value to render is
+  `RenderError.Canonical` holding that `TypeMismatch`; `Value.number` refuses as `NumberError` (`DivisionByZero` for a
+  zero denominator).
 - **Records** for data, **sealed interfaces** for choices, `Optional` for absence, unmodifiable `List`s and `Map`s.
 - **Arrays are copied** at the boundary in both directions: changing an array you passed or got changes nothing.
 - **No Scala type** in any public signature (a test scans the API by reflection). The conversions from the reference's

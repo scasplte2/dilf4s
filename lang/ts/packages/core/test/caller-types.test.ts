@@ -4,13 +4,47 @@ import { Worker } from "node:worker_threads";
 
 import { describe, expect, it } from "vitest";
 
-import { bitLength, BoolValue, BytesValue, cbor, codec, decodeUtf8, describeFailure, equals, hashCommitment, inspect, IntValue, json, MapValue, Preview, RationalValue, TextValue, utf8Length, Value, valueCommitment, valueCommitmentWithin } from "../src/index.js";
+import {
+  bitLength,
+  BoolValue,
+  BytesValue,
+  cbor,
+  codec,
+  decodeUtf8,
+  describeFailure,
+  equals,
+  hashCommitment,
+  inspect,
+  IntValue,
+  json,
+  MapValue,
+  Preview,
+  RationalValue,
+  TextValue,
+  utf8Length,
+  Value,
+  valueCommitment,
+  valueCommitmentWithin,
+  type CodecMisuse,
+  type HostType,
+  type PathSegment,
+  type SchemaReason,
+} from "../src/index.js";
 import { bytesView, gcdSteps, NOT_A_VALUE } from "../src/value.js";
 import { expectOk, int } from "./vectors.js";
 
 /** What a JavaScript caller, or a cast, can pass past the types. */
 const bad = (x: unknown): never => x as never;
-const mismatch = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
+const mismatch = (reason: SchemaReason): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
+/** The refusal of the argument at `position` (and its `element`) that is not `expected`. */
+const argument = (expected: HostType, position: number, element?: number): unknown =>
+  mismatch(element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element });
+/** The refusal of a part of a typed value an encoder walks that is not `expected`. */
+const valueType = (expected: HostType): unknown => mismatch({ kind: "ValueType", expected });
+/** A codec's misuse, the encode side. */
+const encodeMisused = (misuse: CodecMisuse): unknown => mismatch({ kind: "Misuse", misuse });
+/** A path step to the map key `key`. */
+const key = (k: string): PathSegment => ({ kind: "Key", key: Preview.of(k) });
 /** A codec's misuse, the decode side of a schema or argument of the wrong type. */
 const misused = (misuse: string): unknown => ({ ok: false, error: { path: [], reason: { kind: "Misuse", misuse } } });
 /** A decode reason, valid wherever a failure's other parts are under test. */
@@ -26,22 +60,23 @@ describe("what a caller passes past the types is refused, never thrown on or mis
     expect(v.kind === "bytes" && [...v.bytes]).toEqual([1, 2]);
     expect(expectOk(codec.bytes.encode(Buffer.from([3])), "a Buffer").kind).toBe("bytes");
     const claims = { [Symbol.toStringTag]: "Uint8Array", length: 2, 0: 1, 1: 2 };
-    expect(codec.bytes.encode(bad(claims))).toEqual(mismatch("expected a Uint8Array"));
-    expect(codec.bytes.encode(bad(new DataView(new ArrayBuffer(2))))).toEqual(mismatch("expected a Uint8Array"));
-    expect(codec.bytes.encode(bad(new Uint16Array(2)))).toEqual(mismatch("expected a Uint8Array"));
+    expect(codec.bytes.encode(bad(claims))).toStrictEqual(valueType("bytes"));
+    expect(codec.bytes.encode(bad(new DataView(new ArrayBuffer(2))))).toStrictEqual(valueType("bytes"));
+    expect(codec.bytes.encode(bad(new Uint16Array(2)))).toStrictEqual(valueType("bytes"));
     const record = codec.record<{ readonly a: bigint }>({ a: codec.required("a", codec.uint) });
     const cbor = expectOk(codec.toCbor(record, { a: 1n }), "encodes");
     const foreignCbor = runInNewContext(`new Uint8Array([${cbor.join(",")}])`) as Uint8Array;
     expect(expectOk(codec.fromCbor(record, foreignCbor), "another realm's CBOR")).toEqual({ a: 1n });
     for (const x of [null, "a1", [161, 97, 97, 1]]) {
-      expect(codec.fromCbor(record, bad(x)), JSON.stringify(x)).toEqual({ ok: false, error: { kind: "Canonical", error: { kind: "TypeMismatch", reason: "expected a Uint8Array" } } });
+      // the bytes are fromCbor's argument 1, as the refusal names them, never cbor.decode's argument 0
+      expect(codec.fromCbor(record, bad(x)), JSON.stringify(x)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 1 } } } });
     }
   });
 
   it("an object borrowing a value's prototype, or a Proxy of a value, is not a value, and no trap runs", () => {
     const borrowed: unknown = Object.create(IntValue.prototype);
-    expect(codec.any.encode(bad(borrowed))).toEqual(mismatch("expected a canonical value"));
-    expect(json.renderWithin(bad(borrowed), 100)).toEqual(mismatch("expected a canonical value"));
+    expect(codec.any.encode(bad(borrowed))).toStrictEqual(valueType("value"));
+    expect(json.renderWithin(bad(borrowed), 100)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "value", position: 0 } } } });
     const traps: string[] = [];
     const logAll = new Proxy(
       {},
@@ -53,7 +88,7 @@ describe("what a caller passes past the types is refused, never thrown on or mis
       },
     );
     const proxy: unknown = new Proxy(int(5n), logAll);
-    expect(codec.any.encode(bad(proxy))).toEqual(mismatch("expected a canonical value"));
+    expect(codec.any.encode(bad(proxy))).toStrictEqual(valueType("value"));
     expect(codec.uint.decode(bad(proxy))).toEqual(misused("notAValue"));
     expect(traps).toEqual([]);
     // a real value still is one
@@ -73,8 +108,10 @@ describe("what a caller passes past the types is refused, never thrown on or mis
       [valueOf, 2n],
       [1n, valueOf],
     ] as const) {
-      expect(Value.number(bad(n), bad(d)), `${String(n)}/${String(d)}`).toEqual(mismatch("expected a bigint"));
-      expect(RationalValue.number(bad(n), bad(d)), `${String(n)}/${String(d)}`).toEqual(mismatch("expected a bigint"));
+      // the numerator first, then the denominator, each by its position
+      const refused = argument("integer", typeof n === "bigint" ? 1 : 0);
+      expect(Value.number(bad(n), bad(d)), `${String(n)}/${String(d)}`).toStrictEqual(refused);
+      expect(RationalValue.number(bad(n), bad(d)), `${String(n)}/${String(d)}`).toStrictEqual(refused);
     }
     expect(Value.number(1n, 0n)).toEqual({ ok: false, error: { kind: "DivisionByZero" } });
     expect(RationalValue.of(bad(1), bad(2))).toBeUndefined();
@@ -95,9 +132,9 @@ describe("what a caller passes past the types is refused, never thrown on or mis
   it("a decimal's scale with no integer value, or a part of the wrong type, is refused, a negative scale multiplies, and nothing throws", { timeout: 5_000 }, () => {
     const intTooWide = { ok: false, error: { kind: "IntegerTooWide", limit: 33219 } };
     for (const scale of [Number.NaN, 0.5, -0.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1n, "1", null]) {
-      expect(RationalValue.decimal(5n, bad(scale)), String(scale)).toEqual(mismatch("the scale is not an integer"));
+      expect(RationalValue.decimal(5n, bad(scale)), String(scale)).toStrictEqual(argument("wholeNumber", 1));
     }
-    for (const unscaled of [5, "5", null, 5.5]) expect(RationalValue.decimal(bad(unscaled), 1), String(unscaled)).toEqual(mismatch("expected a bigint"));
+    for (const unscaled of [5, "5", null, 5.5]) expect(RationalValue.decimal(bad(unscaled), 1), String(unscaled)).toStrictEqual(argument("integer", 0));
     const fifty = expectOk(RationalValue.decimal(5n, -1), "5 * 10");
     expect(fifty.kind === "int" && fifty.value).toBe(50n);
     expect(RationalValue.decimal(5n, -10_000)).toEqual(intTooWide);
@@ -110,30 +147,41 @@ describe("what a caller passes past the types is refused, never thrown on or mis
     const fakeInt: unknown = Reflect.construct(IntValue as unknown as new (...args: unknown[]) => object, [Symbol("canonical value"), 5, 3]);
     const fakeMap: unknown = Reflect.construct(MapValue as unknown as new (...args: unknown[]) => object, [Symbol("canonical value"), [], 1, 1n]);
     for (const fake of [fakeInt, fakeMap]) {
-      expect(codec.any.encode(bad(fake))).toEqual(mismatch("expected a canonical value"));
+      expect(codec.any.encode(bad(fake))).toStrictEqual(valueType("value"));
       expect(codec.uint.decode(bad(fake))).toEqual(misused("notAValue"));
-      expect(json.renderWithin(bad(fake), 100)).toEqual(mismatch("expected a canonical value"));
+      expect(json.renderWithin(bad(fake), 100)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "value", position: 0 } } } });
     }
   });
 
   it("text and JSON entry points refuse what is not text, and a scale bound that is not an integer from 0 to the spec's", { timeout: 5_000 }, () => {
-    expect(Value.text(bad(5))).toEqual(mismatch("expected a string"));
-    for (const x of [null, 5, undefined]) expect(json.parse(bad(x)), String(x)).toEqual(mismatch("the JSON text is not a string"));
-    for (const scale of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY, json.DEFAULT_MAX_SCALE + 1, Number.MAX_SAFE_INTEGER]) {
-      expect(json.parse("1.5", scale), String(scale)).toEqual(mismatch(`the scale bound is not an integer from 0 to ${json.DEFAULT_MAX_SCALE.toString()}`));
+    expect(Value.text(bad(5))).toStrictEqual(argument("text", 0));
+    for (const x of [null, 5, undefined]) expect(json.parse(bad(x)), String(x)).toStrictEqual(argument("text", 0));
+    // a scale bound with no integer value is not of its host type; an integer outside the range is ScaleBound, saturated
+    for (const scale of [Number.NaN, 1.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "1", 1n, null]) {
+      expect(json.parse("1.5", bad(scale)), String(scale)).toStrictEqual(argument("wholeNumber", 1));
+    }
+    const maximum = json.DEFAULT_MAX_SCALE;
+    for (const [scale, actual] of [
+      [-1, -1],
+      [maximum + 1, maximum + 1],
+      [-(2 ** 40), -2147483648],
+      [Number.MAX_SAFE_INTEGER, 2147483647],
+    ] as const) {
+      expect(json.parse("1.5", scale), String(scale)).toStrictEqual(mismatch({ kind: "ScaleBound", actual, maximum }));
     }
     expect(expectOk(json.parse("1.5", 1), "within the bound").kind).toBe("rational");
     expect(json.parse("1.5", json.DEFAULT_MAX_SCALE).ok, "the spec's bound itself is a bound").toBe(true);
     const record = codec.record<{ readonly a: bigint }>({ a: codec.required("a", codec.uint) });
-    expect(codec.fromJson(record, bad(5))).toEqual({ ok: false, error: { kind: "Canonical", error: { kind: "TypeMismatch", reason: "the JSON text is not a string" } } });
+    // the text is fromJson's argument 1, as the refusal names it, never json.parse's argument 0
+    expect(codec.fromJson(record, bad(5))).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "text", position: 1 } } } });
   });
 });
 
 describe("the constructors refuse a value of the wrong type, never reading it as another type", () => {
   it("an integer is a bigint: a number, however integral, is refused, not kept as a number", () => {
     for (const x of [5, 5.5, 2 ** 53, "5", true, null, undefined, {}, { valueOf: () => 5n }]) {
-      expect(Value.int(bad(x)), label(x)).toEqual(mismatch("expected a bigint"));
-      expect(IntValue.of(bad(x)), label(x)).toEqual(mismatch("expected a bigint"));
+      expect(Value.int(bad(x)), label(x)).toStrictEqual(argument("integer", 0));
+      expect(IntValue.of(bad(x)), label(x)).toStrictEqual(argument("integer", 0));
     }
     const five = expectOk(Value.int(5n), "5n");
     expect(typeof five.value).toBe("bigint");
@@ -141,8 +189,8 @@ describe("the constructors refuse a value of the wrong type, never reading it as
 
   it("a boolean is a boolean: a truthy or falsy value is refused, not read as a condition", () => {
     for (const x of [1, 0, "true", "", null, undefined, {}, new Boolean(true)]) {
-      expect(Value.bool(bad(x)), label(x)).toEqual(mismatch("expected a boolean"));
-      expect(BoolValue.of(bad(x)), label(x)).toEqual(mismatch("expected a boolean"));
+      expect(Value.bool(bad(x)), label(x)).toStrictEqual(argument("boolean", 0));
+      expect(BoolValue.of(bad(x)), label(x)).toStrictEqual(argument("boolean", 0));
     }
     expect(expectOk(Value.bool(false), "false")).toBe(BoolValue.false);
     expect(expectOk(BoolValue.of(true), "true")).toBe(BoolValue.true);
@@ -151,8 +199,8 @@ describe("the constructors refuse a value of the wrong type, never reading it as
   it("bytes are a Uint8Array, from any realm: a string, a number or an array-like is refused, not copied as zeros or nothing", () => {
     const claims = { [Symbol.toStringTag]: "Uint8Array", length: 2, 0: 1, 1: 2 };
     for (const x of ["ab", 5, [1, 2], { length: 2 }, claims, null, undefined, new Uint16Array(2), new DataView(new ArrayBuffer(2)), new ArrayBuffer(2)]) {
-      expect(Value.bytes(bad(x)), label(x)).toEqual(mismatch("expected a Uint8Array"));
-      expect(BytesValue.of(bad(x)), label(x)).toEqual(mismatch("expected a Uint8Array"));
+      expect(Value.bytes(bad(x)), label(x)).toStrictEqual(argument("bytes", 0));
+      expect(BytesValue.of(bad(x)), label(x)).toStrictEqual(argument("bytes", 0));
     }
     const foreign = runInNewContext("new Uint8Array([1, 2])") as Uint8Array;
     expect([...expectOk(Value.bytes(foreign), "another realm's Uint8Array").bytes]).toEqual([1, 2]);
@@ -161,8 +209,8 @@ describe("the constructors refuse a value of the wrong type, never reading it as
 
   it("text is a string, through TextValue.of as through Value.text", () => {
     for (const x of [5, null, undefined, {}, ["a"], Symbol("a")]) {
-      expect(Value.text(bad(x)), label(x)).toEqual(mismatch("expected a string"));
-      expect(TextValue.of(bad(x)), label(x)).toEqual(mismatch("expected a string"));
+      expect(Value.text(bad(x)), label(x)).toStrictEqual(argument("text", 0));
+      expect(TextValue.of(bad(x)), label(x)).toStrictEqual(argument("text", 0));
     }
     expect(TextValue.of("\uD800")).toEqual({ ok: false, error: { kind: "UnpairedSurrogate" } });
   });
@@ -174,14 +222,29 @@ describe("a Proxy of an array reporting a length no array has is refused, never 
     for (const length of [Number.POSITIVE_INFINITY, 2 ** 53, 1.5, -1]) {
       const proxy = (item: unknown): never =>
         bad(new Proxy([], { get: (t, name) => (name === "length" ? length : typeof name === "string" && /^[0-9]+$/.test(name) ? item : (Reflect.get(t, name) as unknown)) }));
-      expect(Value.array(proxy(one)), String(length)).toEqual(mismatch("expected an array"));
-      expect(codec.vector(codec.uint, 0, null).encode(proxy(1n)), String(length)).toEqual(mismatch("expected an array"));
-      expect(describeFailure(bad({ path: proxy(Preview.of("a")), reason: R })), String(length)).toBe("<not a decode failure>");
-      expect(hashCommitment("SHA-256", proxy(Uint8Array.of(1)), one), String(length)).toEqual(mismatch("expected an array of Uint8Arrays"));
+      expect(Value.array(proxy(one)), String(length)).toStrictEqual(argument("array", 0));
+      expect(codec.vector(codec.uint, 0, null).encode(proxy(1n)), String(length)).toStrictEqual(valueType("array"));
+      expect(describeFailure(bad({ path: proxy(key("a")), reason: R })), String(length)).toBe("<not a decode failure>");
+      expect(hashCommitment("SHA-256", proxy(Uint8Array.of(1)), one), String(length)).toStrictEqual(argument("array", 1));
       // a Proxy of an array walks as an array: its length is read each step, and refused when no array has it
       const entries = new Proxy([["a", one]], { get: (t, name) => (name === "length" ? length : (Reflect.get(t, name) as unknown)) });
-      expect(Value.map(bad(entries)), String(length)).toEqual(mismatch("expected an iterable of [key, value] entries"));
+      expect(Value.map(bad(entries)), String(length)).toStrictEqual(argument("iterable", 0));
     }
+  });
+
+  it("hashCommitment's prefix is told from its refusal by the Result's tag, never by a property an array may inherit", () => {
+    const one = int(1n);
+    const expected = expectOk(hashCommitment("SHA-256", [], one), "an empty prefix");
+    const proto = Array.prototype as unknown as { kind?: unknown };
+    proto.kind = "TypeMismatch";
+    try {
+      expect(hashCommitment("SHA-256", [], one), "an empty prefix, Array.prototype.kind set").toStrictEqual({ ok: true, value: expected });
+      expect(hashCommitment("SHA-256", [Uint8Array.of(1)], one).ok, "a prefix of one part").toBe(true);
+      expect(hashCommitment("SHA-256", [Uint8Array.of(1), bad("x")], one), "a part that is no bytes").toStrictEqual(argument("bytes", 1, 1));
+    } finally {
+      delete proto.kind;
+    }
+    expect("kind" in [], "restored").toBe(false);
   });
 });
 
@@ -189,15 +252,15 @@ describe("an array's items and a map's entries are checked in the pass that read
   const one = int(1n);
 
   it("an array is an array, and each item a value, found at its index", () => {
-    for (const x of ["ab", 5, null, undefined, { length: 1, 0: one }, new Set([one])]) expect(Value.array(bad(x)), label(x)).toEqual(mismatch("expected an array"));
-    expect(Value.array(bad([one, 5]))).toEqual(mismatch("expected a canonical value at index 1"));
+    for (const x of ["ab", 5, null, undefined, { length: 1, 0: one }, new Set([one])]) expect(Value.array(bad(x)), label(x)).toStrictEqual(argument("array", 0));
+    expect(Value.array(bad([one, 5]))).toStrictEqual(argument("value", 0, 1));
     const holey: unknown[] = [one];
     holey[2] = one;
-    expect(Value.array(bad(holey))).toEqual(mismatch("expected a canonical value at index 1"));
-    expect(Value.array(bad([Object.create(IntValue.prototype)]))).toEqual(mismatch("expected a canonical value at index 0"));
+    expect(Value.array(bad(holey))).toStrictEqual(argument("value", 0, 1));
+    expect(Value.array(bad([Object.create(IntValue.prototype)]))).toStrictEqual(argument("value", 0, 0));
     const traps: string[] = [];
     const proxy: unknown = new Proxy(one, { get: (_t, name) => traps.push(String(name)) });
-    expect(Value.array(bad([one, proxy]))).toEqual(mismatch("expected a canonical value at index 1"));
+    expect(Value.array(bad([one, proxy]))).toStrictEqual(argument("value", 0, 1));
     expect(traps, "a Proxy of a value is not one, and none of its traps runs").toEqual([]);
     const ok = expectOk(Value.array([one, one]), "two values");
     expect(ok.items).toEqual([one, one]);
@@ -212,35 +275,34 @@ describe("an array's items and a map's entries are checked in the pass that read
         return Reflect.get(t, name, receiver) as unknown;
       },
     });
-    expect(Value.array(bad(watched))).toEqual(mismatch("expected a canonical value at index 2"));
+    expect(Value.array(bad(watched))).toStrictEqual(argument("value", 0, 2));
     expect(reads).toEqual(["length", "0", "1", "2"]);
     reads.length = 0;
     items[2] = one;
     expect(expectOk(Value.array(bad(watched)), "four values").length).toBe(4);
     expect(reads, "n + 1 reads for n items").toEqual(["length", "0", "1", "2", "3"]);
     const notALength = new Proxy([one], { get: (t, name) => (name === "length" ? Symbol("length") : (Reflect.get(t, name) as unknown)) });
-    expect(Value.array(bad(notALength))).toEqual(mismatch("expected an array"));
+    expect(Value.array(bad(notALength))).toStrictEqual(argument("array", 0));
   });
 
   it("a map's entries are an iterable of [string, value] arrays, each checked as it is read", () => {
-    for (const x of [5, "ab", null, undefined]) expect(Value.map(bad(x)), label(x)).toEqual(mismatch("expected an iterable of [key, value] entries"));
+    for (const x of [5, "ab", null, undefined]) expect(Value.map(bad(x)), label(x)).toStrictEqual(argument("iterable", 0));
     // an array is read through its own iterator when it has one, as for...of reads it
     const own = Object.assign([["a", one]], { [Symbol.iterator]: () => [["b", one]][Symbol.iterator]() });
     expect(expectOk(Value.map(bad(own)), "an array with its own iterator").keys()).toEqual(["b"]);
     // a function with an iterator is iterable, as for...of and Iterable<T> accept it
     const fn = Object.assign(() => undefined, { [Symbol.iterator]: () => [["a", one]][Symbol.iterator]() });
     expect(expectOk(Value.map(bad(fn)), "an iterable function").keys()).toEqual(["a"]);
-    const notOpened = "expected an iterable (its Symbol.iterator, iterator or next is not of the protocol's type)";
     for (const x of [{}, { [Symbol.iterator]: 5 }, { [Symbol.iterator]: () => 5 }, { [Symbol.iterator]: () => ({ next: 5 }) }]) {
-      expect(Value.map(bad(x))).toEqual(mismatch(notOpened));
+      expect(Value.map(bad(x))).toStrictEqual(argument("iterable", 0));
     }
     const notAResult = { [Symbol.iterator]: () => ({ next: () => 7 }) };
-    expect(Value.map(bad(notAResult))).toEqual(mismatch("an iterator's next() gave a result that is not an object"));
-    expect(Value.map(bad([["a", one], 5]))).toEqual(mismatch("expected a [key, value] array at index 1"));
-    expect(Value.map(bad([["a", one], new Set(["b", one])]))).toEqual(mismatch("expected a [key, value] array at index 1"));
-    expect(Value.map(bad([[1, one]]))).toEqual(mismatch("expected a string key at index 0"));
-    expect(Value.map(bad([["a", 1n]]))).toEqual(mismatch("expected a canonical value at index 0"));
-    expect(Value.map(bad([["a", undefined]]))).toEqual(mismatch("expected a canonical value at index 0"));
+    expect(Value.map(bad(notAResult))).toStrictEqual(argument("iteratorResult", 0));
+    expect(Value.map(bad([["a", one], 5]))).toStrictEqual(argument("mapEntry", 0, 1));
+    expect(Value.map(bad([["a", one], new Set(["b", one])]))).toStrictEqual(argument("mapEntry", 0, 1));
+    expect(Value.map(bad([[1, one]]))).toStrictEqual(argument("text", 0, 0));
+    expect(Value.map(bad([["a", 1n]]))).toStrictEqual(argument("value", 0, 0));
+    expect(Value.map(bad([["a", undefined]]))).toStrictEqual(argument("value", 0, 0));
     const m = expectOk(Value.map(new Map<string, Value>([["a", one], ["b", Value.null]])), "a Map");
     expect(m.keys(), "a null value is dropped").toEqual(["a"]);
   });
@@ -274,7 +336,7 @@ describe("an array's items and a map's entries are checked in the pass that read
         log.push("closed");
       }
     }
-    expect(Value.map(bad(entries([["a", one], ["b", 5]])))).toEqual(mismatch("expected a canonical value at index 1"));
+    expect(Value.map(bad(entries([["a", one], ["b", 5]])))).toStrictEqual(argument("value", 0, 1));
     expect(log, "refused entry").toEqual(["closed"]);
     log.length = 0;
     expect(Value.map(bad(entries([["a", one], ["a", one]])))).toEqual({ ok: false, error: { kind: "DuplicateKey", key: expect.anything() as unknown } });
@@ -295,7 +357,7 @@ describe("an array's items and a map's entries are checked in the pass that read
     const throwingNext = { [Symbol.iterator]: () => ({ next: () => { throw new Error("next threw"); }, return: () => closes.push("return") }) };
     expect(() => Value.map(bad(throwingNext))).toThrow("next threw");
     const sevens = { [Symbol.iterator]: () => ({ next: () => 7, return: () => closes.push("return") }) };
-    expect(Value.map(bad(sevens))).toEqual(mismatch("an iterator's next() gave a result that is not an object"));
+    expect(Value.map(bad(sevens))).toStrictEqual(argument("iteratorResult", 0));
     expect(closes).toEqual([]);
   });
 });
@@ -312,7 +374,7 @@ describe("bytes are read through the array's own slots, never its overridable pr
       const v = expectOk(Value.bytes(liar), "a lying length");
       expect([...v.bytes], `liar ${i.toString()}`).toEqual([1, 2]);
       expect(v.length).toBe(2);
-      expect(codec.sizedBytes(32, 32).encode(liar), `liar ${i.toString()}`).toEqual(mismatch("byte string of 2 bytes outside the schema size"));
+      expect(codec.sizedBytes(32, 32).encode(liar), `liar ${i.toString()}`).toStrictEqual(mismatch({ kind: "ByteLength", actual: 2, lower: 32, upper: 32 }));
     }
     const record = codec.record<{ readonly a: Uint8Array }>({ a: codec.required("a", codec.sizedBytes(1, 1)) });
     for (const [i, liar] of liars([0x41, 0x07]).entries()) {
@@ -334,8 +396,8 @@ describe("bytes are read through the array's own slots, never its overridable pr
   });
 
   it("cbor.decode refuses what is not bytes, and a depth limit that is not a number", () => {
-    for (const x of ["ab", null, undefined, [0x01], { length: 1, 0: 1 }]) expect(cbor.decode(bad(x)), label(x)).toEqual(mismatch("expected a Uint8Array"));
-    for (const depth of ["1", Number.NaN, 1n, null]) expect(cbor.decode(Uint8Array.of(0x80), bad(depth)), label(depth)).toEqual(mismatch("the depth limit is not a number"));
+    for (const x of ["ab", null, undefined, [0x01], { length: 1, 0: 1 }]) expect(cbor.decode(bad(x)), label(x)).toStrictEqual(argument("bytes", 0));
+    for (const depth of ["1", Number.NaN, 1n, null]) expect(cbor.decode(Uint8Array.of(0x80), bad(depth)), label(depth)).toStrictEqual(argument("number", 1));
     expect(expectOk(cbor.decode(Uint8Array.of(0x80), Number.POSITIVE_INFINITY), "an unbounded limit is the largest").kind).toBe("array");
   });
 
@@ -361,7 +423,7 @@ describe("a decimal is of a rational this package made", () => {
     expect(json.decimal(bad(third))).toEqual({ ok: false, error: { kind: "NotJsonRepresentable", what: "non-terminating rational" } });
     const lookalike = { kind: "rational", numerator: 1n, denominator: 4n };
     for (const x of [5, null, undefined, "0.25", lookalike, Object.create(RationalValue.prototype), int(1n)]) {
-      expect(json.decimal(bad(x)), label(x)).toEqual(mismatch("expected a RationalValue"));
+      expect(json.decimal(bad(x)), label(x)).toStrictEqual(argument("rational", 0));
     }
   });
 });
@@ -369,30 +431,31 @@ describe("a decimal is of a rational this package made", () => {
 describe("the encoding and commitment entry points refuse what is not a value, or a limit that is not a number", () => {
   const v = int(5n);
   const b = expectOk(Value.bytes(Uint8Array.of(1, 2)), "bytes");
-  const notAValue = mismatch("expected a canonical value");
-  const notALimit = mismatch("the byte limit is not a number");
+  const notAValue = argument("value", 0);
+  const notALimit = argument("number", 1);
 
   it("a value that is not one is refused before it is read, by every entry point that encodes", () => {
     const traps: string[] = [];
     const proxy: unknown = new Proxy(v, { get: (_t, name) => traps.push(String(name)) });
     const fake: unknown = Reflect.construct(IntValue as unknown as new (...args: unknown[]) => object, [Symbol("canonical value"), 5, 3]);
     for (const x of [5, 5n, null, undefined, "a", { kind: "int", value: 5n, weight: 1n, depth: 0 }, Object.create(IntValue.prototype), proxy, fake]) {
-      expect(cbor.encode(bad(x)), label(x)).toEqual(notAValue);
-      expect(cbor.encodeWithin(bad(x), 100), label(x)).toEqual(notAValue);
-      expect(cbor.encodedLengthWithin(bad(x), 100), label(x)).toEqual(notAValue);
-      expect(valueCommitment(bad(x)), label(x)).toEqual(notAValue);
-      expect(valueCommitmentWithin(bad(x), 100), label(x)).toEqual(notAValue);
-      expect(hashCommitment("SHA-256", [], bad(x)), label(x)).toEqual(notAValue);
+      expect(cbor.encode(bad(x)), label(x)).toStrictEqual(notAValue);
+      expect(cbor.encodeWithin(bad(x), 100), label(x)).toStrictEqual(notAValue);
+      expect(cbor.encodedLengthWithin(bad(x), 100), label(x)).toStrictEqual(notAValue);
+      expect(valueCommitment(bad(x)), label(x)).toStrictEqual(notAValue);
+      expect(valueCommitmentWithin(bad(x), 100), label(x)).toStrictEqual(notAValue);
+      // the value is hashCommitment's third argument
+      expect(hashCommitment("SHA-256", [], bad(x)), label(x)).toStrictEqual(argument("value", 2));
     }
     expect(traps, "a Proxy of a value is not one, and none of its traps runs").toEqual([]);
   });
 
   it("a byte limit that is not a number is refused, for a byte string's commitment too; an odd number is still a limit", () => {
     for (const limit of ["100", 100n, null, undefined, {}, [100]]) {
-      expect(cbor.encodeWithin(v, bad(limit)), label(limit)).toEqual(notALimit);
-      expect(cbor.encodedLengthWithin(v, bad(limit)), label(limit)).toEqual(notALimit);
-      expect(valueCommitmentWithin(v, bad(limit)), label(limit)).toEqual(notALimit);
-      expect(valueCommitmentWithin(b, bad(limit)), label(limit)).toEqual(notALimit);
+      expect(cbor.encodeWithin(v, bad(limit)), label(limit)).toStrictEqual(notALimit);
+      expect(cbor.encodedLengthWithin(v, bad(limit)), label(limit)).toStrictEqual(notALimit);
+      expect(valueCommitmentWithin(v, bad(limit)), label(limit)).toStrictEqual(notALimit);
+      expect(valueCommitmentWithin(b, bad(limit)), label(limit)).toStrictEqual(notALimit);
     }
     expect(cbor.encodeWithin(v, Number.NaN)).toEqual({ ok: false, error: { kind: "TooLarge", limit: 0 } });
     expect(expectOk(cbor.encodedLengthWithin(v, Number.POSITIVE_INFINITY), "the largest limit")).toBe(1);
@@ -400,10 +463,20 @@ describe("the encoding and commitment entry points refuse what is not a value, o
 
   it("hashCommitment refuses an algorithm or a prefix of the wrong type before hashing, and reads prefix parts by their own length", () => {
     for (const algorithm of ["MD5", "sha-256", undefined, null, 5]) {
-      expect(hashCommitment(bad(algorithm), [], v), label(algorithm)).toEqual(mismatch("expected a HashAlgorithm"));
+      expect(hashCommitment(bad(algorithm), [], v), label(algorithm)).toStrictEqual(argument("hashAlgorithm", 0));
     }
-    for (const prefix of [null, undefined, "ab", Uint8Array.of(1), [5], [Uint8Array.of(1), "ab"], [new Uint16Array(1)], new Set([Uint8Array.of(1)])]) {
-      expect(hashCommitment("SHA-256", bad(prefix), v), label(prefix)).toEqual(mismatch("expected an array of Uint8Arrays"));
+    // the prefix that is not an array, or the first of its parts that is not bytes
+    for (const [prefix, element] of [
+      [null, undefined],
+      [undefined, undefined],
+      ["ab", undefined],
+      [Uint8Array.of(1), undefined],
+      [[5], 0],
+      [[Uint8Array.of(1), "ab"], 1],
+      [[new Uint16Array(1)], 0],
+      [new Set([Uint8Array.of(1)]), undefined],
+    ] as const) {
+      expect(hashCommitment("SHA-256", bad(prefix), v), label(prefix)).toStrictEqual(element === undefined ? argument("array", 1) : argument("bytes", 1, element));
     }
     const liar = Object.defineProperty(Uint8Array.of(1, 2), "length", { get: () => 32 });
     const honest = expectOk(hashCommitment("SHA-256", [Uint8Array.of(1, 2)], v), "honest prefix");
@@ -423,7 +496,7 @@ describe("the public byte helpers check what they are given", () => {
   });
 
   it("magnitudeBytes refuses what is not a non-negative bigint, never reading a negative one as zero", () => {
-    for (const x of [5, "5", null, -1n, -(2n ** 70n)]) expect(cbor.magnitudeBytes(bad(x)), label(x)).toEqual(mismatch("expected a non-negative bigint"));
+    for (const x of [5, "5", null, -1n, -(2n ** 70n)]) expect(cbor.magnitudeBytes(bad(x)), label(x)).toStrictEqual(argument("natural", 0));
     expect([...expectOk(cbor.magnitudeBytes(0n), "zero")]).toEqual([]);
     expect([...expectOk(cbor.magnitudeBytes(256n), "256")]).toEqual([1, 0]);
   });
@@ -491,8 +564,8 @@ describe("the remaining exports check what they are given", () => {
   it("bitLength and utf8Length refuse what is not a bigint or a string, never converting it", () => {
     const converted: string[] = [];
     const valueOf = { valueOf: () => converted.push("valueOf") };
-    for (const x of [5, 5.5, "5", null, valueOf]) expect(bitLength(bad(x)), label(x)).toEqual(mismatch("expected a bigint"));
-    for (const x of [5, null, ["a"], { [Symbol.iterator]: () => converted.push("iterator") }]) expect(utf8Length(bad(x)), label(x)).toEqual(mismatch("expected a string"));
+    for (const x of [5, 5.5, "5", null, valueOf]) expect(bitLength(bad(x)), label(x)).toStrictEqual(argument("integer", 0));
+    for (const x of [5, null, ["a"], { [Symbol.iterator]: () => converted.push("iterator") }]) expect(utf8Length(bad(x)), label(x)).toStrictEqual(argument("text", 0));
     expect(converted).toEqual([]);
     expect(bitLength(255n)).toEqual({ ok: true, value: 8 });
     expect(utf8Length("é")).toEqual({ ok: true, value: 2 });
@@ -512,12 +585,28 @@ describe("the remaining exports check what they are given", () => {
       { path: [], reason: { kind: "OverWeight", limit: "1" } },
       { path: ["a"], reason: r },
       { path: [{ short: () => "x" }], reason: r },
+      // a preview is no path step: a step is a typed key or index
+      { path: [Preview.of("a")], reason: r },
+      { path: [{ kind: "Key", key: "a" }], reason: r },
+      { path: [{ kind: "Index", index: -1 }], reason: r },
+      { path: [{ kind: "Index", index: 1.5 }], reason: r },
+      { path: [{ kind: "Index" }], reason: r },
+      { path: [{ kind: "Nope", index: 0 }], reason: r },
+      // a canonical cause's TypeMismatch reason must be a schema reason, never text
+      { path: [], reason: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: "expected a Uint8Array" } } },
+      { path: [], reason: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "nope", position: 0 } } } },
+      { path: [], reason: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: -1 } } } },
     ];
     for (const x of failures) {
       expect(describeFailure(bad(x)), label(x)).toBe("<not a decode failure>");
     }
     expect(describeFailure({ path: [], reason: r })).toBe("<root>: the value weighs over 1");
-    expect(describeFailure({ path: [Preview.of("a"), Preview.of("b")], reason: r })).toBe("a.b: the value weighs over 1");
+    expect(describeFailure({ path: [key("a"), key("b")], reason: r })).toBe("a.b: the value weighs over 1");
+    expect(describeFailure({ path: [key("a"), { kind: "Index", index: 3 }], reason: r })).toBe("a.[3]: the value weighs over 1");
+    expect(
+      describeFailure({ path: [], reason: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "bytes", position: 1, element: 2 } } } }),
+      "a schema reason, rendered",
+    ).toBe("<root>: not canonical: TypeMismatch (argument 1, element 2, is not a Uint8Array)");
   });
 
   it("Preview.of gives a fixed preview for what is not text, never reading it", () => {
@@ -531,7 +620,13 @@ describe("the remaining exports check what they are given", () => {
   });
 
   it("json.renderInto refuses a sink that is not a function before writing", () => {
-    for (const sink of [null, 5, {}, "f"]) expect(json.renderInto(int(1n), 100, [], bad(sink)), label(sink)).toEqual(mismatch("the sink is not a function"));
+    for (const sink of [null, 5, {}, "f"]) {
+      expect(json.renderInto(int(1n), 100, [], bad(sink)), label(sink)).toStrictEqual({ ok: false, error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "function", position: 3 } } } });
+    }
+    expect(json.renderInto(int(1n), bad("100"), [], (a: string[], p: string) => [...a, p])).toStrictEqual({
+      ok: false,
+      error: { kind: "Canonical", cause: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "number", position: 1 } } },
+    });
   });
 
   it("a hashCommitment prefix part is copied when it is checked, so a later change cannot reach the hash", () => {
@@ -627,10 +722,10 @@ describe("forged previews and schema arguments of the wrong type", () => {
     const head = { [Symbol.iterator]: () => read.push("iterator"), toString: () => read.push("toString") };
     for (const args of [[head, 0, 0], [Symbol("preview"), head, 0, 0], [Symbol("preview"), "x".repeat(1 << 20), 0, 0]]) {
       const forged: unknown = Reflect.construct(Preview as unknown as new (...a: unknown[]) => object, args);
-      expect(describeFailure(bad({ path: [forged], reason: { kind: "OverWeight", limit: 1n } }))).toBe("<not a decode failure>");
+      expect(describeFailure(bad({ path: [{ kind: "Key", key: forged }], reason: { kind: "OverWeight", limit: 1n } }))).toBe("<not a decode failure>");
     }
     expect(read).toEqual([]);
-    expect(describeFailure({ path: [Preview.of("a")], reason: { kind: "OverWeight", limit: 1n } })).toBe("a: the value weighs over 1");
+    expect(describeFailure({ path: [key("a")], reason: { kind: "OverWeight", limit: 1n } })).toBe("a: the value weighs over 1");
   });
 
   it("fields, selectAlternative and hasFields refuse schema names that are not arrays of strings", () => {
@@ -649,27 +744,27 @@ describe("forged previews and schema arguments of the wrong type", () => {
   });
 
   it("a codec built from bounds of the wrong type refuses every value, both ways", () => {
-    const sizes = "the schema's size bounds are not a range of sizes";
+    const sizes = encodeMisused("schemaSizeBounds");
     // not numbers, not whole, negative, past 2^53 - 1, or an upper bound below the lower one
     const wrong = [["1", null], [Number.NaN, null], [0, "5"], [0, Number.NaN], [0n, null], [0.5, null], [0, 2.5], [-1, null], [0, -1], [2, 1], [0, Number.POSITIVE_INFINITY], [2 ** 53, null]] as const;
     for (const [lo, hi] of wrong) {
       const at = `${String(lo)}..${String(hi)}`;
       const v = codec.vector(codec.uint, bad(lo), bad(hi));
-      expect(v.encode([1n]), at).toEqual(mismatch(sizes));
+      expect(v.encode([1n]), at).toStrictEqual(sizes);
       expect(v.decode(expectOk(Value.array([int(1n)]), "array")), at).toEqual(misused("schemaSizeBounds"));
-      expect(codec.sizedBytes(bad(lo), bad(hi)).encode(Uint8Array.of(1)), at).toEqual(mismatch(sizes));
+      expect(codec.sizedBytes(bad(lo), bad(hi)).encode(Uint8Array.of(1)), at).toStrictEqual(sizes);
       expect(codec.sizedBytes(bad(lo), bad(hi)).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")), at).toEqual(misused("schemaSizeBounds"));
-      expect(codec.sizedText(bad(lo), bad(hi)).encode("a"), at).toEqual(mismatch(sizes));
+      expect(codec.sizedText(bad(lo), bad(hi)).encode("a"), at).toStrictEqual(sizes);
       expect(codec.sizedText(bad(lo), bad(hi)).decode(expectOk(Value.text("a"), "text")), at).toEqual(misused("schemaSizeBounds"));
     }
     // a range of sizes: equal ends, and none above
     expect(codec.vector(codec.uint, 1, 1).decode(expectOk(Value.array([int(1n)]), "array"))).toEqual({ ok: true, value: [1n] });
     expect(codec.sizedBytes(0, null).decode(expectOk(Value.bytes(Uint8Array.of(1)), "bytes")).ok).toBe(true);
-    const ints = "the schema's integer bounds are not bigints";
+    const ints = encodeMisused("schemaIntegerBounds");
     for (const [lo, hi] of [[0, 5n], [0n, 5], ["0", null]] as const) {
-      expect(codec.intRange(bad(lo), bad(hi)).encode(1n)).toEqual(mismatch(ints));
+      expect(codec.intRange(bad(lo), bad(hi)).encode(1n)).toStrictEqual(ints);
       expect(codec.intRange(bad(lo), bad(hi)).decode(int(1n))).toEqual(misused("schemaIntegerBounds"));
-      expect(codec.safeInteger(bad(lo), bad(hi)).encode(1)).toEqual(mismatch(ints));
+      expect(codec.safeInteger(bad(lo), bad(hi)).encode(1)).toStrictEqual(ints);
       expect(codec.safeInteger(bad(lo), bad(hi)).decode(int(1n))).toEqual(misused("schemaIntegerBounds"));
     }
     expect(expectOk(codec.intRange(0n, null).encode(1n), "valid bounds").kind).toBe("int");
@@ -685,15 +780,15 @@ describe("a revoked Proxy is refused as a TypeMismatch, never thrown on", () => 
   };
 
   it("at the array entry points, and where an object is read", () => {
-    expect(hashCommitment("SHA-256", revoked(), int(1n))).toEqual(mismatch("expected an array of Uint8Arrays"));
-    expect(Value.array(revoked())).toEqual(mismatch("expected an array"));
-    expect(Value.map(revoked())).toEqual(mismatch("expected an iterable of [key, value] entries"));
-    expect(Value.map(bad([revoked()]))).toEqual(mismatch("expected a [key, value] array at index 0"));
-    expect(codec.vector(codec.uint, 0, null).encode(revoked())).toEqual(mismatch("expected an array"));
+    expect(hashCommitment("SHA-256", revoked(), int(1n))).toStrictEqual(argument("array", 1));
+    expect(Value.array(revoked())).toStrictEqual(argument("array", 0));
+    expect(Value.map(revoked())).toStrictEqual(argument("iterable", 0));
+    expect(Value.map(bad([revoked()]))).toStrictEqual(argument("mapEntry", 0, 0));
+    expect(codec.vector(codec.uint, 0, null).encode(revoked())).toStrictEqual(valueType("array"));
     expect(describeFailure(revoked())).toBe("<not a decode failure>");
     expect(describeFailure(bad({ path: revoked(), reason: R }))).toBe("<not a decode failure>");
     const record = codec.record<{ readonly a: bigint }>({ a: codec.required("a", codec.uint) });
-    expect(record.encode(revoked())).toEqual(mismatch("expected a record"));
+    expect(record.encode(revoked())).toStrictEqual(valueType("record"));
   });
 });
 
@@ -710,27 +805,27 @@ function revokingAfterFirstRead<T extends object>(target: T): T {
 }
 
 describe("an object or array a getter revokes while it is read is refused as a TypeMismatch, never thrown on", () => {
-  const notAResult = mismatch("an iterator's next() gave a result that is not an object");
+  const notAResult = argument("iteratorResult", 0);
   const resultRevoking = (value: unknown): never => bad({ [Symbol.iterator]: () => ({ next: () => revokingAfterFirstRead({ done: false, value }) }) });
 
   it("arrays, maps and their entries, and an iterator's result revoked by its own done getter", () => {
-    expect(hashCommitment("SHA-256", bad(revokingAfterFirstRead([Uint8Array.of(1), Uint8Array.of(2)])), int(1n))).toEqual(mismatch("expected an array of Uint8Arrays"));
-    expect(Value.array(revokingAfterFirstRead([int(1n), int(2n)]))).toEqual(mismatch("expected a canonical value at index 0"));
-    expect(Value.map(bad(revokingAfterFirstRead([["a", int(1n)]])))).toMatchObject({ ok: false, error: { kind: "TypeMismatch" } });
-    expect(Value.map(bad([revokingAfterFirstRead(["a", int(1n)])]))).toEqual(mismatch("expected a canonical value at index 0"));
-    expect(Value.map(resultRevoking(["a", int(1n)]))).toEqual(notAResult);
+    expect(hashCommitment("SHA-256", bad(revokingAfterFirstRead([Uint8Array.of(1), Uint8Array.of(2)])), int(1n))).toStrictEqual(argument("array", 1));
+    expect(Value.array(revokingAfterFirstRead([int(1n), int(2n)]))).toStrictEqual(argument("value", 0, 0));
+    expect(Value.map(bad(revokingAfterFirstRead([["a", int(1n)]])))).toStrictEqual(argument("iterable", 0));
+    expect(Value.map(bad([revokingAfterFirstRead(["a", int(1n)])]))).toStrictEqual(argument("value", 0, 0));
+    expect(Value.map(resultRevoking(["a", int(1n)]))).toStrictEqual(notAResult);
   });
 
   it("the encoder's arrays, records, map entries and iterator results; failures and schema names", () => {
-    expect(codec.vector(codec.uint, 0, null).encode(revokingAfterFirstRead([1n, 2n]))).toEqual(mismatch("expected an array"));
+    expect(codec.vector(codec.uint, 0, null).encode(revokingAfterFirstRead([1n, 2n]))).toStrictEqual(valueType("array"));
     const record = codec.record<{ readonly a: bigint; readonly b: bigint }>({ a: codec.required("a", codec.uint), b: codec.required("b", codec.uint) });
-    expect(record.encode(revokingAfterFirstRead({ a: 1n, b: 2n }))).toEqual(mismatch("expected a record"));
+    expect(record.encode(revokingAfterFirstRead({ a: 1n, b: 2n }))).toStrictEqual(valueType("record"));
     const map = codec.textMap(codec.uint);
-    expect(map.encode(bad([revokingAfterFirstRead(["a", 1n])]))).toEqual(mismatch("expected a map entry (a [key, value] array)"));
-    expect(map.encode(resultRevoking(["a", 1n]))).toEqual(notAResult);
+    expect(map.encode(bad([revokingAfterFirstRead(["a", 1n])]))).toStrictEqual(valueType("mapEntry"));
+    expect(map.encode(resultRevoking(["a", 1n]))).toStrictEqual(valueType("iteratorResult"));
     expect(codec.hasFields(revokingAfterFirstRead({ a: 1n, b: 2n }), ["a", "b"], ["a", "b"], ["a", "b"])).toBe(false);
     expect(describeFailure(bad(revokingAfterFirstRead({ path: [], reason: R })))).toBe("<not a decode failure>");
-    expect(describeFailure(bad({ path: revokingAfterFirstRead([Preview.of("a"), Preview.of("b")]), reason: R }))).toBe("<not a decode failure>");
+    expect(describeFailure(bad({ path: revokingAfterFirstRead([key("a"), key("b")]), reason: R }))).toBe("<not a decode failure>");
     expect(describeFailure(bad({ path: [], reason: revokingAfterFirstRead({ kind: "OverWeight", limit: 1n }) }))).toBe("<not a decode failure>");
     const names = codec.selectAlternative(int(1n), bad(revokingAfterFirstRead([[["a"], ["a"]]])), []);
     expect(names).toEqual(misused("schemaNames"));

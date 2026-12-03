@@ -112,6 +112,9 @@ enum MerkleDigestSubjectKind(val wire: String) {
   case Root extends MerkleDigestSubjectKind("Root")
   case OldRoot extends MerkleDigestSubjectKind("OldRoot")
   case NewRoot extends MerkleDigestSubjectKind("NewRoot")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object MerkleDigestSubjectKind {
@@ -127,11 +130,122 @@ object MerkleDigestSubjectKind {
   )
 }
 
+/**
+ * `merkle-encoding-reason` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[MerkleEncodingReasonKind]]).
+ *
+ * Why a Merkle proof, digest or head is malformed.
+ */
+sealed trait MerkleEncodingReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: MerkleEncodingReasonKind
+}
+
+object MerkleEncodingReason {
+  /**
+   * A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+   *
+   * @param cause The codec's refusal.
+   */
+  final case class Value(cause: xyz.kd5ujc.models.codec_errors.DecodeRefusal) extends MerkleEncodingReason {
+    def kind: MerkleEncodingReasonKind = MerkleEncodingReasonKind.Value
+  }
+
+  /**
+   * A digest of the wrong width for the hash.
+   *
+   * @param subject Which digest.
+   * @param error The hash family's refusal (InvalidLength).
+   */
+  final case class InvalidDigest(subject: xyz.kd5ujc.models.proofs_errors.MerkleDigestSubject, error: xyz.kd5ujc.models.hash_errors.HashError) extends MerkleEncodingReason {
+    def kind: MerkleEncodingReasonKind = MerkleEncodingReasonKind.InvalidDigest
+  }
+
+  /**
+   * A tree head's JLVM form (the Rust SDK's `TreeHead::from_value`) that is not a map of exactly `root` (bytes) and
+   * `size` (an integer).
+   *
+   * @param head Which head.
+   */
+  final case class HeadShape(head: xyz.kd5ujc.models.proofs_errors.MerkleHead) extends MerkleEncodingReason {
+    def kind: MerkleEncodingReasonKind = MerkleEncodingReasonKind.HeadShape
+  }
+
+  /**
+   * A head's size outside the tree-index range, 0 to 2^63 - 1.
+   *
+   * @param head Which head.
+   * @param negative Whether the size is negative.
+   * @param bits The size's bit length (of its magnitude), never its digits.
+   */
+  final case class HeadSize(head: xyz.kd5ujc.models.proofs_errors.MerkleHead, negative: Boolean, bits: Long) extends MerkleEncodingReason {
+    def kind: MerkleEncodingReasonKind = MerkleEncodingReasonKind.HeadSize
+  }
+
+  lazy val codec: Codec[MerkleEncodingReason] = Codec(
+    {
+      case a: MerkleEncodingReason.Value =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Value"),
+          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
+        ))
+      case a: MerkleEncodingReason.InvalidDigest =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidDigest"),
+          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleDigestSubject.codec), a.subject),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
+        ))
+      case a: MerkleEncodingReason.HeadShape =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HeadShape"),
+          Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec), a.head)
+        ))
+      case a: MerkleEncodingReason.HeadSize =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HeadSize"),
+          Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec), a.head),
+          Codec.field("negative", Codec.bool, a.negative),
+          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleEncodingReason](
+      "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleEncodingReason](Set("kind", "cause")) { fields$ =>
+          for {
+            cause <- fields$.required("cause")(using Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec).decoder)
+          } yield MerkleEncodingReason.Value(cause)
+        },
+      "InvalidDigest" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleEncodingReason](Set("kind", "subject", "error")) { fields$ =>
+          for {
+            subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleDigestSubject.codec).decoder)
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec).decoder)
+          } yield MerkleEncodingReason.InvalidDigest(subject, error)
+        },
+      "HeadShape" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleEncodingReason](Set("kind", "head")) { fields$ =>
+          for {
+            head <- fields$.required("head")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec).decoder)
+          } yield MerkleEncodingReason.HeadShape(head)
+        },
+      "HeadSize" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleEncodingReason](Set("kind", "head", "negative", "bits")) { fields$ =>
+          for {
+            head <- fields$.required("head")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleHead.codec).decoder)
+            negative <- fields$.required("negative")(using Codec.bool.decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield MerkleEncodingReason.HeadSize(head, negative, bits)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[MerkleEncodingReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[MerkleEncodingReason] = codec.decoder
+}
+
 enum MerkleEncodingReasonKind(val wire: String) {
   case Value extends MerkleEncodingReasonKind("Value")
   case InvalidDigest extends MerkleEncodingReasonKind("InvalidDigest")
   case HeadShape extends MerkleEncodingReasonKind("HeadShape")
   case HeadSize extends MerkleEncodingReasonKind("HeadSize")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object MerkleEncodingReasonKind {
@@ -147,6 +261,155 @@ object MerkleEncodingReasonKind {
   )
 }
 
+/**
+ * `merkle-error` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[MerkleErrorKind]]).
+ *
+ * Why a Merkle proof failed. InvalidProof and RootMismatch are a well-formed proof that proves something else; the
+ * other kinds are malformed input.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.merkle.MerkleError`, which does not project onto it yet (some
+ * of its nested types do; conformance.md section 6).
+ */
+sealed trait MerkleError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: MerkleErrorKind
+}
+
+object MerkleError {
+  /**
+   * A leaf index (or an old size) outside its tree.
+   *
+   * @param index The index.
+   * @param size The tree size.
+   */
+  final case class IndexOutOfRange(index: xyz.kd5ujc.models.proofs_errors.MerklePosition, size: xyz.kd5ujc.models.proofs_errors.MerklePosition) extends MerkleError {
+    def kind: MerkleErrorKind = MerkleErrorKind.IndexOutOfRange
+  }
+
+  /**
+   * Consistency sizes with `old > new`.
+   *
+   * @param oldSize The old size.
+   * @param newSize The new size.
+   */
+  final case class InvalidSizes(oldSize: xyz.kd5ujc.models.proofs_errors.MerklePosition, newSize: xyz.kd5ujc.models.proofs_errors.MerklePosition) extends MerkleError {
+    def kind: MerkleErrorKind = MerkleErrorKind.InvalidSizes
+  }
+
+  /**
+   * A path of the wrong length for its sizes, or an empty-tree case that does not hold.
+   *
+   * @param reason Which rule of RFC 9162 section 2.1 the proof breaks.
+   */
+  final case class InvalidProof(reason: xyz.kd5ujc.models.proofs_errors.MerkleProofReason) extends MerkleError {
+    def kind: MerkleErrorKind = MerkleErrorKind.InvalidProof
+  }
+
+  /**
+   * The recomputed root differs from the trusted one.
+   *
+   * @param expected The trusted root.
+   * @param computed The recomputed root.
+   */
+  final case class RootMismatch(expected: xyz.kd5ujc.models.hash_errors.DigestHex, computed: xyz.kd5ujc.models.hash_errors.DigestHex) extends MerkleError {
+    def kind: MerkleErrorKind = MerkleErrorKind.RootMismatch
+  }
+
+  /**
+   * A proof, digest or head that is malformed.
+   *
+   * @param reason What is malformed.
+   */
+  final case class Encoding(reason: xyz.kd5ujc.models.proofs_errors.MerkleEncodingReason) extends MerkleError {
+    def kind: MerkleErrorKind = MerkleErrorKind.Encoding
+  }
+
+  /**
+   * A claimed leaf heavier than the limit, refused before it is hashed.
+   *
+   * @param limit The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+   */
+  final case class TooLarge(limit: Long) extends MerkleError {
+    def kind: MerkleErrorKind = MerkleErrorKind.TooLarge
+  }
+
+  lazy val codec: Codec[MerkleError] = Codec(
+    {
+      case a: MerkleError.IndexOutOfRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IndexOutOfRange"),
+          Codec.field("index", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.index),
+          Codec.field("size", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.size)
+        ))
+      case a: MerkleError.InvalidSizes =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidSizes"),
+          Codec.field("oldSize", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.oldSize),
+          Codec.field("newSize", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec), a.newSize)
+        ))
+      case a: MerkleError.InvalidProof =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidProof"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofReason.codec), a.reason)
+        ))
+      case a: MerkleError.RootMismatch =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RootMismatch"),
+          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected),
+          Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
+        ))
+      case a: MerkleError.Encoding =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Encoding"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleEncodingReason.codec), a.reason)
+        ))
+      case a: MerkleError.TooLarge =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TooLarge"),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MerkleError](
+      "IndexOutOfRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "index", "size")) { fields$ =>
+          for {
+            index <- fields$.required("index")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec).decoder)
+            size <- fields$.required("size")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec).decoder)
+          } yield MerkleError.IndexOutOfRange(index, size)
+        },
+      "InvalidSizes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "oldSize", "newSize")) { fields$ =>
+          for {
+            oldSize <- fields$.required("oldSize")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec).decoder)
+            newSize <- fields$.required("newSize")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerklePosition.codec).decoder)
+          } yield MerkleError.InvalidSizes(oldSize, newSize)
+        },
+      "InvalidProof" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleProofReason.codec).decoder)
+          } yield MerkleError.InvalidProof(reason)
+        },
+      "RootMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "expected", "computed")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+            computed <- fields$.required("computed")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+          } yield MerkleError.RootMismatch(expected, computed)
+        },
+      "Encoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleEncodingReason.codec).decoder)
+          } yield MerkleError.Encoding(reason)
+        },
+      "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MerkleError](Set("kind", "limit")) { fields$ =>
+          for {
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield MerkleError.TooLarge(limit)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[MerkleError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[MerkleError] = codec.decoder
+}
+
 /** Every kind of MerkleError, in the family's order. */
 enum MerkleErrorKind(val wire: String) {
   case IndexOutOfRange extends MerkleErrorKind("IndexOutOfRange")
@@ -155,6 +418,9 @@ enum MerkleErrorKind(val wire: String) {
   case RootMismatch extends MerkleErrorKind("RootMismatch")
   case Encoding extends MerkleErrorKind("Encoding")
   case TooLarge extends MerkleErrorKind("TooLarge")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object MerkleErrorKind {
@@ -175,6 +441,9 @@ enum MerkleHead(val wire: String) {
   case Head extends MerkleHead("head")
   case OldHead extends MerkleHead("oldHead")
   case NewHead extends MerkleHead("newHead")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object MerkleHead {
@@ -205,6 +474,9 @@ object MerklePosition {
 enum MerkleProofForm(val wire: String) {
   case Inclusion extends MerkleProofForm("inclusion")
   case Consistency extends MerkleProofForm("consistency")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object MerkleProofForm {
@@ -317,6 +589,9 @@ enum MerkleProofReasonKind(val wire: String) {
   case EmptyOldTree extends MerkleProofReasonKind("EmptyOldTree")
   case EqualSizes extends MerkleProofReasonKind("EqualSizes")
   case EmptyPath extends MerkleProofReasonKind("EmptyPath")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object MerkleProofReasonKind {
@@ -418,6 +693,9 @@ enum PoseidonElementSubjectKind(val wire: String) {
   case Leaf extends PoseidonElementSubjectKind("Leaf")
   case Root extends PoseidonElementSubjectKind("Root")
   case Entry extends PoseidonElementSubjectKind("Entry")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PoseidonElementSubjectKind {
@@ -433,9 +711,75 @@ object PoseidonElementSubjectKind {
   )
 }
 
+/**
+ * `poseidon-encoding-reason` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[PoseidonEncodingReasonKind]]).
+ *
+ * Why a Poseidon Merkle proof or element is malformed.
+ */
+sealed trait PoseidonEncodingReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: PoseidonEncodingReasonKind
+}
+
+object PoseidonEncodingReason {
+  /**
+   * A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+   *
+   * @param cause The codec's refusal.
+   */
+  final case class Value(cause: xyz.kd5ujc.models.codec_errors.DecodeRefusal) extends PoseidonEncodingReason {
+    def kind: PoseidonEncodingReasonKind = PoseidonEncodingReasonKind.Value
+  }
+
+  /**
+   * A value that is not a field element.
+   *
+   * @param subject Which element.
+   * @param error The Poseidon refusal (NonCanonical, by the value's bit length).
+   */
+  final case class Element(subject: xyz.kd5ujc.models.proofs_errors.PoseidonElementSubject, error: xyz.kd5ujc.models.proofs_errors.PoseidonError) extends PoseidonEncodingReason {
+    def kind: PoseidonEncodingReasonKind = PoseidonEncodingReasonKind.Element
+  }
+
+  lazy val codec: Codec[PoseidonEncodingReason] = Codec(
+    {
+      case a: PoseidonEncodingReason.Value =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Value"),
+          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
+        ))
+      case a: PoseidonEncodingReason.Element =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Element"),
+          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonElementSubject.codec), a.subject),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec), a.error)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonEncodingReason](
+      "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonEncodingReason](Set("kind", "cause")) { fields$ =>
+          for {
+            cause <- fields$.required("cause")(using Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec).decoder)
+          } yield PoseidonEncodingReason.Value(cause)
+        },
+      "Element" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonEncodingReason](Set("kind", "subject", "error")) { fields$ =>
+          for {
+            subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonElementSubject.codec).decoder)
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec).decoder)
+          } yield PoseidonEncodingReason.Element(subject, error)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[PoseidonEncodingReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[PoseidonEncodingReason] = codec.decoder
+}
+
 enum PoseidonEncodingReasonKind(val wire: String) {
   case Value extends PoseidonEncodingReasonKind("Value")
   case Element extends PoseidonEncodingReasonKind("Element")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PoseidonEncodingReasonKind {
@@ -518,6 +862,9 @@ object PoseidonError {
 enum PoseidonErrorKind(val wire: String) {
   case InputCount extends PoseidonErrorKind("InputCount")
   case NonCanonical extends PoseidonErrorKind("NonCanonical")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PoseidonErrorKind {
@@ -533,6 +880,132 @@ object PoseidonErrorKind {
   )
 }
 
+/**
+ * `poseidon-merkle-error` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[PoseidonMerkleErrorKind]]).
+ *
+ * Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError`, which does not project onto it yet (some
+ * of its nested types do; conformance.md section 6).
+ */
+sealed trait PoseidonMerkleError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: PoseidonMerkleErrorKind
+}
+
+object PoseidonMerkleError {
+  /**
+   * A position outside `[0, 2^depth)`, or more siblings than PoseidonMaxDepth.
+   *
+   * @param positionBits The position's bit length, never the position, whose size the caller chose: informative.
+   * @param depth The depth (the number of siblings, or the tree's depth): normative (conformance.md section 3).
+   */
+  final case class Position(positionBits: Long, depth: Long) extends PoseidonMerkleError {
+    def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.Position
+  }
+
+  /**
+   * A tree depth outside 1 to PoseidonMaxDepth.
+   *
+   * @param depth The depth asked for, which may be negative.
+   */
+  final case class Depth(depth: Long) extends PoseidonMerkleError {
+    def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.Depth
+  }
+
+  /**
+   * A position that already holds a leaf, where an insertion needs an empty one.
+   *
+   * @param positionBits The position's bit length.
+   */
+  final case class OccupiedPosition(positionBits: Long) extends PoseidonMerkleError {
+    def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.OccupiedPosition
+  }
+
+  /**
+   * A proof that does not decode, or a field element outside `[0, r)`.
+   *
+   * @param reason What is malformed.
+   */
+  final case class Encoding(reason: xyz.kd5ujc.models.proofs_errors.PoseidonEncodingReason) extends PoseidonMerkleError {
+    def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.Encoding
+  }
+
+  /**
+   * A proof whose number of siblings is not the depth the verifier expects (zk.md section 4).
+   *
+   * @param expected The verifier's depth, in 1 to PoseidonMaxDepth: normative.
+   * @param actual The proof's number of siblings: normative.
+   */
+  final case class DepthMismatch(expected: Long, actual: Long) extends PoseidonMerkleError {
+    def kind: PoseidonMerkleErrorKind = PoseidonMerkleErrorKind.DepthMismatch
+  }
+
+  lazy val codec: Codec[PoseidonMerkleError] = Codec(
+    {
+      case a: PoseidonMerkleError.Position =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Position"),
+          Codec.field("positionBits", Codec.longIn(0L, 9223372036854775807L), a.positionBits),
+          Codec.field("depth", Codec.longIn(0L, 9223372036854775807L), a.depth)
+        ))
+      case a: PoseidonMerkleError.Depth =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Depth"),
+          Codec.field("depth", Codec.longIn(-9223372036854775808L, 9223372036854775807L), a.depth)
+        ))
+      case a: PoseidonMerkleError.OccupiedPosition =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "OccupiedPosition"),
+          Codec.field("positionBits", Codec.longIn(0L, 9223372036854775807L), a.positionBits)
+        ))
+      case a: PoseidonMerkleError.Encoding =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Encoding"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonEncodingReason.codec), a.reason)
+        ))
+      case a: PoseidonMerkleError.DepthMismatch =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "DepthMismatch"),
+          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[PoseidonMerkleError](
+      "Position" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "positionBits", "depth")) { fields$ =>
+          for {
+            positionBits <- fields$.required("positionBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            depth <- fields$.required("depth")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonMerkleError.Position(positionBits, depth)
+        },
+      "Depth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "depth")) { fields$ =>
+          for {
+            depth <- fields$.required("depth")(using Codec.longIn(-9223372036854775808L, 9223372036854775807L).decoder)
+          } yield PoseidonMerkleError.Depth(depth)
+        },
+      "OccupiedPosition" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "positionBits")) { fields$ =>
+          for {
+            positionBits <- fields$.required("positionBits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonMerkleError.OccupiedPosition(positionBits)
+        },
+      "Encoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonEncodingReason.codec).decoder)
+          } yield PoseidonMerkleError.Encoding(reason)
+        },
+      "DepthMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[PoseidonMerkleError](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield PoseidonMerkleError.DepthMismatch(expected, actual)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[PoseidonMerkleError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[PoseidonMerkleError] = codec.decoder
+}
+
 /** Every kind of PoseidonMerkleError, in the family's order. */
 enum PoseidonMerkleErrorKind(val wire: String) {
   case Position extends PoseidonMerkleErrorKind("Position")
@@ -540,6 +1013,9 @@ enum PoseidonMerkleErrorKind(val wire: String) {
   case OccupiedPosition extends PoseidonMerkleErrorKind("OccupiedPosition")
   case Encoding extends PoseidonMerkleErrorKind("Encoding")
   case DepthMismatch extends PoseidonMerkleErrorKind("DepthMismatch")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object PoseidonMerkleErrorKind {
@@ -633,6 +1109,9 @@ enum TrieDigestSubjectKind(val wire: String) {
   case Root extends TrieDigestSubjectKind("Root")
   case Record extends TrieDigestSubjectKind("Record")
   case ValueHash extends TrieDigestSubjectKind("ValueHash")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieDigestSubjectKind {
@@ -648,6 +1127,155 @@ object TrieDigestSubjectKind {
   )
 }
 
+/**
+ * `trie-encoding-reason` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[TrieEncodingReasonKind]]).
+ *
+ * Why a trie proof, a digest or an argument is malformed (trie.md sections 4 and 5), in decoding order: the proof as its
+ * model, then each record's segment and digests, then the pre-order structure.
+ */
+sealed trait TrieEncodingReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: TrieEncodingReasonKind
+}
+
+object TrieEncodingReason {
+  /**
+   * A proof that does not decode as its model (a proof over MaxProofWeight included), or does not encode.
+   *
+   * @param cause The codec's refusal.
+   */
+  final case class Value(cause: xyz.kd5ujc.models.codec_errors.DecodeRefusal) extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.Value
+  }
+
+  /**
+   * A digest of the wrong width for the hash.
+   *
+   * @param subject Which digest.
+   * @param error The hash family's refusal (InvalidLength).
+   */
+  final case class InvalidDigest(subject: xyz.kd5ujc.models.proofs_errors.TrieDigestSubject, error: xyz.kd5ujc.models.hash_errors.HashError) extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.InvalidDigest
+  }
+
+  /**
+   * A segment of `bits` bits in `bytes` bytes, other than `ceil(bits / 8)`.
+   *
+   * @param bits The segment's bit count, as the record gives it: exactly in every SDK (TypeScript a bigint), up to 2^63 - 1.
+   * @param bytes Its byte length.
+   */
+  final case class SegmentLength(bits: BigInt, bytes: Long) extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.SegmentLength
+  }
+
+  /** A segment whose padding bits are not zero. */
+  case object SegmentPadding extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.SegmentPadding
+  }
+
+  /** A branch record with fewer than two children and no value. */
+  case object BranchChildren extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.BranchChildren
+  }
+
+  /** Records that end inside a branch. */
+  case object UnfinishedBranches extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.UnfinishedBranches
+  }
+
+  /** Records after the proof's root node is complete. */
+  case object TrailingRecords extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.TrailingRecords
+  }
+
+  /** A claimed `[key, value]` entry whose value is null. */
+  case object NullEntryValue extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.NullEntryValue
+  }
+
+  /**
+   * A key mode's JLVM form (the Rust SDK's `KeyMode::from_value`) that is not one key, `fixed` or `variable`, holding an
+   * integer.
+   */
+  case object ModeShape extends TrieEncodingReason {
+    def kind: TrieEncodingReasonKind = TrieEncodingReasonKind.ModeShape
+  }
+
+  lazy val codec: Codec[TrieEncodingReason] = Codec(
+    {
+      case a: TrieEncodingReason.Value =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Value"),
+          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
+        ))
+      case a: TrieEncodingReason.InvalidDigest =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidDigest"),
+          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieDigestSubject.codec), a.subject),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
+        ))
+      case a: TrieEncodingReason.SegmentLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SegmentLength"),
+          Codec.field("bits", Codec.uint, a.bits),
+          Codec.field("bytes", Codec.longIn(0L, 9223372036854775807L), a.bytes)
+        ))
+      case TrieEncodingReason.SegmentPadding =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SegmentPadding")
+        ))
+      case TrieEncodingReason.BranchChildren =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "BranchChildren")
+        ))
+      case TrieEncodingReason.UnfinishedBranches =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnfinishedBranches")
+        ))
+      case TrieEncodingReason.TrailingRecords =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TrailingRecords")
+        ))
+      case TrieEncodingReason.NullEntryValue =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NullEntryValue")
+        ))
+      case TrieEncodingReason.ModeShape =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ModeShape")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieEncodingReason](
+      "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind", "cause")) { fields$ =>
+          for {
+            cause <- fields$.required("cause")(using Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec).decoder)
+          } yield TrieEncodingReason.Value(cause)
+        },
+      "InvalidDigest" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind", "subject", "error")) { fields$ =>
+          for {
+            subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieDigestSubject.codec).decoder)
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec).decoder)
+          } yield TrieEncodingReason.InvalidDigest(subject, error)
+        },
+      "SegmentLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind", "bits", "bytes")) { fields$ =>
+          for {
+            bits <- fields$.required("bits")(using Codec.uint.decoder)
+            bytes <- fields$.required("bytes")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieEncodingReason.SegmentLength(bits, bytes)
+        },
+      "SegmentPadding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind")) { _ => scala.util.Right(TrieEncodingReason.SegmentPadding) },
+      "BranchChildren" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind")) { _ => scala.util.Right(TrieEncodingReason.BranchChildren) },
+      "UnfinishedBranches" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind")) { _ => scala.util.Right(TrieEncodingReason.UnfinishedBranches) },
+      "TrailingRecords" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind")) { _ => scala.util.Right(TrieEncodingReason.TrailingRecords) },
+      "NullEntryValue" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind")) { _ => scala.util.Right(TrieEncodingReason.NullEntryValue) },
+      "ModeShape" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieEncodingReason](Set("kind")) { _ => scala.util.Right(TrieEncodingReason.ModeShape) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[TrieEncodingReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[TrieEncodingReason] = codec.decoder
+}
+
 enum TrieEncodingReasonKind(val wire: String) {
   case Value extends TrieEncodingReasonKind("Value")
   case InvalidDigest extends TrieEncodingReasonKind("InvalidDigest")
@@ -658,6 +1286,9 @@ enum TrieEncodingReasonKind(val wire: String) {
   case TrailingRecords extends TrieEncodingReasonKind("TrailingRecords")
   case NullEntryValue extends TrieEncodingReasonKind("NullEntryValue")
   case ModeShape extends TrieEncodingReasonKind("ModeShape")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieEncodingReasonKind {
@@ -673,6 +1304,188 @@ object TrieEncodingReasonKind {
   )
 }
 
+/**
+ * `trie-error` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[TrieErrorKind]]).
+ *
+ * Why a trie operation failed. RootMismatch is a well-formed proof of another trie; NotCovered a proof that does not
+ * reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's or an SDK's own state.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.trie.TrieError`, which does not project onto it yet (some
+ * of its nested types do; conformance.md section 6).
+ */
+sealed trait TrieError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: TrieErrorKind
+}
+
+object TrieError {
+  /**
+   * A key, or a key mode, invalid for the mode's limits.
+   *
+   * @param reason Which limit.
+   */
+  final case class InvalidKey(reason: xyz.kd5ujc.models.proofs_errors.TrieKeyReason) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.InvalidKey
+  }
+
+  /**
+   * A store read that finds no node under a hash.
+   *
+   * @param hash The node's hash.
+   */
+  final case class MissingNode(hash: xyz.kd5ujc.models.hash_errors.DigestHex) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.MissingNode
+  }
+
+  /**
+   * A node that breaks the branch invariant, or an SDK's own trie state that is inconsistent.
+   *
+   * @param reason Which.
+   */
+  final case class InvalidNode(reason: xyz.kd5ujc.models.proofs_errors.TrieNodeReason) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.InvalidNode
+  }
+
+  /**
+   * A partial trie that breaks the mode's structural rules (trie.md section 4 step 2).
+   *
+   * @param reason Which rule.
+   */
+  final case class InvalidProof(reason: xyz.kd5ujc.models.proofs_errors.TrieProofReason) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.InvalidProof
+  }
+
+  /**
+   * The partial trie hashes to another root.
+   *
+   * @param expected The trusted root.
+   * @param computed The recomputed root.
+   */
+  final case class RootMismatch(expected: xyz.kd5ujc.models.hash_errors.DigestHex, computed: xyz.kd5ujc.models.hash_errors.DigestHex) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.RootMismatch
+  }
+
+  /**
+   * Records, segments, digests or arguments that do not decode.
+   *
+   * @param reason What is malformed.
+   */
+  final case class Encoding(reason: xyz.kd5ujc.models.proofs_errors.TrieEncodingReason) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.Encoding
+  }
+
+  /**
+   * A verified proof that reaches a stub where the query needs an answer: neither presence nor absence is established.
+   *
+   * @param query What was queried.
+   */
+  final case class NotCovered(query: xyz.kd5ujc.models.proofs_errors.TrieQuery) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.NotCovered
+  }
+
+  /**
+   * Over the limit in weight: claimed values a verifier would hash, or a proof a producer would emit that every
+   * verifier refuses.
+   *
+   * @param limit The limit: MaxProofWeight (normative), or an SDK's own lower commitment ceiling.
+   */
+  final case class TooLarge(limit: Long) extends TrieError {
+    def kind: TrieErrorKind = TrieErrorKind.TooLarge
+  }
+
+  lazy val codec: Codec[TrieError] = Codec(
+    {
+      case a: TrieError.InvalidKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidKey"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyReason.codec), a.reason)
+        ))
+      case a: TrieError.MissingNode =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingNode"),
+          Codec.field("hash", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.hash)
+        ))
+      case a: TrieError.InvalidNode =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidNode"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieNodeReason.codec), a.reason)
+        ))
+      case a: TrieError.InvalidProof =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidProof"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieProofReason.codec), a.reason)
+        ))
+      case a: TrieError.RootMismatch =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RootMismatch"),
+          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.expected),
+          Codec.field("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
+        ))
+      case a: TrieError.Encoding =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Encoding"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieEncodingReason.codec), a.reason)
+        ))
+      case a: TrieError.NotCovered =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotCovered"),
+          Codec.field("query", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieQuery.codec), a.query)
+        ))
+      case a: TrieError.TooLarge =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TooLarge"),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieError](
+      "InvalidKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyReason.codec).decoder)
+          } yield TrieError.InvalidKey(reason)
+        },
+      "MissingNode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "hash")) { fields$ =>
+          for {
+            hash <- fields$.required("hash")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+          } yield TrieError.MissingNode(hash)
+        },
+      "InvalidNode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieNodeReason.codec).decoder)
+          } yield TrieError.InvalidNode(reason)
+        },
+      "InvalidProof" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieProofReason.codec).decoder)
+          } yield TrieError.InvalidProof(reason)
+        },
+      "RootMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "expected", "computed")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+            computed <- fields$.required("computed")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+          } yield TrieError.RootMismatch(expected, computed)
+        },
+      "Encoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieEncodingReason.codec).decoder)
+          } yield TrieError.Encoding(reason)
+        },
+      "NotCovered" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "query")) { fields$ =>
+          for {
+            query <- fields$.required("query")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieQuery.codec).decoder)
+          } yield TrieError.NotCovered(query)
+        },
+      "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieError](Set("kind", "limit")) { fields$ =>
+          for {
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield TrieError.TooLarge(limit)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[TrieError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[TrieError] = codec.decoder
+}
+
 /** Every kind of TrieError, in the family's order. */
 enum TrieErrorKind(val wire: String) {
   case InvalidKey extends TrieErrorKind("InvalidKey")
@@ -683,6 +1496,9 @@ enum TrieErrorKind(val wire: String) {
   case Encoding extends TrieErrorKind("Encoding")
   case NotCovered extends TrieErrorKind("NotCovered")
   case TooLarge extends TrieErrorKind("TooLarge")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieErrorKind {
@@ -761,6 +1577,9 @@ object TrieKeyMode {
 enum TrieKeyModeKind(val wire: String) {
   case Fixed extends TrieKeyModeKind("Fixed")
   case Variable extends TrieKeyModeKind("Variable")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieKeyModeKind {
@@ -919,6 +1738,9 @@ enum TrieKeyReasonKind(val wire: String) {
   case VariableWidth extends TrieKeyReasonKind("VariableWidth")
   case StoreMode extends TrieKeyReasonKind("StoreMode")
   case KeyOrder extends TrieKeyReasonKind("KeyOrder")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieKeyReasonKind {
@@ -943,6 +1765,9 @@ enum TrieNodeReason(val wire: String) {
   case BranchChildren extends TrieNodeReason("branchChildren")
   case BuilderState extends TrieNodeReason("builderState")
   case ReplicaState extends TrieNodeReason("replicaState")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieNodeReason {
@@ -1075,6 +1900,9 @@ enum TrieProofReasonKind(val wire: String) {
   case BranchValue extends TrieProofReasonKind("BranchValue")
   case BranchDepth extends TrieProofReasonKind("BranchDepth")
   case IncompleteListing extends TrieProofReasonKind("IncompleteListing")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieProofReasonKind {
@@ -1095,6 +1923,9 @@ enum TrieQuery(val wire: String) {
   case Key extends TrieQuery("key")
   case Prefix extends TrieQuery("prefix")
   case Range extends TrieQuery("range")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieQuery {
@@ -1115,6 +1946,9 @@ enum TrieRecordField(val wire: String) {
   case StubHash extends TrieRecordField("stubHash")
   case LeafValue extends TrieRecordField("leafValue")
   case BranchValue extends TrieRecordField("branchValue")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrieRecordField {
@@ -1194,6 +2028,9 @@ object TrustedRoot {
 enum TrustedRootKind(val wire: String) {
   case Digest extends TrustedRootKind("Digest")
   case Width extends TrustedRootKind("Width")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object TrustedRootKind {
@@ -1217,6 +2054,9 @@ enum VersionKeyFormat(val wire: String) {
   case Configured extends VersionKeyFormat("configured")
   case UnsignedLong extends VersionKeyFormat("unsignedLong")
   case Bytes extends VersionKeyFormat("bytes")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VersionKeyFormat {
@@ -1241,7 +2081,7 @@ object VersionKeyFormat {
 type VersionKeyHex = String
 
 object VersionKeyHex {
-  lazy val codec: Codec[VersionKeyHex] = Codec.sizedMatching("([0-9a-f]{2})*".r, 0, Some(2048))
+  lazy val codec: Codec[VersionKeyHex] = Codec.sizedMatching(xyz.kd5ujc.core.canonical.TextPattern.Hex, 0, Some(2048))
 }
 
 /**
@@ -1374,6 +2214,9 @@ enum VersionRefusalKind(val wire: String) {
   case ValueRange extends VersionRefusalKind("ValueRange")
   case EncodedRange extends VersionRefusalKind("EncodedRange")
   case CallerKey extends VersionRefusalKind("CallerKey")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VersionRefusalKind {
@@ -1387,6 +2230,331 @@ object VersionRefusalKind {
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[VersionRefusalKind](v, List(), List(("Width", VersionRefusalKind.Width), ("EncodedWidth", VersionRefusalKind.EncodedWidth), ("ValueRange", VersionRefusalKind.ValueRange), ("EncodedRange", VersionRefusalKind.EncodedRange), ("CallerKey", VersionRefusalKind.CallerKey)))
   )
+}
+
+/**
+ * `versioned-trie-error` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[VersionedTrieErrorKind]]).
+ *
+ * Typed failures of a versioned trie (versioned-trie.md). Versions appear as their version keys (`version-key-hex`),
+ * so the type does not depend on the version type. Empty, VersionConflict, CommitRewrite, NotRetained and Store are
+ * the reference store's own refusals; no SDK verifier reaches them.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.versioned.VersionedTrieError`, which does not project onto it yet (some
+ * of its nested types do; conformance.md section 6).
+ */
+sealed trait VersionedTrieError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: VersionedTrieErrorKind
+}
+
+object VersionedTrieError {
+  /**
+   * A commit key or namespace that breaks the grammar.
+   *
+   * @param error The state key's refusal.
+   */
+  final case class Key(error: xyz.kd5ujc.models.codec_errors.StateKeyError) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.Key
+  }
+
+  /**
+   * A version the version key cannot encode, or bytes it cannot decode.
+   *
+   * @param reason Why.
+   */
+  final case class InvalidVersion(reason: xyz.kd5ujc.models.proofs_errors.VersionRefusal) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.InvalidVersion
+  }
+
+  /** Nothing has been committed yet, so there is no head to read or prove against. */
+  case object Empty extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.Empty
+  }
+
+  /**
+   * A commit's or delta's version is not above the head's (and is not an identical re-commit of the head).
+   *
+   * @param head The head's version key (normative).
+   * @param next The refused version's key (normative).
+   */
+  final case class VersionNotIncreasing(head: xyz.kd5ujc.models.proofs_errors.VersionKeyHex, next: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.VersionNotIncreasing
+  }
+
+  /**
+   * Optimistic concurrency: the caller expected another head (absent: nothing committed).
+   *
+   * @param expected The head the caller expected, by its version key.
+   * @param actual The store's head, by its version key.
+   */
+  final case class VersionConflict(expected: Option[xyz.kd5ujc.models.proofs_errors.VersionKeyHex], actual: Option[xyz.kd5ujc.models.proofs_errors.VersionKeyHex]) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.VersionConflict
+  }
+
+  /**
+   * The head version committed again with a batch that gives a different state.
+   *
+   * @param version Its version key.
+   */
+  final case class CommitRewrite(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.CommitRewrite
+  }
+
+  /**
+   * The version was committed, but what was asked of it is below the prune floor.
+   *
+   * @param version Its version key.
+   */
+  final case class NotRetained(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.NotRetained
+  }
+
+  /**
+   * The version was never committed.
+   *
+   * @param version Its version key (normative).
+   */
+  final case class UnknownVersion(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.UnknownVersion
+  }
+
+  /**
+   * A recomputed root differs from the claimed or trusted one.
+   *
+   * @param component Which root (normative).
+   * @param expected The trusted or claimed root (absent: none).
+   * @param computed The recomputed root (absent: none).
+   */
+  final case class RootMismatch(component: xyz.kd5ujc.models.proofs_errors.VtRootComponent, expected: Option[xyz.kd5ujc.models.proofs_errors.TrustedRoot], computed: Option[xyz.kd5ujc.models.hash_errors.DigestHex]) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.RootMismatch
+  }
+
+  /**
+   * A proof that does not reach the queried key, prefix, range or slot: neither presence nor absence is proven.
+   *
+   * @param query What was queried.
+   */
+  final case class NotCovered(query: xyz.kd5ujc.models.proofs_errors.VtProofQuery) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.NotCovered
+  }
+
+  /**
+   * A proof, delta or snapshot whose shape or contents are inconsistent with what it claims.
+   *
+   * @param reason Why.
+   */
+  final case class Malformed(reason: xyz.kd5ujc.models.proofs_errors.VtMalformedReason) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.Malformed
+  }
+
+  /**
+   * A value, snapshot chunk, delta or proof over its limit (versioned-trie.md section 7). It carries the limit only,
+   * never a measured size: a value is measured no further than the limit.
+   *
+   * @param subject What.
+   * @param limit The limit (normative): MaxValueBytes or MaxChunkBytes in bytes, MaxProofWeight in weight, or a snapshot budget's.
+   */
+  final case class TooLarge(subject: xyz.kd5ujc.models.proofs_errors.VtLimitSubject, limit: Long) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.TooLarge
+  }
+
+  /**
+   * A value nested deeper than every wire format can carry (versioned-trie.md section 4).
+   *
+   * @param subject What.
+   * @param depth The value's depth (normative).
+   * @param limit The limit (normative): MaxValueDepth.
+   */
+  final case class TooDeep(subject: xyz.kd5ujc.models.proofs_errors.VtLimitSubject, depth: Long, limit: Long) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.TooDeep
+  }
+
+  /**
+   * The reference store's storage failure.
+   *
+   * @param error The store's refusal.
+   */
+  final case class Store(error: xyz.kd5ujc.models.store_errors.StoreError) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.Store
+  }
+
+  /**
+   * A trie failure. A trie proof over MaxProofWeight is this family's TooLarge with that limit, never Trie.
+   *
+   * @param error The trie's refusal.
+   */
+  final case class Trie(error: xyz.kd5ujc.models.proofs_errors.TrieError) extends VersionedTrieError {
+    def kind: VersionedTrieErrorKind = VersionedTrieErrorKind.Trie
+  }
+
+  lazy val codec: Codec[VersionedTrieError] = Codec(
+    {
+      case a: VersionedTrieError.Key =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Key"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec), a.error)
+        ))
+      case a: VersionedTrieError.InvalidVersion =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidVersion"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionRefusal.codec), a.reason)
+        ))
+      case VersionedTrieError.Empty =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Empty")
+        ))
+      case a: VersionedTrieError.VersionNotIncreasing =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionNotIncreasing"),
+          Codec.field("head", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.head),
+          Codec.field("next", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.next)
+        ))
+      case a: VersionedTrieError.VersionConflict =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionConflict"),
+          Codec.optionalField("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.expected),
+          Codec.optionalField("actual", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.actual)
+        ))
+      case a: VersionedTrieError.CommitRewrite =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "CommitRewrite"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+      case a: VersionedTrieError.NotRetained =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotRetained"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+      case a: VersionedTrieError.UnknownVersion =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnknownVersion"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+      case a: VersionedTrieError.RootMismatch =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RootMismatch"),
+          Codec.field("component", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtRootComponent.codec), a.component),
+          Codec.optionalField("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrustedRoot.codec), a.expected),
+          Codec.optionalField("computed", Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec), a.computed)
+        ))
+      case a: VersionedTrieError.NotCovered =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotCovered"),
+          Codec.field("query", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofQuery.codec), a.query)
+        ))
+      case a: VersionedTrieError.Malformed =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Malformed"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtMalformedReason.codec), a.reason)
+        ))
+      case a: VersionedTrieError.TooLarge =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TooLarge"),
+          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case a: VersionedTrieError.TooDeep =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TooDeep"),
+          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec), a.subject),
+          Codec.field("depth", Codec.longIn(0L, 9223372036854775807L), a.depth),
+          Codec.field("limit", Codec.longIn(0L, 9223372036854775807L), a.limit)
+        ))
+      case a: VersionedTrieError.Store =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Store"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.store_errors.StoreError.codec), a.error)
+        ))
+      case a: VersionedTrieError.Trie =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Trie"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec), a.error)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VersionedTrieError](
+      "Key" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.codec_errors.StateKeyError.codec).decoder)
+          } yield VersionedTrieError.Key(error)
+        },
+      "InvalidVersion" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionRefusal.codec).decoder)
+          } yield VersionedTrieError.InvalidVersion(reason)
+        },
+      "Empty" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind")) { _ => scala.util.Right(VersionedTrieError.Empty) },
+      "VersionNotIncreasing" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "head", "next")) { fields$ =>
+          for {
+            head <- fields$.required("head")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+            next <- fields$.required("next")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VersionedTrieError.VersionNotIncreasing(head, next)
+        },
+      "VersionConflict" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.optional("expected")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+            actual <- fields$.optional("actual")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VersionedTrieError.VersionConflict(expected, actual)
+        },
+      "CommitRewrite" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VersionedTrieError.CommitRewrite(version)
+        },
+      "NotRetained" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VersionedTrieError.NotRetained(version)
+        },
+      "UnknownVersion" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VersionedTrieError.UnknownVersion(version)
+        },
+      "RootMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "component", "expected", "computed")) { fields$ =>
+          for {
+            component <- fields$.required("component")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtRootComponent.codec).decoder)
+            expected <- fields$.optional("expected")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrustedRoot.codec).decoder)
+            computed <- fields$.optional("computed")(using Codec.defer(xyz.kd5ujc.models.hash_errors.DigestHex.codec).decoder)
+          } yield VersionedTrieError.RootMismatch(component, expected, computed)
+        },
+      "NotCovered" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "query")) { fields$ =>
+          for {
+            query <- fields$.required("query")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofQuery.codec).decoder)
+          } yield VersionedTrieError.NotCovered(query)
+        },
+      "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtMalformedReason.codec).decoder)
+          } yield VersionedTrieError.Malformed(reason)
+        },
+      "TooLarge" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "subject", "limit")) { fields$ =>
+          for {
+            subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield VersionedTrieError.TooLarge(subject, limit)
+        },
+      "TooDeep" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "subject", "depth", "limit")) { fields$ =>
+          for {
+            subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtLimitSubject.codec).decoder)
+            depth <- fields$.required("depth")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            limit <- fields$.required("limit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield VersionedTrieError.TooDeep(subject, depth, limit)
+        },
+      "Store" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.store_errors.StoreError.codec).decoder)
+          } yield VersionedTrieError.Store(error)
+        },
+      "Trie" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VersionedTrieError](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec).decoder)
+          } yield VersionedTrieError.Trie(error)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[VersionedTrieError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[VersionedTrieError] = codec.decoder
 }
 
 /** Every kind of VersionedTrieError, in the family's order. */
@@ -1406,6 +2574,9 @@ enum VersionedTrieErrorKind(val wire: String) {
   case TooDeep extends VersionedTrieErrorKind("TooDeep")
   case Store extends VersionedTrieErrorKind("Store")
   case Trie extends VersionedTrieErrorKind("Trie")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VersionedTrieErrorKind {
@@ -1430,6 +2601,9 @@ enum VtDigestSubject(val wire: String) {
   case Root extends VtDigestSubject("root")
   case StateRoot extends VtDigestSubject("stateRoot")
   case HistoryRoot extends VtDigestSubject("historyRoot")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtDigestSubject {
@@ -1554,6 +2728,9 @@ enum VtLimitSubjectKind(val wire: String) {
   case ValueCommitment extends VtLimitSubjectKind("ValueCommitment")
   case StateValue extends VtLimitSubjectKind("StateValue")
   case SnapshotTotal extends VtLimitSubjectKind("SnapshotTotal")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtLimitSubjectKind {
@@ -1567,6 +2744,326 @@ object VtLimitSubjectKind {
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[VtLimitSubjectKind](v, List(), List(("Proof", VtLimitSubjectKind.Proof), ("Delta", VtLimitSubjectKind.Delta), ("SnapshotChunk", VtLimitSubjectKind.SnapshotChunk), ("ValueCommitment", VtLimitSubjectKind.ValueCommitment), ("StateValue", VtLimitSubjectKind.StateValue), ("SnapshotTotal", VtLimitSubjectKind.SnapshotTotal)))
   )
+}
+
+/**
+ * `vt-malformed-reason` (`shared/schemas/proofs-errors.cddl`): an error family, by kind ([[VtMalformedReasonKind]]).
+ *
+ * Why a versioned-trie proof, delta, head or snapshot is inconsistent with what it claims (versioned-trie.md sections 5
+ * to 7), in the order section 5 gives.
+ */
+sealed trait VtMalformedReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: VtMalformedReasonKind
+}
+
+object VtMalformedReason {
+  /**
+   * A record that does not decode as its model (one over MaxProofWeight included), or does not encode.
+   *
+   * @param cause The codec's refusal.
+   */
+  final case class Value(cause: xyz.kd5ujc.models.codec_errors.DecodeRefusal) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.Value
+  }
+
+  /**
+   * A digest of the wrong width for the hash.
+   *
+   * @param subject Which digest.
+   * @param error The hash family's refusal (InvalidLength).
+   */
+  final case class InvalidDigest(subject: xyz.kd5ujc.models.proofs_errors.VtDigestSubject, error: xyz.kd5ujc.models.hash_errors.HashError) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.InvalidDigest
+  }
+
+  /**
+   * A proof without the part a query needs.
+   *
+   * @param part The part.
+   */
+  final case class MissingProof(part: xyz.kd5ujc.models.proofs_errors.VtProofPart) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.MissingProof
+  }
+
+  /**
+   * A top slot that does not hold the head's value.
+   *
+   * @param slot The slot.
+   */
+  final case class WrongTopSlot(slot: xyz.kd5ujc.models.proofs_errors.VtTopSlot) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.WrongTopSlot
+  }
+
+  /** A historical proof that names no version. */
+  case object MissingVersion extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.MissingVersion
+  }
+
+  /** A history trie that does not end at the head's version with the head's state root. */
+  case object InvalidHeadHistory extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.InvalidHeadHistory
+  }
+
+  /** A historical proof given for the current state. */
+  case object HistoricalProofForCurrent extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.HistoricalProofForCurrent
+  }
+
+  /** An as-of answer without its state root. */
+  case object MissingAsOfStateRoot extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.MissingAsOfStateRoot
+  }
+
+  /** A delta key both written and removed. */
+  case object WriteRemoveOverlap extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.WriteRemoveOverlap
+  }
+
+  /** A delta key written twice. */
+  case object DuplicateWrite extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.DuplicateWrite
+  }
+
+  /**
+   * A proof about another version than the one asked.
+   *
+   * @param actual The proof's version.
+   * @param expected The version asked.
+   */
+  final case class VersionMismatch(actual: xyz.kd5ujc.models.proofs_errors.VersionKeyHex, expected: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.VersionMismatch
+  }
+
+  /**
+   * A history that holds another state root for a version.
+   *
+   * @param version The version.
+   */
+  final case class WrongHistoricalStateRoot(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.WrongHistoricalStateRoot
+  }
+
+  /**
+   * A committed version the proof claims is not.
+   *
+   * @param version The version.
+   */
+  final case class CommittedVersionClaimedAbsent(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.CommittedVersionClaimedAbsent
+  }
+
+  /**
+   * A version never committed that the proof claims a state for.
+   *
+   * @param version The version.
+   */
+  final case class AbsentVersionClaimedPresent(version: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.AbsentVersionClaimedPresent
+  }
+
+  /**
+   * An as-of answer after its target.
+   *
+   * @param answer The answer's version.
+   * @param target The target version.
+   */
+  final case class AnswerAfterTarget(answer: xyz.kd5ujc.models.proofs_errors.VersionKeyHex, target: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.AnswerAfterTarget
+  }
+
+  /**
+   * A history up to a target that is not the claimed answer.
+   *
+   * @param target The target version.
+   */
+  final case class WrongAsOfHistory(target: xyz.kd5ujc.models.proofs_errors.VersionKeyHex) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.WrongAsOfHistory
+  }
+
+  /**
+   * A delta upserting a null value.
+   *
+   * @param key The key.
+   */
+  final case class NullUpsert(key: xyz.kd5ujc.core.canonical.Preview) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.NullUpsert
+  }
+
+  /**
+   * A snapshot that breaks a rule of section 7.
+   *
+   * @param refusal Which.
+   */
+  final case class Snapshot(refusal: xyz.kd5ujc.models.proofs_errors.VtSnapshotRefusal) extends VtMalformedReason {
+    def kind: VtMalformedReasonKind = VtMalformedReasonKind.Snapshot
+  }
+
+  lazy val codec: Codec[VtMalformedReason] = Codec(
+    {
+      case a: VtMalformedReason.Value =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Value"),
+          Codec.field("cause", Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec), a.cause)
+        ))
+      case a: VtMalformedReason.InvalidDigest =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidDigest"),
+          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtDigestSubject.codec), a.subject),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
+        ))
+      case a: VtMalformedReason.MissingProof =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingProof"),
+          Codec.field("part", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofPart.codec), a.part)
+        ))
+      case a: VtMalformedReason.WrongTopSlot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "WrongTopSlot"),
+          Codec.field("slot", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec), a.slot)
+        ))
+      case VtMalformedReason.MissingVersion =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingVersion")
+        ))
+      case VtMalformedReason.InvalidHeadHistory =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidHeadHistory")
+        ))
+      case VtMalformedReason.HistoricalProofForCurrent =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HistoricalProofForCurrent")
+        ))
+      case VtMalformedReason.MissingAsOfStateRoot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingAsOfStateRoot")
+        ))
+      case VtMalformedReason.WriteRemoveOverlap =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "WriteRemoveOverlap")
+        ))
+      case VtMalformedReason.DuplicateWrite =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "DuplicateWrite")
+        ))
+      case a: VtMalformedReason.VersionMismatch =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VersionMismatch"),
+          Codec.field("actual", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.actual),
+          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.expected)
+        ))
+      case a: VtMalformedReason.WrongHistoricalStateRoot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "WrongHistoricalStateRoot"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+      case a: VtMalformedReason.CommittedVersionClaimedAbsent =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "CommittedVersionClaimedAbsent"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+      case a: VtMalformedReason.AbsentVersionClaimedPresent =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "AbsentVersionClaimedPresent"),
+          Codec.field("version", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.version)
+        ))
+      case a: VtMalformedReason.AnswerAfterTarget =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "AnswerAfterTarget"),
+          Codec.field("answer", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.answer),
+          Codec.field("target", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.target)
+        ))
+      case a: VtMalformedReason.WrongAsOfHistory =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "WrongAsOfHistory"),
+          Codec.field("target", Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec), a.target)
+        ))
+      case a: VtMalformedReason.NullUpsert =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NullUpsert"),
+          Codec.field("key", Codec.preview, a.key)
+        ))
+      case a: VtMalformedReason.Snapshot =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Snapshot"),
+          Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotRefusal.codec), a.refusal)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[VtMalformedReason](
+      "Value" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "cause")) { fields$ =>
+          for {
+            cause <- fields$.required("cause")(using Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeRefusal.codec).decoder)
+          } yield VtMalformedReason.Value(cause)
+        },
+      "InvalidDigest" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "subject", "error")) { fields$ =>
+          for {
+            subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtDigestSubject.codec).decoder)
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec).decoder)
+          } yield VtMalformedReason.InvalidDigest(subject, error)
+        },
+      "MissingProof" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "part")) { fields$ =>
+          for {
+            part <- fields$.required("part")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtProofPart.codec).decoder)
+          } yield VtMalformedReason.MissingProof(part)
+        },
+      "WrongTopSlot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "slot")) { fields$ =>
+          for {
+            slot <- fields$.required("slot")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtTopSlot.codec).decoder)
+          } yield VtMalformedReason.WrongTopSlot(slot)
+        },
+      "MissingVersion" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind")) { _ => scala.util.Right(VtMalformedReason.MissingVersion) },
+      "InvalidHeadHistory" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind")) { _ => scala.util.Right(VtMalformedReason.InvalidHeadHistory) },
+      "HistoricalProofForCurrent" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind")) { _ => scala.util.Right(VtMalformedReason.HistoricalProofForCurrent) },
+      "MissingAsOfStateRoot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind")) { _ => scala.util.Right(VtMalformedReason.MissingAsOfStateRoot) },
+      "WriteRemoveOverlap" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind")) { _ => scala.util.Right(VtMalformedReason.WriteRemoveOverlap) },
+      "DuplicateWrite" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind")) { _ => scala.util.Right(VtMalformedReason.DuplicateWrite) },
+      "VersionMismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "actual", "expected")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+            expected <- fields$.required("expected")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtMalformedReason.VersionMismatch(actual, expected)
+        },
+      "WrongHistoricalStateRoot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtMalformedReason.WrongHistoricalStateRoot(version)
+        },
+      "CommittedVersionClaimedAbsent" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtMalformedReason.CommittedVersionClaimedAbsent(version)
+        },
+      "AbsentVersionClaimedPresent" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "version")) { fields$ =>
+          for {
+            version <- fields$.required("version")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtMalformedReason.AbsentVersionClaimedPresent(version)
+        },
+      "AnswerAfterTarget" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "answer", "target")) { fields$ =>
+          for {
+            answer <- fields$.required("answer")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+            target <- fields$.required("target")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtMalformedReason.AnswerAfterTarget(answer, target)
+        },
+      "WrongAsOfHistory" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "target")) { fields$ =>
+          for {
+            target <- fields$.required("target")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VersionKeyHex.codec).decoder)
+          } yield VtMalformedReason.WrongAsOfHistory(target)
+        },
+      "NullUpsert" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "key")) { fields$ =>
+          for {
+            key <- fields$.required("key")(using Codec.preview.decoder)
+          } yield VtMalformedReason.NullUpsert(key)
+        },
+      "Snapshot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[VtMalformedReason](Set("kind", "refusal")) { fields$ =>
+          for {
+            refusal <- fields$.required("refusal")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.VtSnapshotRefusal.codec).decoder)
+          } yield VtMalformedReason.Snapshot(refusal)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[VtMalformedReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[VtMalformedReason] = codec.decoder
 }
 
 enum VtMalformedReasonKind(val wire: String) {
@@ -1588,6 +3085,9 @@ enum VtMalformedReasonKind(val wire: String) {
   case WrongAsOfHistory extends VtMalformedReasonKind("WrongAsOfHistory")
   case NullUpsert extends VtMalformedReasonKind("NullUpsert")
   case Snapshot extends VtMalformedReasonKind("Snapshot")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtMalformedReasonKind {
@@ -1608,6 +3108,9 @@ enum VtProofPart(val wire: String) {
   case Top extends VtProofPart("top")
   case State extends VtProofPart("state")
   case History extends VtProofPart("history")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtProofPart {
@@ -1805,6 +3308,9 @@ enum VtProofQueryKind(val wire: String) {
   case HistoryFromHead extends VtProofQueryKind("HistoryFromHead")
   case Versions extends VtProofQueryKind("Versions")
   case HistoryThrough extends VtProofQueryKind("HistoryThrough")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtProofQueryKind {
@@ -1829,6 +3335,9 @@ enum VtRootComponent(val wire: String) {
   case State extends VtRootComponent("state")
   case History extends VtRootComponent("history")
   case Parent extends VtRootComponent("parent")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtRootComponent {
@@ -1848,6 +3357,9 @@ object VtRootComponent {
 enum VtSnapshotPart(val wire: String) {
   case State extends VtSnapshotPart("state")
   case History extends VtSnapshotPart("history")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtSnapshotPart {
@@ -2075,6 +3587,9 @@ enum VtSnapshotRefusalKind(val wire: String) {
   case KeysOutOfOrder extends VtSnapshotRefusalKind("KeysOutOfOrder")
   case VersionsOutOfOrder extends VtSnapshotRefusalKind("VersionsOutOfOrder")
   case VersionAfterHead extends VtSnapshotRefusalKind("VersionAfterHead")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtSnapshotRefusalKind {
@@ -2097,6 +3612,9 @@ object VtSnapshotRefusalKind {
 enum VtSnapshotResource(val wire: String) {
   case Items extends VtSnapshotResource("items")
   case Bytes extends VtSnapshotResource("bytes")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtSnapshotResource {
@@ -2120,6 +3638,9 @@ enum VtTopSlot(val wire: String) {
   case Version extends VtTopSlot("version")
   case StateRoot extends VtTopSlot("stateRoot")
   case HistoryRoot extends VtTopSlot("historyRoot")
+
+  /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
+  override def toString: String = wire
 }
 
 object VtTopSlot {

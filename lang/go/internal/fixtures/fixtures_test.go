@@ -244,9 +244,20 @@ func TestErrorFamiliesRoundTrip(t *testing.T) {
 			t.Errorf("%s decodes as %#v, %v", c.json, back, err)
 		}
 	}
-	for _, x := range []fixtureb.OuterError{nil, &fixtureb.OuterErrorBare{Mode: fixturea.ModeOn}, fixtureb.OuterErrorWrap{}} {
-		if _, err := fixtureb.EncodeOuterError(x, core.Encoding{}); !errors.As(err, new(core.CanonicalErrorTypeMismatch)) {
-			t.Errorf("%#v encodes: %v", x, err)
+	noAlternative := func(name string) error {
+		return core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonNoAlternative{ChoiceName: core.PreviewOf(name)}}
+	}
+	refused := []struct {
+		x    fixtureb.OuterError
+		want error
+	}{
+		{nil, noAlternative("OuterError")},
+		{&fixtureb.OuterErrorBare{Mode: fixturea.ModeOn}, noAlternative("OuterError")},
+		{fixtureb.OuterErrorWrap{}, noAlternative("InnerError")},
+	}
+	for _, c := range refused {
+		if _, err := fixtureb.EncodeOuterError(c.x, core.Encoding{}); err != c.want {
+			t.Errorf("%#v encodes: %#v, want %#v", c.x, err, c.want)
 		}
 	}
 	_, err := core.FromJSON(`{"kind":"Wrap","error":{"kind":"Lost"}}`, fixtureb.DecodeOuterError)

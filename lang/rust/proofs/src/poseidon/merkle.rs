@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use ark_ff::AdditiveGroup;
 use dilf4s_core::codec::{Model, ModelError};
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::poseidon::PoseidonMerkleProof as Wire;
 use dilf4s_core::value::Value;
 use num_bigint::{BigInt, BigUint};
@@ -24,7 +25,7 @@ pub use dilf4s_core::generated::proofs_errors::{
 
 /// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
 fn undecodable(e: ModelError) -> PoseidonMerkleError {
-    PoseidonEncodingReason::from(crate::decode_refusal(e)).into()
+    PoseidonEncodingReason::from(DecodeRefusal::from(e)).into()
 }
 
 /// A path of siblings, root-first, with `position < 2^depth` and at most 256 siblings.

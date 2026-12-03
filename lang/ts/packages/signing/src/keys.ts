@@ -1,8 +1,7 @@
 /** Keys and signatures: nominal per scheme, immutable, with secret bytes that never print. */
-import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { mint, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { err, ok, type HostType, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { argumentType, mint, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
-import { expected, NOT_BYTES } from "./internal/check.js";
 import { copy, ctEqual, equal, hex } from "./internal/bytes.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 
@@ -184,7 +183,7 @@ export class Secret {
   static of(bytes: Uint8Array): Result<Secret, TypeMismatch> {
     // a secret of any length is held
     const own = ownCopy(bytes, UNBOUNDED);
-    return own === undefined || typeof own === "number" ? err(NOT_BYTES) : ok(new Secret(INTERNAL, own));
+    return own === undefined || typeof own === "number" ? err(argumentType("bytes", 0)) : ok(new Secret(INTERNAL, own));
   }
 
   /** A copy of the secret bytes. */
@@ -228,10 +227,10 @@ export const ownSecret = (bytes: Uint8Array): Secret => secretFrom(copy(bytes));
  * check (no Proxy trap or caller code runs), then the frozen instance's `scheme`. A copy of the bytes: this module is
  * shipped, so a caller importing it by its URL can call this, and must never reach (and change) an instance's memory.
  */
-function branded(of: (x: unknown) => Uint8Array | undefined, x: unknown, scheme: string, what: string): Result<Uint8Array, TypeMismatch> {
+function branded(of: (x: unknown) => Uint8Array | undefined, x: unknown, scheme: string, expected: HostType, position: number): Result<Uint8Array, TypeMismatch> {
   const b = of(x);
   // a key of another scheme is refused: verifying under the wrong scheme's rules could accept what this scheme does not
-  return b !== undefined && (x as { readonly scheme: unknown }).scheme === scheme ? ok(copy(b)) : err(expected(`a ${scheme} ${what}`));
+  return b !== undefined && (x as { readonly scheme: unknown }).scheme === scheme ? ok(copy(b)) : err(argumentType(expected, position));
 }
 
 /** The scheme of `x` if it is a `SigningKey` this package made (a brand check first), else `undefined`. */
@@ -255,12 +254,16 @@ export function ownSignature(x: unknown, scheme: string): Uint8Array | undefined
   return b !== undefined && (x as { readonly scheme: unknown }).scheme === scheme ? copy(b) : undefined;
 }
 
-/** A copy of a signing key's bytes, if `x` is a `SigningKey` of `scheme` this package made; else a `TypeMismatch`. */
-export const signingKeyBytes = (x: unknown, scheme: string): Result<Uint8Array, TypeMismatch> => branded(signingOf, x, scheme, "SigningKey");
+/**
+ * A copy of a signing key's bytes, if `x` is a `SigningKey` of `scheme` this package made; else a `TypeMismatch` of the
+ * argument at `position`, expected as `expected` (a BLS-only operation's key is `blsSigningKey`).
+ */
+export const signingKeyBytes = (x: unknown, scheme: string, position: number, expected: HostType = "signingKey"): Result<Uint8Array, TypeMismatch> =>
+  branded(signingOf, x, scheme, expected, position);
 /** A copy of a verifying key's bytes, as {@link signingKeyBytes}. */
-export const verifyingKeyBytes = (x: unknown, scheme: string): Result<Uint8Array, TypeMismatch> => branded(verifyingOf, x, scheme, "VerifyingKey");
+export const verifyingKeyBytes = (x: unknown, scheme: string, position: number): Result<Uint8Array, TypeMismatch> => branded(verifyingOf, x, scheme, "verifyingKey", position);
 /** A copy of a signature's bytes, as {@link signingKeyBytes}. */
-export const signatureBytes = (x: unknown, scheme: string): Result<Uint8Array, TypeMismatch> => branded(signatureBytesOf, x, scheme, "Signature");
+export const signatureBytes = (x: unknown, scheme: string, position: number): Result<Uint8Array, TypeMismatch> => branded(signatureBytesOf, x, scheme, "signature", position);
 
 /**
  * Secret input as bytes: a copy of a `Secret`'s bytes, or of a `Uint8Array`'s own memory, or `undefined` for anything

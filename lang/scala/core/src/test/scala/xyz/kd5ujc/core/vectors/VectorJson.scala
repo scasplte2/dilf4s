@@ -1,6 +1,10 @@
 package xyz.kd5ujc.core.vectors
 
+import cats.syntax.all._
+
 import scala.annotation.tailrec
+
+import xyz.kd5ujc.core.canonical.{CanonicalValue, CodePointOrder}
 
 /**
  * JSON documents in the order they are written: the conformance vector files, whose members keep the order a
@@ -21,6 +25,25 @@ object VectorJson {
   def bool(b:     Boolean): VectorJson = Raw(b.toString)
   def arr(items:  Iterable[VectorJson]): VectorJson = Arr(items.toVector)
   def obj(fields: (String, VectorJson)*): VectorJson = Obj(fields.toVector)
+
+  /**
+   * A canonical value as JSON (canonical-encoding.md section 3): a map's members in code-point order of their names, as
+   * canonical JSON orders them; how a vector writes a typed error, through its family's codec. Error families hold no
+   * bytes or rationals, and only those have no plain JSON form here, so they are refused.
+   */
+  def value(v: CanonicalValue): Either[CanonicalValue, VectorJson] = v match {
+    case CanonicalValue.CNull      => Right(Raw("null"))
+    case CanonicalValue.CBool(b)   => Right(bool(b))
+    case CanonicalValue.CInt(i)    => Right(num(i))
+    case CanonicalValue.CText(t)   => Right(str(t))
+    case CanonicalValue.CArray(xs) => xs.traverse(value).map(arr)
+    case CanonicalValue.CMap(fields) =>
+      fields.toVector
+        .sortBy(_._1)(using CodePointOrder)
+        .traverse { case (k, x) => value(x).map(k -> _) }
+        .map(fs => Obj(fs))
+    case other => Left(other)
+  }
 
   private enum Token {
     case Text(value: String)

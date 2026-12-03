@@ -121,7 +121,7 @@ public final class Merkle {
    */
   public static Result<byte[], EncodeError> valueLeafHash(Hashing.Algorithm algorithm, Value leaf) {
     return Args.of(ALGORITHM, algorithm).and(LEAF, leaf)
-      .then(EncodeError.TypeMismatch::new, () -> Proofs.merkleLeaf(algorithm, Wrap.scala(leaf)));
+      .then(Wrap::nullEncode, () -> Proofs.merkleLeaf(algorithm, Wrap.scala(leaf)));
   }
 
   /**

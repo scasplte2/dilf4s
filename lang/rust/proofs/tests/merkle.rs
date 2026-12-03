@@ -24,7 +24,7 @@ use dilf4s_core::Preview;
 use dilf4s_core::cbor;
 use dilf4s_core::codec::{BigInt, DecodeReason, ValueKind};
 use dilf4s_core::commitment::value_commitment;
-use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound};
+use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound, PathSegment};
 use dilf4s_core::generated::merkle_vectors::{MerkleProofKind, MerkleVectors};
 use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
 use dilf4s_core::value::Value;
@@ -55,20 +55,15 @@ fn digest_width(subject: MerkleDigestSubject, actual: u64) -> MerkleError {
     encoding(MerkleEncodingReason::InvalidDigest { subject, error })
 }
 
-/// A proof that does not decode, by the decoder's reason, at `depth` steps from the root.
-fn undecodable(reason: DecodeReason, depth: u64) -> MerkleError {
-    encoding(MerkleEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path: Vec::new(), depth } })
+/// A proof that does not decode, by the decoder's reason, at `path` from the root (its depth the path's length).
+fn undecodable(reason: DecodeReason, path: Vec<PathSegment>) -> MerkleError {
+    let depth = u64::try_from(path.len()).unwrap();
+    encoding(MerkleEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path, depth } })
 }
 
-/// The error with its decode cause's path cleared, so the reason and the outer kinds are compared: the decode path is
-/// pinned after `DecodeFailure`'s path is typed (lane L1).
-fn pathless(mut e: MerkleError) -> MerkleError {
-    if let MerkleError::Encoding { reason: MerkleEncodingReason::Value { cause: DecodeRefusal::Decode { path, .. } } } =
-        &mut e
-    {
-        path.clear();
-    }
-    e
+/// A path step into the map key `k`.
+fn key(k: &str) -> PathSegment {
+    PathSegment::Key { key: Preview::of(k) }
 }
 
 /// A head's size past the tree-index range, `2^63` or more: 64 bits.
@@ -272,7 +267,7 @@ fn tampered_and_malformed_proofs() {
     );
     assert_eq!(
         InclusionProof::<H>::from_value(&Value::int(1)),
-        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int }, 0))
+        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int }, vec![]))
     );
     assert_eq!(InclusionProof::<H>::new(0, 0, vec![]), Err(MerkleError::IndexOutOfRange { index: 0, size: 0 }));
     // the first path digest of the wrong width, by its index
@@ -403,11 +398,10 @@ fn heads_decode_from_values() {
 #[test]
 fn malformed_vectors() {
     let v: MerkleVectors = load("merkle_v1.json");
-    // a tree index or size outside 0..2^63 - 1 is the schema's refusal at its field, by the integer's bit length; the
-    // decode path is pinned after DecodeFailure's path is typed (lane L1)
-    let tree_index = |bits| {
+    // a tree index or size outside 0..2^63 - 1 is the schema's refusal at its field, by the integer's bit length
+    let tree_index = |field: &str, bits| {
         let bound = |n: i64| Some(IntegerBound::Exact { value: BigInt::from(n) });
-        undecodable(DecodeReason::IntegerRange { bits, lower: bound(0), upper: bound(i64::MAX) }, 1)
+        undecodable(DecodeReason::IntegerRange { bits, lower: bound(0), upper: bound(i64::MAX) }, vec![key(field)])
     };
     let path_digest = |actual| digest_width(MerkleDigestSubject::Path { index: 0 }, actual);
     let expected: BTreeMap<&str, MerkleError> = BTreeMap::from([
@@ -415,14 +409,14 @@ fn malformed_vectors() {
         ("index-above-size", MerkleError::IndexOutOfRange { index: 9, size: 3 }),
         ("empty-tree", MerkleError::IndexOutOfRange { index: 0, size: 0 }),
         ("short-digest", path_digest(31)),
-        ("negative-index", tree_index(0)),
-        ("index-2-63", tree_index(64)),
-        ("missing-size", undecodable(DecodeReason::MissingKey { key: Preview::of("size") }, 0)),
+        ("negative-index", tree_index("index", 0)),
+        ("index-2-63", tree_index("index", 64)),
+        ("missing-size", undecodable(DecodeReason::MissingKey { key: Preview::of("size") }, vec![])),
         ("old-above-new", MerkleError::InvalidSizes { old_size: 5, new_size: 3 }),
         ("old-above-empty", MerkleError::InvalidSizes { old_size: 1, new_size: 0 }),
         ("long-digest", path_digest(33)),
-        ("negative-old", tree_index(0)),
-        ("extra-field", undecodable(DecodeReason::UnknownKeys { count: 1, first: Preview::of("x") }, 0)),
+        ("negative-old", tree_index("old", 0)),
+        ("extra-field", undecodable(DecodeReason::UnknownKeys { count: 1, first: Preview::of("x") }, vec![])),
     ]);
     assert_eq!(
         v.malformed.iter().map(|c| c.name.as_str()).collect::<BTreeSet<_>>(),
@@ -435,8 +429,7 @@ fn malformed_vectors() {
         let refused = match c.kind {
             MerkleProofKind::Inclusion => InclusionProof::<H>::from_value(&proof).map(|_| ()),
             MerkleProofKind::Consistency => ConsistencyProof::<H>::from_value(&proof).map(|_| ()),
-        }
-        .map_err(pathless);
+        };
         assert_eq!(refused, Err(expected[c.name.as_str()].clone()), "{}", c.name);
         assert_eq!(refused.map_err(|e| e.kind()), Err(c.error), "{}: the row's kind", c.name);
     }

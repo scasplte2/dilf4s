@@ -111,7 +111,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(486, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(495, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
@@ -159,7 +159,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
         expect(sdks.exists(_.typescript.toMap.getOrElse("t.ts", "").contains("c.sizedMatching(\"([0-9a-f]{2})*\", 0, 8)")), "TypeScript")
       )
       .and(expect(go.exists(_.contains("core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 8}")), "Go"))
-      .and(expect(scala.exists(_.contains("Codec.sizedMatching(\"([0-9a-f]{2})*\".r, 0, Some(8))")), "Scala"))
+      .and(expect(scala.exists(_.contains("Codec.sizedMatching(xyz.kd5ujc.core.canonical.TextPattern.Hex, 0, Some(8))")), "Scala"))
   }
 
   pureTest("a sized pattern outside the shared patterns is a generator error in every language") {
@@ -538,7 +538,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       .and(
         expect(rust.exists(_.contains("Self::Bad { what: a0, count: a1 } => write!(f, \"Bad (what: {a0}, count: {a1:?})\"),")), "Display")
       )
-      .and(expect(rust.exists(_.contains("Self::Hit { r: a0 } => write!(f, \"Hit (r: {a0:?})\"),")), "a kind field renders by Debug"))
+      .and(expect(rust.exists(_.contains("Self::Hit { r: a0 } => write!(f, \"Hit (r: {a0})\"),")), "a kind field renders its wire text"))
       .and(expect(rust.exists(_.contains("impl core::error::Error for E {}")), "Error"))
       .and(
         expect(

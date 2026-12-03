@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
-from dilf4s.errors import number_bound, unsupported_item
+from dilf4s.errors import number_bound, schema_reason, unsupported_item
 
 JsonSyntaxReason: TypeAlias = Literal[
     "expectedValue",
@@ -161,7 +161,7 @@ class TypeMismatch:
         reason: What does not fit, never the value itself.
     """
 
-    reason: str
+    reason: schema_reason.SchemaReason
     kind: Literal["TypeMismatch"] = field(default="TypeMismatch", init=False)
 
 

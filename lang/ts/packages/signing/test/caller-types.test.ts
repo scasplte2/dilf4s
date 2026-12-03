@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { runInNewContext } from "node:vm";
 import { Worker } from "node:worker_threads";
 
+import type { HostType } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -50,8 +51,14 @@ import { expectErr, expectOk } from "./vectors.js";
 
 /** What a JavaScript caller, or a cast, can pass past the types. */
 const bad = (x: unknown): never => x as never;
-const mismatch = (reason: string): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason } });
-const notBytes = mismatch("expected a Uint8Array");
+/** The refusal of the argument at `position` (with `element`, of that element of it) that is not `expected`. */
+const mismatch = (expected: HostType, position: number, element?: number): unknown => ({
+  ok: false,
+  error: { kind: "TypeMismatch", reason: element === undefined ? { kind: "ArgumentType", expected, position } : { kind: "ArgumentType", expected, position, element } },
+});
+/** The refusal of a method's receiver that is not `expected`: an object posing as one this package made. */
+const receiver = (expected: HostType): unknown => ({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ReceiverType", expected } } });
+const notBytes = (position: number): unknown => mismatch("bytes", position);
 const label = (x: unknown): string => (typeof x === "object" && x !== null ? "an object" : `${typeof x} ${String(x)}`);
 
 /** A Uint8Array subclass whose `length` says `claimed` whatever it holds. */
@@ -130,9 +137,9 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
       expect(d.verify(empty, sig), `${d.name}: the empty message verifies`).toEqual({ ok: true, value: true });
       for (const m of notBytesCases()) {
         // the reverted attempt read a non-bytes message as empty: this was { ok: true, value: true }
-        expect(d.verify(m, sig), `${d.name}: ${label(m)}`).toEqual(notBytes);
-        expect(d.verifyBytes(m, sig), `${d.name} bytes: ${label(m)}`).toEqual(notBytes);
-        expect(d.signWith(m), `${d.name} sign: ${label(m)}`).toEqual(notBytes);
+        expect(d.verify(m, sig), `${d.name}: ${label(m)}`).toStrictEqual(notBytes(1));
+        expect(d.verifyBytes(m, sig), `${d.name} bytes: ${label(m)}`).toStrictEqual(notBytes(1));
+        expect(d.signWith(m), `${d.name} sign: ${label(m)}`).toStrictEqual(notBytes(1));
       }
     }
   });
@@ -144,12 +151,21 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
     expect(bip340.verify(kp.verifying, m, sig)).toEqual({ ok: true, value: true });
     const fakes: unknown[] = [null, new Uint8Array(32), { bytes: new Uint8Array(32) }, Object.create(Message32.prototype), Reflect.construct(Message32, [Symbol("token"), new Uint8Array(32)])];
     for (const f of fakes) {
-      expect(bip340.verify(kp.verifying, bad(f), sig), label(f)).toEqual(mismatch("expected a Message32"));
-      expect(bip340.verifyBytes(kp.verifying.bytes, bad(f), sig.bytes), label(f)).toEqual(mismatch("expected a Message32"));
-      expect(bip340.sign(kp.signing, bad(f), aux), label(f)).toEqual(mismatch("expected a Message32"));
-      expect(bip340.signRandom(kp.signing, bad(f)), label(f)).toEqual(mismatch("expected a Message32"));
+      expect(bip340.verify(kp.verifying, bad(f), sig), label(f)).toStrictEqual(mismatch("message32", 1));
+      expect(bip340.verifyBytes(kp.verifying.bytes, bad(f), sig.bytes), label(f)).toStrictEqual(mismatch("message32", 1));
+      expect(bip340.sign(kp.signing, bad(f), aux), label(f)).toStrictEqual(mismatch("message32", 1));
+      expect(bip340.signRandom(kp.signing, bad(f)), label(f)).toStrictEqual(mismatch("message32", 1));
     }
-    for (const x of notBytesCases()) expect(Message32.of(bad(x)), label(x)).toEqual(notBytes);
+    for (const x of notBytesCases()) expect(Message32.of(bad(x)), label(x)).toStrictEqual(notBytes(0));
+    // the auxiliary randomness is argument 2; the key, argument 0
+    expect(bip340.sign(kp.signing, m, bad(null))).toStrictEqual(notBytes(2));
+    expect(bip340.sign(bad(kp.verifying), m, aux)).toStrictEqual(mismatch("signingKey", 0));
+    const t = expectOk(taggedSchnorr.fromSeed(seed), "tagged");
+    expect(taggedSchnorr.sign(t.signing, empty, bad("aux"))).toStrictEqual(notBytes(2));
+    const r = expectOk(ristretto255Schnorr.fromSeed(seed), "ristretto");
+    expect(ristretto255Schnorr.sign(r.signing, empty, bad(null)), "ristretto255's nonce randomness").toStrictEqual(notBytes(2));
+    expect(ristretto255Schnorr.sign(bad(null), empty, aux)).toStrictEqual(mismatch("signingKey", 0));
+    expect(ristretto255Schnorr.fromSeed(bad(null))).toStrictEqual(notBytes(0));
     expect(expectErr(Message32.of(liar(new Uint8Array(31), 32)), "31 bytes claiming 32").kind).toBe("InvalidEncoding");
   });
 
@@ -159,10 +175,14 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
       const proved = expectOk(vrf.prove(kp.signing, empty), "prove");
       expect(vrf.verify(kp.verifying, empty, proved.proof).ok, vrf.name).toBe(true);
       for (const a of notBytesCases()) {
-        expect(vrf.verify(kp.verifying, bad(a), proved.proof), `${vrf.name}: ${label(a)}`).toEqual(notBytes);
-        expect(vrf.verifyBytes(kp.verifying.bytes, bad(a), proved.proof.bytes), `${vrf.name}: ${label(a)}`).toEqual(notBytes);
-        expect(vrf.prove(kp.signing, bad(a)), `${vrf.name}: ${label(a)}`).toEqual(notBytes);
+        expect(vrf.verify(kp.verifying, bad(a), proved.proof), `${vrf.name}: ${label(a)}`).toStrictEqual(notBytes(1));
+        expect(vrf.verifyBytes(kp.verifying.bytes, bad(a), proved.proof.bytes), `${vrf.name}: ${label(a)}`).toStrictEqual(notBytes(1));
+        expect(vrf.prove(kp.signing, bad(a)), `${vrf.name}: ${label(a)}`).toStrictEqual(notBytes(1));
       }
+      // verifyBytes refuses its arguments in the order it reads them: the proof (2), the key (0), then alpha (1)
+      expect(vrf.verifyBytes(bad(null), bad(null), bad(null)), `${vrf.name}: nothing is bytes`).toStrictEqual(notBytes(2));
+      expect(vrf.verifyBytes(bad(null), bad(null), proved.proof.bytes), `${vrf.name}: neither key nor alpha`).toStrictEqual(notBytes(0));
+      for (const decode of [vrf.signingKey, vrf.verifyingKey, vrf.proof, vrf.fromSeed]) expect(decode(bad(null)), `${vrf.name}: a decoder's bytes`).toStrictEqual(notBytes(0));
       // an oversized key or proof is refused by its length (never copied whole first); a well-sized one still verifies
       const malformed = (subject: "proof" | "publicKey", expected: number, actual: number) => ({ ok: false, error: { kind: "Malformed", subject, expected, actual } });
       expect(vrf.verifyBytes(kp.verifying.bytes, empty, new Uint8Array(8 << 20)), "an 8 MiB proof").toEqual(malformed("proof", 80, 8 << 20));
@@ -175,16 +195,17 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
         expect(vrf.verifyBytes(new Uint8Array(31), empty, proof), `${vrf.name}: ${name} with a 31-byte key`).toEqual(malformed("proof", 80, proof.length));
       }
       expect(vrf.verifyBytes(hugeKey, empty, proved.proof.bytes), `${vrf.name}: a good proof with a 1 MiB key`).toEqual(malformed("publicKey", 32, 1 << 20));
-      expect(vrf.verify(kp.verifying, empty, bad({ suite: vrf.name, bytes: proved.proof.bytes }))).toEqual(mismatch(`expected a ${vrf.name} VrfProof`));
-      expect(expectErr(vrf.verify(bad({ scheme: vrf.name, bytes: kp.verifying.bytes }), empty, proved.proof), "fake key").kind).toBe("TypeMismatch");
-      expect(vrf.publicKey(bad({ bytes: seed }))).toEqual(mismatch(`expected a ${vrf.name} SigningKey`));
+      expect(vrf.verify(kp.verifying, empty, bad({ suite: vrf.name, bytes: proved.proof.bytes }))).toStrictEqual(mismatch("vrfProof", 2));
+      expect(vrf.verify(bad({ scheme: vrf.name, bytes: kp.verifying.bytes }), empty, proved.proof), "fake key").toStrictEqual(mismatch("verifyingKey", 0));
+      expect(vrf.publicKey(bad({ bytes: seed }))).toStrictEqual(mismatch("signingKey", 0));
+      expect(vrf.prove(bad({ bytes: seed }), empty)).toStrictEqual(mismatch("signingKey", 0));
     };
     check(ecvrfTai);
     check(ecvrfEll2);
     check(ecvrfDraft03);
     const tai = expectOk(ecvrfTai.fromSeed(seed), "tai");
     const ell2Proof = expectOk(ecvrfEll2.prove(expectOk(ecvrfEll2.fromSeed(seed), "ell2").signing, empty), "ell2").proof;
-    expect(ecvrfTai.verify(tai.verifying, empty, bad(ell2Proof))).toEqual(mismatch("expected a ECVRF-EDWARDS25519-SHA512-TAI VrfProof"));
+    expect(ecvrfTai.verify(tai.verifying, empty, bad(ell2Proof))).toStrictEqual(mismatch("vrfProof", 2));
   });
 
   it("KES: a message that is not bytes is refused at signing and verifying, and keys are this package's", () => {
@@ -202,21 +223,35 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
     for (const [scheme, key, sig] of cases) {
       expect(scheme.verify(key.verifyingKey, 0, empty, sig)).toEqual({ ok: true, value: true });
       for (const m of notBytesCases()) {
-        expect(scheme.verify(key.verifyingKey, 0, bad(m), sig), label(m)).toEqual(notBytes);
-        expect(key.sign(bad(m)), label(m)).toEqual(notBytes);
+        expect(scheme.verify(key.verifyingKey, 0, bad(m), sig), label(m)).toStrictEqual(notBytes(2));
+        expect(key.sign(bad(m)), label(m)).toStrictEqual(notBytes(0));
+        // the scheme's form takes the key first: its message is argument 1
+        expect((scheme as { sign(k: unknown, m: unknown): unknown }).sign(key, bad(m)), label(m)).toStrictEqual(notBytes(1));
       }
-      expect(scheme.verify(key.verifyingKey, bad("0"), empty, sig)).toEqual(mismatch("expected a number"));
-      expect(scheme.verify(bad(null), 0, empty, sig)).toEqual(notBytes);
-      expect(scheme.generate(bad(null))).toEqual(notBytes);
-      expect(scheme.load(bad(null), 0)).toEqual(notBytes);
-      expect(key.evolveTo(bad("1"))).toEqual(mismatch("expected a number"));
+      // a period is a safe integer: what is no number, or a number with no safe integer value, is no whole number
+      for (const period of [bad("0"), 1.5, 2 ** 53, Number.NaN]) expect(scheme.verify(key.verifyingKey, period, empty, sig), String(period)).toStrictEqual(mismatch("wholeNumber", 1));
+      expect(scheme.verify(bad(null), 0, empty, sig)).toStrictEqual(notBytes(0));
+      expect(scheme.verify(key.verifyingKey, 0, empty, bad(null))).toStrictEqual(notBytes(3));
+      expect(scheme.generate(bad(null))).toStrictEqual(notBytes(0));
+      expect(scheme.load(bad(null), 0)).toStrictEqual(notBytes(0));
+      expect(key.evolveTo(bad("1"))).toStrictEqual(mismatch("wholeNumber", 0));
+      expect((scheme as { evolveTo(k: unknown, t: unknown): unknown }).evolveTo(key, bad("1"))).toStrictEqual(mismatch("wholeNumber", 1));
     }
-    expect(sum.sign(bad({ period: 0, bytes: sk.bytes }), empty)).toEqual(mismatch("expected a KesSumKey"));
-    expect(sum.verifyingKey(bad(pk))).toEqual(mismatch("expected a KesSumKey"));
-    expect(cardano.sign(bad(sk), empty)).toEqual(mismatch("expected a CardanoSumKesKey"));
-    for (const h of [null, "MD5", 256]) expect(KesSum.of(bad(h), 2), label(h)).toEqual(mismatch("expected a HashAlgorithm"));
-    expect(KesSum.of("SHA-256", bad("2"))).toEqual(mismatch("expected a number"));
-    expect(CardanoSumKes.of(bad(null))).toEqual(mismatch("expected a number"));
+    expect(sum.load(new Uint8Array(sum.keyLength), bad("0"))).toStrictEqual(mismatch("wholeNumber", 1));
+    expect(sum.sign(bad({ period: 0, bytes: sk.bytes }), empty)).toStrictEqual(mismatch("kesKey", 0));
+    expect(sum.verifyingKey(bad(pk))).toStrictEqual(mismatch("kesKey", 0));
+    expect(cardano.sign(bad(sk), empty)).toStrictEqual(mismatch("kesKey", 0));
+    expect(product.evolve(bad(ck))).toStrictEqual(mismatch("kesKey", 0));
+    for (const h of [null, "MD5", 256]) expect(KesSum.of(bad(h), 2), label(h)).toStrictEqual(mismatch("hashAlgorithm", 0));
+    expect(KesSum.of("SHA-256", bad("2"))).toStrictEqual(mismatch("wholeNumber", 1));
+    expect(KesProduct.of("SHA-256", bad("1"), bad("1"))).toStrictEqual(mismatch("wholeNumber", 1));
+    expect(KesProduct.of("SHA-256", 1, bad("1"))).toStrictEqual(mismatch("wholeNumber", 2));
+    expect(CardanoSumKes.of(bad(null))).toStrictEqual(mismatch("wholeNumber", 0));
+    // a number that is no safe integer is refused as one that is no number: before any range is checked
+    expect(KesSum.of("SHA-256", 1.5)).toStrictEqual(mismatch("wholeNumber", 1));
+    expect(KesProduct.of("SHA-256", 1, 2 ** 53)).toStrictEqual(mismatch("wholeNumber", 2));
+    expect(CardanoSumKes.of(-0.5)).toStrictEqual(mismatch("wholeNumber", 0));
+    expect(sum.load(new Uint8Array(sum.keyLength), Number.POSITIVE_INFINITY)).toStrictEqual(mismatch("wholeNumber", 1));
   });
 
   it("BLS aggregates refuse keys, messages and signatures that are not of their types, never a verdict", () => {
@@ -226,18 +261,29 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
     expect(blsPop.aggregateVerify([[b.verifying, empty]], sig)).toEqual({ ok: true, value: true });
     expect(blsPop.batchVerify([[b.verifying, empty, sig]])).toEqual({ ok: true, value: true });
     for (const m of notBytesCases()) {
-      expect(blsPop.fastAggregateVerify([b.verifying], bad(m), sig), label(m)).toEqual(notBytes);
-      expect(expectErr(blsPop.aggregateVerify([[b.verifying, bad(m)]], sig), label(m)).kind).toBe("TypeMismatch");
-      expect(expectErr(blsPop.batchVerify([[b.verifying, bad(m), sig]]), label(m)).kind).toBe("TypeMismatch");
+      expect(blsPop.fastAggregateVerify([b.verifying], bad(m), sig), label(m)).toStrictEqual(notBytes(1));
+      // a tuple's item: the host type of its first item not of its type, at the tuple's place in the array
+      expect(blsPop.aggregateVerify([[b.verifying, bad(m)]], sig), label(m)).toStrictEqual(mismatch("bytes", 0, 0));
+      expect(blsPop.batchVerify([[b.verifying, empty, sig], [b.verifying, bad(m), sig]]), label(m)).toStrictEqual(mismatch("bytes", 0, 1));
     }
-    expect(expectErr(blsPop.fastAggregateVerify([bad({ bytes: b.verifying.bytes })], empty, sig), "fake key").kind).toBe("TypeMismatch");
-    expect(expectErr(blsPop.aggregate([bad(null)]), "null signature").kind).toBe("TypeMismatch");
-    expect(expectErr(blsPop.aggregate(bad(null)), "no array").kind).toBe("TypeMismatch");
-    expect(blsPop.popVerify(b.verifying, bad({ bytes: sig.bytes }))).toEqual(mismatch("expected a BLS12-381-PoP Signature"));
-    expect(blsPop.hashToG2(bad(null), Uint8Array.of(1))).toEqual(notBytes);
-    expect(blsPop.hashToG2(empty, bad("dst"))).toEqual(notBytes);
-    expect(blsPop.deriveChildSk(b.signing, bad("1"))).toEqual(mismatch("expected a number"));
-    expect(blsPop.deriveMasterSk(bad(null))).toEqual(notBytes);
+    expect(blsPop.fastAggregateVerify([b.verifying, bad({ bytes: b.verifying.bytes })], empty, sig), "fake key").toStrictEqual(mismatch("verifyingKey", 0, 1));
+    expect(blsPop.fastAggregateVerify([b.verifying], empty, bad(null)), "no signature").toStrictEqual(mismatch("signature", 2));
+    expect(blsPop.aggregateVerify([[bad(null), empty]], sig), "a pair's key").toStrictEqual(mismatch("verifyingKey", 0, 0));
+    expect(blsPop.aggregateVerify([bad(null)], sig), "a pair that is no array").toStrictEqual(mismatch("array", 0, 0));
+    expect(blsPop.aggregateVerify([[b.verifying, empty]], bad(null)), "no signature").toStrictEqual(mismatch("signature", 1));
+    expect(blsPop.batchVerify([[b.verifying, empty, bad(null)]]), "a triple's signature").toStrictEqual(mismatch("signature", 0, 0));
+    expect(blsPop.aggregate([sig, bad(null)]), "null signature").toStrictEqual(mismatch("signature", 0, 1));
+    expect(blsPop.aggregate(bad(null)), "no array").toStrictEqual(mismatch("array", 0));
+    expect(blsPop.popVerify(b.verifying, bad({ bytes: sig.bytes }))).toStrictEqual(mismatch("signature", 1));
+    expect(blsPop.popVerify(bad(null), sig)).toStrictEqual(mismatch("verifyingKey", 0));
+    // a BLS-only operation's key is a BLS12-381-PoP signing key; the generic scheme's, a signing key
+    expect(blsPop.popProve(bad({ bytes: b.signing.bytes }))).toStrictEqual(mismatch("blsSigningKey", 0));
+    expect(blsPop.deriveChildSk(bad(null), 1)).toStrictEqual(mismatch("blsSigningKey", 0));
+    expect(blsPop.sign(bad(null), empty)).toStrictEqual(mismatch("signingKey", 0));
+    expect(blsPop.hashToG2(bad(null), Uint8Array.of(1))).toStrictEqual(notBytes(0));
+    expect(blsPop.hashToG2(empty, bad("dst"))).toStrictEqual(notBytes(1));
+    expect(blsPop.deriveChildSk(b.signing, bad("1"))).toStrictEqual(mismatch("number", 1));
+    expect(blsPop.deriveMasterSk(bad(null))).toStrictEqual(notBytes(0));
   });
 });
 
@@ -253,17 +299,21 @@ describe("keys, signatures and secrets are this package's, of the scheme at hand
       Reflect.construct(SigningKey, [undefined, "Ed25519", ed.signing.bytes]),
     ];
     for (const f of fakes) {
-      expect(ed25519.publicKey(bad(f)), "publicKey").toEqual(mismatch("expected a Ed25519 SigningKey"));
-      expect(ed25519.sign(bad(f), empty), "sign").toEqual(mismatch("expected a Ed25519 SigningKey"));
+      expect(ed25519.publicKey(bad(f)), "publicKey").toStrictEqual(mismatch("signingKey", 0));
+      expect(ed25519.sign(bad(f), empty), "sign").toStrictEqual(mismatch("signingKey", 0));
       expect(ed.signing.equals(bad(f)), "equals").toBe(false);
     }
     const vkFakes: unknown[] = [{ scheme: "Ed25519", bytes: ed.verifying.bytes }, Reflect.construct(VerifyingKey, [Symbol("token"), "Ed25519", ed.verifying.bytes])];
     for (const f of vkFakes) {
-      expect(ed25519.verify(bad(f), empty, sig)).toEqual(mismatch("expected a Ed25519 VerifyingKey"));
+      expect(ed25519.verify(bad(f), empty, sig)).toStrictEqual(mismatch("verifyingKey", 0));
       expect(ed.verifying.equals(bad(f))).toBe(false);
     }
     const sigFake = Reflect.construct(Signature, [Symbol("token"), "Ed25519", sig.bytes]) as unknown;
-    expect(ed25519.verify(ed.verifying, empty, bad(sigFake))).toEqual(mismatch("expected a Ed25519 Signature"));
+    expect(ed25519.verify(ed.verifying, empty, bad(sigFake))).toStrictEqual(mismatch("signature", 2));
+    // verifyBytes decodes the key (argument 0), then the signature (argument 2)
+    expect(ed25519.verifyBytes(bad(null), empty, sig.bytes)).toStrictEqual(notBytes(0));
+    expect(ed25519.verifyBytes(ed.verifying.bytes, empty, bad(null))).toStrictEqual(notBytes(2));
+    expect(ed25519.signingKey(bad(null))).toStrictEqual(notBytes(0));
     expect(sig.equals(bad(sigFake))).toBe(false);
     // a constructor called from outside never reads what it is given
     expect(() => Reflect.construct(SigningKey, [Symbol("token"), "Ed25519", null]) as unknown).not.toThrow();
@@ -271,9 +321,9 @@ describe("keys, signatures and secrets are this package's, of the scheme at hand
 
   it("a Proxy of a key is not a key, and none of its traps runs", () => {
     const { proxy, traps } = trapped(ed.signing);
-    expect(ed25519.sign(proxy, empty)).toEqual(mismatch("expected a Ed25519 SigningKey"));
+    expect(ed25519.sign(proxy, empty)).toStrictEqual(mismatch("signingKey", 0));
     const { proxy: message, traps: mtraps } = trapped(Uint8Array.of(1));
-    expect(ed25519.verify(ed.verifying, message, sig)).toEqual(notBytes);
+    expect(ed25519.verify(ed.verifying, message, sig)).toStrictEqual(notBytes(1));
     expect([...traps, ...mtraps]).toEqual([]);
   });
 
@@ -283,18 +333,18 @@ describe("keys, signatures and secrets are this package's, of the scheme at hand
     const taggedVk = expectOk(taggedSchnorr.publicKey(tagged), "vk");
     const m32 = expectOk(Message32.of(new Uint8Array(32)), "m32");
     const bipSig = expectOk(bip340.sign(k1.signing, m32, aux), "sig");
-    expect(taggedSchnorr.verify(taggedVk, new Uint8Array(32), bad(bipSig))).toEqual(mismatch("expected a secp256k1-tagged-Schnorr Signature"));
-    expect(taggedSchnorr.verify(bad(k1.verifying), new Uint8Array(32), bad(bipSig))).toEqual(mismatch("expected a secp256k1-tagged-Schnorr VerifyingKey"));
-    expect(ed25519Bip32.verify(bad(ed.verifying), empty, bad(sig))).toEqual(mismatch("expected a Ed25519-BIP32 VerifyingKey"));
+    expect(taggedSchnorr.verify(taggedVk, new Uint8Array(32), bad(bipSig))).toStrictEqual(mismatch("signature", 2));
+    expect(taggedSchnorr.verify(bad(k1.verifying), new Uint8Array(32), bad(bipSig))).toStrictEqual(mismatch("verifyingKey", 0));
+    expect(ed25519Bip32.verify(bad(ed.verifying), empty, bad(sig))).toStrictEqual(mismatch("verifyingKey", 0));
   });
 
   it("secrets: what is not bytes is refused, a Secret built from outside is not one, and equality with a non-secret is false", () => {
-    for (const x of notBytesCases()) expect(Secret.of(bad(x)), label(x)).toEqual(notBytes);
+    for (const x of notBytesCases()) expect(Secret.of(bad(x)), label(x)).toStrictEqual(notBytes(0));
     const s = expectOk(Secret.of(Uint8Array.of(1, 2)), "secret");
     const fake = Reflect.construct(Secret, [Uint8Array.of(1, 2)]) as unknown;
     expect(s.equals(bad(fake))).toBe(false);
     expect(s.equals(bad({ bytes: Uint8Array.of(1, 2), length: 2 }))).toBe(false);
-    expect(slip10Ed25519.master(bad(fake))).toEqual(mismatch("expected a Uint8Array or a Secret"));
+    expect(slip10Ed25519.master(bad(fake))).toStrictEqual(mismatch("secret", 0));
     // a secret holds what its bytes hold, not what their length says
     expect(expectOk(Secret.of(liar([1, 2, 3], 1)), "lying").length).toBe(3);
   });
@@ -352,8 +402,10 @@ describe("BIP-39 and derivation refuse arguments of the wrong type", () => {
     const lying = liar([1, 2], 16);
     expect(expectErr(toMnemonic(lying), "two bytes").kind).toBe("InvalidEntropy");
     expect(expectOk(toMnemonic(liar(new Uint8Array(16), 2)), "sixteen bytes").words.length).toBe(12);
-    for (const x of [null, 5, "entropy", { length: 16 }]) expect(toMnemonic(bad(x)), label(x)).toEqual(mismatch("expected a Uint8Array or a Secret"));
-    expect(toMnemonic(new Uint8Array(16), bad({ words: [] }))).toEqual(mismatch("expected a WordList"));
+    for (const x of [null, 5, "entropy", { length: 16 }]) expect(toMnemonic(bad(x)), label(x)).toStrictEqual(mismatch("secret", 0));
+    expect(toMnemonic(new Uint8Array(16), bad({ words: [] }))).toStrictEqual(mismatch("wordList", 1));
+    expect(toEntropy("abandon", bad(null))).toStrictEqual(mismatch("wordList", 1));
+    expect(generateMnemonic(16, bad(null))).toStrictEqual(mismatch("wordList", 1));
   });
 
   it("a phrase that is not text is refused unread; a mnemonic built from outside is not one", () => {
@@ -364,39 +416,44 @@ describe("BIP-39 and derivation refuse arguments of the wrong type", () => {
         return "abandon ".repeat(11) + "about";
       },
     };
-    expect(toEntropy(bad(hostile))).toEqual(mismatch("expected a string"));
+    expect(toEntropy(bad(hostile))).toStrictEqual(mismatch("text", 0));
     expect(converted, "toString never ran").toBe(false);
-    expect(mnemonicToSeed(bad(null))).toEqual(mismatch("expected a Mnemonic"));
+    expect(mnemonicToSeed(bad(null))).toStrictEqual(mismatch("mnemonic", 0));
     const m = expectOk(toMnemonic(new Uint8Array(16)), "m");
-    expect(mnemonicToSeed(m, bad(5))).toEqual(mismatch("expected a string"));
+    expect(mnemonicToSeed(m, bad(5))).toStrictEqual(mismatch("text", 1));
     const forged = Reflect.construct(Mnemonic, [Symbol("token"), ["abandon"], WordList.english]) as unknown;
-    expect(mnemonicToSeed(bad(forged))).toEqual(mismatch("expected a Mnemonic"));
-    expect(mnemonicToSeed(bad({ words: m.words }))).toEqual(mismatch("expected a Mnemonic"));
-    expect(generateMnemonic(bad("16"))).toEqual(mismatch("expected a number"));
-    expect(generateMnemonic(16, WordList.english, bad(5))).toEqual(mismatch("expected a function"));
-    expect(generateMnemonic(16, WordList.english, () => bad(null))).toEqual(mismatch("expected random bytes"));
+    expect(mnemonicToSeed(bad(forged))).toStrictEqual(mismatch("mnemonic", 0));
+    expect(mnemonicToSeed(bad({ words: m.words }))).toStrictEqual(mismatch("mnemonic", 0));
+    expect(generateMnemonic(bad("16"))).toStrictEqual(mismatch("number", 0));
+    // the source of randomness (argument 2), and the randomness it gives, are both its host type `randomness`
+    expect(generateMnemonic(16, WordList.english, bad(5))).toStrictEqual(mismatch("randomness", 2));
+    expect(generateMnemonic(16, WordList.english, () => bad(null))).toStrictEqual(mismatch("randomness", 2));
     expect(expectErr(generateMnemonic(16, WordList.english, () => new Uint8Array(8)), "short randomness").kind).toBe("InvalidEntropy");
   });
 
   it("paths, indices, extended keys and chain codes of the wrong type", () => {
-    expect(parsePath(bad(5))).toEqual(mismatch("expected a string"));
-    expect(ChildIndex.soft(bad("1"))).toEqual(mismatch("expected a number"));
-    expect(ChildIndex.hardened(bad(1n))).toEqual(mismatch("expected a number"));
+    expect(parsePath(bad(5))).toStrictEqual(mismatch("text", 0));
+    expect(ChildIndex.soft(bad("1"))).toStrictEqual(mismatch("number", 0));
+    expect(ChildIndex.hardened(bad(1n))).toStrictEqual(mismatch("number", 0));
     const master = expectOk(slip10Ed25519.master(seed), "master");
     const forgedIndex = Reflect.construct(ChildIndex, [Symbol("token"), 0, true]) as unknown;
-    expect(slip10Ed25519.child(master, bad(forgedIndex))).toEqual(mismatch("expected a ChildIndex"));
-    expect(slip10Ed25519.child(master, bad({ value: 0, hardened: true, serialized: 0x80000000 }))).toEqual(mismatch("expected a ChildIndex"));
-    expect(slip10Ed25519.derive(seed, bad([forgedIndex]))).toEqual(mismatch("expected a ChildIndex at index 0"));
-    expect(slip10Ed25519.child(bad({ key: master.key, chainCode: master.chainCode }), expectOk(ChildIndex.hardened(0), "0'"))).toEqual(mismatch("expected an ExtendedKey of Ed25519"));
-    expect(bip32Secp256k1.child(bad(master), expectOk(ChildIndex.soft(0), "0"))).toEqual(mismatch("expected an ExtendedKey of secp256k1-ECDSA"));
-    expect(ExtendedKey.of(bad({ bytes: seed }), new Uint8Array(32))).toEqual(mismatch("expected a SigningKey"));
-    expect(ExtendedKey.of(master.key, bad(null))).toEqual(mismatch("expected a Uint8Array chain code"));
+    expect(slip10Ed25519.child(master, bad(forgedIndex))).toStrictEqual(mismatch("childIndex", 1));
+    expect(slip10Ed25519.child(master, bad({ value: 0, hardened: true, serialized: 0x80000000 }))).toStrictEqual(mismatch("childIndex", 1));
+    expect(slip10Ed25519.derive(seed, bad([expectOk(ChildIndex.hardened(0), "0'"), forgedIndex]))).toStrictEqual(mismatch("childIndex", 1, 1));
+    expect(slip10Ed25519.derive(seed, bad(null))).toStrictEqual(mismatch("array", 1));
+    expect(slip10Ed25519.derive(bad(null), [])).toStrictEqual(mismatch("secret", 0));
+    expect(slip10Ed25519.child(bad({ key: master.key, chainCode: master.chainCode }), expectOk(ChildIndex.hardened(0), "0'"))).toStrictEqual(mismatch("extendedKey", 0));
+    expect(bip32Secp256k1.child(bad(master), expectOk(ChildIndex.soft(0), "0"))).toStrictEqual(mismatch("extendedKey", 0));
+    expect(ExtendedKey.of(bad({ bytes: seed }), new Uint8Array(32))).toStrictEqual(mismatch("signingKey", 0));
+    expect(ExtendedKey.of(master.key, bad(null))).toStrictEqual(mismatch("bytes", 1));
     const k1 = expectOk(bip32Secp256k1.master(seed), "k1");
     const vk = expectOk(secp256k1Ecdsa.publicKey(k1.key), "vk");
-    expect(bip32Secp256k1.publicChild(vk, bad("cc"), expectOk(ChildIndex.soft(0), "0"))).toEqual(mismatch("expected a Uint8Array chain code"));
-    expect(bip32Secp256k1.publicChild(bad({ bytes: vk.bytes }), k1.chainCode, expectOk(ChildIndex.soft(0), "0"))).toEqual(mismatch("expected a secp256k1-ECDSA VerifyingKey"));
-    expect(icarus.fromEntropy(new Uint8Array(16), bad(5))).toEqual(mismatch("expected a string"));
-    expect(icarus.root(bad(null))).toEqual(mismatch("expected a Uint8Array or a Secret"));
+    expect(bip32Secp256k1.publicChild(vk, bad("cc"), expectOk(ChildIndex.soft(0), "0"))).toStrictEqual(mismatch("bytes", 1));
+    expect(bip32Secp256k1.publicChild(bad({ bytes: vk.bytes }), k1.chainCode, expectOk(ChildIndex.soft(0), "0"))).toStrictEqual(mismatch("verifyingKey", 0));
+    expect(bip32Secp256k1.publicChild(vk, k1.chainCode, bad(0))).toStrictEqual(mismatch("childIndex", 2));
+    expect(icarus.fromEntropy(new Uint8Array(16), bad(5))).toStrictEqual(mismatch("text", 1));
+    expect(icarus.root(bad(null))).toStrictEqual(mismatch("secret", 0));
+    expect(icarus.derive(bad(master), [])).toStrictEqual(mismatch("extendedKey", 0));
     // a chain code is read by its internal length and copied
     const cc = liar(new Uint8Array(32).fill(4), 3);
     expect(expectOk(ExtendedKey.of(master.key, cc), "32 bytes").chainCode).toEqual(new Uint8Array(32).fill(4));
@@ -418,12 +475,12 @@ describe("a KES key built by calling its constructor from outside never signs, a
     ] as const;
     for (const [name, key, scheme] of forged) {
       const k = key as { sign(m: Uint8Array): unknown; evolve(): unknown; evolveTo(t: number): unknown };
-      expect(k.evolve(), `${name}.evolve`).toEqual(mismatch(`expected a ${name}`));
-      expect(k.sign(empty), `${name}.sign`).toEqual(mismatch(`expected a ${name}`));
-      expect(k.evolveTo(1), `${name}.evolveTo`).toEqual(mismatch(`expected a ${name}`));
+      expect(k.evolve(), `${name}.evolve`).toStrictEqual(receiver("kesKey"));
+      expect(k.sign(empty), `${name}.sign`).toStrictEqual(receiver("kesKey"));
+      expect(k.evolveTo(1), `${name}.evolveTo`).toStrictEqual(receiver("kesKey"));
       // a target at the key's own period evolved nothing, and handed the forged key back as a success
-      expect(k.evolveTo(0), `${name}.evolveTo its own period`).toEqual(mismatch(`expected a ${name}`));
-      expect((scheme as { sign(k: unknown, m: Uint8Array): unknown }).sign(key, empty), `${name} scheme sign`).toEqual(mismatch(`expected a ${name}`));
+      expect(k.evolveTo(0), `${name}.evolveTo its own period`).toStrictEqual(receiver("kesKey"));
+      expect((scheme as { sign(k: unknown, m: Uint8Array): unknown }).sign(key, empty), `${name} scheme sign`).toStrictEqual(mismatch("kesKey", 0));
     }
     expect(ran, "no operation of the caller's ran").toBe(0);
   });
@@ -434,18 +491,18 @@ describe("a KES scheme built by calling its constructor from outside mints no ke
     const sum = Reflect.construct(KesSum, [Symbol("token"), "SHA-256", 0]) as KesSum;
     const product = Reflect.construct(KesProduct, [Symbol("token"), "SHA-256", 0, 0]) as KesProduct;
     const cardano = Reflect.construct(CardanoSumKes, [Symbol("token"), -1]) as CardanoSumKes;
-    expect(sum.generate(seed)).toEqual(mismatch("expected a KesSum"));
-    expect(sum.load(new Uint8Array(sum.keyLength), 0)).toEqual(mismatch("expected a KesSum"));
-    expect(sum.verify(new Uint8Array(32), 0, empty, new Uint8Array(sum.signatureLength))).toEqual(mismatch("expected a KesSum"));
-    expect(product.generate(seed)).toEqual(mismatch("expected a KesProduct"));
+    expect(sum.generate(seed)).toStrictEqual(receiver("kesSum"));
+    expect(sum.load(new Uint8Array(sum.keyLength), 0)).toStrictEqual(receiver("kesSum"));
+    expect(sum.verify(new Uint8Array(32), 0, empty, new Uint8Array(sum.signatureLength))).toStrictEqual(receiver("kesSum"));
+    expect(product.generate(seed)).toStrictEqual(receiver("kesProduct"));
     // a depth of -1 used to recurse without end: the caller's depth is never computed with
-    expect(cardano.generate(seed)).toEqual(mismatch("expected a CardanoSumKes"));
+    expect(cardano.generate(seed)).toStrictEqual(receiver("cardanoSumKes"));
     // nor does it sign or evolve a genuine key on the caller's behalf
     const genuine = expectOk(expectOk(KesSum.of("SHA-256", 0), "sum").generate(seed), "key");
-    expect(sum.sign(genuine, empty)).toEqual(mismatch("expected a KesSum"));
-    expect(sum.evolve(genuine)).toEqual(mismatch("expected a KesSum"));
-    expect(sum.evolveTo(genuine, 0)).toEqual(mismatch("expected a KesSum"));
-    expect(sum.verifyingKey(genuine)).toEqual(mismatch("expected a KesSum"));
+    expect(sum.sign(genuine, empty)).toStrictEqual(receiver("kesSum"));
+    expect(sum.evolve(genuine)).toStrictEqual(receiver("kesSum"));
+    expect(sum.evolveTo(genuine, 0)).toStrictEqual(receiver("kesSum"));
+    expect(sum.verifyingKey(genuine)).toStrictEqual(receiver("kesSum"));
     expect(() => Reflect.construct(KesSum, [Symbol("token"), {}, -1]) as unknown).not.toThrow();
   });
 });
@@ -456,7 +513,7 @@ describe("a shared refusal cannot be changed into a verdict", () => {
     const sig = expectOk(ed25519.sign(ed.signing, empty), "sig");
     const first = ed25519.verify(bad(null), empty, sig);
     expect(() => Object.assign(first, { ok: true, value: true })).toThrow(TypeError);
-    expect(ed25519.verify(bad(null), empty, sig)).toEqual(mismatch("expected a Ed25519 VerifyingKey"));
+    expect(ed25519.verify(bad(null), empty, sig)).toStrictEqual(mismatch("verifyingKey", 0));
     const noMessage = ed25519.verifyBytes(ed.verifying.bytes, bad(null), sig.bytes);
     expect(Object.isFrozen(noMessage)).toBe(true);
     expect(Object.isFrozen(ed25519.verify(ed.verifying, empty, sig))).toBe(true);
@@ -473,15 +530,15 @@ describe("a revoked Proxy is refused as a TypeMismatch at every array argument, 
   it("BLS aggregates, derivation paths and word lists", () => {
     const b = expectOk(blsPop.fromSeed(seed), "bls");
     const sig = expectOk(blsPop.sign(b.signing, empty), "sig");
-    expect(blsPop.aggregate(revoked())).toEqual(mismatch("expected an array of BLS12-381-PoP Signatures"));
-    expect(blsPop.fastAggregateVerify(revoked(), empty, sig)).toEqual(mismatch("expected an array of BLS12-381-PoP VerifyingKeys"));
-    expect(blsPop.aggregateVerify(revoked(), sig)).toEqual(mismatch("expected an array of a [VerifyingKey, Uint8Array] pair"));
-    expect(blsPop.batchVerify(bad([revoked()]))).toEqual(mismatch("expected a [VerifyingKey, Uint8Array, Signature] triple at index 0"));
-    expect(slip10Ed25519.derive(seed, revoked())).toEqual(mismatch("expected an array of ChildIndex"));
+    expect(blsPop.aggregate(revoked())).toStrictEqual(mismatch("array", 0));
+    expect(blsPop.fastAggregateVerify(revoked(), empty, sig)).toStrictEqual(mismatch("array", 0));
+    expect(blsPop.aggregateVerify(revoked(), sig)).toStrictEqual(mismatch("array", 0));
+    expect(blsPop.batchVerify(bad([revoked()]))).toStrictEqual(mismatch("array", 0, 0));
+    expect(slip10Ed25519.derive(seed, revoked())).toStrictEqual(mismatch("array", 1));
     expect(WordList.of(revoked())).toEqual({ ok: false, error: { kind: "InvalidWordList", reason: "the words are not an array" } });
     const { proxy: random, revoke } = Proxy.revocable((n: number) => new Uint8Array(n), {});
     revoke();
-    expect(generateMnemonic(16, WordList.english, random)).toEqual(mismatch("expected a function"));
+    expect(generateMnemonic(16, WordList.english, random)).toStrictEqual(mismatch("randomness", 2));
   });
 });
 
@@ -501,12 +558,13 @@ describe("an array or tuple a getter revokes while it is read is refused, never 
   it("BLS aggregates and tuples, derivation paths and word lists", () => {
     const b = expectOk(blsPop.fromSeed(seed), "bls");
     const sig = expectOk(blsPop.sign(b.signing, empty), "sig");
-    expect(blsPop.aggregate(revokingAfterFirstRead([sig, sig]))).toEqual(mismatch("expected an array of BLS12-381-PoP Signatures"));
-    expect(blsPop.fastAggregateVerify(revokingAfterFirstRead([b.verifying]), empty, sig)).toEqual(mismatch("expected an array of BLS12-381-PoP VerifyingKeys"));
-    expect(blsPop.aggregateVerify(bad([revokingAfterFirstRead([b.verifying, empty])]), sig)).toEqual(mismatch("expected a [VerifyingKey, Uint8Array] pair at index 0"));
-    expect(blsPop.batchVerify(bad([revokingAfterFirstRead([b.verifying, empty, sig])]))).toEqual(mismatch("expected a [VerifyingKey, Uint8Array, Signature] triple at index 0"));
+    expect(blsPop.aggregate(revokingAfterFirstRead([sig, sig]))).toStrictEqual(mismatch("array", 0));
+    expect(blsPop.fastAggregateVerify(revokingAfterFirstRead([b.verifying]), empty, sig)).toStrictEqual(mismatch("array", 0));
+    // a tuple revoked by its key's read: the message, read next, is refused by its type at the tuple's place
+    expect(blsPop.aggregateVerify(bad([revokingAfterFirstRead([b.verifying, empty])]), sig)).toStrictEqual(mismatch("bytes", 0, 0));
+    expect(blsPop.batchVerify(bad([revokingAfterFirstRead([b.verifying, empty, sig])]))).toStrictEqual(mismatch("bytes", 0, 0));
     const index = expectOk(ChildIndex.hardened(0), "index");
-    expect(slip10Ed25519.derive(seed, revokingAfterFirstRead([index]))).toEqual(mismatch("expected an array of ChildIndex"));
+    expect(slip10Ed25519.derive(seed, revokingAfterFirstRead([index]))).toStrictEqual(mismatch("array", 1));
     expect(WordList.of(revokingAfterFirstRead([...Array<string>(2048).keys()].map((i) => `w${i.toString()}`)))).toEqual({ ok: false, error: { kind: "InvalidWordList", reason: "word 0 is not a string" } });
   });
 });
@@ -639,7 +697,7 @@ describe("secret input with a known bound is refused past it uncopied, even in s
 describe("entropy past its bound is refused at the stage its size always was", () => {
   it("toMnemonic checks the word list's type before the entropy's size", { timeout: 60_000 }, () => {
     const big = new Uint8Array(new SharedArrayBuffer(16 << 20));
-    expect(toMnemonic(big, bad({})), "the word list first").toEqual(mismatch("expected a WordList"));
+    expect(toMnemonic(big, bad({})), "the word list first").toStrictEqual(mismatch("wordList", 1));
     expect(expectErr(toMnemonic(big), "then the entropy").kind).toBe("InvalidEntropy");
   });
 });

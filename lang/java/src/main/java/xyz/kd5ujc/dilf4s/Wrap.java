@@ -3,6 +3,9 @@ package xyz.kd5ujc.dilf4s;
 import xyz.kd5ujc.core.canonical.CanonicalValue;
 import xyz.kd5ujc.dilf4s.error.Argument;
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
+import xyz.kd5ujc.dilf4s.error.EncodeError;
+import xyz.kd5ujc.dilf4s.error.NumberError;
+import xyz.kd5ujc.dilf4s.error.SchemaReason;
 import xyz.kd5ujc.dilf4s.internal.ValueCases;
 import xyz.kd5ujc.dilf4s.internal.Values;
 
@@ -71,6 +74,16 @@ final class Wrap {
 
   /** A canonical refusal of a null argument, by its role. */
   static CanonicalError nullCanonical(Argument argument) {
-    return new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(argument));
+    return new CanonicalError.TypeMismatch(new SchemaReason.NullArgument(argument));
+  }
+
+  /** An encoder's refusal of a null argument, by its role. */
+  static EncodeError nullEncode(Argument argument) {
+    return new EncodeError.TypeMismatch(new SchemaReason.NullArgument(argument));
+  }
+
+  /** A number's refusal of a null argument, by its role. */
+  static NumberError nullNumber(Argument argument) {
+    return new NumberError.TypeMismatch(new SchemaReason.NullArgument(argument));
   }
 }

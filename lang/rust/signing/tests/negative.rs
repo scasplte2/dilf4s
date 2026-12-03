@@ -115,13 +115,13 @@ fn a_million_digit_segment_a_million_leading_zeros_and_a_million_segments_are_re
     assert!(took.as_millis() < 1000, "took {took:?}");
     assert_eq!(
         l.unwrap_err().to_string(),
-        "InvalidPath (refusal: TooManyDigits, reason: path segment 0 has 1000000 digits, more than 10)"
+        "InvalidPath (refusal: tooManyDigits, reason: path segment 0 has 1000000 digits, more than 10)"
     );
     assert_eq!(
         p.unwrap_err().to_string(),
-        "InvalidPath (refusal: LeadingZero, reason: path segment 0 has a leading zero)"
+        "InvalidPath (refusal: leadingZero, reason: path segment 0 has a leading zero)"
     );
-    assert_eq!(d.unwrap_err().to_string(), "InvalidPath (refusal: TooDeep, reason: path has more than 255 segments)");
+    assert_eq!(d.unwrap_err().to_string(), "InvalidPath (refusal: tooDeep, reason: path has more than 255 segments)");
 }
 
 /// `parse` returns the narrow `PathError`; `?` turns it into `KeyError::InvalidPath` with the same refusal and reason.

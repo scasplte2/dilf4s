@@ -288,7 +288,7 @@ fn render_within_agrees_with_an_unlimited_render_and_refuses_with_the_limit_alon
         let n = full.len();
         assert!(u64::try_from(n).unwrap() >= root.weight(), "{name}: {n} bytes under weight {}", root.weight());
         assert_eq!(json::render_within(root, n).as_deref(), Ok(full.as_str()), "{name}: at the exact length");
-        let refused = Err(json::RenderError::TooLarge(cbor::TooLarge { limit: n - 1 }));
+        let refused = Err(json::RenderError::TooLarge { limit: u64::try_from(n - 1).unwrap() });
         assert_eq!(json::render_within(root, n - 1), refused, "{name}: one byte short");
         rendered += 1;
     }
@@ -296,14 +296,11 @@ fn render_within_agrees_with_an_unlimited_render_and_refuses_with_the_limit_alon
     // 2^60 leaves: refused by weight alone, at once
     let start = Instant::now();
     let dag = doubled(Value::text("a"), 60);
-    let refused = Err(json::RenderError::TooLarge(cbor::TooLarge { limit: 1 << 20 }));
+    let refused = Err(json::RenderError::TooLarge { limit: 1 << 20 });
     assert_eq!(json::render_within(&dag, 1 << 20), refused);
     // NUL escapes to six bytes: counted before it is built
     let nuls = Value::text("\u{0}".repeat(200_000));
-    assert_eq!(
-        json::render_within(&nuls, 200_001),
-        Err(json::RenderError::TooLarge(cbor::TooLarge { limit: 200_001 }))
-    );
+    assert_eq!(json::render_within(&nuls, 200_001), Err(json::RenderError::TooLarge { limit: 200_001 }));
     assert_eq!(json::render_within(&nuls, 1_200_002).map(|s| s.len()), Ok(1_200_002));
     assert!(start.elapsed().as_millis() < 2000, "took {:?}", start.elapsed());
 }

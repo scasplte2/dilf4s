@@ -15,12 +15,12 @@
  * inputs, one scalar each. **Public data only**: the arithmetic is variable time.
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { bytesLength, digestOf, isBytes, mint } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, digestOf, isBytes, mint } from "@kd5ujc/dilf4s-core/internal";
 import { pippenger } from "@noble/curves/abstract/curve.js";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { canonical, g1At, g1Of, g2Of, G1_BYTES, G2_BYTES, negate, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { bigintArg, bytesArg, exactBytes, exactCopy, expected, NOT_BYTES, readArray } from "./check.js";
+import { bytesArg, exactBytes, exactCopy, readArray } from "./check.js";
 
 /** Why a proof was not accepted (generated from `shared/schemas/crypto-errors.cddl`). */
 export type Groth16Error = models.cryptoErrors.Groth16Error;
@@ -79,8 +79,6 @@ let pointsOf!: (vk: VerifyingKey) => Points;
 let isKey!: (x: unknown) => x is VerifyingKey;
 let createKey!: (points: Points) => VerifyingKey;
 
-const NOT_A_KEY = expected("a groth16.VerifyingKey");
-
 /** A verifying key `(alpha, beta, gamma, delta, IC)`, its points checked when it is built: see {@link VerifyingKey.of}. */
 export class VerifyingKey {
   readonly #points: Points;
@@ -108,15 +106,16 @@ export class VerifyingKey {
    * points are checked in the reference's order: `ic` holds `IC_0`, then `alpha`, `beta`, `gamma`, `delta` and `ic`.
    */
   static of(alpha: Uint8Array, beta: Uint8Array, gamma: Uint8Array, delta: Uint8Array, ic: readonly Uint8Array[]): Result<VerifyingKey, Groth16Error | TypeMismatch> {
-    const points = readArray(ic, "an array of Uint8Array", (x) => {
+    const points = readArray(ic, "array", 4, (x, i) => {
       const b = exactCopy(x, G1_BYTES);
-      return b === undefined ? err(NOT_BYTES) : ok(b);
+      return b === undefined ? err(argumentType("bytes", 4, i)) : ok(b);
     });
     if (!points.ok) return points;
     // read after `ic`, whose reads may run caller code, and checked before any further caller code runs
     const read = [exactBytes(alpha, G1_BYTES), exactBytes(beta, G2_BYTES), exactBytes(gamma, G2_BYTES), exactBytes(delta, G2_BYTES)] as const;
     const [a, b, c, d] = read;
-    if (a === undefined || b === undefined || c === undefined || d === undefined) return err(NOT_BYTES);
+    const missing = read.findIndex((x) => x === undefined);
+    if (a === undefined || b === undefined || c === undefined || d === undefined) return err(argumentType("bytes", missing));
     return keyOf(a, b, c, d, points.value);
   }
 }
@@ -219,13 +218,19 @@ function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result
  * `inputs`, an array, has its length refused before any of its items is read.
  */
 export function verify(vk: VerifyingKey, proof: Uint8Array, inputs: readonly bigint[]): Result<undefined, Groth16Error | TypeMismatch> {
-  if (!isKey(vk)) return err(NOT_A_KEY);
+  if (!isKey(vk)) return err(argumentType("groth16VerifyingKey", 0));
   const own = exactCopy(proof, PROOF_BYTES);
-  if (own === undefined) return err(NOT_BYTES);
+  if (own === undefined) return err(argumentType("bytes", 1));
   const parsed = parse(own);
   if (!parsed.ok) return parsed;
   const points = pointsOf(vk);
-  const xs = readArray<bigint, Groth16Error | TypeMismatch>(inputs, "an array of bigint", bigintArg, (n) => countError(points, n));
+  const xs = readArray<bigint, Groth16Error | TypeMismatch>(
+    inputs,
+    "array",
+    2,
+    (x, i) => (typeof x === "bigint" ? ok(x) : err(argumentType("integer", 2, i))),
+    (n) => countError(points, n),
+  );
   return xs.ok ? check(points, parsed.value, xs.value) : xs;
 }
 
@@ -294,7 +299,7 @@ const digestInput = (publicValues: Uint8Array): bigint => word(digestOf("SHA-256
 
 /** `sha256(publicValues)` with its top three bits cleared, the proof's second public input. */
 function hashPublicValues(publicValues: Uint8Array): Result<bigint, TypeMismatch> {
-  const v = bytesArg(publicValues);
+  const v = bytesArg(publicValues, 0);
   return v.ok ? ok(digestInput(v.value)) : v;
 }
 
@@ -304,10 +309,10 @@ function hashPublicValues(publicValues: Uint8Array): Result<bigint, TypeMismatch
  * the VK root, then the proof for the public inputs `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot,
  * nonce]`.
  */
-function sp1Check(points: Points, program: Measured, publicValues: unknown, framed: Measured): Result<undefined, Groth16Error | TypeMismatch> {
+function sp1Check(points: Points, program: Measured, publicValues: unknown, framed: Measured, valuesAt: number): Result<undefined, Groth16Error | TypeMismatch> {
   if (typeof program === "number" || program.length !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, lengthOf(program));
   if (typeof framed === "number" || framed.length !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, lengthOf(framed));
-  const values = bytesArg(publicValues);
+  const values = bytesArg(publicValues, valuesAt);
   if (!values.ok) return values;
   const selector = framed.subarray(0, 4).reduce((n, x) => n * 256 + x, 0);
   if (selector !== SELECTOR) return rejected("selector");
@@ -326,21 +331,31 @@ function sp1Check(points: Points, program: Measured, publicValues: unknown, fram
  * boundary, and no caller code runs while they are in use.
  */
 function verifyWith(vk: VerifyingKey, programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array): Result<undefined, Groth16Error | TypeMismatch> {
-  if (!isKey(vk)) return err(NOT_A_KEY);
-  // every argument's type, then both widths, from internal lengths alone: nothing is copied before they pass
+  if (!isKey(vk)) return err(argumentType("groth16VerifyingKey", 0));
+  return verifyAt(vk, programVKey, publicValues, proofBytes, 1);
+}
+
+/**
+ * {@link verifyWith} past its key's check, `programVKey` being the call's argument `at` and the others after it: every
+ * argument's type, in argument order, then both widths, from internal lengths alone: nothing is copied before they pass.
+ */
+function verifyAt(vk: VerifyingKey, programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array, at: number): Result<undefined, Groth16Error | TypeMismatch> {
   const [k, f] = [bytesLength(programVKey), bytesLength(proofBytes)];
-  if (k === undefined || !isBytes(publicValues) || f === undefined) return err(NOT_BYTES);
+  if (k === undefined) return err(argumentType("bytes", at));
+  if (!isBytes(publicValues)) return err(argumentType("bytes", at + 1));
+  if (f === undefined) return err(argumentType("bytes", at + 2));
   if (k !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, k);
   if (f !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, f);
   const [program, framed] = [exactBytes(programVKey, WORD_BYTES), exactBytes(proofBytes, SP1_PROOF_BYTES)];
   // the snapshots' lengths are checked again in sp1Check
-  return program === undefined || framed === undefined ? err(NOT_BYTES) : sp1Check(pointsOf(vk), program, publicValues, framed);
+  if (program === undefined) return err(argumentType("bytes", at));
+  return framed === undefined ? err(argumentType("bytes", at + 2)) : sp1Check(pointsOf(vk), program, publicValues, framed, at + 1);
 }
 
 /** {@link verifyWith} under the key {@link verifyingKey} builds, for this call alone. */
 function verifySp1(programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array): Result<undefined, Groth16Error | TypeMismatch> {
   const vk = verifyingKey();
-  return vk.ok ? verifyWith(vk.value, programVKey, publicValues, proofBytes) : vk;
+  return vk.ok ? verifyAt(vk.value, programVKey, publicValues, proofBytes, 0) : vk;
 }
 
 /** SP1's Groth16 verifier. */

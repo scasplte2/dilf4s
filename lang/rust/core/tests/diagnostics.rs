@@ -8,7 +8,7 @@ mod common;
 use dilf4s_core::codec::{
     Codec, Fields, LiteralText, Matching, Model, ModelError, TextMapOf, TextPattern, UINT, select_alternative,
 };
-use dilf4s_core::error::DecodeReason;
+use dilf4s_core::error::{DecodeReason, PathSegment};
 use dilf4s_core::generated::diagnostic_vectors::DiagnosticVectors;
 use dilf4s_core::generated::merkle_vectors::MerkleVectors;
 use dilf4s_core::hash::{DomainTag, HashAlgorithm, HashError, HashErrorKind};
@@ -57,7 +57,7 @@ fn a_preview_renders_the_head_escaped_a_mark_and_the_length() {
     assert_eq!(Preview::of("abc").to_string(), "\"abc\" (UTF-8 length 3)");
     assert_eq!(Preview::of(&"a".repeat(40)).to_string(), format!("\"{}\"… (UTF-8 length 40)", "a".repeat(32)));
     assert_eq!(Preview::of("\"\\\u{0}").to_string(), "\"\\\"\\\\\\u0000\" (UTF-8 length 3)");
-    let failure = DecodeFailure::new(DecodeReason::NoMapAlternative { keys: 2 }).at("b".repeat(33)).at("a");
+    let failure = DecodeFailure::new(DecodeReason::NoMapAlternative { keys: 2 }).at_key(&"b".repeat(33)).at_key("a");
     assert_eq!(failure.to_string(), format!("a.{}…: no alternative fits a map of 2 keys", "b".repeat(32)));
 }
 
@@ -114,7 +114,10 @@ fn a_model_refusing_1_mib_of_unknown_keys_renders_bounded() {
 fn a_1_mib_caller_key_on_a_path_is_a_preview() {
     let m = Value::map([("k".repeat(HUGE), text("not an int"))]).unwrap();
     let f = TextMapOf(UINT).decode(&m).unwrap_err();
-    f.path.iter().for_each(kept);
+    f.path.iter().for_each(|step| match step {
+        PathSegment::Key { key } => kept(key),
+        PathSegment::Index { .. } => {}
+    });
     bounded("path", &rendered(&f));
 }
 

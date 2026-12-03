@@ -394,7 +394,10 @@ func Decode(b []byte) (Value, error) { return DecodeWithLimit(b, MaxDepth) }
 
 // DecodeWithLimit is Decode with a lower nesting limit (a negative one is 0, and none is above MaxDepth). The decoder
 // keeps its own frame stack, so input of any nesting is a typed error, never a stack overflow.
-func DecodeWithLimit(b []byte, maxDepth int) (Value, error) {
+func DecodeWithLimit(b []byte, maxDepth int) (Value, error) { return decodeWithin(b, maxDepth) }
+
+// decodeWithin is DecodeWithLimit, its refusal held as the CanonicalError it always is.
+func decodeWithin(b []byte, maxDepth int) (Value, CanonicalError) {
 	return decodeWith(slices.Clone(b), max(0, min(maxDepth, MaxDepth)), exactRational, magnitudeOf)
 }
 
@@ -408,7 +411,7 @@ type magnituder func(b []byte) *big.Int
 
 func magnitudeOf(b []byte) *big.Int { return new(big.Int).SetBytes(b) }
 
-func decodeWith(input []byte, maxDepth int, reduce reducer, magnitude magnituder) (Value, error) {
+func decodeWith(input []byte, maxDepth int, reduce reducer, magnitude magnituder) (Value, CanonicalError) {
 	d := decoder{input: input, maxDepth: maxDepth, reduce: reduce, magnitude: magnitude}
 	return d.run()
 }
@@ -459,7 +462,7 @@ type decoder struct {
 	magnitude magnituder
 }
 
-func (d *decoder) run() (Value, error) {
+func (d *decoder) run() (Value, CanonicalError) {
 	pos := 0
 	for {
 		it, end, err := d.readItem(pos)
@@ -499,7 +502,7 @@ func (d *decoder) run() (Value, error) {
 
 // deliver hands a complete value (encoded at start..end) to the enclosing frame, closing every frame it completes; it
 // gives the decoded value when the top level is complete.
-func (d *decoder) deliver(v Value, start, end int) (Value, bool, error) {
+func (d *decoder) deliver(v Value, start, end int) (Value, bool, CanonicalError) {
 	for {
 		if len(d.stack) == 0 {
 			if end == len(d.input) {
@@ -536,7 +539,7 @@ func (d *decoder) deliver(v Value, start, end int) (Value, bool, error) {
 		}
 		closed := *f
 		d.stack = d.stack[:len(d.stack)-1]
-		var err error
+		var err CanonicalError
 		if closed.isMap {
 			v, err = mapOfSorted(closed.keys, closed.vals)
 		} else {
@@ -557,7 +560,7 @@ type cborHead struct {
 	end      int
 }
 
-func (d *decoder) readItem(pos int) (item, int, error) {
+func (d *decoder) readItem(pos int) (item, int, CanonicalError) {
 	h, err := d.readHead(pos)
 	if err != nil {
 		return item{}, 0, err
@@ -609,14 +612,14 @@ func (d *decoder) readItem(pos int) (item, int, error) {
 	return item{}, 0, CanonicalErrorUnsupported{Offset: uint64(pos), Item: UnsupportedItemSimpleValue{Value: uint32(h.argument)}}
 }
 
-func (d *decoder) readHead(pos int) (cborHead, error) {
+func (d *decoder) readHead(pos int) (cborHead, CanonicalError) {
 	if pos >= len(d.input) {
 		return cborHead{}, CanonicalErrorUnexpectedEnd{Offset: uint64(pos)}
 	}
 	initial := d.input[pos]
 	major, info := initial>>5, initial&0x1f
 	next := pos + 1
-	sized := func(n uint64, minimum uint64) (cborHead, error) {
+	sized := func(n uint64, minimum uint64) (cborHead, CanonicalError) {
 		b, end, err := d.span(next, n)
 		if err != nil {
 			return cborHead{}, err
@@ -651,7 +654,7 @@ func (d *decoder) readHead(pos int) (cborHead, error) {
 	return cborHead{}, CanonicalErrorUnsupported{Offset: uint64(pos), Item: UnsupportedItemReservedInfo{Info: uint32(info)}}
 }
 
-func (d *decoder) readTagged(pos int, tag uint64, end int) (Value, int, error) {
+func (d *decoder) readTagged(pos int, tag uint64, end int) (Value, int, CanonicalError) {
 	switch tag {
 	case tagPositiveBignum, tagNegativeBignum:
 		n, e, err := d.readBignum(pos, tag, end, MaxIntegerBits, integerTooWide)
@@ -671,7 +674,7 @@ func (d *decoder) readTagged(pos int, tag uint64, end int) (Value, int, error) {
 
 // readBignum reads a bignum's integer, in order: a byte string (NonCanonical), present in full (UnexpectedEnd), in
 // canonical form (NonCanonical), and at most limit wide (tooWide), all before the integer is built.
-func (d *decoder) readBignum(pos int, tag uint64, end int, limit uint64, tooWide func() error) (*big.Int, int, error) {
+func (d *decoder) readBignum(pos int, tag uint64, end int, limit uint64, tooWide func() CanonicalError) (*big.Int, int, CanonicalError) {
 	body, err := d.readHead(end)
 	if err != nil {
 		return nil, 0, err
@@ -700,8 +703,8 @@ func (d *decoder) readBignum(pos int, tag uint64, end int, limit uint64, tooWide
 
 // readRational reads, in order: the pair, the numerator and its width, the denominator and its width, the
 // denominator's range, and last the one gcd that checks lowest terms (docs/specs/conformance.md section 5).
-func (d *decoder) readRational(pos, end int) (Value, int, error) {
-	nonCanonical := func(r NonCanonicalReason) error {
+func (d *decoder) readRational(pos, end int) (Value, int, CanonicalError) {
+	nonCanonical := func(r NonCanonicalReason) CanonicalError {
 		return CanonicalErrorNonCanonical{Offset: uint64(pos), Reason: r}
 	}
 	pair, err := d.readHead(end)
@@ -731,7 +734,7 @@ func (d *decoder) readRational(pos, end int) (Value, int, error) {
 
 // readPart reads a rational's numerator or denominator, refused when wider than MaxRationalBits: a bignum's width is
 // checked from its length, before it is built and before any gcd, so a wide part costs no more than reading it.
-func (d *decoder) readPart(pos int) (*big.Int, int, error) {
+func (d *decoder) readPart(pos int) (*big.Int, int, CanonicalError) {
 	h, err := d.readHead(pos)
 	if err != nil {
 		return nil, 0, err
@@ -749,7 +752,7 @@ func (d *decoder) readPart(pos int) (*big.Int, int, error) {
 }
 
 // span is n bytes from pos, and the offset after them: UnexpectedEnd when fewer are left.
-func (d *decoder) span(pos int, n uint64) ([]byte, int, error) {
+func (d *decoder) span(pos int, n uint64) ([]byte, int, CanonicalError) {
 	available := uint64(len(d.input) - min(pos, len(d.input)))
 	if n > available {
 		return nil, 0, CanonicalErrorUnexpectedEnd{Offset: uint64(pos)}
@@ -760,7 +763,7 @@ func (d *decoder) span(pos int, n uint64) ([]byte, int, error) {
 
 // count checks an array's or map's count against the input left: every element needs at least one byte (two per map
 // entry), so a count beyond the remaining input is truncated, not allocated.
-func (d *decoder) count(pos int, n uint64, perEntry uint64) (uint64, error) {
+func (d *decoder) count(pos int, n uint64, perEntry uint64) (uint64, CanonicalError) {
 	available := uint64(len(d.input) - min(pos, len(d.input)))
 	if n > available/perEntry {
 		return 0, CanonicalErrorUnexpectedEnd{Offset: uint64(pos)}

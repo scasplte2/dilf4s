@@ -17,7 +17,8 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use dilf4s_core::BigInt;
+use dilf4s_core::error::{HostType, SchemaReason};
+use dilf4s_core::{BigInt, CanonicalError};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyUnicodeEncodeError;
 use pyo3::prelude::*;
@@ -26,223 +27,189 @@ use pyo3::types::{
     PyBool, PyByteArray, PyBytes, PyDict, PyInt, PyIterator, PyList, PyMemoryView, PyString, PyTuple, PyType,
 };
 
+use crate::errors::Refusal;
 use crate::value::PyValue;
 
-/// Why a call gives no value: a refusal (already the Python error object), or an internal failure.
+/// Why a call gives no value: a refusal, or what stops it that is no refusal.
 pub(crate) enum Fail<'py> {
     /// The refusal, as one of the package's error dataclasses.
     Refused(Bound<'py, PyAny>),
-    /// A Python exception that is no refusal.
-    Internal(PyErr),
+    /// `canonical.TypeMismatch` of this reason: an argument not of its type, built as a dataclass when the call
+    /// answers, so a call whose family holds the reason otherwise (`encode`, `number`, `render`, ...) holds it so.
+    Mismatch(SchemaReason),
+    /// What is no refusal.
+    Internal(Fault),
+}
+
+/// What stops a call that is no refusal: raised from the call, never given as an `Err`.
+pub(crate) enum Fault {
+    /// A Python exception (the interpreter's, a caller's iterator's, or a module of the package failing to import),
+    /// raised as itself.
+    Raised(PyErr),
+    /// A schema's choice of texts its generated codec gave no text for: each encodes as its literal, so none does.
+    Unencoded(CanonicalError),
+    /// A version of one version key's type given to a versioned trie of the other: each trie reads its version
+    /// arguments as its own key's, so none is.
+    ForeignVersion,
+}
+
+impl From<PyErr> for Fault {
+    fn from(e: PyErr) -> Self {
+        Self::Raised(e)
+    }
 }
 
 impl From<PyErr> for Fail<'_> {
     fn from(e: PyErr) -> Self {
-        Self::Internal(e)
+        Self::Internal(Fault::Raised(e))
+    }
+}
+
+impl From<Fault> for Fail<'_> {
+    fn from(f: Fault) -> Self {
+        Self::Internal(f)
+    }
+}
+
+impl<'py> Fail<'py> {
+    /// This failure, a `TypeMismatch` given as `family` holds one: the call's own family, whose kind holds the reason.
+    pub(crate) fn mismatch_as<E: Refusal>(self, py: Python<'py>, family: impl FnOnce(SchemaReason) -> E) -> Self {
+        match self {
+            Self::Mismatch(reason) => family(reason).refuse(py),
+            other => other,
+        }
+    }
+
+    /// This failure, a `TypeMismatch` of a part of the argument at `place` given as one of that argument (`expected`):
+    /// anything that is no `TypeMismatch` passes through, as itself.
+    pub(crate) fn refused_as(self, place: At, expected: HostType) -> Self {
+        match self {
+            Self::Mismatch(_) => place.refused(expected),
+            other => other,
+        }
+    }
+}
+
+impl Fault {
+    /// The exception the call raises.
+    fn raised(self) -> PyErr {
+        match self {
+            Self::Raised(e) => e,
+            Self::Unencoded(e) => {
+                pyo3::exceptions::PyRuntimeError::new_err(alloc::format!("a schema text without its encoding: {e}"))
+            }
+            Self::ForeignVersion => {
+                pyo3::exceptions::PyRuntimeError::new_err("a version of another version key reached a versioned trie")
+            }
+        }
     }
 }
 
 /// A call's outcome before it is wrapped: the value, or why there is none.
 pub(crate) type Answer<'py> = Result<Bound<'py, PyAny>, Fail<'py>>;
 
-/// The package's Python modules the native module builds objects of.
-#[derive(Clone, Copy)]
-pub(crate) enum Module {
-    Result,
-    Preview,
-    Refusals,
-    JlvmTypes,
-    Canonical,
-    NumberBound,
-    UnsupportedItem,
-    StateKey,
-    Hash,
-    Crypto,
-    Key,
-    Vrf,
-    Kes,
-    Sigma,
-    Zk,
-    Groth16,
-    Merkle,
-    Trie,
-    Poseidon,
-    PoseidonMerkle,
-    VersionedTrie,
-    Store,
-    Jlvm,
-    JlvmCryptoCause,
-    ProofTypes,
-    MerkleProofReason,
-    MerkleEncodingReason,
-    MerkleDigestSubject,
-    TrieKeyReason,
-    TrieKeyMode,
-    TrieProofReason,
-    TrieEncodingReason,
-    TrieDigestSubject,
-    PoseidonEncodingReason,
-    PoseidonElementSubject,
-    TrustedRoot,
-    VersionRefusal,
-    VtProofQuery,
-    VtMalformedReason,
-    VtSnapshotRefusal,
-    VtLimitSubject,
-    StoreEncodingReason,
-    StoreCorruptionReason,
-    StoreConfigReason,
-    DecodeRefusal,
-    DecodeReason,
-    PathSegment,
-    IntegerBound,
-    KesMalformedReason,
-    KesInconsistency,
-    SigmaPropositionReason,
-    GroupDecodeReason,
-    ZkMalformedReason,
-    ZkPointReason,
-    Groth16MalformedReason,
-    Groth16InvalidReason,
+/// The package's Python modules the native module builds objects of, each imported once, the first time it is needed.
+macro_rules! modules {
+    ($($module:ident => $name:literal,)*) => {
+        #[derive(Clone, Copy)]
+        pub(crate) enum Module {
+            $($module,)*
+        }
+
+        impl Module {
+            const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$module => $name,)*
+                }
+            }
+
+            /// The module, once imported.
+            fn cell(self) -> &'static PyOnceLock<Py<PyModule>> {
+                match self {
+                    $(Self::$module => {
+                        static CELL: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
+                        &CELL
+                    })*
+                }
+            }
+        }
+    };
 }
 
-const MODULES: usize = 56;
-
-impl Module {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Result => "dilf4s._result",
-            Self::Preview => "dilf4s._preview",
-            Self::Refusals => "dilf4s._refusals",
-            Self::JlvmTypes => "dilf4s._jlvm_types",
-            Self::Canonical => "dilf4s.errors.canonical",
-            Self::NumberBound => "dilf4s.errors.number_bound",
-            Self::UnsupportedItem => "dilf4s.errors.unsupported_item",
-            Self::StateKey => "dilf4s.errors.state_key",
-            Self::Hash => "dilf4s.errors.hash",
-            Self::Crypto => "dilf4s.errors.crypto",
-            Self::Key => "dilf4s.errors.key",
-            Self::Vrf => "dilf4s.errors.vrf",
-            Self::Kes => "dilf4s.errors.kes",
-            Self::Sigma => "dilf4s.errors.sigma",
-            Self::Zk => "dilf4s.errors.zk",
-            Self::Groth16 => "dilf4s.errors.groth16",
-            Self::Merkle => "dilf4s.errors.merkle",
-            Self::Trie => "dilf4s.errors.trie",
-            Self::Poseidon => "dilf4s.errors.poseidon",
-            Self::PoseidonMerkle => "dilf4s.errors.poseidon_merkle",
-            Self::VersionedTrie => "dilf4s.errors.versioned_trie",
-            Self::Store => "dilf4s.errors.store",
-            Self::Jlvm => "dilf4s.errors.jlvm",
-            Self::JlvmCryptoCause => "dilf4s.errors.jlvm_crypto_cause",
-            Self::ProofTypes => "dilf4s._proof_types",
-            Self::MerkleProofReason => "dilf4s.errors.merkle_proof_reason",
-            Self::MerkleEncodingReason => "dilf4s.errors.merkle_encoding_reason",
-            Self::MerkleDigestSubject => "dilf4s.errors.merkle_digest_subject",
-            Self::TrieKeyReason => "dilf4s.errors.trie_key_reason",
-            Self::TrieKeyMode => "dilf4s.errors.trie_key_mode",
-            Self::TrieProofReason => "dilf4s.errors.trie_proof_reason",
-            Self::TrieEncodingReason => "dilf4s.errors.trie_encoding_reason",
-            Self::TrieDigestSubject => "dilf4s.errors.trie_digest_subject",
-            Self::PoseidonEncodingReason => "dilf4s.errors.poseidon_encoding_reason",
-            Self::PoseidonElementSubject => "dilf4s.errors.poseidon_element_subject",
-            Self::TrustedRoot => "dilf4s.errors.trusted_root",
-            Self::VersionRefusal => "dilf4s.errors.version_refusal",
-            Self::VtProofQuery => "dilf4s.errors.vt_proof_query",
-            Self::VtMalformedReason => "dilf4s.errors.vt_malformed_reason",
-            Self::VtSnapshotRefusal => "dilf4s.errors.vt_snapshot_refusal",
-            Self::VtLimitSubject => "dilf4s.errors.vt_limit_subject",
-            Self::StoreEncodingReason => "dilf4s.errors.store_encoding_reason",
-            Self::StoreCorruptionReason => "dilf4s.errors.store_corruption_reason",
-            Self::StoreConfigReason => "dilf4s.errors.store_config_reason",
-            Self::DecodeRefusal => "dilf4s.errors.decode_refusal",
-            Self::DecodeReason => "dilf4s.errors.decode_reason",
-            Self::PathSegment => "dilf4s.errors.path_segment",
-            Self::IntegerBound => "dilf4s.errors.integer_bound",
-            Self::KesMalformedReason => "dilf4s.errors.kes_malformed_reason",
-            Self::KesInconsistency => "dilf4s.errors.kes_inconsistency",
-            Self::SigmaPropositionReason => "dilf4s.errors.sigma_proposition_reason",
-            Self::GroupDecodeReason => "dilf4s.errors.group_decode_reason",
-            Self::ZkMalformedReason => "dilf4s.errors.zk_malformed_reason",
-            Self::ZkPointReason => "dilf4s.errors.zk_point_reason",
-            Self::Groth16MalformedReason => "dilf4s.errors.groth16_malformed_reason",
-            Self::Groth16InvalidReason => "dilf4s.errors.groth16_invalid_reason",
-        }
-    }
-
-    const fn index(self) -> usize {
-        match self {
-            Self::Result => 0,
-            Self::Preview => 1,
-            Self::Refusals => 2,
-            Self::JlvmTypes => 3,
-            Self::Canonical => 4,
-            Self::NumberBound => 5,
-            Self::UnsupportedItem => 6,
-            Self::StateKey => 7,
-            Self::Hash => 8,
-            Self::Crypto => 9,
-            Self::Key => 10,
-            Self::Vrf => 11,
-            Self::Kes => 12,
-            Self::Sigma => 13,
-            Self::Zk => 14,
-            Self::Groth16 => 15,
-            Self::Merkle => 16,
-            Self::Trie => 17,
-            Self::Poseidon => 18,
-            Self::PoseidonMerkle => 19,
-            Self::VersionedTrie => 20,
-            Self::Store => 21,
-            Self::Jlvm => 22,
-            Self::JlvmCryptoCause => 23,
-            Self::ProofTypes => 24,
-            Self::MerkleProofReason => 25,
-            Self::MerkleEncodingReason => 26,
-            Self::MerkleDigestSubject => 27,
-            Self::TrieKeyReason => 28,
-            Self::TrieKeyMode => 29,
-            Self::TrieProofReason => 30,
-            Self::TrieEncodingReason => 31,
-            Self::TrieDigestSubject => 32,
-            Self::PoseidonEncodingReason => 33,
-            Self::PoseidonElementSubject => 34,
-            Self::TrustedRoot => 35,
-            Self::VersionRefusal => 36,
-            Self::VtProofQuery => 37,
-            Self::VtMalformedReason => 38,
-            Self::VtSnapshotRefusal => 39,
-            Self::VtLimitSubject => 40,
-            Self::StoreEncodingReason => 41,
-            Self::StoreCorruptionReason => 42,
-            Self::StoreConfigReason => 43,
-            Self::DecodeRefusal => 44,
-            Self::DecodeReason => 45,
-            Self::PathSegment => 46,
-            Self::IntegerBound => 47,
-            Self::KesMalformedReason => 48,
-            Self::KesInconsistency => 49,
-            Self::SigmaPropositionReason => 50,
-            Self::GroupDecodeReason => 51,
-            Self::ZkMalformedReason => 52,
-            Self::ZkPointReason => 53,
-            Self::Groth16MalformedReason => 54,
-            Self::Groth16InvalidReason => 55,
-        }
-    }
+// the base's modules, then proofs' and store's (L3), then crypto's (L2b), then the codec families' (L1): no module is
+// numbered, so an appended one needs nothing else
+modules! {
+    Result => "dilf4s._result",
+    Preview => "dilf4s._preview",
+    JlvmTypes => "dilf4s._jlvm_types",
+    Canonical => "dilf4s.errors.canonical",
+    NumberBound => "dilf4s.errors.number_bound",
+    UnsupportedItem => "dilf4s.errors.unsupported_item",
+    StateKey => "dilf4s.errors.state_key",
+    Hash => "dilf4s.errors.hash",
+    Crypto => "dilf4s.errors.crypto",
+    Key => "dilf4s.errors.key",
+    Vrf => "dilf4s.errors.vrf",
+    Kes => "dilf4s.errors.kes",
+    Sigma => "dilf4s.errors.sigma",
+    Zk => "dilf4s.errors.zk",
+    Groth16 => "dilf4s.errors.groth16",
+    Merkle => "dilf4s.errors.merkle",
+    Trie => "dilf4s.errors.trie",
+    Poseidon => "dilf4s.errors.poseidon",
+    PoseidonMerkle => "dilf4s.errors.poseidon_merkle",
+    VersionedTrie => "dilf4s.errors.versioned_trie",
+    Store => "dilf4s.errors.store",
+    Jlvm => "dilf4s.errors.jlvm",
+    JlvmCryptoCause => "dilf4s.errors.jlvm_crypto_cause",
+    ProofTypes => "dilf4s._proof_types",
+    MerkleProofReason => "dilf4s.errors.merkle_proof_reason",
+    MerkleEncodingReason => "dilf4s.errors.merkle_encoding_reason",
+    MerkleDigestSubject => "dilf4s.errors.merkle_digest_subject",
+    TrieKeyReason => "dilf4s.errors.trie_key_reason",
+    TrieKeyMode => "dilf4s.errors.trie_key_mode",
+    TrieProofReason => "dilf4s.errors.trie_proof_reason",
+    TrieEncodingReason => "dilf4s.errors.trie_encoding_reason",
+    TrieDigestSubject => "dilf4s.errors.trie_digest_subject",
+    PoseidonEncodingReason => "dilf4s.errors.poseidon_encoding_reason",
+    PoseidonElementSubject => "dilf4s.errors.poseidon_element_subject",
+    TrustedRoot => "dilf4s.errors.trusted_root",
+    VersionRefusal => "dilf4s.errors.version_refusal",
+    VtProofQuery => "dilf4s.errors.vt_proof_query",
+    VtMalformedReason => "dilf4s.errors.vt_malformed_reason",
+    VtSnapshotRefusal => "dilf4s.errors.vt_snapshot_refusal",
+    VtLimitSubject => "dilf4s.errors.vt_limit_subject",
+    StoreEncodingReason => "dilf4s.errors.store_encoding_reason",
+    StoreCorruptionReason => "dilf4s.errors.store_corruption_reason",
+    StoreConfigReason => "dilf4s.errors.store_config_reason",
+    DecodeRefusal => "dilf4s.errors.decode_refusal",
+    DecodeReason => "dilf4s.errors.decode_reason",
+    PathSegment => "dilf4s.errors.path_segment",
+    IntegerBound => "dilf4s.errors.integer_bound",
+    KesMalformedReason => "dilf4s.errors.kes_malformed_reason",
+    KesInconsistency => "dilf4s.errors.kes_inconsistency",
+    SigmaPropositionReason => "dilf4s.errors.sigma_proposition_reason",
+    GroupDecodeReason => "dilf4s.errors.group_decode_reason",
+    ZkMalformedReason => "dilf4s.errors.zk_malformed_reason",
+    ZkPointReason => "dilf4s.errors.zk_point_reason",
+    Groth16MalformedReason => "dilf4s.errors.groth16_malformed_reason",
+    Groth16InvalidReason => "dilf4s.errors.groth16_invalid_reason",
+    SchemaReason => "dilf4s.errors.schema_reason",
+    JsonDecoderReason => "dilf4s.errors.json_decoder_reason",
+    JsonDecoderPath => "dilf4s.errors.json_decoder_path",
+    Encode => "dilf4s.errors.encode",
+    Render => "dilf4s.errors.render",
+    Number => "dilf4s.errors.number",
+    Build => "dilf4s.errors.build",
 }
 
-#[allow(clippy::declare_interior_mutable_const, reason = "the array's initializer: each cell is written once")]
-const EMPTY: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
-static LOADED: [PyOnceLock<Py<PyModule>>; MODULES] = [EMPTY; MODULES];
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static ERR: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static INT: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 /// One of the package's modules, imported once.
 fn module(py: Python<'_>, m: Module) -> PyResult<&Bound<'_, PyModule>> {
-    let cell = LOADED.get(m.index()).ok_or_else(|| pyo3::exceptions::PyRuntimeError::new_err("no such module"))?;
-    cell.get_or_try_init(py, || py.import(m.name()).map(Bound::unbind)).map(|m| m.bind(py))
+    m.cell().get_or_try_init(py, || py.import(m.name()).map(Bound::unbind)).map(|m| m.bind(py))
 }
 
 /// The class `name` of module `m`.
@@ -264,26 +231,15 @@ pub(crate) fn instance<'py>(
     class(py, m, name)?.call((), Some(&kwargs))
 }
 
-/// The refusal: an instance of the class `name` of module `m`.
-pub(crate) fn refused<'py>(py: Python<'py>, m: Module, name: &str, fields: &[(&str, Bound<'py, PyAny>)]) -> Fail<'py> {
-    match instance(py, m, name, fields) {
-        Ok(e) => Fail::Refused(e),
-        Err(e) => Fail::Internal(e),
-    }
-}
-
-/// `canonical.TypeMismatch`: an argument not of its static type. `reason` says what was expected, never what was given.
-pub(crate) fn mismatch<'py>(py: Python<'py>, reason: &str) -> Fail<'py> {
-    refused(py, Module::Canonical, "TypeMismatch", &[("reason", PyString::new(py, reason).into_any())])
-}
-
-/// `Ok(value)` or `Err(refusal)`; an internal failure is raised.
+/// `Ok(value)` or `Err(refusal)`; what is no refusal is raised.
 pub(crate) fn respond(py: Python<'_>, answer: Answer<'_>) -> PyResult<Py<PyAny>> {
-    match answer {
-        Ok(v) => Ok(OK.import(py, Module::Result.name(), "Ok")?.call1((v,))?.unbind()),
-        Err(Fail::Refused(e)) => Ok(ERR.import(py, Module::Result.name(), "Err")?.call1((e,))?.unbind()),
-        Err(Fail::Internal(e)) => Err(e),
-    }
+    let refusal = match answer {
+        Ok(v) => return Ok(OK.import(py, Module::Result.name(), "Ok")?.call1((v,))?.unbind()),
+        Err(Fail::Refused(e)) => e,
+        Err(Fail::Mismatch(reason)) => CanonicalError::TypeMismatch { reason }.py(py).map_err(Fault::raised)?,
+        Err(Fail::Internal(f)) => return Err(f.raised()),
+    };
+    Ok(ERR.import(py, Module::Result.name(), "Err")?.call1((refusal,))?.unbind())
 }
 
 /// Runs a call's body and wraps what it gives.
@@ -291,12 +247,42 @@ pub(crate) fn call<'py>(py: Python<'py>, body: impl FnOnce() -> Answer<'py>) -> 
     respond(py, body())
 }
 
+/// Where an argument stands in its call: its position in the Python signature, from 0 (a method's `self` is not
+/// counted), and the element refused, when the argument is a list or tuple of the right type and one element is not.
+#[derive(Clone, Copy)]
+pub(crate) struct At {
+    position: u64,
+    element: Option<u64>,
+}
+
+/// The argument at `position`.
+pub(crate) const fn at(position: u64) -> At {
+    At { position, element: None }
+}
+
+impl At {
+    /// The element `index` of this list or tuple argument.
+    pub(crate) fn element(self, index: usize) -> Self {
+        Self { element: Some(u64::try_from(index).unwrap_or(u64::MAX)), ..self }
+    }
+
+    /// `TypeMismatch`: the argument (or its element) is not `expected`.
+    pub(crate) const fn refused<'py>(self, expected: HostType) -> Fail<'py> {
+        Fail::Mismatch(SchemaReason::ArgumentType { expected, position: self.position, element: self.element })
+    }
+}
+
+/// `TypeMismatch`: a method called on an object of its class that is not `expected` (a key of another scheme).
+pub(crate) const fn receiver<'py>(expected: HostType) -> Fail<'py> {
+    Fail::Mismatch(SchemaReason::ReceiverType { expected })
+}
+
 // ------------------------------------------------------------------------------------------------ arguments
 
 /// Bytes: `bytes` borrowed (they are immutable), `bytearray` and `memoryview` copied once (they are not). A
 /// `memoryview` gives its `tobytes()`: its memory's bytes in C order, whatever its format or strides; a released one is
-/// a `TypeMismatch`. Nothing else is bytes, so a `str` or an `int` is a `TypeMismatch`.
-pub(crate) fn bytes<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<Cow<'a, [u8]>, Fail<'py>> {
+/// a `TypeMismatch`. Nothing else is bytes, so a `str` or an `int` is a `TypeMismatch` (`bytes`, at `at`).
+pub(crate) fn bytes<'a, 'py>(obj: &'a Bound<'py, PyAny>, at: At) -> Result<Cow<'a, [u8]>, Fail<'py>> {
     let py = obj.py();
     if let Ok(b) = obj.cast::<PyBytes>() {
         return Ok(Cow::Borrowed(b.as_bytes()));
@@ -309,19 +295,17 @@ pub(crate) fn bytes<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<Cow<'a, [u8]>
         let copied = py.get_type::<PyMemoryView>().getattr("tobytes")?.call1((obj,));
         return match copied {
             Ok(b) => Ok(Cow::Owned(b.cast::<PyBytes>().map_err(PyErr::from)?.as_bytes().to_vec())),
-            Err(e) if e.is_instance_of::<pyo3::exceptions::PyValueError>(py) => {
-                Err(mismatch(py, "expected bytes, a bytearray or a memoryview that is not released"))
-            }
-            Err(e) => Err(Fail::Internal(e)),
+            Err(e) if e.is_instance_of::<pyo3::exceptions::PyValueError>(py) => Err(at.refused(HostType::Bytes)),
+            Err(e) => Err(e.into()),
         };
     }
-    Err(mismatch(py, "expected bytes, a bytearray or a memoryview"))
+    Err(at.refused(HostType::Bytes))
 }
 
 /// The length of a bytes argument, measured without copying it: a `bytearray`'s or a `memoryview`'s own size (a
 /// `memoryview` cannot be subclassed, so reading its `nbytes` runs nothing a caller defines). Refused as [`bytes`]
 /// refuses: anything else, or a released `memoryview`, is a `TypeMismatch`.
-pub(crate) fn bytes_len<'py>(obj: &Bound<'py, PyAny>) -> Result<usize, Fail<'py>> {
+pub(crate) fn bytes_len<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<usize, Fail<'py>> {
     let py = obj.py();
     if let Ok(b) = obj.cast::<PyBytes>() {
         return Ok(b.as_bytes().len());
@@ -332,13 +316,11 @@ pub(crate) fn bytes_len<'py>(obj: &Bound<'py, PyAny>) -> Result<usize, Fail<'py>
     if obj.is_instance_of::<PyMemoryView>() {
         return match obj.getattr("nbytes").and_then(|n| n.extract::<usize>()) {
             Ok(n) => Ok(n),
-            Err(e) if e.is_instance_of::<pyo3::exceptions::PyValueError>(py) => {
-                Err(mismatch(py, "expected bytes, a bytearray or a memoryview that is not released"))
-            }
-            Err(e) => Err(Fail::Internal(e)),
+            Err(e) if e.is_instance_of::<pyo3::exceptions::PyValueError>(py) => Err(at.refused(HostType::Bytes)),
+            Err(e) => Err(e.into()),
         };
     }
-    Err(mismatch(py, "expected bytes, a bytearray or a memoryview"))
+    Err(at.refused(HostType::Bytes))
 }
 
 /// Where a byte argument read through [`Reads`] lives: the caller's `bytes` (immutable, so borrowed), or the call's one
@@ -361,26 +343,27 @@ pub(crate) struct Reads {
 
 impl Reads {
     /// Reads `obj` as [`bytes`] does, refusing what it refuses.
-    pub(crate) fn read<'a, 'py>(&mut self, obj: &'a Bound<'py, PyAny>) -> Result<Held<'a>, Fail<'py>> {
+    pub(crate) fn read<'a, 'py>(&mut self, obj: &'a Bound<'py, PyAny>, at: At) -> Result<Held<'a>, Fail<'py>> {
         if let Ok(b) = obj.cast::<PyBytes>() {
             return Ok(Held::Borrowed(b.as_bytes()));
         }
         let key = obj.as_ptr().addr();
-        if let Some(&at) = self.by_object.get(&key) {
-            return Ok(Held::Copied(at));
+        if let Some(&copied) = self.by_object.get(&key) {
+            return Ok(Held::Copied(copied));
         }
-        self.copies.push(bytes(obj)?.into_owned());
-        let at = self.copies.len().saturating_sub(1);
-        self.by_object.insert(key, at);
-        Ok(Held::Copied(at))
+        self.copies.push(bytes(obj, at)?.into_owned());
+        let copied = self.copies.len().saturating_sub(1);
+        self.by_object.insert(key, copied);
+        Ok(Held::Copied(copied))
     }
 
     /// An optional argument (absent or `None` is `None`), read as [`Reads::read`] reads it.
     pub(crate) fn optional<'a, 'py>(
         &mut self,
         obj: Option<&'a Bound<'py, PyAny>>,
+        at: At,
     ) -> Result<Option<Held<'a>>, Fail<'py>> {
-        obj.filter(|o| !o.is_none()).map(|o| self.read(o)).transpose()
+        obj.filter(|o| !o.is_none()).map(|o| self.read(o, at)).transpose()
     }
 
     /// The bytes `held` names.
@@ -393,23 +376,29 @@ impl Reads {
 }
 
 /// Text that is a value's (`Value.text`, a map key, JSON text): `None` when it holds a surrogate code point, which no
-/// Rust text can, and which the caller refuses as its own family does (`UnpairedSurrogate`, for core).
-pub(crate) fn text<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<Option<&'a str>, Fail<'py>> {
+/// Rust text can, and which the caller refuses as its own family does (`UnpairedSurrogate`, for core). Anything but a
+/// `str` is a `TypeMismatch` (`expected`, at `at`).
+pub(crate) fn text<'a, 'py>(
+    obj: &'a Bound<'py, PyAny>,
+    expected: HostType,
+    at: At,
+) -> Result<Option<&'a str>, Fail<'py>> {
     let py = obj.py();
-    let s = obj.cast::<PyString>().map_err(|_| mismatch(py, "expected a str"))?;
+    let s = obj.cast::<PyString>().map_err(|_| at.refused(expected))?;
     match s.to_str() {
         Ok(t) => Ok(Some(t)),
         Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => Ok(None),
-        Err(e) => Err(Fail::Internal(e)),
+        Err(e) => Err(e.into()),
     }
 }
 
 /// A name, tag, key or path: its text with each surrogate code point replaced by U+FFFD. Every grammar these are read
 /// against refuses U+FFFD, so the refusal (and its preview: the replacement is 3 UTF-8 bytes, as Rust's preview counts
-/// an unpaired surrogate) is the one the text itself would get.
-pub(crate) fn name<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<Cow<'a, str>, Fail<'py>> {
+/// an unpaired surrogate) is the one the text itself would get. Anything but a `str` is a `TypeMismatch` (`expected`:
+/// what the call reads the name as, at `at`).
+pub(crate) fn name<'a, 'py>(obj: &'a Bound<'py, PyAny>, expected: HostType, at: At) -> Result<Cow<'a, str>, Fail<'py>> {
     let py = obj.py();
-    let s = obj.cast::<PyString>().map_err(|_| mismatch(py, "expected a str"))?;
+    let s = obj.cast::<PyString>().map_err(|_| at.refused(expected))?;
     match s.to_str() {
         Ok(t) => Ok(Cow::Borrowed(t)),
         Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => {
@@ -417,7 +406,7 @@ pub(crate) fn name<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<Cow<'a, str>, 
                 out.push(char::REPLACEMENT_CHARACTER);
             })))
         }
-        Err(e) => Err(Fail::Internal(e)),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -433,10 +422,10 @@ fn surrogates_passed(s: &Bound<'_, PyString>) -> PyResult<Vec<u8>> {
 /// as its `\uXXXX` escape (`UnpairedSurrogate`); anywhere else (outside a string, or just after a backslash, where it
 /// would end an escape) as U+FFFD, which no JSON syntax accepts there either (a syntax error, or `invalidEscape`), at
 /// the same UTF-8 offset (both are 3 bytes). The lexical state is tracked across the text, so an escape the input
-/// begins is never completed by the transcription.
-pub(crate) fn json_text<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<Cow<'a, str>, Fail<'py>> {
+/// begins is never completed by the transcription. Anything but a `str` is a `TypeMismatch` (`text`, at `at`).
+pub(crate) fn json_text<'a, 'py>(obj: &'a Bound<'py, PyAny>, at: At) -> Result<Cow<'a, str>, Fail<'py>> {
     let py = obj.py();
-    let s = obj.cast::<PyString>().map_err(|_| mismatch(py, "expected a str"))?;
+    let s = obj.cast::<PyString>().map_err(|_| at.refused(HostType::Text))?;
     match s.to_str() {
         Ok(t) => Ok(Cow::Borrowed(t)),
         Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => {
@@ -453,7 +442,7 @@ pub(crate) fn json_text<'a, 'py>(obj: &'a Bound<'py, PyAny>) -> Result<Cow<'a, s
                 lexer.seen = out.len();
             })))
         }
-        Err(e) => Err(Fail::Internal(e)),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -524,9 +513,12 @@ pub(crate) fn is_int(obj: &Bound<'_, PyAny>) -> bool {
 
 /// A gas limit: an int (else a `TypeMismatch`), and `Err` with the `Limit` message of one a `u64` cannot hold, a
 /// negative one or one past 2**64 - 1 (jlvm.md section 7: any limit outside 0 to 2**53 - 1 is `Limit`).
-pub(crate) fn gas_limit_arg<'py>(obj: &Bound<'py, PyAny>) -> Result<Result<u64, dilf4s_jlvm::LimitReason>, Fail<'py>> {
+pub(crate) fn gas_limit_arg<'py>(
+    obj: &Bound<'py, PyAny>,
+    at: At,
+) -> Result<Result<u64, dilf4s_jlvm::LimitReason>, Fail<'py>> {
     let py = obj.py();
-    let n = int(obj).ok_or_else(|| mismatch(py, "expected the gas limit: an int"))?;
+    let n = int(obj).ok_or_else(|| at.refused(HostType::Integer))?;
     if let Ok(v) = n.extract::<u64>() {
         return Ok(Ok(v));
     }
@@ -540,44 +532,32 @@ pub(crate) fn gas_limit_arg<'py>(obj: &Bound<'py, PyAny>) -> Result<Result<u64, 
     Ok(Err(dilf4s_jlvm::LimitReason::GasWidth { bits, max: dilf4s_jlvm::GasLimit::MAX.0.value() }))
 }
 
-/// A non-negative integer that fits 64 bits.
-pub(crate) fn u64_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<u64, Fail<'py>> {
-    let py = obj.py();
-    int(obj)
-        .and_then(|n| n.extract::<u64>().ok())
-        .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from 0 to 2**64 - 1")))
+/// An int from 0 to 2**64 - 1, else a `TypeMismatch` (`uint64`).
+pub(crate) fn u64_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<u64, Fail<'py>> {
+    int(obj).and_then(|n| n.extract::<u64>().ok()).ok_or_else(|| at.refused(HostType::Uint64))
 }
 
-/// An integer that fits 64 bits, signed: for an argument the callee refuses by its value, as the reference's `Long`
-/// is (a KES period); one wider is a `TypeMismatch`.
-pub(crate) fn i64_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<i64, Fail<'py>> {
-    let py = obj.py();
-    int(obj)
-        .and_then(|n| n.extract::<i64>().ok())
-        .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from -2**63 to 2**63 - 1")))
+/// An int from -2**63 to 2**63 - 1, else a `TypeMismatch` (`int64`): for an argument the callee refuses by its value,
+/// as the reference's `Long` is (a KES period).
+pub(crate) fn i64_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<i64, Fail<'py>> {
+    int(obj).and_then(|n| n.extract::<i64>().ok()).ok_or_else(|| at.refused(HostType::Int64))
 }
 
-/// A non-negative integer that fits 32 bits.
-pub(crate) fn u32_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<u32, Fail<'py>> {
-    let py = obj.py();
-    int(obj)
-        .and_then(|n| n.extract::<u32>().ok())
-        .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from 0 to 2**32 - 1")))
+/// An int from 0 to 2**32 - 1, else a `TypeMismatch` (`uint32`).
+pub(crate) fn u32_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<u32, Fail<'py>> {
+    int(obj).and_then(|n| n.extract::<u32>().ok()).ok_or_else(|| at.refused(HostType::Uint32))
 }
 
-/// A non-negative integer that fits `usize`.
-pub(crate) fn usize_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<usize, Fail<'py>> {
-    let py = obj.py();
-    int(obj)
-        .and_then(|n| n.extract::<usize>().ok())
-        .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from 0 to 2**64 - 1")))
+/// An int from 0 to 2**64 - 1, as a `usize` (64 bits on every supported target), else a `TypeMismatch` (`uint64`).
+pub(crate) fn usize_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<usize, Fail<'py>> {
+    int(obj).and_then(|n| n.extract::<usize>().ok()).ok_or_else(|| at.refused(HostType::Uint64))
 }
 
-/// An int saturated to 64 bits (`i64::MIN` or `i64::MAX` beyond them), else a `TypeMismatch`: for an argument whose
-/// range the callee refuses with the value it was given, such as a Poseidon Merkle verifier's depth.
-pub(crate) fn i64_saturating_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<i64, Fail<'py>> {
+/// An int saturated to 64 bits (`i64::MIN` or `i64::MAX` beyond them), else a `TypeMismatch` (`integer`): for an
+/// argument whose range the callee refuses with the value it was given, such as a Poseidon Merkle verifier's depth.
+pub(crate) fn i64_saturating_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<i64, Fail<'py>> {
     let py = obj.py();
-    let n = int(obj).ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int")))?;
+    let n = int(obj).ok_or_else(|| at.refused(HostType::Integer))?;
     if let Ok(small) = n.extract::<i64>() {
         return Ok(small);
     }
@@ -588,11 +568,12 @@ pub(crate) fn i64_saturating_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Re
 }
 
 /// An integer of any width that is not wider than `max_bits` in Python's `bit_length` (a bound on its allocation:
-/// Java's `bitLength`, which the data model bounds, is never greater), or `Err(None)` when it is wider. Read with
-/// `int`'s own `bit_length` and `to_bytes`, never through decimal text (superlinear, and capped by Python).
-pub(crate) fn bigint<'py>(obj: &Bound<'py, PyAny>, max_bits: u64) -> Result<Option<BigInt>, Fail<'py>> {
+/// Java's `bitLength`, which the data model bounds, is never greater), or `Ok(None)` when it is wider; anything but an
+/// `int` is a `TypeMismatch` (`integer`). Read with `int`'s own `bit_length` and `to_bytes`, never through decimal text
+/// (superlinear, and capped by Python).
+pub(crate) fn bigint<'py>(obj: &Bound<'py, PyAny>, at: At, max_bits: u64) -> Result<Option<BigInt>, Fail<'py>> {
     let py = obj.py();
-    let n = int(obj).ok_or_else(|| mismatch(py, "expected an int"))?;
+    let n = int(obj).ok_or_else(|| at.refused(HostType::Integer))?;
     if let Ok(small) = n.extract::<i64>() {
         return Ok(Some(BigInt::from(small)));
     }
@@ -609,89 +590,81 @@ pub(crate) fn bigint<'py>(obj: &Bound<'py, PyAny>, max_bits: u64) -> Result<Opti
     Ok(Some(BigInt::from_signed_bytes_le(le.cast::<PyBytes>().map_err(PyErr::from)?.as_bytes())))
 }
 
-/// A canonical value: a `dilf4s.Value`, never converted from anything else.
-pub(crate) fn value<'py>(obj: &Bound<'py, PyAny>) -> Result<dilf4s_core::Value, Fail<'py>> {
-    obj.cast::<PyValue>().map(|v| v.get().0.clone()).map_err(|_| mismatch(obj.py(), "expected a dilf4s.Value"))
+/// A canonical value: a `dilf4s.Value`, never converted from anything else (else a `TypeMismatch`, `value`).
+pub(crate) fn value<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<dilf4s_core::Value, Fail<'py>> {
+    obj.cast::<PyValue>().map(|v| v.get().0.clone()).map_err(|_| at.refused(HostType::Value))
 }
 
-/// A sequence argument is a `list` or a `tuple` (or a subclass of one), read with the concrete API, so no caller code
-/// runs reading it and its count is exact before any item is read. Anything else is a `TypeMismatch`, another
-/// sequence (a `range`, a `UserList`) included, as the TypeScript SDK takes arrays only: such a sequence's length and
-/// items are its own code's, which could raise, lie or expand a small argument into a large one, so a caller holding
-/// one passes `list(it)`, running that code itself.
-fn not_items<'py>(py: Python<'py>, what: &str) -> Fail<'py> {
-    mismatch(py, &alloc::format!("expected {what}: a list or a tuple"))
-}
-
-/// How many items a sequence argument holds, none of them read.
-pub(crate) fn count<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<usize, Fail<'py>> {
+/// How many items a sequence argument holds, none of them read. A sequence argument is a `list` or a `tuple` (or a
+/// subclass of one), read with the concrete API, so no caller code runs reading it and its count is exact before any
+/// item is read. Anything else is a `TypeMismatch` (`array`), another sequence (a `range`, a `UserList`) included, as
+/// the TypeScript SDK takes arrays only: such a sequence's length and items are its own code's, which could raise, lie
+/// or expand a small argument into a large one, so a caller holding one passes `list(it)`, running that code itself.
+pub(crate) fn count<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<usize, Fail<'py>> {
     if let Ok(t) = obj.cast::<PyTuple>() {
         return Ok(t.len());
     }
-    obj.cast::<PyList>().map(PyListMethods::len).map_err(|_| not_items(obj.py(), what))
+    obj.cast::<PyList>().map(PyListMethods::len).map_err(|_| at.refused(HostType::Array))
 }
 
-/// The items of a sequence argument, read once.
-pub(crate) fn items<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Vec<Bound<'py, PyAny>>, Fail<'py>> {
+/// The items of a sequence argument, read once, refused as [`count`] refuses.
+pub(crate) fn items<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<Vec<Bound<'py, PyAny>>, Fail<'py>> {
     if let Ok(t) = obj.cast::<PyTuple>() {
         return Ok(t.iter().collect());
     }
-    obj.cast::<PyList>().map(|l| l.iter().collect()).map_err(|_| not_items(obj.py(), what))
+    obj.cast::<PyList>().map(|l| l.iter().collect()).map_err(|_| at.refused(HostType::Array))
 }
 
 /// A stream argument's items, each taken when it is wanted, or what taking it raised.
 pub(crate) type Items<'py> = Box<dyn Iterator<Item = Result<Bound<'py, PyAny>, Fail<'py>>> + 'py>;
 
 /// The items of a stream argument, one at a time, none collected: a list's items as it holds them when each is
-/// reached, a tuple's, or an iterator's (a generator's, say) as it yields them. A list or tuple is read as
-/// [`not_items`] says, running no caller code. An iterator is the one argument whose code runs: a stream (as
-/// TypeScript's `Replica.restore` takes an `Iterable`), so a caller need not hold a whole snapshot to have it read
-/// within a budget. Its `__next__` runs when the next item is wanted and never after a refusal, while the call holds
-/// nothing of an earlier item; what it raises is raised unchanged, except `StopIteration` (or a subclass), which ends
-/// the items as the iterator protocol says. Anything else is a `TypeMismatch`.
-pub(crate) fn items_lazily<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Items<'py>, Fail<'py>> {
+/// reached, a tuple's, or an iterator's (a generator's, say) as it yields them. A list or tuple is read as [`count`]
+/// says, running no caller code. An iterator is the one argument whose code runs: a stream (as TypeScript's
+/// `Replica.restore` takes an `Iterable`), so a caller need not hold a whole snapshot to have it read within a budget.
+/// Its `__next__` runs when the next item is wanted and never after a refusal, while the call holds nothing of an
+/// earlier item; what it raises is raised unchanged, except `StopIteration` (or a subclass), which ends the items as
+/// the iterator protocol says. Anything else is a `TypeMismatch` (`iterable`).
+pub(crate) fn items_lazily<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<Items<'py>, Fail<'py>> {
     if let Ok(t) = obj.cast::<PyTuple>() {
         return Ok(Box::new(t.clone().into_iter().map(Ok)));
     }
     if let Ok(l) = obj.cast::<PyList>() {
         return Ok(Box::new(l.clone().into_iter().map(Ok)));
     }
-    let stream = obj
-        .cast::<PyIterator>()
-        .map_err(|_| mismatch(obj.py(), &alloc::format!("expected {what}: a list, a tuple or an iterator")))?;
-    Ok(Box::new(stream.clone().map(|item| item.map_err(Fail::Internal))))
+    let stream = obj.cast::<PyIterator>().map_err(|_| at.refused(HostType::Iterable))?;
+    Ok(Box::new(stream.clone().map(|item| item.map_err(Fail::from))))
 }
 
 /// The items of a sequence argument holding at most `max`, or the count of one holding more, which is refused by its
 /// count with none of its items read: an argument refused for its count alone costs only that.
 pub(crate) fn items_within<'py>(
     obj: &Bound<'py, PyAny>,
-    what: &str,
+    at: At,
     max: usize,
 ) -> Result<Result<Vec<Bound<'py, PyAny>>, usize>, Fail<'py>> {
-    let n = count(obj, what)?;
-    if n > max { Ok(Err(n)) } else { items(obj, what).map(Ok) }
+    let n = count(obj, at)?;
+    if n > max { Ok(Err(n)) } else { items(obj, at).map(Ok) }
 }
 
-/// Exactly `N` items (a pair, a triple), or the `TypeMismatch` `expected`, by the count before any item is read.
+/// Exactly `N` items (a pair, a triple), by the count before any item is read: anything else, a list or tuple of
+/// another count included, is a `TypeMismatch` (`expected`, at `at`, the element of a list or tuple argument).
 pub(crate) fn tuple_of<'py, const N: usize>(
     obj: &Bound<'py, PyAny>,
-    what: &str,
-    expected: &str,
+    expected: HostType,
+    at: At,
 ) -> Result<[Bound<'py, PyAny>; N], Fail<'py>> {
-    let py = obj.py();
-    items_within(obj, what, N)?.ok().and_then(|v| <[_; N]>::try_from(v).ok()).ok_or_else(|| mismatch(py, expected))
+    let held = items_within(obj, at, N).map_err(|f| f.refused_as(at, expected))?;
+    held.ok().and_then(|v| <[_; N]>::try_from(v).ok()).ok_or_else(|| at.refused(expected))
 }
 
 /// A `dict` entry.
 pub(crate) type Entry<'py> = (Bound<'py, PyAny>, Bound<'py, PyAny>);
 
-/// The entries of a `dict`, read once (no `items` a caller's subclass defines runs).
-pub(crate) fn entries<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<Vec<Entry<'py>>, Fail<'py>> {
-    let py = obj.py();
-    obj.cast::<PyDict>()
-        .map(|d| d.iter().collect())
-        .map_err(|_| mismatch(py, &alloc::format!("expected {what}: a dict")))
+/// The entries of a `dict`, read once (no `items` a caller's subclass defines runs); anything else is a `TypeMismatch`
+/// (`expected`: the dict the call takes, at `at`).
+pub(crate) fn entries<'py>(obj: &Bound<'py, PyAny>, expected: HostType, at: At) -> Result<Vec<Entry<'py>>, Fail<'py>> {
+    obj.cast::<PyDict>().map(|d| d.iter().collect()).map_err(|_| at.refused(expected))
 }
 
 // ------------------------------------------------------------------------------------------------ results

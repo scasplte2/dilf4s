@@ -264,9 +264,11 @@ describe("JLVM trie operations", () => {
     expect(decode([{ s: segment(9n, [0xff]), v: v1 }])).toEqual(encoding({ kind: "SegmentLength", bits: 9n, bytes: 1 }));
     // a count outside the wire form's range (0 to 2^63 - 1) is no segment's: bigint division truncates toward zero, so
     // (-8 + 7) / 8 = 0 bytes, and a negative count is refused outright, by its type
-    expect(expectErr(trie.Segment.of(-8n, new Uint8Array(0)), "negative segment")).toEqual({ kind: "TypeMismatch", reason: "expected a bigint count of 0 to 2^63 - 1 bits" });
-    expect(expectErr(trie.Segment.of(1n << 63n, new Uint8Array(0)), "a count past 2^63 - 1")).toEqual({ kind: "TypeMismatch", reason: "expected a bigint count of 0 to 2^63 - 1 bits" });
-    expect(expectErr(trie.TrieProof.fromRecords(T, [{ s: segment(-8n, []), v: v1 }]), "negative record")).toEqual({ kind: "TypeMismatch", reason: "expected a trie record of its types at index 0" });
+    const countRange = (bits: number) => ({ kind: "TypeMismatch", reason: { kind: "IntegerRange", bits, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } } });
+    expect(expectErr(trie.Segment.of(-8n, new Uint8Array(0)), "negative segment")).toStrictEqual(countRange(3));
+    expect(expectErr(trie.Segment.of(1n << 63n, new Uint8Array(0)), "a count past 2^63 - 1")).toStrictEqual(countRange(64));
+    // a record's count outside the range is no record's: the records argument (1), at the record's index
+    expect(expectErr(trie.TrieProof.fromRecords(T, [{ s: segment(-8n, []), v: v1 }]), "negative record")).toStrictEqual({ kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "trieRecord", position: 1, element: 0 } });
     // each record's digest by its pre-order index and field
     expect(decode([{ h: v1.slice(1) }])).toEqual(recordWidth(0, "stubHash", 31));
     expect(decode([{ s: segment(8n, [0x61]), v: v1, c: "left" }, { s: segment(7n, [0xc4]), v: v2.slice(1) }])).toEqual(recordWidth(1, "leafValue", 31));
@@ -330,7 +332,7 @@ const MALFORMED: Readonly<Record<string, trie.TrieError>> = {
       kind: "Decode",
       reason: { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), actualBits: 0 },
       path: [
-        { kind: "Key", key: Preview.of("[0]") },
+        { kind: "Index", index: 0 },
         { kind: "Key", key: Preview.of("c") },
       ],
       depth: 2,
@@ -350,17 +352,6 @@ const MALFORMED: Readonly<Record<string, trie.TrieError>> = {
   "variable-branch-value-unaligned": invalidProof({ kind: "BranchValue", bit: 4n, mode: variableMode(1) }),
 };
 
-/**
- * The rows whose refusal holds a decode cause with a path: compared by the cause's reason and the outer kinds. The
- * decode path is pinned after DecodeFailure's path is typed (its segments are previews until then, so the record's
- * index is a `Key`).
- */
-const DECODE_PATH_PENDING: ReadonlySet<string> = new Set(["branch-no-children"]);
-
-/** A refusal with its decode cause's path dropped (the outer kinds and the cause's reason). */
-const withoutDecodePath = (e: trie.TrieError | TypeMismatch | undefined): unknown =>
-  e?.kind === "Encoding" && e.reason.kind === "Value" && e.reason.cause.kind === "Decode" ? { kind: e.kind, reason: { kind: "Value", cause: { kind: "Decode", reason: e.reason.cause.reason } } } : e;
-
 describe("trie_v1.json malformed proofs", () => {
   it("decoding refuses the mode-free rules (Encoding); verification the mode's (InvalidProof), each exactly", () => {
     expect(vectors.malformed.map((c) => c.name).sort(), "the rows pinned").toEqual(Object.keys(MALFORMED).sort());
@@ -368,8 +359,7 @@ describe("trie_v1.json malformed proofs", () => {
       const p = trie.TrieProof.decode(T, valueOf(c.cbor));
       const e = expectErr(p.ok ? trie.verify(T, modeOf(c.mode), bytes(c.root), p.value) : p, c.name);
       expect(e.kind, c.name).toBe(c.error);
-      if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(e), `${c.name}, but its decode path`).toEqual(withoutDecodePath(MALFORMED[c.name]));
-      else expect(e, c.name).toEqual(MALFORMED[c.name]);
+      expect(e, c.name).toEqual(MALFORMED[c.name]);
     }
   });
 });
@@ -380,7 +370,10 @@ describe("refusals name a number by its size", () => {
     expect(expectErr(trie.Segment.of(1n << 62n, new Uint8Array()), "refused")).toEqual(encoding({ kind: "SegmentLength", bits: 1n << 62n, bytes: 0 }));
     expect(expectErr(trie.Segment.of((1n << 63n) - 1n, new Uint8Array()), "refused")).toEqual(encoding({ kind: "SegmentLength", bits: (1n << 63n) - 1n, bytes: 0 }));
     // a wider count is no segment's at all
-    expect(expectErr(trie.Segment.of(1n << 1_000_000n, new Uint8Array()), "refused")).toEqual({ kind: "TypeMismatch", reason: "expected a bigint count of 0 to 2^63 - 1 bits" });
+    expect(expectErr(trie.Segment.of(1n << 1_000_000n, new Uint8Array()), "refused")).toStrictEqual({
+      kind: "TypeMismatch",
+      reason: { kind: "IntegerRange", bits: 1_000_001, lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: (1n << 63n) - 1n } },
+    });
   });
 });
 

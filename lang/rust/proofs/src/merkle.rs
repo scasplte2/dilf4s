@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 
 use dilf4s_core::codec::{Model, ModelError};
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::limits::MERKLE_MAX_TREE_INDEX as MAX_TREE_INDEX;
 use dilf4s_core::generated::merkle::{MerkleConsistency, MerkleInclusion};
 use dilf4s_core::hash::{Digest, Hasher};
@@ -144,7 +145,7 @@ impl<H: Hasher> MerkleHashing<H> for Rfc6962<H> {
 
 /// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
 fn undecodable(e: ModelError) -> MerkleError {
-    MerkleEncodingReason::from(crate::decode_refusal(e)).into()
+    MerkleEncodingReason::from(DecodeRefusal::from(e)).into()
 }
 
 /// A digest of `H` from `bytes`, or `Encoding` naming `subject`, with the hash's refusal of its width.

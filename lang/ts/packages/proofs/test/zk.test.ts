@@ -8,7 +8,7 @@ import { bn254 } from "@noble/curves/bn254.js";
 import { describe, expect, it } from "vitest";
 
 import { zk } from "../src/index.js";
-import { bytes, hexOf, loadVectors } from "./vectors.js";
+import { bytes, hexOf, loadVectors, refusedArg } from "./vectors.js";
 
 const vectors = loadVectors("zk_v1.json", models.zkVectors.ZkVectors);
 
@@ -18,7 +18,6 @@ type Got = { ok: true; value: Uint8Array | boolean } | { ok: false; error: { kin
 const outcome = (r: Got): models.zkVectors.ZkPointResult | models.zkVectors.ZkBoolResult | { readonly error: unknown } =>
   r.ok ? (typeof r.value === "boolean" ? { value: r.value } : { point: hexOf(r.value) }) : { error: r.error };
 /** A refusal's kind, for what is not of its type (a `TypeMismatch`, whose reason is core's). */
-const kindOf = (r: Got): string => (r.ok ? "ok" : r.error.kind);
 const malformed = (reason: models.cryptoErrors.ZkMalformedReason) => ({ error: { kind: "Malformed", reason } });
 const nonCanonical = (coordinate: models.cryptoErrors.ZkCoordinate) => malformed({ kind: "NonCanonical", coordinate });
 const width = (encoding: models.cryptoErrors.ZkEncoding, expected: number, actual: number) => malformed({ kind: "Width", encoding, expected, actual });
@@ -126,20 +125,25 @@ describe("BN254 encodings", { timeout: 120_000 }, () => {
       });
       return proxy;
     };
-    expect(kindOf(zk.pairing(revoked())), "a revoked list").toBe("TypeMismatch");
-    expect(kindOf(zk.pairing([revoked()])), "a revoked pair").toBe("TypeMismatch");
-    expect(kindOf(zk.pairing(revoking([[G1, ZERO128], [G1, ZERO128]]))), "a list revoked by its first read").toBe("TypeMismatch");
-    expect(kindOf(zk.pairing([revoking([G1, ZERO128])])), "a pair revoked by its first read").toBe("TypeMismatch");
+    expect(zk.pairing(revoked()), "a revoked list").toStrictEqual(refusedArg("array", 0));
+    expect(zk.pairing([revoked()]), "a revoked pair").toStrictEqual(refusedArg("pointPair", 0, 0));
+    expect(zk.pairing(revoking([[G1, ZERO128], [G1, ZERO128]])), "a list revoked by its first read").toStrictEqual(refusedArg("array", 0));
+    expect(zk.pairing([revoking([G1, ZERO128])]), "a pair revoked by its first read").toStrictEqual(refusedArg("pointPair", 0, 0));
     const { proxy, revoke } = Proxy.revocable(new Uint8Array(64), {});
     revoke();
-    expect(kindOf(zk.add(proxy, G1)), "a revoked Proxy of bytes").toBe("TypeMismatch");
+    expect(zk.add(proxy, G1), "a revoked Proxy of bytes").toStrictEqual(refusedArg("bytes", 0));
   });
 
   it("what is not bytes, or not an array of pairs, is a TypeMismatch", () => {
-    expect(kindOf(zk.add("00" as never, G1))).toBe("TypeMismatch");
-    expect(kindOf(zk.mul(G1, 5 as never))).toBe("TypeMismatch");
-    expect(kindOf(zk.pairing({} as never))).toBe("TypeMismatch");
-    expect(kindOf(zk.pairing([[G1, "00"]] as never))).toBe("TypeMismatch");
-    expect(kindOf(zk.pairing([G1] as never))).toBe("TypeMismatch");
+    expect(zk.add("00" as never, G1)).toStrictEqual(refusedArg("bytes", 0));
+    expect(zk.add(G1, "00" as never)).toStrictEqual(refusedArg("bytes", 1));
+    // every argument's type before any width (zk.md section 1): a short first point does not hide the second's type
+    expect(zk.add(new Uint8Array(3), "00" as never)).toStrictEqual(refusedArg("bytes", 1));
+    expect(zk.mul("00" as never, G1)).toStrictEqual(refusedArg("bytes", 0));
+    expect(zk.mul(G1, 5 as never)).toStrictEqual(refusedArg("bytes", 1));
+    expect(zk.mul(new Uint8Array(3), 5 as never)).toStrictEqual(refusedArg("bytes", 1));
+    expect(zk.pairing({} as never)).toStrictEqual(refusedArg("array", 0));
+    expect(zk.pairing([[G1, ZERO128], [G1, "00"]] as never)).toStrictEqual(refusedArg("pointPair", 0, 1));
+    expect(zk.pairing([G1] as never)).toStrictEqual(refusedArg("pointPair", 0, 0));
   });
 });

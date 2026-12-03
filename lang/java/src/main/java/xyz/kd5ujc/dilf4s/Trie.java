@@ -89,7 +89,7 @@ public final class Trie {
    */
   public static Result<byte[], EncodeError> valueHash(Hashing.Algorithm algorithm, Value value) {
     return Args.of(ALGORITHM, algorithm).and(VALUE, value)
-      .then(EncodeError.TypeMismatch::new, () -> Proofs.trieValue(algorithm, Wrap.scala(value)));
+      .then(Wrap::nullEncode, () -> Proofs.trieValue(algorithm, Wrap.scala(value)));
   }
 
   /**

@@ -11,13 +11,13 @@
  * one plain view of its own memory, used for the check and the walk alike, so its own `length` is never believed.
  */
 import { BYTES_TAG, codec, err, isValue, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, readGuarded, toHexOf } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bitLengthOf, bytesLength, MAX_OUTPUT_SIZE, mint, outputSizeOf, ownBytes, ownCopy, ownCopyPrefix, readGuarded, receiverType, toHexOf, typeMismatch } from "@kd5ujc/dilf4s-core/internal";
 
 import * as B from "./bits.js";
 import * as L from "./listing.js";
 import { bytesEqual, compareBytes, ConstantTag, copyBytes, concatBytes } from "./bytes.js";
-import { decodeRefusal, invalidLength } from "./causes.js";
-import { algorithmArg, bigintArg, bytesArg, expected, expectedAt, isMeasuredBytes, isObject, isSized, measured, NOT_A_NUMBER, NOT_A_VALUE, NOT_BYTES, readArray, readIterable, readPair, valueArg, type Measured } from "./check.js";
+import { invalidLength } from "./causes.js";
+import { algorithmArg, bigintArg, bytesArg, isMeasuredBytes, isObject, isSized, measured, readArray, readIterable, readPair, valueArg, type Measured } from "./check.js";
 import { decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
 import { TRIE, type TrieInternals } from "./trie-internal.js";
 
@@ -57,7 +57,7 @@ const encoding = (reason: EncodingReason): Result<never, TrieError> => err({ kin
 const invalidProof = (reason: models.proofsErrors.TrieProofReason): Result<never, TrieError> => err({ kind: "InvalidProof", reason });
 const invalidKey = (reason: models.proofsErrors.TrieKeyReason): Result<never, TrieError> => err({ kind: "InvalidKey", reason });
 /** A proof or a model that does not decode or encode: `Encoding`, holding the codec's refusal. */
-const valueRefusal = (e: codec.ModelError): TrieError => ({ kind: "Encoding", reason: { kind: "Value", cause: decodeRefusal(e) } });
+const valueRefusal = (e: codec.ModelError): TrieError => ({ kind: "Encoding", reason: { kind: "Value", cause: codec.refusalOfModel(e) } });
 /** A digest of `actual` bytes, refused as `subject`. */
 const invalidDigest = (h: TrieHashing, subject: DigestSubject, actual: number): Result<never, TrieError> =>
   encoding({ kind: "InvalidDigest", subject, error: invalidLength(h.algorithm, h.size, actual) });
@@ -74,12 +74,12 @@ const HASHING = mint();
 const PROOF = mint();
 const VERIFIED = mint();
 /** The refusal of a `VerifiedTrieProof` method called on what `verify` did not make (a constructor called from outside). */
-const NOT_VERIFIED = expected("a VerifiedTrieProof");
+const notVerified = (): TypeMismatch => receiverType("verifiedTrieProof");
 
 let isMode!: (x: unknown) => x is KeyMode;
 
-/** `x` if it is a {@link KeyMode} made here (a private-brand check: no Proxy trap or caller code runs). */
-const modeArg = (x: unknown): Result<KeyMode, TypeMismatch> => (isMode(x) ? ok(x) : err(expected("a KeyMode")));
+/** `x`, the argument at `position`, if it is a {@link KeyMode} made here (a private-brand check: no Proxy trap or caller code runs). */
+const modeArg = (x: unknown, position: number): Result<KeyMode, TypeMismatch> => (isMode(x) ? ok(x) : err(argumentType("keyMode", position)));
 
 /** How keys are validated: `fixed(n)`, exactly `n` bytes, or `variable(max)`, at most `max` bytes. */
 export class KeyMode {
@@ -102,7 +102,7 @@ export class KeyMode {
 
   /** Keys of exactly `bytes` bytes, `1..MAX_FIXED_BYTES` (`InvalidKey`); a length that is not a number is a `TypeMismatch`. */
   static fixed(bytes: number): Result<KeyMode, Refusal> {
-    if (typeof (bytes as unknown) !== "number") return err(NOT_A_NUMBER);
+    if (typeof (bytes as unknown) !== "number") return err(argumentType("number", 0));
     return Number.isInteger(bytes) && bytes >= 1 && bytes <= MAX_FIXED_BYTES
       ? ok(new KeyMode(TOKEN, "fixed", bytes))
       : invalidKey({ kind: "FixedWidth", maximum: MAX_FIXED_BYTES });
@@ -110,7 +110,7 @@ export class KeyMode {
 
   /** Keys of at most `maxBytes` bytes, `0..MAX_VARIABLE_BYTES` (`InvalidKey`); a limit that is not a number is a `TypeMismatch`. */
   static variable(maxBytes: number): Result<KeyMode, Refusal> {
-    if (typeof (maxBytes as unknown) !== "number") return err(NOT_A_NUMBER);
+    if (typeof (maxBytes as unknown) !== "number") return err(argumentType("number", 0));
     return Number.isInteger(maxBytes) && maxBytes >= 0 && maxBytes <= MAX_VARIABLE_BYTES
       ? ok(new KeyMode(TOKEN, "variable", maxBytes))
       : invalidKey({ kind: "VariableWidth", maximum: MAX_VARIABLE_BYTES });
@@ -130,9 +130,9 @@ export class KeyMode {
    * `Uint8Array` is a `TypeMismatch`.
    */
   checkKey(key: Uint8Array): Result<undefined, Refusal> {
-    if (!isMode(this)) return err(expected("a KeyMode"));
+    if (!isMode(this)) return err(receiverType("keyMode"));
     const n = bytesLength(key);
-    return n === undefined ? err(NOT_BYTES) : checkKeyLength(this, n);
+    return n === undefined ? err(argumentType("bytes", 0)) : checkKeyLength(this, n);
   }
 
   toString(): string {
@@ -173,12 +173,12 @@ export class Segment {
    * bytes that are not a `Uint8Array`, are a `TypeMismatch`; the bytes are copied.
    */
   static of(n: bigint, b: Uint8Array): Result<Segment, Refusal> {
-    const count = countArg(n);
+    const count = countArg(n, 0);
     if (!count.ok) return count;
     // the count first, then the bytes within the width it allows (bytes past it refused by their length, uncopied),
     // copied before their padding is checked: the bytes validated are the bytes the segment keeps
     const bytes = ownCopy(b, segmentWidth(count.value));
-    if (bytes === undefined) return err(NOT_BYTES);
+    if (bytes === undefined) return err(argumentType("bytes", 1));
     if (typeof bytes === "number") return segmentLength(count.value, bytes);
     const bits = segmentBits(count.value, bytes);
     return bits.ok ? ok(new Segment(TOKEN, bits.value)) : bits;
@@ -209,12 +209,15 @@ const segmentWidth = (n: bigint): number => {
 
 /** The largest count of bits a segment's wire form holds (`trie-segment`'s `n`). */
 const MAX_COUNT = (1n << 63n) - 1n;
-const NOT_A_COUNT = expected("a bigint count of 0 to 2^63 - 1 bits");
 
-/** `x` if it is a `bigint` count of the wire form's range: a count outside it is no segment's (a `TypeMismatch`). */
-function countArg(x: unknown): Result<bigint, TypeMismatch> {
-  const n = bigintArg(x);
-  return !n.ok || (n.value >= 0n && n.value <= MAX_COUNT) ? n : err(NOT_A_COUNT);
+/**
+ * `x`, the call's argument at `position`, if it is a `bigint` count of the wire form's range: a count outside it is no
+ * segment's (`TypeMismatch` `IntegerRange`, the count by its bit length and the range's ends).
+ */
+function countArg(x: unknown, position: number): Result<bigint, TypeMismatch> {
+  const n = bigintArg(x, position);
+  if (!n.ok || (n.value >= 0n && n.value <= MAX_COUNT)) return n;
+  return err(typeMismatch({ kind: "IntegerRange", bits: bitLengthOf(n.value), lower: { kind: "Exact", value: 0n }, upper: { kind: "Exact", value: MAX_COUNT } }));
 }
 
 /** A segment of `n` bits in `bytes` bytes, other than `ceil(n / 8)`. */
@@ -260,12 +263,15 @@ function cborSegment(s: B.Bits): Uint8Array {
 
 let isHashing!: (x: unknown) => x is TrieHashing;
 
-/** `x` if it is a {@link TrieHashing} made here (a private-brand check: no Proxy trap or caller code runs). */
-const hashingArg = (x: unknown): Result<TrieHashing, TypeMismatch> => (isHashing(x) ? ok(x) : err(expected("a TrieHashing")));
+/** `x`, the argument at `position`, if it is a {@link TrieHashing} made here (a private-brand check: no Proxy trap or caller code runs). */
+const hashingArg = (x: unknown, position: number): Result<TrieHashing, TypeMismatch> => (isHashing(x) ? ok(x) : err(argumentType("trieHashing", position)));
 
-/** An optional digest: `undefined`, or a `Uint8Array` (through core's boundary), hashed as given. */
-function optionalBytes(x: unknown): Result<Uint8Array | undefined, TypeMismatch> {
-  return x === undefined ? ok(undefined) : bytesArg(x);
+/** The refusal of a `TrieHashing` method called on what `TrieHashing.of` did not make. */
+const notAHashing = (): TypeMismatch => receiverType("trieHashing");
+
+/** An optional digest, the argument at `position`: `undefined`, or a `Uint8Array` (through core's boundary), hashed as given. */
+function optionalBytes(x: unknown, position: number): Result<Uint8Array | undefined, TypeMismatch> {
+  return x === undefined ? ok(undefined) : bytesArg(x, position);
 }
 
 /** Hashing and node commitments over one hash algorithm (trie.md section 3). */
@@ -298,7 +304,7 @@ export class TrieHashing {
       const c = h.#value.commitment(value);
       if (c.ok) return c;
       // the value is checked first, so the commitment can only be too large
-      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : valueRefusal({ kind: "Canonical", error: c.error }));
+      return err(c.error.kind === "TooLarge" ? { kind: "TooLarge", limit: c.error.limit } : valueRefusal({ kind: "Canonical", cause: c.error }));
     };
     internals.bytesHash = (h, b) => h.#value.hashParts([Uint8Array.of(BYTES_TAG), b]);
     internals.leafBits = (h, segment, valueHash) =>
@@ -320,7 +326,7 @@ export class TrieHashing {
 
   /** The hashing over `algorithm`; one that is not a `HashAlgorithm` (from a JavaScript caller) is a `TypeMismatch`. */
   static of(algorithm: HashAlgorithm): Result<TrieHashing, TypeMismatch> {
-    const a = algorithmArg(algorithm);
+    const a = algorithmArg(algorithm, 0);
     return a.ok ? ok(new TrieHashing(TOKEN, a.value)) : a;
   }
 
@@ -336,8 +342,8 @@ export class TrieHashing {
    * commitment is streamed into the hash, never built.
    */
   valueHash(value: Value): Result<Uint8Array, Refusal> {
-    if (!HASHING.has(this)) return err(NOT_A_HASHING);
-    const v = valueArg(value);
+    if (!HASHING.has(this)) return err(notAHashing());
+    const v = valueArg(value, 0);
     return v.ok ? internals.valueHash(this, v.value) : v;
   }
 
@@ -346,29 +352,29 @@ export class TrieHashing {
    * not a `Uint8Array` is a `TypeMismatch`.
    */
   bytesHash(b: Uint8Array): Result<Uint8Array, TypeMismatch> {
-    if (!HASHING.has(this)) return err(NOT_A_HASHING);
+    if (!HASHING.has(this)) return err(notAHashing());
     // a byte string of any length is committed
-    const bytes = bytesArg(b);
+    const bytes = bytesArg(b, 0);
     return bytes.ok ? ok(internals.bytesHash(this, bytes.value)) : bytes;
   }
 
   /** A leaf's hash; a segment not made by `Segment.of`, or a digest that is not a `Uint8Array`, is a `TypeMismatch`. */
   leafHash(segment: Segment, valueHash: Uint8Array): Result<Uint8Array, TypeMismatch> {
-    if (!HASHING.has(this)) return err(NOT_A_HASHING);
-    if (!isSegment(segment)) return err(expected("a Segment"));
-    const v = bytesArg(valueHash);
+    if (!HASHING.has(this)) return err(notAHashing());
+    if (!isSegment(segment)) return err(argumentType("segment", 0));
+    const v = bytesArg(valueHash, 1);
     return v.ok ? ok(internals.leafBits(this, segmentBitsOf(segment), v.value)) : v;
   }
 
   /** A branch's hash; absent fields are omitted. Arguments are checked as {@link leafHash} checks them. */
   branchHash(segment: Segment, valueHash: Uint8Array | undefined, left: Uint8Array | undefined, right: Uint8Array | undefined): Result<Uint8Array, TypeMismatch> {
-    if (!HASHING.has(this)) return err(NOT_A_HASHING);
-    if (!isSegment(segment)) return err(expected("a Segment"));
-    const v = optionalBytes(valueHash);
+    if (!HASHING.has(this)) return err(notAHashing());
+    if (!isSegment(segment)) return err(argumentType("segment", 0));
+    const v = optionalBytes(valueHash, 1);
     if (!v.ok) return v;
-    const l = optionalBytes(left);
+    const l = optionalBytes(left, 2);
     if (!l.ok) return l;
-    const r = optionalBytes(right);
+    const r = optionalBytes(right, 3);
     return r.ok ? ok(internals.branchBits(this, segmentBitsOf(segment), v.value, l.value, r.value)) : r;
   }
 }
@@ -427,9 +433,9 @@ export class TrieProof {
    * canonical value is a `TypeMismatch`.
    */
   static decode(hashing: TrieHashing, value: Value): Result<TrieProof, Refusal> {
-    const h = hashingArg(hashing);
+    const h = hashingArg(hashing, 0);
     if (!h.ok) return h;
-    const v = valueArg(value);
+    const v = valueArg(value, 1);
     return v.ok ? decodeProof(h.value, v.value) : v;
   }
 
@@ -443,9 +449,9 @@ export class TrieProof {
    * ({@link withinProofWeight}) once their types are read, before a record is checked or a node built.
    */
   static fromRecords(hashing: TrieHashing, records: models.trie.TrieProof): Result<TrieProof, Refusal> {
-    const h = hashingArg(hashing);
+    const h = hashingArg(hashing, 0);
     if (!h.ok) return h;
-    const rs = readArray(records, "an array of trie records", recordArg(h.value.size));
+    const rs = readArray(records, "array", 1, recordArg(h.value.size, 1));
     return rs.ok ? fromRecords(h.value, rs.value) : rs;
   }
 
@@ -470,7 +476,7 @@ export class TrieProof {
       }
     }
     const v = models.trie.TrieProof.encode(out);
-    if (!v.ok) return err(valueRefusal({ kind: "Canonical", error: v.error }));
+    if (!v.ok) return err(valueRefusal({ kind: "Canonical", cause: v.error }));
     // a proof every verifier would refuse is never emitted
     return v.value.weight <= MAX_PROOF_WEIGHT ? v : err({ kind: "TooLarge", limit: Number(MAX_PROOF_WEIGHT) });
   }
@@ -480,7 +486,7 @@ Object.freeze(TrieProof.prototype);
 
 function decodeProof(h: TrieHashing, value: Value): Result<TrieProof, TrieError> {
   const w = decodeInput(models.trie.TrieProof, value);
-  return w.ok ? fromRecords(h, w.value) : err(valueRefusal({ kind: "Decode", error: w.error }));
+  return w.ok ? fromRecords(h, w.value) : err(valueRefusal({ kind: "Decode", failure: w.error }));
 }
 
 /**
@@ -513,7 +519,7 @@ const recordWeight = (r: MeasuredRecord): number => {
  * `MAX_PROOF_WEIGHT` are refused on each before a record is checked.
  */
 function fromRecords(hashing: TrieHashing, records: readonly MeasuredRecord[]): Result<TrieProof, TrieError> {
-  if (!withinProofWeight(records)) return err(valueRefusal({ kind: "Decode", error: codec.overWeight(MAX_PROOF_WEIGHT) }));
+  if (!withinProofWeight(records)) return err(valueRefusal({ kind: "Decode", failure: codec.overWeight(MAX_PROOF_WEIGHT) }));
   if (records.length === 0) return ok(createProof(undefined));
   const stack: Open[] = [];
   for (const [i, r] of records.entries()) {
@@ -547,9 +553,9 @@ function fromRecords(hashing: TrieHashing, records: readonly MeasuredRecord[]): 
  * (never copied), which the records' checks refuse after every record's types, as they refuse any wrong size.
  */
 const recordArg =
-  (size: number) =>
+  (size: number, position: number) =>
   (r: unknown, i: number): Result<MeasuredRecord, TypeMismatch> => {
-  const bad = err(expectedAt("a trie record of its types", i));
+  const bad = err(argumentType("trieRecord", position, i));
   if (!isObject(r)) return bad;
   // each read guarded: a getter run by an earlier read may have revoked the record; no field's check takes REVOKED
   const h: unknown = readGuarded(r, "h");
@@ -685,10 +691,6 @@ const rootWidth = (h: TrieHashing, length: number): Result<never, TrieError> => 
 /** A caller's root as {@link rootArg} measured it, narrowed to a digest of the hashing's size, or {@link rootWidth}. */
 const rootDigest = (h: TrieHashing, root: Measured): Result<Uint8Array, TrieError> => (isSized(root, h.size) ? ok(root) : rootWidth(h, root.length));
 
-const NOT_A_HASHING = expected("a TrieHashing");
-const NOT_A_MODE = expected("a KeyMode");
-const NOT_A_PROOF = expected("a TrieProof");
-
 /**
  * {@link verify} with a root mismatch as the error `RootMismatch` (as Scala's `TrieProofs.verify`), for composed checks.
  * What is not a `TrieHashing`, a `KeyMode`, a `Uint8Array` root or a `TrieProof` is a `TypeMismatch`; a root not of the
@@ -696,12 +698,12 @@ const NOT_A_PROOF = expected("a TrieProof");
  */
 export function check(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, proof: TrieProof): Result<VerifiedTrieProof, Refusal> {
   // each check allocates nothing but the root's plain view; a refusal is a shared constant
-  if (!isHashing(hashing)) return err(NOT_A_HASHING);
-  if (!isMode(mode)) return err(NOT_A_MODE);
+  if (!isHashing(hashing)) return err(argumentType("trieHashing", 0));
+  if (!isMode(mode)) return err(argumentType("keyMode", 1));
   // within the digest size: a longer root is measured, never copied, and refused by its width
   const r = ownBytes(root, hashing.size);
-  if (r === undefined) return err(NOT_BYTES);
-  if (!isProof(proof)) return err(NOT_A_PROOF);
+  if (r === undefined) return err(argumentType("bytes", 2));
+  if (!isProof(proof)) return err(argumentType("trieProof", 3));
   return typeof r === "number" ? rootWidth(hashing, r) : checkOf(hashing, mode, r, proof);
 }
 
@@ -752,9 +754,9 @@ let verifiedTop!: (v: VerifiedTrieProof) => ProofNode | undefined;
  * the first `mode.bytes + 1` decide no comparison with one (a prefix that long matches none; a bound that long is
  * after every key it begins): only those are copied.
  */
-function queryArg(mode: KeyMode, x: unknown): Result<Uint8Array, TypeMismatch> {
+function queryArg(mode: KeyMode, x: unknown, position: number): Result<Uint8Array, TypeMismatch> {
   const own = ownCopyPrefix(x, mode.bytes + 1);
-  return own === undefined ? err(NOT_BYTES) : ok(own);
+  return own === undefined ? err(argumentType("bytes", position)) : ok(own);
 }
 
 /**
@@ -762,14 +764,14 @@ function queryArg(mode: KeyMode, x: unknown): Result<Uint8Array, TypeMismatch> {
  * hashing's digest is kept as its length (never copied). {@link rootDigest} refuses its width once every argument's
  * type is checked, before the key's, the claims' and the proof's checks (cheap checks first, conformance.md section 5).
  */
-function rootArg(h: TrieHashing, root: unknown): Result<Measured, TypeMismatch> {
+function rootArg(h: TrieHashing, root: unknown, position: number): Result<Measured, TypeMismatch> {
   const own = ownCopy(root, h.size);
-  return own === undefined ? err(NOT_BYTES) : ok(measured(own));
+  return own === undefined ? err(argumentType("bytes", position)) : ok(measured(own));
 }
 
 /** An optional query bound, `undefined` or copied as {@link queryArg} copies one. */
-function optionalQueryArg(mode: KeyMode, x: unknown): Result<Uint8Array | undefined, TypeMismatch> {
-  return x === undefined ? ok(undefined) : queryArg(mode, x);
+function optionalQueryArg(mode: KeyMode, x: unknown, position: number): Result<Uint8Array | undefined, TypeMismatch> {
+  return x === undefined ? ok(undefined) : queryArg(mode, x, position);
 }
 
 /**
@@ -777,13 +779,13 @@ function optionalQueryArg(mode: KeyMode, x: unknown): Result<Uint8Array | undefi
  * key is compared with keys of at most `mode.bytes`, and a claimed digest with digests of at most `MAX_OUTPUT_SIZE`, so
  * only the bytes that decide those comparisons (one past each bound) are copied: a longer claim compares as it would.
  */
-const claimedArg = (mode: KeyMode, claimed: unknown): Result<TrieEntry[], TypeMismatch> =>
-  readArray(claimed, "an array of TrieEntry", (e, i) => {
-    if (!isObject(e)) return err(expectedAt("a TrieEntry", i));
+const claimedArg = (mode: KeyMode, claimed: unknown, position: number): Result<TrieEntry[], TypeMismatch> =>
+  readArray(claimed, "array", position, (e, i) => {
+    if (!isObject(e)) return err(argumentType("trieEntry", position, i));
     // copied as read: caller code run by a later read (a getter, a Proxy's trap) cannot change an earlier entry
     const key = ownCopyPrefix(readGuarded(e, "key"), mode.bytes + 1);
     const valueHash = ownCopyPrefix(readGuarded(e, "valueHash"), MAX_OUTPUT_SIZE + 1);
-    return key === undefined || valueHash === undefined ? err(expectedAt("a TrieEntry of Uint8Arrays", i)) : ok({ key, valueHash });
+    return key === undefined || valueHash === undefined ? err(argumentType("trieEntry", position, i)) : ok({ key, valueHash });
   });
 
 /** What a partial trie proves once its root has been checked: only {@link verify} makes one. */
@@ -820,21 +822,21 @@ export class VerifiedTrieProof {
    * validity and the walk, which reads it by index only: O(1) to check, and nothing allocated.
    */
   lookup(key: Uint8Array): Result<Lookup, Refusal> {
-    if (!VERIFIED.has(this)) return err(NOT_VERIFIED);
+    if (!VERIFIED.has(this)) return err(notVerified());
     // through core's boundary within the mode's bound, with no wrapper allocated: the walk reads one snapshot
     const k = ownBytes(key, this.mode.bytes);
-    if (k === undefined) return err(NOT_BYTES);
+    if (k === undefined) return err(argumentType("bytes", 0));
     if (typeof k !== "number") return lookupOf(this, k);
-    // longer than the mode allows: refused as the mode words it, uncopied
+    // longer than the mode allows: refused as the mode words it, uncopied (it never passes the check)
     const refused = checkKeyLength(this.mode, k);
-    return refused.ok ? err(NOT_BYTES) : refused;
+    return refused.ok ? err(argumentType("bytes", 0)) : refused;
   }
 
   /** Every entry whose key starts with `prefix`, in key order, if the proof covers the whole subtree. */
   prefix(prefix: Uint8Array): Result<Listing, TypeMismatch> {
-    if (!VERIFIED.has(this)) return err(NOT_VERIFIED);
+    if (!VERIFIED.has(this)) return err(notVerified());
     // copied: the walk reads the prefix's bytes more than once, and shared memory could change between the reads
-    const p = queryArg(this.mode, prefix);
+    const p = queryArg(this.mode, prefix, 0);
     return p.ok ? ok(internals.prefix(this, p.value)) : p;
   }
 
@@ -844,11 +846,11 @@ export class VerifiedTrieProof {
    * `until` aside) are a `TypeMismatch`.
    */
   range(from: Uint8Array, until?: Uint8Array): Result<Listing, TypeMismatch> {
-    if (!VERIFIED.has(this)) return err(NOT_VERIFIED);
+    if (!VERIFIED.has(this)) return err(notVerified());
     // copied, as a prefix is: the walk reads each bound's bytes more than once
-    const f = queryArg(this.mode, from);
+    const f = queryArg(this.mode, from, 0);
     if (!f.ok) return f;
-    const u = optionalQueryArg(this.mode, until);
+    const u = optionalQueryArg(this.mode, until, 1);
     return u.ok ? ok(internals.range(this, f.value, u.value)) : u;
   }
 
@@ -858,23 +860,23 @@ export class VerifiedTrieProof {
    * of `TrieEntry` objects of `Uint8Array`s (each read once, by index) is a `TypeMismatch`.
    */
   listsPrefix(prefix: Uint8Array, claimed: readonly TrieEntry[]): Result<boolean, Refusal> {
-    if (!VERIFIED.has(this)) return err(NOT_VERIFIED);
+    if (!VERIFIED.has(this)) return err(notVerified());
     // the prefix copied first: reading the claim may run caller code, which cannot then change the query
-    const p = queryArg(this.mode, prefix);
+    const p = queryArg(this.mode, prefix, 0);
     if (!p.ok) return p;
-    const c = claimedArg(this.mode, claimed);
+    const c = claimedArg(this.mode, claimed, 1);
     return c.ok ? verdictOf("prefix", L.listsPrefix(this.#top, p.value, c.value)) : c;
   }
 
   /** Whether `claimed`, in key order, is exactly the listing of `[from, until)`, as {@link listsPrefix} compares it. */
   listsRange(from: Uint8Array, until: Uint8Array | undefined, claimed: readonly TrieEntry[]): Result<boolean, Refusal> {
-    if (!VERIFIED.has(this)) return err(NOT_VERIFIED);
+    if (!VERIFIED.has(this)) return err(notVerified());
     // the bounds copied first: reading the claim may run caller code, which cannot then change the query
-    const f = queryArg(this.mode, from);
+    const f = queryArg(this.mode, from, 0);
     if (!f.ok) return f;
-    const u = optionalQueryArg(this.mode, until);
+    const u = optionalQueryArg(this.mode, until, 1);
     if (!u.ok) return u;
-    const c = claimedArg(this.mode, claimed);
+    const c = claimedArg(this.mode, claimed, 2);
     return c.ok ? verdictOf("range", L.listsRange(this.#top, f.value, u.value, c.value)) : c;
   }
 }
@@ -919,10 +921,11 @@ export type ClaimedEntry = readonly [Uint8Array, Value];
  * The refusal of the profile and proof every JLVM operation starts from (a hashing, a mode and a proof value), or
  * `undefined` when all three are of their types: nothing is allocated for a check that passes.
  */
-function refuseOp(hashing: unknown, mode: unknown, proof: unknown): Err<TypeMismatch> | undefined {
-  if (!isHashing(hashing)) return err(NOT_A_HASHING);
-  if (!isMode(mode)) return err(NOT_A_MODE);
-  return isValue(proof) ? undefined : err(NOT_A_VALUE);
+/** The refusal of an operation's hashing (argument 0), mode (1) or proof (argument `proofAt`), or `undefined`. */
+function refuseOp(hashing: unknown, mode: unknown, proof: unknown, proofAt: number): Err<TypeMismatch> | undefined {
+  if (!isHashing(hashing)) return err(argumentType("trieHashing", 0));
+  if (!isMode(mode)) return err(argumentType("keyMode", 1));
+  return isValue(proof) ? undefined : err(argumentType("value", proofAt));
 }
 
 /** The proof decoded and checked against a root already of the hashing's size: a root mismatch is `null`. */
@@ -933,8 +936,8 @@ function verified(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, proof: 
   return !v.ok && v.error.kind === "RootMismatch" ? ok(null) : v;
 }
 
-/** A claimed value: `null` (absence), or a canonical value; anything else is a `TypeMismatch`. */
-const claimArg = (value: unknown): Result<Value | null, TypeMismatch> => (value === null ? ok(null) : valueArg(value));
+/** A claimed value, the argument at `position`: `null` (absence), or a canonical value; anything else is a `TypeMismatch`. */
+const claimArg = (value: unknown, position: number): Result<Value | null, TypeMismatch> => (value === null ? ok(null) : valueArg(value, position));
 
 const isAbsence = (v: Value | null): boolean => v === null || v.kind === "null";
 
@@ -947,26 +950,26 @@ const isAbsence = (v: Value | null): boolean => v === null || v.kind === "null";
  * decoded (cheap checks first, conformance.md section 5).
  */
 export function trieVerify(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, key: Uint8Array, value: Value | null, proof: Value): Result<boolean, Refusal> {
-  const refused = refuseOp(hashing, mode, proof);
+  const refused = refuseOp(hashing, mode, proof, 5);
   if (refused !== undefined) return refused;
   const h = hashing;
   const m = mode;
   const p = proof;
-  const r = rootArg(h, root);
+  const r = rootArg(h, root, 2);
   if (!r.ok) return r;
   // the key through core's boundary within the mode's bound (a view of stable memory, else one copy, so the walk reads
   // one snapshot; a longer one kept as its length): its length checked after the claim's type, as before
   const own = ownBytes(key, m.bytes);
-  if (own === undefined) return err(NOT_BYTES);
+  if (own === undefined) return err(argumentType("bytes", 3));
   const k = measured(own);
-  const claim = claimArg(value);
+  const claim = claimArg(value, 4);
   if (!claim.ok) return claim;
   const rd = rootDigest(h, r.value);
   if (!rd.ok) return rd;
   const valid = checkKeyLength(m, k.length);
   if (!valid.ok) return valid;
   // a key past the mode's bound never passes the length check above: this narrows it to bytes
-  if (!isMeasuredBytes(k)) return err(NOT_BYTES);
+  if (!isMeasuredBytes(k)) return err(argumentType("bytes", 3));
   const c = claimsWithin(claim.value === null || claim.value.kind === "null" ? [] : [claim.value]);
   if (!c.ok) return c;
   const v = verified(h, m, rd.value, p);
@@ -995,17 +998,18 @@ type ClaimedRead = readonly [Measured, Value];
  * checked, in the order the refusals are pinned across SDKs (every entry's types first, then each entry's null value
  * before its key, refusals_v1.json).
  */
-const entriesArg = (mode: KeyMode, entries: unknown): Result<ClaimedRead[], TypeMismatch> =>
-  readArray(entries, "an array of [key, value] entries", (e, i) => {
+/** A caller's claimed entries, the argument at `position`: an array of `[key, value]` pairs, each read once, by index. */
+const entriesArg = (mode: KeyMode, entries: unknown, position: number): Result<ClaimedRead[], TypeMismatch> =>
+  readArray(entries, "array", position, (e, i) => {
     const pair = readPair(e);
-    if (pair === undefined) return err(expectedAt("a [key, value] array", i));
+    if (pair === undefined) return err(argumentType("keyValue", position, i));
     const key = ownCopy(readGuarded(pair, 0), mode.bytes);
-    if (key === undefined) return err(expectedAt("a Uint8Array key", i));
-    const value = valueArg(readGuarded(pair, 1));
-    return value.ok ? ok([measured(key), value.value] as const) : err(expectedAt("a canonical value", i));
+    if (key === undefined) return err(argumentType("keyValue", position, i));
+    const value: unknown = readGuarded(pair, 1);
+    return isValue(value) ? ok([measured(key), value] as const) : err(argumentType("keyValue", position, i));
   });
 
-function claimedEntries(hashing: TrieHashing, mode: KeyMode, entries: readonly ClaimedRead[]): Result<readonly TrieEntry[], TrieError> {
+function claimedEntries(hashing: TrieHashing, mode: KeyMode, entries: readonly ClaimedRead[]): Result<readonly TrieEntry[], Refusal> {
   const owned: (readonly [Uint8Array, Value])[] = [];
   for (const [key, value] of entries) {
     if (value.kind === "null") return encoding({ kind: "NullEntryValue" });
@@ -1031,19 +1035,19 @@ function claimedEntries(hashing: TrieHashing, mode: KeyMode, entries: readonly C
  * width, then the entries (each null value, then each key, then their weight), before the proof is decoded.
  */
 export function triePrefixVerify(hashing: TrieHashing, mode: KeyMode, root: Uint8Array, prefix: Uint8Array, entries: readonly ClaimedEntry[], proof: Value): Result<boolean, Refusal> {
-  const refused = refuseOp(hashing, mode, proof);
+  const refused = refuseOp(hashing, mode, proof, 5);
   if (refused !== undefined) return refused;
   const h = hashing;
   const m = mode;
   const p = proof;
   // copied: caller code that later reads run (an entry's getter, a Proxy's trap) cannot change the trusted root
-  const rr = rootArg(h, root);
+  const rr = rootArg(h, root, 2);
   if (!rr.ok) return rr;
   const r = rr.value;
   // the prefix copied before the entries are read: caller code reading them runs cannot then change the query
-  const pre = queryArg(m, prefix);
+  const pre = queryArg(m, prefix, 3);
   if (!pre.ok) return pre;
-  const given = entriesArg(m, entries);
+  const given = entriesArg(m, entries, 4);
   if (!given.ok) return given;
   const rd = rootDigest(h, r);
   if (!rd.ok) return rd;
@@ -1064,21 +1068,21 @@ export function trieRangeVerify(
   entries: readonly ClaimedEntry[],
   proof: Value,
 ): Result<boolean, Refusal> {
-  const refused = refuseOp(hashing, mode, proof);
+  const refused = refuseOp(hashing, mode, proof, 6);
   if (refused !== undefined) return refused;
   const h = hashing;
   const m = mode;
   const p = proof;
   // copied: caller code that later reads run (an entry's getter, a Proxy's trap) cannot change the trusted root
-  const rr = rootArg(h, root);
+  const rr = rootArg(h, root, 2);
   if (!rr.ok) return rr;
   const r = rr.value;
   // the bounds copied before the entries are read, as triePrefixVerify copies its prefix
-  const f = queryArg(m, from);
+  const f = queryArg(m, from, 3);
   if (!f.ok) return f;
-  const u = until === null ? ok(undefined) : queryArg(m, until);
+  const u = until === null ? ok(undefined) : queryArg(m, until, 4);
   if (!u.ok) return u;
-  const given = entriesArg(m, entries);
+  const given = entriesArg(m, entries, 5);
   if (!given.ok) return given;
   const rd = rootDigest(h, r);
   if (!rd.ok) return rd;
@@ -1100,14 +1104,14 @@ type BuildTask = { readonly lo: number; readonly hi: number; readonly offset: nu
  * `Uint8Array`s (read by index, each copied), and anything else is a `TypeMismatch`.
  */
 export function trieRoot(hashing: TrieHashing, mode: KeyMode, entries: Iterable<readonly [Uint8Array, Uint8Array]>): Result<Uint8Array, Refusal> {
-  const h = hashingArg(hashing);
+  const h = hashingArg(hashing, 0);
   if (!h.ok) return h;
-  const m = modeArg(mode);
+  const m = modeArg(mode, 1);
   if (!m.ok) return m;
-  const notEntry = (i: number): Err<TypeMismatch> => err(expectedAt("a [key, valueHash] array of Uint8Arrays", i));
+  const notEntry = (i: number): Err<TypeMismatch> => err(argumentType("keyValueHash", 2, i));
   // each entry checked in full as it is read, before the next is: a key invalid for the mode, or a digest not of the
   // hashing's size, is refused by its internal length (never copied) and the iterator closed, with nothing more read
-  const given = readIterable<readonly [Uint8Array, Uint8Array], Refusal>(entries, (e, i) => {
+  const given = readIterable<readonly [Uint8Array, Uint8Array], Refusal>(entries, 2, (e, i) => {
     const pair = readPair(e);
     if (pair === undefined) return notEntry(i);
     // copied as read (an iterator may hand out one buffer again with new contents), within the mode's bound

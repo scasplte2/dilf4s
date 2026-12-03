@@ -217,35 +217,6 @@ final class Labels {
     }
   }
 
-  /** The one literal a {@code limits} refusal kind adds to the canonical kinds. */
-  enum TooLargeLiteral implements V.Wire {
-    TOO_LARGE("TooLarge");
-
-    private final String wire;
-
-    TooLargeLiteral(String wire) {
-      this.wire = wire;
-    }
-
-    @Override
-    public String wire() {
-      return wire;
-    }
-  }
-
-  /** A {@code limits} refusal's kind: {@code TooLarge}, or a canonical error's kind. */
-  sealed interface LimitKind permits LimitKind.TooLarge, LimitKind.Canonical {
-    record TooLarge() implements LimitKind {}
-
-    record Canonical(xyz.kd5ujc.dilf4s.error.CanonicalError.Kind kind) implements LimitKind {}
-
-    static LimitKind of(String label) {
-      return V.find(TooLargeLiteral.values(), label)
-        .<LimitKind>map(t -> new TooLarge())
-        .orElseGet(() -> new Canonical(V.kind(V.CANONICAL_KINDS, label)));
-    }
-  }
-
   /** A JLVM warning's kind in {@code jlvm_v1.json}. */
   enum WarningKind implements V.Wire {
     AMBIGUOUS_PATH("AmbiguousPath");

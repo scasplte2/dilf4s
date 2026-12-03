@@ -16,12 +16,14 @@ import xyz.kd5ujc.dilf4s.error.{
   DecodeReason => JDecodeReason,
   HashError => JHash,
   MerkleError => JMerkle,
+  PathSegment => JPathSegment,
   PoseidonError => JPoseidon,
   PoseidonMerkleError => JPoseidonMerkle,
   Preview => JPreview,
   TrieError => JTrie
 }
 import xyz.kd5ujc.dilf4s.{Merkle, Poseidon, Result, Value}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -32,9 +34,13 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
   private def jshort(actual: Long): JHash = new JHash.InvalidLength(Algorithm.SHA_256, 32L, actual)
   private val duplicate = CanonicalError.DuplicateKey(Preview.of("a"))
   private val jduplicate = new JCanonical.DuplicateKey(new JPreview("a", 1L, false))
-  private val missing = DecodeFailure(List(Preview.of("proof")), DecodeReason.MissingKey(Preview.of("index")))
+  private val missing =
+    DecodeFailure(List(PathSegment.Key(Preview.of("proof")), PathSegment.Index(2)), DecodeReason.MissingKey(Preview.of("index")))
   private val jmissing =
-    new JDecodeFailure(java.util.List.of(new JPreview("proof", 5L, false)), new JDecodeReason.MissingKey(new JPreview("index", 5L, false)))
+    new JDecodeFailure(
+      java.util.List.of(new JPathSegment.Key(new JPreview("proof", 5L, false)), new JPathSegment.Index(2)),
+      new JDecodeReason.MissingKey(new JPreview("index", 5L, false))
+    )
 
   pureTest("every Merkle case maps to its exact Java record, roots as hex") {
     val cases: Vector[(MerkleError, JMerkle)] = Vector(

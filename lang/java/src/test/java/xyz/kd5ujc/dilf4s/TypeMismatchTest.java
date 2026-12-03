@@ -26,6 +26,7 @@ import xyz.kd5ujc.dilf4s.error.JlvmError;
 import xyz.kd5ujc.dilf4s.error.KesError;
 import xyz.kd5ujc.dilf4s.error.KeyError;
 import xyz.kd5ujc.dilf4s.error.MerkleError;
+import xyz.kd5ujc.dilf4s.error.NumberError;
 import xyz.kd5ujc.dilf4s.error.PoseidonError;
 import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
 import xyz.kd5ujc.dilf4s.error.RenderError;
@@ -64,7 +65,7 @@ public class TypeMismatchTest {
   }
 
   private static CanonicalError nullCanonical(Argument a) {
-    return new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.NullArgument(a));
+    return new CanonicalError.TypeMismatch(new SchemaReason.NullArgument(a));
   }
 
   @Test
@@ -166,11 +167,19 @@ public class TypeMismatchTest {
   }
 
   @Test
-  void aZeroDenominatorIsATypedMismatch() {
-    final CanonicalError e = err(Value.number(BigInteger.ONE, BigInteger.ZERO), "1/0");
+  void aZeroDenominatorIsDivisionByZero() {
+    final NumberError e = err(Value.number(BigInteger.ONE, BigInteger.ZERO), "1/0");
+    final BigInteger wide = BigInteger.ONE.shiftLeft(Value.MAX_INTEGER_BITS);
     assertAll(
-      () -> assertEquals(new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.ZeroDenominator()), e),
-      () -> assertEquals(CanonicalError.Kind.TYPE_MISMATCH, e.kind())
+      () -> assertEquals(new NumberError.DivisionByZero(), e),
+      () -> assertEquals(NumberError.Kind.DIVISION_BY_ZERO, e.kind()),
+      () -> assertEquals(new NumberError.IntegerTooWide(Value.MAX_INTEGER_BITS), err(Value.number(wide, BigInteger.ONE), "a wide integer")),
+      () -> assertEquals(new NumberError.RationalTooWide(Value.MAX_RATIONAL_BITS), err(Value.number(BigInteger.ONE, wide.add(BigInteger.ONE)), "a wide rational")),
+      () -> assertEquals(new NumberError.TypeMismatch(new SchemaReason.NullArgument(Argument.DENOMINATOR)), err(Value.number(BigInteger.ONE, null), "a null denominator")),
+      () -> assertEquals(
+        List.of("DivisionByZero", "RationalTooWide", "IntegerTooWide", "TypeMismatch"),
+        java.util.Arrays.stream(NumberError.Kind.values()).map(NumberError.Kind::wire).toList()
+      )
     );
   }
 
@@ -178,11 +187,11 @@ public class TypeMismatchTest {
   void aScaleBoundOutsideItsRangeIsTheReferencesSchemaRefusal() {
     assertAll(
       () -> assertEquals(
-        new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.Schema(new SchemaReason.ScaleBound(-1, Json.MAX_SCALE))),
+        new CanonicalError.TypeMismatch(new SchemaReason.ScaleBound(-1, Json.MAX_SCALE)),
         err(Json.parse("1", -1), "a negative scale bound")
       ),
       () -> assertEquals(
-        new CanonicalError.TypeMismatch(new CanonicalError.Mismatch.Schema(new SchemaReason.ScaleBound(Json.MAX_SCALE + 1, Json.MAX_SCALE))),
+        new CanonicalError.TypeMismatch(new SchemaReason.ScaleBound(Json.MAX_SCALE + 1, Json.MAX_SCALE)),
         err(Json.parse("1", Json.MAX_SCALE + 1), "a scale bound past the maximum")
       )
     );
@@ -212,7 +221,8 @@ public class TypeMismatchTest {
       () -> assertEquals(StateKeyError.Kind.TYPE_MISMATCH, new StateKeyError.TypeMismatch(a).kind()),
       () -> assertEquals(VersionedTrieError.Kind.TYPE_MISMATCH, new VersionedTrieError.TypeMismatch(a).kind()),
       () -> assertEquals(JlvmError.Kind.TYPE_MISMATCH, new JlvmError.TypeMismatch(a).kind()),
-      () -> assertEquals(EncodeError.Kind.TYPE_MISMATCH, new EncodeError.TypeMismatch(a).kind()),
+      () -> assertEquals(EncodeError.Kind.TYPE_MISMATCH, new EncodeError.TypeMismatch(new SchemaReason.NullArgument(a)).kind()),
+      () -> assertEquals(NumberError.Kind.TYPE_MISMATCH, new NumberError.TypeMismatch(new SchemaReason.NullArgument(a)).kind()),
       () -> assertEquals(CanonicalError.Kind.TYPE_MISMATCH, nullCanonical(a).kind()),
       () -> assertEquals(EncodeError.Kind.TOO_LARGE, new EncodeError.TooLarge(1).kind()),
       () -> assertEquals(RenderError.Kind.TOO_LARGE, new RenderError.TooLarge(1).kind()),
