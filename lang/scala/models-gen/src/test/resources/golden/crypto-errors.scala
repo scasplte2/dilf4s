@@ -1207,7 +1207,7 @@ object KeyError {
    * A caller's BIP-39 word list refused. The reference's word lists are its own languages', so it never names one.
    *
    * @param reason Why.
-   * @param separator A one-character phrase separator that parsing does not split on (a longer one is refused by its length, before it is read, and has none).
+   * @param separator A phrase separator of one Unicode scalar value that parsing does not split on. Other text has none: it is refused in O(1), as word-list-reason's Separator states.
    */
   final case class InvalidWordList(reason: xyz.kd5ujc.models.crypto_errors.WordListReason, separator: Option[xyz.kd5ujc.core.canonical.Preview]) extends KeyError {
     def kind: KeyErrorKind = KeyErrorKind.InvalidWordList

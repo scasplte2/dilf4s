@@ -57,8 +57,8 @@ class InvalidWordList:
 
     Attributes:
         reason: Why.
-        separator: A one-character phrase separator that parsing does not split on (a longer one is refused by its
-            length, before it is read, and has none).
+        separator: A phrase separator of one Unicode scalar value that parsing does not split on. Other text has none:
+            it is refused in O(1), as word-list-reason's Separator states.
     """
 
     reason: word_list_reason.WordListReason

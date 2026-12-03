@@ -559,8 +559,9 @@ circe's is reachable from the error.
 
 **Refused before converting.** An input over a length limit is refused by its length before it is split, decoded as
 text or hex-encoded: a state key over 256 characters before it is split into segments, trie-key bytes over 256 before
-they are read as UTF-8 or ASCII, a storage namespace over 255 characters and a word-list separator of more than one
-before they are encoded, a digest's hex with more digits than its width (after an optional `0x`) before it is decoded,
+they are read as UTF-8 or ASCII, a storage namespace over 255 characters before it is encoded, a word-list separator
+that is not one Unicode scalar value in O(1) (its stored length and at most two UTF-16 units in TypeScript, its stored
+code-point count and then its one code point in Python; §8), with no preview, a digest's hex with more digits than its width (after an optional `0x`) before it is decoded,
 reading at most one digit past the width (a character that is not a hex digit within that reach is `InvalidHex` at its
 offset, so the outcome does not depend on how a language measures the rest of the text), a
 word list of other than 2048 words before any word is normalised, and an integer wider than a field element before

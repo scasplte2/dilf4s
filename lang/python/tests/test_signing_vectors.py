@@ -412,7 +412,9 @@ def test_a_separator_is_read_by_its_own_code_points() -> None:
 
     english = [f"w{i}" for i in range(2048)]
     # every argument's host type before any rule, then the separator before the count
-    assert isinstance(err(WordList.of(untyped(None), "ab"), "words that are no list"), canonical.TypeMismatch)
+    assert err(WordList.of(untyped(None), "ab"), "words that are no list") == canonical.TypeMismatch(
+        reason="expected the words: a list or a tuple"
+    )
     assert err(WordList.of(["a", "b"], "ab"), "the separator, then the count") == key.InvalidWordList(
         word_list_reason.Separator(), None
     )
