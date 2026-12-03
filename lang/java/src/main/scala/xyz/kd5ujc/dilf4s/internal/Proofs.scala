@@ -730,7 +730,7 @@ object Proofs {
         // the range's ends, then each claim's version and root, in order
         v =>
           Proofs.version(from)(v) >> upper.traverse_(u => Proofs.version(u)(v)) >>
-            claimed.asScala.toList.traverse_(e => Proofs.version(e.getKey.longValue)(v) >> claimedRoot[H](e.getValue).void)
+          claimed.asScala.toList.traverse_(e => Proofs.version(e.getKey.longValue)(v) >> claimedRoot[H](e.getValue).void)
       )((v, r, p) =>
         claimed.asScala.toList
           .traverse(e => claimedRoot[H](e.getValue).map(e.getKey.longValue -> _))
@@ -755,11 +755,11 @@ object Proofs {
     versioned(
       withVersions[H, java.util.Optional[java.util.Map.Entry[java.lang.Long, Array[Byte]]]](width, root, proof, Proofs.version(version))(
         (v, r, p) =>
-        VersionedTrieVerifier
-          .verifyAsOf[Long, H](r, p, version)(using v)
-          .map(_.fold(java.util.Optional.empty[java.util.Map.Entry[java.lang.Long, Array[Byte]]]()) {
-            case (u, s) => java.util.Optional.of(java.util.Map.entry(java.lang.Long.valueOf(u), s.bytes.toArray))
-          })
+          VersionedTrieVerifier
+            .verifyAsOf[Long, H](r, p, version)(using v)
+            .map(_.fold(java.util.Optional.empty[java.util.Map.Entry[java.lang.Long, Array[Byte]]]()) {
+              case (u, s) => java.util.Optional.of(java.util.Map.entry(java.lang.Long.valueOf(u), s.bytes.toArray))
+            })
       )
     )
   }

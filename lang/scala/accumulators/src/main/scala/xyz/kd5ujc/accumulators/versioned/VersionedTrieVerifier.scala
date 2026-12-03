@@ -99,7 +99,9 @@ object VersionedTrieVerifier {
     verified(VersionedTrie.historyMode[V], head.historyRoot, ProofPart.History)(proof.history)
 
   /** The proof's `at`, if it names the version keyed `ukey`, which the query checked before the proof was bound. */
-  private def asked[V, H](proof: VersionedTrieProof[V, H], ukey: ByteVector)(implicit V: VersionKey[V]): Either[VersionedTrieError, At[V, H]] =
+  private def asked[V, H](proof: VersionedTrieProof[V, H], ukey: ByteVector)(
+    implicit V: VersionKey[V]
+  ): Either[VersionedTrieError, At[V, H]] =
     proof.at.toRight(VersionedTrieError.Malformed(MalformedReason.MissingVersion)).flatMap { at =>
       V.keyOf(at.version).flatMap(a => Either.cond(a == ukey, at, VersionedTrieError.Malformed(MalformedReason.VersionMismatch(a, ukey))))
     }
