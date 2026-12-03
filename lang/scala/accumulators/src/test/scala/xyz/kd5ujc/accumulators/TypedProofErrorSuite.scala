@@ -204,8 +204,8 @@ object TypedProofErrorSuite extends FunSuite {
     rejected.foldLeft(expect.same(4, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 
-  test("no native family projects onto its whole view yet: its vector rows hold its kind and normative fields") {
-    // the projections of the whole families, and rows that hold them whole, are the next step; each probe flips then
+  test("no proof or store family projects onto its whole view yet: its rows hold its kind and normative fields") {
+    // the generated views say so (ViewProjection.Pending); each probe flips when its family's projection is written
     val absent = List(
       typeCheckErrors(
         "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.merkle.MerkleError, xyz.kd5ujc.models.proofs_errors.MerkleError]]"
@@ -218,8 +218,11 @@ object TypedProofErrorSuite extends FunSuite {
       ),
       typeCheckErrors(
         "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.versioned.VersionedTrieError, xyz.kd5ujc.models.proofs_errors.VersionedTrieError]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.storage.StoreError, xyz.kd5ujc.models.store_errors.StoreError]]"
       )
     )
-    absent.foldLeft(expect.same(4, absent.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+    absent.foldLeft(expect.same(5, absent.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 }

@@ -687,8 +687,8 @@ object StoreEncodingReasonKind {
  *
  * Typed storage failures, raised through `cats.mtl.Raise[F, StoreError]`.
  *
- * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which projects onto it through a
- * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.storage.StoreError, StoreError]` (conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which does not project onto it yet: its
+ * reasons do, and its vector rows hold its kind and normative fields (conformance.md section 6).
  */
 sealed trait StoreError extends Product with Serializable {
 

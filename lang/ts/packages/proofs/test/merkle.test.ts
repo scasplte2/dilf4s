@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cbor, models, Preview, Value, valueCommitment, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { cbor, models, Preview, Value, valueCommitment } from "@kd5ujc/dilf4s-core";
 
 import { MAX_PROOF_WEIGHT, merkle } from "../src/index.js";
 import { bytes, bytesValue, expectErr, expectOk, loadVectors, valueOf, hexOf } from "./vectors.js";
@@ -234,16 +234,6 @@ const MALFORMED: Readonly<Record<string, merkle.MerkleError>> = {
   "extra-field": undecoded({ kind: "UnknownKeys", count: 1, first: Preview.of("x") }),
 };
 
-/**
- * The rows whose refusal holds a decode cause with a path: compared by the cause's reason and the outer kinds. The
- * decode path is pinned after DecodeFailure's path is typed (its segments are previews until then).
- */
-const DECODE_PATH_PENDING: ReadonlySet<string> = new Set(["negative-index", "index-2-63", "negative-old"]);
-
-/** A refusal with its decode cause's path dropped (the outer kinds and the cause's reason). */
-const withoutDecodePath = (e: merkle.MerkleError | TypeMismatch): unknown =>
-  e.kind === "Encoding" && e.reason.kind === "Value" && e.reason.cause.kind === "Decode" ? { kind: e.kind, reason: { kind: "Value", cause: { kind: "Decode", reason: e.reason.cause.reason } } } : e;
-
 describe("merkle_v1.json malformed proofs", () => {
   it("each is refused at decode with its exact refusal, of the recorded kind", () => {
     expect(vectors.malformed.map((c) => c.name).sort(), "the rows pinned").toEqual(Object.keys(MALFORMED).sort());
@@ -251,9 +241,7 @@ describe("merkle_v1.json malformed proofs", () => {
       const proof = valueOf(c.cbor);
       const e = c.kind === "inclusion" ? expectErr(merkle.InclusionProof.decode(tagged, proof), c.name) : expectErr(merkle.ConsistencyProof.decode(tagged, proof), c.name);
       expect(e.kind, c.name).toBe(c.error);
-      const want = MALFORMED[c.name];
-      if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(e), `${c.name}, but its decode path`).toEqual(want === undefined ? want : withoutDecodePath(want));
-      else expect(e, c.name).toEqual(want);
+      expect(e, c.name).toEqual(MALFORMED[c.name]);
     }
   });
 });

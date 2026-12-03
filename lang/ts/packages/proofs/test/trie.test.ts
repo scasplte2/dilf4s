@@ -332,7 +332,7 @@ const MALFORMED: Readonly<Record<string, trie.TrieError>> = {
       kind: "Decode",
       reason: { kind: "UnknownEnumInteger", enumName: Preview.of("TrieChildren"), actualBits: 0 },
       path: [
-        { kind: "Key", key: Preview.of("[0]") },
+        { kind: "Index", index: 0 },
         { kind: "Key", key: Preview.of("c") },
       ],
       depth: 2,
@@ -352,17 +352,6 @@ const MALFORMED: Readonly<Record<string, trie.TrieError>> = {
   "variable-branch-value-unaligned": invalidProof({ kind: "BranchValue", bit: 4n, mode: variableMode(1) }),
 };
 
-/**
- * The rows whose refusal holds a decode cause with a path: compared by the cause's reason and the outer kinds. The
- * decode path is pinned after DecodeFailure's path is typed (its segments are previews until then, so the record's
- * index is a `Key`).
- */
-const DECODE_PATH_PENDING: ReadonlySet<string> = new Set(["branch-no-children"]);
-
-/** A refusal with its decode cause's path dropped (the outer kinds and the cause's reason). */
-const withoutDecodePath = (e: trie.TrieError | TypeMismatch | undefined): unknown =>
-  e?.kind === "Encoding" && e.reason.kind === "Value" && e.reason.cause.kind === "Decode" ? { kind: e.kind, reason: { kind: "Value", cause: { kind: "Decode", reason: e.reason.cause.reason } } } : e;
-
 describe("trie_v1.json malformed proofs", () => {
   it("decoding refuses the mode-free rules (Encoding); verification the mode's (InvalidProof), each exactly", () => {
     expect(vectors.malformed.map((c) => c.name).sort(), "the rows pinned").toEqual(Object.keys(MALFORMED).sort());
@@ -370,8 +359,7 @@ describe("trie_v1.json malformed proofs", () => {
       const p = trie.TrieProof.decode(T, valueOf(c.cbor));
       const e = expectErr(p.ok ? trie.verify(T, modeOf(c.mode), bytes(c.root), p.value) : p, c.name);
       expect(e.kind, c.name).toBe(c.error);
-      if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(e), `${c.name}, but its decode path`).toEqual(withoutDecodePath(MALFORMED[c.name]));
-      else expect(e, c.name).toEqual(MALFORMED[c.name]);
+      expect(e, c.name).toEqual(MALFORMED[c.name]);
     }
   });
 });

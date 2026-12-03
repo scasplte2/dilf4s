@@ -267,8 +267,8 @@ object MerkleEncodingReasonKind {
  * Why a Merkle proof failed. InvalidProof and RootMismatch are a well-formed proof that proves something else; the
  * other kinds are malformed input.
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.merkle.MerkleError`, which projects onto it through a
- * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.merkle.MerkleError, MerkleError]` (conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.merkle.MerkleError`, which does not project onto it yet: its
+ * reasons do, and its vector rows hold its kind and normative fields (conformance.md section 6).
  */
 sealed trait MerkleError extends Product with Serializable {
 
@@ -885,8 +885,8 @@ object PoseidonErrorKind {
  *
  * Why a Poseidon Merkle proof or tree operation was refused (zk.md section 4).
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError`, which projects onto it through a
- * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError, PoseidonMerkleError]` (conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError`, which does not project onto it yet: its
+ * reasons do, and its vector rows hold its kind and normative fields (conformance.md section 6).
  */
 sealed trait PoseidonMerkleError extends Product with Serializable {
 
@@ -1310,8 +1310,8 @@ object TrieEncodingReasonKind {
  * Why a trie operation failed. RootMismatch is a well-formed proof of another trie; NotCovered a proof that does not
  * reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's or an SDK's own state.
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.trie.TrieError`, which projects onto it through a
- * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.trie.TrieError, TrieError]` (conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.trie.TrieError`, which does not project onto it yet: its
+ * reasons do, and its vector rows hold its kind and normative fields (conformance.md section 6).
  */
 sealed trait TrieError extends Product with Serializable {
 
@@ -2239,8 +2239,8 @@ object VersionRefusalKind {
  * so the type does not depend on the version type. Empty, VersionConflict, CommitRewrite, NotRetained and Store are
  * the reference store's own refusals; no SDK verifier reaches them.
  *
- * The wire view of the reference's native `xyz.kd5ujc.accumulators.versioned.VersionedTrieError`, which projects onto it through a
- * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.accumulators.versioned.VersionedTrieError, VersionedTrieError]` (conformance.md section 6).
+ * The wire view of the reference's native `xyz.kd5ujc.accumulators.versioned.VersionedTrieError`, which does not project onto it yet: its
+ * reasons do, and its vector rows hold its kind and normative fields (conformance.md section 6).
  */
 sealed trait VersionedTrieError extends Product with Serializable {
 

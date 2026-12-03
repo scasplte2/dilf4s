@@ -416,7 +416,7 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
   if (!isObject(r)) return err(bad);
   const isOk: unknown = readGuarded(r, "ok");
   // every read after the first guarded: a getter run by an earlier one may have revoked what is read next, and a
-  // REVOKED value, kind or reason is refused, never kept
+  // REVOKED value or error is refused, never kept
   if (isOk === true) {
     const read: unknown = readGuarded(r, "value");
     const v = read === REVOKED ? undefined : value(read);

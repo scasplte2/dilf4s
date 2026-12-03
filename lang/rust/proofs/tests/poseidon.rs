@@ -25,7 +25,7 @@ use std::sync::LazyLock;
 
 use common::load;
 use dilf4s_core::codec::{DecodeReason, ValueKind};
-use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound};
+use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound, PathSegment};
 use dilf4s_core::generated::poseidon_vectors::PoseidonVectors;
 use dilf4s_core::hash::{Digest, Hasher, Sha256};
 use dilf4s_core::value::Value;
@@ -398,23 +398,17 @@ fn the_verifier_depth_binds_the_proof() {
     assert_eq!(verify_absence(&deepest, zeros[MAX_DEPTH], MAX_DEPTH), Ok(true));
 }
 
-/// A proof that does not decode, by the decoder's reason, at `depth` steps from the root.
-fn undecodable(reason: DecodeReason, depth: u64) -> PoseidonMerkleError {
+/// A proof that does not decode, by the decoder's reason, at `path` from the root (its depth the path's length).
+fn undecodable(reason: DecodeReason, path: Vec<PathSegment>) -> PoseidonMerkleError {
+    let depth = u64::try_from(path.len()).unwrap();
     PoseidonMerkleError::Encoding {
-        reason: PoseidonEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path: Vec::new(), depth } },
+        reason: PoseidonEncodingReason::Value { cause: DecodeRefusal::Decode { reason, path, depth } },
     }
 }
 
-/// The error with its decode cause's path cleared, so the reason and the outer kinds are compared: the decode path is
-/// pinned after `DecodeFailure`'s path is typed (lane L1).
-fn pathless(mut e: PoseidonMerkleError) -> PoseidonMerkleError {
-    if let PoseidonMerkleError::Encoding {
-        reason: PoseidonEncodingReason::Value { cause: DecodeRefusal::Decode { path, .. } },
-    } = &mut e
-    {
-        path.clear();
-    }
-    e
+/// A path step into the map key `k`.
+fn key(k: &str) -> PathSegment {
+    PathSegment::Key { key: dilf4s_core::Preview::of(k) }
 }
 
 #[test]
@@ -436,39 +430,38 @@ fn malformed_merkle_proofs() {
         .unwrap()
     };
     assert_eq!(PoseidonMerkleProof::from_value(&wire(BigInt::from(2), vec![BigInt::from(1)])), position(2, 1));
-    // the schema's refusals, at the position and at a sibling: the decode path is pinned after DecodeFailure's path is
-    // typed (lane L1)
+    // the schema's refusals, at the position and at a sibling
     let zero = || Some(IntegerBound::Exact { value: BigInt::from(0) });
     assert_eq!(
-        PoseidonMerkleProof::from_value(&wire(BigInt::from(-1), vec![])).map_err(pathless),
+        PoseidonMerkleProof::from_value(&wire(BigInt::from(-1), vec![])),
         Err(undecodable(
             DecodeReason::IntegerRange {
                 bits: 0,
                 lower: zero(),
                 upper: Some(IntegerBound::Wide { negative: false, bits: 256 })
             },
-            1
+            vec![key("position")]
         ))
     );
     assert_eq!(
-        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), vec![BigInt::from(r())])).map_err(pathless),
+        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), vec![BigInt::from(r())])),
         Err(undecodable(
             DecodeReason::IntegerRange {
                 bits: 254,
                 lower: zero(),
                 upper: Some(IntegerBound::Wide { negative: false, bits: 254 })
             },
-            2
+            vec![key("siblings"), PathSegment::Index { index: 0 }]
         ))
     );
     assert_eq!(
         PoseidonMerkleProof::from_value(&Value::int(0)),
-        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int }, 0))
+        Err(undecodable(DecodeReason::ExpectedType { expected: vec![ValueKind::Map], actual: ValueKind::Int }, vec![]))
     );
     let deep = vec![BigInt::from(0); 257];
     assert_eq!(
-        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), deep)).map_err(pathless),
-        Err(undecodable(DecodeReason::ArrayLength { actual: 257, lower: 0, upper: Some(256) }, 1))
+        PoseidonMerkleProof::from_value(&wire(BigInt::from(0), deep)),
+        Err(undecodable(DecodeReason::ArrayLength { actual: 257, lower: 0, upper: Some(256) }, vec![key("siblings")]))
     );
     assert_eq!(PoseidonMerkleProof::new(BigUint::from(0u32), vec![s; 257]), position(0, 257));
 }

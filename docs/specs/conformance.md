@@ -330,7 +330,9 @@ is `ExpectedType{[text], bool}` in every SDK. A choice of no alternatives is the
 value is read, in every SDK whose API can be given one (Scala's enumerations are generated, so never empty). Scala's emitter writes a native family's body too, as its **wire view** (the view of
 `xyz.kd5ujc.crypto.kes.KesError` is `xyz.kd5ujc.models.crypto_errors.KesError`), and each native type projects onto its
 view through a `given xyz.kd5ujc.core.canonical.WireProjection[Native, View]`, one exhaustive match, so a native case
-added without its projection does not compile. Scala writes a family's body (a view or a family of its own) only once
+added without its projection does not compile. The proof and store families' views are written, but their natives'
+projections onto them are not yet (their reasons' are): the view's Scaladoc says so, and their rows hold kinds and
+normative fields. Scala writes a family's body (a view or a family of its own) only once
 the family holds no free text at any depth: before, no vector can hold it, and it would be a text-holding error type
 beside the reference's typed one; its kinds are always written. TypeScript decodes an error's `number` only up to 2^53 - 1 (beyond,
 `IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
