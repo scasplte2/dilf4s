@@ -17,7 +17,13 @@ import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, Codec, DecodeFa
 import xyz.kd5ujc.models.merkle_vectors.MerkleVectors
 import xyz.kd5ujc.models.refusal_vectors._
 import xyz.kd5ujc.models.trie_vectors.TrieVectors
-import xyz.kd5ujc.models.versioned_trie_vectors.{VersionedTrieVectors, VtStateKeyRefusal, VtUnknownVersion, VtVersionNotIncreasing}
+import xyz.kd5ujc.models.versioned_trie_vectors.{
+  VersionedTrieVectors,
+  VtInvalidVersion,
+  VtStateKeyRefusal,
+  VtUnknownVersion,
+  VtVersionNotIncreasing
+}
 
 import weaver.SimpleIOSuite
 
@@ -139,6 +145,7 @@ object RefusalCoverageSuite extends SimpleIOSuite {
       val versionRows = vt.versionErrors.toList.map(_.outcome match {
         case _: VtVersionNotIncreasing => FamilyName.VersionedTrie -> VersionedTrieErrorKind.VersionNotIncreasing
         case _: VtUnknownVersion       => FamilyName.VersionedTrie -> VersionedTrieErrorKind.UnknownVersion
+        case _: VtInvalidVersion       => FamilyName.VersionedTrie -> VersionedTrieErrorKind.InvalidVersion
       })
       (rows.map((_, f, k) => f -> k) ++ causes ++ keyRows ++ versionRows ++ merkle.malformed.toList.map(FamilyName.Merkle -> _.error) ++
       trie.malformed.toList.map(FamilyName.Trie -> _.error))

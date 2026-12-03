@@ -6,11 +6,27 @@
  * Internal: not exported from the package.
  */
 import { err, isValue, ok, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, close, isAlgorithm, isArrayGuarded, isArrayLength, isResult, isRevokedProxy, openWith, ownBytes, readGuarded, UNBOUNDED, readStep, REVOKED, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, close, isAlgorithm, isArrayGuarded, isArrayLength, isResult, isRevokedProxy, openWith, ownBytes, ownCopy, readGuarded, UNBOUNDED, readStep, REVOKED, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
 import type { HashAlgorithm } from "@kd5ujc/dilf4s-core";
 
 // Each check names the argument it refuses by its position in the public call the caller made (from 0, a method's
 // receiver not counted) and the host type the call takes there (core's `argumentType`): never what was given.
+
+/**
+ * `x` if it is a `Uint8Array` of exactly `width` bytes, through core's byte boundary (`ownBytes`: a view of stable
+ * memory, or one copy); else its length, measured by its internal length with nothing copied (`bytesLength`); or
+ * `undefined` for what is not bytes. For a fixed-width argument whose width a check refuses before any copy is made.
+ */
+export function exactBytes(x: unknown, width: number): Uint8Array | number | undefined {
+  const n = bytesLength(x);
+  return n === undefined || n !== width ? n : ownBytes(x, width);
+}
+
+/** {@link exactBytes} for bytes kept, or still in use while caller code runs: always one copy (`ownCopy`). */
+export function exactCopy(x: unknown, width: number): Uint8Array | number | undefined {
+  const n = bytesLength(x);
+  return n === undefined || n !== width ? n : ownCopy(x, width);
+}
 
 /**
  * `x` through core's byte boundary within `max` bytes (`ownBytes`: measured by its internal length, a view of stable

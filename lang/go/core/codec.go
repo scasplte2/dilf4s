@@ -1105,6 +1105,30 @@ func (c Matching) Encode(s string, at Encoding) (Value, error) {
 // Decode is the text v, if it matches.
 func (c Matching) Decode(v Value) (string, error) { return decodeMatching(v, c.Pattern) }
 
+// SizedMatching is text of Lo to Hi UTF-8 bytes (Hi negative: unbounded) matching Pattern (CDDL
+// `(text .size (lo..hi)) .regexp`): the size first, so a text past it is refused by its length before the pattern
+// reads it.
+type SizedMatching struct {
+	Pattern TextPattern
+	Lo, Hi  int
+}
+
+// Encode is the text s, if it is in size and matches.
+func (c SizedMatching) Encode(s string, at Encoding) (Value, error) {
+	if _, err := (SizedText{Lo: c.Lo, Hi: c.Hi}).Encode(s, at); err != nil {
+		return Value{}, err
+	}
+	return Matching{Pattern: c.Pattern}.Encode(s, at)
+}
+
+// Decode is the text v, if it is in size and matches.
+func (c SizedMatching) Decode(v Value) (string, error) {
+	if _, err := (SizedText{Lo: c.Lo, Hi: c.Hi}).Decode(v); err != nil {
+		return "", err
+	}
+	return Matching{Pattern: c.Pattern}.Decode(v)
+}
+
 // VecOf is a homogeneous array of Lo to Hi elements (Hi negative: unbounded), each read and written by Enc and Dec.
 type VecOf[T any] struct {
 	Lo, Hi int

@@ -265,11 +265,11 @@ fn proposition_value(p: &SigmaProposition) -> Result<Value, Error> {
 }
 
 /// What a sigma outcome of `sigma_refusals_v1.json` says a case gives.
-fn sigma_expect(o: SigmaOutcome) -> Expect {
+fn sigma_expect(o: &SigmaOutcome) -> Expect {
     match o {
         SigmaOutcome::Accepted => Expect::Output(Output::Bool(true)),
         SigmaOutcome::Rejected => Expect::Output(Output::Bool(false)),
-        SigmaOutcome::SigmaErrorKind(kind) => Expect::Kind(format!("{kind:?}")),
+        SigmaOutcome::SigmaFailure(f) => Expect::Kind(format!("{:?}", f.error.kind())),
     }
 }
 
@@ -290,7 +290,7 @@ pub fn sigma(file: &str) -> Result<Vec<Named>, Error> {
         .iter()
         .zip(outcomes)
         .map(|(c, outcome)| {
-            let expect = sigma_expect(*outcome);
+            let expect = sigma_expect(outcome);
             let case = Case::Sigma {
                 proposition: cbor::encode(&proposition_value(&c.proposition)?),
                 proof: bytes(&c.proof)?,
@@ -335,16 +335,11 @@ pub fn kes() -> Result<Vec<Named>, Error> {
             out.push(named(format!("kes {i} period {}", p.period), case, Expect::Output(Output::Bool(true))));
         }
     }
-    let in_guest = |c: &&KesRefusal| match c.check {
-        KesCheck::Verify => true,
-        KesCheck::Parameters => c.outcome != KesOutcome::Accepted,
-        KesCheck::Generate | KesCheck::Load | KesCheck::Evolve => false,
-    };
-    for c in v.refusals.iter().filter(in_guest) {
+    for c in v.refusals.iter().filter(|c| in_guest(c)) {
         let expect = match &c.outcome {
             KesOutcome::Accepted => Expect::Output(Output::Bool(true)),
             KesOutcome::Rejected => Expect::Output(Output::Bool(false)),
-            KesOutcome::KesErrorKind(kind) => Expect::Kind(format!("{kind:?}")),
+            KesOutcome::KesFailure(f) => Expect::Kind(format!("{:?}", f.error.kind())),
         };
         let field = |f: &Option<String>| bytes(f.as_deref().unwrap_or_default());
         let case = Case::KesVerify {
@@ -359,6 +354,23 @@ pub fn kes() -> Result<Vec<Named>, Error> {
     Ok(out)
 }
 
+/// Whether the guest runs a `kes_v1.json` refusal row: a verification, or parameters that are refused.
+fn in_guest(c: &KesRefusal) -> bool {
+    match c.check {
+        KesCheck::Verify => true,
+        KesCheck::Parameters => c.outcome != KesOutcome::Accepted,
+        KesCheck::Generate | KesCheck::Load | KesCheck::Evolve => false,
+    }
+}
+
+/// The `kes_v1.json` refusal rows the guest does not run, each by its check and name: generating, loading and evolving
+/// need the `sign` feature, which the guest does not link, and accepted parameters leave nothing to verify. Native
+/// tests (`lang/rust/signing/tests/kes_vectors.rs`) check each one's outcome.
+pub fn kes_outside_guest() -> Result<Vec<(KesCheck, String)>, Error> {
+    let v: KesVectors = load("kes_v1.json")?;
+    Ok(v.refusals.iter().filter(|c| !in_guest(c)).map(|c| (c.check, c.name.clone())).collect())
+}
+
 /// Every call of `sigma_refusals_v1.json`: the proposition's canonical CBOR, its proof and message, by kind.
 pub fn sigma_refusals() -> Result<Vec<Named>, Error> {
     let v: SigmaRefusalVectors = load("sigma_refusals_v1.json")?;
@@ -370,13 +382,13 @@ pub fn sigma_refusals() -> Result<Vec<Named>, Error> {
                 proof: bytes(&c.proof)?,
                 message: bytes(&c.message)?,
             };
-            Ok(named(format!("sigma refusal {}", c.name), case, sigma_expect(c.outcome)))
+            Ok(named(format!("sigma refusal {}", c.name), case, sigma_expect(&c.outcome)))
         })
         .collect()
 }
 
 fn zk_failure(f: &ZkFailure) -> Expect {
-    Expect::Kind(format!("{:?}", f.error))
+    Expect::Kind(format!("{:?}", f.error.kind()))
 }
 
 fn zk_point(r: &ZkPointResult) -> Result<Expect, Error> {
@@ -409,7 +421,7 @@ pub fn bn254() -> Result<Vec<Named>, Error> {
     for c in &v.sp1_groth16 {
         let expect = match &c.result {
             ZkGroth16Result::Verified => Expect::Output(Output::Unit),
-            ZkGroth16Result::Groth16ErrorKind(kind) => Expect::Kind(format!("{kind:?}")),
+            ZkGroth16Result::ZkGroth16Failure(f) => Expect::Kind(format!("{:?}", f.error.kind())),
         };
         let case = Case::Sp1Groth16 {
             program_vkey: bytes(&c.program_vkey)?,
@@ -483,7 +495,7 @@ pub fn vrf(suite: &str, rejections: bool) -> Result<Vec<Named>, Error> {
     for r in v.rejections.iter().filter(|r| rejections && r.suite == suite) {
         let expect = match &r.result {
             VrfResult::Valid => Expect::Verified,
-            VrfResult::VrfErrorKind(kind) => Expect::Kind(format!("{kind:?}")),
+            VrfResult::VrfRefusal(r) => Expect::Kind(format!("{:?}", r.error.kind())),
         };
         let case = Case::Vrf {
             suite: suite.to_owned(),

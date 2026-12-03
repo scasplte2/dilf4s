@@ -124,6 +124,21 @@ export const VtHeadKat: c.Codec<VtHeadKat> = c.record<VtHeadKat>({
   root: c.required("root", c.defer(() => Hex)),
 });
 
+/**
+ * `vt-invalid-version` (`shared/schemas/versioned-trie-vectors.cddl`).
+ *
+ * A version asked that the version key refuses, and why (normative: the whole refusal).
+ */
+export interface VtInvalidVersion {
+  readonly kind: "InvalidVersion";
+  readonly reason: proofsErrors.VersionRefusal;
+}
+
+export const VtInvalidVersion: c.Codec<VtInvalidVersion> = c.record<VtInvalidVersion>({
+  kind: c.required("kind", c.literalText("InvalidVersion")),
+  reason: c.required("reason", c.defer(() => proofsErrors.VersionRefusal)),
+});
+
 /** `vt-kind` (`shared/schemas/versioned-trie-vectors.cddl`). */
 export type VtKind = "state" | "historical" | "version" | "asOf" | "head" | "versions";
 
@@ -310,11 +325,12 @@ export type VtVersionCheck = "replica" | "historical";
 export const VtVersionCheck: c.Codec<VtVersionCheck> = c.union<VtVersionCheck>("VtVersionCheck", [], ["replica", "historical"]);
 
 /** `vt-version-error` (`shared/schemas/versioned-trie-vectors.cddl`). */
-export type VtVersionError = VtVersionNotIncreasing | VtUnknownVersion;
+export type VtVersionError = VtVersionNotIncreasing | VtUnknownVersion | VtInvalidVersion;
 
 export const VtVersionError: c.Codec<VtVersionError> = c.union<VtVersionError>("VtVersionError", [
   c.alternative(c.defer(() => VtVersionNotIncreasing), [["head", "kind", "next"], ["head", "kind", "next"]], [["head", "kind", "next"], ["head", "kind", "next"]]),
   c.alternative(c.defer(() => VtUnknownVersion), [["kind", "version"], ["kind", "version"]], [["kind", "version"], ["kind", "version"]]),
+  c.alternative(c.defer(() => VtInvalidVersion), [["kind", "reason"], ["kind", "reason"]], [["kind", "reason"], ["kind", "reason"]]),
 ], []);
 
 /**
@@ -325,7 +341,9 @@ export const VtVersionError: c.Codec<VtVersionError> = c.union<VtVersionError>("
  * are the default key's (below 2^63); at any other width they are the bytes version key's, whose version is its key.
  * "replica" applies "deltas" (each the hex of a canonical versioned-trie-delta) in order to an empty replica;
  * "historical" decodes "proof" (a versioned-trie-proof) and verifies the state at the version keyed "at" against
- * "root". Every proof and delta is SHA-256.
+ * "root": under the bytes key the version is "at" itself, given to the verifier as it is, so a version of another width
+ * reaches the verifier, which refuses it (InvalidVersion) before it binds the proof to the root (conformance.md section
+ * 5, stage 1). Every proof and delta is SHA-256.
  */
 export interface VtVersionErrorCase {
   readonly name: string;

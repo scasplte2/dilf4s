@@ -8,7 +8,8 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.versioned.Harness._
 import xyz.kd5ujc.accumulators.versioned.VersionedTrie.Head
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, CanonicalWire, Cbor, CodePointOrder, Preview, SchemaReason, TextPattern}
+import xyz.kd5ujc.core.canonical._
+import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.{Digest, HashError}
 import xyz.kd5ujc.storage.Batch
 import xyz.kd5ujc.test.unexpected
@@ -258,7 +259,11 @@ object VersionedTrieVectors {
     (ByteVector(0x01) ++ tail, ByteVector(0x02) ++ tail, ByteVector(0x03) ++ tail)
   }
 
-  /** The two cases of one width, from a store of that width with versions a and c committed. */
+  /**
+   * The cases of one width, from a store of that width with versions a and c committed. Under the bytes key a third
+   * case asks for a version one byte short against the root of the first commit: the version, a caller's argument, is
+   * refused before the proof is bound (conformance.md section 5, stage 1), where binding would refuse the root.
+   */
   private def versionErrorCases[V](width: Int, of: ByteVector => Either[VersionedTrieError, V])(implicit V: VersionKey[V]): IO[List[Json]] =
     attempt { implicit h =>
       val (ka, kb, kc) = versionKeys(width)
@@ -275,8 +280,10 @@ object VersionedTrieVectors {
           }
           .map(_._2)
         root <- orDie(VersionedTrie.root(heads.last))
-        da   <- store.delta(a).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
-        dc   <- store.delta(c).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
+        // the first commit's root: a well-formed proof of the last head does not bind to it
+        firstRoot <- orDie(VersionedTrie.root(heads.head))
+        da        <- store.delta(a).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
+        dc        <- store.delta(c).flatMap(d => orDie(VersionedTrieWire.encodeDelta(d)))
         // version a again, chaining from c: below the replica's head
         back <- orDie(VersionedTrieWire.encodeDelta(Delta[V, H](Some(heads.last), heads.head, Nil, Nil)))
         pb   <- store.proveVersion(b).flatMap(p => orDie(VersionedTrieWire.encodeProof(p)))
@@ -296,7 +303,18 @@ object VersionedTrieVectors {
             "proof" -> cbor(pb),
             "at"    -> hex(kb)
           )
-        )
+        ) ++ Option
+          .when(width != VersionKey.long.width)(
+            Json.obj(
+              "name"  -> s"historical precedence: a version one byte short, against another root: the version first, width $width".asJson,
+              "width" -> width.asJson,
+              "check" -> "historical".asJson,
+              "root"  -> hex(firstRoot.bytes),
+              "proof" -> cbor(pb),
+              "at"    -> hex(kb.dropRight(1))
+            )
+          )
+          .toList
     }.flatMap(_.leftMap(e => Failure(Error.Versioned(e))).liftTo[IO])
 
   /** A version error's outcome as the schema's `vt-version-error`: the refusal and the keys it names, in full. */
@@ -304,10 +322,23 @@ object VersionedTrieVectors {
     case VersionedTrieError.VersionNotIncreasing(head, next) =>
       Json.obj("kind" -> "VersionNotIncreasing".asJson, "head" -> head.asJson, "next" -> next.asJson).asRight
     case VersionedTrieError.UnknownVersion(version) => Json.obj("kind" -> "UnknownVersion".asJson, "version" -> version.asJson).asRight
-    case other                                      => Error.UnexpectedRefusal(other).asLeft
+    // the whole refusal: its reason as the generated view's canonical JSON
+    case VersionedTrieError.InvalidVersion(reason) =>
+      import VersionedTrieErrorWire.given
+      xyz.kd5ujc.models.proofs_errors.VersionRefusal.codec
+        .encode(WireProjection[VersionRefusal, xyz.kd5ujc.models.proofs_errors.VersionRefusal].wire(reason))
+        .flatMap(CanonicalCirce.toCirce)
+        .bimap(Error.Canonical(_), r => Json.obj("kind" -> "InvalidVersion".asJson, "reason" -> r))
+    case other => Error.UnexpectedRefusal(other).asLeft
   }
 
-  private def runVersionError[V](c: io.circe.ACursor)(implicit V: VersionKey[V]): Either[Error, VersionedTrieError] = {
+  /**
+   * A case's refusal under key `V`: `asked` reads "at" as the version asked (the default key decodes it; the bytes key's
+   * version is "at" itself, so one of another width reaches the verifier).
+   */
+  private def runVersionError[V](c: io.circe.ACursor, asked: ByteVector => Either[VersionedTrieError, V])(
+    implicit V: VersionKey[V]
+  ): Either[Error, VersionedTrieError] = {
     def hex(text:   String): Either[Error, ByteVector] = ByteVector.fromHex(text).toRight(Error.InvalidHex(Preview.of(text)))
     def bytes(name: String): Either[Error, ByteVector] = c.get[String](name).leftMap(Error.Json(_)).flatMap(hex)
     def value(b:    ByteVector): Either[Error, CanonicalValue] = Cbor.decode(b).leftMap(Error.Canonical(_))
@@ -325,7 +356,7 @@ object VersionedTrieVectors {
       case "historical" =>
         (bytes("root").flatMap(Digest.fromBytes[H](_).leftMap(Error.Hash(_))), bytes("proof").flatMap(value), bytes("at")).tupled.flatMap {
           case (root, proof, at) =>
-            (VersionedTrieWire.decodeProof[V, H](proof), V.decode(at)).tupled.flatMap {
+            (VersionedTrieWire.decodeProof[V, H](proof), asked(at)).tupled.flatMap {
               case (pr, u) => VersionedTrieVerifier.verifyHistoricalKey(root, pr, u)
             }.swap.leftMap(_ => Error.UnexpectedAcceptance)
         }
@@ -338,7 +369,11 @@ object VersionedTrieVectors {
     c.get[Int]("width")
       .leftMap(Error.Json(_))
       .flatMap(w =>
-        withKey(w)(implicit k => runVersionError[Long](c), implicit k => runVersionError[ByteVector](c)).leftMap(Error.Versioned(_)).flatten
+        withKey(w)(implicit k => runVersionError[Long](c, k.decode), implicit k => runVersionError[ByteVector](c, _.asRight))
+          .leftMap(
+            Error.Versioned(_)
+          )
+          .flatten
       )
       .flatMap(versionErrorJson)
 
@@ -556,16 +591,30 @@ object VersionedTrieVectorsSuite extends SimpleIOSuite {
         val c = r.hcursor
         val w = get(c.get[Int]("width"))
         val keys = List("head", "next", "version").flatMap(k => c.downField("outcome").get[String](k).toOption)
+        val named = c.downField("outcome").get[String]("kind").toOption.contains("InvalidVersion") || keys.nonEmpty
         expect
           .same(Right(get(c.downField("outcome").as[Json])), VersionedTrieVectors.versionErrorOutcome(c))
-          .and(
-            expect(keys.nonEmpty && keys.forall(k => k.length == 2 * w && k.matches("([0-9a-f]{2})*")), s"keys of $w bytes in full: $keys")
-          )
+          .and(expect(named && keys.forall(k => k.length == 2 * w && k.matches("([0-9a-f]{2})*")), s"keys of $w bytes in full: $keys"))
       }.and(expect.same(Set(8, 32, 1024), widths))
+        .and(expect.same(8, rows.size))
         .and(
           expect.same(
-            List("UnknownVersion", "VersionNotIncreasing"),
+            List("InvalidVersion", "UnknownVersion", "VersionNotIncreasing"),
             rows.flatMap(_.hcursor.downField("outcome").get[String]("kind").toOption).distinct.sorted
+          )
+        )
+        .and(
+          // the version asked is refused before the proof is bound: a version one byte short, never the root's mismatch
+          expect.same(
+            List(32, 1024).map(w =>
+              Json.obj(
+                "kind"   -> "InvalidVersion".asJson,
+                "reason" -> Json.obj("kind" -> "EncodedWidth".asJson, "expected" -> w.asJson, "actual" -> (w - 1).asJson)
+              )
+            ),
+            rows
+              .filter(_.hcursor.downField("outcome").get[String]("kind").toOption.contains("InvalidVersion"))
+              .map(r => get(r.hcursor.downField("outcome").as[Json]))
           )
         )
     }

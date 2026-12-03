@@ -15,8 +15,12 @@
 mod common;
 
 use common::{bytes, load};
-use dilf4s_core::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors};
-use dilf4s_proofs::zk::groth16::{Groth16Error, Groth16ErrorKind, sp1};
+use dilf4s_core::generated::zk_vectors::{
+    ZkBoolResult, ZkFailure, ZkGroth16Failure, ZkGroth16Result, ZkPointResult, ZkVectors,
+};
+use dilf4s_proofs::zk::groth16::{
+    Groth16Error, Groth16ErrorKind, Groth16KeyPoint, Groth16MalformedReason, Groth16Subject, sp1, wrong_width,
+};
 use dilf4s_proofs::zk::{self, ZkError, ZkErrorKind};
 
 fn vectors() -> ZkVectors {
@@ -28,14 +32,14 @@ fn point(r: Result<[u8; 64], ZkError>) -> ZkPointResult {
         Ok(p) => {
             ZkPointResult::ZkPoint(dilf4s_core::generated::zk_vectors::ZkPoint { point: dilf4s_core::hex::encode(&p) })
         }
-        Err(e) => ZkPointResult::ZkFailure(dilf4s_core::generated::zk_vectors::ZkFailure { error: e.kind() }),
+        Err(error) => ZkPointResult::ZkFailure(ZkFailure { error }),
     }
 }
 
 #[test]
 fn add() {
     let v = vectors();
-    assert_eq!(v.add.len(), 20);
+    assert_eq!(v.add.len(), 21);
     for c in v.add {
         assert_eq!(point(zk::add(&bytes(&c.a), &bytes(&c.b))), c.result, "{}", c.name);
     }
@@ -44,7 +48,7 @@ fn add() {
 #[test]
 fn mul() {
     let v = vectors();
-    assert_eq!(v.mul.len(), 23);
+    assert_eq!(v.mul.len(), 24);
     for c in v.mul {
         assert_eq!(point(zk::mul(&bytes(&c.point), &bytes(&c.scalar))), c.result, "{}", c.name);
     }
@@ -53,20 +57,23 @@ fn mul() {
 #[test]
 fn pairing() {
     let v = vectors();
-    assert_eq!(v.pairing.len(), 21);
+    assert_eq!(v.pairing.len(), 22);
     for c in v.pairing {
         let owned: Vec<(Vec<u8>, Vec<u8>)> = c.pairs.iter().map(|p| (bytes(&p.g1), bytes(&p.g2))).collect();
         let pairs: Vec<(&[u8], &[u8])> = owned.iter().map(|(a, b)| (a.as_slice(), b.as_slice())).collect();
         let got = match zk::pairing(&pairs) {
             Ok(value) => ZkBoolResult::ZkBool(dilf4s_core::generated::zk_vectors::ZkBool { value }),
-            Err(e) => ZkBoolResult::ZkFailure(dilf4s_core::generated::zk_vectors::ZkFailure { error: e.kind() }),
+            Err(error) => ZkBoolResult::ZkFailure(ZkFailure { error }),
         };
         assert_eq!(got, c.result, "{}", c.name);
     }
 }
 
 fn outcome(r: &Result<(), Groth16Error>) -> ZkGroth16Result {
-    r.as_ref().map_or_else(|e| ZkGroth16Result::Groth16ErrorKind(e.kind()), |()| ZkGroth16Result::Verified)
+    r.as_ref().map_or_else(
+        |e| ZkGroth16Result::ZkGroth16Failure(ZkGroth16Failure { error: e.clone() }),
+        |()| ZkGroth16Result::Verified,
+    )
 }
 
 #[test]
@@ -87,21 +94,24 @@ fn sp1_groth16() {
 fn every_zk_error_kind_has_a_row() {
     let v = vectors();
     let failures = |r: &ZkPointResult| match r {
-        ZkPointResult::ZkFailure(f) => Some(f.error),
+        ZkPointResult::ZkFailure(f) => Some(f.error.kind()),
         ZkPointResult::ZkPoint(_) => None,
     };
     let mut pinned: Vec<ZkErrorKind> =
         v.add.iter().map(|c| &c.result).chain(v.mul.iter().map(|c| &c.result)).filter_map(failures).collect();
     pinned.extend(v.pairing.iter().filter_map(|c| match &c.result {
-        ZkBoolResult::ZkFailure(f) => Some(f.error),
+        ZkBoolResult::ZkFailure(f) => Some(f.error.kind()),
         ZkBoolResult::ZkBool(_) => None,
     }));
     for k in ZkErrorKind::ALL {
         assert!(pinned.contains(&k), "no zk_v1.json row pins {k:?}");
     }
+    let refused = |r: &ZkGroth16Result| match r {
+        ZkGroth16Result::ZkGroth16Failure(f) => Some(f.error.kind()),
+        ZkGroth16Result::Verified => None,
+    };
     for k in Groth16ErrorKind::ALL {
-        let row = ZkGroth16Result::Groth16ErrorKind(k);
-        assert!(v.sp1_groth16.iter().any(|c| c.result == row), "no sp1Groth16 row has result {row:?}");
+        assert!(v.sp1_groth16.iter().any(|c| refused(&c.result) == Some(k)), "no sp1Groth16 row has a {k:?} result");
     }
     assert!(v.sp1_groth16.iter().any(|c| c.result == ZkGroth16Result::Verified), "no sp1Groth16 row verifies");
 }
@@ -139,19 +149,67 @@ fn a_verifying_key_with_an_identity_point_is_refused() {
     use dilf4s_proofs::zk::groth16::VerifyingKey;
     let (p, q, o1, o2) = (g1(G1_GEN), g2(G2_GEN), [0u8; 64], [0u8; 128]);
     assert!(VerifyingKey::from_bytes(&p, &q, &q, &q, &[p, p]).is_ok(), "finite points make a key");
-    for (alpha, beta, gamma, delta, ic) in [
-        (o1, q, q, q, [p, p]),
-        (p, o2, q, q, [p, p]),
-        (p, q, o2, q, [p, p]),
-        (p, q, q, o2, [p, p]),
-        (p, q, q, q, [o1, p]),
-        (p, q, q, q, [p, o1]),
+    let identity =
+        |point, index| Err(Groth16Error::Malformed { reason: Groth16MalformedReason::KeyIdentity { point, index } });
+    for (alpha, beta, gamma, delta, ic, expected) in [
+        (o1, q, q, q, [p, p], identity(Groth16KeyPoint::Alpha, None)),
+        (p, o2, q, q, [p, p], identity(Groth16KeyPoint::Beta, None)),
+        (p, q, o2, q, [p, p], identity(Groth16KeyPoint::Gamma, None)),
+        (p, q, q, o2, [p, p], identity(Groth16KeyPoint::Delta, None)),
+        (p, q, q, q, [o1, p], identity(Groth16KeyPoint::Ic, Some(0))),
+        (p, q, q, q, [p, o1], identity(Groth16KeyPoint::Ic, Some(1))),
     ] {
-        assert!(
-            matches!(VerifyingKey::from_bytes(&alpha, &beta, &gamma, &delta, &ic), Err(Groth16Error::Malformed { .. })),
+        assert_eq!(
+            VerifyingKey::from_bytes(&alpha, &beta, &gamma, &delta, &ic).map(|_| ()),
+            expected,
             "an identity in the key"
         );
     }
     // the key that would accept A = P, B = Q, C = P for every input: alpha, beta, gamma and IC all the identity
-    assert!(VerifyingKey::from_bytes(&o1, &o2, &o2, &q, &[o1, o1]).is_err());
+    assert_eq!(
+        VerifyingKey::from_bytes(&o1, &o2, &o2, &q, &[o1, o1]).map(|_| ()),
+        identity(Groth16KeyPoint::Alpha, None)
+    );
+    assert_eq!(
+        VerifyingKey::from_bytes(&p, &q, &q, &q, &[]).map(|_| ()),
+        Err(Groth16Error::Malformed { reason: Groth16MalformedReason::EmptyIc })
+    );
+}
+
+/// The proof's own checks, in zk.md section 2's order, each with its typed reason.
+#[test]
+fn a_proof_is_refused_for_its_first_fault_with_its_reason() {
+    use dilf4s_proofs::zk::groth16::{Groth16Coordinate, Groth16InvalidReason, Groth16ProofPoint, PROOF_BYTES, verify};
+    let vk = sp1::verifying_key().unwrap();
+    let inputs = [[0u8; 32]; 5];
+    let (p, q) = (g1(G1_GEN), g2(G2_GEN));
+    let proof: Vec<u8> = [&p[..], &q[..], &p[..]].concat();
+    assert_eq!(
+        verify(&vk, &proof[1..], &inputs),
+        Err(wrong_width(Groth16Subject::Proof, PROOF_BYTES, PROOF_BYTES - 1))
+    );
+    let mut b_zero = proof.clone();
+    b_zero[64..192].fill(0);
+    assert_eq!(
+        verify(&vk, &b_zero, &inputs),
+        Err(Groth16Error::InvalidProof { reason: Groth16InvalidReason::Identity { point: Groth16ProofPoint::B } })
+    );
+    let mut a_y = proof.clone();
+    a_y[32..64].fill(0xff);
+    assert_eq!(
+        verify(&vk, &a_y, &inputs),
+        Err(Groth16Error::Malformed {
+            reason: Groth16MalformedReason::NonCanonical { coordinate: Groth16Coordinate::AY }
+        })
+    );
+    assert_eq!(
+        verify(&vk, &proof, &inputs[..4]),
+        Err(Groth16Error::Malformed { reason: Groth16MalformedReason::InputCount { expected: 5, actual: 4 } })
+    );
+    let mut high = inputs;
+    high[3] = [0xff; 32];
+    assert_eq!(
+        verify(&vk, &proof, &high),
+        Err(Groth16Error::InvalidProof { reason: Groth16InvalidReason::InputNotInField { index: 3 } })
+    );
 }

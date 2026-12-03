@@ -26,13 +26,35 @@ from dilf4s.core import (
     json_parse,
     json_render,
 )
-from dilf4s.errors import build, canonical, decode_reason, decode_refusal, encode, number, render, schema_reason
+from dilf4s.errors import (
+    build,
+    canonical,
+    decode_reason,
+    decode_refusal,
+    encode,
+    groth16_malformed_reason,
+    number,
+    render,
+    schema_reason,
+    vt_malformed_reason,
+    zk_malformed_reason,
+)
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import hash as hash_errors
+from dilf4s.errors import kes as kes_errors
 from dilf4s.errors import key as key_errors
+from dilf4s.errors import merkle as merkle_errors
+from dilf4s.errors import merkle_digest_subject as merkle_subject
+from dilf4s.errors import merkle_encoding_reason as merkle_encoding
 from dilf4s.errors import poseidon as poseidon_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import sigma as sigma_errors
+from dilf4s.errors import sigma_proposition_reason as sigma_reasons
+from dilf4s.errors import trie as trie_errors
+from dilf4s.errors import trie_digest_subject as trie_subject
+from dilf4s.errors import trie_encoding_reason as trie_encoding
+from dilf4s.errors import versioned_trie as vt_errors
+from dilf4s.errors import zk as zk_errors
 from tests.support import argument, err, kind_of, load, mismatch, ok, untyped
 
 # ------------------------------------------------------------------------------------------------ strategies
@@ -509,26 +531,22 @@ def test_a_connective_is_refused_as_rust_refuses_it() -> None:
     wide = ok(sigma.and_([leaf] * 255), "255 leaves")
     full = ok(sigma.and_([wide] * 16), "4080 leaves")
     assert full.leaves == 4080
-    too_wide = Err(sigma_errors.InvalidProposition(reason="a connective has at most 255 children"))
+    too_wide = Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Children(max=255)))
     assert sigma.and_([leaf] * 256) == too_wide
     assert sigma.or_([leaf] * 256) == too_wide
-    assert sigma.and_([full, full]) == Err(
-        sigma_errors.InvalidProposition(reason="a proposition has at most 4096 leaves")
-    )
+    assert sigma.and_([full, full]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Leaves(max=4096)))
     assert sigma.threshold(300, [leaf] * 256) == Err(
-        sigma_errors.InvalidProposition(reason="a threshold needs 1 <= k <= 256 children, got k = 300")
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Threshold(k=300, children=256))
     )
     assert ok(sigma.threshold(2, [leaf] * 3), "2 of 3") == ok(sigma.threshold(2, (leaf, leaf, leaf)), "a tuple")
     nest = leaf
     for _ in range(63):
         nest = ok(sigma.and_([nest]), "nested")
     assert nest.depth == 64
-    assert sigma.and_([nest]) == Err(sigma_errors.InvalidProposition(reason="a proposition nests at most 64 deep"))
-    assert sigma.or_([]) == Err(
-        sigma_errors.InvalidProposition(reason="a connective needs at least one child: an empty one holds for anyone")
-    )
+    assert sigma.and_([nest]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.Depth(max=64)))
+    assert sigma.or_([]) == Err(sigma_errors.InvalidProposition(reason=sigma_reasons.EmptyChildren()))
     assert sigma.threshold(0, [full] * 300) == Err(
-        sigma_errors.InvalidProposition(reason="a threshold needs 1 <= k <= 300 children, got k = 0")
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Threshold(k=0, children=300))
     ), "the threshold before the width, as Rust checks them"
 
 
@@ -543,14 +561,38 @@ def test_more_public_inputs_than_the_key_takes_are_refused_by_their_count_unread
     word = b"\x00" * 32
 
     def over(got: int) -> Err[groth16_errors.Malformed]:
-        return Err(groth16_errors.Malformed(reason=f"expected 5 public inputs, got {got}"))
+        return Err(groth16_errors.Malformed(reason=groth16_malformed_reason.InputCount(expected=5, actual=got)))
 
-    assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: read, and refused by Rust"
-    assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count, in Rust's words"
+    assert proofs.groth16_verify(key, proof, [word] * 4) == over(4), "fewer: refused by the count"
+    assert proofs.groth16_verify(key, proof, [word] * 6) == over(6), "more: refused by the count"
     assert proofs.groth16_verify(key, proof, untyped([1] * 10_000_000)) == over(10_000_000), "unread"
-    assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == Err(
-        groth16_errors.Malformed(reason="a proof is 256 bytes, got 0")
-    ), "the proof's own checks first, as Rust makes them"
+    no_proof = Err(
+        groth16_errors.Malformed(
+            reason=groth16_malformed_reason.Width(subject="proof", index=None, expected=256, actual=0)
+        )
+    )
+    assert proofs.groth16_verify(key, b"", untyped([1] * 6)) == no_proof, "the proof's own checks first"
+    # then the inputs' number, refused by the count before any input's width is read, then each input's width
+    assert proofs.groth16_verify(key, b"", [b""]) == no_proof, "the proof before an input's width"
+    assert proofs.groth16_verify(key, proof, [b""]) == over(1), "the count before an input's width"
+    assert proofs.groth16_verify(key, proof, [word] * 4 + [b"\x00"]) == Err(
+        groth16_errors.Malformed(reason=groth16_malformed_reason.Width(subject="input", index=4, expected=32, actual=1))
+    ), "an input's width, by its position"
+
+
+def test_a_kes_period_is_the_callers_signed_integer() -> None:
+    """A period outside the construction's, negative too, is refused naming it as given, as the reference's `Long`."""
+    kes = ok(signing.Kes.sum("BLAKE2b-256", 2), "sum")
+    key = ok(kes.generate(bytes(32)), "key")
+    out_of_range = kes_errors.PeriodOutOfRange
+    assert kes.load(key.to_bytes(), -1) == Err(out_of_range(period=-1, first=0, total=4))
+    assert kes.verify(key.verifying_key(), -(2**63), b"", bytes(kes.signature_length)) == Err(
+        out_of_range(period=-(2**63), first=0, total=4)
+    )
+    assert key.evolve_to(-1) == Err(out_of_range(period=-1, first=0, total=4))
+    assert key.evolve_to(2**63) == mismatch(argument("int64", 0)), "past 64 bits"
+    assert kes.load(key.to_bytes(), untyped("0")) == mismatch(argument("int64", 1)), "no int"
+    assert kes.verify(key.verifying_key(), -(2**63) - 1, b"", b"") == mismatch(argument("int64", 1)), "past 64 bits"
 
 
 CONSTRAINED: Final = """
@@ -586,6 +628,9 @@ vt, version = proofs.VersionedTrie.of(proofs.VersionKey.bytes(1024).value).value
 claims, keyed, keys = [(version, bytes(32))] * 100_000, [(g1, b"")] * 300_000, [g1] * 300_000
 points, one = [bytes(64)] * 1_000_000, bytearray(12 * 2**20)
 hashes = bytes(16 * 2**20)
+# mutable buffers, which a call copies once read: their widths must be refused before (one 40 MiB proof, a copy of
+# which alone passes the allowance)
+wide_a, wide_b, wide_proof = bytearray(20 * 2**20), bytearray(20 * 2**20), bytearray(40 * 2**20)
 resource.setrlimit(resource.RLIMIT_AS, (mapped() + 32 * 2**20, resource.getrlimit(resource.RLIMIT_AS)[1]))
 results = (
     sigma.and_(wide),
@@ -610,6 +655,11 @@ results = (
     proofs.Groth16VerifyingKey.from_bytes(bytes(64), bytes(128), bytes(128), bytes(128), points),
     signing.verify("Ed25519", one, one, one),
     trie.branch_hash(0, b"", hashes, hashes, hashes),
+    proofs.bn254_add(wide_a, wide_b),
+    proofs.bn254_mul(wide_a, wide_b),
+    proofs.bn254_pairing([(bytes(64), wide_a), (bytes(64), wide_b)]),
+    proofs.groth16_verify(key, wide_proof, []),
+    proofs.sp1_verify(wide_a, b"", wide_b),
 )
 sys.stdout.buffer.write(pickle.dumps([result.error for result in results]))
 """
@@ -617,36 +667,63 @@ sys.stdout.buffer.write(pickle.dumps([result.error for result in results]))
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc/self/status")
 def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -> None:
-    """Each argument is allocated, then the process may map only 32 MiB more: refusing it must not copy it."""
+    """Each argument is allocated, then the process may map only 32 MiB more: refusing it must not copy it. Each
+    refusal is handed back whole and compared as a value (one of a family whose reason is still text, by that text)."""
+
+    def width(actual: int) -> hash_errors.InvalidLength:
+        return hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=actual)
+
+    def zk_width(encoding: zk_malformed_reason.ZkEncoding, expected: int, actual: int) -> zk_errors.Malformed:
+        return zk_errors.Malformed(
+            reason=zk_malformed_reason.Width(encoding=encoding, expected=expected, actual=actual)
+        )
+
+    def groth16_width(subject: groth16_malformed_reason.Groth16Subject, expected: int, actual: int) -> object:
+        reason = groth16_malformed_reason.Width(subject=subject, index=None, expected=expected, actual=actual)
+        return groth16_errors.Malformed(reason=reason)
+
+    not_a_map = decode_reason.ExpectedType(expected=("map",), actual="null")
     run = subprocess.run([sys.executable, "-c", CONSTRAINED], capture_output=True, check=False)  # noqa: S603
     assert run.returncode == 0, f"aborted ({run.returncode}): {run.stderr[-400:]!r}"
     refusals = pickle.loads(run.stdout)  # noqa: S301 - written by this suite's own child process, above
     # a refusal of a family whose reason is text, by that text; any other, whole
     said = [r.reason if isinstance(getattr(r, "reason", None), str) else r for r in refusals]
     too_deep = canonical.DepthExceeded(limit=MAX_DEPTH)
+    children = sigma_errors.InvalidProposition(reason=sigma_reasons.Children(max=255))
     assert said == [
-        "a connective has at most 255 children",
-        "a proposition has at most 4096 leaves",
+        children,
+        sigma_errors.InvalidProposition(reason=sigma_reasons.Leaves(max=4096)),
         "expected 2048 distinct words without separators, got 2000000",
-        "expected 5 public inputs, got 2000000",
-        "a connective has at most 255 children",
+        groth16_errors.Malformed(reason=groth16_malformed_reason.InputCount(expected=5, actual=2_000_000)),
+        children,
         "the separator is not one phrases are split on",
         "expected 2048 distinct words without separators, got 2048 (1 distinct)",
-        "a digest is 32 bytes, got 1000000",
-        "a G1 point must be 64 bytes, got 1000000",
-        "a digest is 32 bytes, got 1000000",
+        merkle_errors.Encoding(
+            reason=merkle_encoding.InvalidDigest(subject=merkle_subject.LeafHashes(index=0), error=width(1_000_000))
+        ),
+        zk_width("g1Point", 64, 1_000_000),
+        trie_errors.Encoding(
+            reason=trie_encoding.InvalidDigest(subject=trie_subject.ValueHash(index=0), error=width(1_000_000))
+        ),
         hash_errors.InvalidExpansion(refusal="outputLength", algorithm="SHA-256", limit=8160),
         "expected 96 bytes, got 5",
         build.Canonical(cause=canonical.UnexpectedEnd(offset=0)),
         canonical.TypeMismatch(reason=schema_reason.ValueType(expected="value")),
         too_deep,
         too_deep,
-        "<root>: expected map, got null",
+        vt_errors.Malformed(
+            reason=vt_malformed_reason.Value(cause=decode_refusal.Decode(reason=not_a_map, path=(), depth=0))
+        ),
         "expected 96 bytes, got 0",
         "expected 96 bytes, got 0",
-        "the key's alpha is the identity",
+        groth16_errors.Malformed(reason=groth16_malformed_reason.KeyIdentity(point="alpha", index=None)),
         "expected 32 bytes, got 12582912",
-        "a digest is 32 bytes, got 16777216",
+        hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=16 * 2**20),
+        zk_width("g1Point", 64, 20 * 2**20),
+        zk_width("g1Point", 64, 20 * 2**20),
+        zk_width("g2Point", 128, 20 * 2**20),
+        groth16_width("proof", 256, 40 * 2**20),
+        groth16_width("programVKey", 32, 20 * 2**20),
     ]
 
 

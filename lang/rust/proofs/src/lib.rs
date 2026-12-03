@@ -20,6 +20,11 @@ pub mod zk;
 
 pub use bits::Bits;
 
+/// An index or length as a refusal names it (`usize` is at most 64 bits on every supported target).
+pub(crate) fn index64(i: usize) -> u64 {
+    u64::try_from(i).unwrap_or(u64::MAX)
+}
+
 /// The heaviest caller input a verifier decodes: a proof, delta or head passed as a [`dilf4s_core::value::Value`]
 /// (docs/specs/conformance.md section 5). 2^24, four times the largest snapshot chunk, so range proofs over large
 /// listings fit. A heavier input is refused in O(1), from its cached weight, before it is decoded, as the verifier's

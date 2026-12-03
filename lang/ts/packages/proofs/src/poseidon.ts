@@ -5,7 +5,7 @@
  *
  * **Public data only**: the arithmetic is variable time. Never hash secrets here.
  */
-import { describeFailure, err, models, ok, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { codec, err, models, ok, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 
 import { argumentType, isArrayGuarded, isArrayLength, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
@@ -33,6 +33,7 @@ const MERKLE_PROOF = mint();
 
 let isFr!: (x: unknown) => x is Fr;
 let reduceOf!: (value: bigint) => Fr;
+let canonicalOf!: (value: bigint) => Result<Fr, PoseidonError>;
 
 /** An element of the BN254 scalar field, `0 <= value < r`, valid by construction. */
 export class Fr {
@@ -45,6 +46,7 @@ export class Fr {
 
   static {
     isFr = (x): x is Fr => FR.has(x);
+    canonicalOf = (value) => (value >= 0n && value < FR_MODULUS ? ok(new Fr(TOKEN, value)) : err({ kind: "NonCanonical", bits: bitsOf(value) }));
     reduceOf = (value) => {
       const m = value % FR_MODULUS;
       return new Fr(TOKEN, m < 0n ? m + FR_MODULUS : m);
@@ -56,8 +58,7 @@ export class Fr {
   /** The element `value`, if canonical: a value `>= r` is malformed, never reduced. What is not a `bigint` is a `TypeMismatch`. */
   static of(value: bigint): Result<Fr, PoseidonError | TypeMismatch> {
     const v = bigintArg(value, 0);
-    if (!v.ok) return v;
-    return v.value >= 0n && v.value < FR_MODULUS ? ok(new Fr(TOKEN, v.value)) : err({ kind: "NonCanonical", bits: bitsOf(v.value) });
+    return v.ok ? canonicalOf(v.value) : v;
   }
 
   /** `value mod r`; what is not a `bigint` is a `TypeMismatch`. */
@@ -175,6 +176,9 @@ export function compress(left: Fr, right: Fr): Result<Fr, TypeMismatch> {
  */
 export type PoseidonMerkleError = models.proofsErrors.PoseidonMerkleError;
 
+/** A proof that does not decode or encode as its model: `Encoding`, holding the codec's refusal. */
+const valueRefusal = (e: codec.ModelError): PoseidonMerkleError => ({ kind: "Encoding", reason: { kind: "Value", cause: codec.refusalOfModel(e) } });
+
 export const MAX_DEPTH = models.limits.POSEIDON_MAX_DEPTH;
 
 let isMerkleProof!: (x: unknown) => x is PoseidonMerkleProof;
@@ -230,12 +234,12 @@ export class PoseidonMerkleProof {
     const v = valueArg(value, 0);
     if (!v.ok) return v;
     const w = decodeInput(models.poseidon.PoseidonMerkleProof, v.value);
-    if (!w.ok) return err({ kind: "Encoding", reason: describeFailure(w.error) });
+    if (!w.ok) return err(valueRefusal({ kind: "Decode", failure: w.error }));
     const siblings: Fr[] = [];
     for (const [i, x] of w.value.siblings.entries()) {
-      const f = Fr.of(x);
+      const f = canonicalOf(x);
       // a caller's number by its position and bit length, never its digits (conformance.md section 2)
-      if (!f.ok) return err({ kind: "Encoding", reason: `sibling ${i.toString()} is not below r (${bitsOf(x).toString()} bits)` });
+      if (!f.ok) return err({ kind: "Encoding", reason: { kind: "Element", subject: { kind: "Sibling", index: i }, error: f.error } });
       siblings.push(f.value);
     }
     return merkleProofOf(w.value.position, siblings);
@@ -244,7 +248,7 @@ export class PoseidonMerkleProof {
   /** The canonical value. */
   encode(): Result<Value, PoseidonMerkleError> {
     const v = models.poseidon.PoseidonMerkleProof.encode({ position: this.position, siblings: this.#siblings.map((s) => s.value) });
-    return v.ok ? v : err({ kind: "Encoding", reason: v.error.kind });
+    return v.ok ? v : err(valueRefusal({ kind: "Canonical", cause: v.error }));
   }
 }
 Object.freeze(PoseidonMerkleProof);

@@ -382,3 +382,23 @@ fn a_decode_failure_renders_its_typed_reason() {
         assert_eq!(DecodeFailure::new(reason).at_key("k").to_string(), format!("k: {text}"));
     }
 }
+
+#[test]
+fn a_sized_pattern_checks_its_size_before_its_pattern() {
+    use dilf4s_core::codec::{SizedMatching, TextPattern};
+    let codec = SizedMatching { pattern: TextPattern::Hex, lo: 0, hi: Some(4) };
+    assert_eq!(
+        codec.decode(&Value::text("zzzzzz")).unwrap_err(),
+        failure(DecodeReason::TextLength { actual: 6, lower: 0, upper: Some(4) }, &[]),
+        "a long text that does not match is refused by its length"
+    );
+    assert_eq!(
+        codec.decode(&Value::text("abc")).unwrap_err(),
+        failure(DecodeReason::PatternMismatch { pattern: ProfilePattern::Hex, actual: Preview::of("abc") }, &[]),
+        "a text within the size that does not match is refused by the pattern"
+    );
+    assert_eq!(codec.decode(&Value::text("abcd")).unwrap(), "abcd");
+    assert_eq!(codec.encode(&String::from("abcd")).unwrap(), Value::text("abcd"));
+    assert_eq!(codec.encode(&String::from("zzzzzz")).unwrap_err().kind(), CanonicalErrorKind::TypeMismatch);
+    assert_eq!(codec.encode(&String::from("abc")).unwrap_err().kind(), CanonicalErrorKind::TypeMismatch);
+}

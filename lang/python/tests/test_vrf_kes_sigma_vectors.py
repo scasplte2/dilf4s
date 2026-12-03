@@ -6,6 +6,7 @@ from typing import Final, get_args
 from dilf4s import Err, Ok, Value
 from dilf4s.core import Data, cbor_decode
 from dilf4s.errors import kes as kes_errors
+from dilf4s.errors import kes_malformed_reason
 from dilf4s.errors import sigma as sigma_errors
 from dilf4s.errors import vrf as vrf_errors
 from dilf4s.signing import (
@@ -17,7 +18,7 @@ from dilf4s.signing import (
     sigma_verify_dlog,
     vrf_verify,
 )
-from tests.support import Json, Mismatch, differs, err, failures, kind_of, load, ok
+from tests.support import Json, Mismatch, differs, err, failures, load, ok, refusal
 
 VRF: Final = load("vrf_v1.json")
 KES: Final = load("kes_v1.json")
@@ -46,27 +47,32 @@ def test_vrf_keys_proofs_and_outputs() -> None:
     assert {s["suite"] for s in VRF["suites"]} == set(VRF_SUITES), "every suite has keys"
 
 
+def row_kind(outcome: Json) -> str:
+    """A row's outcome: its literal, or its refusal's kind."""
+    return outcome if isinstance(outcome, str) else outcome["error"]["kind"]
+
+
 def test_vrf_rejections() -> None:
     def check(r: Json) -> Mismatch | None:
         got = vrf_verify(r["suite"], *(bytes.fromhex(r[f]) for f in ("verifyingKey", "alpha", "pi")))
-        outcome = "valid" if isinstance(got, Ok) else kind_of(got.error)
+        outcome = "valid" if isinstance(got, Ok) else refusal(got.error)
         return differs(f"{r['suite']} {r['name']}", "verdict", r["result"], outcome)
 
-    failures(VRF["rejections"], check)
+    assert failures(VRF["rejections"], check) == 33
 
 
 def test_vrf_signing_key_decoding() -> None:
     def check(c: Json) -> Mismatch | None:
         got = VrfSigningKey.from_bytes(c["suite"], bytes.fromhex(c["bytes"]))
-        outcome = "accepted" if isinstance(got, Ok) else kind_of(got.error)
+        outcome = "accepted" if isinstance(got, Ok) else refusal(got.error)
         return differs(f"{c['suite']} {c['name']}", "decoding", c["result"], outcome)
 
-    failures(VRF["keyDecoding"], check)
+    assert failures(VRF["keyDecoding"], check) == 13
 
 
 def test_every_vrf_error_kind_has_a_row() -> None:
-    rejected = {r["result"] for r in VRF["rejections"]}
-    decoded = {c["result"] for c in VRF["keyDecoding"]}
+    rejected = {row_kind(r["result"]) for r in VRF["rejections"]}
+    decoded = {row_kind(c["result"]) for c in VRF["keyDecoding"]}
     for k in get_args(vrf_errors.VrfErrorKind):
         exempt = k == "HashToCurveFailed"
         assert (k in rejected | decoded) != exempt, f"a row pins {k} exactly when it is not exempt"
@@ -90,15 +96,15 @@ def scheme_of(construction: str, p: Json) -> Ok[Kes] | Err[object]:
     raise AssertionError(msg)
 
 
-def outcome(r: Ok[object] | Err[object]) -> str:
-    """A key operation's outcome as a row records it."""
-    return "accepted" if isinstance(r, Ok) else kind_of(r.error)
+def outcome(r: Ok[object] | Err[object]) -> Json:
+    """A key operation's outcome as a row records it: `accepted`, or the whole refusal."""
+    return "accepted" if isinstance(r, Ok) else refusal(r.error)
 
 
-def refusal_outcome(c: Json) -> str:
+def refusal_outcome(c: Json) -> Json:
     scheme = scheme_of(c["construction"], c["parameters"])
     if isinstance(scheme, Err):
-        return kind_of(scheme.error)
+        return refusal(scheme.error)
     kes = scheme.value
 
     def field(f: str) -> bytes:
@@ -112,7 +118,7 @@ def refusal_outcome(c: Json) -> str:
             verdict = kes.verify(field("verifyingKey"), period, field("message"), field("signature"))
             if isinstance(verdict, Ok):
                 return "accepted" if verdict.value else "rejected"
-            return kind_of(verdict.error)
+            return refusal(verdict.error)
         case "generate":
             return outcome(kes.generate(field("seed")))
         case "load":
@@ -124,11 +130,10 @@ def refusal_outcome(c: Json) -> str:
     raise AssertionError(msg)
 
 
-def test_kes_refusals_by_kind() -> None:
+def test_kes_refusals_whole() -> None:
     rows = KES["refusals"]
-    failures(rows, lambda c: differs(c["name"], "outcome", c["outcome"], refusal_outcome(c)))
-    assert len(rows) == 66
-    outcomes = {c["outcome"] for c in rows}
+    assert failures(rows, lambda c: differs(c["name"], "outcome", c["outcome"], refusal_outcome(c))) == 70
+    outcomes = {row_kind(c["outcome"]) for c in rows}
     assert {"accepted", "rejected", *get_args(kes_errors.KesErrorKind)} <= outcomes, "every outcome has a row"
 
 
@@ -144,9 +149,16 @@ def test_every_kes_period_verifies_and_nowhere_else() -> None:
             for other in (t for t in range(kes.total_periods) if t != p["period"]):
                 assert kes.verify(vk, other, message, sig) == Ok(False), f"other period {other}"
             assert kes.verify(vk, p["period"], message + b"\0", sig) == Ok(False), "another message"
-            assert isinstance(err(kes.verify(vk, kes.total_periods, message, sig), "past"), kes_errors.PeriodOutOfRange)
-            assert isinstance(err(kes.verify(vk[1:], p["period"], message, sig), "short key"), kes_errors.Malformed)
-            assert isinstance(err(kes.verify(vk, p["period"], message, sig[1:]), "short sig"), kes_errors.Malformed)
+            total = kes.total_periods
+            assert err(kes.verify(vk, total, message, sig), "past") == kes_errors.PeriodOutOfRange(
+                period=total, first=0, total=total
+            )
+            assert err(kes.verify(vk[1:], p["period"], message, sig), "short key") == kes_errors.Malformed(
+                reason=kes_malformed_reason.Width(subject="verifyingKey", expected=len(vk), actual=len(vk) - 1)
+            )
+            assert err(kes.verify(vk, p["period"], message, sig[1:]), "short sig") == kes_errors.Malformed(
+                reason=kes_malformed_reason.Width(subject="signature", expected=len(sig), actual=len(sig) - 1)
+            )
             count += 1
     assert count == 4 + 2 + 8 + 4
 
@@ -212,15 +224,15 @@ def build(p: Json) -> Ok[SigmaProposition] | Err[object]:
     raise AssertionError(msg)
 
 
-def sigma_outcome(r: Ok[bool] | Err[object]) -> str:
+def sigma_outcome(r: Ok[bool] | Err[object]) -> Json:
     match r:
         case Ok(v):
             return "accepted" if v else "rejected"
         case Err(e):
-            return kind_of(e)
+            return refusal(e)
 
 
-def run_sigma(file: str, outcomes: list[str]) -> None:
+def run_sigma(file: str, outcomes: list[Json]) -> None:
     cases = load(file)["cases"]
     assert len(cases) == len(outcomes) == 120, f"{file}: one outcome per case"
     tally = {"valid": 0, "wrong_length": 0}
@@ -254,12 +266,12 @@ def test_dilf4s_proofs() -> None:
     run_sigma("sigma_dilf4s_v1.json", SIGMA_REFUSALS["dilf4sCases"])
 
 
-def test_sigma_refusals_by_kind() -> None:
+def test_sigma_refusals_whole() -> None:
     def check(c: Json) -> Mismatch | None:
         prop = ok(cbor_decode(bytes.fromhex(c["proposition"])), c["name"])
         got = sigma_outcome(sigma_verify(prop, bytes.fromhex(c["proof"]), bytes.fromhex(c["message"])))
         return differs(c["name"], "outcome", c["outcome"], got)
 
-    assert failures(SIGMA_REFUSALS["cases"], check) == 20
-    outcomes = {c["outcome"] for c in SIGMA_REFUSALS["cases"]}
+    assert failures(SIGMA_REFUSALS["cases"], check) == 21
+    outcomes = {row_kind(c["outcome"]) for c in SIGMA_REFUSALS["cases"]}
     assert {"accepted", "rejected", *get_args(sigma_errors.SigmaErrorKind)} <= outcomes, "every outcome has a row"

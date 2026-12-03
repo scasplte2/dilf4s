@@ -4,16 +4,16 @@
 //! The tagged profile takes leaves as canonical values, committed by `commit(v)`, or as leaf hashes already computed.
 //! It never takes raw leaf bytes: only the RFC 6962 profile, for external logs, reads a leaf as its bytes.
 
-use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt;
 use core::marker::PhantomData;
 
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ModelError};
+use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::limits::MERKLE_MAX_TREE_INDEX as MAX_TREE_INDEX;
 use dilf4s_core::generated::merkle::{MerkleConsistency, MerkleInclusion};
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
+use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
 
 use crate::tag::{Tag, hex};
@@ -27,8 +27,12 @@ pub const EMPTY_TAG: &str = "dilf4s/merkle/empty/v1";
 
 /// Why a Merkle proof failed: generated from `shared/schemas/proofs-errors.cddl`, with the reference's and the
 /// TypeScript SDK's kinds and fields. `InvalidProof` and `RootMismatch` are a well-formed proof that proves something
-/// else; the other kinds are malformed input.
-pub use dilf4s_core::generated::proofs_errors::{MerkleError, MerkleErrorKind};
+/// else; the other kinds are malformed input. Each reason is typed: the rule a path breaks ([`MerkleProofReason`]), and
+/// what is malformed ([`MerkleEncodingReason`]): a proof's decoding, a digest by its subject, or a head's size.
+pub use dilf4s_core::generated::proofs_errors::{
+    MerkleDigestSubject, MerkleEncodingReason, MerkleError, MerkleErrorKind, MerkleHead, MerkleProofForm,
+    MerkleProofReason,
+};
 
 /// Whether a refusal is a verification failure (`false`) rather than malformed input.
 const fn is_invalid(e: &MerkleError) -> bool {
@@ -139,12 +143,19 @@ impl<H: Hasher> MerkleHashing<H> for Rfc6962<H> {
     }
 }
 
-fn encoding(reason: impl fmt::Display) -> MerkleError {
-    MerkleError::Encoding { reason: alloc::format!("{reason}") }
+/// A proof that does not decode or encode: `Encoding`, keeping the codec's refusal.
+fn undecodable(e: ModelError) -> MerkleError {
+    MerkleEncodingReason::from(DecodeRefusal::from(e)).into()
 }
 
+/// A digest of `H` from `bytes`, or `Encoding` naming `subject`, with the hash's refusal of its width.
+pub fn digest_of<H: Hasher>(bytes: &[u8], subject: MerkleDigestSubject) -> Result<Digest<H>, MerkleError> {
+    Digest::<H>::from_slice(bytes).map_err(|error| MerkleEncodingReason::InvalidDigest { subject, error }.into())
+}
+
+/// A proof's path: each element a digest of `H`, the first that is not refused by its index.
 fn digests<H: Hasher>(path: &[Vec<u8>]) -> Result<Vec<Digest<H>>, MerkleError> {
-    path.iter().map(|b| Digest::<H>::from_slice(b).map_err(encoding)).collect()
+    path.iter().enumerate().map(|(i, b)| digest_of(b, MerkleDigestSubject::Path { index: crate::index64(i) })).collect()
 }
 
 /// An audit path for leaf `index` of a tree of `size` leaves, `index < size`.
@@ -169,7 +180,8 @@ impl<H: Hasher> InclusionProof<H> {
     /// Decodes a `merkle-inclusion` value: the schema, digest lengths for `H`, and `index < size`. A value heavier than
     /// [`crate::MAX_PROOF_WEIGHT`] is `Encoding`, refused before it is decoded.
     pub fn from_value(value: &Value) -> Result<Self, MerkleError> {
-        let w = MerkleInclusion::from_value_within(value, crate::MAX_PROOF_WEIGHT).map_err(encoding)?;
+        let w = MerkleInclusion::from_value_within(value, crate::MAX_PROOF_WEIGHT)
+            .map_err(|f| undecodable(ModelError::Decode(f)))?;
         Self::new(w.index, w.size, digests(&w.path)?)
     }
 
@@ -181,7 +193,7 @@ impl<H: Hasher> InclusionProof<H> {
             path: self.path.iter().map(|d| d.as_bytes().to_vec()).collect(),
         }
         .to_value()
-        .map_err(encoding)
+        .map_err(|e| undecodable(ModelError::Canonical(e)))
     }
 
     /// The leaf index.
@@ -223,7 +235,8 @@ impl<H: Hasher> ConsistencyProof<H> {
     /// Decodes a `merkle-consistency` value: the schema, digest lengths for `H`, and `old <= new`. A value heavier
     /// than [`crate::MAX_PROOF_WEIGHT`] is `Encoding`, refused before it is decoded.
     pub fn from_value(value: &Value) -> Result<Self, MerkleError> {
-        let w = MerkleConsistency::from_value_within(value, crate::MAX_PROOF_WEIGHT).map_err(encoding)?;
+        let w = MerkleConsistency::from_value_within(value, crate::MAX_PROOF_WEIGHT)
+            .map_err(|f| undecodable(ModelError::Decode(f)))?;
         Self::new(w.old, w.new, digests(&w.path)?)
     }
 
@@ -235,7 +248,7 @@ impl<H: Hasher> ConsistencyProof<H> {
             path: self.path.iter().map(|d| d.as_bytes().to_vec()).collect(),
         }
         .to_value()
-        .map_err(encoding)
+        .map_err(|e| undecodable(ModelError::Canonical(e)))
     }
 
     /// The old size.
@@ -297,7 +310,7 @@ pub fn check_inclusion<H: Hasher, M: MerkleHashing<H>>(
     let mut r = leaf_hash.clone();
     for p in &proof.path {
         if s == 0 {
-            return Err(MerkleError::InvalidProof { reason: String::from("path is too long for the tree size") });
+            return Err(MerkleProofReason::PathTooLong { proof: MerkleProofForm::Inclusion }.into());
         }
         if f % 2 == 1 || f == s {
             r = profile.node_hash(p, &r);
@@ -309,7 +322,7 @@ pub fn check_inclusion<H: Hasher, M: MerkleHashing<H>>(
         s /= 2;
     }
     if s != 0 {
-        return Err(MerkleError::InvalidProof { reason: String::from("path is too short for the tree size") });
+        return Err(MerkleProofReason::PathTooShort { proof: MerkleProofForm::Inclusion }.into());
     }
     if &r == root { Ok(()) } else { Err(MerkleError::RootMismatch { expected: hex(root), computed: hex(&r) }) }
 }
@@ -339,20 +352,20 @@ pub fn check_consistency<H: Hasher, M: MerkleHashing<H>>(
         return if proof.path.is_empty() && *old_root == profile.empty_hash() {
             Ok(())
         } else {
-            Err(MerkleError::InvalidProof { reason: String::from("size 0 needs an empty proof and the empty root") })
+            Err(MerkleProofReason::EmptyOldTree.into())
         };
     }
     if m == n {
         return if proof.path.is_empty() && old_root == new_root {
             Ok(())
         } else {
-            Err(MerkleError::InvalidProof { reason: String::from("equal sizes need an empty proof and equal roots") })
+            Err(MerkleProofReason::EqualSizes.into())
         };
     }
     let mut path = proof.path.iter();
     let first = if m.is_power_of_two() { Some(old_root) } else { path.next() };
     let Some(first) = first else {
-        return Err(MerkleError::InvalidProof { reason: String::from("empty consistency path") });
+        return Err(MerkleProofReason::EmptyPath.into());
     };
     // shift while odd
     let (mut f, mut s) = (m.saturating_sub(1), n.saturating_sub(1));
@@ -364,7 +377,7 @@ pub fn check_consistency<H: Hasher, M: MerkleHashing<H>>(
     let mut sr = first.clone();
     for c in path {
         if s == 0 {
-            return Err(MerkleError::InvalidProof { reason: String::from("path is too long for the sizes") });
+            return Err(MerkleProofReason::PathTooLong { proof: MerkleProofForm::Consistency }.into());
         }
         if f % 2 == 1 || f == s {
             (f, s) = shift_until_odd_or_zero(f, s);
@@ -377,7 +390,7 @@ pub fn check_consistency<H: Hasher, M: MerkleHashing<H>>(
         s /= 2;
     }
     if s != 0 {
-        return Err(MerkleError::InvalidProof { reason: String::from("path is too short for the sizes") });
+        return Err(MerkleProofReason::PathTooShort { proof: MerkleProofForm::Consistency }.into());
     }
     if &fr != old_root {
         return Err(MerkleError::RootMismatch { expected: hex(old_root), computed: hex(&fr) });
@@ -417,24 +430,44 @@ pub struct TreeHead<H: Hasher> {
 }
 
 impl<H: Hasher> TreeHead<H> {
-    /// A head from its JLVM form `{"root": bytes, "size": n}`: exactly those keys, a digest of `H`, and a size in
-    /// `0..2^63`.
-    pub fn from_value(value: &Value) -> Result<Self, MerkleError> {
-        let Value::Map(m) = value else { return Err(encoding("a tree head is {root, size}")) };
-        if m.len() != 2 {
-            return Err(encoding("a tree head is {root, size}"));
-        }
-        let root = match m.get("root") {
-            Some(Value::Bytes(b)) => Digest::<H>::from_slice(b).map_err(encoding)?,
-            _ => return Err(encoding("head.root is a digest")),
+    /// A head from its JLVM form `{"root": bytes, "size": n}`, `head` naming which of a call's heads it is. Checked in
+    /// order: its shape (a map of exactly `root`, bytes, and `size`, an integer; `HeadShape` otherwise), its root's
+    /// width (`InvalidDigest`, the root as the head's: `Root`, `OldRoot` or `NewRoot`), then its size's range
+    /// (`HeadSize`, by the size's sign and bit length).
+    pub fn from_value(value: &Value, head: MerkleHead) -> Result<Self, MerkleError> {
+        let shape = || MerkleError::from(MerkleEncodingReason::HeadShape { head });
+        let Value::Map(m) = value else { return Err(shape()) };
+        let (2, Some(Value::Bytes(root)), Some(Value::Int(size))) = (m.len(), m.get("root"), m.get("size")) else {
+            return Err(shape());
         };
-        let size = match m.get("size") {
-            Some(Value::Int(n)) => n.to_i64().and_then(|v| u64::try_from(v).ok()),
-            _ => None,
-        }
-        .ok_or_else(|| encoding("head.size is a tree size"))?;
+        let root = digest_of::<H>(root, head_root(head))?;
+        let size = tree_size(head, size)?;
         Ok(Self { root, size })
     }
+}
+
+/// The subject a head's root is refused as: `merkle_verify`'s head's is the call's root, `merkle_consistency_verify`'s
+/// heads' the old and new roots.
+pub const fn head_root(head: MerkleHead) -> MerkleDigestSubject {
+    match head {
+        MerkleHead::Head => MerkleDigestSubject::Root,
+        MerkleHead::OldHead => MerkleDigestSubject::OldRoot,
+        MerkleHead::NewHead => MerkleDigestSubject::NewRoot,
+    }
+}
+
+/// A head's size, if it is in the tree-index range (`0..=2^63 - 1`); otherwise `Encoding` naming the head, by the size's
+/// sign and the bit length of its magnitude.
+pub fn tree_size(head: MerkleHead, size: &BigInt) -> Result<u64, MerkleError> {
+    size.to_u64().filter(|n| *n <= MAX_TREE_INDEX).ok_or_else(|| {
+        let (negative, bits) = (size.sign() == Sign::Minus, size.magnitude().bits());
+        MerkleEncodingReason::HeadSize { head, negative, bits }.into()
+    })
+}
+
+/// A head's size outside the tree-index range (`0..=2^63 - 1`): `Encoding`, naming the head, by the size's bit length.
+fn head_size(head: MerkleHead, size: u64) -> Result<(), MerkleError> {
+    tree_size(head, &BigInt::from(size)).map(drop)
 }
 
 /// `merkle_verify [head, leaf, proof]`: the leaf (a value for the tagged profile, bytes for RFC 6962) is at the
@@ -448,9 +481,7 @@ pub fn merkle_verify<H: Hasher, M: MerkleHashing<H>>(
     proof: &Value,
 ) -> Result<bool, MerkleError> {
     // the head first, as every SDK checks it: a size past the tree-index range (2^63 - 1) is malformed
-    if i64::try_from(head.size).is_err() {
-        return Err(encoding("head.size is a tree size"));
-    }
+    head_size(MerkleHead::Head, head.size)?;
     if !crate::claims_within([profile.leaf_weight(leaf)]) {
         return Err(MerkleError::TooLarge { limit: crate::MAX_PROOF_WEIGHT });
     }
@@ -470,12 +501,8 @@ pub fn merkle_consistency_verify<H: Hasher, M: MerkleHashing<H>>(
     proof: &Value,
 ) -> Result<bool, MerkleError> {
     // the heads first (cheap checks first, conformance.md): a size past the tree-index range (2^63 - 1) is malformed
-    if i64::try_from(old.size).is_err() {
-        return Err(encoding("oldHead.size is a tree size"));
-    }
-    if i64::try_from(new.size).is_err() {
-        return Err(encoding("newHead.size is a tree size"));
-    }
+    head_size(MerkleHead::OldHead, old.size)?;
+    head_size(MerkleHead::NewHead, new.size)?;
     let p = ConsistencyProof::<H>::from_value(proof)?;
     if p.old_size != old.size || p.new_size != new.size {
         return Ok(false);

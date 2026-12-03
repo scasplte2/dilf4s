@@ -5,7 +5,13 @@ import java.util.{Optional, OptionalLong}
 import scala.jdk.CollectionConverters._
 
 import xyz.kd5ujc.core.canonical._
-import xyz.kd5ujc.dilf4s.error.{CanonicalError => JCanonical, Preview => JPreview, SchemaReason => JReason}
+import xyz.kd5ujc.dilf4s.error.{
+  CanonicalError => JCanonical,
+  PathSegment => JPathSegment,
+  Preview => JPreview,
+  ProfilePattern => JProfilePattern,
+  SchemaReason => JReason
+}
 
 import weaver.FunSuite
 
@@ -31,19 +37,19 @@ object CanonicalErrorAdapterSuite extends FunSuite {
       SchemaReason.ArrayLength(9, 1, Some(4)) -> new JReason.ArrayLength(9, 1, OptionalLong.of(4)),
       SchemaReason.ScaleBound(-1, 10000)      -> new JReason.ScaleBound(-1, 10000),
       SchemaReason.PatternMismatch(TextPattern.Hex, Preview.of("Z")) -> new JReason.PatternMismatch(
-        JReason.ProfilePattern.HEX,
+        JProfilePattern.HEX,
         new JPreview("Z", 1, false)
       ),
       SchemaReason.PatternMismatch(TextPattern.Hex0x, Preview.of("Z")) -> new JReason.PatternMismatch(
-        JReason.ProfilePattern.HEX0X,
+        JProfilePattern.HEX0X,
         new JPreview("Z", 1, false)
       ),
       SchemaReason.PatternMismatch(TextPattern.Decimal, Preview.of("Z")) -> new JReason.PatternMismatch(
-        JReason.ProfilePattern.DECIMAL,
+        JProfilePattern.DECIMAL,
         new JPreview("Z", 1, false)
       ),
       SchemaReason.PatternMismatch(TextPattern.StateKey, Preview.of("Z")) -> new JReason.PatternMismatch(
-        JReason.ProfilePattern.STATE_KEY,
+        JProfilePattern.STATE_KEY,
         new JPreview("Z", 1, false)
       ),
       SchemaReason.JsonDecoderRefusal(
@@ -52,7 +58,7 @@ object CanonicalErrorAdapterSuite extends FunSuite {
       ) -> new JReason.JsonDecoderRefusal(
         new JReason.JsonDecoderReason.WrongType(new JPreview("Int", 3, false), JReason.JsonKind.STRING),
         new JReason.JsonDecoderPath.Path(
-          java.util.List.of(new JReason.PathSegment.Key(new JPreview("n", 1, false)), new JReason.PathSegment.Index(2)),
+          java.util.List.of(new JPathSegment.Key(new JPreview("n", 1, false)), new JPathSegment.Index(2)),
           2
         )
       ),
@@ -81,7 +87,7 @@ object CanonicalErrorAdapterSuite extends FunSuite {
   test("a decoder path keeps its first 16 segments and the whole depth") {
     val path = JsonDecoderPath.of((0 until 20).map(i => JsonPathSegment.Index(i.toLong)))
     expect.same(
-      new JReason.JsonDecoderPath.Path((0 until 16).map(i => new JReason.PathSegment.Index(i.toLong): JReason.PathSegment).asJava, 20),
+      new JReason.JsonDecoderPath.Path((0 until 16).map(i => new JPathSegment.Index(i.toLong): JPathSegment).asJava, 20),
       Errors.jsonDecoderPath(Some(path))
     )
   }

@@ -1,11 +1,14 @@
 package xyz.kd5ujc.crypto.vrf
 
+import xyz.kd5ujc.core.canonical.WireProjection
 import xyz.kd5ujc.models.crypto_errors.VrfErrorKind
+import xyz.kd5ujc.models.{crypto_errors => wire}
 
 /**
  * A VRF refusal (docs/specs/vrf.md section 3). `Malformed` is a wrong length (the input is not a key, proof or seed of
  * the suite at all); `HashToCurveFailed` is hashing to the curve finding no point (for TAI, probability about 2^-256).
- * Its kind is generated from `shared/schemas/crypto-errors.cddl`; [[message]] renders it for presentation only.
+ * Its kind is generated from `shared/schemas/crypto-errors.cddl`, and it projects onto its generated wire view
+ * ([[VrfError.wireProjection]]); [[message]] renders it for presentation only.
  */
 enum VrfError {
   case Malformed(subject: VrfError.Subject, expected: Long, actual: Long)
@@ -50,6 +53,14 @@ object VrfError {
       case Proof(suite)      => s"${suite.label} proof"
       case Seed              => "VRF seed"
     }
+
+    /** What the length belongs to on the wire: the suite is the caller's argument, never named there. */
+    def view: wire.VrfSubject = this match {
+      case SigningKey(_) => wire.VrfSubject.SigningKey
+      case PublicKey(_)  => wire.VrfSubject.PublicKey
+      case Proof(_)      => wire.VrfSubject.Proof
+      case Seed          => wire.VrfSubject.Seed
+    }
   }
 
   enum HashToCurveReason {
@@ -68,5 +79,24 @@ object VrfError {
       case Elligator2NoPoint => "Elligator 2 produced no point"
       case PointDecode(_)    => "the point's encoding did not decode"
     }
+
+    /** The closed tag on the wire; a decoder's failure stays here, as the native cause. */
+    def view: wire.VrfHashToCurveReason = this match {
+      case CountersExhausted => wire.VrfHashToCurveReason.CountersExhausted
+      case Elligator2NoPoint => wire.VrfHashToCurveReason.Elligator2NoPoint
+      case PointDecode(_)    => wire.VrfHashToCurveReason.PointDecode
+    }
+  }
+
+  /** The wire view of a refusal: what a vector pins (conformance.md section 6). */
+  given wireProjection: WireProjection[VrfError, wire.VrfError] = {
+    case Malformed(subject, expected, actual) => wire.VrfError.Malformed(subject.view, expected, actual)
+    case InvalidPublicKey                     => wire.VrfError.InvalidPublicKey
+    case SmallOrderPublicKey                  => wire.VrfError.SmallOrderPublicKey
+    case InvalidGamma                         => wire.VrfError.InvalidGamma
+    case NonCanonicalScalar                   => wire.VrfError.NonCanonicalScalar
+    case ChallengeMismatch                    => wire.VrfError.ChallengeMismatch
+    case KeyMismatch                          => wire.VrfError.KeyMismatch
+    case HashToCurveFailed(reason)            => wire.VrfError.HashToCurveFailed(reason.view)
   }
 }

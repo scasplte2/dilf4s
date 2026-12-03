@@ -136,6 +136,8 @@ macro_rules! modules {
     };
 }
 
+// the base's modules, then proofs' and store's (L3), then crypto's (L2b), then the codec families' (L1): no module is
+// numbered, so an appended one needs nothing else
 modules! {
     Result => "dilf4s._result",
     Preview => "dilf4s._preview",
@@ -143,17 +145,6 @@ modules! {
     Canonical => "dilf4s.errors.canonical",
     NumberBound => "dilf4s.errors.number_bound",
     UnsupportedItem => "dilf4s.errors.unsupported_item",
-    SchemaReason => "dilf4s.errors.schema_reason",
-    IntegerBound => "dilf4s.errors.integer_bound",
-    JsonDecoderReason => "dilf4s.errors.json_decoder_reason",
-    JsonDecoderPath => "dilf4s.errors.json_decoder_path",
-    PathSegment => "dilf4s.errors.path_segment",
-    DecodeReason => "dilf4s.errors.decode_reason",
-    DecodeRefusal => "dilf4s.errors.decode_refusal",
-    Encode => "dilf4s.errors.encode",
-    Render => "dilf4s.errors.render",
-    Number => "dilf4s.errors.number",
-    Build => "dilf4s.errors.build",
     StateKey => "dilf4s.errors.state_key",
     Hash => "dilf4s.errors.hash",
     Crypto => "dilf4s.errors.crypto",
@@ -172,6 +163,44 @@ modules! {
     Jlvm => "dilf4s.errors.jlvm",
     JlvmCryptoCause => "dilf4s.errors.jlvm_crypto_cause",
     ProofTypes => "dilf4s._proof_types",
+    MerkleProofReason => "dilf4s.errors.merkle_proof_reason",
+    MerkleEncodingReason => "dilf4s.errors.merkle_encoding_reason",
+    MerkleDigestSubject => "dilf4s.errors.merkle_digest_subject",
+    TrieKeyReason => "dilf4s.errors.trie_key_reason",
+    TrieKeyMode => "dilf4s.errors.trie_key_mode",
+    TrieProofReason => "dilf4s.errors.trie_proof_reason",
+    TrieEncodingReason => "dilf4s.errors.trie_encoding_reason",
+    TrieDigestSubject => "dilf4s.errors.trie_digest_subject",
+    PoseidonEncodingReason => "dilf4s.errors.poseidon_encoding_reason",
+    PoseidonElementSubject => "dilf4s.errors.poseidon_element_subject",
+    TrustedRoot => "dilf4s.errors.trusted_root",
+    VersionRefusal => "dilf4s.errors.version_refusal",
+    VtProofQuery => "dilf4s.errors.vt_proof_query",
+    VtMalformedReason => "dilf4s.errors.vt_malformed_reason",
+    VtSnapshotRefusal => "dilf4s.errors.vt_snapshot_refusal",
+    VtLimitSubject => "dilf4s.errors.vt_limit_subject",
+    StoreEncodingReason => "dilf4s.errors.store_encoding_reason",
+    StoreCorruptionReason => "dilf4s.errors.store_corruption_reason",
+    StoreConfigReason => "dilf4s.errors.store_config_reason",
+    DecodeRefusal => "dilf4s.errors.decode_refusal",
+    DecodeReason => "dilf4s.errors.decode_reason",
+    PathSegment => "dilf4s.errors.path_segment",
+    IntegerBound => "dilf4s.errors.integer_bound",
+    KesMalformedReason => "dilf4s.errors.kes_malformed_reason",
+    KesInconsistency => "dilf4s.errors.kes_inconsistency",
+    SigmaPropositionReason => "dilf4s.errors.sigma_proposition_reason",
+    GroupDecodeReason => "dilf4s.errors.group_decode_reason",
+    ZkMalformedReason => "dilf4s.errors.zk_malformed_reason",
+    ZkPointReason => "dilf4s.errors.zk_point_reason",
+    Groth16MalformedReason => "dilf4s.errors.groth16_malformed_reason",
+    Groth16InvalidReason => "dilf4s.errors.groth16_invalid_reason",
+    SchemaReason => "dilf4s.errors.schema_reason",
+    JsonDecoderReason => "dilf4s.errors.json_decoder_reason",
+    JsonDecoderPath => "dilf4s.errors.json_decoder_path",
+    Encode => "dilf4s.errors.encode",
+    Render => "dilf4s.errors.render",
+    Number => "dilf4s.errors.number",
+    Build => "dilf4s.errors.build",
 }
 
 static OK: PyOnceLock<Py<PyType>> = PyOnceLock::new();
@@ -506,6 +535,12 @@ pub(crate) fn gas_limit_arg<'py>(
 /// An int from 0 to 2**64 - 1, else a `TypeMismatch` (`uint64`).
 pub(crate) fn u64_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<u64, Fail<'py>> {
     int(obj).and_then(|n| n.extract::<u64>().ok()).ok_or_else(|| at.refused(HostType::Uint64))
+}
+
+/// An int from -2**63 to 2**63 - 1, else a `TypeMismatch` (`int64`): for an argument the callee refuses by its value,
+/// as the reference's `Long` is (a KES period).
+pub(crate) fn i64_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<i64, Fail<'py>> {
+    int(obj).and_then(|n| n.extract::<i64>().ok()).ok_or_else(|| at.refused(HostType::Int64))
 }
 
 /// An int from 0 to 2**32 - 1, else a `TypeMismatch` (`uint32`).

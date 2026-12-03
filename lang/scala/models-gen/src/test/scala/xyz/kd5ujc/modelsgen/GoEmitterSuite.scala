@@ -41,7 +41,7 @@ object GoEmitterSuite extends SimpleIOSuite {
   test("committed Go models match shared/schemas") {
     generated.flatMap { g =>
       compare(g.go, GoEmitter.DefaultRoot, SdkSources.Regenerate).map(
-        _.and(expect.same(32, g.go.size))
+        _.and(expect.same(33, g.go.size))
       )
     }
   }
@@ -74,6 +74,7 @@ object GoEmitterSuite extends SimpleIOSuite {
     "jlvm-errors",
     "store-errors",
     "proofs-errors",
+    "bloom-errors",
     "limits"
   )
 

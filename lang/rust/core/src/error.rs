@@ -82,6 +82,15 @@ impl DecodeFailure {
     }
 }
 
+impl From<DecodeFailure> for DecodeRefusal {
+    /// [`DecodeFailure::wire`], moving the reason and the path's first segments.
+    fn from(failure: DecodeFailure) -> Self {
+        let depth = size(failure.path.len());
+        let path = failure.path.into_iter().take(crate::codec::MAX_WIRE_PATH).collect();
+        DecodeRefusal::Decode { reason: failure.reason, path, depth }
+    }
+}
+
 impl fmt::Display for DecodeFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.path.is_empty() {

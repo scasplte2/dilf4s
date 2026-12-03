@@ -485,6 +485,47 @@ func DecodeVtHeadKat(v core.Value) (VtHeadKat, error) {
 	return VtHeadKat{Version: f0, Vkey: f1, StateRoot: f2, HistoryRoot: f3, Cbor: f4, Root: f5}, nil
 }
 
+// VtInvalidVersion is `vt-invalid-version` (shared/schemas/versioned-trie-vectors.cddl).
+//
+// A version asked that the version key refuses, and why (normative: the whole refusal).
+type VtInvalidVersion struct {
+	// Reason is the `reason` entry.
+	Reason proofserrors.VersionRefusal
+}
+
+// EncodeVtInvalidVersion is the canonical value of x, encoded at at.
+func EncodeVtInvalidVersion(x VtInvalidVersion, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeLiteralText("InvalidVersion", inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := proofserrors.EncodeVersionRefusal(x.Reason, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+}
+
+// DecodeVtInvalidVersion is the VtInvalidVersion of v.
+func DecodeVtInvalidVersion(v core.Value) (VtInvalidVersion, error) {
+	f, err := core.RecordFields(v, "kind", "reason")
+	if err != nil {
+		return VtInvalidVersion{}, err
+	}
+	if _, err := core.Required(f, "kind", core.LiteralText("InvalidVersion")); err != nil {
+		return VtInvalidVersion{}, err
+	}
+	f1, err := core.Required(f, "reason", proofserrors.DecodeVersionRefusal)
+	if err != nil {
+		return VtInvalidVersion{}, err
+	}
+	return VtInvalidVersion{Reason: f1}, nil
+}
+
 // VtKind is `vt-kind` (shared/schemas/versioned-trie-vectors.cddl).
 type VtKind string
 
@@ -1171,7 +1212,7 @@ func DecodeVtVersionCheck(v core.Value) (VtVersionCheck, error) {
 	return core.DecodeTextChoice(v, VtVersionCheck.Valid)
 }
 
-// VtVersionError is `vt-version-error` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtVersionNotIncreasing and VtUnknownVersion, each held by value (a pointer to one is no alternative).
+// VtVersionError is `vt-version-error` (shared/schemas/versioned-trie-vectors.cddl): a choice of VtVersionNotIncreasing, VtUnknownVersion and VtInvalidVersion, each held by value (a pointer to one is no alternative).
 type VtVersionError interface {
 	isVtVersionError()
 }
@@ -1179,6 +1220,8 @@ type VtVersionError interface {
 func (VtVersionNotIncreasing) isVtVersionError() {}
 
 func (VtUnknownVersion) isVtVersionError() {}
+
+func (VtInvalidVersion) isVtVersionError() {}
 
 // EncodeVtVersionError is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
@@ -1188,13 +1231,15 @@ func EncodeVtVersionError(x VtVersionError, at core.Encoding) (core.Value, error
 		return EncodeVtVersionNotIncreasing(alt, at)
 	case VtUnknownVersion:
 		return EncodeVtUnknownVersion(alt, at)
+	case VtInvalidVersion:
+		return EncodeVtInvalidVersion(alt, at)
 	}
 	return core.Value{}, core.NoAlternative("VtVersionError")
 }
 
 // DecodeVtVersionError is the alternative of VtVersionError that v is: a record by its keys, a text by itself.
 func DecodeVtVersionError(v core.Value) (VtVersionError, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"head", "kind", "next"}, Allowed: []string{"head", "kind", "next"}}, {Required: []string{"kind", "version"}, Allowed: []string{"kind", "version"}}}, []string{})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"head", "kind", "next"}, Allowed: []string{"head", "kind", "next"}}, {Required: []string{"kind", "version"}, Allowed: []string{"kind", "version"}}, {Required: []string{"kind", "reason"}, Allowed: []string{"kind", "reason"}}}, []string{})
 	if err != nil {
 		return nil, err
 	}
@@ -1205,8 +1250,14 @@ func DecodeVtVersionError(v core.Value) (VtVersionError, error) {
 			return nil, err
 		}
 		return rec, nil
-	default:
+	case 1:
 		rec, err := DecodeVtUnknownVersion(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		rec, err := DecodeVtInvalidVersion(v)
 		if err != nil {
 			return nil, err
 		}
@@ -1221,7 +1272,9 @@ func DecodeVtVersionError(v core.Value) (VtVersionError, error) {
 // are the default key's (below 2^63); at any other width they are the bytes version key's, whose version is its key.
 // "replica" applies "deltas" (each the hex of a canonical versioned-trie-delta) in order to an empty replica;
 // "historical" decodes "proof" (a versioned-trie-proof) and verifies the state at the version keyed "at" against
-// "root". Every proof and delta is SHA-256.
+// "root": under the bytes key the version is "at" itself, given to the verifier as it is, so a version of another width
+// reaches the verifier, which refuses it (InvalidVersion) before it binds the proof to the root (conformance.md section
+// 5, stage 1). Every proof and delta is SHA-256.
 type VtVersionErrorCase struct {
 	// Name is the `name` entry.
 	Name string

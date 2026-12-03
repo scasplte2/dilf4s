@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { cbor, models, Value } from "@kd5ujc/dilf4s-core";
+import { cbor, models, Preview, Value } from "@kd5ujc/dilf4s-core";
 
 import { trie, versioned } from "../src/index.js";
 import { bytesValue, expectErr, expectOk, hexOf, int } from "./vectors.js";
@@ -26,8 +26,13 @@ const headed = (budget: versioned.SnapshotBudget): versioned.SnapshotReader<bigi
   expectOk(expectOk(versioned.SnapshotReader.start(profile, head, budget), "reader").feed({ kind: "head", head }), "head");
 const feedAll = (budget: versioned.SnapshotBudget): versioned.SnapshotReader<bigint> =>
   expectOk(expectOk(headed(budget).feed(stateChunk), "state").feed(historyChunk), "history");
-const exceeded = (resource: versioned.SnapshotResource, limit: number, reached: bigint): versioned.SnapshotBudgetExceeded =>
-  ({ kind: "TooLarge", what: resource === "items" ? "a snapshot's items" : "a snapshot's bytes", resource, limit, reached });
+const exceeded = (resource: versioned.SnapshotResource, limit: number, reached: bigint): versioned.SnapshotBudgetExceeded => ({
+  kind: "TooLarge",
+  subject: { kind: "SnapshotTotal", resource },
+  limit,
+  reached,
+});
+const snapshotRefusal = (refusal: models.proofsErrors.VtSnapshotRefusal): versioned.VersionedTrieError => ({ kind: "Malformed", reason: { kind: "Snapshot", refusal } });
 
 const wire = (chunk: models.versionedTrie.VersionedTrieSnapshotChunk): Uint8Array =>
   expectOk(cbor.encode(expectOk(models.versionedTrie.VersionedTrieSnapshotChunk.encode(chunk), "encode chunk")), "encode CBOR");
@@ -63,7 +68,7 @@ describe("snapshot reader budget", () => {
     expect(expectErr(reader.feed({ kind: "history", versions: [history[1]] }), "last version")).toEqual(error);
     expect(expectErr(versioned.Replica.fromSnapshot(profile, head, snapshot, budget), "whole snapshot")).toEqual(error);
     expect(expectErr(versioned.Replica.restore(profile, head, [wireHead, wireState, wireHistory([history[0]]), wireHistory([history[1]])], budget), "wire restore")).toEqual(error);
-    expect(expectErr(reader.finish(), "refused history must not advance the reader")).toEqual({ kind: "Malformed", reason: "snapshot: it ends before the head version" });
+    expect(expectErr(reader.finish(), "refused history must not advance the reader")).toEqual(snapshotRefusal({ kind: "IncompleteHistory" }));
   });
 
   it("retains neither items nor bytes from a refused chunk and can accept a replacement", () => {
@@ -78,16 +83,22 @@ describe("snapshot reader budget", () => {
 
   it("checks the count, item budget, and chunk rules before the byte budget", () => {
     const zero = headed({ items: 0, bytes: 0 });
-    expect(expectErr(zero.feed({ kind: "state", entries: [] }), "empty chunk")).toEqual({ kind: "Malformed", reason: "snapshot: a state chunk holds 1..1024 items, not 0" });
+    expect(expectErr(zero.feed({ kind: "state", entries: [] }), "empty chunk")).toEqual(snapshotRefusal({ kind: "ChunkSize", part: "state", actual: 0, maximum: versioned.MAX_CHUNK_ENTRIES }));
+    expect(expectErr(zero.feed({ kind: "history", versions: [] }), "empty history chunk")).toEqual(snapshotRefusal({ kind: "ChunkSize", part: "history", actual: 0, maximum: versioned.MAX_CHUNK_ENTRIES }));
     const withNull = { kind: "state", entries: [[entries[0][0], Value.null]] } as const;
     expect(expectErr(zero.feed(withNull), "item budget before null")).toEqual(exceeded("items", 0, 1n));
     const noBytes = headed({ items: exact.items, bytes: 0 });
-    expect(expectErr(noBytes.feed(withNull), "null before byte budget")).toEqual({ kind: "Malformed", reason: "snapshot: a is null" });
-    expect(expectErr(noBytes.feed({ kind: "state", entries: [entries[1], entries[0]] }), "key order before byte budget")).toEqual({ kind: "Malformed", reason: "snapshot: key 61 does not follow 626262" });
-    expect(expectErr(noBytes.feed({ kind: "history", versions: [[3n, head.stateRoot]] }), "version after head before byte budget")).toEqual({ kind: "Malformed", reason: "snapshot: version 0003 is after the head" });
-    expect(expectErr(noBytes.feed({ kind: "history", versions: [[head.version, profile.hashing.empty]] }), "head state root before byte budget")).toEqual({ kind: "Malformed", reason: "snapshot: the head version has another state root" });
+    expect(expectErr(noBytes.feed(withNull), "null before byte budget")).toEqual(snapshotRefusal({ kind: "NullValue", key: Preview.of("a") }));
+    // keys named by previews of their hex
+    expect(expectErr(noBytes.feed({ kind: "state", entries: [entries[1], entries[0]] }), "key order before byte budget")).toEqual(snapshotRefusal({ kind: "KeysOutOfOrder", previous: Preview.of("626262"), next: Preview.of("61") }));
+    expect(expectErr(noBytes.feed({ kind: "history", versions: [[3n, head.stateRoot]] }), "version after head before byte budget")).toEqual(snapshotRefusal({ kind: "VersionAfterHead", version: "0003" }));
+    expect(expectErr(noBytes.feed({ kind: "history", versions: [[head.version, profile.hashing.empty]] }), "head state root before byte budget")).toEqual(snapshotRefusal({ kind: "WrongHeadStateRoot" }));
+    expect(expectErr(noBytes.feed({ kind: "history", versions: [[2n, head.stateRoot], [1n, profile.hashing.empty]] }), "versions out of order")).toEqual(snapshotRefusal({ kind: "VersionsOutOfOrder", previous: "0002", next: "0001" }));
+    const width = (actual: number): models.hashErrors.HashError => ({ kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual });
+    // a caller's history entry with a state root of another width, before the byte total
+    expect(expectErr(noBytes.feed({ kind: "history", versions: [[1n, Uint8Array.of(0)]] }), "a history entry's state root")).toEqual({ kind: "Malformed", reason: { kind: "InvalidDigest", subject: "stateRoot", error: width(1) } });
     // a root of the wrong size is refused as the wire decodes it, before the item total, as Rust and Scala refuse it
-    expect(expectErr(zero.feedBytes(wireHistory([[1n, Uint8Array.of(0)]])), "digest width before wire item budget")).toEqual({ kind: "Malformed", reason: "a digest is 32 bytes, got 1" });
+    expect(expectErr(zero.feedBytes(wireHistory([[1n, Uint8Array.of(0)]])), "digest width before wire item budget")).toEqual({ kind: "Malformed", reason: { kind: "InvalidDigest", subject: "encoded", error: width(1) } });
     expect(expectErr(zero.feedBytes(wireHistory([[1n, head.stateRoot]])), "wire item budget")).toEqual(exceeded("items", 0, 1n));
   });
 
@@ -145,10 +156,10 @@ describe("snapshot reader budget", () => {
       expect(Reflect.ownKeys(reader)).toEqual(["profile"]);
       expect(Reflect.ownKeys(Object.getPrototypeOf(reader) as object).filter((k) => k !== "constructor")).toEqual(["trusted", "feedBytes", "feed", "finish"]);
     }
-    expect(expectErr(done.finish(), "wrong state at finish")).toEqual({ kind: "RootMismatch", component: "state", expected: hexOf(head.stateRoot), computed: hexOf(stateRoot(wrongState)) });
+    expect(expectErr(done.finish(), "wrong state at finish")).toEqual({ kind: "RootMismatch", component: "state", expected: { kind: "Digest", hex: hexOf(head.stateRoot) }, computed: hexOf(stateRoot(wrongState)) });
     const wrongHistory = [[history[0][0], head.stateRoot], history[1]] as const;
     const first = expectOk(headed(exact).feed(stateChunk), "correct state");
     const last = expectOk(first.feed({ kind: "history", versions: wrongHistory }), "history with the correct head entry");
-    expect(expectErr(last.finish(), "wrong history at finish")).toEqual({ kind: "RootMismatch", component: "history", expected: hexOf(head.historyRoot), computed: hexOf(historyRoot(wrongHistory)) });
+    expect(expectErr(last.finish(), "wrong history at finish")).toEqual({ kind: "RootMismatch", component: "history", expected: { kind: "Digest", hex: hexOf(head.historyRoot) }, computed: hexOf(historyRoot(wrongHistory)) });
   });
 });

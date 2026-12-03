@@ -156,10 +156,12 @@ final class GoEmitter(
             codec(n.goType, s"${c(n.goCodec)}{Lo: $lo, Hi: $hi}")
           }
           .asRight
-      case FieldType.SizedBytes(lo, hi) if lo == hi   => Go(s"[$lo]byte", s"encodeBytes$lo", s"decodeBytes$lo").asRight
-      case FieldType.SizedBytes(lo, hi)               => codec("[]byte", s"${c("SizedBytes")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
-      case FieldType.SizedText(lo, hi)                => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
-      case FieldType.Matching(p)                      => codec("string", s"${c("Matching")}{Pattern: ${c(patternName(p))}}").asRight
+      case FieldType.SizedBytes(lo, hi) if lo == hi => Go(s"[$lo]byte", s"encodeBytes$lo", s"decodeBytes$lo").asRight
+      case FieldType.SizedBytes(lo, hi)             => codec("[]byte", s"${c("SizedBytes")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
+      case FieldType.SizedText(lo, hi)              => codec("string", s"${c("SizedText")}{Lo: $lo, Hi: ${bound(hi)}}").asRight
+      case FieldType.Matching(p, None)              => codec("string", s"${c("Matching")}{Pattern: ${c(patternName(p))}}").asRight
+      case FieldType.Matching(p, Some((lo, hi))) =>
+        codec("string", s"${c("SizedMatching")}{Pattern: ${c(patternName(p))}, Lo: $lo, Hi: ${bound(hi)}}").asRight
       case FieldType.LitInt(_) | FieldType.LitText(_) => Go("", "", "", Storage.Literal).asRight
       // an error's field: the core's Preview, decoded only as PreviewOf could have built it
       case FieldType.Preview => Go(c("Preview"), c("EncodePreview"), c("DecodePreview")).asRight
@@ -1005,6 +1007,7 @@ object GoEmitter {
     "RationalOf",
     "Req",
     "Required",
+    "SizedMatching",
     "Some",
     "StagedBytes",
     "StartHash",

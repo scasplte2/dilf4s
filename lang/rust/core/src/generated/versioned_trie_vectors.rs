@@ -234,6 +234,32 @@ impl c::Model for VtHeadKat {
     }
 }
 
+/// `vt-invalid-version` (`shared/schemas/versioned-trie-vectors.cddl`).
+///
+/// A version asked that the version key refuses, and why (normative: the whole refusal).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtInvalidVersion {
+    /// The `reason` entry.
+    pub reason: super::proofs_errors::VersionRefusal,
+}
+
+impl c::Model for VtInvalidVersion {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("kind", &c::LiteralText("InvalidVersion"), &(), inner)?,
+            c::field("reason", &c::ModelOf::<super::proofs_errors::VersionRefusal>::NEW, &self.reason, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["kind", "reason"])?;
+        fields.required("kind", &c::LiteralText("InvalidVersion"))?;
+        let f1 = fields.required("reason", &c::ModelOf::<super::proofs_errors::VersionRefusal>::NEW)?;
+        Ok(Self { reason: f1 })
+    }
+}
+
 /// `vt-kind` (`shared/schemas/versioned-trie-vectors.cddl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VtKind {
@@ -706,6 +732,8 @@ pub enum VtVersionError {
     VtVersionNotIncreasing(VtVersionNotIncreasing),
     /// A [`VtUnknownVersion`].
     VtUnknownVersion(VtUnknownVersion),
+    /// A [`VtInvalidVersion`].
+    VtInvalidVersion(VtInvalidVersion),
 }
 
 impl c::Model for VtVersionError {
@@ -713,13 +741,15 @@ impl c::Model for VtVersionError {
         match self {
             Self::VtVersionNotIncreasing(a) => c::Model::to_value_at(a, depth),
             Self::VtUnknownVersion(a) => c::Model::to_value_at(a, depth),
+            Self::VtInvalidVersion(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[(&["head", "kind", "next"], &["head", "kind", "next"]), (&["kind", "version"], &["kind", "version"])], &[])? {
+        match c::select_alternative(value, &[(&["head", "kind", "next"], &["head", "kind", "next"]), (&["kind", "version"], &["kind", "version"]), (&["kind", "reason"], &["kind", "reason"])], &[])? {
             0 => <VtVersionNotIncreasing as c::Model>::from_value(value).map(Self::VtVersionNotIncreasing),
-            _ => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
+            1 => <VtUnknownVersion as c::Model>::from_value(value).map(Self::VtUnknownVersion),
+            _ => <VtInvalidVersion as c::Model>::from_value(value).map(Self::VtInvalidVersion),
         }
     }
 }
@@ -731,7 +761,9 @@ impl c::Model for VtVersionError {
 /// are the default key's (below 2^63); at any other width they are the bytes version key's, whose version is its key.
 /// "replica" applies "deltas" (each the hex of a canonical versioned-trie-delta) in order to an empty replica;
 /// "historical" decodes "proof" (a versioned-trie-proof) and verifies the state at the version keyed "at" against
-/// "root". Every proof and delta is SHA-256.
+/// "root": under the bytes key the version is "at" itself, given to the verifier as it is, so a version of another width
+/// reaches the verifier, which refuses it (InvalidVersion) before it binds the proof to the root (conformance.md section
+/// 5, stage 1). Every proof and delta is SHA-256.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VtVersionErrorCase {
     /// The `name` entry.

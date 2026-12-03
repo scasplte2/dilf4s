@@ -7,7 +7,12 @@ import cats.effect.IO
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, DecodeFailure}
-import xyz.kd5ujc.dilf4s.error.{CanonicalError => JCanonical, Preview => JPreview, SchemaReason => JReason}
+import xyz.kd5ujc.dilf4s.error.{
+  CanonicalError => JCanonical,
+  Preview => JPreview,
+  ProfilePattern => JProfilePattern,
+  SchemaReason => JReason
+}
 import xyz.kd5ujc.models.versioned_trie.StateKey
 import xyz.kd5ujc.models.versioned_trie_vectors.{VersionedTrieVectors, VtSchemaOutcome, VtSchemaRefusal}
 import xyz.kd5ujc.models.{codec_errors => wire}
@@ -24,11 +29,11 @@ object StateKeySchemaSuite extends SimpleIOSuite {
 
   final case class ReadFailure(cause: CanonicalError | DecodeFailure) extends RuntimeException(cause.toString)
 
-  private def pattern(p: wire.ProfilePattern): JReason.ProfilePattern = p match {
-    case wire.ProfilePattern.Hex      => JReason.ProfilePattern.HEX
-    case wire.ProfilePattern.Hex0x    => JReason.ProfilePattern.HEX0X
-    case wire.ProfilePattern.Decimal  => JReason.ProfilePattern.DECIMAL
-    case wire.ProfilePattern.StateKey => JReason.ProfilePattern.STATE_KEY
+  private def pattern(p: wire.ProfilePattern): JProfilePattern = p match {
+    case wire.ProfilePattern.Hex      => JProfilePattern.HEX
+    case wire.ProfilePattern.Hex0x    => JProfilePattern.HEX0X
+    case wire.ProfilePattern.Decimal  => JProfilePattern.DECIMAL
+    case wire.ProfilePattern.StateKey => JProfilePattern.STATE_KEY
   }
 
   /** The Java record a row's error names: a state key is refused by its pattern alone. */

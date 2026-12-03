@@ -420,7 +420,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
           )
           .and(
             expect.same(
-              Left(TrieError.InvalidProof(TrieError.ProofReason.LeafSegment(1L, fixed2))),
+              Left(TrieError.InvalidProof(TrieError.ProofReason.LeafEnd(17L, fixed2))),
               TrieProofs.verify(fixed2, t.root, flipped).map(_ => ())
             )
           )
@@ -505,7 +505,7 @@ object TrieSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(heavy, refused(ProofNode.PBranch(huge, Some(value(3)), Some(stub), None), variable4)))
       .and(
         expect.same(
-          Left(TrieError.InvalidProof(TrieError.ProofReason.BranchSegment(16L, fixed2))),
+          Left(TrieError.InvalidProof(TrieError.ProofReason.BranchDepth(16L, fixed2))),
           refused(ProofNode.PBranch(BitVector.low(16), None, Some(stub), Some(stub)), fixed2)
         )
       )

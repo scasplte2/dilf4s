@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 
+from dilf4s.errors import merkle_encoding_reason, merkle_proof_reason
+
 MerkleErrorKind: TypeAlias = Literal[
     "IndexOutOfRange",
     "InvalidSizes",
@@ -55,10 +57,10 @@ class InvalidProof:
     """A path of the wrong length for its sizes, or an empty-tree case that does not hold.
 
     Attributes:
-        reason: Why.
+        reason: Which rule of RFC 9162 section 2.1 the proof breaks.
     """
 
-    reason: str
+    reason: merkle_proof_reason.MerkleProofReason
     kind: Literal["InvalidProof"] = field(default="InvalidProof", init=False)
 
 
@@ -68,8 +70,8 @@ class RootMismatch:
     """The recomputed root differs from the trusted one.
 
     Attributes:
-        expected: The trusted root, hex.
-        computed: The recomputed root, hex.
+        expected: The trusted root.
+        computed: The recomputed root.
     """
 
     expected: str
@@ -80,13 +82,13 @@ class RootMismatch:
 @final
 @dataclass(frozen=True, slots=True)
 class Encoding:
-    """A proof or head whose encoding does not decode.
+    """A proof, digest or head that is malformed.
 
     Attributes:
-        reason: Why.
+        reason: What is malformed.
     """
 
-    reason: str
+    reason: merkle_encoding_reason.MerkleEncodingReason
     kind: Literal["Encoding"] = field(default="Encoding", init=False)
 
 

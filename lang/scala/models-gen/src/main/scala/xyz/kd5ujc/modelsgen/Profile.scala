@@ -50,8 +50,11 @@ enum FieldType {
   /** Text of `lo` to `hi` UTF-8 bytes; `hi == Int.MaxValue` is unbounded. */
   case SizedText(lo: scala.Int, hi: scala.Int)
 
-  /** Text matching the whole of one of [[Profile.Patterns]]. */
-  case Matching(pattern: String)
+  /**
+   * Text matching the whole of one of [[Profile.Patterns]]; with `size`, also of `lo` to `hi` UTF-8 bytes (`hi ==
+   * Int.MaxValue` is unbounded), checked first: a pattern bounds a text's alphabet, a size its length.
+   */
+  case Matching(pattern: String, size: Option[(scala.Int, scala.Int)] = None)
   case LitInt(value: scala.Int)
   case LitText(value: String)
   case Ref(target: QName)
@@ -156,10 +159,10 @@ final class Profile(val schema: Schema) {
       }
     case RT.LitInt(v) if v >= Int.MinValue && v <= Int.MaxValue => FieldType.LitInt(v.toInt).asRight
     case RT.LitText(v)                                          => FieldType.LitText(v).asRight
-    case RT.MatchingText(pattern) =>
+    case RT.MatchingText(pattern, size) =>
       Either.cond(
         Profile.Patterns.contains(pattern),
-        FieldType.Matching(pattern),
+        FieldType.Matching(pattern, size),
         outside(
           rule,
           ProfileRefusal.UnsupportedPattern(pattern)
@@ -312,7 +315,7 @@ final class Profile(val schema: Schema) {
    */
   private def errorField(rule: QName, t: FieldType, seen: Set[QName]): Either[GenError, Unit] = t match {
     case FieldType.Uint | FieldType.Int | FieldType.Nint | FieldType.Text | FieldType.Bool => ().asRight
-    case FieldType.IntRange(_, _) | FieldType.SizedText(_, _) | FieldType.Matching(_)      => ().asRight
+    case FieldType.IntRange(_, _) | FieldType.SizedText(_, _) | FieldType.Matching(_, _)   => ().asRight
     case FieldType.Preview                                                                 => ().asRight
     case FieldType.Vec(element, _, Some(_))                                                => errorField(rule, element, seen)
     case FieldType.Vec(_, _, None)   => outside(rule, ProfileRefusal.UnboundedErrorArray).asLeft

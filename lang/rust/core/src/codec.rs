@@ -125,6 +125,16 @@ impl ModelError {
     }
 }
 
+impl From<ModelError> for DecodeRefusal {
+    /// [`ModelError::wire`], moving the refusal.
+    fn from(e: ModelError) -> Self {
+        match e {
+            ModelError::Canonical(cause) => DecodeRefusal::Canonical { cause },
+            ModelError::Decode(failure) => failure.into(),
+        }
+    }
+}
+
 impl fmt::Display for ModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -526,6 +536,30 @@ impl Codec for Matching {
             })),
             other => Err(expected(ValueKind::Text, other)),
         }
+    }
+}
+
+/// Text of `lo` to `hi` UTF-8 bytes matching `pattern` (`(text .size (lo..hi)) .regexp "pattern"`): the size first,
+/// so a text past it is refused by its length before the pattern reads it.
+#[derive(Clone, Copy, Debug)]
+pub struct SizedMatching {
+    /// The pattern.
+    pub pattern: TextPattern,
+    /// The least length in bytes.
+    pub lo: usize,
+    /// The greatest length in bytes, if bounded.
+    pub hi: Option<usize>,
+}
+
+impl Codec for SizedMatching {
+    type Target = String;
+    fn encode(&self, value: &String) -> Result<Value, CanonicalError> {
+        SizedText { lo: self.lo, hi: self.hi }.encode(value)?;
+        Matching(self.pattern).encode(value)
+    }
+    fn decode(&self, value: &Value) -> Result<String, DecodeFailure> {
+        SizedText { lo: self.lo, hi: self.hi }.decode(value)?;
+        Matching(self.pattern).decode(value)
     }
 }
 

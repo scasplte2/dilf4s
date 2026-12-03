@@ -195,7 +195,7 @@ object TrieVectors {
       refusedByDecoder("unfinished-branch", variable1, arrayOf(records(both).dropRight(1)), EncodingReason.UnfinishedBranches),
       // what the mode decides is refused at verification, against the root the records hash to
       refusedByMode("fixed-leaf-too-short", fixed2, PLeaf(BitVector.low(8), v0), ProofReason.LeafEnd(8L, fixed2)),
-      refusedByMode("fixed-leaf-too-long", fixed1, PLeaf(BitVector.low(16), v0), ProofReason.LeafSegment(16L, fixed1)),
+      refusedByMode("fixed-leaf-too-long", fixed1, PLeaf(BitVector.low(16), v0), ProofReason.LeafEnd(16L, fixed1)),
       refusedByMode(
         "fixed-branch-value",
         fixed1,
@@ -206,10 +206,10 @@ object TrieVectors {
         "fixed-branch-too-deep",
         fixed1,
         PBranch(BitVector.low(8), None, Some(leaf7), Some(leaf7)),
-        ProofReason.BranchSegment(8L, fixed1)
+        ProofReason.BranchDepth(8L, fixed1)
       ),
       refusedByMode("variable-leaf-unaligned", variable1, PLeaf(BitVector.low(4), v0), ProofReason.LeafEnd(4L, variable1)),
-      refusedByMode("variable-leaf-too-long", variable1, PLeaf(BitVector.low(16), v0), ProofReason.LeafSegment(16L, variable1)),
+      refusedByMode("variable-leaf-too-long", variable1, PLeaf(BitVector.low(16), v0), ProofReason.LeafEnd(16L, variable1)),
       refusedByMode(
         "variable-branch-value-unaligned",
         variable1,

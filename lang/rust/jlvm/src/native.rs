@@ -92,7 +92,7 @@ fn bit_length(n: &BigInt) -> u64 {
 }
 
 fn fail(e: impl Failure) -> CryptoFailure {
-    CryptoFailure::Refused(e.cause())
+    CryptoFailure::of(e.cause())
 }
 
 /// The native backend. It holds what is decoded once: SP1's Groth16 verifying key, and the Merkle and trie hashings.
@@ -193,7 +193,7 @@ impl CryptoBackend for Native {
         // the Poseidon tree's Position, by the index's bit length, as the reference's PoseidonMerkleProof.from gives it
         let depth_bits = u64::try_from(depth).unwrap_or(u64::MAX);
         if index.sign() == Sign::Minus || index.bits() > depth_bits {
-            return Err(CryptoFailure::Refused(CryptoCause::PoseidonMerkle {
+            return Err(CryptoFailure::of(CryptoCause::PoseidonMerkle {
                 error: pmt::PoseidonMerkleError::Position { position_bits: bit_length(index), depth: depth_bits },
             }));
         }

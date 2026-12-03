@@ -1,5 +1,5 @@
 // Groth16 and SP1's wrapper (zk.md section 2) against zk_v1.json, as the Rust SDK's zk tests run them: every sp1Groth16
-// row gives the row's verdict or refusal kind. Then what the rows leave implicit: the key's checks, the general verifier
+// row gives the row's verdict or whole refusal. Then what the rows leave implicit: the key's checks, the general verifier
 // on the rows' own proofs, the reference's refusal order where two refusals meet, and what is not of its type.
 import { runInNewContext } from "node:vm";
 
@@ -17,9 +17,23 @@ const vectors = loadVectors("zk_v1.json", models.zkVectors.ZkVectors);
 const rows = vectors.sp1Groth16;
 
 type Got = { ok: true; value: undefined } | { ok: false; error: { kind: string } };
+/** A refusal's kind, or `verified`: for what is not of its type (a `TypeMismatch`, whose reason is core's) and for verdicts. */
 const outcome = (r: Got): string => (r.ok ? "verified" : r.error.kind);
-/** A refusal's reason: not normative, but it names which check refused, so a test can pin their order. */
-const reasonOf = (r: Result<unknown, zk.groth16.Groth16Error | TypeMismatch>): string | undefined => (r.ok || r.error.kind === "TypeMismatch" || !("reason" in r.error) ? undefined : r.error.reason);
+/** A call's outcome as a vector row holds it: `verified`, or the whole refusal. */
+const rowOutcome = (r: Result<unknown, zk.groth16.Groth16Error | TypeMismatch>): models.zkVectors.ZkGroth16Result | { readonly error: unknown } =>
+  r.ok ? "verified" : { error: r.error };
+/** The whole refusal, which names the check that refused, so a test can pin their order. */
+const refusalOf = (r: Result<unknown, zk.groth16.Groth16Error | TypeMismatch>): zk.groth16.Groth16Error | TypeMismatch | undefined => (r.ok ? undefined : r.error);
+const malformed = (reason: models.cryptoErrors.Groth16MalformedReason): zk.groth16.Groth16Error => ({ kind: "Malformed", reason });
+const invalidProof = (reason: models.cryptoErrors.Groth16InvalidReason): zk.groth16.Groth16Error => ({ kind: "InvalidProof", reason });
+const width = (subject: models.cryptoErrors.Groth16Subject, expected: number, actual: number, index?: number) =>
+  malformed(index === undefined ? { kind: "Width", subject, expected, actual } : { kind: "Width", subject, index, expected, actual });
+const inputCount = (expected: number, actual: number) => malformed({ kind: "InputCount", expected, actual });
+const notInField = (index: number) => invalidProof({ kind: "InputNotInField", index });
+const curve = (reason: models.cryptoErrors.ZkMalformedReason) => malformed({ kind: "Curve", reason });
+const curvePoint = (reason: models.cryptoErrors.ZkPointReason) => invalidProof({ kind: "Curve", reason });
+/** A row's refusal kind, or `verified`. */
+const rowKind = (r: models.zkVectors.ZkGroth16Result): string => (typeof r === "string" ? r : r.error.kind);
 
 const P = bn254.fields.Fp.ORDER;
 const R = bn254.fields.Fr.ORDER;
@@ -53,7 +67,7 @@ describe("zk_v1.json sp1Groth16", { timeout: 120_000 }, () => {
   it("every row, under a key built once", () => {
     expect(rows).toHaveLength(18);
     expect(vk.publicInputs).toBe(5);
-    for (const c of rows) expect(outcome(sp1.verifyWith(vk, bytes(c.programVKey), bytes(c.publicValues), bytes(c.proofBytes))), c.name).toBe(c.result);
+    for (const c of rows) expect(rowOutcome(sp1.verifyWith(vk, bytes(c.programVKey), bytes(c.publicValues), bytes(c.proofBytes))), c.name).toEqual(c.result);
   });
 
   it("sp1.verify builds its own key", () => {
@@ -64,7 +78,7 @@ describe("zk_v1.json sp1Groth16", { timeout: 120_000 }, () => {
     const shape = models.cryptoErrors.Groth16ErrorKind.shape;
     const kinds = shape.kind === "union" ? shape.texts : [];
     expect(kinds).toEqual(["Malformed", "InvalidProof", "PairingCheckFailed", "Rejected"]);
-    for (const k of kinds) expect(rows.some((c) => c.result === k), `a row with ${k}`).toBe(true);
+    for (const k of kinds) expect(rows.some((c) => rowKind(c.result) === k), `a row with ${k}`).toBe(true);
     expect(rows.some((c) => c.result === "verified")).toBe(true);
   });
 
@@ -80,24 +94,25 @@ describe("zk_v1.json sp1Groth16", { timeout: 120_000 }, () => {
 
 describe("groth16.verify", { timeout: 120_000 }, () => {
   it("verifies each row's proof for SP1's public inputs, and refuses as the SP1 rows do", () => {
-    for (const c of rows.filter((r) => r.result === "verified" || r.result === "PairingCheckFailed" || r.result === "InvalidProof")) {
+    for (const c of rows.filter((r) => ["verified", "PairingCheckFailed", "InvalidProof"].includes(rowKind(r.result)))) {
       if (bytes(c.programVKey).length !== 32 || bytes(c.proofBytes).length !== 356) continue;
       const { proof, inputs } = general(c);
-      expect(outcome(groth16.verify(vk, proof, inputs)), c.name).toBe(c.result);
+      expect(rowOutcome(groth16.verify(vk, proof, inputs)), c.name).toEqual(c.result);
     }
   });
 
   it("each input must be in [0, r), and there must be one per IC point after IC_0", () => {
     const { proof, inputs } = general(premium);
     const [x0, x1, x2, x3] = inputs as [bigint, bigint, bigint, bigint, bigint];
-    expect(outcome(groth16.verify(vk, proof, [R, x1, x2, x3, 0n]))).toBe("InvalidProof");
-    expect(outcome(groth16.verify(vk, proof, [-1n, x1, x2, x3, 0n]))).toBe("InvalidProof");
-    expect(groth16.verify(vk, proof, [x0, x1, x2, x3])).toMatchObject({ ok: false, error: { kind: "Malformed", reason: "expected 5 public inputs, got 4" } });
-    expect(outcome(groth16.verify(vk, proof, [...inputs, 0n]))).toBe("Malformed");
+    expect(refusalOf(groth16.verify(vk, proof, [R, x1, x2, x3, 0n]))).toEqual(notInField(0));
+    expect(refusalOf(groth16.verify(vk, proof, [-1n, x1, x2, x3, 0n]))).toEqual(notInField(0));
+    expect(refusalOf(groth16.verify(vk, proof, [x0, x1, x2, x3, R]))).toEqual(notInField(4));
+    expect(refusalOf(groth16.verify(vk, proof, [x0, x1, x2, x3]))).toEqual(inputCount(5, 4));
+    expect(refusalOf(groth16.verify(vk, proof, [...inputs, 0n]))).toEqual(inputCount(5, 6));
     // the count is refused from the length, before any input is read
     const reads: PropertyKey[] = [];
     const counting = new Proxy([1n, 2n, 3n], { get: (t, k, r) => (reads.push(k), Reflect.get(t, k, r) as unknown) });
-    expect(outcome(groth16.verify(vk, proof, counting))).toBe("Malformed");
+    expect(refusalOf(groth16.verify(vk, proof, counting))).toEqual(inputCount(5, 3));
     expect(reads).toEqual(["length"]);
   });
 
@@ -108,17 +123,19 @@ describe("groth16.verify", { timeout: 120_000 }, () => {
     const cNonCanonical = patched(proof, 192, bytes(be32(P)));
     const aAtP = patched(proof, 0, bytes(be32(P)));
     // the proof's width, then the identities, then A's coordinates, all before the inputs
-    expect(reasonOf(groth16.verify(vk, proof.subarray(1), [1n]))).toBe("a proof is 256 bytes, got 255");
-    expect(outcome(groth16.verify(vk, patched(proof, 0, ZERO64), [R]))).toBe("InvalidProof");
-    expect(reasonOf(groth16.verify(vk, patched(patched(proof, 0, ZERO64), 64, bytes(be32(P))), inputs))).toBe("A is the identity");
-    expect(reasonOf(groth16.verify(vk, aAtP, [1n]))).toBe("A.x is not a canonical field element");
+    const aIdentity = invalidProof({ kind: "Identity", point: "a" });
+    expect(refusalOf(groth16.verify(vk, proof.subarray(1), [1n]))).toEqual(width("proof", 256, 255));
+    expect(refusalOf(groth16.verify(vk, patched(proof, 0, ZERO64), [R]))).toEqual(aIdentity);
+    expect(refusalOf(groth16.verify(vk, patched(patched(proof, 0, ZERO64), 64, bytes(be32(P))), inputs))).toEqual(aIdentity);
+    expect(refusalOf(groth16.verify(vk, aAtP, [1n]))).toEqual(malformed({ kind: "NonCanonical", coordinate: "aX" }));
+    expect(refusalOf(groth16.verify(vk, patched(proof, 32, bytes(be32(P))), [1n]))).toEqual(malformed({ kind: "NonCanonical", coordinate: "aY" }));
     // the inputs before any point is decoded: an input not in Fr before a malformed B
-    expect(outcome(groth16.verify(vk, bNonCanonical, [R, ...inputs.slice(1)]))).toBe("InvalidProof");
+    expect(refusalOf(groth16.verify(vk, bNonCanonical, [R, ...inputs.slice(1)]))).toEqual(notInField(0));
     // -A, then B, then C: A off the curve before a malformed B, a malformed B before a malformed C
-    expect(outcome(groth16.verify(vk, patched(offCurve, 64, bytes(be32(P))), inputs))).toBe("InvalidProof");
-    expect(outcome(groth16.verify(vk, bNonCanonical, inputs))).toBe("Malformed");
-    expect(reasonOf(groth16.verify(vk, patched(bNonCanonical, 192, bytes(be32(P))), inputs))).toBe("G2 x.imag is not a canonical field element");
-    expect(reasonOf(groth16.verify(vk, cNonCanonical, inputs))).toBe("G1 x is not a canonical field element");
+    expect(refusalOf(groth16.verify(vk, patched(offCurve, 64, bytes(be32(P))), inputs))).toEqual(curvePoint({ kind: "NotOnCurve", group: "g1" }));
+    expect(refusalOf(groth16.verify(vk, bNonCanonical, inputs))).toEqual(curve({ kind: "NonCanonical", coordinate: "g2XImag" }));
+    expect(refusalOf(groth16.verify(vk, patched(bNonCanonical, 192, bytes(be32(P))), inputs))).toEqual(curve({ kind: "NonCanonical", coordinate: "g2XImag" }));
+    expect(refusalOf(groth16.verify(vk, cNonCanonical, inputs))).toEqual(curve({ kind: "NonCanonical", coordinate: "g1X" }));
   });
 
   it("a proof is bytes, a key one this module built, the inputs an array of bigints: else a TypeMismatch", () => {
@@ -143,7 +160,7 @@ describe("groth16.verify", { timeout: 120_000 }, () => {
         return 256;
       }
     }
-    expect(outcome(groth16.verify(vk, new Liar(proof.subarray(1)), inputs)), "255 bytes claiming 256").toBe("Malformed");
+    expect(refusalOf(groth16.verify(vk, new Liar(proof.subarray(1)), inputs)), "255 bytes claiming 256").toEqual(width("proof", 256, 255));
     expect(outcome(groth16.verify(vk, new Liar(proof), inputs))).toBe("verified");
     const foreign = runInNewContext(`Uint8Array.of(${[...proof].join(",")})`) as Uint8Array;
     expect(outcome(groth16.verify(vk, foreign, inputs))).toBe("verified");
@@ -171,32 +188,34 @@ describe("groth16.VerifyingKey", { timeout: 120_000 }, () => {
     const key = expectOk(groth16.VerifyingKey.of(G1, G2, G2, G2, [G1, G1]), "a key of finite points");
     expect(key.publicInputs).toBe(1);
     expect(Object.isFrozen(key)).toBe(true);
-    const cases: readonly (readonly [string, Uint8Array, Uint8Array, Uint8Array, Uint8Array, Uint8Array[]])[] = [
-      ["alpha", ZERO64, G2, G2, G2, [G1, G1]],
-      ["beta", G1, ZERO128, G2, G2, [G1, G1]],
-      ["gamma", G1, G2, ZERO128, G2, [G1, G1]],
-      ["delta", G1, G2, G2, ZERO128, [G1, G1]],
-      ["IC_0", G1, G2, G2, G2, [ZERO64, G1]],
-      ["an IC point", G1, G2, G2, G2, [G1, ZERO64]],
+    type KeyIdentity = Extract<models.cryptoErrors.Groth16MalformedReason, { readonly kind: "KeyIdentity" }>;
+    const cases: readonly (readonly [KeyIdentity, Uint8Array, Uint8Array, Uint8Array, Uint8Array, Uint8Array[]])[] = [
+      [{ kind: "KeyIdentity", point: "alpha" }, ZERO64, G2, G2, G2, [G1, G1]],
+      [{ kind: "KeyIdentity", point: "beta" }, G1, ZERO128, G2, G2, [G1, G1]],
+      [{ kind: "KeyIdentity", point: "gamma" }, G1, G2, ZERO128, G2, [G1, G1]],
+      [{ kind: "KeyIdentity", point: "delta" }, G1, G2, G2, ZERO128, [G1, G1]],
+      [{ kind: "KeyIdentity", point: "ic", index: 0 }, G1, G2, G2, G2, [ZERO64, G1]],
+      [{ kind: "KeyIdentity", point: "ic", index: 1 }, G1, G2, G2, G2, [G1, ZERO64]],
     ];
-    for (const [role, a, b, g, d, ic] of cases) {
-      expect(groth16.VerifyingKey.of(a, b, g, d, ic), role).toEqual({ ok: false, error: { kind: "Malformed", reason: `the key's ${role} is the identity` } });
+    for (const [reason, a, b, g, d, ic] of cases) {
+      expect(groth16.VerifyingKey.of(a, b, g, d, ic), JSON.stringify(reason)).toEqual({ ok: false, error: malformed(reason) });
     }
     // the key that would accept A = P, B = Q, C = P for every input: alpha, beta, gamma and IC all the identity
-    expect(outcome(groth16.VerifyingKey.of(ZERO64, ZERO128, ZERO128, G2, [ZERO64, ZERO64]) as never)).toBe("Malformed");
+    expect(refusalOf(groth16.VerifyingKey.of(ZERO64, ZERO128, ZERO128, G2, [ZERO64, ZERO64]))).toEqual(malformed({ kind: "KeyIdentity", point: "alpha" }));
   });
 
   it("IC holds IC_0, checked first; a wrong width or a non-canonical coordinate is Malformed, a point off the curve or outside the subgroup InvalidProof", () => {
-    expect(groth16.VerifyingKey.of(ZERO64, G2, G2, G2, [])).toEqual({ ok: false, error: { kind: "Malformed", reason: "IC needs IC_0" } });
-    expect(outcome(groth16.VerifyingKey.of(G1.subarray(1), G2, G2, G2, [G1]) as never)).toBe("Malformed");
-    expect(outcome(groth16.VerifyingKey.of(G1, G2, G2, G2, [new Uint8Array(65)]) as never)).toBe("Malformed");
-    expect(outcome(groth16.VerifyingKey.of(bytes(be32(P) + be32(2n)), G2, G2, G2, [G1]) as never)).toBe("Malformed");
-    expect(outcome(groth16.VerifyingKey.of(bytes(be32(1n) + be32(3n)), G2, G2, G2, [G1]) as never)).toBe("InvalidProof");
+    expect(groth16.VerifyingKey.of(ZERO64, G2, G2, G2, [])).toEqual({ ok: false, error: malformed({ kind: "EmptyIc" }) });
+    expect(refusalOf(groth16.VerifyingKey.of(G1.subarray(1), G2, G2, G2, [G1]))).toEqual(width("alpha", 64, 63));
+    expect(refusalOf(groth16.VerifyingKey.of(G1, G2, G2, G2, [new Uint8Array(65)]))).toEqual(width("ic", 64, 65, 0));
+    expect(refusalOf(groth16.VerifyingKey.of(G1, G2, G2, G2, [G1, G1, new Uint8Array(63)]))).toEqual(width("ic", 64, 63, 2));
+    expect(refusalOf(groth16.VerifyingKey.of(bytes(be32(P) + be32(2n)), G2, G2, G2, [G1]))).toEqual(curve({ kind: "NonCanonical", coordinate: "g1X" }));
+    expect(refusalOf(groth16.VerifyingKey.of(bytes(be32(1n) + be32(3n)), G2, G2, G2, [G1]))).toEqual(curvePoint({ kind: "NotOnCurve", group: "g1" }));
     // a point on the twist outside the order-r subgroup (zk_v1.json's "B outside the subgroup" row's B)
     const outside = rows.find((c) => c.name === "B outside the subgroup");
     if (outside === undefined) throw new Error("the row");
     const b = bytes(outside.proofBytes).subarray(164, 292);
-    expect(outcome(groth16.VerifyingKey.of(G1, b, G2, G2, [G1]) as never)).toBe("InvalidProof");
+    expect(refusalOf(groth16.VerifyingKey.of(G1, b, G2, G2, [G1]))).toEqual(curvePoint({ kind: "NotInSubgroup" }));
   });
 
   it("what is not bytes, or an array of bytes, is a TypeMismatch", () => {
@@ -213,17 +232,18 @@ describe("groth16.VerifyingKey", { timeout: 120_000 }, () => {
 describe("sp1", { timeout: 120_000 }, () => {
   it("the widths, then the selector, the exit code and the VK root, before the proof", () => {
     const [key, values, framed] = [bytes(premium.programVKey), bytes(premium.publicValues), bytes(premium.proofBytes)];
-    expect(reasonOf(sp1.verifyWith(vk, new Uint8Array(33), values, framed.subarray(1)))).toBe("programVKey must be 32 bytes, got 33");
-    expect(reasonOf(sp1.verifyWith(vk, key, values, new Uint8Array(357)))).toBe("proofBytes must be 356 bytes, got 357");
+    const rejected = (framing: models.cryptoErrors.Groth16Framing): zk.groth16.Groth16Error => ({ kind: "Rejected", framing });
+    expect(refusalOf(sp1.verifyWith(vk, new Uint8Array(33), values, framed.subarray(1)))).toEqual(width("programVKey", 32, 33));
+    expect(refusalOf(sp1.verifyWith(vk, key, values, new Uint8Array(357)))).toEqual(width("proofBytes", 356, 357));
     const noSelector = patched(framed, 0, new Uint8Array(4));
-    expect(reasonOf(sp1.verifyWith(vk, key, values, patched(noSelector, 4, Uint8Array.of(1))))).toBe("wrong verifier selector");
-    expect(reasonOf(sp1.verifyWith(vk, key, values, patched(patched(framed, 4, Uint8Array.of(1)), 36, new Uint8Array(32))))).toBe("non-zero exit code");
-    expect(reasonOf(sp1.verifyWith(vk, key, values, patched(patched(framed, 36, new Uint8Array(32)), 100, ZERO64)))).toBe("wrong VK root");
+    expect(refusalOf(sp1.verifyWith(vk, key, values, patched(noSelector, 4, Uint8Array.of(1))))).toEqual(rejected("selector"));
+    expect(refusalOf(sp1.verifyWith(vk, key, values, patched(patched(framed, 4, Uint8Array.of(1)), 36, new Uint8Array(32))))).toEqual(rejected("exitCode"));
+    expect(refusalOf(sp1.verifyWith(vk, key, values, patched(patched(framed, 36, new Uint8Array(32)), 100, ZERO64)))).toEqual(rejected("vkRoot"));
     // a framing that passes, then the proof: a nonce not in Fr is the proof's InvalidProof
-    expect(outcome(sp1.verifyWith(vk, key, values, patched(framed, 68, bytes(be32(R)))))).toBe("InvalidProof");
+    expect(refusalOf(sp1.verifyWith(vk, key, values, patched(framed, 68, bytes(be32(R)))))).toEqual(notInField(4));
     // under a key of another number of inputs, SP1's five are the wrong number
     const other = expectOk(groth16.VerifyingKey.of(G1, G2, G2, G2, [G1, G1]), "a one-input key");
-    expect(reasonOf(sp1.verifyWith(other, key, values, framed))).toBe("expected 1 public inputs, got 5");
+    expect(refusalOf(sp1.verifyWith(other, key, values, framed))).toEqual(inputCount(1, 5));
   });
 
   it("what is not bytes, or a key, is a TypeMismatch", () => {

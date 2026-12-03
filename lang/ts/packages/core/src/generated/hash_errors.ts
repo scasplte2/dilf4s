@@ -3,6 +3,17 @@ import * as c from "../codec.js";
 import type { Preview } from "../preview.js";
 
 /**
+ * `digest-hex` (`shared/schemas/hash-errors.cddl`).
+ *
+ * A digest as a refusal names it: its full lowercase hex, never truncated and with no `0x`. A digest is at most 64
+ * bytes, the widest output of `hash-algorithm` (SHA-512, SHA3-512, BLAKE2b-512), and a digest of another width is
+ * refused before a refusal names it (conformance.md section 5, "Decoding order"), so this is at most 128 characters.
+ */
+export type DigestHex = string;
+
+export const DigestHex: c.Codec<DigestHex> = c.sizedMatching("([0-9a-f]{2})*", 0, 128);
+
+/**
  * `expansion-refusal` (`shared/schemas/hash-errors.cddl`).
  *
  * Why `expand_message_xmd` (RFC 9380 section 5.3.1) is refused, checked in this order: "emptyDst" (the domain

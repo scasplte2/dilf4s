@@ -184,16 +184,17 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
       expect(vrf.verifyBytes(bad(null), bad(null), proved.proof.bytes), `${vrf.name}: neither key nor alpha`).toStrictEqual(notBytes(0));
       for (const decode of [vrf.signingKey, vrf.verifyingKey, vrf.proof, vrf.fromSeed]) expect(decode(bad(null)), `${vrf.name}: a decoder's bytes`).toStrictEqual(notBytes(0));
       // an oversized key or proof is refused by its length (never copied whole first); a well-sized one still verifies
-      expect(expectErr(vrf.verifyBytes(kp.verifying.bytes, empty, new Uint8Array(8 << 20)), "an 8 MiB proof").kind).toBe("Malformed");
-      expect(expectErr(vrf.verifyBytes(new Uint8Array(1 << 20), empty, proved.proof.bytes), "a 1 MiB key").kind).toBe("Malformed");
+      const malformed = (subject: "proof" | "publicKey", expected: number, actual: number) => ({ ok: false, error: { kind: "Malformed", subject, expected, actual } });
+      expect(vrf.verifyBytes(kp.verifying.bytes, empty, new Uint8Array(8 << 20)), "an 8 MiB proof").toEqual(malformed("proof", 80, 8 << 20));
+      expect(vrf.verifyBytes(new Uint8Array(1 << 20), empty, proved.proof.bytes), "a 1 MiB key").toEqual(malformed("publicKey", 32, 1 << 20));
       expect(vrf.verifyBytes(kp.verifying.bytes, empty, proved.proof.bytes).ok, "the well-sized pair").toBe(true);
       // both lengths wrong: the proof's is refused first, whether it is short, or past its bound, and the key's past its bound
       const hugeKey = new Uint8Array(new SharedArrayBuffer(1 << 20));
       for (const [name, proof] of [["a 79-byte proof", new Uint8Array(79)], ["an 81-byte proof", new Uint8Array(81)], ["an 8 MiB proof", new Uint8Array(8 << 20)]] as const) {
-        expect(vrf.verifyBytes(hugeKey, empty, proof), `${vrf.name}: ${name} with a 1 MiB key`).toMatchObject({ ok: false, error: { kind: "Malformed", what: `${vrf.name} proof` } });
-        expect(vrf.verifyBytes(new Uint8Array(31), empty, proof), `${vrf.name}: ${name} with a 31-byte key`).toMatchObject({ ok: false, error: { kind: "Malformed", what: `${vrf.name} proof` } });
+        expect(vrf.verifyBytes(hugeKey, empty, proof), `${vrf.name}: ${name} with a 1 MiB key`).toEqual(malformed("proof", 80, proof.length));
+        expect(vrf.verifyBytes(new Uint8Array(31), empty, proof), `${vrf.name}: ${name} with a 31-byte key`).toEqual(malformed("proof", 80, proof.length));
       }
-      expect(vrf.verifyBytes(hugeKey, empty, proved.proof.bytes), `${vrf.name}: a good proof with a 1 MiB key`).toMatchObject({ ok: false, error: { kind: "Malformed", what: `${vrf.name} public key` } });
+      expect(vrf.verifyBytes(hugeKey, empty, proved.proof.bytes), `${vrf.name}: a good proof with a 1 MiB key`).toEqual(malformed("publicKey", 32, 1 << 20));
       expect(vrf.verify(kp.verifying, empty, bad({ suite: vrf.name, bytes: proved.proof.bytes }))).toStrictEqual(mismatch("vrfProof", 2));
       expect(vrf.verify(bad({ scheme: vrf.name, bytes: kp.verifying.bytes }), empty, proved.proof), "fake key").toStrictEqual(mismatch("verifyingKey", 0));
       expect(vrf.publicKey(bad({ bytes: seed }))).toStrictEqual(mismatch("signingKey", 0));
@@ -227,24 +228,30 @@ describe("a message that is not bytes is a TypeMismatch, never read as empty and
         // the scheme's form takes the key first: its message is argument 1
         expect((scheme as { sign(k: unknown, m: unknown): unknown }).sign(key, bad(m)), label(m)).toStrictEqual(notBytes(1));
       }
-      expect(scheme.verify(key.verifyingKey, bad("0"), empty, sig)).toStrictEqual(mismatch("number", 1));
+      // a period is a safe integer: what is no number, or a number with no safe integer value, is no whole number
+      for (const period of [bad("0"), 1.5, 2 ** 53, Number.NaN]) expect(scheme.verify(key.verifyingKey, period, empty, sig), String(period)).toStrictEqual(mismatch("wholeNumber", 1));
       expect(scheme.verify(bad(null), 0, empty, sig)).toStrictEqual(notBytes(0));
       expect(scheme.verify(key.verifyingKey, 0, empty, bad(null))).toStrictEqual(notBytes(3));
       expect(scheme.generate(bad(null))).toStrictEqual(notBytes(0));
       expect(scheme.load(bad(null), 0)).toStrictEqual(notBytes(0));
-      expect(key.evolveTo(bad("1"))).toStrictEqual(mismatch("number", 0));
-      expect((scheme as { evolveTo(k: unknown, t: unknown): unknown }).evolveTo(key, bad("1"))).toStrictEqual(mismatch("number", 1));
+      expect(key.evolveTo(bad("1"))).toStrictEqual(mismatch("wholeNumber", 0));
+      expect((scheme as { evolveTo(k: unknown, t: unknown): unknown }).evolveTo(key, bad("1"))).toStrictEqual(mismatch("wholeNumber", 1));
     }
-    expect(sum.load(new Uint8Array(sum.keyLength), bad("0"))).toStrictEqual(mismatch("number", 1));
+    expect(sum.load(new Uint8Array(sum.keyLength), bad("0"))).toStrictEqual(mismatch("wholeNumber", 1));
     expect(sum.sign(bad({ period: 0, bytes: sk.bytes }), empty)).toStrictEqual(mismatch("kesKey", 0));
     expect(sum.verifyingKey(bad(pk))).toStrictEqual(mismatch("kesKey", 0));
     expect(cardano.sign(bad(sk), empty)).toStrictEqual(mismatch("kesKey", 0));
     expect(product.evolve(bad(ck))).toStrictEqual(mismatch("kesKey", 0));
     for (const h of [null, "MD5", 256]) expect(KesSum.of(bad(h), 2), label(h)).toStrictEqual(mismatch("hashAlgorithm", 0));
-    expect(KesSum.of("SHA-256", bad("2"))).toStrictEqual(mismatch("number", 1));
-    expect(KesProduct.of("SHA-256", bad("1"), bad("1"))).toStrictEqual(mismatch("number", 1));
-    expect(KesProduct.of("SHA-256", 1, bad("1"))).toStrictEqual(mismatch("number", 2));
-    expect(CardanoSumKes.of(bad(null))).toStrictEqual(mismatch("number", 0));
+    expect(KesSum.of("SHA-256", bad("2"))).toStrictEqual(mismatch("wholeNumber", 1));
+    expect(KesProduct.of("SHA-256", bad("1"), bad("1"))).toStrictEqual(mismatch("wholeNumber", 1));
+    expect(KesProduct.of("SHA-256", 1, bad("1"))).toStrictEqual(mismatch("wholeNumber", 2));
+    expect(CardanoSumKes.of(bad(null))).toStrictEqual(mismatch("wholeNumber", 0));
+    // a number that is no safe integer is refused as one that is no number: before any range is checked
+    expect(KesSum.of("SHA-256", 1.5)).toStrictEqual(mismatch("wholeNumber", 1));
+    expect(KesProduct.of("SHA-256", 1, 2 ** 53)).toStrictEqual(mismatch("wholeNumber", 2));
+    expect(CardanoSumKes.of(-0.5)).toStrictEqual(mismatch("wholeNumber", 0));
+    expect(sum.load(new Uint8Array(sum.keyLength), Number.POSITIVE_INFINITY)).toStrictEqual(mismatch("wholeNumber", 1));
   });
 
   it("BLS aggregates refuse keys, messages and signatures that are not of their types, never a verdict", () => {

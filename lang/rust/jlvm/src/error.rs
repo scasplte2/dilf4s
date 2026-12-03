@@ -117,7 +117,7 @@ impl JlvmError {
     }
 
     /// A `Crypto` error's normative cause: the typed refusal of the family the operation called, when one refused.
-    pub const fn cause(&self) -> Option<&CryptoCause> {
+    pub fn cause(&self) -> Option<&CryptoCause> {
         match self {
             Self::Crypto { reason: CryptoReason::Refused { cause, .. }, .. } => Some(cause),
             Self::Malformed(_)
@@ -964,8 +964,9 @@ impl DomainReason {
 pub enum CryptoReason {
     /// The family the operation called refused this argument.
     Refused {
-        /// The family's typed refusal (the error's normative `cause`).
-        cause: CryptoCause,
+        /// The family's typed refusal (the error's normative `cause`), boxed: a family's typed reasons (a decoder's
+        /// refusal among them) are wide, and every `Result` of the evaluator carries this error.
+        cause: Box<CryptoCause>,
         /// Which argument.
         role: Role,
     },

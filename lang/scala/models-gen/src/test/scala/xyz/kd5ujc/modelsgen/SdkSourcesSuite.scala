@@ -111,7 +111,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(400, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(495, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
@@ -143,6 +143,27 @@ object SdkSourcesSuite extends SimpleIOSuite {
 
   pureTest("a .regexp outside the shared patterns is a generator error in every language") {
     val cddl = "r = text .regexp \"[a-z]+\"\n"
+    expect(outside(gen(cddl)), "SDKs").and(expect(outside(Main.generate(Vector("t" -> cddl), "p")), "Scala"))
+  }
+
+  pureTest("a sized pattern bounds a text's length and its alphabet in every language, the size checked first") {
+    val cddl = "r = (text .size (0..8)) .regexp \"([0-9a-f]{2})*\"\n"
+    val sdks = gen(cddl)
+    val scala = Main.generate(Vector("t" -> cddl), "p").map(_.foldMap(_._2))
+    val go = SdkSources.generate(Vector("t" -> cddl)).map(_.go.toMap.getOrElse(GoEmitter.pathOf("t"), ""))
+    expect(
+      sdks.exists(_.rust.toMap.getOrElse("t.rs", "").contains("c::SizedMatching { pattern: c::TextPattern::Hex, lo: 0, hi: Some(8) }")),
+      sdks.map(_.rust.toMap.getOrElse("t.rs", "")).fixtureAt("the Rust sources")
+    )
+      .and(
+        expect(sdks.exists(_.typescript.toMap.getOrElse("t.ts", "").contains("c.sizedMatching(\"([0-9a-f]{2})*\", 0, 8)")), "TypeScript")
+      )
+      .and(expect(go.exists(_.contains("core.SizedMatching{Pattern: core.PatternHex, Lo: 0, Hi: 8}")), "Go"))
+      .and(expect(scala.exists(_.contains("Codec.sizedMatching(xyz.kd5ujc.core.canonical.TextPattern.Hex, 0, Some(8))")), "Scala"))
+  }
+
+  pureTest("a sized pattern outside the shared patterns is a generator error in every language") {
+    val cddl = "r = (text .size (0..8)) .regexp \"[a-z]+\"\n"
     expect(outside(gen(cddl)), "SDKs").and(expect(outside(Main.generate(Vector("t" -> cddl), "p")), "Scala"))
   }
 

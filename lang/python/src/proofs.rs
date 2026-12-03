@@ -10,17 +10,21 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use dilf4s_core::codec::Model as _;
 use dilf4s_core::error::HostType;
-use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher};
+use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher};
 use dilf4s_core::{BigInt, Value};
 use dilf4s_proofs::Bits;
 use dilf4s_proofs::merkle::{
-    self, ConsistencyProof, InclusionProof, MerkleError, MerkleHashing as _, Rfc6962, Tagged, TreeHead,
+    self, ConsistencyProof, InclusionProof, MerkleDigestSubject, MerkleEncodingReason, MerkleError, MerkleHashing as _,
+    MerkleHead, Rfc6962, Tagged, TreeHead,
 };
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof};
 use dilf4s_proofs::poseidon::{self, Fr, PoseidonError};
-use dilf4s_proofs::trie::{self, KeyMode, Lookup, TrieError, TrieHashing, TrieProof, VerifiedProof};
-use dilf4s_proofs::zk::groth16::{self, Groth16Error};
+use dilf4s_proofs::trie::{
+    self, KeyMode, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieProof, VerifiedProof,
+};
+use dilf4s_proofs::zk::groth16::{self, Groth16Error, Groth16KeyPoint, Groth16MalformedReason, Groth16Subject};
 use dilf4s_proofs::zk::{self, ZkError};
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -77,9 +81,20 @@ fn algorithm_or_sha256<'py>(obj: Option<&Bound<'py, PyAny>>, place: At) -> Resul
     obj.filter(|o| !o.is_none()).map_or(Ok(HashAlgorithm::Sha256), |a| as_algorithm(a, place))
 }
 
-/// A digest of `H` from bytes, or the family's refusal of one of the wrong length.
-pub(crate) fn digest_of<H: Hasher, E>(b: &[u8], refuse: impl FnOnce(usize) -> E) -> Result<Digest<H>, E> {
-    Digest::<H>::from_slice(b).map_err(|_| refuse(b.len()))
+/// A digest of `H` from bytes, or the hash family's refusal of its width, which the caller's family names the digest by.
+pub(crate) fn digest_of<H: Hasher, E>(b: &[u8], refuse: impl FnOnce(HashError) -> E) -> Result<Digest<H>, E> {
+    Digest::<H>::from_slice(b).map_err(refuse)
+}
+
+/// An index as a refusal names it.
+fn index64(i: usize) -> u64 {
+    u64::try_from(i).unwrap_or(u64::MAX)
+}
+
+/// A digest argument of a hashing function (a node's children, a leaf's or branch's value hash), which no proof
+/// family names: one of the wrong width is the hash family's own refusal of it.
+fn hashed<H: Hasher>(b: &[u8]) -> Result<Digest<H>, HashError> {
+    Digest::<H>::from_slice(b)
 }
 
 /// A list or tuple of digests of `width` bytes, each measured before it is copied. Rust converts them in order and
@@ -118,42 +133,28 @@ pub(crate) struct PyMerkleHashing {
     alg: HashAlgorithm,
 }
 
-fn merkle_encoding(reason: String) -> MerkleError {
-    MerkleError::Encoding { reason }
+/// A caller's Merkle digest argument: a wrong width is refused naming it, before the proof is read.
+fn merkle_argument<H: Hasher>(b: &[u8], subject: MerkleDigestSubject) -> Result<Digest<H>, MerkleError> {
+    merkle::digest_of::<H>(b, subject)
 }
 
-fn merkle_digest<H: Hasher>(b: &[u8]) -> Result<Digest<H>, MerkleError> {
-    digest_of::<H, _>(b, |n| merkle_encoding(alloc::format!("a digest is {} bytes, got {n}", H::OUTPUT_SIZE)))
+/// A list of Merkle digests (a proof's path, or the leaf hashes of a root), the first of the wrong width refused by
+/// its index, as `subject` names it.
+fn merkle_digests<H: Hasher>(
+    digests: &[Vec<u8>],
+    subject: fn(u64) -> MerkleDigestSubject,
+) -> Result<Vec<Digest<H>>, MerkleError> {
+    digests.iter().enumerate().map(|(i, b)| merkle::digest_of::<H>(b, subject(index64(i)))).collect()
 }
 
-/// A caller's Merkle digest argument, by which it is: a wrong width is refused naming it, before the proof is read.
-#[derive(Clone, Copy)]
-enum MerkleArgument {
-    Root,
-    LeafHash,
-    OldRoot,
-    NewRoot,
+/// A proof path's element, by its index.
+const fn path_element(index: u64) -> MerkleDigestSubject {
+    MerkleDigestSubject::Path { index }
 }
 
-impl core::fmt::Display for MerkleArgument {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Self::Root => "root",
-            Self::LeafHash => "leaf hash",
-            Self::OldRoot => "old root",
-            Self::NewRoot => "new root",
-        })
-    }
-}
-
-fn merkle_argument<H: Hasher>(b: &[u8], argument: MerkleArgument) -> Result<Digest<H>, MerkleError> {
-    digest_of::<H, _>(b, |n| {
-        merkle_encoding(alloc::format!("{argument}: a digest is {} bytes, got {n}", H::OUTPUT_SIZE))
-    })
-}
-
-fn merkle_digests<H: Hasher>(path: &[Vec<u8>]) -> Result<Vec<Digest<H>>, MerkleError> {
-    path.iter().map(|b| merkle_digest::<H>(b)).collect()
+/// A caller's leaf hash, by its index in the list of leaves.
+const fn leaf_hash_at(index: u64) -> MerkleDigestSubject {
+    MerkleDigestSubject::LeafHashes { index }
 }
 
 fn hashing_of<'a, 'py>(obj: &'a Bound<'py, PyAny>, place: At) -> Result<&'a PyMerkleHashing, Fail<'py>> {
@@ -162,6 +163,11 @@ fn hashing_of<'a, 'py>(obj: &'a Bound<'py, PyAny>, place: At) -> Result<&'a PyMe
 
 /// The Merkle family's refusal.
 fn merkle_err<'py>(py: Python<'py>) -> impl Fn(MerkleError) -> Fail<'py> {
+    move |e| e.refuse(py)
+}
+
+/// The hash family's refusal.
+fn hash_err<'py>(py: Python<'py>) -> impl Fn(HashError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
@@ -242,7 +248,7 @@ impl PyMerkleHashing {
         call(py, || {
             let (l, r) = (bytes(left, at(0))?, bytes(right, at(1))?);
             let h = with_hasher!(self.alg, H => {
-                let (l, r) = (merkle_digest::<H>(&l).map_err(merkle_err(py))?, merkle_digest::<H>(&r).map_err(merkle_err(py))?);
+                let (l, r) = (hashed::<H>(&l).map_err(hash_err(py))?, hashed::<H>(&r).map_err(hash_err(py))?);
                 match self.profile {
                     Profile::Tagged => Tagged::<H>::new().node_hash(&l, &r).as_bytes().to_vec(),
                     Profile::Rfc6962 => Rfc6962::<H>::new().node_hash(&l, &r).as_bytes().to_vec(),
@@ -282,7 +288,7 @@ fn merkle_root(hashing: &Bound<'_, PyAny>, leaf_hashes: &Bound<'_, PyAny>) -> Py
         let m = hashing_of(hashing, at(0))?;
         let leaves = digest_list(leaf_hashes, at(1), with_hasher!(m.alg, H => H::OUTPUT_SIZE))?;
         let root = with_hasher!(m.alg, H => {
-            let ds = merkle_digests::<H>(&leaves).map_err(merkle_err(py))?;
+            let ds = merkle_digests::<H>(&leaves, leaf_hash_at).map_err(merkle_err(py))?;
             py.detach(|| match m.profile {
                 Profile::Tagged => merkle::root(&Tagged::<H>::new(), &ds).as_bytes().to_vec(),
                 Profile::Rfc6962 => merkle::root(&Rfc6962::<H>::new(), &ds).as_bytes().to_vec(),
@@ -316,13 +322,13 @@ fn path_tuple<'py>(py: Python<'py>, path: &[Vec<u8>]) -> PyResult<Bound<'py, PyA
 
 impl PyInclusionProof {
     fn typed<H: Hasher>(&self) -> Result<InclusionProof<H>, MerkleError> {
-        InclusionProof::new(self.index, self.size, merkle_digests::<H>(&self.path)?)
+        InclusionProof::new(self.index, self.size, merkle_digests::<H>(&self.path, path_element)?)
     }
 }
 
 impl PyConsistencyProof {
     fn typed<H: Hasher>(&self) -> Result<ConsistencyProof<H>, MerkleError> {
-        ConsistencyProof::new(self.old_size, self.new_size, merkle_digests::<H>(&self.path)?)
+        ConsistencyProof::new(self.old_size, self.new_size, merkle_digests::<H>(&self.path, path_element)?)
     }
 }
 
@@ -509,7 +515,7 @@ fn inclusion(
         let p = inclusion_of(proof, m.alg, at(3))?;
         let e = merkle_err(py);
         with_hasher!(m.alg, H => {
-            let (r, l, p) = (merkle_argument::<H>(&r, MerkleArgument::Root).map_err(&e)?, merkle_argument::<H>(&l, MerkleArgument::LeafHash).map_err(&e)?, p.typed::<H>().map_err(&e)?);
+            let (r, l, p) = (merkle_argument::<H>(&r, MerkleDigestSubject::Root).map_err(&e)?, merkle_argument::<H>(&l, MerkleDigestSubject::LeafHash).map_err(&e)?, p.typed::<H>().map_err(&e)?);
             let out = match (m.profile, verdict) {
                 (Profile::Tagged, false) => merkle::check_inclusion(&Tagged::<H>::new(), &r, &l, &p).map(|()| None),
                 (Profile::Rfc6962, false) => merkle::check_inclusion(&Rfc6962::<H>::new(), &r, &l, &p).map(|()| None),
@@ -557,7 +563,7 @@ fn consistency(
         let p = consistency_of(proof, m.alg, at(3))?;
         let e = merkle_err(py);
         with_hasher!(m.alg, H => {
-            let (o, n, p) = (merkle_argument::<H>(&o, MerkleArgument::OldRoot).map_err(&e)?, merkle_argument::<H>(&n, MerkleArgument::NewRoot).map_err(&e)?, p.typed::<H>().map_err(&e)?);
+            let (o, n, p) = (merkle_argument::<H>(&o, MerkleDigestSubject::OldRoot).map_err(&e)?, merkle_argument::<H>(&n, MerkleDigestSubject::NewRoot).map_err(&e)?, p.typed::<H>().map_err(&e)?);
             let out = match (m.profile, verdict) {
                 (Profile::Tagged, false) => merkle::check_consistency(&Tagged::<H>::new(), &o, &n, &p).map(|()| None),
                 (Profile::Rfc6962, false) => merkle::check_consistency(&Rfc6962::<H>::new(), &o, &n, &p).map(|()| None),
@@ -569,14 +575,31 @@ fn consistency(
     })
 }
 
-/// A trusted head's root and size: the root a digest of the profile's (`Encoding` otherwise, checked first, as the
-/// caller of the JLVM's `merkle_verify` parses its head), the size below 2**63.
-fn head<H: Hasher>(root: &[u8], size: u64, argument: MerkleArgument) -> Result<TreeHead<H>, MerkleError> {
-    let root = merkle_argument::<H>(root, argument)?;
-    // the head's size right after its root, before the next argument (cheap checks first, conformance.md)
-    if i64::try_from(size).is_err() {
-        return Err(merkle_encoding(alloc::format!("{argument}: a tree size is below 2**63")));
+/// An `int` argument as a `u64`, or `Err((negative, bits))`, its sign and its magnitude's bit length, when it is
+/// negative or past 2**64 - 1: read with `int`'s own methods, never a subclass's, and never converted whole, so the
+/// caller's family refuses it by its extent. What is not an `int` is a `TypeMismatch` (`integer`, at `place`).
+pub(crate) fn u64_or_extent<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<Result<u64, (bool, u64)>, Fail<'py>> {
+    if !is_int(obj) {
+        return Err(place.refused(HostType::Integer));
     }
+    if let Ok(n) = obj.extract::<u64>() {
+        return Ok(Ok(n));
+    }
+    let int_type = obj.py().get_type::<pyo3::types::PyInt>();
+    let bits: u64 = int_type.getattr("bit_length")?.call1((obj,))?.extract()?;
+    Ok(Err((negative(obj)?, bits)))
+}
+
+/// A trusted head's root and size: the root a digest of the profile's (`Encoding` otherwise, naming the head's root,
+/// checked first, as the caller of the JLVM's `merkle_verify` parses its head), then the size in the tree-index range,
+/// 0 to 2**63 - 1 (`HeadSize` otherwise, by its sign and its magnitude's bit length).
+fn head<H: Hasher>(root: &[u8], size: Result<u64, (bool, u64)>, head: MerkleHead) -> Result<TreeHead<H>, MerkleError> {
+    let root = merkle_argument::<H>(root, merkle::head_root(head))?;
+    // the head's size right after its root, before the next argument (cheap checks first, conformance.md)
+    let size = match size {
+        Ok(n) => merkle::tree_size(head, &BigInt::from(n))?,
+        Err((negative, bits)) => return Err(MerkleEncodingReason::HeadSize { head, negative, bits }.into()),
+    };
     Ok(TreeHead { root, size })
 }
 
@@ -594,20 +617,20 @@ fn merkle_verify(
     let py = hashing.py();
     call(py, || {
         let m = hashing_of(hashing, at(0))?;
-        let (r, s) = (bytes(root, at(1))?, u64_arg(size, at(2))?);
+        let (r, s) = (bytes(root, at(1))?, u64_or_extent(size, at(2))?);
         let e = merkle_err(py);
         let verdict = match m.profile {
             Profile::Tagged => {
                 let (l, p) = (value(leaf, at(3))?, value(proof, at(4))?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s, MerkleArgument::Root).map_err(&e)?;
+                    let h = head::<H>(&r, s, MerkleHead::Head).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Tagged::<H>::new(), &h, &l, &p))
                 })
             }
             Profile::Rfc6962 => {
                 let (l, p) = (bytes(leaf, at(3))?, value(proof, at(4))?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s, MerkleArgument::Root).map_err(&e)?;
+                    let h = head::<H>(&r, s, MerkleHead::Head).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Rfc6962::<H>::new(), &h, &l, &p))
                 })
             }
@@ -630,12 +653,12 @@ fn merkle_consistency_verify(
     let py = hashing.py();
     call(py, || {
         let m = hashing_of(hashing, at(0))?;
-        let (or, os) = (bytes(old_root, at(1))?, u64_arg(old_size, at(2))?);
-        let (nr, ns) = (bytes(new_root, at(3))?, u64_arg(new_size, at(4))?);
+        let (or, os) = (bytes(old_root, at(1))?, u64_or_extent(old_size, at(2))?);
+        let (nr, ns) = (bytes(new_root, at(3))?, u64_or_extent(new_size, at(4))?);
         let p = value(proof, at(5))?;
         let e = merkle_err(py);
         let verdict = with_hasher!(m.alg, H => {
-            let (o, n) = (head::<H>(&or, os, MerkleArgument::OldRoot).map_err(&e)?, head::<H>(&nr, ns, MerkleArgument::NewRoot).map_err(&e)?);
+            let (o, n) = (head::<H>(&or, os, MerkleHead::OldHead).map_err(&e)?, head::<H>(&nr, ns, MerkleHead::NewHead).map_err(&e)?);
             match m.profile {
                 Profile::Tagged => merkle::merkle_consistency_verify(&Tagged::<H>::new(), &o, &n, &p),
                 Profile::Rfc6962 => merkle::merkle_consistency_verify(&Rfc6962::<H>::new(), &o, &n, &p),
@@ -645,19 +668,34 @@ fn merkle_consistency_verify(
     })
 }
 
-/// A tree head from its JLVM form `{"root": bytes, "size": n}`, as `(root, size)`.
+/// A tree head from its JLVM form `{"root": bytes, "size": n}`, as `(root, size)`; `head` names which of a call's heads
+/// it is (`head`, `oldHead` or `newHead`), as its refusals name it.
 #[pyfunction]
-fn merkle_head(hashing: &Bound<'_, PyAny>, form: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+#[pyo3(signature = (hashing, form, head = None))]
+fn merkle_head(
+    hashing: &Bound<'_, PyAny>,
+    form: &Bound<'_, PyAny>,
+    head: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
     let py = hashing.py();
     call(py, || {
         let m = hashing_of(hashing, at(0))?;
         let v = value(form, at(1))?;
+        let which = head.filter(|h| !h.is_none()).map_or(Ok(MerkleHead::Head), |h| head_name(h, at(2)))?;
         let (root, size) = with_hasher!(m.alg, H => {
-            let h = TreeHead::<H>::from_value(&v).map_err(merkle_err(py))?;
+            let h = TreeHead::<H>::from_value(&v, which).map_err(merkle_err(py))?;
             (h.root.as_bytes().to_vec(), h.size)
         });
         Ok(py_tuple(py, vec![py_bytes(py, &root), py_u64(py, size)?])?)
     })
+}
+
+/// A head's name, parsed by the schema's own `merkle-head` codec: another text is a `TypeMismatch`
+/// (the argument at `place`; a str holding a surrogate names none).
+fn head_name<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<MerkleHead, Fail<'py>> {
+    let named =
+        crate::boundary::text(obj, HostType::MerkleHead, place)?.map(|t| MerkleHead::from_value(&Value::text(t)));
+    named.and_then(Result::ok).ok_or_else(|| place.refused(HostType::MerkleHead))
 }
 
 // ------------------------------------------------------------------------------------------------ tries
@@ -676,12 +714,12 @@ fn trie_err<'py>(py: Python<'py>) -> impl Fn(TrieError) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-fn trie_encoding(reason: String) -> TrieError {
-    TrieError::Encoding { reason }
-}
-
-fn trie_digest<H: Hasher>(b: &[u8]) -> Result<Digest<H>, TrieError> {
-    digest_of::<H, _>(b, |n| trie_encoding(alloc::format!("a digest is {} bytes, got {n}", H::OUTPUT_SIZE)))
+/// A caller's value hash, by its entry's index: one of the wrong width is `Encoding` naming it.
+fn value_hash<H: Hasher>(b: &[u8], index: usize) -> Result<Digest<H>, TrieError> {
+    digest_of::<H, _>(b, |error| {
+        let subject = TrieDigestSubject::ValueHash { index: index64(index) };
+        TrieEncodingReason::InvalidDigest { subject, error }.into()
+    })
 }
 
 fn trie_hashing_of<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<HashAlgorithm, Fail<'py>> {
@@ -749,7 +787,7 @@ impl PyTrieHashing {
         call(py, || {
             let s = segment(bits, data)?;
             let v = bytes(value_hash, at(2))?;
-            let h = with_hasher!(self.alg, H => TrieHashing::<H>::new().leaf(&s, &trie_digest::<H>(&v).map_err(trie_err(py))?).as_bytes().to_vec());
+            let h = with_hasher!(self.alg, H => TrieHashing::<H>::new().leaf(&s, &hashed::<H>(&v).map_err(hash_err(py))?).as_bytes().to_vec());
             Ok(py_bytes(py, &h))
         })
     }
@@ -772,7 +810,7 @@ impl PyTrieHashing {
             let (v, l, r) =
                 (reads.optional(value_hash, at(2))?, reads.optional(left, at(3))?, reads.optional(right, at(4))?);
             let h = with_hasher!(self.alg, H => {
-                let d = |b: &Option<Held<'_>>| b.as_ref().map(|b| trie_digest::<H>(reads.get(b))).transpose().map_err(trie_err(py));
+                let d = |b: &Option<Held<'_>>| b.as_ref().map(|b| hashed::<H>(reads.get(b))).transpose().map_err(hash_err(py));
                 let (v, l, r) = (d(&v)?, d(&l)?, d(&r)?);
                 TrieHashing::<H>::new().branch(&s, v.as_ref(), l.as_ref(), r.as_ref()).as_bytes().to_vec()
             });
@@ -921,7 +959,7 @@ fn trie_root(hashing: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>, entries: &Boun
             .collect::<Result<Vec<_>, Fail<'_>>>()?;
         let e = trie_err(py);
         let root = with_hasher!(alg, H => {
-            let typed = held.iter().map(|(k, v)| Ok((reads.get(k), trie_digest::<H>(reads.get(v))?))).collect::<Result<Vec<_>, TrieError>>().map_err(&e)?;
+            let typed = held.iter().enumerate().map(|(i, (k, v))| Ok((reads.get(k), value_hash::<H>(reads.get(v), i)?))).collect::<Result<Vec<_>, TrieError>>().map_err(&e)?;
             py.detach(|| trie::root_from_entries(&TrieHashing::<H>::new(), m, typed)).map_err(e)?.as_bytes().to_vec()
         });
         Ok(py_bytes(py, &root))
@@ -1501,18 +1539,22 @@ fn groth16_err<'py>(py: Python<'py>) -> impl Fn(Groth16Error) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-/// EIP-196 `ECADD` of two 64-byte G1 points.
+/// EIP-196 `ECADD` of two 64-byte G1 points. Both widths are measured before either buffer is copied.
 #[pyfunction]
 fn bn254_add(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = a.py();
-    call(py, || Ok(py_bytes(py, &zk::add(&bytes(a, at(0))?, &bytes(b, at(1))?).map_err(zk_err(py))?)))
+    call(py, || {
+        zk::add_widths(bytes_len(a, at(0))?, bytes_len(b, at(1))?).map_err(zk_err(py))?;
+        Ok(py_bytes(py, &zk::add(&bytes(a, at(0))?, &bytes(b, at(1))?).map_err(zk_err(py))?))
+    })
 }
 
-/// EIP-196 `ECMUL` of a 64-byte G1 point by a 32-byte scalar.
+/// EIP-196 `ECMUL` of a 64-byte G1 point by a 32-byte scalar. Both widths are measured before either buffer is copied.
 #[pyfunction]
 fn bn254_mul(point: &Bound<'_, PyAny>, scalar: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = point.py();
     call(py, || {
+        zk::mul_widths(bytes_len(point, at(0))?, bytes_len(scalar, at(1))?).map_err(zk_err(py))?;
         let (p, k) = (bytes(point, at(0))?, bytes(scalar, at(1))?);
         Ok(py_bytes(py, &py.detach(|| zk::mul(&p, &k)).map_err(zk_err(py))?))
     })
@@ -1524,8 +1566,9 @@ fn bn254_mul(point: &Bound<'_, PyAny>, scalar: &Bound<'_, PyAny>) -> PyResult<Py
 fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = pairs.py();
     call(py, || {
-        // each pair checked in order, none copied; then read once each (shared buffers once in all). One that is not a
-        // pair of bytes is refused by its place among them (`pointPair`)
+        // each pair checked in order and measured, none copied; every width before any is read (zk.md section 1);
+        // then read once each (shared buffers once in all). One that is not a pair of bytes is refused by its place
+        // among them (`pointPair`)
         let parts = items(pairs, at(0))?
             .iter()
             .enumerate()
@@ -1533,11 +1576,12 @@ fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
                 let pair = at(0).element(i);
                 let [a, b] = tuple_of::<2>(p, HostType::PointPair, pair)?;
                 let not_pair = |f| Fail::refused_as(f, pair, HostType::PointPair);
-                bytes_len(&a, pair).map_err(not_pair)?;
-                bytes_len(&b, pair).map_err(not_pair)?;
-                Ok([a, b])
+                let widths = (bytes_len(&a, pair).map_err(not_pair)?, bytes_len(&b, pair).map_err(not_pair)?);
+                Ok(([a, b], widths))
             })
             .collect::<Result<Vec<_>, Fail<'_>>>()?;
+        zk::pairing_widths(parts.iter().map(|(_, w)| *w)).map_err(zk_err(py))?;
+        let parts: Vec<_> = parts.into_iter().map(|(p, _)| p).collect();
         let mut reads = Reads::default();
         let held = parts
             .iter()
@@ -1552,17 +1596,30 @@ fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 #[pyclass(frozen, module = "dilf4s._native", name = "Groth16VerifyingKey")]
 pub(crate) struct PyGroth16Key(groth16::VerifyingKey);
 
-fn fixed<'py, const N: usize>(obj: &Bound<'py, PyAny>, place: At, what: &str) -> Result<[u8; N], Fail<'py>> {
+/// `obj`'s `N` bytes (the argument at `place`), or `Malformed`: `subject` (the IC point or input at `index`) is another
+/// width.
+fn fixed<'py, const N: usize>(
+    obj: &Bound<'py, PyAny>,
+    place: At,
+    subject: Groth16Subject,
+    index: Option<usize>,
+) -> Result<[u8; N], Fail<'py>> {
     let py = obj.py();
+    let width = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    let refusal = |n: usize| {
+        let index = index.map(width);
+        Groth16Error::Malformed {
+            reason: Groth16MalformedReason::Width { subject, index, expected: width(N), actual: width(n) },
+        }
+        .refuse(py)
+    };
     // measured first: a buffer of another width is refused by its length, never copied
     let n = bytes_len(obj, place)?;
     if n != N {
-        return Err(Groth16Error::Malformed { reason: alloc::format!("{what} must be {N} bytes, got {n}") }.refuse(py));
+        return Err(refusal(n));
     }
     let b = bytes(obj, place)?;
-    <[u8; N]>::try_from(b.as_ref()).map_err(|_| {
-        Groth16Error::Malformed { reason: alloc::format!("{what} must be {N} bytes, got {}", b.len()) }.refuse(py)
-    })
+    <[u8; N]>::try_from(b.as_ref()).map_err(|_| refusal(b.len()))
 }
 
 #[pymethods]
@@ -1579,11 +1636,11 @@ impl PyGroth16Key {
     ) -> PyResult<Py<PyAny>> {
         let py = alpha.py();
         call(py, || {
-            let a = fixed::<64>(alpha, at(0), "alpha")?;
+            let a = fixed::<64>(alpha, at(0), Groth16Subject::Alpha, None)?;
             let (b, g, d) = (
-                fixed::<128>(beta, at(1), "beta")?,
-                fixed::<128>(gamma, at(2), "gamma")?,
-                fixed::<128>(delta, at(3), "delta")?,
+                fixed::<128>(beta, at(1), Groth16Subject::Beta, None)?,
+                fixed::<128>(gamma, at(2), Groth16Subject::Gamma, None)?,
+                fixed::<128>(delta, at(3), Groth16Subject::Delta, None)?,
             );
             // each distinct IC point read once, in the order first met; Rust refuses the header, then the first point
             // that fails, and a repeat of a point that passes passes, so the key of the distinct points refuses as the
@@ -1592,18 +1649,34 @@ impl PyGroth16Key {
             let mut first_at: BTreeMap<usize, usize> = BTreeMap::new();
             let mut distinct: Vec<[u8; 64]> = Vec::new();
             let mut positions: Vec<usize> = Vec::with_capacity(objs.len());
+            // each distinct point's first position in the caller's list, which a refusal of it names
+            let mut first_positions: Vec<u64> = Vec::new();
             for (i, p) in objs.iter().enumerate() {
                 let found = if let Some(&found) = first_at.get(&p.as_ptr().addr()) {
                     found
                 } else {
-                    distinct.push(fixed::<64>(p, at(4).element(i), "an IC point")?);
+                    distinct.push(fixed::<64>(p, at(4).element(i), Groth16Subject::Ic, Some(i))?);
+                    first_positions.push(u64::try_from(i).unwrap_or(u64::MAX));
                     let found = distinct.len().saturating_sub(1);
                     first_at.insert(p.as_ptr().addr(), found);
                     found
                 };
                 positions.push(found);
             }
-            let once = groth16::VerifyingKey::from_bytes(&a, &b, &g, &d, &distinct).map_err(groth16_err(py))?;
+            let in_the_callers_list = |e: Groth16Error| match e {
+                Groth16Error::Malformed {
+                    reason: Groth16MalformedReason::KeyIdentity { point: Groth16KeyPoint::Ic, index: Some(d) },
+                } => Groth16Error::Malformed {
+                    reason: Groth16MalformedReason::KeyIdentity {
+                        point: Groth16KeyPoint::Ic,
+                        index: usize::try_from(d).ok().and_then(|d| first_positions.get(d).copied()),
+                    },
+                },
+                other => other,
+            };
+            let once = groth16::VerifyingKey::from_bytes(&a, &b, &g, &d, &distinct)
+                .map_err(in_the_callers_list)
+                .map_err(groth16_err(py))?;
             let key = if distinct.len() == positions.len() {
                 once
             } else {
@@ -1635,27 +1708,24 @@ fn groth16_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>, inputs: &Bou
     let py = key.py();
     call(py, || {
         let k = &key.cast::<PyGroth16Key>().map_err(|_| at(0).refused(HostType::Groth16VerifyingKey))?.get().0;
-        let p = bytes(proof, at(1))?;
+        // both arguments' types first; then zk.md section 2's order: the proof's width (measured, so a refusal copies
+        // nothing) and its own checks, the inputs' number (refused by the count, before any input is read), then each
+        // input's width, before Rust reads them
+        bytes_len(proof, at(1))?;
         let (n, m) = (k.public_inputs(), count(inputs, at(2))?);
-        if m > n {
-            // Rust checks the proof, then the inputs' count, before it reads an input: more than the key takes are
-            // refused by their count, unread, after the proof's own checks (made by Rust over n + 1 zero words,
-            // as many as the key's points bound)
-            let over = |got: usize| alloc::format!("expected {n} public inputs, got {got}");
-            let probe = groth16::verify(k, &p, &vec![[0u8; 32]; n.saturating_add(1)]);
-            let refusal = match probe {
-                Err(Groth16Error::Malformed { reason }) if reason == over(n.saturating_add(1)) => {
-                    Groth16Error::Malformed { reason: over(m) }
-                }
-                Err(e) => e,
-                Ok(()) => Groth16Error::Malformed { reason: over(m) },
-            };
-            return Err(refusal.refuse(py));
+        let p = fixed::<{ groth16::PROOF_BYTES }>(proof, at(1), Groth16Subject::Proof, None)?;
+        groth16::check_proof(&p).map_err(groth16_err(py))?;
+        if m != n {
+            let width = |c: usize| u64::try_from(c).unwrap_or(u64::MAX);
+            return Err(Groth16Error::Malformed {
+                reason: Groth16MalformedReason::InputCount { expected: width(n), actual: width(m) },
+            }
+            .refuse(py));
         }
         let words = items(inputs, at(2))?
             .iter()
             .enumerate()
-            .map(|(i, w)| fixed::<32>(w, at(2).element(i), "a public input"))
+            .map(|(i, w)| fixed::<32>(w, at(2).element(i), Groth16Subject::Input, Some(i)))
             .collect::<Result<Vec<_>, _>>()?;
         py.detach(|| groth16::verify(k, &p, &words)).map_err(groth16_err(py))?;
         Ok(py_none(py))
@@ -1672,6 +1742,9 @@ fn sp1_verify(
 ) -> PyResult<Py<PyAny>> {
     let py = program_vkey.py();
     call(py, || {
+        // every argument's type, then the two widths, measured so a refusal copies nothing; then each read once
+        let (k, _, p) = (bytes_len(program_vkey, at(0))?, bytes_len(public_values, at(1))?, bytes_len(proof, at(2))?);
+        groth16::sp1::widths(k, p).map_err(groth16_err(py))?;
         let mut reads = Reads::default();
         let (k, v, p) =
             (reads.read(program_vkey, at(0))?, reads.read(public_values, at(1))?, reads.read(proof, at(2))?);
@@ -1744,7 +1817,7 @@ mod tests {
 
     use dilf4s_core::generated::trie::{TrieLeaf, TrieRecord, TrieSegment};
     use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
-    use dilf4s_proofs::trie::{KeyMode, TrieError, TrieHashing, TrieProof, VerifiedProof};
+    use dilf4s_proofs::trie::{KeyMode, TrieError, TrieHashing, TrieKeyReason, TrieProof, VerifiedProof};
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyList};
 
@@ -1833,7 +1906,11 @@ mod tests {
             assert_eq!(said(checked.lookup(&[0x00])), Ok(Said::Absent));
             let long = said(checked.lookup(&[0xa5, 0x00])).err();
             assert_eq!(long, mode.path(&[0xa5, 0x00]).err(), "a key the mode refuses");
-            assert!(matches!(long, Some(TrieError::InvalidKey { .. })), "a key the mode refuses: {long:?}");
+            assert_eq!(
+                long,
+                Some(TrieError::InvalidKey { reason: TrieKeyReason::FixedLength { bytes: 1, actual: 2 } }),
+                "a key the mode refuses"
+            );
             assert_eq!(checked.prefix(&[]), Ok(Some(entry.clone())));
             assert_eq!(checked.prefix(&[0x00]), Ok(Some(alloc::vec![])));
             assert_eq!(checked.range(&[0x00], None), Ok(Some(entry.clone())));

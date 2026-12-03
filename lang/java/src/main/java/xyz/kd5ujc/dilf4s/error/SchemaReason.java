@@ -87,33 +87,6 @@ public sealed interface SchemaReason
    */
   record NullArgument(Argument argument) implements SchemaReason {}
 
-  /** A {@code .regexp} pattern of the profile ({@code profile-pattern}). */
-  enum ProfilePattern {
-    /** {@code ([0-9a-f]{2})*}: lowercase hex of whole bytes. */
-    HEX("([0-9a-f]{2})*"),
-    /** {@code 0x([0-9a-f]{2})*}: the same, {@code 0x}-prefixed. */
-    HEX0X("0x([0-9a-f]{2})*"),
-    /** {@code 0|[1-9][0-9]*}: a decimal without leading zeros. */
-    DECIMAL("0|[1-9][0-9]*"),
-    /** The versioned trie's state-key grammar. */
-    STATE_KEY("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*");
-
-    private final String wire;
-
-    ProfilePattern(String wire) {
-      this.wire = wire;
-    }
-
-    /**
-     * The pattern as the schema writes it: for presentation and the wire, never to branch on.
-     *
-     * @return the pattern's text
-     */
-    public String wire() {
-      return wire;
-    }
-  }
-
   /** Why a JSON decoder refused a value: its texts only as previews, and the value only by its kind. */
   sealed interface JsonDecoderReason permits JsonDecoderReason.WrongType, JsonDecoderReason.MissingField, JsonDecoderReason.Custom {
 
@@ -170,24 +143,6 @@ public sealed interface SchemaReason
         segments = segments == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(segments));
       }
     }
-  }
-
-  /** One step of a path from the root ({@code path-segment}): a map key or object member, previewed, or an index. */
-  sealed interface PathSegment permits PathSegment.Key, PathSegment.Index {
-
-    /**
-     * A map key or object member.
-     *
-     * @param key the key, previewed
-     */
-    record Key(Preview key) implements PathSegment {}
-
-    /**
-     * An array element.
-     *
-     * @param index its index, from 0
-     */
-    record Index(long index) implements PathSegment {}
   }
 
   /** An end of a schema's integer range: exactly within 128 bits, and a wider end by its sign and bit length. */

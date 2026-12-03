@@ -3,6 +3,7 @@ the generated modules against the generator, and the bindings' lockfile against 
 
 import dataclasses
 import importlib.util
+import keyword
 import re
 import sys
 import tomllib
@@ -58,7 +59,9 @@ def test_each_family_is_the_rust_sdks_kind_for_kind_and_field_for_field(schema: 
         cls = getattr(module, kind)
         assert cls in union, f"{family}.{kind} is in the family"
         names = [f.name for f in dataclasses.fields(cls) if f.name != "kind"]
-        assert names == fields, f"{family}.{kind}: the Rust fields, by name and order"
+        # a Python keyword (`from`) is the attribute with a trailing underscore, as the generator escapes it
+        escaped = [f"{n}_" if keyword.iskeyword(n) else n for n in fields]
+        assert names == escaped, f"{family}.{kind}: the Rust fields, by name and order"
         params = getattr(cls, "__dataclass_params__", None)
         assert params is not None
         assert params.frozen, f"{family}.{kind} is frozen"
@@ -151,6 +154,47 @@ def test_the_generator_refuses_two_declarations_of_one_name_in_a_module(
     with pytest.raises(gen.NameClash) as refused:
         gen.outputs()
     assert refused.value == gen.NameClash("x-error", "Misuse"), "a kind's class and a text alias of one name"
+
+
+def test_the_generator_escapes_a_keyword_field_and_wraps_a_long_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    assert gen.attribute("from") == "from_", "a Python keyword, with a trailing underscore"
+    assert gen.attribute("class") == "class_"
+    assert gen.attribute("keyBytes") == "key_bytes", "any other name, in snake_case"
+    assert gen.attribute("fromKey") == "from_key", "a keyword only as a whole name"
+    names = [f"module_{i}" for i in range(12)]
+    assert gen.imported("dilf4s.errors", names[:2]) == ["from dilf4s.errors import module_0, module_1"]
+    assert gen.imported("dilf4s.errors", names) == [
+        "from dilf4s.errors import (",
+        *(f"    {n}," for n in names),
+        ")",
+    ], "past the width, one name per line"
+    (tmp_path / "x-errors.cddl").write_text(
+        'x-error = {\n  "kind": "A",\n  ; The start.\n  "from": uint //\n  "kind": "B"\n}\n\n'
+        'x-error-kind = "A" / "B"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
+    assert "    from_: int\n" in module, "the attribute, escaped"
+    assert "        from_: The start (wire key `from`).\n" in module, "its docstring keeps the wire key"
+    compile(module, "x.py", "exec")
+    (tmp_path / "x-errors.cddl").write_text(
+        'x-error = {\n  "kind": "A", "field": uint //\n  "kind": "B"\n}\n\nx-error-kind = "A" / "B"\n',
+        encoding="utf-8",
+    )
+    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
+    assert "from dataclasses import field as dataclass_field\n" in module, "a field named field shadows no helper"
+    assert '    field: int\n    kind: Literal["A"] = dataclass_field(default="A", init=False)\n' in module
+    compile(module, "x.py", "exec")
 
 
 def test_the_generator_follows_aliases_and_arrays_to_a_choice_of_texts(

@@ -7,6 +7,7 @@
 //! is the same: where the reference decodes something cryptographic before checking a later argument's kind (a sigma
 //! proposition, a Merkle proof), the backend is called at that point. Every backend failure is a `Crypto` error.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -17,7 +18,7 @@ use dilf4s_proofs::MAX_PROOF_WEIGHT;
 use dilf4s_proofs::merkle::MerkleError;
 use dilf4s_proofs::poseidon::PoseidonError;
 use dilf4s_proofs::poseidon::merkle::PoseidonMerkleError;
-use dilf4s_proofs::trie::TrieError;
+use dilf4s_proofs::trie::{TrieError, TrieKeyReason};
 use num_bigint::Sign;
 use num_traits::{Signed, ToPrimitive};
 
@@ -33,8 +34,9 @@ type Result<T> = core::result::Result<T, JlvmError>;
 /// `false`, not a failure). Reported as a `Crypto` error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CryptoFailure {
-    /// The cryptographic family's typed refusal (the `Crypto` error's `cause`).
-    Refused(CryptoCause),
+    /// The cryptographic family's typed refusal (the `Crypto` error's `cause`), boxed: a family's refusal is large and
+    /// rare, and a backend's every result carries this type.
+    Refused(Box<CryptoCause>),
     /// `ecrecover`'s signature recovers no key.
     NoRecoveredKey,
     /// An RFC 6962 leaf that is not bytes, of this kind.
@@ -43,12 +45,12 @@ pub enum CryptoFailure {
 
 impl CryptoFailure {
     /// A failure a family's typed refusal caused.
-    pub const fn of(cause: CryptoCause) -> Self {
-        Self::Refused(cause)
+    pub fn of(cause: CryptoCause) -> Self {
+        Self::Refused(Box::new(cause))
     }
 
     /// The family's typed refusal, when one refused.
-    pub const fn cause(&self) -> Option<&CryptoCause> {
+    pub fn cause(&self) -> Option<&CryptoCause> {
         match self {
             Self::Refused(c) => Some(c),
             Self::NoRecoveredKey | Self::Rfc6962Leaf(_) => None,
@@ -103,11 +105,15 @@ pub const MAX_FIXED_KEY_BYTES: u32 = dilf4s_core::generated::limits::as_u32::TRI
 pub const MAX_VARIABLE_KEY_BYTES: u32 = dilf4s_core::generated::limits::as_u32::TRIE_MAX_VARIABLE_KEY_BYTES;
 
 impl KeyMode {
-    fn admits(self, key: &[u8]) -> bool {
-        let n = u64::try_from(key.len()).unwrap_or(u64::MAX);
+    /// A key the mode admits, or the trie's refusal of its length, as the reference's `KeyMode.path` makes it.
+    fn check(self, key: &[u8]) -> core::result::Result<(), TrieKeyReason> {
+        let actual = u64::try_from(key.len()).unwrap_or(u64::MAX);
         match self {
-            Self::Fixed(b) => n == u64::from(b),
-            Self::Variable(max) => n <= u64::from(max),
+            Self::Fixed(b) if actual != u64::from(b) => Err(TrieKeyReason::FixedLength { bytes: u64::from(b), actual }),
+            Self::Variable(max) if actual > u64::from(max) => {
+                Err(TrieKeyReason::VariableLength { max_bytes: u64::from(max), actual })
+            }
+            Self::Fixed(_) | Self::Variable(_) => Ok(()),
         }
     }
 }
@@ -413,7 +419,7 @@ fn fr(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
         Ok(b)
     } else {
         let cause = CryptoCause::Poseidon { error: PoseidonError::NonCanonical { bits: x.bits() } };
-        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role }))
+        Err(JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(cause), role }))
     }
 }
 
@@ -459,7 +465,7 @@ fn pmt(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
         return Err(JlvmError::expected(op, Role::Depth, &[ValueKind::Int], depth_v));
     };
     let refused = |error: PoseidonMerkleError, role: Role| {
-        JlvmError::crypto(op, CryptoReason::Refused { cause: CryptoCause::PoseidonMerkle { error }, role })
+        JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(CryptoCause::PoseidonMerkle { error }), role })
     };
     // decided on the borrowed integer, never rendered beyond 64 bits: a depth outside i64 is reported saturated
     let depth = match depth_i.to_usize() {
@@ -530,7 +536,9 @@ fn digest(op: Op, role: Role, v: &Value) -> Result<&[u8]> {
     // a digest of the wrong length is the hash family's refusal, as the reference's `Digest.fromBytes` makes it
     match dilf4s_core::hash::Digest::<dilf4s_core::hash::Sha256>::from_slice(b) {
         Ok(_) => Ok(b),
-        Err(error) => Err(JlvmError::crypto(op, CryptoReason::Refused { cause: CryptoCause::Hash { error }, role })),
+        Err(error) => {
+            Err(JlvmError::crypto(op, CryptoReason::Refused { cause: Box::new(CryptoCause::Hash { error }), role }))
+        }
     }
 }
 
@@ -573,7 +581,7 @@ fn claims<'a>(op: Op, too_large: fn(u64) -> CryptoCause, values: impl IntoIterat
     if total > MAX_PROOF_WEIGHT {
         return Err(JlvmError::crypto(
             op,
-            CryptoReason::Refused { cause: too_large(MAX_PROOF_WEIGHT), role: Role::Argument },
+            CryptoReason::Refused { cause: Box::new(too_large(MAX_PROOF_WEIGHT)), role: Role::Argument },
         ));
     }
     Ok(())
@@ -660,14 +668,10 @@ fn key_path(op: Op, m: KeyMode, v: &Value) -> Result<&[u8]> {
         Value::Bytes(b) => b,
         other => return Err(JlvmError::expected(op, Role::Key, &[ValueKind::Bytes], other)),
     };
-    if m.admits(b) {
-        Ok(b)
-    } else {
-        // the trie's refusal of a key its mode does not admit, as the reference's `KeyMode.path` makes it
-        let reason = alloc::format!("a key invalid for the mode {m:?}: {} bytes", b.len());
-        let cause = CryptoCause::Trie { error: TrieError::InvalidKey { reason } };
-        Err(JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Key }))
-    }
+    m.check(b).map(|()| &b[..]).map_err(|reason| {
+        let cause = Box::new(CryptoCause::Trie { error: TrieError::InvalidKey { reason } });
+        JlvmError::crypto(op, CryptoReason::Refused { cause, role: Role::Key })
+    })
 }
 
 /// Claimed entries: `[key, value]` pairs with a value, keys valid for the mode.

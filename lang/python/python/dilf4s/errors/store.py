@@ -9,6 +9,31 @@ from dataclasses import dataclass, field
 from typing import Literal, TypeAlias, final
 
 from dilf4s._preview import Preview
+from dilf4s.errors import store_config_reason, store_corruption_reason, store_encoding_reason
+
+StoreContext: TypeAlias = Literal[
+    "key",
+    "value",
+    "namespace",
+    "stateKey",
+    "versionRecord",
+    "trieNode",
+    "merkleLogState",
+]
+
+StoreBackendOperation: TypeAlias = Literal[
+    "loadLibrary",
+    "open",
+    "compact",
+    "get",
+    "multiGet",
+    "batchPut",
+    "batchDelete",
+    "write",
+    "seek",
+    "iterate",
+    "status",
+]
 
 StoreErrorKind: TypeAlias = Literal[
     "Encoding",
@@ -18,6 +43,7 @@ StoreErrorKind: TypeAlias = Literal[
     "Pruned",
     "Backend",
     "Corrupt",
+    "InvalidConfig",
 ]
 
 
@@ -31,8 +57,8 @@ class Encoding:
         reason: Why.
     """
 
-    context: str
-    reason: str
+    context: StoreContext
+    reason: store_encoding_reason.StoreEncodingReason
     kind: Literal["Encoding"] = field(default="Encoding", init=False)
 
 
@@ -99,15 +125,13 @@ class Pruned:
 @final
 @dataclass(frozen=True, slots=True)
 class Backend:
-    """The backend reported a failure (I/O, corruption, lock contention).
+    """The backend reported a failure (I/O, corruption, lock contention): its own failure is kept natively.
 
     Attributes:
         operation: The operation that failed.
-        reason: Why.
     """
 
-    operation: str
-    reason: str
+    operation: StoreBackendOperation
     kind: Literal["Backend"] = field(default="Backend", init=False)
 
 
@@ -117,11 +141,26 @@ class Corrupt:
     """Stored bytes violate the layout this library wrote.
 
     Attributes:
-        reason: Why.
+        reason: How.
     """
 
-    reason: str
+    reason: store_corruption_reason.StoreCorruptionReason
     kind: Literal["Corrupt"] = field(default="Corrupt", init=False)
 
 
-StoreError: TypeAlias = Encoding | NotFound | VersionConflict | UnknownVersion | Pruned | Backend | Corrupt
+@final
+@dataclass(frozen=True, slots=True)
+class InvalidConfig:
+    """A backend refused to open with a setting it cannot honour.
+
+    Attributes:
+        reason: Which setting, and the bound.
+    """
+
+    reason: store_config_reason.StoreConfigReason
+    kind: Literal["InvalidConfig"] = field(default="InvalidConfig", init=False)
+
+
+StoreError: TypeAlias = (
+    Encoding | NotFound | VersionConflict | UnknownVersion | Pruned | Backend | Corrupt | InvalidConfig
+)

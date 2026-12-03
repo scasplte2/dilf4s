@@ -322,11 +322,11 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("Kes.product sub height", lambda: signing.Kes.product("SHA-256", 1, -1), arg("uint32", 2)),
     ("Kes.cardano depth", lambda: signing.Kes.cardano(2**32), arg("uint32", 0)),
     ("Kes.verify key", lambda: KES.verify(untyped(1), 0, b"", b""), arg("bytes", 0)),
-    ("Kes.verify period", lambda: KES.verify(b"", -1, b"", b""), arg("uint64", 1)),
+    ("Kes.verify period", lambda: KES.verify(b"", 2**63, b"", b""), arg("int64", 1)),
     ("Kes.generate", lambda: KES.generate(untyped(1)), arg("bytes", 0)),
-    ("Kes.load period", lambda: KES.load(b"", untyped("0")), arg("uint64", 1)),
+    ("Kes.load period", lambda: KES.load(b"", untyped("0")), arg("int64", 1)),
     ("KesKey.sign", lambda: KES_KEY.sign(untyped(1)), arg("bytes", 0)),
-    ("KesKey.evolve_to", lambda: KES_KEY.evolve_to(-1), arg("uint64", 0)),
+    ("KesKey.evolve_to", lambda: KES_KEY.evolve_to(-(2**63) - 1), arg("int64", 0)),
     ("SigmaProposition.dlog", lambda: signing.SigmaProposition.dlog(untyped(1)), arg("bytes", 0)),
     ("SigmaProposition.dh_tuple v", lambda: signing.SigmaProposition.dh_tuple(G, G, G, untyped(1)), arg("bytes", 3)),
     ("SigmaProposition.and_", lambda: signing.SigmaProposition.and_(untyped(1)), arg("array", 0)),
@@ -381,14 +381,14 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         lambda: proofs.merkle_verify_consistency(TAGGED, R32, R32, CONSISTENCY),
         arg("proofOfAlgorithm", 3),
     ),
-    ("merkle_verify size", lambda: proofs.merkle_verify(TAGGED, R32, -1, NULL, NULL), arg("uint64", 2)),
+    ("merkle_verify size", lambda: proofs.merkle_verify(TAGGED, R32, untyped("1"), NULL, NULL), arg("integer", 2)),
     ("merkle_verify leaf", lambda: proofs.merkle_verify(TAGGED, R32, 1, untyped(1), NULL), arg("value", 3)),
     ("merkle_verify bytes leaf", lambda: proofs.merkle_verify(RFC6962, R32, 1, untyped(NULL), NULL), arg("bytes", 3)),
     ("merkle_verify proof", lambda: proofs.merkle_verify(TAGGED, R32, 1, NULL, untyped(1)), arg("value", 4)),
     (
         "merkle_consistency_verify new size",
-        lambda: proofs.merkle_consistency_verify(TAGGED, R32, 1, R32, -1, NULL),
-        arg("uint64", 4),
+        lambda: proofs.merkle_consistency_verify(TAGGED, R32, 1, R32, untyped(-1.0), NULL),
+        arg("integer", 4),
     ),
     (
         "merkle_consistency_verify proof",
@@ -396,6 +396,8 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         arg("value", 5),
     ),
     ("merkle_head form", lambda: proofs.merkle_head(TAGGED, untyped(1)), arg("value", 1)),
+    ("merkle_head head", lambda: proofs.merkle_head(TAGGED, NULL, untyped("tail")), arg("merkleHead", 2)),
+    ("merkle_head head no str", lambda: proofs.merkle_head(TAGGED, NULL, untyped(2)), arg("merkleHead", 2)),
     # tries
     ("TrieHashing.of algorithm", lambda: proofs.TrieHashing.of(untyped(1)), arg("hashAlgorithm", 0)),
     ("TrieHashing.value_hash", lambda: TRIE.value_hash(untyped(1)), arg("value", 0)),
@@ -487,7 +489,7 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         lambda: proofs.VersionedTrie.of(ok(proofs.VersionKey.unsigned_long(), "k"), untyped(1)),
         arg("hashAlgorithm", 1),
     ),
-    ("VersionedTrie.vkey int", lambda: VT.vkey(untyped(b"")), arg("uint64", 0)),
+    ("VersionedTrie.vkey int", lambda: VT.vkey(untyped(b"")), arg("integer", 0)),
     ("VersionedTrie.vkey bytes", lambda: BYTES_VT.vkey(untyped(1)), arg("bytes", 0)),
     ("VersionedTrie.value_hash", lambda: VT.value_hash(untyped(1)), arg("value", 0)),
     ("VersionedTrie.bytes_hash", lambda: VT.bytes_hash(untyped(1)), arg("bytes", 0)),
@@ -510,12 +512,16 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("VersionedTrie.decode_proof", lambda: VT.decode_proof(untyped(1)), arg("value", 0)),
     ("VersionedTrie.verify_head root", lambda: VT.verify_head(untyped(1), NULL), arg("bytes", 0)),
     ("VersionedTrie.verify_state proof", lambda: VT.verify_state(R32, untyped(1)), arg("value", 1)),
-    ("VersionedTrie.verify_historical_key at", lambda: VT.verify_historical_key(R32, NULL, -1), arg("uint64", 2)),
+    (
+        "VersionedTrie.verify_historical_key at",
+        lambda: VT.verify_historical_key(R32, NULL, untyped(1.0)),
+        arg("integer", 2),
+    ),
     ("VersionedTrie.verify_version at", lambda: BYTES_VT.verify_version(R32, NULL, untyped(1)), arg("bytes", 2)),
     (
         "VersionedTrie.verify_versions until",
         lambda: VT.verify_versions(R32, NULL, 0, untyped("x"), []),
-        arg("uint64", 3),
+        arg("integer", 3),
     ),
     (
         "VersionedTrie.verify_versions claim",
@@ -532,7 +538,7 @@ CASES: Final[list[tuple[str, Call, object]]] = [
         lambda: VT.verify_versions(R32, NULL, 0, None, untyped([(0, 1)])),
         arg("versionRoot", 4, 0),
     ),
-    ("VersionedTrie.verify_as_of at", lambda: VT.verify_as_of(R32, NULL, untyped(1.0)), arg("uint64", 2)),
+    ("VersionedTrie.verify_as_of at", lambda: VT.verify_as_of(R32, NULL, untyped(1.0)), arg("integer", 2)),
     ("Replica.empty", lambda: proofs.Replica.empty(untyped(1)), arg("versionedTrie", 0)),
     ("Replica.restore trusted", lambda: proofs.Replica.restore(VT, untyped(1), [], 1, 1), arg("versionedHead", 1)),
     ("Replica.restore chunks", lambda: proofs.Replica.restore(VT, HEAD, untyped(1), 1, 1), arg("iterable", 2)),
@@ -558,7 +564,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 265
+    assert len(CASES) == 267
 
 
 def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:
@@ -586,6 +592,7 @@ def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:
         "groth16VerifyingKey",
         "hashAlgorithm",
         "inclusionProof",
+        "int64",
         "integer",
         "iterable",
         "keyMode",
@@ -593,6 +600,7 @@ def test_every_host_type_the_bindings_refuse_with_has_a_case() -> None:
         "keyValueHash",
         "map",
         "merkleHashing",
+        "merkleHead",
         "natural",
         "noRandomness",
         "pointPair",

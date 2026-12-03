@@ -124,10 +124,10 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       Map(VrfErrorKind.HashToCurveFailed -> "no input is known that reaches it"),
       vrfRows.map { v =>
         (v.rejections.flatMap(_.result match {
-          case k: VrfErrorKind    => Some(k)
+          case vv.VrfRefusal(e)   => Some(e.kind)
           case vv.VrfResult.Valid => None
         }) ++ v.keyDecoding.flatMap(_.result match {
-          case k: VrfErrorKind          => Some(k)
+          case vv.VrfRefusal(e)         => Some(e.kind)
           case vv.VrfKeyResult.Accepted => None
         })).toSet
       }
@@ -141,7 +141,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       kesRows.map(
         _.refusals
           .flatMap(_.outcome match {
-            case k: KesErrorKind                                 => Some(k)
+            case kv.KesFailure(e)                                => Some(e.kind)
             case kv.KesOutcome.Accepted | kv.KesOutcome.Rejected => None
           })
           .toSet
@@ -156,7 +156,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       sigmaRows.map(
         _.cases
           .flatMap(_.outcome match {
-            case k: SigmaErrorKind                                   => Some(k)
+            case sv.SigmaFailure(e)                                  => Some(e.kind)
             case sv.SigmaOutcome.Accepted | sv.SigmaOutcome.Rejected => None
           })
           .toSet
@@ -170,7 +170,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       Map.empty,
       zkRows.map { z =>
         (z.add.map(_.result) ++ z.mul.map(_.result) ++ z.pairing.map(_.result)).flatMap {
-          case zv.ZkFailure(k)              => Some(k)
+          case zv.ZkFailure(e)              => Some(e.kind)
           case _: zv.ZkPoint | _: zv.ZkBool => None
         }.toSet
       }
@@ -184,7 +184,7 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       zkRows.map(
         _.sp1Groth16
           .flatMap(_.result match {
-            case k: Groth16ErrorKind         => Some(k)
+            case zv.ZkGroth16Failure(e)      => Some(e.kind)
             case zv.ZkGroth16Result.Verified => None
           })
           .toSet

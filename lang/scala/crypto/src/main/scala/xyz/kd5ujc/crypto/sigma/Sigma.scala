@@ -81,7 +81,10 @@ object Sigma {
           }.flatMap { q =>
             StateT
               .liftF[Either[SigmaError, *], ByteVector, Vector[(SigmaProp, ChildPoint)]](
-                ChildPoint.number(cs).leftMap(e => SigmaError.InvalidProposition(SigmaError.PropositionReason.ChildIndex(e)))
+                ChildPoint.number(cs).leftMap {
+                  case ChildPoint.Error.TooManyChildren(_, limit) =>
+                    SigmaError.InvalidProposition(SigmaError.PropositionReason.Children(limit))
+                }
               )
               .flatMap(_.traverse { case (c, x) => parse(c, Option(q(x).bytes), short) })
               .map(Checked.Node(prop, e, _))

@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use dilf4s_core::hash::{Digest, Hasher};
 
 use crate::bits::Bits;
-use crate::trie::{KeyMode, TrieError, TrieHashing};
+use crate::trie::{KeyMode, TrieError, TrieHashing, TrieKeyReason, TrieNodeReason};
 
 /// A value: the caller's payload and the value hash the trie commits.
 struct Slot<P, H: Hasher> {
@@ -263,9 +263,7 @@ impl<P, H: Hasher> TrieMap<P, H> {
         for (key, payload, hash) in entries {
             let path = mode.path(&key)?;
             if es.last().is_some_and(|(previous, _)| !previous.key_lt(&path)) {
-                return Err(TrieError::InvalidKey {
-                    reason: alloc::string::String::from("keys must strictly increase"),
-                });
+                return Err(TrieKeyReason::KeyOrder.into());
             }
             es.push((path, Some(Arc::new(Slot { payload, hash }))));
         }
@@ -330,7 +328,7 @@ fn rebuild<P, H: Hasher>(
 }
 
 fn invariant() -> TrieError {
-    TrieError::InvalidNode { reason: alloc::string::String::from("replica trie state") }
+    TrieError::InvalidNode { reason: TrieNodeReason::ReplicaState }
 }
 
 /// [`TrieMap::iter`]: a depth-first walk with an explicit stack.

@@ -5,6 +5,7 @@
 #![allow(clippy::doc_markdown, clippy::too_many_lines, clippy::single_match_else)]
 
 pub mod bloom;
+pub mod bloom_errors;
 pub mod canonical_vectors;
 pub mod codec_errors;
 pub mod crypto;

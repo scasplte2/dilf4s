@@ -226,9 +226,9 @@ object SigmaSuite extends SimpleIOSuite with Checkers {
       .same(Right(Secp256k1Group.Generator), Secp256k1Group.decode(g))
       .and(expect.same(Right(Secp256k1Group.Identity), Secp256k1Group.decode(ByteVector.fill(33)(0))))
       .and(expect.same(ByteVector.fill(33)(0), (Secp256k1Group.Generator * Secp256k1Group.Order).bytes))
-      .and(expect.same(Left(Secp256k1Group.DecodeError.WrongSize(65, 33)), Secp256k1Group.decode(uncompressed)))
-      .and(expect.same(Left(Secp256k1Group.DecodeError.InvalidPoint), Secp256k1Group.decode(hex"02" ++ ByteVector.fill(32)(0xff))))
-      .and(expect.same(Left(Secp256k1Group.DecodeError.WrongSize(32, 33)), Secp256k1Group.decode(g.drop(1))))
+      .and(expect.same(Left(Secp256k1Group.DecodeError.Width(33, 65)), Secp256k1Group.decode(uncompressed)))
+      .and(expect.same(Left(Secp256k1Group.DecodeError.CoordinateRange), Secp256k1Group.decode(hex"02" ++ ByteVector.fill(32)(0xff))))
+      .and(expect.same(Left(Secp256k1Group.DecodeError.Width(33, 32)), Secp256k1Group.decode(g.drop(1))))
   }
 
   // ---- Ergo's known-answer vectors (sigmastate 5.0.13, SigningSpecification; cross-checked there with sigma-rust)
@@ -622,6 +622,19 @@ object SigmaSuite extends SimpleIOSuite with Checkers {
       .same(56L, proof.size)
       .and(expect(Sigma.check(forged, proof, msg).isLeft, "the identity is no statement"))
       .and(expect.same(Right(true), Sigma.check(dlog(sk1), handProof(dlog(sk1), BigInt(sk1)), msg)))
+  }
+
+  pureTest("a mirror-built dlog of another curve's point is a foreign point; x of no point keeps the decoder's refusal") {
+    val foreign = mirrorDlog.fromProduct(Tuple1(GroupElement(CustomNamedCurves.getByName("secp256r1").getG)))
+    expect
+      .same(
+        Left(SigmaError.InvalidPoint(SigmaError.PointRole.PublicKey, Secp256k1Group.DecodeError.ForeignPoint)),
+        Sigma.check(foreign, ByteVector.fill(56)(1), msg)
+      )
+      .and(Secp256k1Group.decode(ByteVector(2) ++ ByteVector.fill(31)(0) :+ 5.toByte) match {
+        case Left(Secp256k1Group.DecodeError.NotOnCurve(cause)) => expect.same(classOf[IllegalArgumentException], cause.getClass)
+        case other                                              => failure(s"expected BouncyCastle's refusal of x = 5, got $other")
+      })
   }
 
   pureTest("a mirror-built empty connective is rejected by the verifier and the prover; so is a bad threshold") {

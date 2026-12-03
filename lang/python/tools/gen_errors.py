@@ -14,6 +14,7 @@ names it. `preview` is the SDK's own `dilf4s.Preview`, as the schema says. A bou
 from __future__ import annotations
 
 import argparse
+import keyword
 import re
 import sys
 import textwrap
@@ -24,7 +25,15 @@ from typing import Final
 ROOT: Final = Path(__file__).resolve().parents[3]
 SCHEMAS: Final = ROOT / "shared" / "schemas"
 OUT: Final = Path(__file__).resolve().parents[1] / "python" / "dilf4s" / "errors"
-FILES: Final = ("codec-errors", "hash-errors", "crypto-errors", "proofs-errors", "jlvm-errors", "store-errors")
+FILES: Final = (
+    "codec-errors",
+    "hash-errors",
+    "crypto-errors",
+    "proofs-errors",
+    "jlvm-errors",
+    "store-errors",
+    "bloom-errors",
+)
 WIDTH: Final = 120
 
 RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
@@ -298,6 +307,18 @@ def snake(name: str) -> str:
     return re.sub(r"(?<!^)([A-Z])", r"_\1", name).lower()
 
 
+def attribute(name: str) -> str:
+    """A field's Python attribute: its snake_case name, a Python keyword (`from`) with a trailing underscore."""
+    s = snake(name)
+    return f"{s}_" if keyword.iskeyword(s) else s
+
+
+def imported(module: str, names: list[str]) -> list[str]:
+    """`from module import names`, on one line within the width or one name per line, as ruff formats it."""
+    line = f"from {module} import {', '.join(names)}"
+    return [line] if len(line) <= WIDTH else [f"from {module} import (", *(f"    {n}," for n in names), ")"]
+
+
 def camel(rule: str) -> str:
     """`canonical-error` as `CanonicalError`."""
     return "".join(part[:1].upper() + part[1:] for part in re.split(r"[-_]", rule))
@@ -392,7 +413,8 @@ class Schemas:
         if inner is not None:
             annotation, modules = self.python_type(file, inner, home)
             return f"tuple[{annotation}, ...]", modules
-        head = expr.split(maxsplit=1)[0]
+        # a sized pattern, `(text .size (0..n)) .regexp "..."`, is its parenthesised base's type
+        head = expr.lstrip("( ").split(maxsplit=1)[0]
         if head in {"text", "tstr"}:
             return "str", set()
         if head in {"uint", "int", "nint"} or INT_RANGE.match(head):
@@ -474,17 +496,24 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
         raise KindsOutOfOrder(file, name)
     needed: set[str] = set()
     classes: list[str] = []
+    # a field named `field` would shadow `dataclasses.field` in its class: the module then imports it by another name
+    helper = "dataclass_field" if any(attribute(f.name) == "field" for v in found for f in v.fields) else "field"
     for variant in found:
         annotations = []
         for f in variant.fields:
             annotation, modules = schemas.python_type(file, f.type, home)
             needed |= modules
-            annotations.append((snake(f.name), f"{annotation} | None" if f.optional else annotation, f.doc))
+            attr = attribute(f.name)
+            # an escaped keyword's docstring keeps the wire key visible
+            doc = (
+                f.doc if attr == snake(f.name) else f"{(f.doc or 'See the schema.').rstrip('.')} (wire key `{f.name}`)."
+            )
+            annotations.append((attr, f"{annotation} | None" if f.optional else annotation, doc))
         lines = ["", "", "", "@final", "@dataclass(frozen=True, slots=True)", f"class {variant.kind}:"]
         lines += docstring(variant.doc, "    ", [(n, d) for n, _, d in annotations] or None)
         lines.append("")
         lines += [f"    {n}: {a}" for n, a, _ in annotations]
-        lines.append(f'    kind: Literal["{variant.kind}"] = field(default="{variant.kind}", init=False)')
+        lines.append(f'    kind: Literal["{variant.kind}"] = {helper}(default="{variant.kind}", init=False)')
         classes.append("\n".join(lines))
     homed = [target for target, module in schemas.aliases.items() if module == home]
     declared = [camel(t[1]) for t in homed] + [f"{camel(name)}Kind", camel(name)] + list(kinds)
@@ -502,14 +531,15 @@ def render(schemas: Schemas, file: str, name: str, found: tuple[Variant, ...]) -
         # schema reason, which holds decode reasons' texts): annotations are read only once every module is loaded
         "from __future__ import annotations",
         "",
-        "from dataclasses import dataclass, field",
+        "from dataclasses import dataclass"
+        + (", field" if helper == "field" else f"\nfrom dataclasses import field as {helper}"),
         "from typing import Literal, TypeAlias, final",
     ]
     imports = sorted(m for m in needed if m != "preview")
     if "preview" in needed:
         header += ["", "from dilf4s._preview import Preview"]
     if imports:
-        header += ([] if "preview" in needed else [""]) + [f"from dilf4s.errors import {', '.join(imports)}"]
+        header += ([] if "preview" in needed else [""]) + imported("dilf4s.errors", imports)
     body = [*header]
     for alias in aliases:
         body += ["", *alias]

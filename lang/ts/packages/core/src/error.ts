@@ -204,16 +204,6 @@ export function snapshotRefusal(given: unknown): CanonicalError | undefined {
   return snapshot === undefined || typeof given !== "object" || given === null ? undefined : keeping(given, deepFrozen(snapshot));
 }
 
-/**
- * A hand-made function's `TypeMismatch` `given`, whose `reason` its caller has read once: a frozen snapshot of the
- * reason as a schema reason ({@link readSchemaReason}), with `given` kept beside it as {@link snapshotRefusal} keeps a
- * refusal; `undefined` when the reason is no schema reason. Internal to this SDK's packages.
- */
-export function snapshotTypeMismatch(given: object, reason: unknown): TypeMismatch | undefined {
-  const snapshot = readSchemaReason(reason);
-  return snapshot === undefined ? undefined : keeping(given, typeMismatch(snapshot));
-}
-
 /** `snapshot`, with `given` kept beside it: the refusal `given` kept, when it is a snapshot of this package's. */
 function keeping<E extends CanonicalError>(given: object, snapshot: E): E {
   givenRefusals.set(snapshot, givenRefusals.get(given) ?? given);

@@ -2,19 +2,19 @@
 //! by one against a head the caller already trusts, within the caller's budget, and ends in a replica whose roots it
 //! has rebuilt: no entry is observable before both roots match the trusted head.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use dilf4s_core::Preview;
 use dilf4s_core::cbor;
-use dilf4s_core::codec::Model;
+use dilf4s_core::codec::{Model, ModelError};
 use dilf4s_core::generated::versioned_trie as w;
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
 
 use super::{
     Head, MAX_CHUNK_BYTES, MAX_CHUNK_ENTRIES, MAX_VALUE_BYTES, Replica, StateKey, VersionKey, VersionedTrie,
-    VersionedTrieError, check_value, malformed,
+    VersionedTrieError, VtLimitSubject, VtMalformedReason, VtSnapshotPart, VtSnapshotRefusal, check_value, undecodable,
+    version_hex,
 };
 
 /// One chunk of a snapshot stream.
@@ -39,21 +39,16 @@ pub struct Snapshot<V, H: Hasher> {
     pub history: Vec<(V, Digest<H>)>,
 }
 
-/// What a snapshot budget limits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SnapshotResource {
-    /// State entries plus history entries.
-    Items,
-    /// Each state entry's key and canonical CBOR value, plus each history entry's version key and state root.
-    Bytes,
-}
+/// What a snapshot budget limits: `Items`, state entries plus history entries; or `Bytes`, each state entry's key and
+/// canonical CBOR value, plus each history entry's version key and state root. Generated from
+/// `shared/schemas/proofs-errors.cddl` (`vt-snapshot-resource`), as the family's `SnapshotTotal` names it.
+pub use dilf4s_core::generated::proofs_errors::VtSnapshotResource as SnapshotResource;
 
-impl SnapshotResource {
-    const fn what(self) -> &'static str {
-        match self {
-            Self::Items => "a snapshot's items",
-            Self::Bytes => "a snapshot's bytes",
-        }
+/// A resource as a diagnostic names it.
+const fn what(resource: SnapshotResource) -> &'static str {
+    match resource {
+        SnapshotResource::Items => "a snapshot's items",
+        SnapshotResource::Bytes => "a snapshot's bytes",
     }
 }
 
@@ -123,11 +118,12 @@ impl From<VersionedTrieError> for SnapshotError {
 }
 
 impl SnapshotError {
-    /// The refusal in the shared family: over budget is `TooLarge` with the budget's limit.
+    /// The refusal in the shared family: over budget is `TooLarge` of the snapshot's total of the resource, with the
+    /// budget's limit (the total reached is this error's own).
     pub fn into_wire(self) -> VersionedTrieError {
         match self {
             Self::OverBudget { resource, limit, .. } => {
-                VersionedTrieError::TooLarge { what: String::from(resource.what()), limit }
+                VersionedTrieError::TooLarge { subject: VtLimitSubject::SnapshotTotal { resource }, limit }
             }
             Self::Refused(e) => e,
         }
@@ -138,7 +134,7 @@ impl core::fmt::Display for SnapshotError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::OverBudget { resource, limit, reached } => {
-                write!(f, "{} would reach {reached}, over the budget's {limit}", resource.what())
+                write!(f, "{} would reach {reached}, over the budget's {limit}", what(*resource))
             }
             Self::Refused(e) => write!(f, "{e}"),
         }
@@ -182,32 +178,43 @@ pub struct SnapshotReader<'a, K: VersionKey, H: Hasher> {
     history: Vec<(K::Version, Digest<H>)>,
 }
 
-fn refuse<T>(reason: &str) -> Result<T, SnapshotError> {
-    Err(SnapshotError::Refused(malformed(alloc::format!("snapshot: {reason}"))))
+fn refuse<T>(refusal: VtSnapshotRefusal) -> Result<T, SnapshotError> {
+    Err(SnapshotError::Refused(VtMalformedReason::Snapshot { refusal }.into()))
 }
 
-fn sized(n: usize, what: &str) -> Result<(), SnapshotError> {
+fn sized(n: usize, part: VtSnapshotPart) -> Result<(), SnapshotError> {
     if (1..=MAX_CHUNK_ENTRIES).contains(&n) {
         Ok(())
     } else {
-        refuse(&alloc::format!("a {what} chunk holds 1..{MAX_CHUNK_ENTRIES} items, not {n}"))
+        refuse(VtSnapshotRefusal::ChunkSize { part, actual: len64(n), maximum: len64(MAX_CHUNK_ENTRIES) })
     }
 }
 
-/// Keys in strictly increasing order, each named by `show` when one does not follow: a state key by a preview of its
-/// hex, a version by its key's full hex ([`super::version_hex`], bounded by the width).
+/// State keys out of order: the keys before and after, each by a preview of its hex.
+fn keys_out_of_order(previous: &[u8], next: &[u8]) -> VtSnapshotRefusal {
+    let show = |k: &[u8]| Preview::of(&dilf4s_core::hex::encode(k));
+    VtSnapshotRefusal::KeysOutOfOrder { previous: show(previous), next: show(next) }
+}
+
+/// Versions out of order: the versions before and after, each by its key's full hex ([`version_hex`], bounded by the
+/// width).
+fn versions_out_of_order(previous: &[u8], next: &[u8]) -> VtSnapshotRefusal {
+    VtSnapshotRefusal::VersionsOutOfOrder { previous: version_hex(previous), next: version_hex(next) }
+}
+
+/// Keys in strictly increasing order, the first that does not follow the one before it refused as `refusal` names
+/// the pair.
 fn increasing(
     previous: Option<&Vec<u8>>,
     keys: &[Vec<u8>],
-    what: &str,
-    show: fn(&[u8]) -> String,
+    refusal: fn(&[u8], &[u8]) -> VtSnapshotRefusal,
 ) -> Result<(), SnapshotError> {
     let mut last = previous;
     for k in keys {
         if let Some(a) = last
             && a >= k
         {
-            return refuse(&alloc::format!("{what} {} does not follow {}", show(k), show(a)));
+            return refuse(refusal(a, k));
         }
         last = Some(k);
     }
@@ -221,18 +228,15 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         if u64::try_from(len).is_ok_and(|n| n <= MAX_CHUNK_BYTES) {
             Ok(())
         } else {
-            Err(VersionedTrieError::TooLarge {
-                what: alloc::string::String::from("a snapshot chunk"),
-                limit: MAX_CHUNK_BYTES,
-            })
+            Err(VersionedTrieError::TooLarge { subject: VtLimitSubject::SnapshotChunk, limit: MAX_CHUNK_BYTES })
         }
     }
 
     /// A snapshot chunk from canonical CBOR, refused by size before it is decoded. Order is the reader's to check.
     pub fn decode_chunk(&self, bytes: &[u8]) -> Result<SnapshotChunk<K::Version, H>, VersionedTrieError> {
         self.check_chunk_len(bytes.len())?;
-        let value = cbor::decode(bytes).map_err(malformed)?;
-        Ok(match w::VersionedTrieSnapshotChunk::from_value(&value).map_err(malformed)? {
+        let value = cbor::decode(bytes).map_err(|e| undecodable(ModelError::Canonical(e)))?;
+        Ok(match w::VersionedTrieSnapshotChunk::from_value(&value).map_err(|f| undecodable(ModelError::Decode(f)))? {
             w::VersionedTrieSnapshotChunk::VersionedTrieSnapshotHead(h) => {
                 SnapshotChunk::Head(self.head_from_wire(&h.head)?)
             }
@@ -244,10 +248,11 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
                 )?)
             }
             w::VersionedTrieSnapshotChunk::VersionedTrieSnapshotHistory(h) => SnapshotChunk::History(
-                h.history
-                    .iter()
-                    .map(|x| Ok((self.key.decode(&x.v)?, Digest::<H>::from_slice(&x.s).map_err(malformed)?)))
-                    .collect::<Result<_, VersionedTrieError>>()?,
+                h.history.iter().map(|x| Ok((self.key.decode(&x.v)?, super::wire::digest(&x.s)?))).collect::<Result<
+                    _,
+                    VersionedTrieError,
+                >>(
+                )?,
             ),
         })
     }
@@ -296,19 +301,19 @@ impl<K: VersionKey, H: Hasher> SnapshotReader<'_, K, H> {
                     self.stage = Stage::State;
                     Ok(())
                 } else {
-                    refuse("its head is not the trusted head")
+                    refuse(VtSnapshotRefusal::UntrustedHead)
                 }
             }
-            (Stage::Head, _) => refuse("it starts with its head"),
-            (_, SnapshotChunk::Head(_)) => refuse("it has one head"),
+            (Stage::Head, _) => refuse(VtSnapshotRefusal::MissingInitialHead),
+            (_, SnapshotChunk::Head(_)) => refuse(VtSnapshotRefusal::RepeatedHead),
             (Stage::State, SnapshotChunk::State(es)) => {
-                sized(es.len(), "state")?;
+                sized(es.len(), VtSnapshotPart::State)?;
                 let items = charge(SnapshotResource::Items, self.items, len64(es.len()), self.budget.items)?;
                 let max = usize::try_from(MAX_VALUE_BYTES).unwrap_or(usize::MAX);
                 let mut amount = 0u64;
                 for (k, v) in &es {
                     if *v == Value::Null {
-                        return refuse(&alloc::format!("{} is null", k.preview().short()));
+                        return refuse(VtSnapshotRefusal::NullValue { key: k.preview() });
                     }
                     check_value(k, v)?;
                     // within MAX_VALUE_BYTES, which check_value has just shown
@@ -316,9 +321,7 @@ impl<K: VersionKey, H: Hasher> SnapshotReader<'_, K, H> {
                     amount = amount.saturating_add(len64(k.as_bytes().len())).saturating_add(len);
                 }
                 let keys: Vec<Vec<u8>> = es.iter().map(|(k, _)| k.as_bytes().to_vec()).collect();
-                increasing(self.last_key.as_ref(), &keys, "key", |k| {
-                    alloc::string::ToString::to_string(&Preview::of(&dilf4s_core::hex::encode(k)).short())
-                })?;
+                increasing(self.last_key.as_ref(), &keys, keys_out_of_order)?;
                 let bytes = charge(SnapshotResource::Bytes, self.bytes, amount, self.budget.bytes)?;
                 if let Some(k) = keys.last() {
                     self.last_key = Some(k.clone());
@@ -328,21 +331,21 @@ impl<K: VersionKey, H: Hasher> SnapshotReader<'_, K, H> {
                 self.entries.extend(es);
                 Ok(())
             }
-            (Stage::Done, _) => refuse("nothing follows the head version"),
-            (Stage::History, SnapshotChunk::State(_)) => refuse("state entries precede the history"),
+            (Stage::Done, _) => refuse(VtSnapshotRefusal::AfterHeadVersion),
+            (Stage::History, SnapshotChunk::State(_)) => refuse(VtSnapshotRefusal::StateAfterHistory),
             (_, SnapshotChunk::History(vs)) => {
-                sized(vs.len(), "history")?;
+                sized(vs.len(), VtSnapshotPart::History)?;
                 let items = charge(SnapshotResource::Items, self.items, len64(vs.len()), self.budget.items)?;
                 let keys = vs.iter().map(|(u, _)| self.vt.vkey(u)).collect::<Result<Vec<_>, _>>()?;
                 let hk = self.vt.vkey(&self.trusted.version)?;
-                increasing(self.last_version.as_ref(), &keys, "version", super::version_hex)?;
+                increasing(self.last_version.as_ref(), &keys, versions_out_of_order)?;
                 let mut amount = 0u64;
                 for (k, (_, s)) in keys.iter().zip(&vs) {
                     if *k > hk {
-                        return refuse(&alloc::format!("version {} is after the head", super::version_hex(k)));
+                        return refuse(VtSnapshotRefusal::VersionAfterHead { version: version_hex(k) });
                     }
                     if *k == hk && *s != self.trusted.state_root {
-                        return refuse("the head version has another state root");
+                        return refuse(VtSnapshotRefusal::WrongHeadStateRoot);
                     }
                     amount = amount.saturating_add(len64(k.len())).saturating_add(len64(s.as_bytes().len()));
                 }
@@ -369,7 +372,7 @@ impl<K: VersionKey, H: Hasher> SnapshotReader<'_, K, H> {
         if self.stage == Stage::Done {
             Ok(Replica::rebuild(self.vt.clone(), self.trusted, self.entries, &self.history)?)
         } else {
-            refuse("it ends before the head version")
+            refuse(VtSnapshotRefusal::IncompleteHistory)
         }
     }
 }
