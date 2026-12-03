@@ -1,8 +1,8 @@
 name: gas-calibration
 
-# A unique/intersect calibration campaign on GitHub-hosted runners (tools/gas/README.md). It runs only when a branch
-# named calibration/<name> is pushed, from that branch's tools/gas/campaign.json: never on ordinary pushes or pull
-# requests. Every job is an independent runner VM; each uploads its raw rounds, checks, collector logs, machine record
+# A gas calibration campaign on GitHub-hosted runners (tools/gas/README.md): unique/intersect input shapes and suites of
+# named cases. It runs only when a branch named calibration/<name> is pushed, from that branch's tools/gas/campaign.json:
+# never on ordinary pushes or pull requests. Every job is an independent runner VM; each uploads its raw rounds, checks, collector logs, machine record
 # and summary, and the summary job combines them per shape, backend and CPU model.
 on:
   push:
@@ -37,8 +37,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: lang/rust/native
-      - run: python3 tools/gas/ratios.py --selftest && python3 tools/gas/plan.py --selftest && python3 tools/gas/campaign.py --selftest
+      - run: |
+          python3 tools/gas/ratios.py --selftest && python3 tools/gas/plan.py --selftest &&
+            python3 tools/gas/campaign.py --selftest && python3 tools/gas/shape.py --selftest
       - run: tools/gas/bundle.sh "$RUNNER_TEMP/bundle"
+      # every suite's cases are in this export, each once: a missing one fails here, not in every measuring job
+      - run: python3 tools/gas/shape.py --verify "$RUNNER_TEMP/bundle/all-cases.tsv"
       - uses: actions/upload-artifact@v4
         with:
           name: gas-bundle
@@ -74,8 +78,7 @@ jobs:
           # what remains of 330 minutes after the check, shared by the processes
           export PROCESS_TIMEOUT=$(( (330 - 40) * 60 / (PROCESSES > 0 ? PROCESSES : 1) ))
           tools/gas/job.sh "$RUNNER_TEMP/bundle" "gas/${{ matrix.id }}" ${{ matrix.mode }} ${{ matrix.backend }} \
-            ${{ matrix.kind }} ${{ matrix.count }} ${{ matrix.order }} ${{ matrix.op }} ${{ matrix.rounds }} \
-            ${{ matrix.processes }} ${{ matrix.heap }}
+            ${{ matrix.shape }} ${{ matrix.rounds }} ${{ matrix.processes }} ${{ matrix.heap }}
       - if: always()
         env:
           DIR: gas/${{ matrix.id }}

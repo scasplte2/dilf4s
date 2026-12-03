@@ -11,6 +11,7 @@ object DedupInputs {
   enum Kind { case Integer, ShortText, CommonPrefix }
   enum Order { case Ascending, Descending, Permuted, Repeated }
   enum Error {
+    case RecipeFields(count: Int)
     case Count(value: Preview)
     case InputKind(value: Preview)
     case InputOrder(value: Preview)
@@ -44,32 +45,46 @@ object DedupInputs {
   private def textValues(n: Int, o: Order, prefix: String): Either[Error, Vector[CanonicalValue]] =
     Vector.tabulate(n)(i => CanonicalValue.text(prefix + f"${index(i, n, o)}%08d")).sequence.leftMap(Error.Canonical(_))
 
+  /** What starts a deduplication recipe; any other text is JSON surface data (`dedup_input` in `gas_ratios.rs`). */
+  val RecipePrefix: String = "dedup:"
+
+  /** Whether `text` is a recipe, read or refused as one, decided from its prefix alone before anything is built. */
+  def isRecipe(text: String): Boolean = text.startsWith(RecipePrefix)
+
   /** A host input: a deduplication recipe (`dedup:kind:count:order`) and the data it generates, or JSON surface data. */
   enum Input {
     case Recipe(kind: Kind, count: Int, order: Order, value: CanonicalValue)
     case Surface(value: CanonicalValue)
   }
 
+  /**
+   * A host input from its text: a recipe (its prefix, then exactly three fields, refused in the order `gas_ratios.rs`
+   * refuses them: their count, the count, its bijection, the kind, the order), or JSON surface data.
+   */
   def parse(text: String): Either[Error, Input] =
-    text.split(':').toList match {
-      case "dedup" :: kindText :: count :: orderText :: Nil =>
-        for {
-          n <- count.toIntOption.filter(n => n > 0 && n <= (1 << 24)).toRight(Error.Count(Preview.of(count)))
-          k <- kind(kindText)
-          o <- order(orderText)
-          _ <- Either.cond(BigInt(n).gcd(BigInt(104729)) == 1, (), Error.NonBijective(n))
-          values <- k match {
-            case Kind.Integer      => Right(Vector.tabulate(n)(i => CInt(index(i, n, o).toLong)))
-            case Kind.ShortText    => textValues(n, o, "")
-            case Kind.CommonPrefix => textValues(n, o, "k" * 1024)
-          }
-          array    <- CanonicalValue.array(values).leftMap(Error.Canonical(_))
-          expected <- CanonicalValue.array(values.take(32)).leftMap(Error.Canonical(_))
-          fields = Vector("a0" -> array, "a1" -> array) ++ Option.when(o == Order.Repeated)("a2" -> expected)
-          data <- CanonicalValue.map(fields).leftMap(Error.Canonical(_))
-        } yield Input.Recipe(k, n, o, data)
-      case _ => JsonSurface.parse(text).bimap(Error.Surface(_), Input.Surface(_))
-    }
+    if (!isRecipe(text)) JsonSurface.parse(text).bimap(Error.Surface(_), Input.Surface(_))
+    else
+      text.drop(RecipePrefix.length).split(":", -1).toList match {
+        case kindText :: count :: orderText :: Nil => recipe(kindText, count, orderText)
+        case fields                                => Left(Error.RecipeFields(fields.size))
+      }
+
+  private def recipe(kindText: String, count: String, orderText: String): Either[Error, Input] =
+    for {
+      n <- count.toIntOption.filter(n => n > 0 && n <= (1 << 24)).toRight(Error.Count(Preview.of(count)))
+      _ <- Either.cond(BigInt(n).gcd(BigInt(104729)) == 1, (), Error.NonBijective(n))
+      k <- kind(kindText)
+      o <- order(orderText)
+      values <- k match {
+        case Kind.Integer      => Right(Vector.tabulate(n)(i => CInt(index(i, n, o).toLong)))
+        case Kind.ShortText    => textValues(n, o, "")
+        case Kind.CommonPrefix => textValues(n, o, "k" * 1024)
+      }
+      array    <- CanonicalValue.array(values).leftMap(Error.Canonical(_))
+      expected <- CanonicalValue.array(values.take(32)).leftMap(Error.Canonical(_))
+      fields = Vector("a0" -> array, "a1" -> array) ++ Option.when(o == Order.Repeated)("a2" -> expected)
+      data <- CanonicalValue.map(fields).leftMap(Error.Canonical(_))
+    } yield Input.Recipe(k, n, o, data)
 
   def read(text: String): Either[Error, CanonicalValue] =
     parse(text).map {
