@@ -76,7 +76,9 @@ binds the proof to a root), `vt-state`, `vt-historical`, `trie-lookup`, `poseido
 call for `vt-value`, `vt-chunk`, `vt-delta`, `vt-replica` or `vt-commit` (21 cases). Of the Merkle cases it leaves
 out 7, by exact name (`ProofVectorsTest.MERKLE_GAPS`): 3 it answers `false` (`InvalidProof`, `RootMismatch`), and 4
 whose proof it decodes, in a call of its own, before its verifier is given the caller's mis-sized digest. Scala's
-replay (`lang/scala/accumulators/t/RefusalVectors.scala:1189`) checks each of the 28 left out whole. It takes a state
+typed replay (`lang/scala/accumulators/t/RefusalVectors.scala:1189`) checks those 7 against their exact native
+results; the 21 cases of the checks Java has no call for are checked by the byte-for-byte regeneration of the file
+from the reference (`:1180`). It takes a state
 key as text, so of the 8 `stateKeyBytes` rows it runs the 5 that are UTF-8 and leaves out the 3 that are not (two
 `NotUtf8`, and one `TooLong`, its length checked first). It names a version by a `long` and has no replica, so of the 8 `versionErrors` rows it runs the one
 historical row at width 8 and leaves out the other 7, by name and recorded refusal.
@@ -392,8 +394,17 @@ Typed reasons reconciled on 2026-12-03 (lane L3; every SDK now gives the same re
   "the whole query";
 - Rust's `VersionedTrie::new` with a key width outside 1 to 1024 was the trie's `InvalidKey`; it is now the reference's
   `InvalidVersion` (`Width`, `configured`).
-No vector pins these reasons yet: the rows hold the families whole once `decode-refusal` holds no free text
-(`conformance.md` §2); the Rust and TypeScript refusal tests pin each row's whole typed error by name meanwhile.
+The proof families' rows now hold each of these refusals whole (section 1), so the vectors pin them.
+
+Reconciled on 2026-12-03 (lane L3b):
+- a Poseidon tree depth outside `1..256` (`Depth`) held the asked depth as a signed 64-bit value, so the JLVM's
+  `pmt_verify` (Scala, Rust, TypeScript) and Python's `pmt_depth` saturated a wider caller integer, and Rust's and
+  Python's `usize` depths saturated past `i64`; every SDK now names the depth by its sign and bit length (`negative`,
+  `depthBits`, Java's `bitLength`, as `NonCanonical`'s `bits`), from the caller's own integer;
+- TypeScript's `InclusionProof.of` and `ConsistencyProof.of` held a caller's bigint index or size saturated at the
+  signed 64-bit range in `IndexOutOfRange` and `InvalidSizes`; they now refuse a bigint outside that range at its
+  argument (`TypeMismatch`, `int64`), as the reference's `Long` parameter does by type and Rust's and Python's `u64`
+  arguments do, so every SDK's refusal holds the caller's value exactly.
 
 ### 3.9 Versioned trie (`versioned-trie.md`)
 

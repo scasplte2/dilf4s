@@ -155,7 +155,12 @@ describe("pmt_verify binds the program's depth", () => {
       [(-(1n << 100n)).toString(), true, 100],
     ] as const;
     for (const [d, negative, depthBits] of depths) {
-      expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}], ${d}`)), d).toEqual(merkleCause({ kind: "Depth", negative, depthBits }));
+      const out = pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}], ${d}`);
+      const error = { kind: "Depth", negative, depthBits } as const;
+      expect(refusal(out), d).toEqual(merkleCause(error));
+      // refused about the depth, never the siblings
+      const reason = expectErr(out.result, d);
+      expect("reason" in reason ? reason.reason : undefined, d).toStrictEqual({ kind: "Refused", role: "depth", cause: { kind: "PoseidonMerkle", error } });
     }
   });
 
