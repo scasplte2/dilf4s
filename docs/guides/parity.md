@@ -395,7 +395,7 @@ the SP1 host reuses the guest's `cases` crate (`rs/zk/host/src/vector.rs:128`)
 | §1 Compilation (`Malformed`, no gas) | `lang/scala/jlvm/m/Jlvm.scala:25` (`Compiled`) | `rs/jlvm/src/lib.rs:97` | `ts/jlvm/src/index.ts:118` |
 | §2 to §5 Evaluation, bounds, host bindings (null is a binding) | `lang/scala/jlvm/m/Jlvm.scala:76` (`evaluate`), direct driver `lang/scala/jlvm/m/Machine.scala:469` | `rs/jlvm/src/lib.rs:126`, `:143` | `ts/jlvm/src/index.ts:157` |
 | §3 `JlvmError`, its site and `Crypto` cause | native error/cause ADTs; generated kinds and site (`jlvm-errors.cddl`) | generated | generated |
-| §6 Cryptographic backends, loaded once | `lang/scala/jlvm/m/Jlvm.scala:117` (`Jlvm.load[F: Sync]`) | `rs/jlvm/src/native.rs:110` (`Native::new`, once per backend), handed to `rs/jlvm/src/lib.rs:115` (`Jlvm::new`) | built in; the SP1 verifying key is decoded once (`ts/jlvm/src/crypto.ts:317`) and reused (`:334`) |
+| §6 Cryptographic backends, loaded once | `lang/scala/jlvm/m/Jlvm.scala:117` (`Jlvm.load[F: Sync]`) | `rs/jlvm/src/native.rs:110` (`Native::new`, once per backend), handed to `rs/jlvm/src/lib.rs:115` (`Jlvm::new`) | built in; the SP1 verifying key is decoded once (`ts/jlvm/src/crypto.ts:324`) and reused (`:341`) |
 | §7 Gas schedule v1, equal to the spec's table | `lang/scala/jlvm/m/Gas.scala:229`; table check `lang/scala/jlvm/t/GasTable.scala:78` | `rs/jlvm/src/gas.rs:237`; table check `rs/jlvm/tests/gas_table.rs:74` | `ts/jlvm/src/gas.ts:275`; table check `ts/jlvm/test/dispatch.test.ts:107` |
 | §7 Drivers: direct, stack machine, recursive, agreeing | all three (`lang/scala/jlvm/m/Machine.scala:469`, `:500`, `:511`); `lang/scala/jlvm/t/JlvmVectors.scala:535` | direct only (`rs/jlvm/src/machine.rs:386`) | direct only (`ts/jlvm/src/machine.ts:821`) |
 | DoS regressions by count | `lang/scala/jlvm/t/MeteringSuite.scala` | `rs/jlvm/tests/metering.rs` | `ts/jlvm/test/metering.test.ts`, `ts/jlvm/test/linear.test.ts` |
@@ -420,10 +420,10 @@ list: `lang/scala/jlvm/t/OpDispatchSuite.scala:33`, `ts/jlvm/test/dispatch.test.
 | §5.3 | arrays | 8 | `merge`, `in`, `intersect`, `unique`, `slice`, `reverse`, `flatten`, `exists` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
 | §5.4 | objects | 8 | `keys`, `values`, `entries`, `get`, `has`, `set`, `unset`, `typeof` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
 | §5.5 | bytes and hashing | 9 | `hex`, `unhex`, `hex_to_int`, `bytes_to_int`, `int_to_bytes`, `sha256`, `sha3_256`, `keccak256`, `blake2b256` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:43` | `ts/jlvm/src/ops.ts:601` |
-| §6 | signatures | 7 | `ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`, `ecrecover`, `bls_verify`, `bls_aggregate_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:624` |
-| §6 | BN254, Poseidon, Groth16, ECVRF | 7 | `poseidon`, `pmt_verify`, `groth16_verify`, `ecvrf_verify`, `bn254_add`, `bn254_mul`, `bn254_pairing` | `lang/scala/jlvm/m/ZkOps.scala:32` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:624` |
-| §6 | sigma | 2 | `sigma_verify`, `schnorr_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:624` |
-| §6 | authenticated structures | 5 | `merkle_verify`, `merkle_consistency_verify`, `trie_verify`, `trie_prefix_verify`, `trie_range_verify` | `lang/scala/jlvm/m/ProofOps.scala:33` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:624` |
+| §6 | signatures | 7 | `ed25519_verify`, `ed25519_verify_strict`, `secp256k1_verify`, `bip340_verify`, `ecrecover`, `bls_verify`, `bls_aggregate_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
+| §6 | BN254, Poseidon, Groth16, ECVRF | 7 | `poseidon`, `pmt_verify`, `groth16_verify`, `ecvrf_verify`, `bn254_add`, `bn254_mul`, `bn254_pairing` | `lang/scala/jlvm/m/ZkOps.scala:32` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
+| §6 | sigma | 2 | `sigma_verify`, `schnorr_verify` | `lang/scala/jlvm/m/CryptoOps.scala:29` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
+| §6 | authenticated structures | 5 | `merkle_verify`, `merkle_consistency_verify`, `trie_verify`, `trie_prefix_verify`, `trie_range_verify` | `lang/scala/jlvm/m/ProofOps.scala:33` | `rs/jlvm/src/crypto.rs:278` | `ts/jlvm/src/crypto.ts:632` |
 
 All 94 pass every vector case in all three languages. The Rust backend in the SP1 guest runs the sample described in
 section 2.
