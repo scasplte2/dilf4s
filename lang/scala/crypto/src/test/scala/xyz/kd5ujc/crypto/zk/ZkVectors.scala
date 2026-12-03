@@ -5,8 +5,7 @@ import java.nio.file.{Files, Path, Paths}
 
 import cats.effect.{ExitCode, IO, IOApp}
 
-import xyz.kd5ujc.crypto.{FixtureInvariant, FixtureViolation}
-import xyz.kd5ujc.models.crypto_errors.Groth16ErrorKind
+import xyz.kd5ujc.crypto.{FixtureInvariant, FixtureViolation, WireJson}
 import xyz.kd5ujc.models.zk_vectors.ZkGroth16Result
 
 import io.circe.Json
@@ -61,7 +60,7 @@ object ZkVectors {
   }
 
   private def point(r: Either[ZkError, ByteVector]): Json =
-    r.fold(e => Json.obj("error" -> e.kind.wire.asJson), p => Json.obj("point" -> p.toHex.asJson))
+    r.fold(WireJson.refusal(_), p => Json.obj("point" -> p.toHex.asJson))
 
   private def add(name: String, a: ByteVector, b: ByteVector, expected: Either[ZkError, ByteVector]): Json =
     Json.obj(
@@ -84,7 +83,7 @@ object ZkVectors {
       "name"  -> name.asJson,
       "pairs" -> pairs.map { case (a, b) => Json.obj("g1" -> a.toHex.asJson, "g2" -> b.toHex.asJson) }.asJson,
       "result" -> checked(expected, engine.pairing(pairs), FixtureInvariant.ZkPairing(_, _))
-        .fold(e => Json.obj("error" -> e.kind.wire.asJson), v => Json.obj("value" -> v.asJson))
+        .fold(WireJson.refusal(_), v => Json.obj("value" -> v.asJson))
     )
 
   private def malformed(r: ZkError.MalformedReason): Either[ZkError, Nothing] = Left(ZkError.Malformed(r))
@@ -98,6 +97,13 @@ object ZkVectors {
       add("a 63-byte point", g1.drop(1), g1, malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))),
       add("a coordinate equal to p", nonCanonical, g1, malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X))),
       add("a point off the curve", g1, offCurve, invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))),
+      // both widths before either point is decoded
+      add(
+        "a point off the curve, then a 63-byte point",
+        offCurve,
+        g1.drop(1),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))
+      ),
       add("the identity and G", ByteVector.low(64), g1, Right(g1))
     )
 
@@ -108,6 +114,13 @@ object ZkVectors {
     List(
       mul("a 31-byte scalar", g1, word(2).drop(1), malformed(ZkError.MalformedReason.Width(ZkError.Encoding.Scalar, 32, 31))),
       mul("a point off the curve", offCurve, word(2), invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))),
+      // the scalar's width before the point is decoded
+      mul(
+        "a point off the curve and a 31-byte scalar",
+        offCurve,
+        word(2).drop(1),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.Scalar, 32, 31))
+      ),
       mul("r times G is the identity", g1, word(Bn254.R), Right(ByteVector.low(64))),
       // G has order r, so 2^256 - 1 multiplies it as its residue, 5 r below it
       mul(
@@ -132,7 +145,17 @@ object ZkVectors {
       pairing("a G2 point off the twist", Vector(g1 -> offTwist), invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G2))),
       pairing("a G2 point outside the subgroup", Vector(g1 -> nonSubgroup), invalid(ZkError.PointReason.NotInSubgroup)),
       pairing("a G1 point off the curve", Vector(offCurve -> g2), invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))),
-      pairing("a 127-byte G2 point", Vector(g1 -> g2.drop(1)), malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G2Point, 128, 127)))
+      pairing(
+        "a 127-byte G2 point",
+        Vector(g1 -> g2.drop(1)),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G2Point, 128, 127))
+      ),
+      // every pair's widths before any point is decoded
+      pairing(
+        "a G1 point off the curve, then a 127-byte G2 point",
+        Vector(offCurve -> g2, g1 -> g2.drop(1)),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G2Point, 128, 127))
+      )
     )
 
   // ---- SP1 Groth16
@@ -141,11 +164,8 @@ object ZkVectors {
   private def setWord(b: ByteVector, i: Int, v: BigInt): ByteVector = b.patch(4L + 32L * i, word(v))
   private def wordAt(b:  ByteVector, i: Int): BigInt = BigInt(1, b.slice(4L + 32L * i, 4L + 32L * (i + 1)).toArray)
 
-  private def groth16Result(r: Either[Groth16Error, Unit]): String =
-    r.fold[ZkGroth16Result](_.kind, _ => ZkGroth16Result.Verified) match {
-      case k: Groth16ErrorKind        => k.wire
-      case l: ZkGroth16Result.Literal => l.wire
-    }
+  private def groth16Result(r: Either[Groth16Error, Unit]): Json =
+    r.fold(WireJson.refusal(_), _ => ZkGroth16Result.Verified.wire.asJson)
 
   private def sp1(
     name:         String,
@@ -161,7 +181,7 @@ object ZkVectors {
       "proofBytes"   -> proofBytes.toHex.asJson,
       "result" -> groth16Result(
         checked(expected, Sp1Groth16.verify(engine)(vkey, publicValues, proofBytes), FixtureInvariant.Groth16(_, _))
-      ).asJson
+      )
     )
 
   def sp1Groth16: List[Json] = {

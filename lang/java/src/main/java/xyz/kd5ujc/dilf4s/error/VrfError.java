@@ -1,6 +1,10 @@
 package xyz.kd5ujc.dilf4s.error;
 
-/** A VRF refusal ({@code docs/specs/vrf.md} section 3), or a null argument ({@link TypeMismatch}). */
+/**
+ * A VRF refusal ({@code docs/specs/vrf.md} section 3), or a null argument ({@link TypeMismatch}). Each case holds the
+ * schema's typed reason ({@code shared/schemas/crypto-errors.cddl}); a decoder's failure while hashing to the curve is
+ * retained as its cause.
+ */
 public sealed interface VrfError
   permits
     VrfError.Malformed,
@@ -20,8 +24,14 @@ public sealed interface VrfError
    */
   Kind kind();
 
-  /** {@code Malformed}. */
-  record Malformed(String what, String reason) implements VrfError {
+  /**
+   * {@code Malformed}: a key, proof or seed of the wrong length.
+   *
+   * @param subject what the length belongs to
+   * @param expected the suite's length for it, in bytes
+   * @param actual the input's length, in bytes
+   */
+  record Malformed(Subject subject, long expected, long actual) implements VrfError {
     @Override
     public Kind kind() {
       return Kind.MALFORMED;
@@ -76,8 +86,12 @@ public sealed interface VrfError
     }
   }
 
-  /** {@code HashToCurveFailed}. */
-  record HashToCurveFailed(String reason) implements VrfError {
+  /**
+   * {@code HashToCurveFailed}: hashing to the curve found no point.
+   *
+   * @param reason which step found none
+   */
+  record HashToCurveFailed(HashToCurveReason reason) implements VrfError {
     @Override
     public Kind kind() {
       return Kind.HASH_TO_CURVE_FAILED;
@@ -94,6 +108,51 @@ public sealed interface VrfError
     public Kind kind() {
       return Kind.TYPE_MISMATCH;
     }
+  }
+
+  /** What a {@code Malformed} refusal's length belongs to (the schema's {@code vrf-subject}). */
+  enum Subject {
+    /** A signing key. */
+    SIGNING_KEY("signingKey"),
+    /** A public key. */
+    PUBLIC_KEY("publicKey"),
+    /** A proof. */
+    PROOF("proof"),
+    /** The seed of a key pair. */
+    SEED("seed");
+
+    private final String wire;
+
+    Subject(String wire) {
+      this.wire = wire;
+    }
+
+    /**
+     * The subject as the schema writes it: for presentation and the wire, never to branch on.
+     *
+     * @return the wire text
+     */
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** Why hashing to the curve found no point (the schema's {@code vrf-hash-to-curve-reason}). */
+  sealed interface HashToCurveReason
+    permits HashToCurveReason.CountersExhausted, HashToCurveReason.Elligator2NoPoint, HashToCurveReason.PointDecode {
+
+    /** TAI: no counter in 0..255 gave a curve point. */
+    record CountersExhausted() implements HashToCurveReason {}
+
+    /** Elligator 2 produced no point. */
+    record Elligator2NoPoint() implements HashToCurveReason {}
+
+    /**
+     * The hashed point's encoding did not decode for proving.
+     *
+     * @param cause the decoder's failure, retained
+     */
+    record PointDecode(Throwable cause) implements HashToCurveReason {}
   }
 
   /** The kinds of {@code VrfError}, in the order the schema lists them. */

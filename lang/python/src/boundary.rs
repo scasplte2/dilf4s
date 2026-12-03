@@ -96,9 +96,17 @@ pub(crate) enum Module {
     DecodeReason,
     PathSegment,
     IntegerBound,
+    KesMalformedReason,
+    KesInconsistency,
+    SigmaPropositionReason,
+    GroupDecodeReason,
+    ZkMalformedReason,
+    ZkPointReason,
+    Groth16MalformedReason,
+    Groth16InvalidReason,
 }
 
-const MODULES: usize = 48;
+const MODULES: usize = 56;
 
 impl Module {
     const fn name(self) -> &'static str {
@@ -151,6 +159,14 @@ impl Module {
             Self::DecodeReason => "dilf4s.errors.decode_reason",
             Self::PathSegment => "dilf4s.errors.path_segment",
             Self::IntegerBound => "dilf4s.errors.integer_bound",
+            Self::KesMalformedReason => "dilf4s.errors.kes_malformed_reason",
+            Self::KesInconsistency => "dilf4s.errors.kes_inconsistency",
+            Self::SigmaPropositionReason => "dilf4s.errors.sigma_proposition_reason",
+            Self::GroupDecodeReason => "dilf4s.errors.group_decode_reason",
+            Self::ZkMalformedReason => "dilf4s.errors.zk_malformed_reason",
+            Self::ZkPointReason => "dilf4s.errors.zk_point_reason",
+            Self::Groth16MalformedReason => "dilf4s.errors.groth16_malformed_reason",
+            Self::Groth16InvalidReason => "dilf4s.errors.groth16_invalid_reason",
         }
     }
 
@@ -204,6 +220,14 @@ impl Module {
             Self::DecodeReason => 45,
             Self::PathSegment => 46,
             Self::IntegerBound => 47,
+            Self::KesMalformedReason => 48,
+            Self::KesInconsistency => 49,
+            Self::SigmaPropositionReason => 50,
+            Self::GroupDecodeReason => 51,
+            Self::ZkMalformedReason => 52,
+            Self::ZkPointReason => 53,
+            Self::Groth16MalformedReason => 54,
+            Self::Groth16InvalidReason => 55,
         }
     }
 }
@@ -522,6 +546,15 @@ pub(crate) fn u64_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<u64, F
     int(obj)
         .and_then(|n| n.extract::<u64>().ok())
         .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from 0 to 2**64 - 1")))
+}
+
+/// An integer that fits 64 bits, signed: for an argument the callee refuses by its value, as the reference's `Long`
+/// is (a KES period); one wider is a `TypeMismatch`.
+pub(crate) fn i64_arg<'py>(obj: &Bound<'py, PyAny>, what: &str) -> Result<i64, Fail<'py>> {
+    let py = obj.py();
+    int(obj)
+        .and_then(|n| n.extract::<i64>().ok())
+        .ok_or_else(|| mismatch(py, &alloc::format!("expected {what}: an int from -2**63 to 2**63 - 1")))
 }
 
 /// A non-negative integer that fits 32 bits.

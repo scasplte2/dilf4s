@@ -8,7 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, ValueKind}
-import xyz.kd5ujc.crypto.{FixtureInvariant, FixtureViolation}
+import xyz.kd5ujc.crypto.{FixtureInvariant, FixtureViolation, WireJson}
 import xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome
 
 import io.circe.Json
@@ -18,7 +18,7 @@ import weaver.SimpleIOSuite
 
 /**
  * `shared/vectors/sigma_refusals_v1.json` (docs/specs/sigma.md §6): calls to `sigma_verify` with the reference's
- * outcome, a refusal by its [[SigmaError]] kind; and our outcome on every case of the two Ergo-checked vector files,
+ * outcome, a refusal as its [[SigmaError]]'s whole wire view; and our outcome on every case of the two Ergo-checked vector files,
  * whose tamperings record only Ergo's verdict.
  */
 object SigmaRefusalVectors {
@@ -30,8 +30,8 @@ object SigmaRefusalVectors {
 
   private def verdict(r: Either[SigmaError, Boolean]): Outcome = r.map(ok => if (ok) SigmaOutcome.Accepted else SigmaOutcome.Rejected)
 
-  /** The vectors pin an outcome by its kind or its literal. */
-  private def wire(o: Outcome): String = o.fold(_.kind.wire, _.wire)
+  /** The vectors pin an outcome by its literal, or a refusal whole: its wire view. */
+  private def wire(o: Outcome): Json = o.fold(WireJson.refusal(_), _.wire.asJson)
 
   /** A proposition's canonical value, then its proof checked against it. */
   def outcome(proposition: CanonicalValue, proof: ByteVector, message: ByteVector): Outcome =
@@ -51,16 +51,26 @@ object SigmaRefusalVectors {
 
   private def dlogValue(pk: ByteVector): CanonicalValue = obj("type" -> text("dlog"), "pk" -> CBytes(pk))
 
-  /** The whole outcome is checked before its kind is written. */
+  /** Outcomes equal, a decoder's retained refusal by its class: each decoding throws its own instance. */
+  private def same(a: Outcome, b: Outcome): Boolean = (a, b) match {
+    case (
+          Left(SigmaError.InvalidPoint(r, Secp256k1Group.DecodeError.NotOnCurve(c))),
+          Left(SigmaError.InvalidPoint(s, Secp256k1Group.DecodeError.NotOnCurve(d)))
+        ) =>
+      r == s && c.getClass == d.getClass
+    case _ => a == b
+  }
+
+  /** The whole outcome is checked before it is written. */
   private def row(name: String, proposition: CanonicalValue, proof: ByteVector, message: ByteVector, expected: Outcome): Json = {
     val actual = outcome(proposition, proof, message)
-    FixtureViolation.ensure(actual == expected, FixtureInvariant.Sigma(expected, actual))
+    FixtureViolation.ensure(same(actual, expected), FixtureInvariant.Sigma(expected, actual))
     Json.obj(
       "name"        -> name.asJson,
       "proposition" -> get(Cbor.encode(proposition)).toHex.asJson,
       "proof"       -> proof.toHex.asJson,
       "message"     -> message.toHex.asJson,
-      "outcome"     -> wire(actual).asJson
+      "outcome"     -> wire(actual)
     )
   }
 
@@ -71,15 +81,18 @@ object SigmaRefusalVectors {
     val message = hex"7369676d61"
     val proof = get(SigmaProver.proveWith(prop, Vector(w), message, SigmaVectors.seed("refusals")))
     val good = dlogValue(pk)
-    // an x with no point on the curve: the first such from 1 up
-    val offCurve = LazyList
+    // an x with no point on the curve: the first such from 1 up, with BouncyCastle's refusal of it
+    val (offCurve, noPoint) = LazyList
       .from(1)
       .map(x => ByteVector(0x02) ++ ByteVector.view(BigInt(x).toByteArray).dropWhile(_ == 0).padLeft(32))
-      .find(Secp256k1Group.decode(_).isLeft)
+      .map(b => b -> Secp256k1Group.decode(b))
+      .collectFirst { case (b, Left(Secp256k1Group.DecodeError.NotOnCurve(cause))) => b -> Secp256k1Group.DecodeError.NotOnCurve(cause) }
       .toRight(FixtureViolation(FixtureInvariant.MissingOffCurvePoint))
       .toTry
       .get
     val zMax = proof.take(Sigma.ChallengeSize.toLong) ++ ByteVector.fill(32)(0xff)
+    // secp256k1's field modulus p, big-endian
+    val fieldModulus = hex"fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"
     import SigmaError.{PointRole, PropositionKind, PropositionReason}
     def proposition(r: PropositionReason): Outcome = Left(SigmaError.InvalidProposition(r))
     def point(e:       Secp256k1Group.DecodeError): Outcome = Left(SigmaError.InvalidPoint(PointRole.PublicKey, e))
@@ -121,21 +134,29 @@ object SigmaRefusalVectors {
         message,
         proposition(PropositionReason.Threshold(2, 1))
       ),
-      row("pk-32-bytes", dlogValue(pk.drop(1)), proof, message, point(Secp256k1Group.DecodeError.WrongSize(32, 33))),
+      row("pk-32-bytes", dlogValue(pk.drop(1)), proof, message, point(Secp256k1Group.DecodeError.Width(33, 32))),
       row("pk-prefix-05", dlogValue(ByteVector(0x05) ++ pk.drop(1)), proof, message, point(Secp256k1Group.DecodeError.InvalidPrefix(5))),
-      row("pk-off-curve", dlogValue(offCurve), proof, message, point(Secp256k1Group.DecodeError.InvalidPoint)),
+      // x is checked below the field modulus before it is decompressed (sigma.md section 1)
+      row(
+        "pk-x-equal-to-p",
+        dlogValue(ByteVector(0x02) ++ fieldModulus),
+        proof,
+        message,
+        point(Secp256k1Group.DecodeError.CoordinateRange)
+      ),
+      row("pk-off-curve", dlogValue(offCurve), proof, message, point(noPoint)),
       row("short-proof", good, proof.dropRight(1), message, length(proof.size - 1)),
       row("long-proof", good, proof :+ 0.toByte, message, length(proof.size + 1)),
       row("empty-proof", good, ByteVector.empty, message, length(0)),
       row("response-out-of-range", good, zMax, message, Left(SigmaError.ResponseOutOfRange)),
       // the proposition is decoded before the proof is read
       row("bad-proposition-and-short-proof", dlogValue(ByteVector.low(33)), proof.dropRight(1), message, identity),
-      row("bad-point-and-short-proof", dlogValue(offCurve), proof.dropRight(1), message, point(Secp256k1Group.DecodeError.InvalidPoint))
+      row("bad-point-and-short-proof", dlogValue(offCurve), proof.dropRight(1), message, point(noPoint))
     )
   }
 
   /** Our outcome on every case of a sigma vector file, in its order. */
-  private def ours(file: Path): IO[List[String]] =
+  private def ours(file: Path): IO[List[Json]] =
     SigmaVectors
       .load(file)
       .map(_.map { c =>

@@ -75,10 +75,10 @@ function schemeOf(construction: models.kesVectors.KesConstruction, p: models.kes
 
 const faceOf = (v: models.kesVectors.KesVector): Face => expectOk(schemeOf(v.construction, v.parameters), "scheme");
 
-/** A refusal's kind as a vector names it: a vector's input is always of its type, so it is never a TypeMismatch. */
+/** A refusal as a vector row holds it, whole: a vector's input is always of its type, so it is never a TypeMismatch. */
 const kesKind = (e: KesRefusal): models.kesVectors.KesOutcome => {
   if (e.kind === "TypeMismatch") throw new Error(e.reason);
-  return e.kind;
+  return { error: e };
 };
 
 /** What a `refusals` row's call gives. */
@@ -107,20 +107,16 @@ function refusalOutcome(c: models.kesVectors.KesRefusal): models.kesVectors.KesO
 }
 
 describe("kes_v1.json refusals", { timeout: 60_000 }, () => {
-  test("every row's call gives its outcome, by kind (issue #92: heights that wrap as 32-bit sums among them)", () => {
-    expect(vectors.refusals.length).toBe(66);
-    const mismatches = vectors.refusals.flatMap((c) => {
-      const actual = refusalOutcome(c);
-      return actual === c.outcome ? [] : [`${c.construction} ${c.check} ${c.name}: expected ${c.outcome}, got ${actual}`];
-    });
-    expect(mismatches).toEqual([]);
+  test("every row's call gives its outcome, whole (issue #92: heights that wrap as 32-bit sums among them)", () => {
+    expect(vectors.refusals.length).toBe(70);
+    for (const c of vectors.refusals) expect(refusalOutcome(c), `${c.construction} ${c.check} ${c.name}`).toEqual(c.outcome);
   });
 
   test("coverage (conformance.md section 6): every KesError kind has a row", () => {
     // KesError is generated from the schema with its kinds (models.cryptoErrors), and this Record over them does not
     // compile until a kind added there is listed here
     const coverage: Record<KesError["kind"], true> = { Malformed: true, PeriodOutOfRange: true, Exhausted: true, InconsistentKey: true };
-    const pinned = new Set<string>(vectors.refusals.map((c) => c.outcome));
+    const pinned = new Set<string>(vectors.refusals.map((c) => (typeof c.outcome === "string" ? c.outcome : c.outcome.error.kind)));
     expect(Object.keys(coverage).filter((k) => !pinned.has(k))).toEqual([]);
   });
 });
@@ -260,14 +256,16 @@ describe("KES properties and typed errors", { timeout: 60_000 }, () => {
     const k31 = expectOk(k0.evolveTo(31), "k31");
     const badR1 = k31.bytes;
     badR1[512] = (badR1[512] ?? 0) ^ 1;
-    expect(kind(sum6.load(k0.bytes, 32))).toBe("InconsistentKey");
-    expect(kind(sum6.load(k0.bytes, 1))).toBe("InconsistentKey");
-    expect(kind(sum6.load(expectOk(k31.evolve(), "k32").bytes, 31))).toBe("InconsistentKey");
+    const inconsistent = (reason: models.cryptoErrors.KesInconsistency) => ({ ok: false, error: { kind: "InconsistentKey", reason } });
+    expect(sum6.load(k0.bytes, 32)).toEqual(inconsistent({ kind: "RightSeedState", period: 32, height: 6 }));
+    expect(sum6.load(k0.bytes, 1)).toEqual(inconsistent({ kind: "RightSeedState", period: 1, height: 1 }));
+    expect(sum6.load(expectOk(k31.evolve(), "k32").bytes, 31)).toEqual(inconsistent({ kind: "RightSeedState", period: 31, height: 6 }));
     const corrupted = expectOk(sum6.load(badR1, 31), "loads: r1 is checked on activation");
-    expect(kind(corrupted.evolve())).toBe("InconsistentKey");
+    expect(corrupted.evolve()).toEqual(inconsistent({ kind: "RightSeed", height: 6 }));
     for (let p = 0; p < 64; p += 9) expect(sum6.load(expectOk(k0.evolveTo(p), "to").bytes, p).ok).toBe(true);
-    expect(kind(k31.evolveTo(30))).toBe("PeriodOutOfRange");
-    expect(kind(k31.evolveTo(64))).toBe("PeriodOutOfRange");
+    // evolving forward, the first period allowed is the key's own
+    expect(k31.evolveTo(30)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: 30, first: 31, total: 64 } });
+    expect(k31.evolveTo(64)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: 64, first: 31, total: 64 } });
   });
 
   test("malformed inputs and out-of-range periods are typed errors", () => {
@@ -275,15 +273,21 @@ describe("KES properties and typed errors", { timeout: 60_000 }, () => {
     const k = expectOk(sum6.generate(new Uint8Array(32).fill(2)), "k");
     const vk = k.verifyingKey;
     const sig = expectOk(k.sign(new Uint8Array(0)), "sign");
-    expect(kind(sum6.verify(vk.subarray(1), 0, new Uint8Array(0), sig))).toBe("Malformed");
-    expect(kind(sum6.verify(vk, 0, new Uint8Array(0), sig.subarray(1)))).toBe("Malformed");
-    expect(sum6.verify(vk, 64, new Uint8Array(0), sig)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: 64, total: 64 } });
-    expect(kind(sum6.generate(new Uint8Array(31)))).toBe("Malformed");
-    expect(kind(sum6.load(k.bytes, 64))).toBe("PeriodOutOfRange");
-    expect(kind(sum6.load(k.bytes.subarray(1), 0))).toBe("Malformed");
-    expect(kind(CardanoSumKes.of(8))).toBe("Malformed");
-    expect(kind(KesSum.of("SHA-256", 31))).toBe("Malformed");
-    expect(kind(KesProduct.of("SHA-256", 16, 15))).toBe("Malformed");
+    const malformed = (reason: models.cryptoErrors.KesMalformedReason) => ({ ok: false, error: { kind: "Malformed", reason } });
+    const width = (subject: models.cryptoErrors.KesSubject, expected: number, actual: number) => malformed({ kind: "Width", subject, expected, actual });
+    expect(sum6.verify(vk.subarray(1), 0, new Uint8Array(0), sig)).toEqual(width("verifyingKey", 32, 31));
+    expect(sum6.verify(vk, 0, new Uint8Array(0), sig.subarray(1))).toEqual(width("signature", 448, 447));
+    expect(sum6.verify(vk, 64, new Uint8Array(0), sig)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: 64, first: 0, total: 64 } });
+    expect(sum6.verify(vk, -1, new Uint8Array(0), sig)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: -1, first: 0, total: 64 } });
+    expect(kind(sum6.verify(vk, 1.5, new Uint8Array(0), sig))).toBe("TypeMismatch");
+    expect(sum6.generate(new Uint8Array(31))).toEqual(width("seed", 32, 31));
+    expect(sum6.load(k.bytes, 64)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: 64, first: 0, total: 64 } });
+    expect(sum6.load(k.bytes.subarray(1), 0)).toEqual(width("signingKey", 608, 607));
+    expect(CardanoSumKes.of(8)).toEqual(malformed({ kind: "Depth", actual: 8, max: 7 }));
+    expect(kind(CardanoSumKes.of(0.5))).toBe("TypeMismatch");
+    expect(KesSum.of("SHA-256", 31)).toEqual(malformed({ kind: "Height", actual: 31, max: 30 }));
+    expect(KesSum.of("SHA-256", -1)).toEqual(malformed({ kind: "Height", actual: -1, max: 30 }));
+    expect(KesProduct.of("SHA-256", 16, 15)).toEqual(malformed({ kind: "Heights", superHeight: 16, subHeight: 15, max: 30 }));
   });
 
   test("a height-0 key from the all-zero seed loads: an active leaf is checked against its key, not by its bytes", () => {
@@ -364,14 +368,19 @@ describe("KES properties and typed errors", { timeout: 60_000 }, () => {
     expect(hexOf(p0.bytes.subarray(0, 32))).toBe("00".repeat(32));
     const forged = p5.bytes;
     forged[forged.length - 1] = (forged[forged.length - 1] ?? 0) ^ 1;
-    expect(kind(prod.load(forged, 5))).toBe("InconsistentKey");
-    expect(kind(p5.evolveTo(3))).toBe("PeriodOutOfRange");
-    expect(kind(p5.evolveTo(16))).toBe("PeriodOutOfRange");
+    const inconsistent = (reason: models.cryptoErrors.KesInconsistency) => ({ ok: false, error: { kind: "InconsistentKey", reason } });
+    expect(prod.load(forged, 5)).toEqual(inconsistent({ kind: "UncertifiedSubtree" }));
+    // a seed in the super tree's erased leaf is refused before the roots
+    const unerased = p5.bytes;
+    unerased[0] = 1;
+    expect(prod.load(unerased, 5)).toEqual(inconsistent({ kind: "LeafNotErased", tree: "super" }));
+    expect(p5.evolveTo(3)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: 3, first: 5, total: 16 } });
+    expect(p5.evolveTo(16)).toEqual({ ok: false, error: { kind: "PeriodOutOfRange", period: 16, first: 5, total: 16 } });
 
     const k0 = expectOk(sum.generate(new Uint8Array(32).fill(8)), "k0");
     const badLeaf = k0.bytes;
     badLeaf[40] = (badLeaf[40] ?? 0) ^ 1;
-    expect(kind(sum.load(badLeaf, 0))).toBe("InconsistentKey");
-    expect(kind(sum.load(k0.bytes, 2))).toBe("InconsistentKey");
+    expect(sum.load(badLeaf, 0)).toEqual(inconsistent({ kind: "LeafKey" }));
+    expect(sum.load(k0.bytes, 2)).toEqual(inconsistent({ kind: "RightSeedState", period: 2, height: 2 }));
   });
 });

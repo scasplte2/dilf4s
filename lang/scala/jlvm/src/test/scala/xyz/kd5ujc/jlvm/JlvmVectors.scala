@@ -468,7 +468,8 @@ object JlvmVectorsSuite extends IOSuite {
       def zk(e:          ZkError): JlvmError = refused(CryptoCause.Zk(e))
       def same(a:        Any, b: Any): Boolean = sameObservedValue(a, b).run.isValid
       val coordinate = zk(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X)))
-      val gnark = (m: String) => zk(ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(new IllegalStateException(m))))
+      val failed = (e: Throwable) => zk(ZkError.Malformed(ZkError.MalformedReason.BackendFailure(ZkError.Operation.Pairing, 192, e)))
+      val gnark = (m: String) => failed(new IllegalStateException(m))
       val decode = (m: String) => VrfError.HashToCurveFailed(VrfError.HashToCurveReason.PointDecode(new IllegalArgumentException(m)))
       val groth16 = (r: ZkError.PointReason) =>
         refused(CryptoCause.Groth16(Groth16Error.InvalidProof(Groth16Error.InvalidReason.Curve(ZkError.InvalidPoint(r)))))
@@ -488,7 +489,10 @@ object JlvmVectorsSuite extends IOSuite {
         .and(
           expect.same(
             false,
-            same(zk(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)), zk(ZkError.InvalidPoint(ZkError.PointReason.GnarkNotOnCurve)))
+            same(
+              zk(ZkError.InvalidPoint(ZkError.PointReason.NotInSubgroup)),
+              zk(ZkError.InvalidPoint(ZkError.PointReason.Backend(ZkError.Operation.Pairing, 4, 192)))
+            )
           )
         )
         .and(expect.same(true, same(gnark("native"), gnark("native"))))
@@ -496,7 +500,7 @@ object JlvmVectorsSuite extends IOSuite {
         .and(
           expect.same(
             false,
-            same(gnark("native"), zk(ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(new IllegalArgumentException("native")))))
+            same(gnark("native"), failed(new IllegalArgumentException("native")))
           )
         )
         .and(
@@ -504,7 +508,7 @@ object JlvmVectorsSuite extends IOSuite {
             false,
             same(
               gnark("native"),
-              zk(ZkError.Malformed(ZkError.MalformedReason.GnarkFailure(new IllegalStateException("native", new IllegalStateException()))))
+              failed(new IllegalStateException("native", new IllegalStateException()))
             )
           )
         )
@@ -522,7 +526,7 @@ object JlvmVectorsSuite extends IOSuite {
         .and(expect.same(false, same(vrf(Vrf.Suite.Tai), vrf(Vrf.Suite.Ell2))))
         .and {
           import xyz.kd5ujc.crypto.kes.KesError
-          val unexpected = (o: ZkError.Operation) => zk(ZkError.Malformed(ZkError.MalformedReason.GnarkUnexpected(o, 5, 128)))
+          val unexpected = (o: ZkError.Operation) => zk(ZkError.Malformed(ZkError.MalformedReason.Backend(o, 5, 128)))
           expect
             .same(true, same(unexpected(ZkError.Operation.Add), unexpected(ZkError.Operation.Add)))
             .and(expect.same(false, same(unexpected(ZkError.Operation.Add), unexpected(ZkError.Operation.Mul))))

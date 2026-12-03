@@ -17,7 +17,6 @@ import { expectOk, h, loadVectors } from "./vectors.js";
 
 type SigmaCase = models.sigmaVectors.SigmaCase;
 type SigmaProposition = models.sigmaVectors.SigmaProposition;
-type Outcome = models.sigmaRefusalVectors.SigmaOutcome;
 
 const { Proposition, MAX_DEPTH, MAX_LEAVES, MAX_WEIGHT } = sigma;
 
@@ -61,17 +60,23 @@ const dhTupleOf = (g: Uint8Array, hh: Uint8Array, u: Uint8Array, v: Uint8Array):
 const connective = (ty: string, children: readonly Value[]): Value => map([["type", text(ty)], ["children", array(children)]]);
 const thresholdOf = (k: bigint, children: readonly Value[]): Value => map([["type", text("threshold")], ["k", int(k)], ["children", array(children)]]);
 
-/** The refusal's kind as its name, or `Ok`. */
-const kind = (r: Result<unknown, SigmaRefusal>): string => (r.ok ? "Ok" : r.error.kind);
+type SigmaPointRole = models.cryptoErrors.SigmaPointRole;
+type GroupDecodeReason = models.cryptoErrors.GroupDecodeReason;
+type SigmaPropositionReason = models.cryptoErrors.SigmaPropositionReason;
 
-/** The reason of an `InvalidProposition`, or the kind of any other outcome. */
-function reason(v: Value): string {
-  const r = Proposition.fromValue(v);
-  return !r.ok && r.error.kind === "InvalidProposition" ? r.error.reason : kind(r);
-}
+/** A call's outcome without its value: `"Ok"`, or the whole refusal. */
+const refused = (r: Result<unknown, SigmaRefusal>): "Ok" | SigmaRefusal => (r.ok ? "Ok" : r.error);
 
-/** The schema's outcome of a verification: a result, or the refusal's kind. */
-const outcome = (r: Result<boolean, SigmaRefusal>): string => (r.ok ? (r.value ? "accepted" : "rejected") : r.error.kind);
+/** A canonical form's decoding: `"Ok"`, or the whole refusal. */
+const reason = (v: Value): "Ok" | SigmaRefusal => refused(Proposition.fromValue(v));
+
+const proposition = (r: SigmaPropositionReason): SigmaError => ({ kind: "InvalidProposition", reason: r });
+const point = (role: SigmaPointRole, r: GroupDecodeReason): SigmaError => ({ kind: "InvalidPoint", role, reason: r });
+const pkOffCurve = point("pk", { kind: "NotOnCurve" });
+const identity = (role: SigmaPointRole): SigmaError => proposition({ kind: "Identity", role });
+
+/** The schema's outcome of a verification: a result, or the whole refusal. */
+const outcome = (r: Result<boolean, SigmaRefusal>): models.sigmaRefusalVectors.SigmaOutcome => (r.ok ? (r.value ? "accepted" : "rejected") : { error: r.error as SigmaError });
 
 // ------------------------------------------------------------------ the Ergo-checked files
 
@@ -142,7 +147,7 @@ describe("sigma_v1.json and sigma_dilf4s_v1.json: every case, Ergo's verdict", {
       const cases = files[file].cases;
       expect(cases.length, `${file}: one outcome per case`).toBe(outcomes.length);
       cases.forEach((c, i) => {
-        expect(outcome(sigma.verifyValue(toValue(c.proposition), h(c.proof), h(c.message))), `${file} case ${String(i)} ${c.name} (${c.kind})`).toBe(outcomes[i]);
+        expect(outcome(sigma.verifyValue(toValue(c.proposition), h(c.proof), h(c.message))), `${file} case ${String(i)} ${c.name} (${c.kind})`).toEqual(outcomes[i]);
       });
     }
   });
@@ -154,26 +159,26 @@ describe("sigma_refusals_v1.json", { timeout: 60_000 }, () => {
   it.each(refusals.cases.map((c) => [c.name, c] as const))("%s", (_, c) => {
     // the proposition as canonical CBOR, so that a malformed one can be written
     const proposition = expectOk(cbor.decode(h(c.proposition)), `${c.name}: canonical CBOR`);
-    expect(outcome(sigma.verifyValue(proposition, h(c.proof), h(c.message)))).toBe(c.outcome);
+    expect(outcome(sigma.verifyValue(proposition, h(c.proof), h(c.message)))).toEqual(c.outcome);
   });
 
   test("coverage (conformance.md section 6): every SigmaError kind and both results have a row", () => {
     // a Record over the SDK's kinds: a kind added to sigma-error does not compile until it is listed here
-    const coverage: Record<SigmaError["kind"] | "accepted" | "rejected", Outcome> = {
-      accepted: "accepted",
-      rejected: "rejected",
-      InvalidProposition: "InvalidProposition",
-      InvalidPoint: "InvalidPoint",
-      ProofLength: "ProofLength",
-      ResponseOutOfRange: "ResponseOutOfRange",
+    const coverage: Record<SigmaError["kind"] | "accepted" | "rejected", true> = {
+      accepted: true,
+      rejected: true,
+      InvalidProposition: true,
+      InvalidPoint: true,
+      ProofLength: true,
+      ResponseOutOfRange: true,
     };
-    // and every outcome the schema names is one of the SDK's
+    // and every literal outcome the schema names is one of the SDK's
     const shape = models.sigmaRefusalVectors.SigmaOutcome.shape;
     const schema = shape.kind === "union" ? shape.texts : [];
-    expect([...schema].sort()).toEqual(Object.values(coverage).sort());
-    const pinned = new Set<string>(refusals.cases.map((c) => c.outcome));
-    expect(Object.values(coverage).filter((k) => !pinned.has(k))).toEqual([]);
-    expect(refusals.cases.length).toBe(20);
+    expect([...schema].sort()).toEqual(["accepted", "rejected"]);
+    const pinned = new Set<string>(refusals.cases.map((c) => (typeof c.outcome === "string" ? c.outcome : c.outcome.error.kind)));
+    expect(Object.keys(coverage).filter((k) => !pinned.has(k))).toEqual([]);
+    expect(refusals.cases.length).toBe(21);
   });
 });
 
@@ -189,22 +194,21 @@ function validDlog(): readonly [Uint8Array, Uint8Array, Uint8Array] {
 describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, () => {
   it("group elements decode only in canonical form", () => {
     const g = generator();
-    const decode = (pk: Uint8Array): string => kind(Proposition.fromValue(dlogOf(pk)));
+    const decode = (pk: Uint8Array): "Ok" | SigmaRefusal => reason(dlogOf(pk));
     const uncompressed = h("0x0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8");
     const prefix04 = Uint8Array.from(g, (b, i) => (i === 0 ? 4 : b));
     const beyond = Uint8Array.from({ length: 33 }, (_, i) => (i === 0 ? 2 : 0xff));
     // x = p, the field modulus itself
     const atP = Uint8Array.from([2, ...h("0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f")]);
     expect(decode(g)).toBe("Ok");
-    expect(decode(uncompressed), "uncompressed").toBe("InvalidPoint");
-    expect(decode(prefix04), "prefix 04 at 33 bytes").toBe("InvalidPoint");
-    expect(decode(beyond), "x beyond the field").toBe("InvalidPoint");
-    expect(decode(atP), "x = p").toBe("InvalidPoint");
-    expect(decode(offCurve()), "x = 5 has no y").toBe("InvalidPoint");
-    expect(decode(g.subarray(1)), "short").toBe("InvalidPoint");
+    expect(decode(uncompressed), "uncompressed").toEqual(point("pk", { kind: "Width", expected: 33, actual: 65 }));
+    expect(decode(prefix04), "prefix 04 at 33 bytes").toEqual(point("pk", { kind: "InvalidPrefix", actual: 4 }));
+    // x is checked below the field modulus before it is decompressed (sigma.md section 1)
+    expect(decode(beyond), "x beyond the field").toEqual(point("pk", { kind: "CoordinateRange" }));
+    expect(decode(atP), "x = p").toEqual(point("pk", { kind: "CoordinateRange" }));
+    expect(decode(offCurve()), "x = 5 has no y").toEqual(pkOffCurve);
+    expect(decode(g.subarray(1)), "short").toEqual(point("pk", { kind: "Width", expected: 33, actual: 32 }));
     expect(decode(Uint8Array.from(g, (b, i) => (i === 0 ? 3 : b))), "-G").toBe("Ok");
-    expect(Proposition.fromValue(dlogOf(beyond))).toEqual({ ok: false, error: { kind: "InvalidPoint", what: "pk", reason: "not a point of secp256k1: x is not below the field modulus" } });
-    expect(Proposition.fromValue(dlogOf(g.subarray(1)))).toEqual({ ok: false, error: { kind: "InvalidPoint", what: "pk", reason: "a group element is 33 bytes, got 32" } });
     // a proof of dlog(G) is no proof of dlog(-G)
     const [, message, proof] = validDlog();
     expect(sigma.verifyDlogBytes(Uint8Array.from(g, (b, i) => (i === 0 ? 3 : b)), message, proof)).toEqual({ ok: true, value: false });
@@ -212,56 +216,58 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
 
   it("the identity is no statement point, and a tuple's points are all decoded before any is checked against it", () => {
     const [g, o] = [generator(), new Uint8Array(33)];
-    expect(kind(Proposition.fromValue(dlogOf(o))), "dlog(O)").toBe("InvalidProposition");
-    expect(reason(dhTupleOf(g, g, o, o)), "u = v = O").toBe("u is the identity, for which anyone can prove knowledge (w = 0)");
-    expect(reason(dhTupleOf(o, g, g, g)), "an identity base").toBe("g is the identity, for which anyone can prove knowledge (w = 0)");
-    expect(reason(dhTupleOf(o, g, g, offCurve())), "an identity g, then v off the curve").toBe("InvalidPoint");
-    expect(sigma.verifyDlogBytes(o, Uint8Array.of(0x6d), new Uint8Array(56))).toEqual({ ok: false, error: { kind: "InvalidProposition", reason: "pk is the identity, for which anyone can prove knowledge (w = 0)" } });
-    expect(kind(sigma.verifyDlogBytes(g.subarray(1), Uint8Array.of(0x6d), new Uint8Array(56))), "a short key").toBe("InvalidPoint");
+    expect(reason(dlogOf(o)), "dlog(O)").toEqual(identity("pk"));
+    expect(reason(dhTupleOf(g, g, o, o)), "u = v = O").toEqual(identity("u"));
+    expect(reason(dhTupleOf(o, g, g, g)), "an identity base").toEqual(identity("g"));
+    expect(reason(dhTupleOf(o, g, g, offCurve())), "an identity g, then v off the curve").toEqual(point("v", { kind: "NotOnCurve" }));
+    expect(sigma.verifyDlogBytes(o, Uint8Array.of(0x6d), new Uint8Array(56))).toEqual({ ok: false, error: identity("pk") });
+    expect(refused(sigma.verifyDlogBytes(g.subarray(1), Uint8Array.of(0x6d), new Uint8Array(56))), "a short key").toEqual(point("pk", { kind: "Width", expected: 33, actual: 32 }));
   });
 
   it("connectives are bounded and never trivial", () => {
     const leaf = dlogOf(generator());
     const leaves = (n: number): Value[] => Array.from({ length: n }, () => leaf);
-    const decode = (v: Value): string => kind(Proposition.fromValue(v));
-    expect(decode(connective("and", [])), "empty and").toBe("InvalidProposition");
-    expect(decode(connective("or", [])), "empty or").toBe("InvalidProposition");
-    expect(decode(thresholdOf(0n, leaves(1))), "k = 0").toBe("InvalidProposition");
-    expect(decode(thresholdOf(2n, leaves(1))), "k > n").toBe("InvalidProposition");
+    const decode = reason;
+    const tooWide = proposition({ kind: "Children", max: 255 });
+    expect(decode(connective("and", [])), "empty and").toEqual(proposition({ kind: "EmptyChildren" }));
+    expect(decode(connective("or", [])), "empty or").toEqual(proposition({ kind: "EmptyChildren" }));
+    expect(decode(thresholdOf(0n, leaves(1))), "k = 0").toEqual(proposition({ kind: "Threshold", k: 0, children: 1 }));
+    expect(decode(thresholdOf(2n, leaves(1))), "k > n").toEqual(proposition({ kind: "Threshold", k: 2, children: 1 }));
     expect(decode(connective("and", leaves(255))), "255 children").toBe("Ok");
-    expect(decode(connective("and", leaves(256))), "256 children").toBe("InvalidProposition");
-    expect(decode(thresholdOf(1n, leaves(256))), "a threshold of 256").toBe("InvalidProposition");
+    expect(decode(connective("and", leaves(256))), "256 children").toEqual(tooWide);
+    expect(decode(thresholdOf(1n, leaves(256))), "a threshold of 256").toEqual(tooWide);
 
     const nest = (depth: number): Value => Array.from({ length: depth - 1 }).reduce<Value>((c) => connective("and", [c]), leaf);
     expect(expectOk(Proposition.fromValue(nest(MAX_DEPTH)), "64 deep").depth).toBe(64);
-    expect(decode(nest(MAX_DEPTH + 1)), "65 deep").toBe("InvalidProposition");
+    expect(decode(nest(MAX_DEPTH + 1)), "65 deep").toEqual(proposition({ kind: "Depth", max: 64 }));
 
     const wide = (groups: number, each: number): Value => connective("and", Array.from({ length: groups }, () => connective("and", leaves(each))));
     expect(expectOk(Proposition.fromValue(wide(16, 255)), "4080 leaves").leaves).toBe(4080);
-    expect(decode(wide(17, 241)), "4097 leaves").toBe("InvalidProposition");
+    expect(decode(wide(17, 241)), "4097 leaves").toEqual(proposition({ kind: "Leaves", max: 4096 }));
   });
 
   it("the canonical form takes exactly its type's fields", () => {
     const g = bytes(generator());
     const dlog = map([["type", text("dlog")], ["pk", g]]);
-    const decode = (v: Value): string => kind(Proposition.fromValue(v));
+    const decode = reason;
+    const integer = proposition({ kind: "ThresholdInteger" });
     expect(decode(dlog)).toBe("Ok");
-    expect(decode(text("dlog")), "not an object").toBe("InvalidProposition");
-    expect(decode(map([["type", text("xor")], ["pk", g]])), "type").toBe("InvalidProposition");
-    expect(decode(map([["pk", g]])), "no type").toBe("InvalidProposition");
-    expect(decode(map([["type", text("dlog")], ["pk", g], ["g", g]])), "an extra field").toBe("InvalidProposition");
-    expect(decode(map([["type", text("dlog")], ["pk", text("02")]])), "pk text").toBe("InvalidProposition");
-    expect(decode(map([["type", text("dlog")], ["pk", bytes(offCurve())]]))).toBe("InvalidPoint");
+    expect(decode(text("dlog")), "not an object").toEqual(proposition({ kind: "ExpectedObject" }));
+    expect(decode(map([["type", text("xor")], ["pk", g]])), "type").toEqual(proposition({ kind: "UnknownType" }));
+    expect(decode(map([["pk", g]])), "no type").toEqual(proposition({ kind: "UnknownType" }));
+    expect(decode(map([["type", text("dlog")], ["pk", g], ["g", g]])), "an extra field").toEqual(proposition({ kind: "Fields", proposition: "dlog", count: 3 }));
+    expect(decode(map([["type", text("dlog")], ["pk", text("02")]])), "pk text").toEqual(proposition({ kind: "PointBytes", role: "pk", actual: "text" }));
+    expect(decode(map([["type", text("dlog")], ["pk", bytes(offCurve())]]))).toEqual(pkOffCurve);
     expect(decode(connective("and", [dlog])), "and").toBe("Ok");
-    expect(decode(map([["type", text("and")], ["children", dlog]]))).toBe("InvalidProposition");
+    expect(decode(map([["type", text("and")], ["children", dlog]]))).toEqual(proposition({ kind: "ChildrenArray" }));
     const threshold = (k: Value): Value => map([["type", text("threshold")], ["k", k], ["children", array([dlog, dlog])]]);
     expect(decode(threshold(int(2n))), "2-of-2").toBe("Ok");
-    expect(decode(threshold(int(3n))), "3-of-2").toBe("InvalidProposition");
-    expect(decode(threshold(int(-1n))), "k = -1").toBe("InvalidProposition");
-    expect(reason(threshold(int(1n << 40n))), "k beyond an Int").toBe("k must be an integer");
-    expect(reason(threshold(int(2n ** 31n))), "k = 2^31").toBe("k must be an integer");
-    expect(reason(threshold(int(-(2n ** 31n)))), "k = -2^31 fits, and is out of range").toBe("a threshold needs 1 <= k <= 2 children, got k = -2147483648");
-    expect(reason(threshold(text("2"))), "k text").toBe("k must be an integer");
+    expect(decode(threshold(int(3n))), "3-of-2").toEqual(proposition({ kind: "Threshold", k: 3, children: 2 }));
+    expect(decode(threshold(int(-1n))), "k = -1").toEqual(proposition({ kind: "Threshold", k: -1, children: 2 }));
+    expect(reason(threshold(int(1n << 40n))), "k beyond an Int").toEqual(integer);
+    expect(reason(threshold(int(2n ** 31n))), "k = 2^31").toEqual(integer);
+    expect(reason(threshold(int(-(2n ** 31n)))), "k = -2^31 fits, and is out of range").toEqual(proposition({ kind: "Threshold", k: -2147483648, children: 2 }));
+    expect(reason(threshold(text("2"))), "k text").toEqual(integer);
   });
 
   /** `n` children, the first `badCount` of them with an off-curve point. */
@@ -275,32 +281,32 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
   }
 
   it("a connective wider than 255 is refused before its children are decoded", () => {
-    const tooWide = "a connective has at most 255 children";
-    expect(reason(connective("and", withBadFirst(256, 1))), "256 children, child 0 off the curve").toBe(tooWide);
-    expect(reason(connective("or", withBadFirst(256, 256))), "256 children, all off the curve").toBe(tooWide);
-    expect(reason(thresholdOf(0n, withBadFirst(256, 1))), "the width before k = 0").toBe(tooWide);
-    expect(reason(thresholdOf(1n, withBadFirst(256, 1))), "a threshold of 256").toBe(tooWide);
+    const tooWide = proposition({ kind: "Children", max: 255 });
+    expect(reason(connective("and", withBadFirst(256, 1))), "256 children, child 0 off the curve").toEqual(tooWide);
+    expect(reason(connective("or", withBadFirst(256, 256))), "256 children, all off the curve").toEqual(tooWide);
+    expect(reason(thresholdOf(0n, withBadFirst(256, 1))), "the width before k = 0").toEqual(tooWide);
+    expect(reason(thresholdOf(1n, withBadFirst(256, 1))), "a threshold of 256").toEqual(tooWide);
     // within the width, the children are decoded before the connective's other checks
-    expect(reason(connective("and", withBadFirst(255, 1))), "255 children, child 0 off the curve").toBe("InvalidPoint");
-    expect(reason(thresholdOf(0n, withBadFirst(2, 1))), "a bad child before k = 0").toBe("InvalidPoint");
-    expect(reason(connective("and", []))).toBe("a connective needs at least one child: an empty one holds for anyone");
+    expect(reason(connective("and", withBadFirst(255, 1))), "255 children, child 0 off the curve").toEqual(pkOffCurve);
+    expect(reason(thresholdOf(0n, withBadFirst(2, 1))), "a bad child before k = 0").toEqual(pkOffCurve);
+    expect(reason(connective("and", []))).toEqual(proposition({ kind: "EmptyChildren" }));
   });
 
   it("the 4097th leaf is refused before its points are decoded", () => {
-    const tooMany = "a proposition has at most 4096 leaves";
+    const tooMany = proposition({ kind: "Leaves", max: 4096 });
     expect(reason(grouped(16, 255, dlogOf(generator()))), "4080 leaves").toBe("Ok");
-    expect(reason(grouped(32, 128, dlogOf(offCurve()))), "4096 leaves, the last off the curve").toBe("InvalidPoint");
+    expect(reason(grouped(32, 128, dlogOf(offCurve()))), "4096 leaves, the last off the curve").toEqual(pkOffCurve);
     expect(reason(grouped(32, 128, dlogOf(generator()))), "4096 leaves").toBe("Ok");
-    expect(reason(grouped(17, 241, dlogOf(generator()))), "4097 leaves").toBe(tooMany);
-    expect(reason(grouped(17, 241, dlogOf(offCurve()))), "4097 leaves, the last off the curve").toBe(tooMany);
+    expect(reason(grouped(17, 241, dlogOf(generator()))), "4097 leaves").toEqual(tooMany);
+    expect(reason(grouped(17, 241, dlogOf(offCurve()))), "4097 leaves, the last off the curve").toEqual(tooMany);
     // a leaf's own fields are checked before the bound
-    expect(reason(grouped(17, 241, map([["type", text("dlog")]]))), "4097 leaves, the last without its pk").toBe("dlog takes exactly the fields pk");
+    expect(reason(grouped(17, 241, map([["type", text("dlog")]]))), "4097 leaves, the last without its pk").toEqual(proposition({ kind: "Fields", proposition: "dlog", count: 1 }));
   });
 
   it("depth is checked once the children are decoded", () => {
     const chain = (leaf: Value): Value => Array.from({ length: MAX_DEPTH }).reduce<Value>((c) => connective("and", [c]), leaf);
-    expect(reason(chain(dlogOf(generator()))), "65 deep").toBe("a proposition nests at most 64 deep");
-    expect(reason(chain(dlogOf(offCurve()))), "65 deep over a point off the curve").toBe("InvalidPoint");
+    expect(reason(chain(dlogOf(generator()))), "65 deep").toEqual(proposition({ kind: "Depth", max: 64 }));
+    expect(reason(chain(dlogOf(offCurve()))), "65 deep over a point off the curve").toEqual(pkOffCurve);
   });
 
   /**
@@ -323,17 +329,17 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     // a dlog weighs 15 plus its key's length
     const at = (n: bigint): Value => dlogOf(new Uint8Array(Number(n)).fill(2));
     expect(at(MAX_WEIGHT - 15n).weight).toBe(MAX_WEIGHT);
-    expect(reason(at(MAX_WEIGHT - 15n)), "at the bound, the key is decoded (and refused by its length)").toBe("InvalidPoint");
-    const over = "a proposition weighs at most 7900416";
-    expect(reason(at(MAX_WEIGHT - 14n)), "one over the bound, before the key is decoded").toBe(over);
-    expect(reason(connective("and", [dlogOf(offCurve()), dlogOf(new Uint8Array(7_900_400).fill(2))])), "before the first child").toBe(over);
-    expect(reason(text("x".repeat(7_900_416))), "before the type").toBe(over);
-    expect(reason(text("x".repeat(7_900_415))), "a value at the bound").toBe("a proposition is an object");
+    expect(reason(at(MAX_WEIGHT - 15n)), "at the bound, the key is decoded (and refused by its length)").toEqual(point("pk", { kind: "Width", expected: 33, actual: Number(MAX_WEIGHT - 15n) }));
+    const over = proposition({ kind: "Weight", max: 7_900_416 });
+    expect(reason(at(MAX_WEIGHT - 14n)), "one over the bound, before the key is decoded").toEqual(over);
+    expect(reason(connective("and", [dlogOf(offCurve()), dlogOf(new Uint8Array(7_900_400).fill(2))])), "before the first child").toEqual(over);
+    expect(reason(text("x".repeat(7_900_416))), "before the type").toEqual(over);
+    expect(reason(text("x".repeat(7_900_415))), "a value at the bound").toEqual(proposition({ kind: "ExpectedObject" }));
   });
 
   it("a deep canonical form is malformed, not a stack overflow", () => {
     const deep = Array.from({ length: 120 }).reduce<Value>((c) => connective("or", [c]), dlogOf(generator()));
-    expect(kind(Proposition.fromValue(deep))).toBe("InvalidProposition");
+    expect(reason(deep)).toEqual(proposition({ kind: "Depth", max: 64 }));
   });
 
   it("proofs of the wrong length or with z beyond the order are malformed", () => {
@@ -372,7 +378,7 @@ describe("sigma: malformed input (sections 1, 3 and 6)", { timeout: 60_000 }, ()
     expect(or.proofLength).toBe(24 + 24 + 64);
     const twoOfThree = expectOk(Proposition.fromValue(thresholdOf(2n, [leaf, leaf, leaf])), "2-of-3");
     expect(twoOfThree.proofLength).toBe(24 + 24 + 96);
-    expect(kind(sigma.verify(or, proof, message))).toBe("ProofLength");
+    expect(sigma.verify(or, proof, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 112, actual: 56 } });
   });
 });
 
@@ -429,7 +435,7 @@ describe("sigma: decoding and verifying are iterative", { timeout: 60_000 }, () 
     const chain = (n: number): Value => Array.from({ length: n - 1 }).reduce<Value>((c) => connective("or", [c]), dlogOf(pk));
     const decodeDepth = (v: Value): number => deepestSubarray(() => Proposition.fromValue(v));
     expect(decodeDepth(chain(120))).toBe(decodeDepth(chain(2)));
-    expect(reason(chain(120))).toBe("a proposition nests at most 64 deep");
+    expect(reason(chain(120))).toEqual(proposition({ kind: "Depth", max: 64 }));
   });
 });
 
@@ -472,7 +478,7 @@ describe("sigma: what a caller passes past the types", { timeout: 60_000 }, () =
     expect(sigma.verify(prop, huge, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 16 << 20 } });
     expect(sigma.verifyValue(dlogOf(pk), huge, message)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 16 << 20 } });
     expect(sigma.verifyDlogBytes(pk, message, huge)).toEqual({ ok: false, error: { kind: "ProofLength", expected: 56, actual: 16 << 20 } });
-    expect(sigma.verifyDlogBytes(new Uint8Array(1 << 20), message, proof)).toEqual({ ok: false, error: { kind: "InvalidPoint", what: "pk", reason: "a group element is 33 bytes, got 1048576" } });
+    expect(sigma.verifyDlogBytes(new Uint8Array(1 << 20), message, proof)).toEqual({ ok: false, error: point("pk", { kind: "Width", expected: 33, actual: 1_048_576 }) });
   });
 
   it("bytes are read by their internal length; another realm's and shared bytes are bytes", () => {

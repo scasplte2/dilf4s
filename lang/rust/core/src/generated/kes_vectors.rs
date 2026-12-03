@@ -130,51 +130,62 @@ impl core::fmt::Display for KesConstruction {
     }
 }
 
+/// `kes-failure` (`shared/schemas/kes-vectors.cddl`).
+///
+/// A KES refusal: its kind and every field of it, normative (conformance.md section 2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KesFailure {
+    /// The `error` entry.
+    pub error: super::crypto_errors::KesError,
+}
+
+impl c::Model for KesFailure {
+    fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
+        let inner = c::nested(depth)?;
+        c::record([
+            c::field("error", &c::ModelOf::<super::crypto_errors::KesError>::NEW, &self.error, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["error"])?;
+        let f0 = fields.required("error", &c::ModelOf::<super::crypto_errors::KesError>::NEW)?;
+        Ok(Self { error: f0 })
+    }
+}
+
 /// `kes-outcome` (`shared/schemas/kes-vectors.cddl`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KesOutcome {
+    /// A [`KesFailure`].
+    KesFailure(KesFailure),
     /// The text `accepted`.
     Accepted,
     /// The text `rejected`.
     Rejected,
-    /// A [`super::crypto_errors::KesErrorKind`].
-    KesErrorKind(super::crypto_errors::KesErrorKind),
 }
 
 impl c::Model for KesOutcome {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         match self {
+            Self::KesFailure(a) => c::Model::to_value_at(a, depth),
             Self::Accepted => Ok(c::Value::text("accepted")),
             Self::Rejected => Ok(c::Value::text("rejected")),
-            Self::KesErrorKind(a) => c::Model::to_value_at(a, depth),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["accepted", "rejected", "Malformed", "PeriodOutOfRange", "Exhausted", "InconsistentKey"])? {
-            0 => Ok(Self::Accepted),
-            1 => Ok(Self::Rejected),
-            2 => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::Malformed)),
-            3 => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::PeriodOutOfRange)),
-            4 => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::Exhausted)),
-            _ => Ok(Self::KesErrorKind(super::crypto_errors::KesErrorKind::InconsistentKey)),
+        match c::select_alternative(value, &[(&["error"], &["error"])], &["accepted", "rejected"])? {
+            0 => <KesFailure as c::Model>::from_value(value).map(Self::KesFailure),
+            1 => Ok(Self::Accepted),
+            _ => Ok(Self::Rejected),
         }
     }
 }
 
 impl KesOutcome {
-    /// Every alternative, in schema order.
-    pub const ALL: [Self; 6] = [Self::Accepted, Self::Rejected, Self::KesErrorKind(super::crypto_errors::KesErrorKind::Malformed), Self::KesErrorKind(super::crypto_errors::KesErrorKind::PeriodOutOfRange), Self::KesErrorKind(super::crypto_errors::KesErrorKind::Exhausted), Self::KesErrorKind(super::crypto_errors::KesErrorKind::InconsistentKey)];
-}
-
-impl core::fmt::Display for KesOutcome {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Accepted => f.write_str("accepted"),
-            Self::Rejected => f.write_str("rejected"),
-            Self::KesErrorKind(a) => core::fmt::Display::fmt(a, f),
-        }
-    }
+    /// Every text alternative (not the records), in schema order.
+    pub const TEXTS: [Self; 2] = [Self::Accepted, Self::Rejected];
 }
 
 /// `kes-parameters` (`shared/schemas/kes-vectors.cddl`).
@@ -210,7 +221,7 @@ impl c::Model for KesParameters {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KesPeriod {
     /// The `period` entry.
-    pub period: u64,
+    pub period: KesPeriodNumber,
     /// The `key` entry.
     pub key: Hex,
     /// The `signature` entry.
@@ -221,7 +232,7 @@ impl c::Model for KesPeriod {
     fn to_value_at(&self, depth: usize) -> Result<c::Value, c::CanonicalError> {
         let inner = c::nested(depth)?;
         c::record([
-            c::field("period", &c::UINT, &self.period, inner)?,
+            c::field("period", &KES_PERIOD_NUMBER, &self.period, inner)?,
             c::field("key", &HEX, &self.key, inner)?,
             c::field("signature", &HEX, &self.signature, inner)?,
         ])
@@ -229,12 +240,21 @@ impl c::Model for KesPeriod {
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["period", "key", "signature"])?;
-        let f0 = fields.required("period", &c::UINT)?;
+        let f0 = fields.required("period", &KES_PERIOD_NUMBER)?;
         let f1 = fields.required("key", &HEX)?;
         let f2 = fields.required("signature", &HEX)?;
         Ok(Self { period: f0, key: f1, signature: f2 })
     }
 }
+
+/// `kes-period-number` (`shared/schemas/kes-vectors.cddl`).
+///
+/// A period as load, evolve and verify take it: the caller's signed 64-bit integer, refused by its value when it is
+/// outside the construction's periods (kes.md).
+pub type KesPeriodNumber = i64;
+
+/// The codec of [`KesPeriodNumber`].
+pub const KES_PERIOD_NUMBER: c::I64In = c::I64In { lo: -9_223_372_036_854_775_808, hi: 9_223_372_036_854_775_807 };
 
 /// `kes-product-parameters` (`shared/schemas/kes-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -272,7 +292,7 @@ impl c::Model for KesProductParameters {
 /// "generate" (the period-0 key of "seed"), "load" (the encoded "key" at "period"), "evolve" (load, then evolve once),
 /// "verify" ("signature" on "message" by "verifyingKey" at "period"; its checks run in that order: the key's length,
 /// the signature's, then the period). Every check but "parameters" uses valid parameters. The outcome is "accepted"
-/// (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError kind.
+/// (a key, or a signature that verifies), "rejected" (a well-formed signature that does not), or the KesError.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KesRefusal {
     /// The `name` entry.
@@ -294,7 +314,7 @@ pub struct KesRefusal {
     /// The `signature` entry.
     pub signature: Option<Hex>,
     /// The `period` entry.
-    pub period: Option<u64>,
+    pub period: Option<KesPeriodNumber>,
     /// The `outcome` entry.
     pub outcome: KesOutcome,
 }
@@ -312,7 +332,7 @@ impl c::Model for KesRefusal {
             c::optional_field("verifyingKey", &HEX, self.verifying_key.as_ref(), inner)?,
             c::optional_field("message", &HEX, self.message.as_ref(), inner)?,
             c::optional_field("signature", &HEX, self.signature.as_ref(), inner)?,
-            c::optional_field("period", &c::UINT, self.period.as_ref(), inner)?,
+            c::optional_field("period", &KES_PERIOD_NUMBER, self.period.as_ref(), inner)?,
             c::field("outcome", &c::ModelOf::<KesOutcome>::NEW, &self.outcome, inner)?,
         ])
     }
@@ -328,7 +348,7 @@ impl c::Model for KesRefusal {
         let f6 = fields.optional("verifyingKey", &HEX)?;
         let f7 = fields.optional("message", &HEX)?;
         let f8 = fields.optional("signature", &HEX)?;
-        let f9 = fields.optional("period", &c::UINT)?;
+        let f9 = fields.optional("period", &KES_PERIOD_NUMBER)?;
         let f10 = fields.required("outcome", &c::ModelOf::<KesOutcome>::NEW)?;
         Ok(Self { name: f0, check: f1, construction: f2, parameters: f3, seed: f4, key: f5, verifying_key: f6, message: f7, signature: f8, period: f9, outcome: f10 })
     }

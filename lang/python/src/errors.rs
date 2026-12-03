@@ -12,7 +12,9 @@ use dilf4s_core::generated::codec_errors::{
     CanonicalError, DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, StateKeyError, UnsupportedItem,
 };
 use dilf4s_core::generated::crypto_errors::{
-    CryptoError, Groth16Error, KesError, KeyError, SigmaError, VrfError, ZkError,
+    CryptoError, Groth16Error, Groth16InvalidReason, Groth16MalformedReason, GroupDecodeReason, KesError,
+    KesInconsistency, KesMalformedReason, KeyError, SigmaError, SigmaPropositionReason, VrfError, ZkError,
+    ZkMalformedReason, ZkPointReason,
 };
 use dilf4s_core::generated::hash_errors::HashError;
 use dilf4s_core::generated::jlvm_errors::{JlvmCryptoCause, JlvmError};
@@ -129,6 +131,27 @@ text_field!(
     dilf4s_core::generated::store_errors::StoreContext,
     dilf4s_core::generated::store_errors::StoreBackendOperation,
     dilf4s_core::generated::store_errors::StoreRecord
+);
+
+// the VRF, KES, sigma, zk and Groth16 families' choices of texts
+text_field!(
+    dilf4s_core::generated::codec_errors::ValueKind,
+    dilf4s_core::generated::crypto_errors::VrfSubject,
+    dilf4s_core::generated::crypto_errors::VrfHashToCurveReason,
+    dilf4s_core::generated::crypto_errors::KesSubject,
+    dilf4s_core::generated::crypto_errors::KesTree,
+    dilf4s_core::generated::crypto_errors::KesKeyPart,
+    dilf4s_core::generated::crypto_errors::SigmaPointRole,
+    dilf4s_core::generated::crypto_errors::SigmaPropositionType,
+    dilf4s_core::generated::crypto_errors::ZkEncoding,
+    dilf4s_core::generated::crypto_errors::ZkCoordinate,
+    dilf4s_core::generated::crypto_errors::ZkGroup,
+    dilf4s_core::generated::crypto_errors::ZkOperation,
+    dilf4s_core::generated::crypto_errors::Groth16Subject,
+    dilf4s_core::generated::crypto_errors::Groth16KeyPoint,
+    dilf4s_core::generated::crypto_errors::Groth16ProofPoint,
+    dilf4s_core::generated::crypto_errors::Groth16Coordinate,
+    dilf4s_core::generated::crypto_errors::Groth16Framing
 );
 
 /// The SDK's `Preview`.
@@ -343,7 +366,7 @@ impl Refusal for VrfError {
         let k = self.kind().to_string();
         let m = Module::Vrf;
         match self {
-            Self::Malformed { what, reason } => kind!(py, m, &k, what, reason),
+            Self::Malformed { subject, expected, actual } => kind!(py, m, &k, subject, expected, actual),
             Self::InvalidPublicKey
             | Self::SmallOrderPublicKey
             | Self::InvalidGamma
@@ -360,10 +383,37 @@ impl Refusal for KesError {
         let k = self.kind().to_string();
         let m = Module::Kes;
         match self {
-            Self::Malformed { what, reason } => kind!(py, m, &k, what, reason),
-            Self::PeriodOutOfRange { period, total } => kind!(py, m, &k, period, total),
+            Self::Malformed { reason } => kind!(py, m, &k, reason),
+            Self::PeriodOutOfRange { period, first, total } => kind!(py, m, &k, period, first, total),
             Self::Exhausted { period } => kind!(py, m, &k, period),
             Self::InconsistentKey { reason } => kind!(py, m, &k, reason),
+        }
+    }
+}
+
+impl Refusal for KesMalformedReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::KesMalformedReason;
+        match self {
+            Self::Width { subject, expected, actual } => kind!(py, m, &k, subject, expected, actual),
+            Self::Depth { actual, max } | Self::Height { actual, max } => kind!(py, m, &k, actual, max),
+            Self::Heights { super_height, sub_height, max } => kind!(py, m, &k, super_height, sub_height, max),
+            Self::HashOutput { output_size, minimum } => kind!(py, m, &k, output_size, minimum),
+        }
+    }
+}
+
+impl Refusal for KesInconsistency {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::KesInconsistency;
+        match self {
+            Self::RightSeed { height } | Self::ActiveSubtree { height } => kind!(py, m, &k, height),
+            Self::RightSeedState { period, height } => kind!(py, m, &k, period, height),
+            Self::LeafKey | Self::UncertifiedSubtree => kind!(py, m, &k),
+            Self::LeafNotErased { tree } | Self::ErasedLeaf { tree } => kind!(py, m, &k, tree),
+            Self::Truncated { part } => kind!(py, m, &k, part),
         }
     }
 }
@@ -374,9 +424,44 @@ impl Refusal for SigmaError {
         let m = Module::Sigma;
         match self {
             Self::InvalidProposition { reason } => kind!(py, m, &k, reason),
-            Self::InvalidPoint { what, reason } => kind!(py, m, &k, what, reason),
+            Self::InvalidPoint { role, reason } => kind!(py, m, &k, role, reason),
             Self::ProofLength { expected, actual } => kind!(py, m, &k, expected, actual),
             Self::ResponseOutOfRange => kind!(py, m, &k),
+        }
+    }
+}
+
+impl Refusal for SigmaPropositionReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::SigmaPropositionReason;
+        match self {
+            Self::Identity { role } => kind!(py, m, &k, role),
+            Self::Depth { max } | Self::Leaves { max } | Self::Children { max } | Self::Weight { max } => {
+                kind!(py, m, &k, max)
+            }
+            Self::Threshold { k: threshold, children } => {
+                instance(py, m, &k, &[("k", Field::field(threshold, py)?), ("children", Field::field(children, py)?)])
+            }
+            Self::EmptyChildren
+            | Self::ChildrenArray
+            | Self::ThresholdInteger
+            | Self::UnknownType
+            | Self::ExpectedObject => kind!(py, m, &k),
+            Self::PointBytes { role, actual } => kind!(py, m, &k, role, actual),
+            Self::Fields { proposition, count } => kind!(py, m, &k, proposition, count),
+        }
+    }
+}
+
+impl Refusal for GroupDecodeReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::GroupDecodeReason;
+        match self {
+            Self::Width { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::InvalidPrefix { actual } => kind!(py, m, &k, actual),
+            Self::CoordinateRange | Self::NotOnCurve | Self::NonCanonicalEncoding => kind!(py, m, &k),
         }
     }
 }
@@ -385,9 +470,34 @@ impl Refusal for ZkError {
     fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let k = self.kind().to_string();
         match self {
-            Self::Malformed { reason } | Self::InvalidPoint { reason } => {
-                kind!(py, Module::Zk, &k, reason)
-            }
+            Self::Malformed { reason } => kind!(py, Module::Zk, &k, reason),
+            Self::InvalidPoint { reason } => kind!(py, Module::Zk, &k, reason),
+        }
+    }
+}
+
+impl Refusal for ZkMalformedReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::ZkMalformedReason;
+        match self {
+            Self::Width { encoding, expected, actual } => kind!(py, m, &k, encoding, expected, actual),
+            Self::PairingInputWidth { actual } => kind!(py, m, &k, actual),
+            Self::NonCanonical { coordinate } => kind!(py, m, &k, coordinate),
+            Self::Backend { operation, status, input_width } => kind!(py, m, &k, operation, status, input_width),
+            Self::BackendFailure { operation, input_width } => kind!(py, m, &k, operation, input_width),
+        }
+    }
+}
+
+impl Refusal for ZkPointReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::ZkPointReason;
+        match self {
+            Self::NotOnCurve { group } => kind!(py, m, &k, group),
+            Self::NotInSubgroup => kind!(py, m, &k),
+            Self::Backend { operation, status, input_width } => kind!(py, m, &k, operation, status, input_width),
         }
     }
 }
@@ -397,10 +507,37 @@ impl Refusal for Groth16Error {
         let k = self.kind().to_string();
         let m = Module::Groth16;
         match self {
-            Self::Malformed { reason } | Self::InvalidProof { reason } | Self::Rejected { reason } => {
-                kind!(py, m, &k, reason)
-            }
+            Self::Malformed { reason } => kind!(py, m, &k, reason),
+            Self::InvalidProof { reason } => kind!(py, m, &k, reason),
             Self::PairingCheckFailed => kind!(py, m, &k),
+            Self::Rejected { framing } => kind!(py, m, &k, framing),
+        }
+    }
+}
+
+impl Refusal for Groth16MalformedReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::Groth16MalformedReason;
+        match self {
+            Self::Width { subject, index, expected, actual } => kind!(py, m, &k, subject, index, expected, actual),
+            Self::EmptyIc => kind!(py, m, &k),
+            Self::KeyIdentity { point, index } => kind!(py, m, &k, point, index),
+            Self::NonCanonical { coordinate } => kind!(py, m, &k, coordinate),
+            Self::InputCount { expected, actual } => kind!(py, m, &k, expected, actual),
+            Self::Curve { reason } => kind!(py, m, &k, reason),
+        }
+    }
+}
+
+impl Refusal for Groth16InvalidReason {
+    fn py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let k = self.kind().to_string();
+        let m = Module::Groth16InvalidReason;
+        match self {
+            Self::Identity { point } => kind!(py, m, &k, point),
+            Self::InputNotInField { index } => kind!(py, m, &k, index),
+            Self::Curve { reason } => kind!(py, m, &k, reason),
         }
     }
 }

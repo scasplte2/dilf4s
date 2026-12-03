@@ -361,7 +361,7 @@ object Errors {
   def vrfError(e: xyz.kd5ujc.crypto.vrf.VrfError): xyz.kd5ujc.dilf4s.error.VrfError =
     e match {
       case xyz.kd5ujc.crypto.vrf.VrfError.Malformed(subject, expected, actual) =>
-        new xyz.kd5ujc.dilf4s.error.VrfError.Malformed(subject.label, s"expected $expected bytes, got $actual")
+        new xyz.kd5ujc.dilf4s.error.VrfError.Malformed(vrfSubject(subject), expected, actual)
       case xyz.kd5ujc.crypto.vrf.VrfError.InvalidPublicKey    => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidPublicKey()
       case xyz.kd5ujc.crypto.vrf.VrfError.SmallOrderPublicKey => new xyz.kd5ujc.dilf4s.error.VrfError.SmallOrderPublicKey()
       case xyz.kd5ujc.crypto.vrf.VrfError.InvalidGamma        => new xyz.kd5ujc.dilf4s.error.VrfError.InvalidGamma()
@@ -369,14 +369,32 @@ object Errors {
       case xyz.kd5ujc.crypto.vrf.VrfError.ChallengeMismatch   => new xyz.kd5ujc.dilf4s.error.VrfError.ChallengeMismatch()
       case xyz.kd5ujc.crypto.vrf.VrfError.KeyMismatch         => new xyz.kd5ujc.dilf4s.error.VrfError.KeyMismatch()
       case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveFailed(reason) =>
-        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveFailed(reason.message)
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveFailed(hashToCurve(reason))
+    }
+
+  def vrfSubject(s: xyz.kd5ujc.crypto.vrf.VrfError.Subject): xyz.kd5ujc.dilf4s.error.VrfError.Subject =
+    s match {
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.SigningKey(_) => xyz.kd5ujc.dilf4s.error.VrfError.Subject.SIGNING_KEY
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.PublicKey(_)  => xyz.kd5ujc.dilf4s.error.VrfError.Subject.PUBLIC_KEY
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.Proof(_)      => xyz.kd5ujc.dilf4s.error.VrfError.Subject.PROOF
+      case xyz.kd5ujc.crypto.vrf.VrfError.Subject.Seed          => xyz.kd5ujc.dilf4s.error.VrfError.Subject.SEED
+    }
+
+  def hashToCurve(r: xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason): xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason =
+    r match {
+      case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason.CountersExhausted =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.CountersExhausted()
+      case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason.Elligator2NoPoint =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.Elligator2NoPoint()
+      case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason.PointDecode(cause) =>
+        new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.PointDecode(cause)
     }
 
   def kesError(e: xyz.kd5ujc.crypto.kes.KesError): xyz.kd5ujc.dilf4s.error.KesError =
     e match {
       case xyz.kd5ujc.crypto.kes.KesError.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.KesError.Malformed(kesMalformed(reason))
-      case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, _, total) =>
-        new xyz.kd5ujc.dilf4s.error.KesError.PeriodOutOfRange(period, total)
+      case xyz.kd5ujc.crypto.kes.KesError.PeriodOutOfRange(period, first, total) =>
+        new xyz.kd5ujc.dilf4s.error.KesError.PeriodOutOfRange(period, first, total)
       case xyz.kd5ujc.crypto.kes.KesError.Exhausted(period) => new xyz.kd5ujc.dilf4s.error.KesError.Exhausted(period)
       case xyz.kd5ujc.crypto.kes.KesError.InconsistentKey(reason) =>
         new xyz.kd5ujc.dilf4s.error.KesError.InconsistentKey(kesInconsistency(reason))
@@ -428,31 +446,158 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.KesError.Inconsistency.UncertifiedSubtree()
     }
 
-  def sigmaError(e: xyz.kd5ujc.crypto.sigma.SigmaError): xyz.kd5ujc.dilf4s.error.SigmaError =
-    e match {
-      case xyz.kd5ujc.crypto.sigma.SigmaError.InvalidProposition(reason) =>
-        new xyz.kd5ujc.dilf4s.error.SigmaError.InvalidProposition(reason.message)
-      case xyz.kd5ujc.crypto.sigma.SigmaError.InvalidPoint(what, reason) =>
-        new xyz.kd5ujc.dilf4s.error.SigmaError.InvalidPoint(what.wire, reason.message)
-      case xyz.kd5ujc.crypto.sigma.SigmaError.ProofLength(expected, actual) =>
-        new xyz.kd5ujc.dilf4s.error.SigmaError.ProofLength(expected, actual)
-      case xyz.kd5ujc.crypto.sigma.SigmaError.ResponseOutOfRange => new xyz.kd5ujc.dilf4s.error.SigmaError.ResponseOutOfRange()
+  def sigmaError(e: xyz.kd5ujc.crypto.sigma.SigmaError): xyz.kd5ujc.dilf4s.error.SigmaError = {
+    import scala.jdk.OptionConverters._
+    import xyz.kd5ujc.crypto.sigma.{SigmaError => S, Secp256k1Group}
+    import xyz.kd5ujc.dilf4s.error.{SigmaError => J}
+    def role(r: S.PointRole): J.PointRole = r match {
+      case S.PointRole.PublicKey => J.PointRole.PK
+      case S.PointRole.G         => J.PointRole.G
+      case S.PointRole.H         => J.PointRole.H
+      case S.PointRole.U         => J.PointRole.U
+      case S.PointRole.V         => J.PointRole.V
     }
+    def proposition(k: S.PropositionKind): J.PropositionType = k match {
+      case S.PropositionKind.Dlog      => J.PropositionType.DLOG
+      case S.PropositionKind.DhTuple   => J.PropositionType.DHTUPLE
+      case S.PropositionKind.And       => J.PropositionType.AND
+      case S.PropositionKind.Or        => J.PropositionType.OR
+      case S.PropositionKind.Threshold => J.PropositionType.THRESHOLD
+    }
+    def valueKind(k: xyz.kd5ujc.core.canonical.ValueKind): J.ValueKind = k match {
+      case xyz.kd5ujc.core.canonical.ValueKind.Null     => J.ValueKind.NULL
+      case xyz.kd5ujc.core.canonical.ValueKind.Bool     => J.ValueKind.BOOL
+      case xyz.kd5ujc.core.canonical.ValueKind.Int      => J.ValueKind.INT
+      case xyz.kd5ujc.core.canonical.ValueKind.Rational => J.ValueKind.RATIONAL
+      case xyz.kd5ujc.core.canonical.ValueKind.Text     => J.ValueKind.TEXT
+      case xyz.kd5ujc.core.canonical.ValueKind.Bytes    => J.ValueKind.BYTES
+      case xyz.kd5ujc.core.canonical.ValueKind.Array    => J.ValueKind.ARRAY
+      case xyz.kd5ujc.core.canonical.ValueKind.Map      => J.ValueKind.MAP
+    }
+    def reason(r: S.PropositionReason): J.PropositionReason = r match {
+      case S.PropositionReason.Identity(r)         => new J.PropositionReason.Identity(role(r))
+      case S.PropositionReason.Depth(max)          => new J.PropositionReason.Depth(max.toLong)
+      case S.PropositionReason.Leaves(max)         => new J.PropositionReason.Leaves(max.toLong)
+      case S.PropositionReason.Threshold(k, n)     => new J.PropositionReason.Threshold(k.toLong, n.toLong)
+      case S.PropositionReason.EmptyChildren       => new J.PropositionReason.EmptyChildren()
+      case S.PropositionReason.Children(max)       => new J.PropositionReason.Children(max.toLong)
+      case S.PropositionReason.Weight(max)         => new J.PropositionReason.Weight(max)
+      case S.PropositionReason.PointBytes(r, kind) => new J.PropositionReason.PointBytes(role(r), kind.map(valueKind).toJava)
+      case S.PropositionReason.ChildrenArray       => new J.PropositionReason.ChildrenArray()
+      case S.PropositionReason.ThresholdInteger    => new J.PropositionReason.ThresholdInteger()
+      case S.PropositionReason.UnknownType         => new J.PropositionReason.UnknownType()
+      case S.PropositionReason.ExpectedObject      => new J.PropositionReason.ExpectedObject()
+      case S.PropositionReason.Fields(k, count)    => new J.PropositionReason.Fields(proposition(k), count.toLong)
+    }
+    def decode(d: Secp256k1Group.DecodeError): J.GroupDecodeReason = d match {
+      case Secp256k1Group.DecodeError.Width(expected, actual) => new J.GroupDecodeReason.Width(expected, actual)
+      case Secp256k1Group.DecodeError.InvalidPrefix(actual)   => new J.GroupDecodeReason.InvalidPrefix(actual)
+      case Secp256k1Group.DecodeError.CoordinateRange         => new J.GroupDecodeReason.CoordinateRange()
+      case Secp256k1Group.DecodeError.NotOnCurve(cause)       => new J.GroupDecodeReason.NotOnCurve(cause)
+      case Secp256k1Group.DecodeError.ForeignPoint            => new J.GroupDecodeReason.ForeignPoint()
+      case Secp256k1Group.DecodeError.NonCanonicalEncoding    => new J.GroupDecodeReason.NonCanonicalEncoding()
+    }
+    e match {
+      case S.InvalidProposition(r)         => new J.InvalidProposition(reason(r))
+      case S.InvalidPoint(r, cause)        => new J.InvalidPoint(role(r), decode(cause))
+      case S.ProofLength(expected, actual) => new J.ProofLength(expected, actual)
+      case S.ResponseOutOfRange            => new J.ResponseOutOfRange()
+    }
+  }
+
+  private def zkOperation(o: xyz.kd5ujc.crypto.zk.ZkError.Operation): xyz.kd5ujc.dilf4s.error.ZkError.Operation =
+    o match {
+      case xyz.kd5ujc.crypto.zk.ZkError.Operation.Add     => xyz.kd5ujc.dilf4s.error.ZkError.Operation.ADD
+      case xyz.kd5ujc.crypto.zk.ZkError.Operation.Mul     => xyz.kd5ujc.dilf4s.error.ZkError.Operation.MUL
+      case xyz.kd5ujc.crypto.zk.ZkError.Operation.Pairing => xyz.kd5ujc.dilf4s.error.ZkError.Operation.PAIRING
+    }
+
+  def zkMalformed(r: xyz.kd5ujc.crypto.zk.ZkError.MalformedReason): xyz.kd5ujc.dilf4s.error.ZkError.MalformedReason = {
+    import xyz.kd5ujc.crypto.zk.{ZkError => S}
+    import xyz.kd5ujc.dilf4s.error.{ZkError => J}
+    def encoding(e: S.Encoding): J.Encoding = e match {
+      case S.Encoding.G1Point => J.Encoding.G1_POINT
+      case S.Encoding.G2Point => J.Encoding.G2_POINT
+      case S.Encoding.Scalar  => J.Encoding.SCALAR
+    }
+    def coordinate(c: S.Coordinate): J.Coordinate = c match {
+      case S.Coordinate.G1X     => J.Coordinate.G1_X
+      case S.Coordinate.G1Y     => J.Coordinate.G1_Y
+      case S.Coordinate.G2XImag => J.Coordinate.G2_X_IMAG
+      case S.Coordinate.G2XReal => J.Coordinate.G2_X_REAL
+      case S.Coordinate.G2YImag => J.Coordinate.G2_Y_IMAG
+      case S.Coordinate.G2YReal => J.Coordinate.G2_Y_REAL
+      case S.Coordinate.Fp2Real => J.Coordinate.FP2_REAL
+      case S.Coordinate.Fp2Imag => J.Coordinate.FP2_IMAG
+    }
+    r match {
+      case S.MalformedReason.Width(e, expected, actual) => new J.MalformedReason.Width(encoding(e), expected, actual)
+      case S.MalformedReason.PairingInputWidth(actual)  => new J.MalformedReason.PairingInputWidth(actual)
+      case S.MalformedReason.NonCanonical(c)            => new J.MalformedReason.NonCanonical(coordinate(c))
+      case S.MalformedReason.Backend(o, status, width)  => new J.MalformedReason.Backend(zkOperation(o), status, width)
+      case S.MalformedReason.BackendFailure(o, width, cause) =>
+        new J.MalformedReason.BackendFailure(zkOperation(o), width, cause)
+    }
+  }
+
+  def zkPoint(r: xyz.kd5ujc.crypto.zk.ZkError.PointReason): xyz.kd5ujc.dilf4s.error.ZkError.PointReason = {
+    import xyz.kd5ujc.crypto.zk.{ZkError => S}
+    import xyz.kd5ujc.dilf4s.error.{ZkError => J}
+    r match {
+      case S.PointReason.NotOnCurve(S.Group.G1)    => new J.PointReason.NotOnCurve(J.Group.G1)
+      case S.PointReason.NotOnCurve(S.Group.G2)    => new J.PointReason.NotOnCurve(J.Group.G2)
+      case S.PointReason.NotInSubgroup             => new J.PointReason.NotInSubgroup()
+      case S.PointReason.Backend(o, status, width) => new J.PointReason.Backend(zkOperation(o), status, width)
+    }
+  }
 
   def zkError(e: xyz.kd5ujc.crypto.zk.ZkError): xyz.kd5ujc.dilf4s.error.ZkError =
     e match {
-      case xyz.kd5ujc.crypto.zk.ZkError.Malformed(reason)    => new xyz.kd5ujc.dilf4s.error.ZkError.Malformed(reason.message)
-      case xyz.kd5ujc.crypto.zk.ZkError.InvalidPoint(reason) => new xyz.kd5ujc.dilf4s.error.ZkError.InvalidPoint(reason.message)
+      case xyz.kd5ujc.crypto.zk.ZkError.Malformed(reason)    => new xyz.kd5ujc.dilf4s.error.ZkError.Malformed(zkMalformed(reason))
+      case xyz.kd5ujc.crypto.zk.ZkError.InvalidPoint(reason) => new xyz.kd5ujc.dilf4s.error.ZkError.InvalidPoint(zkPoint(reason))
     }
 
-  def groth16Error(e: xyz.kd5ujc.crypto.zk.Groth16Error): xyz.kd5ujc.dilf4s.error.Groth16Error =
-    e match {
-      case xyz.kd5ujc.crypto.zk.Groth16Error.Malformed(reason) => new xyz.kd5ujc.dilf4s.error.Groth16Error.Malformed(reason.message)
-      case xyz.kd5ujc.crypto.zk.Groth16Error.InvalidProof(reason) =>
-        new xyz.kd5ujc.dilf4s.error.Groth16Error.InvalidProof(reason.message)
-      case xyz.kd5ujc.crypto.zk.Groth16Error.PairingCheckFailed => new xyz.kd5ujc.dilf4s.error.Groth16Error.PairingCheckFailed()
-      case xyz.kd5ujc.crypto.zk.Groth16Error.Rejected(reason)   => new xyz.kd5ujc.dilf4s.error.Groth16Error.Rejected(reason.message)
+  def groth16Error(e: xyz.kd5ujc.crypto.zk.Groth16Error): xyz.kd5ujc.dilf4s.error.Groth16Error = {
+    import xyz.kd5ujc.crypto.zk.{Groth16Error => S}
+    import xyz.kd5ujc.dilf4s.error.{Groth16Error => J}
+    def malformed(r: S.MalformedReason): J.MalformedReason = r match {
+      case S.MalformedReason.Width(subject, expected, actual) =>
+        val s = subject match {
+          case S.Subject.Proof         => J.Subject.PROOF
+          case S.Subject.ProgramVKey   => J.Subject.PROGRAM_VKEY
+          case S.Subject.Sp1ProofBytes => J.Subject.PROOF_BYTES
+        }
+        new J.MalformedReason.Width(s, expected, actual)
+      case S.MalformedReason.EmptyIc                            => new J.MalformedReason.EmptyIc()
+      case S.MalformedReason.NonCanonical(S.ProofCoordinate.AX) => new J.MalformedReason.NonCanonical(J.Coordinate.A_X)
+      case S.MalformedReason.NonCanonical(S.ProofCoordinate.AY) => new J.MalformedReason.NonCanonical(J.Coordinate.A_Y)
+      case S.MalformedReason.InputCount(expected, actual)       => new J.MalformedReason.InputCount(expected.toLong, actual.toLong)
+      case S.MalformedReason.Curve(cause)                       => new J.MalformedReason.Curve(zkMalformed(cause.reason))
     }
+    def invalid(r: S.InvalidReason): J.InvalidReason = r match {
+      case S.InvalidReason.Identity(point) =>
+        val p = point match {
+          case S.ProofPoint.A => J.ProofPoint.A
+          case S.ProofPoint.B => J.ProofPoint.B
+          case S.ProofPoint.C => J.ProofPoint.C
+        }
+        new J.InvalidReason.Identity(p)
+      case S.InvalidReason.InputNotInField(index) => new J.InvalidReason.InputNotInField(index.toLong)
+      case S.InvalidReason.Curve(cause)           => new J.InvalidReason.Curve(zkPoint(cause.reason))
+    }
+    e match {
+      case S.Malformed(reason)    => new J.Malformed(malformed(reason))
+      case S.InvalidProof(reason) => new J.InvalidProof(invalid(reason))
+      case S.PairingCheckFailed   => new J.PairingCheckFailed()
+      case S.Rejected(framing) =>
+        val f = framing match {
+          case S.Framing.Selector => J.Framing.SELECTOR
+          case S.Framing.ExitCode => J.Framing.EXIT_CODE
+          case S.Framing.VkRoot   => J.Framing.VK_ROOT
+        }
+        new J.Rejected(f)
+    }
+  }
 
   def merkleError(e: xyz.kd5ujc.accumulators.merkle.MerkleError): xyz.kd5ujc.dilf4s.error.MerkleError =
     e match {

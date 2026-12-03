@@ -23,7 +23,7 @@ use dilf4s_proofs::poseidon::{self, Fr, PoseidonError};
 use dilf4s_proofs::trie::{
     self, KeyMode, Lookup, TrieDigestSubject, TrieEncodingReason, TrieError, TrieHashing, TrieProof, VerifiedProof,
 };
-use dilf4s_proofs::zk::groth16::{self, Groth16Error};
+use dilf4s_proofs::zk::groth16::{self, Groth16Error, Groth16KeyPoint, Groth16MalformedReason, Groth16Subject};
 use dilf4s_proofs::zk::{self, ZkError};
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -1526,18 +1526,22 @@ fn groth16_err<'py>(py: Python<'py>) -> impl Fn(Groth16Error) -> Fail<'py> {
     move |e| e.refuse(py)
 }
 
-/// EIP-196 `ECADD` of two 64-byte G1 points.
+/// EIP-196 `ECADD` of two 64-byte G1 points. Both widths are measured before either buffer is copied.
 #[pyfunction]
 fn bn254_add(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = a.py();
-    call(py, || Ok(py_bytes(py, &zk::add(&bytes(a)?, &bytes(b)?).map_err(zk_err(py))?)))
+    call(py, || {
+        zk::add_widths(bytes_len(a)?, bytes_len(b)?).map_err(zk_err(py))?;
+        Ok(py_bytes(py, &zk::add(&bytes(a)?, &bytes(b)?).map_err(zk_err(py))?))
+    })
 }
 
-/// EIP-196 `ECMUL` of a 64-byte G1 point by a 32-byte scalar.
+/// EIP-196 `ECMUL` of a 64-byte G1 point by a 32-byte scalar. Both widths are measured before either buffer is copied.
 #[pyfunction]
 fn bn254_mul(point: &Bound<'_, PyAny>, scalar: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = point.py();
     call(py, || {
+        zk::mul_widths(bytes_len(point)?, bytes_len(scalar)?).map_err(zk_err(py))?;
         let (p, k) = (bytes(point)?, bytes(scalar)?);
         Ok(py_bytes(py, &py.detach(|| zk::mul(&p, &k)).map_err(zk_err(py))?))
     })
@@ -1549,16 +1553,18 @@ fn bn254_mul(point: &Bound<'_, PyAny>, scalar: &Bound<'_, PyAny>) -> PyResult<Py
 fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let py = pairs.py();
     call(py, || {
-        // each pair checked in order, none copied; then read once each (shared buffers once in all)
+        // each pair checked in order and measured, none copied; every width before any is read (zk.md section 1);
+        // then read once each (shared buffers once in all)
         let parts = items(pairs, "the pairs")?
             .iter()
             .map(|p| {
                 let [a, b] = tuple_of::<2>(p, "a pair", "expected (G1, G2) pairs")?;
-                bytes_len(&a)?;
-                bytes_len(&b)?;
-                Ok([a, b])
+                let widths = (bytes_len(&a)?, bytes_len(&b)?);
+                Ok(([a, b], widths))
             })
             .collect::<Result<Vec<_>, Fail<'_>>>()?;
+        zk::pairing_widths(parts.iter().map(|(_, w)| *w)).map_err(zk_err(py))?;
+        let parts: Vec<_> = parts.into_iter().map(|(p, _)| p).collect();
         let mut reads = Reads::default();
         let held =
             parts.iter().map(|[a, b]| Ok((reads.read(a)?, reads.read(b)?))).collect::<Result<Vec<_>, Fail<'_>>>()?;
@@ -1571,17 +1577,28 @@ fn bn254_pairing(pairs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 #[pyclass(frozen, module = "dilf4s._native", name = "Groth16VerifyingKey")]
 pub(crate) struct PyGroth16Key(groth16::VerifyingKey);
 
-fn fixed<'py, const N: usize>(obj: &Bound<'py, PyAny>, what: &str) -> Result<[u8; N], Fail<'py>> {
+/// `obj`'s `N` bytes, or `Malformed`: `subject` (the IC point or input at `index`) is another width.
+fn fixed<'py, const N: usize>(
+    obj: &Bound<'py, PyAny>,
+    subject: Groth16Subject,
+    index: Option<usize>,
+) -> Result<[u8; N], Fail<'py>> {
     let py = obj.py();
+    let width = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    let refusal = |n: usize| {
+        let index = index.map(width);
+        Groth16Error::Malformed {
+            reason: Groth16MalformedReason::Width { subject, index, expected: width(N), actual: width(n) },
+        }
+        .refuse(py)
+    };
     // measured first: a buffer of another width is refused by its length, never copied
     let n = bytes_len(obj)?;
     if n != N {
-        return Err(Groth16Error::Malformed { reason: alloc::format!("{what} must be {N} bytes, got {n}") }.refuse(py));
+        return Err(refusal(n));
     }
     let b = bytes(obj)?;
-    <[u8; N]>::try_from(b.as_ref()).map_err(|_| {
-        Groth16Error::Malformed { reason: alloc::format!("{what} must be {N} bytes, got {}", b.len()) }.refuse(py)
-    })
+    <[u8; N]>::try_from(b.as_ref()).map_err(|_| refusal(b.len()))
 }
 
 #[pymethods]
@@ -1598,8 +1615,12 @@ impl PyGroth16Key {
     ) -> PyResult<Py<PyAny>> {
         let py = alpha.py();
         call(py, || {
-            let a = fixed::<64>(alpha, "alpha")?;
-            let (b, g, d) = (fixed::<128>(beta, "beta")?, fixed::<128>(gamma, "gamma")?, fixed::<128>(delta, "delta")?);
+            let a = fixed::<64>(alpha, Groth16Subject::Alpha, None)?;
+            let (b, g, d) = (
+                fixed::<128>(beta, Groth16Subject::Beta, None)?,
+                fixed::<128>(gamma, Groth16Subject::Gamma, None)?,
+                fixed::<128>(delta, Groth16Subject::Delta, None)?,
+            );
             // each distinct IC point read once, in the order first met; Rust refuses the header, then the first point
             // that fails, and a repeat of a point that passes passes, so the key of the distinct points refuses as the
             // full key would, and only a key that passes is built from every reference
@@ -1607,18 +1628,34 @@ impl PyGroth16Key {
             let mut first_at: BTreeMap<usize, usize> = BTreeMap::new();
             let mut distinct: Vec<[u8; 64]> = Vec::new();
             let mut positions: Vec<usize> = Vec::with_capacity(objs.len());
-            for p in &objs {
+            // each distinct point's first position in the caller's list, which a refusal of it names
+            let mut first_positions: Vec<u64> = Vec::new();
+            for (i, p) in objs.iter().enumerate() {
                 let at = if let Some(&at) = first_at.get(&p.as_ptr().addr()) {
                     at
                 } else {
-                    distinct.push(fixed::<64>(p, "an IC point")?);
+                    distinct.push(fixed::<64>(p, Groth16Subject::Ic, Some(i))?);
+                    first_positions.push(u64::try_from(i).unwrap_or(u64::MAX));
                     let at = distinct.len().saturating_sub(1);
                     first_at.insert(p.as_ptr().addr(), at);
                     at
                 };
                 positions.push(at);
             }
-            let once = groth16::VerifyingKey::from_bytes(&a, &b, &g, &d, &distinct).map_err(groth16_err(py))?;
+            let in_the_callers_list = |e: Groth16Error| match e {
+                Groth16Error::Malformed {
+                    reason: Groth16MalformedReason::KeyIdentity { point: Groth16KeyPoint::Ic, index: Some(d) },
+                } => Groth16Error::Malformed {
+                    reason: Groth16MalformedReason::KeyIdentity {
+                        point: Groth16KeyPoint::Ic,
+                        index: usize::try_from(d).ok().and_then(|d| first_positions.get(d).copied()),
+                    },
+                },
+                other => other,
+            };
+            let once = groth16::VerifyingKey::from_bytes(&a, &b, &g, &d, &distinct)
+                .map_err(in_the_callers_list)
+                .map_err(groth16_err(py))?;
             let key = if distinct.len() == positions.len() {
                 once
             } else {
@@ -1654,26 +1691,24 @@ fn groth16_verify(key: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>, inputs: &Bou
             .map_err(|_| mismatch(py, "expected a dilf4s.proofs.Groth16VerifyingKey"))?
             .get()
             .0;
-        let p = bytes(proof)?;
+        // both arguments' types first; then zk.md section 2's order: the proof's width (measured, so a refusal copies
+        // nothing) and its own checks, the inputs' number (refused by the count, before any input is read), then each
+        // input's width, before Rust reads them
+        bytes_len(proof)?;
         let (n, m) = (k.public_inputs(), count(inputs, "the public inputs")?);
-        if m > n {
-            // Rust checks the proof, then the inputs' count, before it reads an input: more than the key takes are
-            // refused by their count, unread, after the proof's own checks (made by Rust over n + 1 zero words,
-            // as many as the key's points bound)
-            let over = |got: usize| alloc::format!("expected {n} public inputs, got {got}");
-            let probe = groth16::verify(k, &p, &vec![[0u8; 32]; n.saturating_add(1)]);
-            let refusal = match probe {
-                Err(Groth16Error::Malformed { reason }) if reason == over(n.saturating_add(1)) => {
-                    Groth16Error::Malformed { reason: over(m) }
-                }
-                Err(e) => e,
-                Ok(()) => Groth16Error::Malformed { reason: over(m) },
-            };
-            return Err(refusal.refuse(py));
+        let p = fixed::<{ groth16::PROOF_BYTES }>(proof, Groth16Subject::Proof, None)?;
+        groth16::check_proof(&p).map_err(groth16_err(py))?;
+        if m != n {
+            let width = |c: usize| u64::try_from(c).unwrap_or(u64::MAX);
+            return Err(Groth16Error::Malformed {
+                reason: Groth16MalformedReason::InputCount { expected: width(n), actual: width(m) },
+            }
+            .refuse(py));
         }
         let words = items(inputs, "the public inputs")?
             .iter()
-            .map(|w| fixed::<32>(w, "a public input"))
+            .enumerate()
+            .map(|(i, w)| fixed::<32>(w, Groth16Subject::Input, Some(i)))
             .collect::<Result<Vec<_>, _>>()?;
         py.detach(|| groth16::verify(k, &p, &words)).map_err(groth16_err(py))?;
         Ok(py_none(py))
@@ -1690,6 +1725,9 @@ fn sp1_verify(
 ) -> PyResult<Py<PyAny>> {
     let py = program_vkey.py();
     call(py, || {
+        // every argument's type, then the two widths, measured so a refusal copies nothing; then each read once
+        let (k, _, p) = (bytes_len(program_vkey)?, bytes_len(public_values)?, bytes_len(proof)?);
+        groth16::sp1::widths(k, p).map_err(groth16_err(py))?;
         let mut reads = Reads::default();
         let (k, v, p) = (reads.read(program_vkey)?, reads.read(public_values)?, reads.read(proof)?);
         let (k, v, p) = (reads.get(&k), reads.get(&v), reads.get(&p));

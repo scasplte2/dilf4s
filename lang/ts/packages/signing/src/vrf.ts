@@ -2,7 +2,7 @@
  * ECVRF over edwards25519 with SHA-512 (`vrf.md`): RFC 9381 TAI and ELL2, and draft-03 Elligator2 as the Cardano fork
  * of libsodium implements it. The suites are distinct types, and none accepts another's proofs.
  */
-import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { err, ok, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519_hasher } from "@noble/curves/ed25519.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
@@ -116,19 +116,19 @@ export interface Vrf<S extends VrfSuiteName> {
   readonly fromSeed: (seed: Uint8Array) => Result<KeyPair<S>, VrfRefusal>;
 }
 
+type VrfSubject = models.cryptoErrors.VrfSubject;
+type VrfHashToCurveReason = models.cryptoErrors.VrfHashToCurveReason;
+
 /** The caller's bytes, measured by their internal length and copied once if it is `expected`; else `Malformed`. */
-function vrfSized(what: string, expected: number, bytes: unknown): Result<Uint8Array, VrfRefusal> {
+function vrfSized(subject: VrfSubject, expected: number, bytes: unknown): Result<Uint8Array, VrfRefusal> {
   const own = ownCopy(bytes, expected);
   if (own === undefined) return err(NOT_BYTES);
   const got = typeof own === "number" ? own : own.length;
-  return typeof own !== "number" && got === expected ? ok(own) : err(malformed(what, expected, got));
+  return typeof own !== "number" && got === expected ? ok(own) : err(malformed(subject, expected, got));
 }
 
-const malformed = (what: string, expected: number, got: number): VrfError => ({
-  kind: "Malformed",
-  what,
-  reason: `expected ${String(expected)} bytes, got ${String(got)}`,
-});
+/** `Malformed`: `subject` is `actual` bytes where the suite's is `expected`. */
+const malformed = (subject: VrfSubject, expected: number, actual: number): VrfError => ({ kind: "Malformed", subject, expected, actual });
 
 // ------------------------------------------------------------------ field arithmetic for draft-03 Elligator 2 (public data only)
 
@@ -176,6 +176,8 @@ interface Profile<S extends VrfSuiteName> {
   readonly skLength: number;
   readonly decode: (b: Uint8Array) => EdPoint | undefined;
   readonly hashToCurve: (pk: Uint8Array, alpha: Uint8Array) => EdPoint | undefined;
+  /** Why `hashToCurve` found no point: its counters, or Elligator 2. */
+  readonly noPoint: VrfHashToCurveReason;
   readonly challenge: (pk: Uint8Array, h: Uint8Array, gamma: Uint8Array, u: Uint8Array, v: Uint8Array) => Uint8Array;
   /** `U = s B - c Y` and `V = s H - c Gamma`, as the suite's reference evaluates them (`p` is `Y` or `Gamma`). */
   readonly equation: (p: EdPoint, q: EdPoint, c: bigint, s: bigint) => EdPoint;
@@ -183,13 +185,14 @@ interface Profile<S extends VrfSuiteName> {
 }
 
 /** RFC 9381: strict decoding, `Y` in the challenge, trailing zero octets, the literal `s B - c Y`. */
-function rfc9381<S extends VrfSuiteName>(name: S, suite: number, hashToCurve: Profile<S>["hashToCurve"]): Profile<S> {
+function rfc9381<S extends VrfSuiteName>(name: S, suite: number, hashToCurve: Profile<S>["hashToCurve"], noPoint: VrfHashToCurveReason): Profile<S> {
   return Object.freeze<Profile<S>>({
     name,
     suite,
     skLength: 32,
     decode: decodeStrict,
     hashToCurve,
+    noPoint,
     challenge: (pk, h, gamma, u, v) => sha512Parts(Uint8Array.of(suite, 0x02), pk, h, gamma, u, v, Uint8Array.of(0)).slice(0, 16),
     equation: (p, q, c, s) => mulPublic(q, s).subtract(mulPublic(p, c)),
     outputSuffix: Uint8Array.of(0),
@@ -203,10 +206,10 @@ const TAI = rfc9381("ECVRF-EDWARDS25519-SHA512-TAI", 0x03, (pk, alpha) => {
     if (pt !== undefined) return pt.clearCofactor();
   }
   return undefined;
-});
+}, "countersExhausted");
 
 const ELL2_DST = concat(utf8ToBytes("ECVRF_edwards25519_XMD:SHA-512_ELL2_NU_"), Uint8Array.of(0x04));
-const ELL2 = rfc9381("ECVRF-EDWARDS25519-SHA512-ELL2", 0x04, (pk, alpha) => encodeToCurveEll2(concat(pk, alpha), ELL2_DST));
+const ELL2 = rfc9381("ECVRF-EDWARDS25519-SHA512-ELL2", 0x04, (pk, alpha) => encodeToCurveEll2(concat(pk, alpha), ELL2_DST), "elligator2NoPoint");
 
 /**
  * draft-03 as libsodium: canonical-`y` decoding that admits negative zero, no `Y` in the challenge, no trailing
@@ -218,6 +221,7 @@ const DRAFT03 = Object.freeze<Profile<"ECVRF-ED25519-SHA512-Elligator2 (draft-03
   skLength: 64,
   decode: decodeDraft03,
   hashToCurve: hashToCurveDraft03,
+  noPoint: "elligator2NoPoint",
   challenge: (_pk, h, gamma, u, v) => sha512Parts(Uint8Array.of(0x04, 0x02), h, gamma, u, v).slice(0, 16),
   equation: (p, q, c, s) => mulPublic(p, mod(L - c, L)).add(mulPublic(q, s)),
   outputSuffix: new Uint8Array(0),
@@ -236,14 +240,14 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     new VrfOutput(INTERNAL, name, sha512Parts(Uint8Array.of(profile.suite, 0x03), gamma.clearCofactor().toBytes(), profile.outputSuffix));
 
   function decodeKey(bytes: Uint8Array): Result<EdPoint, VrfError> {
-    if (bytes.length !== 32) return err(malformed(`${name} public key`, 32, bytes.length));
+    if (bytes.length !== 32) return err(malformed("publicKey", 32, bytes.length));
     const pt = profile.decode(bytes);
     if (pt === undefined) return err({ kind: "InvalidPublicKey" });
     return isSmallOrder(pt) ? err({ kind: "SmallOrderPublicKey" }) : ok(pt);
   }
 
   const signingKey = (given: Uint8Array): Result<SigningKey<S>, VrfRefusal> => {
-    const b = vrfSized(`${name} signing key`, profile.skLength, given);
+    const b = vrfSized("signingKey", profile.skLength, given);
     if (!b.ok) return b;
     const bytes = b.value;
     // draft-03 keys are libsodium's `seed || pk`: the stored public key must be the seed's
@@ -260,7 +264,7 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
 
   /** The check of plain, owned or viewed bytes: the key's, the message's and the proof's. */
   const verifyRaw = (key: Uint8Array, alpha: Uint8Array, proof: Uint8Array): Result<VrfOutput<S>, VrfError> => {
-    if (proof.length !== 80) return err(malformed(`${name} proof`, 80, proof.length));
+    if (proof.length !== 80) return err(malformed("proof", 80, proof.length));
     const y = decodeKey(key);
     if (!y.ok) return y;
     const gb = proof.subarray(0, 32);
@@ -271,7 +275,7 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     const s = leToBig(proof.subarray(48));
     if (s >= L) return err({ kind: "NonCanonicalScalar" });
     const h = profile.hashToCurve(y.value.toBytes(), alpha);
-    if (h === undefined) return err({ kind: "HashToCurveFailed", reason: "no curve point" });
+    if (h === undefined) return err({ kind: "HashToCurveFailed", reason: profile.noPoint });
     const u = profile.equation(y.value, Point.BASE, c, s);
     const v = profile.equation(gamma, h, c, s);
     return equal(profile.challenge(key, h.toBytes(), gb, u.toBytes(), v.toBytes()), cb) ? ok(output(gamma)) : err({ kind: "ChallengeMismatch" });
@@ -281,13 +285,13 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
     name,
     signingKey,
     verifyingKey: (bytes: Uint8Array): Result<VerifyingKey<S>, VrfRefusal> => {
-      const b = vrfSized(`${name} public key`, 32, bytes);
+      const b = vrfSized("publicKey", 32, bytes);
       if (!b.ok) return b;
       const k = decodeKey(b.value);
       return k.ok ? ok(new VerifyingKey(INTERNAL, name, b.value)) : k;
     },
     proof: (bytes: Uint8Array): Result<VrfProof<S>, VrfRefusal> => {
-      const b = vrfSized(`${name} proof`, 80, bytes);
+      const b = vrfSized("proof", 80, bytes);
       return b.ok ? ok(new VrfProof(INTERNAL, name, b.value)) : b;
     },
     publicKey,
@@ -300,7 +304,7 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       const { scalar: x, prefix } = expandSeed(seedOf(secret.value));
       const pk = mulBase(x).toBytes();
       const h = profile.hashToCurve(pk, alpha);
-      if (h === undefined) return err<VrfError>({ kind: "HashToCurveFailed", reason: "no curve point" });
+      if (h === undefined) return err<VrfError>({ kind: "HashToCurveFailed", reason: profile.noPoint });
       const hb = h.toBytes();
       const gamma = mulSecret(h, x);
       const gb = gamma.toBytes();
@@ -327,12 +331,12 @@ function vrf<S extends VrfSuiteName>(profile: Profile<S>): Vrf<S> {
       const a = viewOf(alpha);
       if (p === undefined || k === undefined || a === undefined) return err(NOT_BYTES);
       // the proof's length first, any length but 80 (shorter or past the bound), then the key's, as verifyRaw orders them
-      if (typeof p === "number" || p.length !== 80) return err(malformed(`${name} proof`, 80, typeof p === "number" ? p : p.length));
-      if (typeof k === "number") return err(malformed(`${name} public key`, 32, k));
+      if (typeof p === "number" || p.length !== 80) return err(malformed("proof", 80, typeof p === "number" ? p : p.length));
+      if (typeof k === "number") return err(malformed("publicKey", 32, k));
       return verifyRaw(k, a, p);
     },
     fromSeed: (given: Uint8Array): Result<KeyPair<S>, VrfRefusal> => {
-      const s = vrfSized("VRF seed", 32, given);
+      const s = vrfSized("seed", 32, given);
       if (!s.ok) return s;
       const seed = s.value;
       const sk = signingKey(profile.skLength === 32 ? seed : concat(seed, publicFromSeed(seed)));
