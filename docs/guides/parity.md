@@ -394,7 +394,9 @@ Typed reasons reconciled on 2026-12-03 (lane L3; every SDK now gives the same re
   "the whole query";
 - Rust's `VersionedTrie::new` with a key width outside 1 to 1024 was the trie's `InvalidKey`; it is now the reference's
   `InvalidVersion` (`Width`, `configured`).
-The proof families' rows now hold each of these refusals whole (section 1), so the vectors pin them.
+The proof families' rows hold whole every refusal they exercise (section 1), these among them, except the `prefix` and
+`range` queries of `NotCovered` and Rust's configured version-key width, which no row reaches: each SDK's own tests
+pin those.
 
 Reconciled on 2026-12-03 (lane L3b):
 - a Poseidon tree depth outside `1..256` (`Depth`) held the asked depth as a signed 64-bit value, so the JLVM's
@@ -403,8 +405,11 @@ Reconciled on 2026-12-03 (lane L3b):
   `depthBits`, Java's `bitLength`, as `NonCanonical`'s `bits`), from the caller's own integer;
 - TypeScript's `InclusionProof.of` and `ConsistencyProof.of` held a caller's bigint index or size saturated at the
   signed 64-bit range in `IndexOutOfRange` and `InvalidSizes`; they now refuse a bigint outside that range at its
-  argument (`TypeMismatch`, `int64`), as the reference's `Long` parameter does by type and Rust's and Python's `u64`
-  arguments do, so every SDK's refusal holds the caller's value exactly.
+  argument (`TypeMismatch`, `int64`, naming the argument's position and no value), as the reference's `Long` parameter
+  bounds it by type, so a refusal that holds an index or size holds the caller's value exactly. The SDKs' argument
+  types still differ: Rust's and Python's are `u64`, so a negative value is refused by type there (Python's
+  `TypeMismatch`, `uint64`) where the reference and TypeScript give `IndexOutOfRange` or `InvalidSizes`, and a value
+  from 2^63 to 2^64 - 1 is one of those refusals, holding it, where TypeScript refuses its argument.
 
 ### 3.9 Versioned trie (`versioned-trie.md`)
 
