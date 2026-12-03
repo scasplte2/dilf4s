@@ -145,7 +145,7 @@ object Proofs {
     )
 
   private def treeDepthFits(depth: Int): Either[PoseidonMerkleError, java.lang.Boolean] =
-    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.Depth(depth.toLong))
+    Either.cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, java.lang.Boolean.TRUE, PoseidonMerkleError.depth(BigInt(depth)))
 
   /** `Poseidon.hash`'s arity check, on the input count alone: 1 to `Poseidon.MaxInputs` inputs. */
   def poseidonArityFits(count: Int): Result[java.lang.Boolean, JPoseidonError] =
@@ -834,7 +834,7 @@ object Proofs {
 
   private def depthFits(depth: Int, siblings: Int): Either[PoseidonMerkleError, Int] =
     Either
-      .cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.Depth(depth.toLong))
+      .cond(depth >= 1 && depth <= PoseidonMerkleTree.MaxDepth, depth, PoseidonMerkleError.depth(BigInt(depth)))
       .flatMap(d => Either.cond(siblings == d, d, PoseidonMerkleError.DepthMismatch(d.toLong, siblings.toLong)))
 
   /**

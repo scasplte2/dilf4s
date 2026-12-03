@@ -247,7 +247,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
   pureTest("every Poseidon Merkle case maps to its exact Java record") {
     val cases: Vector[(PoseidonMerkleError, JPoseidonMerkle)] = Vector(
       PoseidonMerkleError.Position(9L, 8L)     -> new JPoseidonMerkle.Position(9L, 8L),
-      PoseidonMerkleError.Depth(0L)            -> new JPoseidonMerkle.Depth(0L),
+      PoseidonMerkleError.Depth(false, 0L)     -> new JPoseidonMerkle.Depth(false, 0L),
       PoseidonMerkleError.OccupiedPosition(3L) -> new JPoseidonMerkle.OccupiedPosition(3L),
       PoseidonMerkleError.Encoding(
         PoseidonMerkleError.EncodingReason.Element(PoseidonMerkleError.ElementSubject.Root, PoseidonError.NonCanonical(254L))
@@ -393,7 +393,7 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
       .and(
         expect.same(
           // the verifier's depth is checked before the leaf is read, and the path's length before a sibling
-          Some(new JPoseidonMerkle.Depth(0L)),
+          Some(new JPoseidonMerkle.Depth(false, 0L)),
           err(
             Proofs.poseidonVerifyInclusion(
               BigInteger.valueOf(-2),

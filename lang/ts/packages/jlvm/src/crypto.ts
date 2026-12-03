@@ -17,7 +17,7 @@
  * `ecrecover` signature, a `bls_aggregate_verify` key) is never copied past its width.
  */
 import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bytesView } from "@kd5ujc/dilf4s-core/internal";
+import { bitLengthOf, bytesView } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
 import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, Message32, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
 
@@ -267,14 +267,10 @@ function be32(n: bigint): Uint8Array {
   return out;
 }
 
-/** A signed 64-bit integer's bounds: a `Depth` refusal holds the depth asked for, saturated to them (proofs-errors.cddl). */
-const I64_MIN = -(1n << 63n);
-const I64_MAX = (1n << 63n) - 1n;
-
 /**
  * `pmt_verify [root, leaf, index, [siblings, root-first], depth]`, `depth` the tree's, which the program trusts, never
- * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`, a
- * depth outside 64 bits saturated), then the number of siblings against it (`DepthMismatch`), then the index against it
+ * the proof's (zk.md section 4). The arguments' kinds in order, then the depth's range (`PoseidonMerkle`'s `Depth`,
+ * naming the depth by its sign and bit length), then the number of siblings against it (`DepthMismatch`), then the index against it
  * (`Position`), all before any sibling is decoded (conformance.md's decoding order).
  */
 const pmtVerify: CryptoHandler = (args) => {
@@ -294,8 +290,8 @@ const pmtVerify: CryptoHandler = (args) => {
   const asked = integer(op, "depth", depthV);
   if (!asked.ok) return asked;
   if (asked.value < 1n || asked.value > BigInt(MAX_DEPTH)) {
-    const depth = Number(asked.value < I64_MIN ? I64_MIN : asked.value > I64_MAX ? I64_MAX : asked.value);
-    return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "Depth", depth } }, "depth"));
+    const error = { kind: "Depth", negative: asked.value < 0n, depthBits: bitLengthOf(asked.value) } as const;
+    return bad(refusal(op, { kind: "PoseidonMerkle", error }, "depth"));
   }
   const depth = Number(asked.value);
   if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: given.value.length } }, "siblings"));

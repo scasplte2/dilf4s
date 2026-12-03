@@ -82,9 +82,9 @@ describe("Poseidon Merkle verification binds the verifier's depth", () => {
   });
 
   it("a depth outside 1..MAX_DEPTH is Depth, checked before the proof", () => {
-    for (const d of [0, -1, poseidon.MAX_DEPTH + 1, 2 ** 53]) {
-      expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
-      expect(expectErr(poseidon.verifyAbsence(proof2, root, d), d.toString())).toEqual({ kind: "Depth", depth: d });
+    for (const [d, negative, depthBits] of [[0, false, 0], [-1, true, 0], [poseidon.MAX_DEPTH + 1, false, 9], [2 ** 53, false, 54]] as const) {
+      expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toEqual({ kind: "Depth", negative, depthBits });
+      expect(expectErr(poseidon.verifyAbsence(proof2, root, d), d.toString())).toEqual({ kind: "Depth", negative, depthBits });
     }
     for (const d of [Number.NaN, 1.5]) {
       expect(expectErr(poseidon.verifyInclusion(leaf, proof2, root, d), d.toString())).toStrictEqual(argMismatch("int64", 3));
@@ -119,9 +119,9 @@ describe("Poseidon", () => {
     expect(expectOk(poseidon.treeRoot(8, new Map()), "root").equals(z[8] ?? poseidon.Fr.zero)).toBe(true);
     expect(expectErr(poseidon.zeroHashes(0), "depth 0").kind).toBe("Depth");
     expect(expectErr(poseidon.zeroHashes(257), "depth 257").kind).toBe("Depth");
-    expect(expectErr(poseidon.zeroHashes(-3), "depth -3")).toEqual({ kind: "Depth", depth: -3 });
-    // the schema's Depth holds a signed 64-bit integer: an integer within it is Depth, any other number a TypeMismatch
-    expect(expectErr(poseidon.zeroHashes(2 ** 53), "2^53")).toEqual({ kind: "Depth", depth: 2 ** 53 });
+    expect(expectErr(poseidon.zeroHashes(-3), "depth -3")).toEqual({ kind: "Depth", negative: true, depthBits: 2 });
+    // a depth is a signed 64-bit integer: one within it is Depth, by its sign and bit length, any other number a TypeMismatch
+    expect(expectErr(poseidon.zeroHashes(2 ** 53), "2^53")).toEqual({ kind: "Depth", negative: false, depthBits: 54 });
     for (const d of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, 1e30, 2 ** 63]) {
       expect(expectErr(poseidon.zeroHashes(d), d.toString())).toStrictEqual(argMismatch("int64", 0));
       expect(expectErr(poseidon.treeRoot(d, []), d.toString())).toStrictEqual(argMismatch("int64", 0));

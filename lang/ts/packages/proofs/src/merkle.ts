@@ -12,7 +12,7 @@ import { argumentType, bytesLength, digestOf, hashPartsOf, mint, outputSizeOf, o
 
 import { bytesEqual, ConstantTag, copyBytes } from "./bytes.js";
 import { invalidLength } from "./causes.js";
-import { algorithmArg, bigintArg, bytesArg, isMeasuredBytes, isObject, isSized, measured, readArray, valueArg, type Measured } from "./check.js";
+import { algorithmArg, bytesArg, int64Arg, isMeasuredBytes, isObject, isSized, measured, readArray, valueArg, type Measured } from "./check.js";
 import { bitsOf, decodeInput, MAX_PROOF_WEIGHT } from "./input.js";
 
 /**
@@ -25,8 +25,9 @@ type Token = typeof TOKEN;
 
 /**
  * Why a Merkle proof could not be checked: generated from `shared/schemas/proofs-errors.cddl` (`models.proofsErrors`),
- * with the reference's and the Rust SDK's kinds and fields. An index or size is held saturated at the signed 64-bit
- * range, so a caller's wider value is never kept whole (docs/specs/conformance.md section 8); a claimed leaf over `MAX_PROOF_WEIGHT`, or this SDK's commitment ceiling, is `TooLarge`.
+ * with the reference's and the Rust SDK's kinds and fields. An index or size is held exactly: a caller's is a signed
+ * 64-bit `bigint`, as the reference's `Long`, and a wider one is refused at its argument (docs/specs/conformance.md
+ * section 8); a claimed leaf over `MAX_PROOF_WEIGHT`, or this SDK's commitment ceiling, is `TooLarge`.
  */
 export type MerkleError = models.proofsErrors.MerkleError;
 
@@ -257,10 +258,6 @@ Object.freeze(Rfc6962MerkleHashing.prototype);
 
 const withinIndex = (n: bigint): boolean => n >= 0n && n <= MAX_TREE_INDEX;
 
-const INT64_MAX = (1n << 63n) - 1n;
-// how every refusal here holds an index or size: a wider caller value is saturated at the signed 64-bit range
-const int64 = (n: bigint): bigint => (n > INT64_MAX ? INT64_MAX : n < -INT64_MAX - 1n ? -INT64_MAX - 1n : n);
-
 /**
  * A caller's path, the argument at `position`: an array of `Uint8Array`s, read by index, each copied from its own memory
  * (a proof keeps the path it is given, of any digests, and sizes them when it is checked).
@@ -314,13 +311,13 @@ export class InclusionProof {
 
   /**
    * The proof of leaf `index` in a tree of `size`; indices out of order or range are `IndexOutOfRange`. An index or size
-   * that is not a `bigint`, or a path that is not an array of `Uint8Array`s, is a `TypeMismatch`; the path's digests
-   * are copied from their own memory, and sized when the proof is checked.
+   * that is not a `bigint` in the signed 64-bit range (`int64`), or a path that is not an array of `Uint8Array`s, is a
+   * `TypeMismatch`; the path's digests are copied from their own memory, and sized when the proof is checked.
    */
   static of(index: bigint, size: bigint, path: readonly Uint8Array[]): Result<InclusionProof, Refusal> {
-    const i = bigintArg(index, 0);
+    const i = int64Arg(index, 0);
     if (!i.ok) return i;
-    const s = bigintArg(size, 1);
+    const s = int64Arg(size, 1);
     if (!s.ok) return s;
     const p = pathArg(path, 2);
     return p.ok ? inclusionOf(i.value, s.value, p.value) : p;
@@ -350,7 +347,7 @@ Object.freeze(InclusionProof.prototype);
 const inclusionOf = (index: bigint, size: bigint, path: readonly Uint8Array[]): Result<InclusionProof, MerkleError> =>
   index >= 0n && index < size && withinIndex(size)
     ? ok(createInclusion(index, size, path))
-    : err({ kind: "IndexOutOfRange", index: int64(index), size: int64(size) });
+    : err({ kind: "IndexOutOfRange", index, size });
 
 function decodeInclusion(h: Profile, value: Value): Result<InclusionProof, MerkleError> {
   const w = decodeInput(models.merkle.MerkleInclusion, value);
@@ -391,12 +388,13 @@ export class ConsistencyProof {
 
   /**
    * Sizes out of order, or outside the tree-index range, are `InvalidSizes`, as in Scala and the verifier. Sizes that
-   * are not `bigint`s, or a path that is not an array of `Uint8Array`s, are a `TypeMismatch`; the path is copied.
+   * are not `bigint`s in the signed 64-bit range (`int64`), or a path that is not an array of `Uint8Array`s, are a
+   * `TypeMismatch`; the path is copied.
    */
   static of(oldSize: bigint, newSize: bigint, path: readonly Uint8Array[]): Result<ConsistencyProof, Refusal> {
-    const o = bigintArg(oldSize, 0);
+    const o = int64Arg(oldSize, 0);
     if (!o.ok) return o;
-    const n = bigintArg(newSize, 1);
+    const n = int64Arg(newSize, 1);
     if (!n.ok) return n;
     const p = pathArg(path, 2);
     return p.ok ? consistencyOf(o.value, n.value, p.value) : p;
@@ -425,7 +423,7 @@ Object.freeze(ConsistencyProof.prototype);
 const consistencyOf = (oldSize: bigint, newSize: bigint, path: readonly Uint8Array[]): Result<ConsistencyProof, MerkleError> =>
   oldSize >= 0n && oldSize <= newSize && withinIndex(newSize)
     ? ok(createConsistency(oldSize, newSize, path))
-    : err({ kind: "InvalidSizes", oldSize: int64(oldSize), newSize: int64(newSize) });
+    : err({ kind: "InvalidSizes", oldSize, newSize });
 
 function decodeConsistency(h: Profile, value: Value): Result<ConsistencyProof, MerkleError> {
   const w = decodeInput(models.merkle.MerkleConsistency, value);
@@ -490,7 +488,7 @@ function inclusionCheck(h: Profile, root: Measured, leafHash: Measured, proof: I
   const path = inclusionPath(proof);
   const lengths = digests(h, path, pathElement);
   if (lengths !== undefined) return lengths;
-  if (proof.index < 0n || proof.index >= proof.size) return err({ kind: "IndexOutOfRange", index: int64(proof.index), size: int64(proof.size) });
+  if (proof.index < 0n || proof.index >= proof.size) return err({ kind: "IndexOutOfRange", index: proof.index, size: proof.size });
   let fn = proof.index;
   let sn = proof.size - 1n;
   let r = leafHash;
@@ -527,7 +525,7 @@ function consistencyCheck(h: Profile, oldRoot: Measured, newRoot: Measured, proo
   const lengths = digests(h, given, pathElement);
   if (lengths !== undefined) return lengths;
   const [m, n] = [proof.oldSize, proof.newSize];
-  if (m < 0n || m > n) return err({ kind: "InvalidSizes", oldSize: int64(m), newSize: int64(n) });
+  if (m < 0n || m > n) return err({ kind: "InvalidSizes", oldSize: m, newSize: n });
   if (m === 0n) return given.length === 0 && bytesEqual(oldRoot, emptyOf(h)) ? ok(undefined) : invalid({ kind: "EmptyOldTree" });
   if (m === n) return given.length === 0 && bytesEqual(oldRoot, newRoot) ? ok(undefined) : invalid({ kind: "EqualSizes" });
   const path = (m & (m - 1n)) === 0n ? [oldRoot, ...given] : given;

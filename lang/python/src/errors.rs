@@ -814,7 +814,7 @@ impl Refusal for PoseidonMerkleError {
         let m = Module::PoseidonMerkle;
         match self {
             Self::Position { position_bits, depth } => kind!(py, m, &k, position_bits, depth),
-            Self::Depth { depth } => kind!(py, m, &k, depth),
+            Self::Depth { negative, depth_bits } => kind!(py, m, &k, negative, depth_bits),
             Self::OccupiedPosition { position_bits } => kind!(py, m, &k, position_bits),
             Self::Encoding { reason } => kind!(py, m, &k, reason),
             Self::DepthMismatch { expected, actual } => kind!(py, m, &k, expected, actual),

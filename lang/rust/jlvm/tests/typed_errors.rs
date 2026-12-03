@@ -1435,9 +1435,9 @@ fn pmt_verify_refuses_its_depth_and_path_length_with_scalas_roles() {
             reason: TypeReason::Expected { expected: &[ValueKind::Int], actual: ValueKind::Text, role: Role::Depth },
         }
     );
-    assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { depth: 0 }, Role::Depth));
-    assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { depth: 257 }, Role::Depth));
-    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { depth: -1 }, Role::Depth));
+    assert_eq!(pmt(", 0"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 0 }, Role::Depth));
+    assert_eq!(pmt(", 257"), refused(PoseidonMerkleError::Depth { negative: false, depth_bits: 9 }, Role::Depth));
+    assert_eq!(pmt(", -1"), refused(PoseidonMerkleError::Depth { negative: true, depth_bits: 0 }, Role::Depth));
     assert_eq!(
         pmt(", 2"),
         refused(PoseidonMerkleError::DepthMismatch { expected: 2, actual: 1 }, Role::Siblings),

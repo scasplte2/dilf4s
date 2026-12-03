@@ -20,9 +20,9 @@
 ; as its schema's model keeps the decoder's refusal (`codec.decode-refusal`): a proof over MaxProofWeight is one, its
 ; reason `OverWeight` at the root.
 
-; A tree size or index as a Merkle refusal names it: the caller's, which may be negative in Scala (a `Long`) and wider
-; than 64 bits in TypeScript (a bigint, saturated at the signed 64-bit range before it is held), so every SDK holds it
-; exactly (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+; A tree size or index as a Merkle refusal names it: the caller's, exactly, which may be negative in Scala (a `Long`)
+; and 2^63 or above in Rust (a `u64`), so every SDK holds it whole (Scala `BigInt`, Rust `i128`, TypeScript `bigint`).
+; TypeScript takes a signed 64-bit bigint, as the reference's `Long`, and refuses a wider one at its argument.
 merkle-position = int
 
 ; Why a Merkle proof failed. InvalidProof and RootMismatch are a well-formed proof that proves something else; the
@@ -359,10 +359,14 @@ poseidon-merkle-error = {
   "positionBits": uint .le 9223372036854775807,
   ; The depth: the number of siblings, or the tree's depth.
   "depth": uint .le 9223372036854775807 //
-  ; A tree depth outside 1 to PoseidonMaxDepth.
+  ; A tree depth outside 1 to PoseidonMaxDepth: the depth asked for, of any size, by its sign and bit length, never by
+  ; its value (conformance.md section 8).
   "kind": "Depth",
-  ; The depth asked for, which may be negative.
-  "depth": -9223372036854775808..9223372036854775807 //
+  ; Whether the depth asked for is negative.
+  "negative": bool,
+  ; The depth's bit length, from the caller's integer before any bound: a negative depth's is that of -d - 1 (Java's
+  ; BigInteger.bitLength, as NonCanonical's `bits`), so 0 and -1 have 0 bits, 257 has 9 and 2^100 has 101.
+  "depthBits": uint .le 9223372036854775807 //
   ; A position that already holds a leaf, where an insertion needs an empty one.
   "kind": "OccupiedPosition",
   ; The position's bit length.

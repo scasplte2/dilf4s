@@ -79,7 +79,7 @@ final class ZkOps(engine: Bn254Engine) {
           d <- Either.cond(
             depth >= 1 && depth <= MaxSiblings,
             depth.toInt,
-            poseidonMerkle(op, Role.Depth, PoseidonMerkleError.Depth(depth.max(Long.MinValue).min(Long.MaxValue).toLong))
+            poseidonMerkle(op, Role.Depth, PoseidonMerkleError.depth(depth))
           )
           _ <- Either.cond(
             raw.size == d,

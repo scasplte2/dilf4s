@@ -1467,14 +1467,16 @@ fn poseidon_merkle_root(leaf: &Bound<'_, PyAny>, proof: &Bound<'_, PyAny>) -> Py
 }
 
 /// The verifier's depth (the argument at `place`), read before the leaf, proof and root: an int (else a
-/// `TypeMismatch`, `integer`) in `1..=MAX_DEPTH`, else `Depth`, saturated to 64 bits.
+/// `TypeMismatch`, `integer`) in `1..=MAX_DEPTH`, else `Depth`, naming the int by its sign and bit length.
 fn pmt_depth<'py>(depth: &Bound<'py, PyAny>, place: At) -> Result<usize, Fail<'py>> {
     let py = depth.py();
     let d = i64_saturating_arg(depth, place)?;
-    usize::try_from(d)
-        .ok()
-        .filter(|n| (1..=dilf4s_proofs::poseidon::merkle::MAX_DEPTH).contains(n))
-        .ok_or_else(|| PoseidonMerkleError::Depth { depth: d }.refuse(py))
+    match usize::try_from(d).ok().filter(|n| (1..=dilf4s_proofs::poseidon::merkle::MAX_DEPTH).contains(n)) {
+        Some(n) => Ok(n),
+        None => {
+            Err(PoseidonMerkleError::Depth { negative: negative(depth)?, depth_bits: java_bits(depth)? }.refuse(py))
+        }
+    }
 }
 
 /// Whether the leaf is at the proof's position in the tree of `depth` under `root`: the depth is the caller's, never
@@ -1522,7 +1524,8 @@ fn poseidon_zero_hashes(depth: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let d = usize_arg(depth, at(0))?;
         let max = dilf4s_proofs::poseidon::merkle::MAX_DEPTH;
         if d > max {
-            return Err(PoseidonMerkleError::Depth { depth: i64::try_from(d).unwrap_or(i64::MAX) }.refuse(py));
+            let depth_bits = u64::from(usize::BITS.saturating_sub(d.leading_zeros()));
+            return Err(PoseidonMerkleError::Depth { negative: false, depth_bits }.refuse(py));
         }
         let zs = dilf4s_proofs::poseidon::merkle::zero_hashes(d);
         Ok(py_tuple(py, zs.into_iter().map(|z| py_fr(py, z)).collect::<PyResult<Vec<_>>>()?)?)

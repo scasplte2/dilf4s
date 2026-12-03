@@ -144,9 +144,16 @@ describe("pmt_verify binds the program's depth", () => {
     expect(text).toStrictEqual({ kind: "Type", op: "pmt_verify", reason: { kind: "Expected", expected: "bytes", actual: "text", role: { kind: "Sibling", index: 0 } }, message: messageOf(text) });
   });
 
-  it("a depth outside 1..256 is Depth, saturated to 64 bits, before the siblings are counted", () => {
-    for (const [d, held] of [["0", 0], ["-1", -1], ["257", 257], ["18446744073709551616", 2 ** 63], ["-18446744073709551616", -(2 ** 63)]] as const) {
-      expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}], ${d}`)), d).toEqual(merkleCause({ kind: "Depth", depth: held }));
+  it("a depth outside 1..256 is Depth, named by its sign and bit length, before the siblings are counted", () => {
+    const depths = [
+      ["0", false, 0],
+      ["-1", true, 0],
+      ["257", false, 9],
+      ["18446744073709551616", false, 65],
+      ["-18446744073709551616", true, 64],
+    ] as const;
+    for (const [d, negative, depthBits] of depths) {
+      expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}], ${d}`)), d).toEqual(merkleCause({ kind: "Depth", negative, depthBits }));
     }
   });
 
