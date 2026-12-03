@@ -77,11 +77,18 @@ const viaTrieHash = <T>(r: Result<T, trie.TrieError | TypeMismatch>): C<T> => {
  * refusals (a caller's key's result not of its type, a function of it revoked) as they are, as is every refusal
  * without `as`.
  */
-function asArgument<T>(r: C<T>, as: ((expected: HostType) => TypeMismatch) | undefined): C<T> {
+function asArgument<T>(r: C<T>, as: AsArgument | undefined): C<T> {
   if (r.ok || as === undefined || r.error.kind !== "TypeMismatch") return r;
   const reason = r.error.reason;
-  return reason.kind === "ArgumentType" && reason.position === 0 ? err(keepGiven(r.error, as(reason.expected))) : r;
+  return reason.kind === "ArgumentType" && reason.position === 0 ? err(keepGiven(r.error, as(reason.expected, reason.element))) : r;
 }
+
+/**
+ * The caller's argument that held a version, as {@link asArgument} names it: given what the key expected, and the
+ * element of the version the key refused, when it named one. A version that is the caller's argument itself keeps that
+ * element; one inside a domain object, or an item of a list of claims, is named by the object or by the claim's index.
+ */
+type AsArgument = (expected: HostType, element?: number) => TypeMismatch;
 // a claimed root of the wrong width (a delta's) is named by its length, never hex-encoded whole (conformance.md section 8)
 const mismatch = (component: Component, expected: Measured, computed: Uint8Array): R<never> =>
   err({ kind: "RootMismatch", component, expected: rootText(expected, computed.length), computed: toHexOf(computed) });
@@ -554,7 +561,7 @@ type MeasuredChunk<V> =
 
 /** The profile's own checks of measured heads, for the reader and the replica. */
 let sameHeadOf!: <V>(p: VersionedTrie<V>, a: MeasuredHead<V>, b: MeasuredHead<V>) => C<boolean>;
-let rootOfHead!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>, as: (expected: HostType) => TypeMismatch) => C<Uint8Array>;
+let rootOfHead!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>, as: AsArgument) => C<Uint8Array>;
 let sizedHeadOf!: <V>(p: VersionedTrie<V>, h: MeasuredHead<V>) => R<Head<V>>;
 let decodeReaderChunk!: <V>(p: VersionedTrie<V>, bytes: unknown, bound: CheckChunkSize, refusal: TypeMismatch) => C<SnapshotChunk<V>>;
 
@@ -866,7 +873,7 @@ export class VersionedTrie<V> {
   }
 
   /** `head`'s root, a version its key refuses as the caller's argument `as` names it. */
-  #root(head: MeasuredHead<V>, as?: (expected: HostType) => TypeMismatch): C<Uint8Array> {
+  #root(head: MeasuredHead<V>, as?: AsArgument): C<Uint8Array> {
     const vkey = asArgument(this.versionKey.encode(head.version), as);
     if (!vkey.ok) return vkey;
     const sized = this.#sizedHead(head);
@@ -906,7 +913,7 @@ export class VersionedTrie<V> {
   }
 
   /** Whether two heads are the same, a version its key refuses as the caller's argument `asA` or `asB` names it. */
-  #sameHead(ma: MeasuredHead<V>, mb: MeasuredHead<V>, asA?: (expected: HostType) => TypeMismatch, asB?: (expected: HostType) => TypeMismatch): C<boolean> {
+  #sameHead(ma: MeasuredHead<V>, mb: MeasuredHead<V>, asA?: AsArgument, asB?: AsArgument): C<boolean> {
     const ka = asArgument(this.versionKey.encode(ma.version), asA);
     if (!ka.ok) return ka;
     const kb = asArgument(this.versionKey.encode(mb.version), asB);
@@ -1100,7 +1107,7 @@ export class VersionedTrie<V> {
     // the root's width before the version's encoding: each caller argument's shape in order (conformance.md section 5)
     const t = trustedRoot(r, this.hashing.size);
     if (!t.ok) return t;
-    const k = asArgument(this.versionKey.encode(u), (expected) => argumentType(expected, uAt));
+    const k = asArgument(this.versionKey.encode(u), (expected, element) => argumentType(expected, uAt, element));
     return k.ok ? ok([t.value, k.value]) : k;
   }
 
@@ -1251,7 +1258,7 @@ export class VersionedTrie<V> {
     const q = this.#asking(root, from, 2);
     if (!q.ok) return q;
     const [r, fk] = q.value;
-    const uk = until === null ? ok(undefined) : asArgument(this.versionKey.encode(until), (expected) => argumentType(expected, 3));
+    const uk = until === null ? ok(undefined) : asArgument(this.versionKey.encode(until), (expected, element) => argumentType(expected, 3, element));
     if (!uk.ok) return uk;
     // each claim's version encoded as soon as it is read, before its root or a later claim is read (their getters, or
     // the proof's, may change a version object read before), and its root copied: only these bytes are compared

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { codec, describeFailure, hashCommitment, json, models, Preview, Value, valueCommitmentWithin, type CodecMisuse, type DecodeFailure, type PathSegment, type Result } from "../src/index.js";
 import type { Codec, CodecShape } from "../src/codec.js";
+import { typeMismatch as mismatchOf } from "../src/internal.js";
 import { expectOk, int } from "./vectors.js";
 
 const { jlvm, jlvmErrors } = models;
@@ -612,6 +613,33 @@ describe("a hand-made codec or leaf that gives what is not a Result is refused, 
       expect(second, "passed on").toStrictEqual(first);
       expect(codec.givenRefusal(second.ok ? expect.unreachable("refused") : second.error), "the refusal as given").toBe(original);
     }
+    // the public helper copies a caller's reason by its declared fields alone, and freezes only the copy: an extra
+    // getter never runs, an extra cycle is never followed, and an absent end is no end of the walk
+    let calls = 0;
+    const getter = Object.defineProperty({ kind: "ValueType", expected: "text" }, "extra", {
+      enumerable: true,
+      get: () => {
+        calls++;
+        return 1;
+      },
+    });
+    expect(codec.typeMismatch(getter as never), "an extra getter").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "text" } } });
+    expect(calls, "the getter never ran").toBe(0);
+    expect(Object.isFrozen(getter), "the caller's object left as it was").toBe(false);
+    const cyclic: Record<string, unknown> = { kind: "ValueType", expected: "text" };
+    cyclic["self"] = cyclic;
+    expect(codec.typeMismatch(cyclic as never), "an extra cycle, not followed").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "text" } } });
+    const lower = { kind: "Exact", value: 0n };
+    const bounded = codec.typeMismatch({ kind: "IntegerRange", bits: 9, lower, upper: undefined } as never);
+    expect(bounded, "an explicit undefined end, absent from the copy").toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "IntegerRange", bits: 9, lower: { kind: "Exact", value: 0n } } } });
+    const copied = bounded.error.kind !== "TypeMismatch" || bounded.error.reason.kind !== "IntegerRange" ? expect.unreachable("a range") : bounded.error.reason;
+    expect([Object.isFrozen(copied), Object.isFrozen(copied.lower), copied.lower === lower, Object.isFrozen(lower)], "the copy's lower end frozen, the caller's not").toStrictEqual([true, true, false, false]);
+    expect(codec.typeMismatch({ kind: "ValueType", expected: "nothing" } as never), "no schema reason: the misused codec").toStrictEqual(encodeRefusal);
+    expect(codec.typeMismatch("expected a string" as never), "text: the misused codec").toStrictEqual(encodeRefusal);
+    // the walk over a tree this package built runs until its worklist is empty: an undefined part ends nothing
+    const internal = mismatchOf({ kind: "IntegerRange", bits: 9, lower: { kind: "Exact", value: 0n }, upper: undefined } as never);
+    const tree = internal.reason.kind === "IntegerRange" ? internal.reason : expect.unreachable("a range");
+    expect([Object.isFrozen(internal), Object.isFrozen(tree), Object.isFrozen(tree.lower)], "every part frozen, past the undefined end").toStrictEqual([true, true, true]);
     // a refusal this package made itself, not through a hand-made codec, has none
     const negative = codec.uint.encode(-1n);
     expect(codec.givenRefusal(negative.ok ? expect.unreachable("refused") : negative.error), "core's own refusal").toBeUndefined();

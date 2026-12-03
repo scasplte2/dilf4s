@@ -4,7 +4,7 @@ import { Worker } from "node:worker_threads";
 
 import { describe, expect, it } from "vitest";
 
-import { codec, models, Value, type CanonicalError, type HostType, type SchemaReason } from "@kd5ujc/dilf4s-core";
+import { codec, models, Value, type CanonicalError, type HostType, type Result, type SchemaReason } from "@kd5ujc/dilf4s-core";
 
 import { ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 
@@ -432,6 +432,25 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     expect(asVersion, "a version argument (argument 2), as the key expected it").toStrictEqual(arg("integer", 2));
     expect(kept(asVersion), "the Error itself, at argument 2").toBe(argumentRefusal);
     expect(kept(typedKey(range).root(head)), "a plain object kept too").toStrictEqual({ kind: "TypeMismatch", reason: range });
+    // the element of a version the key names is kept where the version is the caller's argument itself; inside a domain
+    // object it is the object's refusal, and in a list of claims the claim's index
+    const elementRefusal = thrown({ kind: "ArgumentType", expected: "integer", position: 0, element: 3 });
+    const picky = expectOk(
+      versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: (v) => (v === 7n ? bad({ ok: false, error: elementRefusal }) : versioned.VersionKey.long.encode(v)), decode: (b) => versioned.VersionKey.long.decode(b) }),
+      "profile",
+    );
+    const top = { head: finalHead, top: proof };
+    const cases: readonly (readonly [string, Result<unknown, unknown>, unknown])[] = [
+      ["verifyVersion's version (argument 2)", picky.verifyVersion(bytes(vectors.root), top, 7n), arg("integer", 2, 3)],
+      ["verifyVersions' from (argument 2)", picky.verifyVersions(bytes(vectors.root), top, 7n, null, []), arg("integer", 2, 3)],
+      ["verifyVersions' until (argument 3)", picky.verifyVersions(bytes(vectors.root), top, 0n, 7n, []), arg("integer", 3, 3)],
+      ["a claim's version (argument 4, its index)", picky.verifyVersions(bytes(vectors.root), top, 0n, null, [[1n, new Uint8Array(32)], [7n, new Uint8Array(32)]]), arg("versionRoot", 4, 1)],
+      ["a head's version (the head, argument 0)", picky.root({ ...finalHead, version: 7n }), arg("versionedHead", 0)],
+    ];
+    for (const [what, r, refusal] of cases) {
+      expect(r, what).toStrictEqual(refusal);
+      expect(kept(r as { readonly ok: boolean; readonly error?: unknown }), `${what}: the Error itself`).toBe(elementRefusal);
+    }
     // a well-behaved custom key gives what VersionKey.long gives
     const custom = expectOk(
       versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: (v) => versioned.VersionKey.long.encode(v), decode: (b) => versioned.VersionKey.long.decode(b) }),

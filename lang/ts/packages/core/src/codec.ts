@@ -19,6 +19,7 @@ import {
   misused,
   placed,
   readReasonGiven,
+  readSchemaReason,
   readSegments,
   rebased,
   refusalOf,
@@ -274,10 +275,19 @@ export function fromJson<T>(codec: Codec<T>, text: string): Result<T, ModelError
   return d.ok ? d : err({ kind: "Decode", failure: d.error });
 }
 
-/** A failed encoding: a value outside its schema, and why (`TypeMismatch`). */
+/**
+ * A failed encoding: a value outside its schema, and why (`TypeMismatch`), for a hand-made codec's encoder. `reason` is
+ * the caller's: its declared fields are read once, each of its type, into a copy (core's schema-reason reader), which
+ * alone is frozen and kept; no other property of it is read. A reason that is no schema reason is the refusal the walk
+ * gives such a codec's refusal (`encodedBy`): the misused codec's `TypeMismatch` (`notAResult`).
+ */
 export function typeMismatch(reason: SchemaReason): Err<CanonicalError> {
-  return err(mismatch(reason));
+  const copy = readSchemaReason(reason);
+  return copy === undefined ? encodeMisuse("notAResult") : err(mismatch(copy));
 }
+
+/** A failed encoding of this module's, for a reason it built: frozen and kept as it is, never copied. */
+const refuse = (reason: SchemaReason): Err<CanonicalError> => err(mismatch(reason));
 
 /** The encode side of a codec used against its contract (`Misuse`). */
 const encodeMisuse = (how: CodecMisuse): Err<CanonicalError> => err(misused(how));
@@ -351,7 +361,7 @@ export function intRange(lo: bigint | null, hi: bigint | null): Codec<bigint> {
   return leafOf(
     (n) => {
       if (!isBigint(n)) return notA("integer");
-      return within(n) ? IntValue.of(n) : typeMismatch(rangeOf(n, lo, hi));
+      return within(n) ? IntValue.of(n) : refuse(rangeOf(n, lo, hi));
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
@@ -381,7 +391,7 @@ export function sizedBytes(lo: number, hi: number | null): Codec<Uint8Array> {
       // the array's own length, never a subclass's `length`
       const view = plainBytes(b);
       if (view === undefined) return notA("bytes");
-      return fits(view.length) ? BytesValue.of(view) : typeMismatch({ kind: "ByteLength", actual: view.length, lower: lo, ...upper(hi) });
+      return fits(view.length) ? BytesValue.of(view) : refuse({ kind: "ByteLength", actual: view.length, lower: lo, ...upper(hi) });
     },
     (v) => {
       if (v.kind !== "bytes") return expected("bytes", v);
@@ -404,7 +414,7 @@ export function sizedText(lo: number, hi: number | null): Codec<string> {
       if (!isString(s)) return notA("text");
       const t = TextValue.of(s);
       if (!t.ok) return t;
-      return fits(s) ? t : typeMismatch({ kind: "TextLength", actual: utf8LengthOf(s), lower: lo, ...upper(hi) });
+      return fits(s) ? t : refuse({ kind: "TextLength", actual: utf8LengthOf(s), lower: lo, ...upper(hi) });
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
@@ -446,7 +456,7 @@ export function matching(pattern: TextPattern): Codec<string> {
   return leafOf(
     (s) => {
       if (!isString(s)) return notA("text");
-      return matches(pattern, s) ? TextValue.of(s) : typeMismatch({ kind: "PatternMismatch", pattern, actual: Preview.of(s) });
+      return matches(pattern, s) ? TextValue.of(s) : refuse({ kind: "PatternMismatch", pattern, actual: Preview.of(s) });
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
@@ -461,7 +471,7 @@ export function literalText<S extends string>(literal: S): Codec<S> {
   return leafOf(
     (s) => {
       if ((s as unknown) === literal) return TextValue.of(literal);
-      return isString(s) ? typeMismatch({ kind: "TextLiteral", expected: Preview.of(literal), actual: Preview.of(s) }) : notA("text");
+      return isString(s) ? refuse({ kind: "TextLiteral", expected: Preview.of(literal), actual: Preview.of(s) }) : notA("text");
     },
     (v) => {
       if (v.kind !== "text") return expected("text", v);
@@ -476,7 +486,7 @@ export function literalInt<N extends bigint>(literal: N): Codec<N> {
   return leafOf(
     (n) => {
       if ((n as unknown) === literal) return IntValue.of(literal);
-      return isBigint(n) ? typeMismatch({ kind: "IntegerLiteral", expected: boundOf(literal), actualBits: bitLengthOf(n) }) : notA("integer");
+      return isBigint(n) ? refuse({ kind: "IntegerLiteral", expected: boundOf(literal), actualBits: bitLengthOf(n) }) : notA("integer");
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
@@ -504,7 +514,7 @@ export function safeInteger(lo: bigint, hi: bigint): Codec<number> {
       // a safe integer is within the ceiling, so only the schema's range is left to check
       if (typeof n !== "number" || !Number.isSafeInteger(n)) return notA("wholeNumber");
       const b = BigInt(n);
-      return b >= lo && b <= hi ? IntValue.of(b) : typeMismatch(rangeOf(b, lo, hi));
+      return b >= lo && b <= hi ? IntValue.of(b) : refuse(rangeOf(b, lo, hi));
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
@@ -530,8 +540,8 @@ export const preview: Codec<Preview> = leafOf(
     if (depth >= MAX_DEPTH) return depthExceeded();
     if (!isPreview(p)) return notA("preview");
     const refused = previewRefusal(p.head, p.length);
-    if (refused !== undefined) return typeMismatch({ kind: "InvalidPreview", refusal: refused });
-    if (p.length > MAX_DECODED_PREVIEW_LENGTH) return typeMismatch(rangeOf(BigInt(p.length), 0n, BigInt(MAX_DECODED_PREVIEW_LENGTH)));
+    if (refused !== undefined) return refuse({ kind: "InvalidPreview", refusal: refused });
+    if (p.length > MAX_DECODED_PREVIEW_LENGTH) return refuse(rangeOf(BigInt(p.length), 0n, BigInt(MAX_DECODED_PREVIEW_LENGTH)));
     const head = TextValue.of(p.head);
     if (!head.ok) return head;
     const length = IntValue.of(BigInt(p.length));
@@ -559,7 +569,7 @@ export const preview: Codec<Preview> = leafOf(
 /** One of `texts`, for the text alternatives of a choice. */
 export function oneOfText(t: string, texts: readonly string[]): Result<Value, CanonicalError> {
   if (!isString(t)) return notA("text");
-  return texts.includes(t) ? TextValue.of(t) : typeMismatch({ kind: "UnknownTextAlternative", actual: Preview.of(t) });
+  return texts.includes(t) ? TextValue.of(t) : refuse({ kind: "UnknownTextAlternative", actual: Preview.of(t) });
 }
 
 /** A labelled integer enumeration: each label is written as its integer. */
@@ -595,7 +605,7 @@ function enumOf<L extends string>(name: string, cases: readonly (readonly [L, bi
     (label) => {
       if (!isString(label)) return notA("text");
       const c = cases.find(([l]) => l === label);
-      return c === undefined ? typeMismatch({ kind: "UnknownEnumCase", enumName: Preview.of(name) }) : IntValue.of(c[1]);
+      return c === undefined ? refuse({ kind: "UnknownEnumCase", enumName: Preview.of(name) }) : IntValue.of(c[1]);
     },
     (v) => {
       if (v.kind !== "int") return expected("int", v);
@@ -1167,13 +1177,13 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
         const kind: unknown = typeof v === "object" && v !== null && !isRevokedProxy(v) ? readGuarded(v, "kind") : undefined;
         const fit = s.cases.find(([k]) => k === kind);
         // a text kind that is none of the family's is refused as its decoder refuses it; anything else fits no case
-        if (fit === undefined) return { done: typeMismatch(isString(kind) ? { kind: "UnknownTextAlternative", actual: Preview.of(kind) } : { kind: "NoAlternative", choiceName: Preview.of(s.name) }) };
+        if (fit === undefined) return { done: refuse(isString(kind) ? { kind: "UnknownTextAlternative", actual: Preview.of(kind) } : { kind: "NoAlternative", choiceName: Preview.of(s.name) }) };
         chosen = fit[0];
         return { to: fit[1] };
       }
       if (typeof v === "string" && s.texts.length > 0) return { done: oneOfText(v, s.texts) };
       const fit = typeof v === "object" && v !== null ? s.alternatives.find((a) => hasFieldsOf(v, a.required, a.allowed, s.known)) : undefined;
-      return fit === undefined ? { done: typeMismatch({ kind: "NoAlternative", choiceName: Preview.of(s.name) }) } : { to: fit.codec };
+      return fit === undefined ? { done: refuse({ kind: "NoAlternative", choiceName: Preview.of(s.name) }) } : { to: fit.codec };
     },
     encodeMisuse("circularCodec"),
   );
@@ -1189,7 +1199,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       // never through the array's iterator, so the size checked is the size written
       const length: unknown = isArrayGuarded(value) ? (value as readonly unknown[]).length : undefined;
       if (!isArrayLength(length)) return { done: notA("array") };
-      if (length < s.min || (s.max !== null && length > s.max)) return { done: typeMismatch({ kind: "ArrayLength", actual: length, lower: s.min, ...upper(s.max) }) };
+      if (length < s.min || (s.max !== null && length > s.max)) return { done: refuse({ kind: "ArrayLength", actual: length, lower: s.min, ...upper(s.max) }) };
       return opened({ kind: "vector", items: value as readonly unknown[], length, at: 0, element: s.element, depth: depth + 1, out: [] }, stack);
     }
     case "textMap": {

@@ -5,15 +5,17 @@ bindings built with shared parts, then evaluate with the case's gas limit (the f
 the same value (canonical CBOR) or error (its kind, `op` and `cause`), the same gas and the same ordered warning kinds and preview contents.
 """
 
-from typing import Final, get_args
+from dataclasses import dataclass
+from typing import Final, final, get_args
 
 import pytest
 
-from dilf4s import Err, Ok, Value, jlvm
+from dilf4s import Err, Ok, Preview, Value, jlvm
 from dilf4s.core import TypeMismatch, cbor_encode, hash_algorithm
 from dilf4s.errors import jlvm as jlvm_errors
 from dilf4s.errors import jlvm_crypto_cause
 from dilf4s.jlvm import (
+    AmbiguousPath,
     JlvmError,
     Outcome,
     Program,
@@ -24,7 +26,7 @@ from dilf4s.jlvm import (
     parse_value,
 )
 from tests.support import VECTORS as VECTOR_DIR
-from tests.support import Json, Mismatch, argument, built, differs, err, failures, load, ok
+from tests.support import Json, Mismatch, argument, built, err, failures, load, ok
 from tests.support import mismatch as type_mismatch
 
 VECTORS: Final = load("jlvm_v1.json")
@@ -56,40 +58,71 @@ def outcome_of(case: Json) -> Outcome:
     return ok(evaluate(program.value, data.value, bindings, limit), case["name"])
 
 
-def cause_of(error: JlvmError) -> dict[str, str] | None:
+@final
+@dataclass(frozen=True, slots=True)
+class Cause:
     """A Crypto error's cause as the vectors record it: its family (camelCase) and that family's kind."""
+
+    family: str
+    kind: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """An error as the vectors record it: its kind, the operation-level kinds' `op`, and a Crypto error's cause."""
+
+    kind: str
+    op: str | None
+    cause: Cause | None
+
+
+type Recorded = Ok[str] | Err[Refused]
+"""An outcome's result as the vectors record it: `Ok` of the value's canonical CBOR (hex), or `Err` of the error."""
+
+
+def cause_of(error: JlvmError) -> Cause | None:
+    """A Crypto error's cause as the vectors record it."""
     if not isinstance(error, jlvm_errors.Crypto) or error.cause is None:
         return None
     family = error.cause.kind
-    return {family[0].lower() + family[1:]: error.cause.error.kind}
+    return Cause(family=family[0].lower() + family[1:], kind=error.cause.error.kind)
 
 
-def described(o: Outcome) -> tuple[object, ...]:
-    """An outcome as the vectors record it: a value's CBOR, or an error's kind, `op` and cause."""
+def recorded_as(o: Outcome) -> Recorded:
+    """An outcome's result, projected onto what the vectors record."""
     match o.result:
         case Ok(v):
-            return ("value", ok(cbor_encode(v), "encode").hex())
+            return Ok(ok(cbor_encode(v), "encode").hex())
         case Err(e):
-            return ("error", e.kind, getattr(e, "op", None), cause_of(e))
+            return Err(Refused(kind=e.kind, op=getattr(e, "op", None), cause=cause_of(e)))
 
 
-def expected(case: Json) -> tuple[object, ...]:
-    """A case's outcome as `described` holds it."""
+def recorded(case: Json) -> Recorded:
+    """A case's result, as its row records it."""
     out = case["outcome"]
-    if "error" in out:
-        return ("error", out["error"], out.get("op"), out.get("cause"))
-    return ("value", out["cbor"])
+    if "error" not in out:
+        return Ok(out["cbor"])
+    cause: Json = out.get("cause")
+    if cause is not None:
+        ((family, kind),) = cause.items()
+        cause = Cause(family=family, kind=kind)
+    return Err(Refused(kind=out["error"], op=out.get("op"), cause=cause))
+
+
+def warned(case: Json) -> tuple[AmbiguousPath, ...]:
+    """A case's warnings, as the SDK's."""
+    assert all(w["kind"] == "AmbiguousPath" for w in case["warnings"]), case["name"]
+    return tuple(AmbiguousPath(path=Preview(**w["path"])) for w in case["warnings"])
 
 
 def mismatch(case: Json) -> Mismatch | None:
-    """Where a case's outcome, gas and warnings differ from the vector's, if they do."""
+    """Where a case's result, gas and warnings differ from the vector's, if they do: the whole outcome kept."""
     o = outcome_of(case)
-    warnings = [
-        {"kind": w.kind, "path": {"head": w.path.head, "length": w.path.length, "truncated": w.path.truncated}}
-        for w in o.warnings
-    ]
-    want = (expected(case), case["gasUsed"], case["warnings"])
-    return differs(case["name"], "outcome, gas, warnings", want, (described(o), o.gas_used, warnings))
+    want = (recorded(case), case["gasUsed"], warned(case))
+    if (recorded_as(o), o.gas_used, o.warnings) == want:
+        return None
+    return Mismatch(case=case["name"], check="result, gas, warnings", expected=want, actual=o)
 
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
@@ -124,12 +157,13 @@ def test_each_alias_parses_to_its_operation_with_the_rows_form_and_identity() ->
         assert decoded == own, f"{row['alias']}: the CBOR is the program its own name writes"
 
 
-def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> tuple[str, str]:
+def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> Ok[str] | Err[str]:
+    """A read program as the rows record it: `Ok` of its canonical CBOR (hex), or `Err` of the error's kind."""
     match r:
         case Ok(p):
-            return ("cbor", ok(p.encode(), "encode").hex())
+            return Ok(ok(p.encode(), "encode").hex())
         case Err(e):
-            return ("error", e.kind)
+            return Err(e.kind)
 
 
 def test_every_canonical_form_is_read_as_its_row_says() -> None:
@@ -139,10 +173,12 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     for row in rows:
         form = built(row["form"])
         out = row["outcome"]
-        want = ("error", out["error"]) if "error" in out else ("cbor", out["cbor"])
-        assert read_as(from_canonical(form)) == want, row["name"]
+        want: Ok[str] | Err[str] = Err(out["error"]) if "error" in out else Ok(out["cbor"])
+        read = from_canonical(form)
+        assert read_as(read) == want, f"{row['name']}: read {read!r}"
         if form.weight <= 1 << 20:
-            assert read_as(decode(ok(cbor_encode(form), "encode"))) == want, f"{row['name']}, from its CBOR"
+            decoded = decode(ok(cbor_encode(form), "encode"))
+            assert read_as(decoded) == want, f"{row['name']}, from its CBOR: read {decoded!r}"
 
 
 def test_every_program_round_trips_through_its_canonical_form() -> None:

@@ -79,11 +79,14 @@ export type TooLarge = Extract<EncodeError, { readonly kind: "TooLarge" }>;
 
 /**
  * `x`, every plain object and array in it frozen, however deep (a refusal's tree: its previews are frozen when made).
- * Iterative, over the few levels a refusal nests.
+ * Iterative, over the few levels a refusal nests, until the worklist is empty (an `undefined` part ends nothing). Only
+ * for a tree this package built (a literal, or a reader's copy): it reads every enumerable property, so it is never
+ * given a caller's object, whose getters it would run and whose cycles it would follow.
  */
 function deepFrozen<T>(x: T): T {
   const todo: unknown[] = [x];
-  for (let v = todo.pop(); v !== undefined; v = todo.pop()) {
+  while (todo.length > 0) {
+    const v = todo.pop();
     if (typeof v !== "object" || v === null || !(Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype)) continue;
     Object.freeze(v);
     const parts: readonly unknown[] = Object.values(v);
@@ -92,7 +95,10 @@ function deepFrozen<T>(x: T): T {
   return x;
 }
 
-/** A `TypeMismatch` of `reason`, frozen throughout. */
+/**
+ * A `TypeMismatch` of `reason`, frozen throughout: a reason this SDK built (never a caller's object, which the public
+ * `codec.typeMismatch` copies first).
+ */
 export const typeMismatch = (reason: SchemaReason): TypeMismatch => deepFrozen({ kind: "TypeMismatch", reason });
 
 /**
