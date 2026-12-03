@@ -239,7 +239,7 @@ pub fn bindings_digest(env: &BTreeMap<String, Value>) -> Result<[u8; 32], Reject
 }
 
 /// A `Crypto` error's committed cause: its family and that family's kind.
-fn cause(c: &CryptoCause) -> ZkJlvmCause {
+pub fn committed_cause(c: &CryptoCause) -> ZkJlvmCause {
     match c {
         CryptoCause::Signing { error } => ZkJlvmCause::ZkJlvmSigningCause(ZkJlvmSigningCause { signing: error.kind() }),
         CryptoCause::Sigma { error } => ZkJlvmCause::ZkJlvmSigmaCause(ZkJlvmSigmaCause { sigma: error.kind() }),
@@ -261,7 +261,7 @@ fn cause(c: &CryptoCause) -> ZkJlvmCause {
 /// The statement's error record (zk-jlvm.md): the error's kind, its `op`, and a `Crypto` error's cause by its family
 /// and kind. Never its reason, which is normative in the vectors but not committed.
 pub fn error_record(e: &JlvmError) -> ErrorRecord {
-    ErrorRecord { error: e.kind(), op: e.site(), cause: e.cause().map(cause) }
+    ErrorRecord { error: e.kind(), op: e.site(), cause: e.cause().map(committed_cause) }
 }
 
 /// Evaluates `call` and builds its statement. `Err` only for a call that has none ([`Rejected`]); an evaluation that

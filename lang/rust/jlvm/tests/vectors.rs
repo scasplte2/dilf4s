@@ -2,7 +2,8 @@
 //! program, the data and the host bindings (the first failure is the outcome, with no gas), add the bindings built
 //! with shared parts (`built`, which no JSON text could carry), then evaluate with the
 //! case's gas limit (the file's when absent), the latest schedule and the native cryptographic backend. Every case must
-//! give the same value (canonical CBOR) or error (its kind and `op`), the same gas and the same ordered warning kinds and preview contents.
+//! give the same value (canonical CBOR) or the same whole typed error (its view, every field of which is normative), the
+//! same gas and the same ordered warning kinds and preview contents.
 //!
 //! `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
 
@@ -21,15 +22,14 @@ use std::path::PathBuf;
 
 use common::{Step, build};
 use dilf4s_core::codec::Model;
+use dilf4s_core::generated::jlvm_errors::JlvmErrorKind;
 use dilf4s_core::generated::jlvm_vectors::{
-    BuiltStep, BuiltValue, JlvmCase, JlvmCause, JlvmErrorKind, JlvmGroth16Cause, JlvmHashCause, JlvmMerkleCause,
-    JlvmOutcome, JlvmPoseidonCause, JlvmPoseidonMerkleCause, JlvmSigmaCause, JlvmSigningCause, JlvmTrieCause,
-    JlvmVectors, JlvmVrfCause, JlvmWarning, JlvmWarningPreview, JlvmZkCause,
+    BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmVectors, JlvmWarning, JlvmWarningPreview,
 };
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{cbor, hex, json};
 use dilf4s_jlvm::{
-    Compiled, Config, CryptoCause, ErrorSite, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Op, OpClass,
+    Compiled, Config, ErrorSite as _, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorView, Native, Op, OpClass,
     Outcome, Site, Value, Warning, decode, from_canonical, parse, parse_value,
 };
 
@@ -82,38 +82,25 @@ fn run(jlvm: &Jlvm<Native>, case: &JlvmCase, default_limit: u64) -> Outcome {
     jlvm.evaluate(&program, &data, &env, &config)
 }
 
-/// What a case's outcome must be, rendered for comparison: a value, or an error's kind and normative `op`.
-fn expected(case: &JlvmCase) -> String {
-    match &case.outcome {
-        JlvmOutcome::JlvmValue(v) => format!("value {}", v.cbor),
-        JlvmOutcome::JlvmError(e) => format!("error {:?} op {:?} cause {:?}", e.error, e.op, e.cause),
+/// An outcome as the vectors record it: a value's canonical CBOR (hex), or the whole typed error.
+#[derive(Debug, PartialEq, Eq)]
+enum Seen {
+    Value(String),
+    Error(JlvmErrorView),
+}
+
+fn recorded(o: &JlvmOutcome) -> Seen {
+    match o {
+        JlvmOutcome::JlvmValue(v) => Seen::Value(v.cbor.clone()),
+        JlvmOutcome::JlvmError(e) => Seen::Error(e.error.clone()),
     }
 }
 
-fn actual(o: &Outcome) -> String {
+fn actual(o: &Outcome) -> Seen {
     match &o.result {
-        Ok(v) => format!("value {}", hex::encode(&cbor::encode(v))),
-        Err(e) => format!("error {:?} op {:?} cause {:?}", e.kind(), e.site(), cause(e)),
+        Ok(v) => Seen::Value(hex::encode(&cbor::encode(v))),
+        Err(e) => Seen::Error(e.view()),
     }
-}
-
-/// A Crypto error's cause as the vectors record it: its family and that family's kind.
-fn cause(e: &JlvmError) -> Option<JlvmCause> {
-    let c = e.cause()?;
-    Some(match c {
-        CryptoCause::Signing { error } => JlvmCause::JlvmSigningCause(JlvmSigningCause { signing: error.kind() }),
-        CryptoCause::Sigma { error } => JlvmCause::JlvmSigmaCause(JlvmSigmaCause { sigma: error.kind() }),
-        CryptoCause::Zk { error } => JlvmCause::JlvmZkCause(JlvmZkCause { zk: error.kind() }),
-        CryptoCause::Groth16 { error } => JlvmCause::JlvmGroth16Cause(JlvmGroth16Cause { groth16: error.kind() }),
-        CryptoCause::Vrf { error } => JlvmCause::JlvmVrfCause(JlvmVrfCause { vrf: error.kind() }),
-        CryptoCause::Hash { error } => JlvmCause::JlvmHashCause(JlvmHashCause { hash: error.kind() }),
-        CryptoCause::Merkle { error } => JlvmCause::JlvmMerkleCause(JlvmMerkleCause { merkle: error.kind() }),
-        CryptoCause::Trie { error } => JlvmCause::JlvmTrieCause(JlvmTrieCause { trie: error.kind() }),
-        CryptoCause::Poseidon { error } => JlvmCause::JlvmPoseidonCause(JlvmPoseidonCause { poseidon: error.kind() }),
-        CryptoCause::PoseidonMerkle { error } => {
-            JlvmCause::JlvmPoseidonMerkleCause(JlvmPoseidonMerkleCause { poseidon_merkle: error.kind() })
-        }
-    })
 }
 
 /// Each alias row (jlvm.md section 1): the alias parses to the program its own name writes, whose canonical form names
@@ -147,7 +134,7 @@ fn warnings(o: &Outcome) -> Vec<JlvmWarning> {
 
 /// Where a case's outcome differs from the vector's, if it does: the bucket and a description.
 fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
-    let (want, got) = (expected(case), actual(o));
+    let (want, got) = (recorded(&case.outcome), actual(o));
     let actual_warnings = warnings(o);
     let bucket = if want != got {
         "outcome"
@@ -161,7 +148,7 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
     Some((
         bucket,
         format!(
-            "{}: want {want} gas {} warnings {:?}, got {got} gas {} warnings {:?} ({:?})",
+            "{}: want {want:?} gas {} warnings {:?}, got {got:?} gas {} warnings {:?} ({:?})",
             case.name,
             case.gas_used,
             case.warnings,
@@ -175,7 +162,7 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
 #[test]
 fn conformance_vectors() {
     let vectors = load();
-    assert_eq!(vectors.cases.len(), 3435, "conformance corpus");
+    assert_eq!(vectors.cases.len(), 3468, "conformance corpus");
     let filter = std::env::var("JLVM_CASE").ok();
     let jlvm = Jlvm::new(Native::new().unwrap());
     let mut passed = 0usize;
@@ -186,7 +173,7 @@ fn conformance_vectors() {
         }
         let o = run(&jlvm, case, vectors.gas_limit);
         if filter.is_some() {
-            println!("{}: {} gas {} ({:?})", case.name, actual(&o), o.gas_used.value(), o.result.as_ref().err());
+            println!("{}: {:?} gas {} ({:?})", case.name, actual(&o), o.gas_used.value(), o.result.as_ref().err());
         }
         match mismatch(case, &o) {
             None => passed += 1,
@@ -218,52 +205,75 @@ const fn has_site(k: JlvmErrorKind) -> bool {
     }
 }
 
-/// The coverage gate (conformance.md section 6) for `JlvmError`: every kind of the schema has a row. [`kind`] maps
-/// every SDK variant onto a schema kind, so every SDK kind has a row too. Each row's `op` is present exactly for the
-/// kinds that carry one, and names a site the SDK has: an operation's wire name, or `var`, which has a row of its own.
+/// An outcome's whole error, if it is one.
+const fn error_of(o: &JlvmOutcome) -> Option<&JlvmErrorView> {
+    match o {
+        JlvmOutcome::JlvmError(e) => Some(&e.error),
+        JlvmOutcome::JlvmValue(_) => None,
+    }
+}
+
+/// Rows' whole errors, each with its row's name.
+type ErrorRows<'a> = Vec<(&'a str, &'a JlvmErrorView)>;
+
+/// The error rows: every case's, then every decoding's.
+fn error_rows(vectors: &JlvmVectors) -> (ErrorRows<'_>, ErrorRows<'_>) {
+    (
+        vectors.cases.iter().filter_map(|c| error_of(&c.outcome).map(|e| (c.name.as_str(), e))).collect(),
+        vectors.decodings.iter().filter_map(|d| error_of(&d.outcome).map(|e| (d.name.as_str(), e))).collect(),
+    )
+}
+
+/// The coverage gate (conformance.md section 6) for `JlvmError`: every kind of the schema has a row, each pinning the
+/// whole error. [`kind`] maps every SDK variant onto a schema kind, so every SDK kind has a row too. Each row's `op` is
+/// present exactly for the kinds that carry one, and names a site the SDK has: an operation's wire name, or `var`,
+/// which has a row of its own.
 #[test]
 fn every_jlvm_error_kind_has_a_row() {
     let vectors = load();
-    let errors: Vec<_> = vectors
-        .cases
-        .iter()
-        .filter_map(|c| match &c.outcome {
-            JlvmOutcome::JlvmError(e) => Some((c.name.as_str(), e)),
-            JlvmOutcome::JlvmValue(_) => None,
-        })
-        .collect();
+    let (cases, decodings) = error_rows(&vectors);
+    assert_eq!(cases.len(), 2312, "case error rows");
+    assert_eq!(decodings.len(), 8, "decoding error rows");
     for k in JlvmErrorKind::ALL {
-        assert!(errors.iter().any(|(_, e)| e.error == k), "no jlvm_v1.json row has error {k:?}");
+        assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v1.json row has error {k:?}");
     }
-    for (name, e) in &errors {
-        assert_eq!(has_site(e.error), e.op.is_some(), "{name}: {:?} with op {:?}", e.error, e.op);
-        assert!(e.cause.is_none() || e.error == JlvmErrorKind::Crypto, "{name}: a cause on {:?}", e.error);
+    for (name, e) in cases.iter().chain(&decodings) {
+        assert_eq!(has_site(e.kind()), e.site().is_some(), "{name}: {:?} with op {:?}", e.kind(), e.site());
     }
-    assert!(errors.iter().any(|(_, e)| e.op == Some(Site::Var)), "no row has op var");
+    assert!(cases.iter().any(|(_, e)| e.site() == Some(Site::Var)), "no row has op var");
 }
 
-/// What reading a form gave, rendered for comparison with a `decodings` row: the program's canonical CBOR, or the
-/// error's kind (the order of the refusals is normative, jlvm.md section 1).
-fn read_as(r: Result<dilf4s_jlvm::Program, JlvmError>) -> String {
+/// Each case whose program text the parser refuses (the 74 of `jlvm_parse_refusals_v1.tsv`) is refused with exactly
+/// its row's whole error.
+#[test]
+fn every_parse_refusal_is_its_rows_whole_error() {
+    let vectors = load();
+    let refused: Vec<_> = vectors.cases.iter().filter_map(|c| parse(&c.program).err().map(|e| (c, e))).collect();
+    assert_eq!(refused.len(), 74, "program parse refusals");
+    for (case, e) in refused {
+        assert_eq!(Seen::Error(e.view()), recorded(&case.outcome), "{}", case.name);
+    }
+}
+
+/// What reading a form gave, for comparison with a `decodings` row: the program's canonical CBOR, or the whole error
+/// (the order of the refusals is normative, jlvm.md section 1).
+fn read_as(r: Result<dilf4s_jlvm::Program, JlvmError>) -> Seen {
     match r {
-        Ok(p) => format!("cbor {}", hex::encode(&p.encode().unwrap_or_else(|e| panic!("{e}")))),
-        Err(e) => format!("error {:?}", e.kind()),
+        Ok(p) => Seen::Value(hex::encode(&p.encode().unwrap_or_else(|e| panic!("{e}")))),
+        Err(e) => Seen::Error(e.view()),
     }
 }
 
 /// Each canonical-form row (`decodings`, jlvm.md section 1, "Reading a canonical form"), a form built with shared
-/// parts, is read by `from_canonical` as the row says: the program's canonical CBOR, or the error kind the normative
+/// parts, is read by `from_canonical` as the row says: the program's canonical CBOR, or the whole error the normative
 /// order of the refusals gives. A form light enough to write out is read from its CBOR by `decode` alike.
 #[test]
 fn every_canonical_form_is_read_as_its_row_says() {
     let vectors = load();
-    assert_eq!(vectors.decodings.len(), 6, "decodings rows");
+    assert_eq!(vectors.decodings.len(), 10, "decodings rows");
     for row in &vectors.decodings {
         let form = built(&row.form);
-        let want = match &row.outcome {
-            JlvmOutcome::JlvmValue(v) => format!("cbor {}", v.cbor),
-            JlvmOutcome::JlvmError(e) => format!("error {:?}", e.error),
-        };
+        let want = recorded(&row.outcome);
         assert_eq!(read_as(from_canonical(&form)), want, "{}", row.name);
         if form.weight() <= 1 << 20 {
             assert_eq!(read_as(decode(&cbor::encode(&form))), want, "{}, from its CBOR", row.name);

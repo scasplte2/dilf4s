@@ -2,11 +2,11 @@
 
 Each case: parse the program, the data and the host bindings (the first failure is the outcome, with no gas), add the
 bindings built with shared parts, then evaluate with the case's gas limit (the file's when absent). Every case must give
-the same value (canonical CBOR) or error (its kind, `op` and `cause`), the same gas and the same ordered warning kinds and preview contents.
+the same value (canonical CBOR) or the same whole typed error (the row's error read into the generated dataclasses), the
+same gas and the same ordered warning kinds and preview contents.
 """
 
-from dataclasses import dataclass, fields
-from typing import Final, final, get_args
+from typing import Final, get_args
 
 import pytest
 
@@ -14,6 +14,8 @@ from dilf4s import Err, Ok, Preview, Value, jlvm
 from dilf4s.core import TypeMismatch, cbor_encode, hash_algorithm
 from dilf4s.errors import (
     canonical,
+    crypto_encoding_reason,
+    crypto_subject,
     decode_reason,
     jlvm_argument_count,
     jlvm_crypto_cause,
@@ -40,7 +42,7 @@ from dilf4s.jlvm import (
     parse_value,
 )
 from tests.support import VECTORS as VECTOR_DIR
-from tests.support import Json, Mismatch, argument, built, err, failures, load, ok
+from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, wire
 from tests.support import mismatch as type_mismatch
 
 VECTORS: Final = load("jlvm_v1.json")
@@ -72,56 +74,30 @@ def outcome_of(case: Json) -> Outcome:
     return ok(evaluate(program.value, data.value, bindings, limit), case["name"])
 
 
-@final
-@dataclass(frozen=True, slots=True)
-class Cause:
-    """A Crypto error's cause as the vectors record it: its family (camelCase) and that family's kind."""
-
-    family: str
-    kind: str
-
-
-@final
-@dataclass(frozen=True, slots=True)
-class Refused:
-    """An error as the vectors record it: its kind, the operation-level kinds' `op`, and a Crypto error's cause."""
-
-    kind: str
-    op: str | None
-    cause: Cause | None
-
-
-type Recorded = Ok[str] | Err[Refused]
-"""An outcome's result as the vectors record it: `Ok` of the value's canonical CBOR (hex), or `Err` of the error."""
-
-
-def cause_of(error: JlvmError) -> Cause | None:
-    """A Crypto error's cause as the vectors record it."""
-    if not isinstance(error, jlvm_errors.Crypto) or error.cause is None:
-        return None
-    family = error.cause.kind
-    return Cause(family=family[0].lower() + family[1:], kind=error.cause.error.kind)
+type Recorded = Ok[str] | Err[JlvmError]
+"""An outcome's result as the vectors record it: `Ok` of the value's canonical CBOR (hex), or `Err` of the whole
+error."""
 
 
 def recorded_as(o: Outcome) -> Recorded:
-    """An outcome's result, projected onto what the vectors record."""
+    """An outcome's result, as the vectors record it."""
     match o.result:
         case Ok(v):
             return Ok(ok(cbor_encode(v), "encode").hex())
         case Err(e):
-            return Err(Refused(kind=e.kind, op=getattr(e, "op", None), cause=cause_of(e)))
+            return Err(e)
 
 
-def recorded(case: Json) -> Recorded:
-    """A case's result, as its row records it."""
-    out = case["outcome"]
-    if "error" not in out:
-        return Ok(out["cbor"])
-    cause: Json = out.get("cause")
-    if cause is not None:
-        ((family, kind),) = cause.items()
-        cause = Cause(family=family, kind=kind)
-    return Err(Refused(kind=out["error"], op=out.get("op"), cause=cause))
+def row_error(outcome: Json) -> JlvmError:
+    """A row's whole error, read into the generated dataclasses."""
+    error = wire(jlvm_errors.JlvmError, outcome["error"])
+    assert isinstance(error, jlvm_errors.JlvmError), f"{outcome!r} is a JLVM error"
+    return error
+
+
+def recorded(outcome: Json) -> Recorded:
+    """A row's result, as it records it."""
+    return Err(row_error(outcome)) if "error" in outcome else Ok(outcome["cbor"])
 
 
 def warned(case: Json) -> tuple[AmbiguousPath, ...]:
@@ -133,7 +109,7 @@ def warned(case: Json) -> tuple[AmbiguousPath, ...]:
 def mismatch(case: Json) -> Mismatch | None:
     """Where a case's result, gas and warnings differ from the vector's, if they do: the whole outcome kept."""
     o = outcome_of(case)
-    want = (recorded(case), case["gasUsed"], warned(case))
+    want = (recorded(case["outcome"]), case["gasUsed"], warned(case))
     if (recorded_as(o), o.gas_used, o.warnings) == want:
         return None
     return Mismatch(case=case["name"], check="result, gas, warnings", expected=want, actual=o)
@@ -141,7 +117,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3435
+    assert n == len(VECTORS["cases"]) == 3468
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -150,12 +126,16 @@ def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
 
 
 def test_every_jlvm_error_kind_has_a_row() -> None:
-    """The coverage gate (conformance.md section 6): every kind of the family has a case, through this API."""
-    kinds = {c["outcome"]["error"] for c in VECTORS["cases"] if "error" in c["outcome"]}
+    """The coverage gate (conformance.md section 6): every kind of the family has a case, through this API, and every
+    error row (each case's and each decoding's) reads whole into the family's dataclasses."""
+    cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
+    decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
+    assert len(cases) == 2312, f"{len(cases)} case error rows"
+    assert len(decodings) == 8, f"{len(decodings)} decoding error rows"
+    kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
-    families = {next(iter(c["outcome"]["cause"])) for c in VECTORS["cases"] if "cause" in c["outcome"]}
-    named = {k[0].lower() + k[1:] for k in get_args(jlvm_crypto_cause.JlvmCryptoCauseKind)}
-    assert families <= named, f"causes {families - named} are no family of the schema"
+    families = {e.cause.kind for e in cases if isinstance(e, jlvm_errors.Crypto) and e.cause is not None}
+    assert families <= set(get_args(jlvm_crypto_cause.JlvmCryptoCauseKind)), f"causes {families}"
 
 
 def test_each_alias_parses_to_its_operation_with_the_rows_form_and_identity() -> None:
@@ -171,36 +151,22 @@ def test_each_alias_parses_to_its_operation_with_the_rows_form_and_identity() ->
         assert decoded == own, f"{row['alias']}: the CBOR is the program its own name writes"
 
 
-# Each JLVM error class by the kind a row names: the fixture's text parsed once into the class it means, and every
-# kind of the family has one.
-def kind_of_class(cls: type) -> str:
-    """The kind a JLVM error class writes: its `kind` field's default, the schema's literal."""
-    kind = next(f.default for f in fields(cls) if f.name == "kind")
-    assert isinstance(kind, str), f"{cls.__name__} has a kind"
-    return kind
-
-
-ERROR_CLASS: Final[dict[str, type]] = {kind_of_class(cls): cls for cls in get_args(jlvm_errors.JlvmError)}
-assert set(ERROR_CLASS) == set(get_args(jlvm_errors.JlvmErrorKind))
-
-
-def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> Ok[str] | Err[type]:
-    """A read program as the rows record it: `Ok` of its canonical CBOR (hex), or `Err` of the refusal's class."""
+def read_as(r: Ok[Program] | Err[JlvmError | TypeMismatch]) -> Ok[str] | Err[JlvmError | TypeMismatch]:
+    """A read program as the rows record it: `Ok` of its canonical CBOR (hex), or `Err` of the whole refusal."""
     match r:
         case Ok(p):
             return Ok(ok(p.encode(), "encode").hex())
         case Err(e):
-            return Err(type(e))
+            return Err(e)
 
 
 def test_every_canonical_form_is_read_as_its_row_says() -> None:
     """`decodings` (jlvm.md section 1): a form built with shared parts, read by `from_canonical`, and by `decode`."""
     rows = VECTORS["decodings"]
-    assert len(rows) == 6, f"{len(rows)} decodings rows"
+    assert len(rows) == 10, f"{len(rows)} decodings rows"
     for row in rows:
         form = built(row["form"])
-        out = row["outcome"]
-        want: Ok[str] | Err[type] = Err(ERROR_CLASS[out["error"]]) if "error" in out else Ok(out["cbor"])
+        want = recorded(row["outcome"])
         read = from_canonical(form)
         assert read_as(read) == want, f"{row['name']}: read {read!r}"
         if form.weight <= 1 << 20:
@@ -210,12 +176,15 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
 
 def test_every_program_round_trips_through_its_canonical_form() -> None:
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v1.tsv").read_text().splitlines())
-    assert len(expected) == 67, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3435
+    assert len(expected) == 74, "expected program parse refusals"
+    assert len(VECTORS["cases"]) == 3468
     assert len(VECTORS["aliases"]) == 4
-    parsed_cases = [(c["name"], parse(c["program"])) for c in VECTORS["cases"]]
-    refused = {name: r.error.kind for name, r in parsed_cases if isinstance(r, Err)}
+    parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
+    refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
     assert refused == expected, "exact program parse refusals, by case name and error kind"
+    for c, r in parsed_cases:
+        if isinstance(r, Err):
+            assert Err(r.error) == recorded(c["outcome"]), f"{c['name']}: the parse refusal is its row's whole error"
     accepted = [r.value for _, r in parsed_cases if isinstance(r, Ok)]
     accepted += [ok(parse(t), a["alias"]) for a in VECTORS["aliases"] for t in (a["program"], a["own"])]
     programs = 0
@@ -228,7 +197,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3376, f"{programs} programs round-trip"
+    assert programs == 3402, f"{programs} programs round-trip"
 
 
 def test_compiled_programs_evaluate_alike() -> None:
@@ -311,7 +280,10 @@ def test_each_kind_holds_its_typed_reason() -> None:
             op="ed25519_verify",
             reason=jlvm_crypto_reason.Refused(role=jlvm_role.Argument()),
             cause=jlvm_crypto_cause.Signing(
-                error=crypto_errors.InvalidEncoding(what="Ed25519 verifying key", reason="expected 32 bytes, got 1")
+                error=crypto_errors.InvalidEncoding(
+                    subject=crypto_subject.VerifyingKey(scheme="Ed25519"),
+                    reason=crypto_encoding_reason.Width(expected=32, actual=1),
+                )
             ),
         )
     )

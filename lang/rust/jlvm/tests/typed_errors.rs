@@ -29,8 +29,8 @@ use dilf4s_core::hash::{DomainTag, HashAlgorithm};
 use dilf4s_core::{DecodeFailure, Preview};
 use dilf4s_jlvm::{
     ArgumentCount, ArithmeticReason, Config, Construct, CryptoCause, CryptoReason, DomainReason, Gas, GasLimit,
-    GasSchedule, Jlvm, JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, OperationForm, PathRefusal,
-    RemovedOp, Role, Site, TreeHead, TypeReason, Value, ValueKind, from_canonical, parse,
+    GasSchedule, Jlvm, JlvmError, JlvmErrorView, LimitReason, MalformedReason, Native, Op, PathRefusal, RemovedOp,
+    Role, Site, TreeHead, TypeReason, Value, ValueKind, from_canonical, parse,
 };
 use syn::visit::{self, Visit};
 use syn::{
@@ -1717,12 +1717,7 @@ fn the_view_projects_each_kind_onto_its_typed_reason() {
         ),
         (
             JlvmError::Malformed(MalformedReason::IndexFault(Op::Unique)),
-            JlvmErrorView::Malformed {
-                reason: views::JlvmMalformedReason::UnsupportedOperation {
-                    op: Op::Unique,
-                    form: OperationForm::Strict,
-                },
-            },
+            JlvmErrorView::Malformed { reason: views::JlvmMalformedReason::IndexFault { op: Op::Unique } },
         ),
         (
             parse(r#"["mpt_verify"]"#).map(drop).unwrap_err(),

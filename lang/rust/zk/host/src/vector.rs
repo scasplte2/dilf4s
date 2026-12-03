@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::jlvm_vectors::{self, JlvmCase, JlvmVectors};
-use dilf4s_core::generated::zk_jlvm::{ZkJlvmError, ZkJlvmOutcome, ZkJlvmStatement};
+use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmVectors};
+use dilf4s_core::generated::zk_jlvm::{ZkJlvmOutcome, ZkJlvmStatement};
 use dilf4s_core::generated::zk_jlvm_vectors::{
     ZkJlvmCall, ZkJlvmOutcomeHex, ZkJlvmResultHex, ZkJlvmStatementHex, ZkJlvmVectors,
 };
@@ -122,29 +122,6 @@ pub fn statement_hex(s: &ZkJlvmStatement) -> ZkJlvmStatementHex {
     }
 }
 
-/// What a statement commits of a row's error: its kind, its `op`, and a `Crypto` error's cause by family and kind.
-fn committed(e: &jlvm_vectors::JlvmError) -> ZkJlvmError {
-    use dilf4s_core::generated::zk_jlvm as zj;
-    use jlvm_vectors::JlvmCause as C;
-    let cause = e.cause.as_ref().map(|c| match c {
-        C::JlvmSigningCause(c) => zj::ZkJlvmCause::ZkJlvmSigningCause(zj::ZkJlvmSigningCause { signing: c.signing }),
-        C::JlvmSigmaCause(c) => zj::ZkJlvmCause::ZkJlvmSigmaCause(zj::ZkJlvmSigmaCause { sigma: c.sigma }),
-        C::JlvmZkCause(c) => zj::ZkJlvmCause::ZkJlvmZkCause(zj::ZkJlvmZkCause { zk: c.zk }),
-        C::JlvmGroth16Cause(c) => zj::ZkJlvmCause::ZkJlvmGroth16Cause(zj::ZkJlvmGroth16Cause { groth16: c.groth16 }),
-        C::JlvmVrfCause(c) => zj::ZkJlvmCause::ZkJlvmVrfCause(zj::ZkJlvmVrfCause { vrf: c.vrf }),
-        C::JlvmHashCause(c) => zj::ZkJlvmCause::ZkJlvmHashCause(zj::ZkJlvmHashCause { hash: c.hash }),
-        C::JlvmMerkleCause(c) => zj::ZkJlvmCause::ZkJlvmMerkleCause(zj::ZkJlvmMerkleCause { merkle: c.merkle }),
-        C::JlvmTrieCause(c) => zj::ZkJlvmCause::ZkJlvmTrieCause(zj::ZkJlvmTrieCause { trie: c.trie }),
-        C::JlvmPoseidonCause(c) => {
-            zj::ZkJlvmCause::ZkJlvmPoseidonCause(zj::ZkJlvmPoseidonCause { poseidon: c.poseidon })
-        }
-        C::JlvmPoseidonMerkleCause(c) => zj::ZkJlvmCause::ZkJlvmPoseidonMerkleCause(zj::ZkJlvmPoseidonMerkleCause {
-            poseidon_merkle: c.poseidon_merkle,
-        }),
-    });
-    ZkJlvmError { error: e.error, op: e.op, cause }
-}
-
 /// The statement natively, checked against what its row says: the same outcome (error kind and normative fields, or
 /// a value whose commitment digest is the statement's) and the same gas, so a bug native code shares with the guest
 /// cannot pass.
@@ -159,7 +136,9 @@ pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvm
                 .map_err(|e| format!("{e:?}"))?
                 == r.result
         }
-        (JlvmOutcome::JlvmError(want), ZkJlvmOutcome::ZkJlvmError(got)) => committed(want) == *got,
+        (JlvmOutcome::JlvmError(want), ZkJlvmOutcome::ZkJlvmError(got)) => {
+            dilf4s_zk_cases::vectors::committed(&want.error) == *got
+        }
         _ => false,
     };
     if !agrees || s.gas_used != row.gas_used {

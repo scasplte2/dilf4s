@@ -179,6 +179,20 @@ impl ErrorSite for JlvmError {
     }
 }
 
+/// A view's `op`: its error's normative site.
+impl ErrorSite for JlvmErrorView {
+    fn site(&self) -> Option<Site> {
+        match self {
+            Self::Type { op, .. }
+            | Self::Arity { op, .. }
+            | Self::Arithmetic { op, .. }
+            | Self::Domain { op, .. }
+            | Self::Crypto { op, .. } => Some(*op),
+            Self::Malformed { .. } | Self::Limit { .. } | Self::OutOfGas { .. } => None,
+        }
+    }
+}
+
 impl fmt::Display for JlvmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -238,8 +252,6 @@ pub enum Role {
     Leaf,
     /// An RFC 6962 leaf.
     Rfc6962Leaf,
-    /// A tree head.
-    Head(TreeHead),
     /// A tree head's root.
     HeadRoot(TreeHead),
     /// A leaf index.
@@ -304,7 +316,6 @@ impl Role {
             Self::Root => W::Root,
             Self::Leaf => W::Leaf,
             Self::Rfc6962Leaf => W::Rfc6962Leaf,
-            Self::Head(head) => W::Head { head },
             Self::HeadRoot(head) => W::HeadRoot { head },
             Self::Index => W::Index,
             Self::Siblings => W::Siblings,
@@ -340,7 +351,6 @@ impl fmt::Display for Role {
             Self::Pair(i) => write!(f, "pair[{i}]"),
             Self::PairG1(i) => write!(f, "pair[{i}].g1"),
             Self::PairG2(i) => write!(f, "pair[{i}].g2"),
-            Self::Head(h) => h.fmt(f),
             Self::HeadRoot(h) => write!(f, "{h}.root"),
             Self::Argument => f.write_str("argument"),
             Self::Key => f.write_str("key"),
@@ -657,8 +667,8 @@ pub enum MalformedReason {
         /// The dispatcher.
         form: OperationForm,
     },
-    /// An operation whose deduplicating index lost a node: the evaluator's own fault, never an input's. The schema has
-    /// no reason of its own for it; its view is [`MalformedReason::UnsupportedOperation`]'s, the strict form's.
+    /// An operation whose deduplicating index lost a node: the evaluator's own fault, never an input's, and never
+    /// recorded in a vector (`jlvm-malformed-reason`'s `IndexFault`).
     IndexFault(Op),
     /// An array whose first element reads as a call.
     ArrayCall(CallName),
@@ -702,7 +712,7 @@ impl MalformedReason {
             Self::DuplicateBinding => W::DuplicateBinding,
             Self::UnboundBinding(name) => W::UnboundBinding { name: name.clone() },
             Self::UnsupportedOperation { op, form } => W::UnsupportedOperation { op: *op, form: *form },
-            Self::IndexFault(op) => W::UnsupportedOperation { op: *op, form: OperationForm::Strict },
+            Self::IndexFault(op) => W::IndexFault { op: *op },
             Self::ArrayCall(call) => W::ArrayCall { call: call.view() },
             Self::RemovedOperation(op) => W::RemovedOperation { op: op.view() },
             Self::UnknownOperation(name) => W::UnknownOperation { name: name.clone() },

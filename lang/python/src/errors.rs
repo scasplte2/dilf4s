@@ -1195,7 +1195,9 @@ impl Refusal for JlvmMalformedReason {
             | Self::DuplicateBinding => kind!(py, m, &k),
             Self::VarPath { refusal } => kind!(py, m, &k, refusal),
             Self::UnspellablePath { path } => kind!(py, m, &k, path),
-            Self::SpreadUnsupported { op } | Self::SpreadArgumentList { op } => kind!(py, m, &k, op),
+            Self::SpreadUnsupported { op } | Self::SpreadArgumentList { op } | Self::IndexFault { op } => {
+                kind!(py, m, &k, op)
+            }
             Self::SpreadKind { op, actual } => kind!(py, m, &k, op, actual),
             Self::BindingShadow { path, name } => kind!(py, m, &k, path, name),
             Self::FormArguments { op, expected, actual } => kind!(py, m, &k, op, expected, actual),
@@ -1291,7 +1293,7 @@ impl Refusal for JlvmRole {
             | Self::Path
             | Self::Segment
             | Self::Spread => kind!(py, m, &k),
-            Self::Head { head } | Self::HeadRoot { head } => kind!(py, m, &k, head),
+            Self::HeadRoot { head } => kind!(py, m, &k, head),
             Self::Input { index } | Self::Sibling { index } | Self::Pair { index } | Self::PairG1 { index } => {
                 kind!(py, m, &k, index)
             }
