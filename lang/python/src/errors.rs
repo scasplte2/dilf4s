@@ -135,7 +135,6 @@ text_field!(
 
 // the VRF, KES, sigma, zk and Groth16 families' choices of texts
 text_field!(
-    dilf4s_core::generated::codec_errors::ValueKind,
     dilf4s_core::generated::crypto_errors::VrfSubject,
     dilf4s_core::generated::crypto_errors::VrfHashToCurveReason,
     dilf4s_core::generated::crypto_errors::KesSubject,

@@ -5,9 +5,15 @@ from typing import Final, Literal, get_args
 
 from dilf4s import Err, Ok, Result, Value
 from dilf4s.core import Data, Preview, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
-from dilf4s.errors import decode_reason, decode_refusal, integer_bound, trie_key_mode, trie_key_reason
+from dilf4s.errors import (
+    decode_reason,
+    decode_refusal,
+    groth16_malformed_reason,
+    integer_bound,
+    trie_key_mode,
+    trie_key_reason,
+)
 from dilf4s.errors import groth16 as groth16_errors
-from dilf4s.errors import groth16_malformed_reason
 from dilf4s.errors import hash as hash_errors
 from dilf4s.errors import merkle as merkle_errors
 from dilf4s.errors import merkle_digest_subject as merkle_subject
