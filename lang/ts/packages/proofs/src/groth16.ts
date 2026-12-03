@@ -15,12 +15,12 @@
  * inputs, one scalar each. **Public data only**: the arithmetic is variable time.
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { digestOf, isBytes, mint, ownBytes, ownCopy } from "@kd5ujc/dilf4s-core/internal";
+import { digestOf, isBytes, mint } from "@kd5ujc/dilf4s-core/internal";
 import { pippenger } from "@noble/curves/abstract/curve.js";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { canonical, g1At, g1Of, g2Of, G1_BYTES, G2_BYTES, negate, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { bigintArg, bytesArg, expected, NOT_BYTES, readArray } from "./check.js";
+import { bigintArg, bytesArg, exactBytes, exactCopy, expected, NOT_BYTES, readArray } from "./check.js";
 
 /** Why a proof was not accepted (generated from `shared/schemas/crypto-errors.cddl`). */
 export type Groth16Error = models.cryptoErrors.Groth16Error;
@@ -109,12 +109,12 @@ export class VerifyingKey {
    */
   static of(alpha: Uint8Array, beta: Uint8Array, gamma: Uint8Array, delta: Uint8Array, ic: readonly Uint8Array[]): Result<VerifyingKey, Groth16Error | TypeMismatch> {
     const points = readArray(ic, "an array of Uint8Array", (x) => {
-      const b = ownCopy(x, G1_BYTES);
+      const b = exactCopy(x, G1_BYTES);
       return b === undefined ? err(NOT_BYTES) : ok(b);
     });
     if (!points.ok) return points;
     // read after `ic`, whose reads may run caller code, and checked before any further caller code runs
-    const read = [ownBytes(alpha, G1_BYTES), ownBytes(beta, G2_BYTES), ownBytes(gamma, G2_BYTES), ownBytes(delta, G2_BYTES)] as const;
+    const read = [exactBytes(alpha, G1_BYTES), exactBytes(beta, G2_BYTES), exactBytes(gamma, G2_BYTES), exactBytes(delta, G2_BYTES)] as const;
     const [a, b, c, d] = read;
     if (a === undefined || b === undefined || c === undefined || d === undefined) return err(NOT_BYTES);
     return keyOf(a, b, c, d, points.value);
@@ -215,12 +215,12 @@ function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result
 
 /**
  * Verifies `proof` for `inputs` (each a `bigint` in `[0, r)`) under `vk`: `undefined` when it is accepted, else why
- * not. `proof` is read and copied first, and refused on its own checks before `inputs` is read; `inputs`, an array, has
- * its length refused before any of its items is read.
+ * not. `proof` is measured first, copied only at its width, and refused on its own checks before `inputs` is read;
+ * `inputs`, an array, has its length refused before any of its items is read.
  */
 export function verify(vk: VerifyingKey, proof: Uint8Array, inputs: readonly bigint[]): Result<undefined, Groth16Error | TypeMismatch> {
   if (!isKey(vk)) return err(NOT_A_KEY);
-  const own = ownCopy(proof, PROOF_BYTES);
+  const own = exactCopy(proof, PROOF_BYTES);
   if (own === undefined) return err(NOT_BYTES);
   const parsed = parse(own);
   if (!parsed.ok) return parsed;
@@ -327,9 +327,9 @@ function sp1Check(points: Points, program: Measured, publicValues: unknown, fram
  */
 function verifyWith(vk: VerifyingKey, programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array): Result<undefined, Groth16Error | TypeMismatch> {
   if (!isKey(vk)) return err(NOT_A_KEY);
-  const program = ownBytes(programVKey, WORD_BYTES);
+  const program = exactBytes(programVKey, WORD_BYTES);
   if (program === undefined || !isBytes(publicValues)) return err(NOT_BYTES);
-  const framed = ownBytes(proofBytes, SP1_PROOF_BYTES);
+  const framed = exactBytes(proofBytes, SP1_PROOF_BYTES);
   return framed === undefined ? err(NOT_BYTES) : sp1Check(pointsOf(vk), program, publicValues, framed);
 }
 

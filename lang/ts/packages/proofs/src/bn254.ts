@@ -5,10 +5,9 @@
  * numbers leave this module (noble's classes and fields stay behind it).
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { NOT_BYTES } from "./check.js";
+import { exactCopy, NOT_BYTES } from "./check.js";
 
 /** Why a BN254 operation refused its input (generated from `shared/schemas/crypto-errors.cddl`). */
 export type ZkError = models.cryptoErrors.ZkError;
@@ -37,9 +36,9 @@ export const wrongWidth = (encoding: ZkEncoding, expected: number, actual: numbe
   err({ kind: "Malformed", reason: { kind: "Width", encoding, expected, actual } });
 const invalid = (reason: models.cryptoErrors.ZkPointReason): Err<ZkError> => err({ kind: "InvalidPoint", reason });
 
-/** `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so a longer one is never copied. */
+/** `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so one of another width is never copied. */
 export function exact(x: unknown, width: number, encoding: ZkEncoding): Result<Uint8Array, ZkError | TypeMismatch> {
-  const own = ownCopy(x, width);
+  const own = exactCopy(x, width);
   if (own === undefined) return err(NOT_BYTES);
   const got = typeof own === "number" ? own : own.length;
   return typeof own !== "number" && got === width ? ok(own) : wrongWidth(encoding, width, got);

@@ -14,11 +14,11 @@
  * time.
  */
 import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { ownCopy, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, pairingIsOne, word, WORD_BYTES, wrongWidth, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { expectedAt, readArray, readPair } from "./check.js";
+import { exactCopy, expectedAt, readArray, readPair } from "./check.js";
 
 export { G1_BYTES, G2_BYTES, WORD_BYTES, type ZkError } from "./bn254.js";
 export * as groth16 from "./groth16.js";
@@ -61,10 +61,11 @@ export function pairing(pairs: readonly (readonly [Uint8Array, Uint8Array])[]): 
   const given = readArray(pairs, "an array of [g1, g2] pairs", (x, i) => {
     const pair = readPair(x);
     if (pair === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
-    // each read guarded (a Proxy's trap may revoke the pair) and copied before the next read runs caller code
-    const a = ownCopy(readGuarded(pair, 0), G1_BYTES);
+    // each read guarded (a Proxy's trap may revoke the pair) and, at its width, copied before the next read runs
+    // caller code; at another width, only measured (nothing copied)
+    const a = exactCopy(readGuarded(pair, 0), G1_BYTES);
     if (a === undefined) return err(expectedAt("a [Uint8Array, Uint8Array] pair", i));
-    const b = ownCopy(readGuarded(pair, 1), G2_BYTES);
+    const b = exactCopy(readGuarded(pair, 1), G2_BYTES);
     return b === undefined ? err(expectedAt("a [Uint8Array, Uint8Array] pair", i)) : ok([a, b] as const);
   });
   if (!given.ok) return given;
