@@ -12,7 +12,7 @@ export xyz.kd5ujc.models.jlvm_errors.{
   JlvmTreeHead => TreeHead
 }
 
-/** Native failures retain their causes; only kinds, sites and crypto cause kinds are protocol fields. */
+/** Native failures retain their causes whole; their wire view (jlvm-errors.cddl) is normative in every field. */
 enum JlvmError {
   case Malformed(reason: JlvmError.MalformedReason)
   case Type(op: Site, reason: JlvmError.TypeReason)
@@ -63,7 +63,6 @@ enum JlvmError {
 object JlvmError {
   enum Role {
     case Argument, Key, Keys, Mode, Entries, Prefix, From, Until, Root, Leaf, Rfc6962Leaf
-    case Head(head: TreeHead)
     case HeadRoot(head: TreeHead)
     case Index, Siblings, Depth, Vkey, PublicValues, Proof, PublicKey, Alpha, A, B, Point, Scalar, Sum, Pairing
     case Input(index: Int)
@@ -79,7 +78,6 @@ object JlvmError {
       case Pair(i)      => s"pair[$i]"
       case PairG1(i)    => s"pair[$i].g1"
       case PairG2(i)    => s"pair[$i].g2"
-      case Head(h)      => h.wire
       case HeadRoot(h)  => s"${h.wire}.root"
       case Argument     => "argument"
       case Key          => "key"
@@ -336,7 +334,27 @@ object JlvmError {
   }
 
   // ---- wire views (jlvm-errors.cddl): one exhaustive match per native type, so a native case added here does not
-  // compile until it projects. The error's own view and its cause's follow once every cause family has one.
+  // compile until it projects.
+
+  /**
+   * The whole error as the vectors record it: every reason typed, a Crypto refusal's cause lifted to the error
+   * (`CryptoCause`'s view), and OutOfGas by its limit alone (its `required` may be summed only as far as the limit).
+   */
+  given WireProjection[JlvmError, views.JlvmError] = {
+    case Malformed(r)                => views.JlvmError.Malformed(WireProjection[MalformedReason, views.JlvmMalformedReason].wire(r))
+    case Type(op, r)                 => views.JlvmError.Type(op, WireProjection[TypeReason, views.JlvmTypeReason].wire(r))
+    case Arity(op, expected, actual) => views.JlvmError.Arity(op, count(expected), actual.toLong)
+    case Arithmetic(op, r)           => views.JlvmError.Arithmetic(op, WireProjection[ArithmeticReason, views.JlvmArithmeticReason].wire(r))
+    case Domain(op, r)               => views.JlvmError.Domain(op, WireProjection[DomainReason, views.JlvmDomainReason].wire(r))
+    case e @ Crypto(op, r) =>
+      views.JlvmError.Crypto(
+        op,
+        WireProjection[CryptoReason, views.JlvmCryptoReason].wire(r),
+        e.cause.map(WireProjection[CryptoCause, views.JlvmCryptoCause].wire)
+      )
+    case Limit(r)               => views.JlvmError.Limit(WireProjection[LimitReason, views.JlvmLimitReason].wire(r))
+    case OutOfGas(_, available) => views.JlvmError.OutOfGas(available)
+  }
 
   private def kind(k: ValueKind): codecViews.ValueKind = WireProjection[ValueKind, codecViews.ValueKind].wire(k)
 
@@ -360,7 +378,6 @@ object JlvmError {
     case Role.Root         => views.JlvmRole.Root
     case Role.Leaf         => views.JlvmRole.Leaf
     case Role.Rfc6962Leaf  => views.JlvmRole.Rfc6962Leaf
-    case Role.Head(h)      => views.JlvmRole.Head(h)
     case Role.HeadRoot(h)  => views.JlvmRole.HeadRoot(h)
     case Role.Index        => views.JlvmRole.Index
     case Role.Siblings     => views.JlvmRole.Siblings
@@ -457,9 +474,9 @@ object JlvmError {
     case MalformedReason.DuplicateBinding               => views.JlvmMalformedReason.DuplicateBinding
     case MalformedReason.UnboundBinding(n)              => views.JlvmMalformedReason.UnboundBinding(n)
     case MalformedReason.UnsupportedOperation(op, form) => views.JlvmMalformedReason.UnsupportedOperation(op, form)
-    case MalformedReason.ArrayCall(call)                => views.JlvmMalformedReason.ArrayCall(WireProjection[CallName, views.JlvmCallName].wire(call))
-    case MalformedReason.RemovedOperation(op)           => views.JlvmMalformedReason.RemovedOperation(removed(op))
-    case MalformedReason.UnknownOperation(n)            => views.JlvmMalformedReason.UnknownOperation(n)
+    case MalformedReason.ArrayCall(call) => views.JlvmMalformedReason.ArrayCall(WireProjection[CallName, views.JlvmCallName].wire(call))
+    case MalformedReason.RemovedOperation(op) => views.JlvmMalformedReason.RemovedOperation(removed(op))
+    case MalformedReason.UnknownOperation(n)  => views.JlvmMalformedReason.UnknownOperation(n)
   }
 
   given WireProjection[TypeReason, views.JlvmTypeReason] = {
@@ -479,27 +496,27 @@ object JlvmError {
   }
 
   given WireProjection[DomainReason, views.JlvmDomainReason] = {
-    case DomainReason.EmptySeparator    => views.JlvmDomainReason.EmptySeparator
-    case DomainReason.InvalidHex        => views.JlvmDomainReason.InvalidHex
-    case DomainReason.NegativeInteger   => views.JlvmDomainReason.NegativeInteger
-    case DomainReason.PathSegmentWidth  => views.JlvmDomainReason.PathSegmentWidth
-    case DomainReason.MerkleProfile     => views.JlvmDomainReason.MerkleProfile
-    case DomainReason.TrieModeShape     => views.JlvmDomainReason.TrieModeShape
-    case DomainReason.TrieMode(r)       => views.JlvmDomainReason.TrieMode(WireProjection[TrieError.KeyReason, proofViews.TrieKeyReason].wire(r))
-    case DomainReason.IntegerWidth(n)   => views.JlvmDomainReason.IntegerWidth(n)
+    case DomainReason.EmptySeparator   => views.JlvmDomainReason.EmptySeparator
+    case DomainReason.InvalidHex       => views.JlvmDomainReason.InvalidHex
+    case DomainReason.NegativeInteger  => views.JlvmDomainReason.NegativeInteger
+    case DomainReason.PathSegmentWidth => views.JlvmDomainReason.PathSegmentWidth
+    case DomainReason.MerkleProfile    => views.JlvmDomainReason.MerkleProfile
+    case DomainReason.TrieModeShape    => views.JlvmDomainReason.TrieModeShape
+    case DomainReason.TrieMode(r) => views.JlvmDomainReason.TrieMode(WireProjection[TrieError.KeyReason, proofViews.TrieKeyReason].wire(r))
+    case DomainReason.IntegerWidth(n)      => views.JlvmDomainReason.IntegerWidth(n)
     case DomainReason.IntegerDoesNotFit(w) => views.JlvmDomainReason.IntegerDoesNotFit(w)
-    case DomainReason.ComputedPath(r)   => views.JlvmDomainReason.ComputedPath(path(r))
+    case DomainReason.ComputedPath(r)      => views.JlvmDomainReason.ComputedPath(path(r))
   }
 
   given WireProjection[CryptoReason, views.JlvmCryptoReason] = {
-    case CryptoReason.Refused(_, r)             => views.JlvmCryptoReason.Refused(role(r))
-    case CryptoReason.Unavailable               => views.JlvmCryptoReason.Unavailable
-    case CryptoReason.NoRecoveredKey            => views.JlvmCryptoReason.NoRecoveredKey
-    case CryptoReason.ByteWidth(r, n, actual)   => views.JlvmCryptoReason.ByteWidth(role(r), n, actual)
-    case CryptoReason.PairCount(max, actual)    => views.JlvmCryptoReason.PairCount(max.toLong, actual.toLong)
-    case CryptoReason.PairWidth(index, actual)  => views.JlvmCryptoReason.PairWidth(index.toLong, actual.toLong)
-    case CryptoReason.TreeSize(head)            => views.JlvmCryptoReason.TreeSize(head)
-    case CryptoReason.TreeHead(head)            => views.JlvmCryptoReason.TreeHead(head)
+    case CryptoReason.Refused(_, r)            => views.JlvmCryptoReason.Refused(role(r))
+    case CryptoReason.Unavailable              => views.JlvmCryptoReason.Unavailable
+    case CryptoReason.NoRecoveredKey           => views.JlvmCryptoReason.NoRecoveredKey
+    case CryptoReason.ByteWidth(r, n, actual)  => views.JlvmCryptoReason.ByteWidth(role(r), n, actual)
+    case CryptoReason.PairCount(max, actual)   => views.JlvmCryptoReason.PairCount(max.toLong, actual.toLong)
+    case CryptoReason.PairWidth(index, actual) => views.JlvmCryptoReason.PairWidth(index.toLong, actual.toLong)
+    case CryptoReason.TreeSize(head)           => views.JlvmCryptoReason.TreeSize(head)
+    case CryptoReason.TreeHead(head)           => views.JlvmCryptoReason.TreeHead(head)
   }
 
   /** A non-negative number's bit length: how a caller's number is named (conformance.md section 8), never by itself. */

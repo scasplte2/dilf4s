@@ -381,6 +381,223 @@ object JlvmConstructKind {
   )
 }
 
+/**
+ * `jlvm-crypto-cause` (`shared/schemas/jlvm-errors.cddl`): an error family, by kind ([[JlvmCryptoCauseKind]]).
+ *
+ * The refusal a Crypto error wraps (conformance.md section 1): the family that refused, and its typed error.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.jlvm.CryptoCause`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.CryptoCause, JlvmCryptoCause]` (conformance.md section 6).
+ */
+sealed trait JlvmCryptoCause extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: JlvmCryptoCauseKind
+}
+
+object JlvmCryptoCause {
+  /**
+   * A signature scheme's key or signature decoding.
+   *
+   * @param error The refusal.
+   */
+  final case class Signing(error: xyz.kd5ujc.models.crypto_errors.CryptoError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Signing
+  }
+
+  /**
+   * A sigma proposition or proof.
+   *
+   * @param error The refusal.
+   */
+  final case class Sigma(error: xyz.kd5ujc.models.crypto_errors.SigmaError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Sigma
+  }
+
+  /**
+   * A BN254 point or scalar.
+   *
+   * @param error The refusal.
+   */
+  final case class Zk(error: xyz.kd5ujc.models.crypto_errors.ZkError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Zk
+  }
+
+  /**
+   * A Groth16 proof or verifying key.
+   *
+   * @param error The refusal.
+   */
+  final case class Groth16(error: xyz.kd5ujc.models.crypto_errors.Groth16Error) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Groth16
+  }
+
+  /**
+   * A VRF proof or key.
+   *
+   * @param error The refusal.
+   */
+  final case class Vrf(error: xyz.kd5ujc.models.crypto_errors.VrfError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Vrf
+  }
+
+  /**
+   * A digest or hash input.
+   *
+   * @param error The refusal.
+   */
+  final case class Hash(error: xyz.kd5ujc.models.hash_errors.HashError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Hash
+  }
+
+  /**
+   * A Merkle proof, or claims over the proof weight (merkle_verify, merkle_consistency_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class Merkle(error: xyz.kd5ujc.models.proofs_errors.MerkleError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Merkle
+  }
+
+  /**
+   * A trie proof, a key the mode refuses, or claims over the proof weight (trie_verify, trie_prefix_verify,
+   * trie_range_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class Trie(error: xyz.kd5ujc.models.proofs_errors.TrieError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Trie
+  }
+
+  /**
+   * A BN254 scalar field element that is not canonical (poseidon, pmt_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class Poseidon(error: xyz.kd5ujc.models.proofs_errors.PoseidonError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.Poseidon
+  }
+
+  /**
+   * A Poseidon Merkle depth outside 1 to 256, a path whose length is not the depth, or an index that does not fit it
+   * (pmt_verify).
+   *
+   * @param error The refusal.
+   */
+  final case class PoseidonMerkle(error: xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError) extends JlvmCryptoCause {
+    def kind: JlvmCryptoCauseKind = JlvmCryptoCauseKind.PoseidonMerkle
+  }
+
+  lazy val codec: Codec[JlvmCryptoCause] = Codec(
+    {
+      case a: JlvmCryptoCause.Signing =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Signing"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Sigma =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Sigma"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Zk =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Zk"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Groth16 =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Groth16"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Error.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Vrf =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Vrf"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Hash =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Hash"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Merkle =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Merkle"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Trie =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Trie"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.Poseidon =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Poseidon"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec), a.error)
+        ))
+      case a: JlvmCryptoCause.PoseidonMerkle =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "PoseidonMerkle"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.codec), a.error)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmCryptoCause](
+      "Signing" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec).decoder)
+          } yield JlvmCryptoCause.Signing(error)
+        },
+      "Sigma" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigmaError.codec).decoder)
+          } yield JlvmCryptoCause.Sigma(error)
+        },
+      "Zk" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.ZkError.codec).decoder)
+          } yield JlvmCryptoCause.Zk(error)
+        },
+      "Groth16" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.Groth16Error.codec).decoder)
+          } yield JlvmCryptoCause.Groth16(error)
+        },
+      "Vrf" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.VrfError.codec).decoder)
+          } yield JlvmCryptoCause.Vrf(error)
+        },
+      "Hash" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashError.codec).decoder)
+          } yield JlvmCryptoCause.Hash(error)
+        },
+      "Merkle" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.MerkleError.codec).decoder)
+          } yield JlvmCryptoCause.Merkle(error)
+        },
+      "Trie" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieError.codec).decoder)
+          } yield JlvmCryptoCause.Trie(error)
+        },
+      "Poseidon" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonError.codec).decoder)
+          } yield JlvmCryptoCause.Poseidon(error)
+        },
+      "PoseidonMerkle" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmCryptoCause](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.PoseidonMerkleError.codec).decoder)
+          } yield JlvmCryptoCause.PoseidonMerkle(error)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[JlvmCryptoCause] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[JlvmCryptoCause] = codec.decoder
+}
+
 enum JlvmCryptoCauseKind(val wire: String) {
   case Signing extends JlvmCryptoCauseKind("Signing")
   case Sigma extends JlvmCryptoCauseKind("Sigma")
@@ -791,6 +1008,207 @@ object JlvmDomainReasonKind {
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[JlvmDomainReasonKind](v, List(), List(("EmptySeparator", JlvmDomainReasonKind.EmptySeparator), ("InvalidHex", JlvmDomainReasonKind.InvalidHex), ("NegativeInteger", JlvmDomainReasonKind.NegativeInteger), ("PathSegmentWidth", JlvmDomainReasonKind.PathSegmentWidth), ("MerkleProfile", JlvmDomainReasonKind.MerkleProfile), ("TrieModeShape", JlvmDomainReasonKind.TrieModeShape), ("TrieMode", JlvmDomainReasonKind.TrieMode), ("IntegerWidth", JlvmDomainReasonKind.IntegerWidth), ("IntegerDoesNotFit", JlvmDomainReasonKind.IntegerDoesNotFit), ("ComputedPath", JlvmDomainReasonKind.ComputedPath)))
   )
+}
+
+/**
+ * `jlvm-error` (`shared/schemas/jlvm-errors.cddl`): an error family, by kind ([[JlvmErrorKind]]).
+ *
+ * A parse or evaluation failure, reported with the gas it used. Every field is normative (jlvm.md section 3) and the
+ * vectors record the whole error; the SP1 statement commits only the kind, the `op` and the cause's family and kind
+ * (zk-jlvm.md).
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.jlvm.JlvmError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.JlvmError, JlvmError]` (conformance.md section 6).
+ */
+sealed trait JlvmError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: JlvmErrorKind
+}
+
+object JlvmError {
+  /**
+   * Not a program of this language version.
+   *
+   * @param reason Why.
+   */
+  final case class Malformed(reason: xyz.kd5ujc.models.jlvm_errors.JlvmMalformedReason) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.Malformed
+  }
+
+  /**
+   * An operation received a value of the wrong kind.
+   *
+   * @param op Where it arose.
+   * @param reason Why.
+   */
+  final case class Type(op: xyz.kd5ujc.models.jlvm_errors.JlvmSite, reason: xyz.kd5ujc.models.jlvm_errors.JlvmTypeReason) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.Type
+  }
+
+  /**
+   * An operation received the wrong number of arguments.
+   *
+   * @param op Where it arose.
+   * @param expected The counts it takes.
+   * @param actual The count it received.
+   */
+  final case class Arity(op: xyz.kd5ujc.models.jlvm_errors.JlvmSite, expected: xyz.kd5ujc.models.jlvm_errors.JlvmArgumentCount, actual: Long) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.Arity
+  }
+
+  /**
+   * Division by zero, an exponent out of range, a non-terminating rational where text is required.
+   *
+   * @param op Where it arose.
+   * @param reason Why.
+   */
+  final case class Arithmetic(op: xyz.kd5ujc.models.jlvm_errors.JlvmSite, reason: xyz.kd5ujc.models.jlvm_errors.JlvmArithmeticReason) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.Arithmetic
+  }
+
+  /**
+   * A value of the right kind outside the operation's domain: malformed hex, an empty separator, a wide integer.
+   *
+   * @param op Where it arose.
+   * @param reason Why.
+   */
+  final case class Domain(op: xyz.kd5ujc.models.jlvm_errors.JlvmSite, reason: xyz.kd5ujc.models.jlvm_errors.JlvmDomainReason) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.Domain
+  }
+
+  /**
+   * Malformed cryptographic input (a well-formed but invalid proof is false, not an error).
+   *
+   * @param op Where it arose.
+   * @param reason Why: a family's refusal of an argument (Refused), or the operation's own check of its arguments' shape.
+   * @param cause The typed refusal of the cryptographic family the operation called: present exactly when the reason is Refused; absent for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except pmt_verify's depth, path length and index, which are the Poseidon tree's refusals.
+   */
+  final case class Crypto(op: xyz.kd5ujc.models.jlvm_errors.JlvmSite, reason: xyz.kd5ujc.models.jlvm_errors.JlvmCryptoReason, cause: Option[xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause]) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.Crypto
+  }
+
+  /**
+   * A resource bound: value depth or size, program depth or size, a gas limit.
+   *
+   * @param reason Which bound.
+   */
+  final case class Limit(reason: xyz.kd5ujc.models.jlvm_errors.JlvmLimitReason) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.Limit
+  }
+
+  /**
+   * The gas limit was reached. The gas the evaluation would have needed is informative (jlvm.md section 3), so it is
+   * no field here: each SDK's native error may keep it.
+   *
+   * @param available The limit.
+   */
+  final case class OutOfGas(available: Long) extends JlvmError {
+    def kind: JlvmErrorKind = JlvmErrorKind.OutOfGas
+  }
+
+  lazy val codec: Codec[JlvmError] = Codec(
+    {
+      case a: JlvmError.Malformed =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Malformed"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmMalformedReason.codec), a.reason)
+        ))
+      case a: JlvmError.Type =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Type"),
+          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTypeReason.codec), a.reason)
+        ))
+      case a: JlvmError.Arity =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Arity"),
+          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
+          Codec.field("expected", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArgumentCount.codec), a.expected),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: JlvmError.Arithmetic =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Arithmetic"),
+          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArithmeticReason.codec), a.reason)
+        ))
+      case a: JlvmError.Domain =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Domain"),
+          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmDomainReason.codec), a.reason)
+        ))
+      case a: JlvmError.Crypto =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Crypto"),
+          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec), a.op),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoReason.codec), a.reason),
+          Codec.optionalField("cause", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause.codec), a.cause)
+        ))
+      case a: JlvmError.Limit =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Limit"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmLimitReason.codec), a.reason)
+        ))
+      case a: JlvmError.OutOfGas =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "OutOfGas"),
+          Codec.field("available", Codec.longIn(0L, 9223372036854775807L), a.available)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmError](
+      "Malformed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmMalformedReason.codec).decoder)
+          } yield JlvmError.Malformed(reason)
+        },
+      "Type" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "op", "reason")) { fields$ =>
+          for {
+            op <- fields$.required("op")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec).decoder)
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTypeReason.codec).decoder)
+          } yield JlvmError.Type(op, reason)
+        },
+      "Arity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "op", "expected", "actual")) { fields$ =>
+          for {
+            op <- fields$.required("op")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec).decoder)
+            expected <- fields$.required("expected")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArgumentCount.codec).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield JlvmError.Arity(op, expected, actual)
+        },
+      "Arithmetic" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "op", "reason")) { fields$ =>
+          for {
+            op <- fields$.required("op")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec).decoder)
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmArithmeticReason.codec).decoder)
+          } yield JlvmError.Arithmetic(op, reason)
+        },
+      "Domain" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "op", "reason")) { fields$ =>
+          for {
+            op <- fields$.required("op")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec).decoder)
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmDomainReason.codec).decoder)
+          } yield JlvmError.Domain(op, reason)
+        },
+      "Crypto" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "op", "reason", "cause")) { fields$ =>
+          for {
+            op <- fields$.required("op")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmSite.codec).decoder)
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoReason.codec).decoder)
+            cause <- fields$.optional("cause")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause.codec).decoder)
+          } yield JlvmError.Crypto(op, reason, cause)
+        },
+      "Limit" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmLimitReason.codec).decoder)
+          } yield JlvmError.Limit(reason)
+        },
+      "OutOfGas" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmError](Set("kind", "available")) { fields$ =>
+          for {
+            available <- fields$.required("available")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield JlvmError.OutOfGas(available)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[JlvmError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[JlvmError] = codec.decoder
 }
 
 enum JlvmErrorKind(val wire: String) {
@@ -1313,6 +1731,16 @@ object JlvmMalformedReason {
   }
 
   /**
+   * An operation's deduplicating index found inconsistent: an implementation's own fault, unreachable from any input, so
+   * no vector records one (the Rust SDK's radix index, which its lints keep fallible).
+   *
+   * @param op The operation.
+   */
+  final case class IndexFault(op: xyz.kd5ujc.models.jlvm.JlvmOp) extends JlvmMalformedReason {
+    def kind: JlvmMalformedReasonKind = JlvmMalformedReasonKind.IndexFault
+  }
+
+  /**
    * An array whose first element reads as a call.
    *
    * @param call The name it starts with.
@@ -1462,6 +1890,11 @@ object JlvmMalformedReason {
           Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op),
           Codec.field("form", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmOperationForm.codec), a.form)
         ))
+      case a: JlvmMalformedReason.IndexFault =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IndexFault"),
+          Codec.field("op", Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec), a.op)
+        ))
       case a: JlvmMalformedReason.ArrayCall =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "ArrayCall"),
@@ -1567,6 +2000,11 @@ object JlvmMalformedReason {
             form <- fields$.required("form")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmOperationForm.codec).decoder)
           } yield JlvmMalformedReason.UnsupportedOperation(op, form)
         },
+      "IndexFault" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmMalformedReason](Set("kind", "op")) { fields$ =>
+          for {
+            op <- fields$.required("op")(using Codec.defer(xyz.kd5ujc.models.jlvm.JlvmOp.codec).decoder)
+          } yield JlvmMalformedReason.IndexFault(op)
+        },
       "ArrayCall" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmMalformedReason](Set("kind", "call")) { fields$ =>
           for {
             call <- fields$.required("call")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmCallName.codec).decoder)
@@ -1614,6 +2052,7 @@ enum JlvmMalformedReasonKind(val wire: String) {
   case DuplicateBinding extends JlvmMalformedReasonKind("DuplicateBinding")
   case UnboundBinding extends JlvmMalformedReasonKind("UnboundBinding")
   case UnsupportedOperation extends JlvmMalformedReasonKind("UnsupportedOperation")
+  case IndexFault extends JlvmMalformedReasonKind("IndexFault")
   case ArrayCall extends JlvmMalformedReasonKind("ArrayCall")
   case RemovedOperation extends JlvmMalformedReasonKind("RemovedOperation")
   case UnknownOperation extends JlvmMalformedReasonKind("UnknownOperation")
@@ -1631,7 +2070,7 @@ object JlvmMalformedReasonKind {
 
   lazy val codec: Codec[JlvmMalformedReasonKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[JlvmMalformedReasonKind](v, List(), List(("Canonical", JlvmMalformedReasonKind.Canonical), ("Render", JlvmMalformedReasonKind.Render), ("Decode", JlvmMalformedReasonKind.Decode), ("NotJson", JlvmMalformedReasonKind.NotJson), ("HexTextSurface", JlvmMalformedReasonKind.HexTextSurface), ("MissingSubexpression", JlvmMalformedReasonKind.MissingSubexpression), ("ObjectShape", JlvmMalformedReasonKind.ObjectShape), ("VarPathShape", JlvmMalformedReasonKind.VarPathShape), ("VarArguments", JlvmMalformedReasonKind.VarArguments), ("UnquotedDefault", JlvmMalformedReasonKind.UnquotedDefault), ("VarPath", JlvmMalformedReasonKind.VarPath), ("UnspellablePath", JlvmMalformedReasonKind.UnspellablePath), ("NullDefault", JlvmMalformedReasonKind.NullDefault), ("SpreadUnsupported", JlvmMalformedReasonKind.SpreadUnsupported), ("SpreadArgumentList", JlvmMalformedReasonKind.SpreadArgumentList), ("SpreadKind", JlvmMalformedReasonKind.SpreadKind), ("BindingShadow", JlvmMalformedReasonKind.BindingShadow), ("ObjectKey", JlvmMalformedReasonKind.ObjectKey), ("FormArguments", JlvmMalformedReasonKind.FormArguments), ("BindingName", JlvmMalformedReasonKind.BindingName), ("BindingShape", JlvmMalformedReasonKind.BindingShape), ("BindingsShape", JlvmMalformedReasonKind.BindingsShape), ("DuplicateBinding", JlvmMalformedReasonKind.DuplicateBinding), ("UnboundBinding", JlvmMalformedReasonKind.UnboundBinding), ("UnsupportedOperation", JlvmMalformedReasonKind.UnsupportedOperation), ("ArrayCall", JlvmMalformedReasonKind.ArrayCall), ("RemovedOperation", JlvmMalformedReasonKind.RemovedOperation), ("UnknownOperation", JlvmMalformedReasonKind.UnknownOperation)))
+    (v: CanonicalValue) => Codec.selectAlternative[JlvmMalformedReasonKind](v, List(), List(("Canonical", JlvmMalformedReasonKind.Canonical), ("Render", JlvmMalformedReasonKind.Render), ("Decode", JlvmMalformedReasonKind.Decode), ("NotJson", JlvmMalformedReasonKind.NotJson), ("HexTextSurface", JlvmMalformedReasonKind.HexTextSurface), ("MissingSubexpression", JlvmMalformedReasonKind.MissingSubexpression), ("ObjectShape", JlvmMalformedReasonKind.ObjectShape), ("VarPathShape", JlvmMalformedReasonKind.VarPathShape), ("VarArguments", JlvmMalformedReasonKind.VarArguments), ("UnquotedDefault", JlvmMalformedReasonKind.UnquotedDefault), ("VarPath", JlvmMalformedReasonKind.VarPath), ("UnspellablePath", JlvmMalformedReasonKind.UnspellablePath), ("NullDefault", JlvmMalformedReasonKind.NullDefault), ("SpreadUnsupported", JlvmMalformedReasonKind.SpreadUnsupported), ("SpreadArgumentList", JlvmMalformedReasonKind.SpreadArgumentList), ("SpreadKind", JlvmMalformedReasonKind.SpreadKind), ("BindingShadow", JlvmMalformedReasonKind.BindingShadow), ("ObjectKey", JlvmMalformedReasonKind.ObjectKey), ("FormArguments", JlvmMalformedReasonKind.FormArguments), ("BindingName", JlvmMalformedReasonKind.BindingName), ("BindingShape", JlvmMalformedReasonKind.BindingShape), ("BindingsShape", JlvmMalformedReasonKind.BindingsShape), ("DuplicateBinding", JlvmMalformedReasonKind.DuplicateBinding), ("UnboundBinding", JlvmMalformedReasonKind.UnboundBinding), ("UnsupportedOperation", JlvmMalformedReasonKind.UnsupportedOperation), ("IndexFault", JlvmMalformedReasonKind.IndexFault), ("ArrayCall", JlvmMalformedReasonKind.ArrayCall), ("RemovedOperation", JlvmMalformedReasonKind.RemovedOperation), ("UnknownOperation", JlvmMalformedReasonKind.UnknownOperation)))
   )
 }
 
@@ -1832,15 +2271,6 @@ object JlvmRole {
   }
 
   /**
-   * A Merkle tree head.
-   *
-   * @param head Which head.
-   */
-  final case class Head(head: xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead) extends JlvmRole {
-    def kind: JlvmRoleKind = JlvmRoleKind.Head
-  }
-
-  /**
    * A Merkle tree head's root.
    *
    * @param head Which head.
@@ -2025,11 +2455,6 @@ object JlvmRole {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Rfc6962Leaf")
         ))
-      case a: JlvmRole.Head =>
-        Codec.record(List(
-          Codec.field("kind", Codec.text, "Head"),
-          Codec.field("head", Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec), a.head)
-        ))
       case a: JlvmRole.HeadRoot =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "HeadRoot"),
@@ -2141,11 +2566,6 @@ object JlvmRole {
       "Root" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmRole](Set("kind")) { _ => scala.util.Right(JlvmRole.Root) },
       "Leaf" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmRole](Set("kind")) { _ => scala.util.Right(JlvmRole.Leaf) },
       "Rfc6962Leaf" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmRole](Set("kind")) { _ => scala.util.Right(JlvmRole.Rfc6962Leaf) },
-      "Head" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmRole](Set("kind", "head")) { fields$ =>
-          for {
-            head <- fields$.required("head")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec).decoder)
-          } yield JlvmRole.Head(head)
-        },
       "HeadRoot" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmRole](Set("kind", "head")) { fields$ =>
           for {
             head <- fields$.required("head")(using Codec.defer(xyz.kd5ujc.models.jlvm_errors.JlvmTreeHead.codec).decoder)
@@ -2211,7 +2631,6 @@ enum JlvmRoleKind(val wire: String) {
   case Root extends JlvmRoleKind("Root")
   case Leaf extends JlvmRoleKind("Leaf")
   case Rfc6962Leaf extends JlvmRoleKind("Rfc6962Leaf")
-  case Head extends JlvmRoleKind("Head")
   case HeadRoot extends JlvmRoleKind("HeadRoot")
   case Index extends JlvmRoleKind("Index")
   case Siblings extends JlvmRoleKind("Siblings")
@@ -2249,7 +2668,7 @@ object JlvmRoleKind {
 
   lazy val codec: Codec[JlvmRoleKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[JlvmRoleKind](v, List(), List(("Argument", JlvmRoleKind.Argument), ("Key", JlvmRoleKind.Key), ("Keys", JlvmRoleKind.Keys), ("Mode", JlvmRoleKind.Mode), ("Entries", JlvmRoleKind.Entries), ("Prefix", JlvmRoleKind.Prefix), ("From", JlvmRoleKind.From), ("Until", JlvmRoleKind.Until), ("Root", JlvmRoleKind.Root), ("Leaf", JlvmRoleKind.Leaf), ("Rfc6962Leaf", JlvmRoleKind.Rfc6962Leaf), ("Head", JlvmRoleKind.Head), ("HeadRoot", JlvmRoleKind.HeadRoot), ("Index", JlvmRoleKind.Index), ("Siblings", JlvmRoleKind.Siblings), ("Depth", JlvmRoleKind.Depth), ("Vkey", JlvmRoleKind.Vkey), ("PublicValues", JlvmRoleKind.PublicValues), ("Proof", JlvmRoleKind.Proof), ("PublicKey", JlvmRoleKind.PublicKey), ("Alpha", JlvmRoleKind.Alpha), ("A", JlvmRoleKind.A), ("B", JlvmRoleKind.B), ("Point", JlvmRoleKind.Point), ("Scalar", JlvmRoleKind.Scalar), ("Sum", JlvmRoleKind.Sum), ("Pairing", JlvmRoleKind.Pairing), ("Input", JlvmRoleKind.Input), ("Sibling", JlvmRoleKind.Sibling), ("Pair", JlvmRoleKind.Pair), ("PairG1", JlvmRoleKind.PairG1), ("PairG2", JlvmRoleKind.PairG2), ("Path", JlvmRoleKind.Path), ("Segment", JlvmRoleKind.Segment), ("Spread", JlvmRoleKind.Spread)))
+    (v: CanonicalValue) => Codec.selectAlternative[JlvmRoleKind](v, List(), List(("Argument", JlvmRoleKind.Argument), ("Key", JlvmRoleKind.Key), ("Keys", JlvmRoleKind.Keys), ("Mode", JlvmRoleKind.Mode), ("Entries", JlvmRoleKind.Entries), ("Prefix", JlvmRoleKind.Prefix), ("From", JlvmRoleKind.From), ("Until", JlvmRoleKind.Until), ("Root", JlvmRoleKind.Root), ("Leaf", JlvmRoleKind.Leaf), ("Rfc6962Leaf", JlvmRoleKind.Rfc6962Leaf), ("HeadRoot", JlvmRoleKind.HeadRoot), ("Index", JlvmRoleKind.Index), ("Siblings", JlvmRoleKind.Siblings), ("Depth", JlvmRoleKind.Depth), ("Vkey", JlvmRoleKind.Vkey), ("PublicValues", JlvmRoleKind.PublicValues), ("Proof", JlvmRoleKind.Proof), ("PublicKey", JlvmRoleKind.PublicKey), ("Alpha", JlvmRoleKind.Alpha), ("A", JlvmRoleKind.A), ("B", JlvmRoleKind.B), ("Point", JlvmRoleKind.Point), ("Scalar", JlvmRoleKind.Scalar), ("Sum", JlvmRoleKind.Sum), ("Pairing", JlvmRoleKind.Pairing), ("Input", JlvmRoleKind.Input), ("Sibling", JlvmRoleKind.Sibling), ("Pair", JlvmRoleKind.Pair), ("PairG1", JlvmRoleKind.PairG1), ("PairG2", JlvmRoleKind.PairG2), ("Path", JlvmRoleKind.Path), ("Segment", JlvmRoleKind.Segment), ("Spread", JlvmRoleKind.Spread)))
   )
 }
 

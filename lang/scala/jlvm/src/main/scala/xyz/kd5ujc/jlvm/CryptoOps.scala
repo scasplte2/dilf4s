@@ -150,6 +150,14 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
 object CryptoOps {
 
   /** Loads the native backends (secp256k1, BLS12-381, gnark for BN254); fails on a platform without them. */
-  def load[F[_]: Sync]: F[CryptoOps] =
-    (Secp256k1.load[F], Bls12381.load[F], Bn254Engine.gnark[F]).mapN((s, b, e) => new CryptoOps(s, b, new ZkOps(e)))
+  def load[F[_]: Sync]: F[CryptoOps] = withEngine(Bn254Engine.gnark[F])
+
+  /**
+   * The native secp256k1 and BLS12-381 backends with the pure BN254 engine, whose refusals the vectors record: gnark's
+   * own refusal (zk `Backend`) is that engine's alone (conformance.md section 6).
+   */
+  private[jlvm] def reference[F[_]: Sync]: F[CryptoOps] = withEngine(Sync[F].pure(Bn254Engine.reference))
+
+  private def withEngine[F[_]: Sync](engine: F[Bn254Engine]): F[CryptoOps] =
+    (Secp256k1.load[F], Bls12381.load[F], engine).mapN((s, b, e) => new CryptoOps(s, b, new ZkOps(e)))
 }

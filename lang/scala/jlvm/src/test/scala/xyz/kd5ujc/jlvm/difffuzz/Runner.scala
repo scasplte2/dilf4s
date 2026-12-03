@@ -40,7 +40,7 @@ object Evaluate {
     }
 
   private def error(e: JlvmError): Record.Outcome =
-    Record.Outcome.Error(e.kind, e.site, JlvmVectors.causeValue(e))
+    Record.Outcome.Error(JlvmVectors.view(e))
 
   private def value(v: CanonicalValue): Either[Error, Record.Outcome] =
     Cbor.encode(v).bimap(Error.ResultEncoding(_), Record.Outcome.Value(_))
@@ -54,7 +54,7 @@ object Evaluate {
       .bimap(Error.Binding(name, _), name -> _)
 
   def record(jlvm: Jlvm, c: FuzzCase): Either[Error, Record] = {
-    val failed = (program: Option[String], e: JlvmError) => Record(c.name, program, error(e), None, 0L, Vector.empty)
+    val failed = (program: Option[String], e: JlvmError) => Record(c.name, program, error(e), 0L, Vector.empty)
     val parsed = c.source match {
       case FuzzCase.Source.Surface(text) => Parser.parse(text)
       case FuzzCase.Source.Form(bytes)   => Parser.decode(bytes)
@@ -78,7 +78,6 @@ object Evaluate {
                         c.name,
                         form,
                         _,
-                        o.result.left.toOption.collect { case JlvmError.OutOfGas(_, available) => available },
                         o.gasUsed.value,
                         o.warnings.map { case Warning.AmbiguousPath(p) => p.head -> p.length }
                       )
@@ -121,12 +120,10 @@ object Evaluate {
   def metered(reference: FuzzCase => Either[Fault, Record], c: FuzzCase, r: Record): Either[Fault, Boolean] = {
     val default = GasLimit.Default.amount.value
     val limit = c.gasLimit.getOrElse(default)
-    val starved = r.outcome match {
-      case Record.Outcome.Error(JlvmErrorKind.OutOfGas, None, None) => true
-      case _                                                        => false
-    }
+    val available = Record.available(r.outcome)
+    val starved = available.isDefined
     lazy val free = reference(c.copy(gasLimit = None))
-    val local = if (starved) r.gasUsed == limit && r.available.contains(limit) else r.gasUsed <= limit && r.available.isEmpty
+    val local = if (starved) r.gasUsed == limit && available.contains(limit) else r.gasUsed <= limit
     if (!local || limit >= default) Right(local)
     else free.map(f => if (starved) f.gasUsed > limit else f.copy(name = r.name) == r)
   }
@@ -155,7 +152,7 @@ object Runner extends IOApp {
     }
 
   def run(args: List[String]): IO[ExitCode] =
-    (Resource.eval(Jlvm.load[IO]), lines(args)).tupled.use {
+    (Resource.eval(Jlvm.reference[IO]), lines(args)).tupled.use {
       case (jlvm, in) =>
         val out: OutputStream = System.out
         def loop: IO[ExitCode] =

@@ -167,7 +167,8 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
                     .merge,
                 () => ss.traverse(segment).fold(Fail(_), p => lookup(VarRef.Data(p), default, scope))
               )
-            case other => Fail(JlvmError.Type(Site.Var, TypeReason.Expected(Vector(ValueKind.Text, ValueKind.Array), ValueKind.of(other), Role.Path)))
+            case other =>
+              Fail(JlvmError.Type(Site.Var, TypeReason.Expected(Vector(ValueKind.Text, ValueKind.Array), ValueKind.of(other), Role.Path)))
           }
         )
 
@@ -354,7 +355,8 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
       case CText(t)                 => t.asRight
       case CInt(i) if i.isValidLong => i.toLong.toString.asRight
       case CInt(_)                  => JlvmError.Domain(Site.Var, DomainReason.PathSegmentWidth).asLeft
-      case other => JlvmError.Type(Site.Var, TypeReason.Expected(Vector(ValueKind.Text, ValueKind.Int), ValueKind.of(other), Role.Segment)).asLeft
+      case other =>
+        JlvmError.Type(Site.Var, TypeReason.Expected(Vector(ValueKind.Text, ValueKind.Int), ValueKind.of(other), Role.Segment)).asLeft
     }
 
   // ---- operations

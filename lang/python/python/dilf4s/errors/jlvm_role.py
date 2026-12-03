@@ -22,7 +22,6 @@ JlvmRoleKind: TypeAlias = Literal[
     "Root",
     "Leaf",
     "Rfc6962Leaf",
-    "Head",
     "HeadRoot",
     "Index",
     "Siblings",
@@ -135,19 +134,6 @@ class Rfc6962Leaf:
     """An RFC 6962 leaf."""
 
     kind: Literal["Rfc6962Leaf"] = field(default="Rfc6962Leaf", init=False)
-
-
-@final
-@dataclass(frozen=True, slots=True)
-class Head:
-    """A Merkle tree head.
-
-    Attributes:
-        head: Which head.
-    """
-
-    head: JlvmTreeHead
-    kind: Literal["Head"] = field(default="Head", init=False)
 
 
 @final
@@ -376,7 +362,6 @@ JlvmRole: TypeAlias = (
     | Root
     | Leaf
     | Rfc6962Leaf
-    | Head
     | HeadRoot
     | Index
     | Siblings

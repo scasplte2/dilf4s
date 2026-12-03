@@ -137,16 +137,19 @@ object TypedRefusalSuite extends FunSuite {
     }
   }
 
-  test("legacy generated error families cannot bypass native refusal types") {
-    // `jlvm-crypto-cause` holds no text now that every family it nests is typed, so its wire view is generated; the
-    // native does not project onto it while the proof families it nests do not (ViewProjection.Pending)
-    val errors = List(
-      typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmError.Malformed(\"bad\")"),
+  test("the generated JLVM views take no text, and the native error and cause project onto them") {
+    val rejected = typeCheckErrors("xyz.kd5ujc.models.jlvm_errors.JlvmError.Malformed(\"bad\")")
+    val projections = List(
       typeCheckErrors(
         "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.CryptoCause, xyz.kd5ujc.models.jlvm_errors.JlvmCryptoCause]]"
+      ),
+      typeCheckErrors(
+        "summon[xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.jlvm.JlvmError, xyz.kd5ujc.models.jlvm_errors.JlvmError]]"
       )
     )
-    errors.foldLeft(expect.same(2, errors.size))((acc, e) => acc.and(expect.same(List(ErrorKind.Typer), e.map(_.kind))))
+    expect
+      .same(List(ErrorKind.Typer), rejected.map(_.kind))
+      .and(expect.same(List(Nil, Nil), projections))
   }
 
   test("type refusals preserve expected and actual kinds, and arity preserves exact counts") {

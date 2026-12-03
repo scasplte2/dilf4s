@@ -36,8 +36,16 @@ object ParserSuite extends SimpleIOSuite with Checkers {
     val huge = "q" * (1 << 20)
     List(
       ("an unknown operation", s"""{"$huge": 1}""", JlvmError.Malformed(MalformedReason.UnknownOperation(Preview.of(huge)))),
-      ("an empty path segment", s"""{"var": "$huge..x"}""", JlvmError.Malformed(MalformedReason.VarPath(PathRefusal.EmptyPathSegment(Preview.of(s"$huge..x"))))),
-      ("an empty binding name", s"""{"var": "$$.$huge"}""", JlvmError.Malformed(MalformedReason.VarPath(PathRefusal.EmptyBindingName(Preview.of(s"$$.$huge"))))),
+      (
+        "an empty path segment",
+        s"""{"var": "$huge..x"}""",
+        JlvmError.Malformed(MalformedReason.VarPath(PathRefusal.EmptyPathSegment(Preview.of(s"$huge..x"))))
+      ),
+      (
+        "an empty binding name",
+        s"""{"var": "$$.$huge"}""",
+        JlvmError.Malformed(MalformedReason.VarPath(PathRefusal.EmptyBindingName(Preview.of(s"$$.$huge"))))
+      ),
       // a binding name is not read until the program fits its size bound, which this one does not
       ("an unbindable name", s"""{"let": [[["$huge.x", 1]], 1]}""", JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize)))
     ).map {

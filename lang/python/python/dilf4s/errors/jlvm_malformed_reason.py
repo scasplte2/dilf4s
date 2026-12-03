@@ -154,6 +154,7 @@ JlvmMalformedReasonKind: TypeAlias = Literal[
     "DuplicateBinding",
     "UnboundBinding",
     "UnsupportedOperation",
+    "IndexFault",
     "ArrayCall",
     "RemovedOperation",
     "UnknownOperation",
@@ -447,6 +448,20 @@ class UnsupportedOperation:
 
 @final
 @dataclass(frozen=True, slots=True)
+class IndexFault:
+    """An operation's deduplicating index found inconsistent: an implementation's own fault, unreachable from any input,
+    so no vector records one (the Rust SDK's radix index, which its lints keep fallible).
+
+    Attributes:
+        op: The operation.
+    """
+
+    op: JlvmOp
+    kind: Literal["IndexFault"] = field(default="IndexFault", init=False)
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class ArrayCall:
     """An array whose first element reads as a call.
 
@@ -510,6 +525,7 @@ JlvmMalformedReason: TypeAlias = (
     | DuplicateBinding
     | UnboundBinding
     | UnsupportedOperation
+    | IndexFault
     | ArrayCall
     | RemovedOperation
     | UnknownOperation

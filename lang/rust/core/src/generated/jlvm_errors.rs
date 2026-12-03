@@ -2045,6 +2045,12 @@ pub enum JlvmMalformedReason {
         /// The dispatcher.
         form: JlvmOperationForm,
     },
+    /// An operation's deduplicating index found inconsistent: an implementation's own fault, unreachable from any input, so
+    /// no vector records one (the Rust SDK's radix index, which its lints keep fallible).
+    IndexFault {
+        /// The operation.
+        op: super::jlvm::JlvmOp,
+    },
     /// An array whose first element reads as a call.
     ArrayCall {
         /// The name it starts with.
@@ -2091,6 +2097,7 @@ impl JlvmMalformedReason {
             Self::DuplicateBinding => JlvmMalformedReasonKind::DuplicateBinding,
             Self::UnboundBinding { .. } => JlvmMalformedReasonKind::UnboundBinding,
             Self::UnsupportedOperation { .. } => JlvmMalformedReasonKind::UnsupportedOperation,
+            Self::IndexFault { .. } => JlvmMalformedReasonKind::IndexFault,
             Self::ArrayCall { .. } => JlvmMalformedReasonKind::ArrayCall,
             Self::RemovedOperation { .. } => JlvmMalformedReasonKind::RemovedOperation,
             Self::UnknownOperation { .. } => JlvmMalformedReasonKind::UnknownOperation,
@@ -2126,6 +2133,7 @@ impl core::fmt::Display for JlvmMalformedReason {
             Self::DuplicateBinding => f.write_str("DuplicateBinding"),
             Self::UnboundBinding { name: a0 } => write!(f, "UnboundBinding (name: {a0})"),
             Self::UnsupportedOperation { op: a0, form: a1 } => write!(f, "UnsupportedOperation (op: {a0}, form: {a1})"),
+            Self::IndexFault { op: a0 } => write!(f, "IndexFault (op: {a0})"),
             Self::ArrayCall { call: a0 } => write!(f, "ArrayCall (call: {a0})"),
             Self::RemovedOperation { op: a0 } => write!(f, "RemovedOperation (op: {a0})"),
             Self::UnknownOperation { name: a0 } => write!(f, "UnknownOperation (name: {a0})"),
@@ -2235,6 +2243,10 @@ impl c::Model for JlvmMalformedReason {
                 c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
                 c::field("form", &c::ModelOf::<JlvmOperationForm>::NEW, a1, inner)?,
             ]),
+            Self::IndexFault { op: a0 } => c::record([
+                c::field("kind", &c::LiteralText("IndexFault"), &(), inner)?,
+                c::field("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW, a0, inner)?,
+            ]),
             Self::ArrayCall { call: a0 } => c::record([
                 c::field("kind", &c::LiteralText("ArrayCall"), &(), inner)?,
                 c::field("call", &c::ModelOf::<JlvmCallName>::NEW, a0, inner)?,
@@ -2251,7 +2263,7 @@ impl c::Model for JlvmMalformedReason {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
+        match c::kind_of(value, &["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "cause"])?;
                 let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
@@ -2341,11 +2353,16 @@ impl c::Model for JlvmMalformedReason {
                 Ok(Self::UnsupportedOperation { op: f0, form: f1 })
             },
             25 => {
+                let fields = c::Fields::of(value, &["kind", "op"])?;
+                let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
+                Ok(Self::IndexFault { op: f0 })
+            },
+            26 => {
                 let fields = c::Fields::of(value, &["kind", "call"])?;
                 let f0 = fields.required("call", &c::ModelOf::<JlvmCallName>::NEW)?;
                 Ok(Self::ArrayCall { call: f0 })
             },
-            26 => {
+            27 => {
                 let fields = c::Fields::of(value, &["kind", "op"])?;
                 let f0 = fields.required("op", &c::ModelOf::<JlvmRemovedOp>::NEW)?;
                 Ok(Self::RemovedOperation { op: f0 })
@@ -2430,6 +2447,8 @@ pub enum JlvmMalformedReasonKind {
     UnboundBinding,
     /// The text `UnsupportedOperation`.
     UnsupportedOperation,
+    /// The text `IndexFault`.
+    IndexFault,
     /// The text `ArrayCall`.
     ArrayCall,
     /// The text `RemovedOperation`.
@@ -2466,6 +2485,7 @@ impl c::Model for JlvmMalformedReasonKind {
             Self::DuplicateBinding => Ok(c::Value::text("DuplicateBinding")),
             Self::UnboundBinding => Ok(c::Value::text("UnboundBinding")),
             Self::UnsupportedOperation => Ok(c::Value::text("UnsupportedOperation")),
+            Self::IndexFault => Ok(c::Value::text("IndexFault")),
             Self::ArrayCall => Ok(c::Value::text("ArrayCall")),
             Self::RemovedOperation => Ok(c::Value::text("RemovedOperation")),
             Self::UnknownOperation => Ok(c::Value::text("UnknownOperation")),
@@ -2473,7 +2493,7 @@ impl c::Model for JlvmMalformedReasonKind {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
+        match c::select_alternative(value, &[], &["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
             0 => Ok(Self::Canonical),
             1 => Ok(Self::Render),
             2 => Ok(Self::Decode),
@@ -2499,8 +2519,9 @@ impl c::Model for JlvmMalformedReasonKind {
             22 => Ok(Self::DuplicateBinding),
             23 => Ok(Self::UnboundBinding),
             24 => Ok(Self::UnsupportedOperation),
-            25 => Ok(Self::ArrayCall),
-            26 => Ok(Self::RemovedOperation),
+            25 => Ok(Self::IndexFault),
+            26 => Ok(Self::ArrayCall),
+            27 => Ok(Self::RemovedOperation),
             _ => Ok(Self::UnknownOperation),
         }
     }
@@ -2508,7 +2529,7 @@ impl c::Model for JlvmMalformedReasonKind {
 
 impl JlvmMalformedReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 28] = [Self::Canonical, Self::Render, Self::Decode, Self::NotJson, Self::HexTextSurface, Self::MissingSubexpression, Self::ObjectShape, Self::VarPathShape, Self::VarArguments, Self::UnquotedDefault, Self::VarPath, Self::UnspellablePath, Self::NullDefault, Self::SpreadUnsupported, Self::SpreadArgumentList, Self::SpreadKind, Self::BindingShadow, Self::ObjectKey, Self::FormArguments, Self::BindingName, Self::BindingShape, Self::BindingsShape, Self::DuplicateBinding, Self::UnboundBinding, Self::UnsupportedOperation, Self::ArrayCall, Self::RemovedOperation, Self::UnknownOperation];
+    pub const ALL: [Self; 29] = [Self::Canonical, Self::Render, Self::Decode, Self::NotJson, Self::HexTextSurface, Self::MissingSubexpression, Self::ObjectShape, Self::VarPathShape, Self::VarArguments, Self::UnquotedDefault, Self::VarPath, Self::UnspellablePath, Self::NullDefault, Self::SpreadUnsupported, Self::SpreadArgumentList, Self::SpreadKind, Self::BindingShadow, Self::ObjectKey, Self::FormArguments, Self::BindingName, Self::BindingShape, Self::BindingsShape, Self::DuplicateBinding, Self::UnboundBinding, Self::UnsupportedOperation, Self::IndexFault, Self::ArrayCall, Self::RemovedOperation, Self::UnknownOperation];
 }
 
 impl core::fmt::Display for JlvmMalformedReasonKind {
@@ -2539,6 +2560,7 @@ impl core::fmt::Display for JlvmMalformedReasonKind {
             Self::DuplicateBinding => f.write_str("DuplicateBinding"),
             Self::UnboundBinding => f.write_str("UnboundBinding"),
             Self::UnsupportedOperation => f.write_str("UnsupportedOperation"),
+            Self::IndexFault => f.write_str("IndexFault"),
             Self::ArrayCall => f.write_str("ArrayCall"),
             Self::RemovedOperation => f.write_str("RemovedOperation"),
             Self::UnknownOperation => f.write_str("UnknownOperation"),
@@ -2783,11 +2805,6 @@ pub enum JlvmRole {
     Leaf,
     /// An RFC 6962 leaf.
     Rfc6962Leaf,
-    /// A Merkle tree head.
-    Head {
-        /// Which head.
-        head: JlvmTreeHead,
-    },
     /// A Merkle tree head's root.
     HeadRoot {
         /// Which head.
@@ -2869,7 +2886,6 @@ impl JlvmRole {
             Self::Root => JlvmRoleKind::Root,
             Self::Leaf => JlvmRoleKind::Leaf,
             Self::Rfc6962Leaf => JlvmRoleKind::Rfc6962Leaf,
-            Self::Head { .. } => JlvmRoleKind::Head,
             Self::HeadRoot { .. } => JlvmRoleKind::HeadRoot,
             Self::Index => JlvmRoleKind::Index,
             Self::Siblings => JlvmRoleKind::Siblings,
@@ -2911,7 +2927,6 @@ impl core::fmt::Display for JlvmRole {
             Self::Root => f.write_str("Root"),
             Self::Leaf => f.write_str("Leaf"),
             Self::Rfc6962Leaf => f.write_str("Rfc6962Leaf"),
-            Self::Head { head: a0 } => write!(f, "Head (head: {a0})"),
             Self::HeadRoot { head: a0 } => write!(f, "HeadRoot (head: {a0})"),
             Self::Index => f.write_str("Index"),
             Self::Siblings => f.write_str("Siblings"),
@@ -2977,10 +2992,6 @@ impl c::Model for JlvmRole {
             ]),
             Self::Rfc6962Leaf => c::record([
                 c::field("kind", &c::LiteralText("Rfc6962Leaf"), &(), inner)?,
-            ]),
-            Self::Head { head: a0 } => c::record([
-                c::field("kind", &c::LiteralText("Head"), &(), inner)?,
-                c::field("head", &c::ModelOf::<JlvmTreeHead>::NEW, a0, inner)?,
             ]),
             Self::HeadRoot { head: a0 } => c::record([
                 c::field("kind", &c::LiteralText("HeadRoot"), &(), inner)?,
@@ -3061,7 +3072,7 @@ impl c::Model for JlvmRole {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "Head", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"])? {
+        match c::kind_of(value, &["Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"])? {
             0 => c::Fields::of(value, &["kind"]).map(|_| Self::Argument),
             1 => c::Fields::of(value, &["kind"]).map(|_| Self::Key),
             2 => c::Fields::of(value, &["kind"]).map(|_| Self::Keys),
@@ -3076,54 +3087,49 @@ impl c::Model for JlvmRole {
             11 => {
                 let fields = c::Fields::of(value, &["kind", "head"])?;
                 let f0 = fields.required("head", &c::ModelOf::<JlvmTreeHead>::NEW)?;
-                Ok(Self::Head { head: f0 })
-            },
-            12 => {
-                let fields = c::Fields::of(value, &["kind", "head"])?;
-                let f0 = fields.required("head", &c::ModelOf::<JlvmTreeHead>::NEW)?;
                 Ok(Self::HeadRoot { head: f0 })
             },
-            13 => c::Fields::of(value, &["kind"]).map(|_| Self::Index),
-            14 => c::Fields::of(value, &["kind"]).map(|_| Self::Siblings),
-            15 => c::Fields::of(value, &["kind"]).map(|_| Self::Depth),
-            16 => c::Fields::of(value, &["kind"]).map(|_| Self::Vkey),
-            17 => c::Fields::of(value, &["kind"]).map(|_| Self::PublicValues),
-            18 => c::Fields::of(value, &["kind"]).map(|_| Self::Proof),
-            19 => c::Fields::of(value, &["kind"]).map(|_| Self::PublicKey),
-            20 => c::Fields::of(value, &["kind"]).map(|_| Self::Alpha),
-            21 => c::Fields::of(value, &["kind"]).map(|_| Self::A),
-            22 => c::Fields::of(value, &["kind"]).map(|_| Self::B),
-            23 => c::Fields::of(value, &["kind"]).map(|_| Self::Point),
-            24 => c::Fields::of(value, &["kind"]).map(|_| Self::Scalar),
-            25 => c::Fields::of(value, &["kind"]).map(|_| Self::Sum),
-            26 => c::Fields::of(value, &["kind"]).map(|_| Self::Pairing),
-            27 => {
+            12 => c::Fields::of(value, &["kind"]).map(|_| Self::Index),
+            13 => c::Fields::of(value, &["kind"]).map(|_| Self::Siblings),
+            14 => c::Fields::of(value, &["kind"]).map(|_| Self::Depth),
+            15 => c::Fields::of(value, &["kind"]).map(|_| Self::Vkey),
+            16 => c::Fields::of(value, &["kind"]).map(|_| Self::PublicValues),
+            17 => c::Fields::of(value, &["kind"]).map(|_| Self::Proof),
+            18 => c::Fields::of(value, &["kind"]).map(|_| Self::PublicKey),
+            19 => c::Fields::of(value, &["kind"]).map(|_| Self::Alpha),
+            20 => c::Fields::of(value, &["kind"]).map(|_| Self::A),
+            21 => c::Fields::of(value, &["kind"]).map(|_| Self::B),
+            22 => c::Fields::of(value, &["kind"]).map(|_| Self::Point),
+            23 => c::Fields::of(value, &["kind"]).map(|_| Self::Scalar),
+            24 => c::Fields::of(value, &["kind"]).map(|_| Self::Sum),
+            25 => c::Fields::of(value, &["kind"]).map(|_| Self::Pairing),
+            26 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
                 let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::Input { index: f0 })
             },
-            28 => {
+            27 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
                 let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::Sibling { index: f0 })
             },
-            29 => {
+            28 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
                 let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::Pair { index: f0 })
             },
-            30 => {
+            29 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
                 let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::PairG1 { index: f0 })
             },
-            31 => {
+            30 => {
                 let fields = c::Fields::of(value, &["kind", "index"])?;
                 let f0 = fields.required("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::PairG2 { index: f0 })
             },
-            32 => c::Fields::of(value, &["kind"]).map(|_| Self::Path),
-            33 => c::Fields::of(value, &["kind"]).map(|_| Self::Segment),
+            31 => c::Fields::of(value, &["kind"]).map(|_| Self::Path),
+            32 => c::Fields::of(value, &["kind"]).map(|_| Self::Segment),
             _ => c::Fields::of(value, &["kind"]).map(|_| Self::Spread),
         }
     }
@@ -3154,8 +3160,6 @@ pub enum JlvmRoleKind {
     Leaf,
     /// The text `Rfc6962Leaf`.
     Rfc6962Leaf,
-    /// The text `Head`.
-    Head,
     /// The text `HeadRoot`.
     HeadRoot,
     /// The text `Index`.
@@ -3218,7 +3222,6 @@ impl c::Model for JlvmRoleKind {
             Self::Root => Ok(c::Value::text("Root")),
             Self::Leaf => Ok(c::Value::text("Leaf")),
             Self::Rfc6962Leaf => Ok(c::Value::text("Rfc6962Leaf")),
-            Self::Head => Ok(c::Value::text("Head")),
             Self::HeadRoot => Ok(c::Value::text("HeadRoot")),
             Self::Index => Ok(c::Value::text("Index")),
             Self::Siblings => Ok(c::Value::text("Siblings")),
@@ -3246,7 +3249,7 @@ impl c::Model for JlvmRoleKind {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "Head", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"])? {
+        match c::select_alternative(value, &[], &["Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"])? {
             0 => Ok(Self::Argument),
             1 => Ok(Self::Key),
             2 => Ok(Self::Keys),
@@ -3258,29 +3261,28 @@ impl c::Model for JlvmRoleKind {
             8 => Ok(Self::Root),
             9 => Ok(Self::Leaf),
             10 => Ok(Self::Rfc6962Leaf),
-            11 => Ok(Self::Head),
-            12 => Ok(Self::HeadRoot),
-            13 => Ok(Self::Index),
-            14 => Ok(Self::Siblings),
-            15 => Ok(Self::Depth),
-            16 => Ok(Self::Vkey),
-            17 => Ok(Self::PublicValues),
-            18 => Ok(Self::Proof),
-            19 => Ok(Self::PublicKey),
-            20 => Ok(Self::Alpha),
-            21 => Ok(Self::A),
-            22 => Ok(Self::B),
-            23 => Ok(Self::Point),
-            24 => Ok(Self::Scalar),
-            25 => Ok(Self::Sum),
-            26 => Ok(Self::Pairing),
-            27 => Ok(Self::Input),
-            28 => Ok(Self::Sibling),
-            29 => Ok(Self::Pair),
-            30 => Ok(Self::PairG1),
-            31 => Ok(Self::PairG2),
-            32 => Ok(Self::Path),
-            33 => Ok(Self::Segment),
+            11 => Ok(Self::HeadRoot),
+            12 => Ok(Self::Index),
+            13 => Ok(Self::Siblings),
+            14 => Ok(Self::Depth),
+            15 => Ok(Self::Vkey),
+            16 => Ok(Self::PublicValues),
+            17 => Ok(Self::Proof),
+            18 => Ok(Self::PublicKey),
+            19 => Ok(Self::Alpha),
+            20 => Ok(Self::A),
+            21 => Ok(Self::B),
+            22 => Ok(Self::Point),
+            23 => Ok(Self::Scalar),
+            24 => Ok(Self::Sum),
+            25 => Ok(Self::Pairing),
+            26 => Ok(Self::Input),
+            27 => Ok(Self::Sibling),
+            28 => Ok(Self::Pair),
+            29 => Ok(Self::PairG1),
+            30 => Ok(Self::PairG2),
+            31 => Ok(Self::Path),
+            32 => Ok(Self::Segment),
             _ => Ok(Self::Spread),
         }
     }
@@ -3288,7 +3290,7 @@ impl c::Model for JlvmRoleKind {
 
 impl JlvmRoleKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 35] = [Self::Argument, Self::Key, Self::Keys, Self::Mode, Self::Entries, Self::Prefix, Self::From, Self::Until, Self::Root, Self::Leaf, Self::Rfc6962Leaf, Self::Head, Self::HeadRoot, Self::Index, Self::Siblings, Self::Depth, Self::Vkey, Self::PublicValues, Self::Proof, Self::PublicKey, Self::Alpha, Self::A, Self::B, Self::Point, Self::Scalar, Self::Sum, Self::Pairing, Self::Input, Self::Sibling, Self::Pair, Self::PairG1, Self::PairG2, Self::Path, Self::Segment, Self::Spread];
+    pub const ALL: [Self; 34] = [Self::Argument, Self::Key, Self::Keys, Self::Mode, Self::Entries, Self::Prefix, Self::From, Self::Until, Self::Root, Self::Leaf, Self::Rfc6962Leaf, Self::HeadRoot, Self::Index, Self::Siblings, Self::Depth, Self::Vkey, Self::PublicValues, Self::Proof, Self::PublicKey, Self::Alpha, Self::A, Self::B, Self::Point, Self::Scalar, Self::Sum, Self::Pairing, Self::Input, Self::Sibling, Self::Pair, Self::PairG1, Self::PairG2, Self::Path, Self::Segment, Self::Spread];
 }
 
 impl core::fmt::Display for JlvmRoleKind {
@@ -3305,7 +3307,6 @@ impl core::fmt::Display for JlvmRoleKind {
             Self::Root => f.write_str("Root"),
             Self::Leaf => f.write_str("Leaf"),
             Self::Rfc6962Leaf => f.write_str("Rfc6962Leaf"),
-            Self::Head => f.write_str("Head"),
             Self::HeadRoot => f.write_str("HeadRoot"),
             Self::Index => f.write_str("Index"),
             Self::Siblings => f.write_str("Siblings"),

@@ -699,6 +699,15 @@ export type JlvmMalformedReason =
       /** The dispatcher. */
       readonly form: JlvmOperationForm;
     }
+  /**
+   * An operation's deduplicating index found inconsistent: an implementation's own fault, unreachable from any input, so
+   * no vector records one (the Rust SDK's radix index, which its lints keep fallible).
+   */
+  | {
+      readonly kind: "IndexFault";
+      /** The operation. */
+      readonly op: jlvm.JlvmOp;
+    }
   /** An array whose first element reads as a call. */
   | {
       readonly kind: "ArrayCall";
@@ -744,15 +753,16 @@ export const JlvmMalformedReason: c.Codec<JlvmMalformedReason> = c.family<JlvmMa
   DuplicateBinding: c.record<Extract<JlvmMalformedReason, { readonly kind: "DuplicateBinding" }>>({ kind: c.required("kind", c.literalText("DuplicateBinding")) }),
   UnboundBinding: c.record<Extract<JlvmMalformedReason, { readonly kind: "UnboundBinding" }>>({ kind: c.required("kind", c.literalText("UnboundBinding")), name: c.required("name", c.preview) }),
   UnsupportedOperation: c.record<Extract<JlvmMalformedReason, { readonly kind: "UnsupportedOperation" }>>({ kind: c.required("kind", c.literalText("UnsupportedOperation")), op: c.required("op", c.defer(() => jlvm.JlvmOp)), form: c.required("form", c.defer(() => JlvmOperationForm)) }),
+  IndexFault: c.record<Extract<JlvmMalformedReason, { readonly kind: "IndexFault" }>>({ kind: c.required("kind", c.literalText("IndexFault")), op: c.required("op", c.defer(() => jlvm.JlvmOp)) }),
   ArrayCall: c.record<Extract<JlvmMalformedReason, { readonly kind: "ArrayCall" }>>({ kind: c.required("kind", c.literalText("ArrayCall")), call: c.required("call", c.defer(() => JlvmCallName)) }),
   RemovedOperation: c.record<Extract<JlvmMalformedReason, { readonly kind: "RemovedOperation" }>>({ kind: c.required("kind", c.literalText("RemovedOperation")), op: c.required("op", c.defer(() => JlvmRemovedOp)) }),
   UnknownOperation: c.record<Extract<JlvmMalformedReason, { readonly kind: "UnknownOperation" }>>({ kind: c.required("kind", c.literalText("UnknownOperation")), name: c.required("name", c.preview) }),
 });
 
 /** `jlvm-malformed-reason-kind` (`shared/schemas/jlvm-errors.cddl`). */
-export type JlvmMalformedReasonKind = "Canonical" | "Render" | "Decode" | "NotJson" | "HexTextSurface" | "MissingSubexpression" | "ObjectShape" | "VarPathShape" | "VarArguments" | "UnquotedDefault" | "VarPath" | "UnspellablePath" | "NullDefault" | "SpreadUnsupported" | "SpreadArgumentList" | "SpreadKind" | "BindingShadow" | "ObjectKey" | "FormArguments" | "BindingName" | "BindingShape" | "BindingsShape" | "DuplicateBinding" | "UnboundBinding" | "UnsupportedOperation" | "ArrayCall" | "RemovedOperation" | "UnknownOperation";
+export type JlvmMalformedReasonKind = "Canonical" | "Render" | "Decode" | "NotJson" | "HexTextSurface" | "MissingSubexpression" | "ObjectShape" | "VarPathShape" | "VarArguments" | "UnquotedDefault" | "VarPath" | "UnspellablePath" | "NullDefault" | "SpreadUnsupported" | "SpreadArgumentList" | "SpreadKind" | "BindingShadow" | "ObjectKey" | "FormArguments" | "BindingName" | "BindingShape" | "BindingsShape" | "DuplicateBinding" | "UnboundBinding" | "UnsupportedOperation" | "IndexFault" | "ArrayCall" | "RemovedOperation" | "UnknownOperation";
 
-export const JlvmMalformedReasonKind: c.Codec<JlvmMalformedReasonKind> = c.union<JlvmMalformedReasonKind>("JlvmMalformedReasonKind", [], ["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "ArrayCall", "RemovedOperation", "UnknownOperation"]);
+export const JlvmMalformedReasonKind: c.Codec<JlvmMalformedReasonKind> = c.union<JlvmMalformedReasonKind>("JlvmMalformedReasonKind", [], ["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"]);
 
 /**
  * `jlvm-operation-form` (`shared/schemas/jlvm-errors.cddl`).
@@ -829,12 +839,6 @@ export type JlvmRole =
   | { readonly kind: "Leaf" }
   /** An RFC 6962 leaf. */
   | { readonly kind: "Rfc6962Leaf" }
-  /** A Merkle tree head. */
-  | {
-      readonly kind: "Head";
-      /** Which head. */
-      readonly head: JlvmTreeHead;
-    }
   /** A Merkle tree head's root. */
   | {
       readonly kind: "HeadRoot";
@@ -918,7 +922,6 @@ export const JlvmRole: c.Codec<JlvmRole> = c.family<JlvmRole>("JlvmRole", {
   Root: c.record<Extract<JlvmRole, { readonly kind: "Root" }>>({ kind: c.required("kind", c.literalText("Root")) }),
   Leaf: c.record<Extract<JlvmRole, { readonly kind: "Leaf" }>>({ kind: c.required("kind", c.literalText("Leaf")) }),
   Rfc6962Leaf: c.record<Extract<JlvmRole, { readonly kind: "Rfc6962Leaf" }>>({ kind: c.required("kind", c.literalText("Rfc6962Leaf")) }),
-  Head: c.record<Extract<JlvmRole, { readonly kind: "Head" }>>({ kind: c.required("kind", c.literalText("Head")), head: c.required("head", c.defer(() => JlvmTreeHead)) }),
   HeadRoot: c.record<Extract<JlvmRole, { readonly kind: "HeadRoot" }>>({ kind: c.required("kind", c.literalText("HeadRoot")), head: c.required("head", c.defer(() => JlvmTreeHead)) }),
   Index: c.record<Extract<JlvmRole, { readonly kind: "Index" }>>({ kind: c.required("kind", c.literalText("Index")) }),
   Siblings: c.record<Extract<JlvmRole, { readonly kind: "Siblings" }>>({ kind: c.required("kind", c.literalText("Siblings")) }),
@@ -945,9 +948,9 @@ export const JlvmRole: c.Codec<JlvmRole> = c.family<JlvmRole>("JlvmRole", {
 });
 
 /** `jlvm-role-kind` (`shared/schemas/jlvm-errors.cddl`). */
-export type JlvmRoleKind = "Argument" | "Key" | "Keys" | "Mode" | "Entries" | "Prefix" | "From" | "Until" | "Root" | "Leaf" | "Rfc6962Leaf" | "Head" | "HeadRoot" | "Index" | "Siblings" | "Depth" | "Vkey" | "PublicValues" | "Proof" | "PublicKey" | "Alpha" | "A" | "B" | "Point" | "Scalar" | "Sum" | "Pairing" | "Input" | "Sibling" | "Pair" | "PairG1" | "PairG2" | "Path" | "Segment" | "Spread";
+export type JlvmRoleKind = "Argument" | "Key" | "Keys" | "Mode" | "Entries" | "Prefix" | "From" | "Until" | "Root" | "Leaf" | "Rfc6962Leaf" | "HeadRoot" | "Index" | "Siblings" | "Depth" | "Vkey" | "PublicValues" | "Proof" | "PublicKey" | "Alpha" | "A" | "B" | "Point" | "Scalar" | "Sum" | "Pairing" | "Input" | "Sibling" | "Pair" | "PairG1" | "PairG2" | "Path" | "Segment" | "Spread";
 
-export const JlvmRoleKind: c.Codec<JlvmRoleKind> = c.union<JlvmRoleKind>("JlvmRoleKind", [], ["Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "Head", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"]);
+export const JlvmRoleKind: c.Codec<JlvmRoleKind> = c.union<JlvmRoleKind>("JlvmRoleKind", [], ["Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"]);
 
 /**
  * `jlvm-site` (`shared/schemas/jlvm-errors.cddl`).

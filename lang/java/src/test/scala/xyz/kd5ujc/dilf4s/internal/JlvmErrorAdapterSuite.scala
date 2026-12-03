@@ -16,8 +16,8 @@ import xyz.kd5ujc.dilf4s.error.{
 }
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.jlvm.{CryptoCause, JlvmError, JlvmErrorKind, Op, Site, TreeHead}
-import xyz.kd5ujc.models.jlvm.JlvmOp
 import xyz.kd5ujc.models.codec_errors.PathSegment
+import xyz.kd5ujc.models.jlvm.JlvmOp
 import xyz.kd5ujc.models.jlvm_errors.{JlvmOperationForm, JlvmRemovedOp, JlvmTreeHead}
 
 import weaver.FunSuite
@@ -30,24 +30,24 @@ object JlvmErrorAdapterSuite extends FunSuite {
     val cases: Vector[(JlvmError, JError)] = Vector(
       JlvmError.Malformed(MalformedReason.NotJson) -> new JError.Malformed(new JError.MalformedReason.NotJson()),
       JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text, Role.Input(2))) ->
-        new JError.Type(
-          JError.Op.ADD,
-          new JError.TypeReason.Expected(
-            java.util.List.of(JDecodeReason.ValueKind.INT, JDecodeReason.ValueKind.RATIONAL),
-            JDecodeReason.ValueKind.TEXT,
-            new JError.Role.Input(2)
-          )
-        ),
+      new JError.Type(
+        JError.Op.ADD,
+        new JError.TypeReason.Expected(
+          java.util.List.of(JDecodeReason.ValueKind.INT, JDecodeReason.ValueKind.RATIONAL),
+          JDecodeReason.ValueKind.TEXT,
+          new JError.Role.Input(2)
+        )
+      ),
       JlvmError.Arity(Op.Sub, ArgumentCount.Between(1, 2), 0) ->
-        new JError.Arity(JError.Op.SUB, new JError.ArgumentCount.Between(1, 2), 0),
+      new JError.Arity(JError.Op.SUB, new JError.ArgumentCount.Between(1, 2), 0),
       JlvmError.Arithmetic(Op.Div, ArithmeticReason.NonTerminatingDecimal(3, 5)) ->
-        new JError.Arithmetic(JError.Op.DIV, new JError.ArithmeticReason.NonTerminatingDecimal(3, 5)),
+      new JError.Arithmetic(JError.Op.DIV, new JError.ArithmeticReason.NonTerminatingDecimal(3, 5)),
       JlvmError.Domain(Site.Var, DomainReason.ComputedPath(PathRefusal.EmptyPathSegment(ab))) ->
-        new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(new JError.PathRefusal.EmptyPathSegment(jab))),
+      new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(new JError.PathRefusal.EmptyPathSegment(jab))),
       JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeSize(TreeHead.OldHead)) ->
-        new JError.Crypto(JError.Op.MERKLE_CONSISTENCY_VERIFY, new JError.CryptoReason.TreeSize(JError.TreeHead.OLD_HEAD)),
+      new JError.Crypto(JError.Op.MERKLE_CONSISTENCY_VERIFY, new JError.CryptoReason.TreeSize(JError.TreeHead.OLD_HEAD)),
       JlvmError.Limit(LimitReason.GasRange(1L << 60, (1L << 53) - 1)) ->
-        new JError.Limit(new JError.LimitReason.GasRange(61, (1L << 53) - 1)),
+      new JError.Limit(new JError.LimitReason.GasRange(61, (1L << 53) - 1)),
       JlvmError.OutOfGas(2, 1) -> new JError.OutOfGas(2, 1)
     )
     expect
@@ -63,7 +63,10 @@ object JlvmErrorAdapterSuite extends FunSuite {
       .same(
         new JError.Malformed(
           new JError.MalformedReason.Decode(
-            new JDecodeFailure(java.util.List.of[JPathSegment](path.map(s => new JPathSegment.Index(s.index))*), new JDecodeReason.MissingKey(new JPreview("jlvm", 4, false)))
+            new JDecodeFailure(
+              java.util.List.of[JPathSegment](path.map(s => new JPathSegment.Index(s.index))*),
+              new JDecodeReason.MissingKey(new JPreview("jlvm", 4, false))
+            )
           )
         ),
         Errors.jlvmError(JlvmError.Malformed(MalformedReason.Decode(failure)))
@@ -92,7 +95,8 @@ object JlvmErrorAdapterSuite extends FunSuite {
     val refusal = SigmaError.InvalidPoint(SigmaError.PointRole.H, Secp256k1Group.DecodeError.Width(33, 32))
     val javaRefusal = new JSigma.InvalidPoint(JSigma.PointRole.H, new JSigma.GroupDecodeReason.Width(33, 32))
     val error = JlvmError.Crypto(Op.SigmaVerify, CryptoReason.Refused(CryptoCause.Sigma(refusal), Role.Proof))
-    val bound = new JError.Crypto(JError.Op.SIGMA_VERIFY, new JError.CryptoReason.Refused(new JError.Role.Proof(), new JCause.Sigma(javaRefusal)))
+    val bound =
+      new JError.Crypto(JError.Op.SIGMA_VERIFY, new JError.CryptoReason.Refused(new JError.Role.Proof(), new JCause.Sigma(javaRefusal)))
     expect
       .same(javaRefusal, Errors.sigmaError(refusal))
       .and(expect.same(bound, Errors.jlvmError(error)))

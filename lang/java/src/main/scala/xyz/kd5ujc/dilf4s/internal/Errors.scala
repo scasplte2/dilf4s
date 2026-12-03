@@ -1344,20 +1344,20 @@ object Errors {
     import xyz.kd5ujc.jlvm.{JlvmError => S}
     import xyz.kd5ujc.dilf4s.error.{JlvmError => J}
     e match {
-      case S.Malformed(reason)               => new J.Malformed(jlvmMalformed(reason))
-      case S.Type(op, reason)                => new J.Type(jlvmSite(op), jlvmType(reason))
-      case S.Arity(op, expected, actual)     => new J.Arity(jlvmSite(op), argumentCount(expected), actual.toLong)
-      case S.Arithmetic(op, reason)          => new J.Arithmetic(jlvmSite(op), jlvmArithmetic(reason))
-      case S.Domain(op, reason)              => new J.Domain(jlvmSite(op), jlvmDomain(reason))
-      case S.Crypto(op, reason)              => new J.Crypto(jlvmSite(op), jlvmCrypto(reason))
-      case S.Limit(reason)                   => new J.Limit(jlvmLimit(reason))
-      case S.OutOfGas(required, available)   => new J.OutOfGas(required, available)
+      case S.Malformed(reason)             => new J.Malformed(jlvmMalformed(reason))
+      case S.Type(op, reason)              => new J.Type(jlvmSite(op), jlvmType(reason))
+      case S.Arity(op, expected, actual)   => new J.Arity(jlvmSite(op), argumentCount(expected), actual.toLong)
+      case S.Arithmetic(op, reason)        => new J.Arithmetic(jlvmSite(op), jlvmArithmetic(reason))
+      case S.Domain(op, reason)            => new J.Domain(jlvmSite(op), jlvmDomain(reason))
+      case S.Crypto(op, reason)            => new J.Crypto(jlvmSite(op), jlvmCrypto(reason))
+      case S.Limit(reason)                 => new J.Limit(jlvmLimit(reason))
+      case S.OutOfGas(required, available) => new J.OutOfGas(required, available)
     }
   }
 
   def jlvmSite(s: xyz.kd5ujc.jlvm.Site): xyz.kd5ujc.dilf4s.error.JlvmError.Site =
     s match {
-      case op: xyz.kd5ujc.jlvm.Op                         => jlvmOp(op)
+      case op: xyz.kd5ujc.jlvm.Op                     => jlvmOp(op)
       case xyz.kd5ujc.models.jlvm_errors.JlvmSite.Var => new xyz.kd5ujc.dilf4s.error.JlvmError.Site.Var()
     }
 
@@ -1365,100 +1365,100 @@ object Errors {
     import xyz.kd5ujc.dilf4s.error.{JlvmError => J}
     import xyz.kd5ujc.models.jlvm.{JlvmOp => SOp}
     op match {
-      case SOp.If => J.Op.IF
-      case SOp.And => J.Op.AND
-      case SOp.Or => J.Op.OR
-      case SOp.Not => J.Op.NOT
-      case SOp.Truthy => J.Op.TRUTHY
-      case SOp.Default => J.Op.DEFAULT
-      case SOp.Let => J.Op.LET
-      case SOp.Eq => J.Op.EQ
-      case SOp.Ne => J.Op.NE
-      case SOp.StrictEq => J.Op.STRICT_EQ
-      case SOp.StrictNe => J.Op.STRICT_NE
-      case SOp.Lt => J.Op.LT
-      case SOp.Le => J.Op.LE
-      case SOp.Gt => J.Op.GT
-      case SOp.Ge => J.Op.GE
-      case SOp.Add => J.Op.ADD
-      case SOp.Sub => J.Op.SUB
-      case SOp.Mul => J.Op.MUL
-      case SOp.Div => J.Op.DIV
-      case SOp.Mod => J.Op.MOD
-      case SOp.Min => J.Op.MIN
-      case SOp.Max => J.Op.MAX
-      case SOp.Abs => J.Op.ABS
-      case SOp.Round => J.Op.ROUND
-      case SOp.RoundHalfUp => J.Op.ROUND_HALF_UP
-      case SOp.Floor => J.Op.FLOOR
-      case SOp.Ceil => J.Op.CEIL
-      case SOp.Pow => J.Op.POW
-      case SOp.Map => J.Op.MAP
-      case SOp.Filter => J.Op.FILTER
-      case SOp.Reduce => J.Op.REDUCE
-      case SOp.All => J.Op.ALL
-      case SOp.Some => J.Op.SOME
-      case SOp.None => J.Op.NONE
-      case SOp.Find => J.Op.FIND
-      case SOp.Count => J.Op.COUNT
-      case SOp.Merge => J.Op.MERGE
-      case SOp.In => J.Op.IN
-      case SOp.Intersect => J.Op.INTERSECT
-      case SOp.Unique => J.Op.UNIQUE
-      case SOp.Slice => J.Op.SLICE
-      case SOp.Reverse => J.Op.REVERSE
-      case SOp.Flatten => J.Op.FLATTEN
-      case SOp.Length => J.Op.LENGTH
-      case SOp.Cat => J.Op.CAT
-      case SOp.Substr => J.Op.SUBSTR
-      case SOp.Lower => J.Op.LOWER
-      case SOp.Upper => J.Op.UPPER
-      case SOp.Join => J.Op.JOIN
-      case SOp.Split => J.Op.SPLIT
-      case SOp.Trim => J.Op.TRIM
-      case SOp.StartsWith => J.Op.STARTS_WITH
-      case SOp.EndsWith => J.Op.ENDS_WITH
-      case SOp.Keys => J.Op.KEYS
-      case SOp.Values => J.Op.VALUES
-      case SOp.Entries => J.Op.ENTRIES
-      case SOp.Get => J.Op.GET
-      case SOp.Has => J.Op.HAS
-      case SOp.Set => J.Op.SET
-      case SOp.Unset => J.Op.UNSET
-      case SOp.Exists => J.Op.EXISTS
-      case SOp.Missing => J.Op.MISSING
-      case SOp.MissingSome => J.Op.MISSING_SOME
-      case SOp.TypeOf => J.Op.TYPE_OF
-      case SOp.Hex => J.Op.HEX
-      case SOp.Unhex => J.Op.UNHEX
-      case SOp.HexToInt => J.Op.HEX_TO_INT
-      case SOp.BytesToInt => J.Op.BYTES_TO_INT
-      case SOp.IntToBytes => J.Op.INT_TO_BYTES
-      case SOp.Sha256 => J.Op.SHA256
-      case SOp.Sha3_256 => J.Op.SHA3_256
-      case SOp.Keccak256 => J.Op.KECCAK256
-      case SOp.Blake2b256 => J.Op.BLAKE2B256
-      case SOp.Ed25519Verify => J.Op.ED25519_VERIFY
-      case SOp.Ed25519VerifyStrict => J.Op.ED25519_VERIFY_STRICT
-      case SOp.Secp256k1Verify => J.Op.SECP256K1_VERIFY
-      case SOp.Bip340Verify => J.Op.BIP340_VERIFY
-      case SOp.Ecrecover => J.Op.ECRECOVER
-      case SOp.BlsVerify => J.Op.BLS_VERIFY
-      case SOp.BlsAggregateVerify => J.Op.BLS_AGGREGATE_VERIFY
-      case SOp.Poseidon => J.Op.POSEIDON
-      case SOp.PmtVerify => J.Op.PMT_VERIFY
-      case SOp.Groth16Verify => J.Op.GROTH16_VERIFY
-      case SOp.EcvrfVerify => J.Op.ECVRF_VERIFY
-      case SOp.Bn254Add => J.Op.BN254_ADD
-      case SOp.Bn254Mul => J.Op.BN254_MUL
-      case SOp.Bn254Pairing => J.Op.BN254_PAIRING
-      case SOp.SchnorrVerify => J.Op.SCHNORR_VERIFY
-      case SOp.SigmaVerify => J.Op.SIGMA_VERIFY
-      case SOp.MerkleVerify => J.Op.MERKLE_VERIFY
+      case SOp.If                      => J.Op.IF
+      case SOp.And                     => J.Op.AND
+      case SOp.Or                      => J.Op.OR
+      case SOp.Not                     => J.Op.NOT
+      case SOp.Truthy                  => J.Op.TRUTHY
+      case SOp.Default                 => J.Op.DEFAULT
+      case SOp.Let                     => J.Op.LET
+      case SOp.Eq                      => J.Op.EQ
+      case SOp.Ne                      => J.Op.NE
+      case SOp.StrictEq                => J.Op.STRICT_EQ
+      case SOp.StrictNe                => J.Op.STRICT_NE
+      case SOp.Lt                      => J.Op.LT
+      case SOp.Le                      => J.Op.LE
+      case SOp.Gt                      => J.Op.GT
+      case SOp.Ge                      => J.Op.GE
+      case SOp.Add                     => J.Op.ADD
+      case SOp.Sub                     => J.Op.SUB
+      case SOp.Mul                     => J.Op.MUL
+      case SOp.Div                     => J.Op.DIV
+      case SOp.Mod                     => J.Op.MOD
+      case SOp.Min                     => J.Op.MIN
+      case SOp.Max                     => J.Op.MAX
+      case SOp.Abs                     => J.Op.ABS
+      case SOp.Round                   => J.Op.ROUND
+      case SOp.RoundHalfUp             => J.Op.ROUND_HALF_UP
+      case SOp.Floor                   => J.Op.FLOOR
+      case SOp.Ceil                    => J.Op.CEIL
+      case SOp.Pow                     => J.Op.POW
+      case SOp.Map                     => J.Op.MAP
+      case SOp.Filter                  => J.Op.FILTER
+      case SOp.Reduce                  => J.Op.REDUCE
+      case SOp.All                     => J.Op.ALL
+      case SOp.Some                    => J.Op.SOME
+      case SOp.None                    => J.Op.NONE
+      case SOp.Find                    => J.Op.FIND
+      case SOp.Count                   => J.Op.COUNT
+      case SOp.Merge                   => J.Op.MERGE
+      case SOp.In                      => J.Op.IN
+      case SOp.Intersect               => J.Op.INTERSECT
+      case SOp.Unique                  => J.Op.UNIQUE
+      case SOp.Slice                   => J.Op.SLICE
+      case SOp.Reverse                 => J.Op.REVERSE
+      case SOp.Flatten                 => J.Op.FLATTEN
+      case SOp.Length                  => J.Op.LENGTH
+      case SOp.Cat                     => J.Op.CAT
+      case SOp.Substr                  => J.Op.SUBSTR
+      case SOp.Lower                   => J.Op.LOWER
+      case SOp.Upper                   => J.Op.UPPER
+      case SOp.Join                    => J.Op.JOIN
+      case SOp.Split                   => J.Op.SPLIT
+      case SOp.Trim                    => J.Op.TRIM
+      case SOp.StartsWith              => J.Op.STARTS_WITH
+      case SOp.EndsWith                => J.Op.ENDS_WITH
+      case SOp.Keys                    => J.Op.KEYS
+      case SOp.Values                  => J.Op.VALUES
+      case SOp.Entries                 => J.Op.ENTRIES
+      case SOp.Get                     => J.Op.GET
+      case SOp.Has                     => J.Op.HAS
+      case SOp.Set                     => J.Op.SET
+      case SOp.Unset                   => J.Op.UNSET
+      case SOp.Exists                  => J.Op.EXISTS
+      case SOp.Missing                 => J.Op.MISSING
+      case SOp.MissingSome             => J.Op.MISSING_SOME
+      case SOp.TypeOf                  => J.Op.TYPE_OF
+      case SOp.Hex                     => J.Op.HEX
+      case SOp.Unhex                   => J.Op.UNHEX
+      case SOp.HexToInt                => J.Op.HEX_TO_INT
+      case SOp.BytesToInt              => J.Op.BYTES_TO_INT
+      case SOp.IntToBytes              => J.Op.INT_TO_BYTES
+      case SOp.Sha256                  => J.Op.SHA256
+      case SOp.Sha3_256                => J.Op.SHA3_256
+      case SOp.Keccak256               => J.Op.KECCAK256
+      case SOp.Blake2b256              => J.Op.BLAKE2B256
+      case SOp.Ed25519Verify           => J.Op.ED25519_VERIFY
+      case SOp.Ed25519VerifyStrict     => J.Op.ED25519_VERIFY_STRICT
+      case SOp.Secp256k1Verify         => J.Op.SECP256K1_VERIFY
+      case SOp.Bip340Verify            => J.Op.BIP340_VERIFY
+      case SOp.Ecrecover               => J.Op.ECRECOVER
+      case SOp.BlsVerify               => J.Op.BLS_VERIFY
+      case SOp.BlsAggregateVerify      => J.Op.BLS_AGGREGATE_VERIFY
+      case SOp.Poseidon                => J.Op.POSEIDON
+      case SOp.PmtVerify               => J.Op.PMT_VERIFY
+      case SOp.Groth16Verify           => J.Op.GROTH16_VERIFY
+      case SOp.EcvrfVerify             => J.Op.ECVRF_VERIFY
+      case SOp.Bn254Add                => J.Op.BN254_ADD
+      case SOp.Bn254Mul                => J.Op.BN254_MUL
+      case SOp.Bn254Pairing            => J.Op.BN254_PAIRING
+      case SOp.SchnorrVerify           => J.Op.SCHNORR_VERIFY
+      case SOp.SigmaVerify             => J.Op.SIGMA_VERIFY
+      case SOp.MerkleVerify            => J.Op.MERKLE_VERIFY
       case SOp.MerkleConsistencyVerify => J.Op.MERKLE_CONSISTENCY_VERIFY
-      case SOp.TrieVerify => J.Op.TRIE_VERIFY
-      case SOp.TriePrefixVerify => J.Op.TRIE_PREFIX_VERIFY
-      case SOp.TrieRangeVerify => J.Op.TRIE_RANGE_VERIFY
+      case SOp.TrieVerify              => J.Op.TRIE_VERIFY
+      case SOp.TriePrefixVerify        => J.Op.TRIE_PREFIX_VERIFY
+      case SOp.TrieRangeVerify         => J.Op.TRIE_RANGE_VERIFY
     }
   }
 
@@ -1483,41 +1483,40 @@ object Errors {
     import xyz.kd5ujc.jlvm.{JlvmError => S}
     import xyz.kd5ujc.dilf4s.error.{JlvmError => J}
     r match {
-      case S.Role.Argument => new J.Role.Argument()
-      case S.Role.Key => new J.Role.Key()
-      case S.Role.Keys => new J.Role.Keys()
-      case S.Role.Mode => new J.Role.Mode()
-      case S.Role.Entries => new J.Role.Entries()
-      case S.Role.Prefix => new J.Role.Prefix()
-      case S.Role.From => new J.Role.From()
-      case S.Role.Until => new J.Role.Until()
-      case S.Role.Root => new J.Role.Root()
-      case S.Role.Leaf => new J.Role.Leaf()
-      case S.Role.Rfc6962Leaf => new J.Role.Rfc6962Leaf()
-      case S.Role.Head(h) => new J.Role.Head(treeHead(h))
-      case S.Role.HeadRoot(h) => new J.Role.HeadRoot(treeHead(h))
-      case S.Role.Index => new J.Role.Index()
-      case S.Role.Siblings => new J.Role.Siblings()
-      case S.Role.Depth => new J.Role.Depth()
-      case S.Role.Vkey => new J.Role.Vkey()
+      case S.Role.Argument     => new J.Role.Argument()
+      case S.Role.Key          => new J.Role.Key()
+      case S.Role.Keys         => new J.Role.Keys()
+      case S.Role.Mode         => new J.Role.Mode()
+      case S.Role.Entries      => new J.Role.Entries()
+      case S.Role.Prefix       => new J.Role.Prefix()
+      case S.Role.From         => new J.Role.From()
+      case S.Role.Until        => new J.Role.Until()
+      case S.Role.Root         => new J.Role.Root()
+      case S.Role.Leaf         => new J.Role.Leaf()
+      case S.Role.Rfc6962Leaf  => new J.Role.Rfc6962Leaf()
+      case S.Role.HeadRoot(h)  => new J.Role.HeadRoot(treeHead(h))
+      case S.Role.Index        => new J.Role.Index()
+      case S.Role.Siblings     => new J.Role.Siblings()
+      case S.Role.Depth        => new J.Role.Depth()
+      case S.Role.Vkey         => new J.Role.Vkey()
       case S.Role.PublicValues => new J.Role.PublicValues()
-      case S.Role.Proof => new J.Role.Proof()
-      case S.Role.PublicKey => new J.Role.PublicKey()
-      case S.Role.Alpha => new J.Role.Alpha()
-      case S.Role.A => new J.Role.A()
-      case S.Role.B => new J.Role.B()
-      case S.Role.Point => new J.Role.Point()
-      case S.Role.Scalar => new J.Role.Scalar()
-      case S.Role.Sum => new J.Role.Sum()
-      case S.Role.Pairing => new J.Role.Pairing()
-      case S.Role.Input(i) => new J.Role.Input(i.toLong)
-      case S.Role.Sibling(i) => new J.Role.Sibling(i.toLong)
-      case S.Role.Pair(i) => new J.Role.Pair(i.toLong)
-      case S.Role.PairG1(i) => new J.Role.PairG1(i.toLong)
-      case S.Role.PairG2(i) => new J.Role.PairG2(i.toLong)
-      case S.Role.Path => new J.Role.Path()
-      case S.Role.Segment => new J.Role.Segment()
-      case S.Role.Spread => new J.Role.Spread()
+      case S.Role.Proof        => new J.Role.Proof()
+      case S.Role.PublicKey    => new J.Role.PublicKey()
+      case S.Role.Alpha        => new J.Role.Alpha()
+      case S.Role.A            => new J.Role.A()
+      case S.Role.B            => new J.Role.B()
+      case S.Role.Point        => new J.Role.Point()
+      case S.Role.Scalar       => new J.Role.Scalar()
+      case S.Role.Sum          => new J.Role.Sum()
+      case S.Role.Pairing      => new J.Role.Pairing()
+      case S.Role.Input(i)     => new J.Role.Input(i.toLong)
+      case S.Role.Sibling(i)   => new J.Role.Sibling(i.toLong)
+      case S.Role.Pair(i)      => new J.Role.Pair(i.toLong)
+      case S.Role.PairG1(i)    => new J.Role.PairG1(i.toLong)
+      case S.Role.PairG2(i)    => new J.Role.PairG2(i.toLong)
+      case S.Role.Path         => new J.Role.Path()
+      case S.Role.Segment      => new J.Role.Segment()
+      case S.Role.Spread       => new J.Role.Spread()
     }
   }
 
@@ -1562,8 +1561,9 @@ object Errors {
   /** A canonical JSON renderer's refusal. */
   def renderError(e: xyz.kd5ujc.core.canonical.CanonicalJson.RenderError): xyz.kd5ujc.dilf4s.error.RenderError =
     e match {
-      case xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.Canonical(c) => new xyz.kd5ujc.dilf4s.error.RenderError.Canonical(canonicalError(c))
-      case xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.TooLarge(l)  => new xyz.kd5ujc.dilf4s.error.RenderError.TooLarge(l)
+      case xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.Canonical(c) =>
+        new xyz.kd5ujc.dilf4s.error.RenderError.Canonical(canonicalError(c))
+      case xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.TooLarge(l) => new xyz.kd5ujc.dilf4s.error.RenderError.TooLarge(l)
     }
 
   private def jlvmMalformed(r: xyz.kd5ujc.jlvm.JlvmError.MalformedReason): xyz.kd5ujc.dilf4s.error.JlvmError.MalformedReason = {
@@ -1605,13 +1605,14 @@ object Errors {
     import xyz.kd5ujc.jlvm.JlvmError.{TypeReason => S}
     import xyz.kd5ujc.dilf4s.error.JlvmError.{TypeReason => J}
     r match {
-      case S.Expected(expected, actual, role) => new J.Expected(java.util.List.of(expected.map(valueKind)*), valueKind(actual), jlvmRole(role))
-      case S.Ordering(left, right)            => new J.Ordering(valueKind(left), valueKind(right))
-      case S.Length(actual)                   => new J.Length(valueKind(actual))
-      case S.TextRendering(actual)            => new J.TextRendering(valueKind(actual))
-      case S.Membership(needle, haystack)     => new J.Membership(valueKind(needle), valueKind(haystack))
-      case S.ResultText(cause)                => new J.ResultText(canonicalError(cause))
-      case S.Entry                            => new J.Entry()
+      case S.Expected(expected, actual, role) =>
+        new J.Expected(java.util.List.of(expected.map(valueKind)*), valueKind(actual), jlvmRole(role))
+      case S.Ordering(left, right)        => new J.Ordering(valueKind(left), valueKind(right))
+      case S.Length(actual)               => new J.Length(valueKind(actual))
+      case S.TextRendering(actual)        => new J.TextRendering(valueKind(actual))
+      case S.Membership(needle, haystack) => new J.Membership(valueKind(needle), valueKind(haystack))
+      case S.ResultText(cause)            => new J.ResultText(canonicalError(cause))
+      case S.Entry                        => new J.Entry()
     }
   }
 
@@ -1646,14 +1647,14 @@ object Errors {
     import xyz.kd5ujc.jlvm.JlvmError.{CryptoReason => S}
     import xyz.kd5ujc.dilf4s.error.JlvmError.{CryptoReason => J}
     r match {
-      case S.Refused(cause, role)            => new J.Refused(jlvmRole(role), cryptoCause(cause))
-      case S.Unavailable                     => new J.Unavailable()
-      case S.NoRecoveredKey                  => new J.NoRecoveredKey()
+      case S.Refused(cause, role)              => new J.Refused(jlvmRole(role), cryptoCause(cause))
+      case S.Unavailable                       => new J.Unavailable()
+      case S.NoRecoveredKey                    => new J.NoRecoveredKey()
       case S.ByteWidth(role, expected, actual) => new J.ByteWidth(jlvmRole(role), expected, actual)
-      case S.PairCount(max, actual)          => new J.PairCount(max.toLong, actual.toLong)
-      case S.PairWidth(index, actual)        => new J.PairWidth(index.toLong, actual.toLong)
-      case S.TreeSize(head)                  => new J.TreeSize(treeHead(head))
-      case S.TreeHead(head)                  => new J.TreeHead(treeHead(head))
+      case S.PairCount(max, actual)            => new J.PairCount(max.toLong, actual.toLong)
+      case S.PairWidth(index, actual)          => new J.PairWidth(index.toLong, actual.toLong)
+      case S.TreeSize(head)                    => new J.TreeSize(treeHead(head))
+      case S.TreeHead(head)                    => new J.TreeHead(treeHead(head))
     }
   }
 
@@ -1661,9 +1662,9 @@ object Errors {
     import xyz.kd5ujc.jlvm.JlvmError.{Construct => S}
     import xyz.kd5ujc.dilf4s.error.JlvmError.{Construct => J}
     c match {
-      case S.Operation(op)  => new J.Operation(jlvmOp(op))
-      case S.ArrayLiteral   => new J.ArrayLiteral()
-      case S.ObjectLiteral  => new J.ObjectLiteral()
+      case S.Operation(op) => new J.Operation(jlvmOp(op))
+      case S.ArrayLiteral  => new J.ArrayLiteral()
+      case S.ObjectLiteral => new J.ObjectLiteral()
     }
   }
 
@@ -1671,18 +1672,18 @@ object Errors {
     import xyz.kd5ujc.jlvm.JlvmError.{LimitReason => S}
     import xyz.kd5ujc.dilf4s.error.JlvmError.{LimitReason => J}
     r match {
-      case S.NumberBits(op, max)        => new J.NumberBits(jlvmOp(op), max.toLong)
-      case S.ValueWeight(at, max)       => new J.ValueWeight(construct(at), max)
-      case S.Canonical(at, cause)       => new J.Canonical(construct(at), canonicalError(cause))
-      case S.ValueEncoding(op, max)     => new J.ValueEncoding(jlvmOp(op), max)
-      case S.NegativeGas(_)             => new J.NegativeGas()
-      case S.GasRange(requested, max)   => new J.GasRange(xyz.kd5ujc.jlvm.JlvmError.bitLength(requested), max)
-      case S.SurfaceDepth(actual, max)  => new J.SurfaceDepth(actual.toLong, max.toLong)
-      case S.ProgramSize(max)           => new J.ProgramSize(max)
-      case S.ProgramDepth(max)          => new J.ProgramDepth(max.toLong)
-      case S.CanonicalDepth(max)        => new J.CanonicalDepth(max)
-      case S.CanonicalWeight(max)       => new J.CanonicalWeight(max)
-      case S.ProgramEncoding(max)       => new J.ProgramEncoding(max)
+      case S.NumberBits(op, max)       => new J.NumberBits(jlvmOp(op), max.toLong)
+      case S.ValueWeight(at, max)      => new J.ValueWeight(construct(at), max)
+      case S.Canonical(at, cause)      => new J.Canonical(construct(at), canonicalError(cause))
+      case S.ValueEncoding(op, max)    => new J.ValueEncoding(jlvmOp(op), max)
+      case S.NegativeGas(_)            => new J.NegativeGas()
+      case S.GasRange(requested, max)  => new J.GasRange(xyz.kd5ujc.jlvm.JlvmError.bitLength(requested), max)
+      case S.SurfaceDepth(actual, max) => new J.SurfaceDepth(actual.toLong, max.toLong)
+      case S.ProgramSize(max)          => new J.ProgramSize(max)
+      case S.ProgramDepth(max)         => new J.ProgramDepth(max.toLong)
+      case S.CanonicalDepth(max)       => new J.CanonicalDepth(max)
+      case S.CanonicalWeight(max)      => new J.CanonicalWeight(max)
+      case S.ProgramEncoding(max)      => new J.ProgramEncoding(max)
     }
   }
 }

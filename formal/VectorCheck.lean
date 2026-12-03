@@ -80,10 +80,14 @@ def render : Except Fault Value → String
     | (k, some op) => s!"error:{k}:{op}"
     | (k, none) => s!"error:{k}"
 
+/-- A row's outcome, compared by its value, or by its error's kind and `op`: the error's typed reason is not modelled
+here (`docs/guides/parity.md`). -/
 def expected (o : Json) : String :=
   match str? (field o "cbor") with
   | some h => "cbor:" ++ h
-  | none => match str? (field o "error"), str? (field o "op") with
+  | none =>
+    let e := (field o "error").getD Json.null
+    match str? (field e "kind"), str? (field e "op") with
     | some k, some op => s!"error:{k}:{op}"
     | some k, none => s!"error:{k}"
     | none, _ => "?"
@@ -151,7 +155,7 @@ def checkJlvm (path : String) : IO Bool := do
     let program := (str? (field c "program")).getD ""
     if inScope program c then
       inScopeCount := inScopeCount + 1
-      let kind := str? ((field c "outcome").bind (field · "error"))
+      let kind := str? (((field c "outcome").bind (field · "error")).bind (field · "kind"))
       if kind.isSome then errors := errors + 1
       if kind = some "OutOfGas" then outOfGas := outOfGas + 1
       let want := expectedWarnings c |>.map fun warnings =>
@@ -163,9 +167,9 @@ def checkJlvm (path : String) : IO Bool := do
       | _, _ => failures := failures.push s!"{(str? (field c "name")).getD "?"}: unreadable case or warnings"
   IO.println s!"jlvm_v1.json: {cases.length} cases, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  let counts := [("corpus", cases.length, 3435), ("in scope", inScopeCount, 865),
-    ("excluded", cases.length - inScopeCount, 2570), ("values", inScopeCount - errors, 468),
-    ("errors", errors, 397), ("OutOfGas", outOfGas, 10)]
+  let counts := [("corpus", cases.length, 3468), ("in scope", inScopeCount, 873),
+    ("excluded", cases.length - inScopeCount, 2595), ("values", inScopeCount - errors, 468),
+    ("errors", errors, 405), ("OutOfGas", outOfGas, 10)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   pure (failures.isEmpty && counts.all (fun (_, got, want) => got == want))

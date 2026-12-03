@@ -8,12 +8,12 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
 import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, NotJson, Preview}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, DecodeFailure, DecodeReason, NotJson, Preview, WireProjection}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.codec_errors.PathSegment
-import xyz.kd5ujc.models.{jlvm_vectors => vectorModel, zk_jlvm => zkModel}
+import xyz.kd5ujc.models.{jlvm_errors => views, zk_jlvm => zkModel}
 import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
 import io.circe.syntax._
@@ -51,10 +51,18 @@ object JlvmVectors {
 
   /**
    * The metakit-derived cases, then the example contracts' (ContractVectorCases), then metakit's out-of-gas cases at
-   * their own gas limits, then the per-operation coverage (OpCoverageCases).
+   * their own gas limits, then the per-operation coverage (OpCoverageCases), the warnings', and one case for each typed
+   * reason no other case reaches.
    */
   val files: List[String] =
-    List("jlvm_cases.json", "jlvm_contract_cases.json", "jlvm_gas_cases.json", "jlvm_op_cases.json", "jlvm_warning_cases.json")
+    List(
+      "jlvm_cases.json",
+      "jlvm_contract_cases.json",
+      "jlvm_gas_cases.json",
+      "jlvm_op_cases.json",
+      "jlvm_warning_cases.json",
+      "jlvm_reason_cases.json"
+    )
 
   private def read(name: String): IO[Inputs] =
     Resource
@@ -93,10 +101,7 @@ object JlvmVectors {
 
   private def outcome(o: Outcome): Json =
     o.result.fold(
-      e =>
-        Json.fromFields(
-          List("error" -> e.kind.wire.asJson) ++ e.site.map(s => "op" -> s.wire.asJson) ++ cause(e).map("cause" -> _)
-        ),
+      e => Json.obj("error" -> wire(e)),
       v =>
         Json
           .obj("cbor" -> xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v).toHex.asJson)
@@ -128,34 +133,11 @@ object JlvmVectors {
       case Left(other) => Left(other).fixtureAt("a value's JSON surface")
     }
 
-  /** A Crypto error's cause as the vectors record it: `{family: kind}`, the family's name in lower camel case. */
-  def cause(e: JlvmError): Option[Json] = causeValue(e).map(causeJson)
+  /** An error as the vectors record it: its whole wire view (jlvm-errors.cddl), every field of which is normative. */
+  def view(e: JlvmError): views.JlvmError = WireProjection[JlvmError, views.JlvmError].wire(e)
 
-  def causeValue(e: JlvmError): Option[vectorModel.JlvmCause] = e.cause.map {
-    case CryptoCause.Signing(x)        => vectorModel.JlvmSigningCause(x.kind)
-    case CryptoCause.Sigma(x)          => vectorModel.JlvmSigmaCause(x.kind)
-    case CryptoCause.Zk(x)             => vectorModel.JlvmZkCause(x.kind)
-    case CryptoCause.Groth16(x)        => vectorModel.JlvmGroth16Cause(x.kind)
-    case CryptoCause.Vrf(x)            => vectorModel.JlvmVrfCause(x.kind)
-    case CryptoCause.Hash(x)           => vectorModel.JlvmHashCause(x.kind)
-    case CryptoCause.Merkle(x)         => vectorModel.JlvmMerkleCause(x.kind)
-    case CryptoCause.Trie(x)           => vectorModel.JlvmTrieCause(x.kind)
-    case CryptoCause.Poseidon(x)       => vectorModel.JlvmPoseidonCause(x.kind)
-    case CryptoCause.PoseidonMerkle(x) => vectorModel.JlvmPoseidonMerkleCause(x.kind)
-  }
-
-  def causeJson(c: vectorModel.JlvmCause): Json = c match {
-    case vectorModel.JlvmSigningCause(kind)        => Json.obj("signing" -> kind.wire.asJson)
-    case vectorModel.JlvmSigmaCause(kind)          => Json.obj("sigma" -> kind.wire.asJson)
-    case vectorModel.JlvmZkCause(kind)             => Json.obj("zk" -> kind.wire.asJson)
-    case vectorModel.JlvmGroth16Cause(kind)        => Json.obj("groth16" -> kind.wire.asJson)
-    case vectorModel.JlvmVrfCause(kind)            => Json.obj("vrf" -> kind.wire.asJson)
-    case vectorModel.JlvmHashCause(kind)           => Json.obj("hash" -> kind.wire.asJson)
-    case vectorModel.JlvmMerkleCause(kind)         => Json.obj("merkle" -> kind.wire.asJson)
-    case vectorModel.JlvmTrieCause(kind)           => Json.obj("trie" -> kind.wire.asJson)
-    case vectorModel.JlvmPoseidonCause(kind)       => Json.obj("poseidon" -> kind.wire.asJson)
-    case vectorModel.JlvmPoseidonMerkleCause(kind) => Json.obj("poseidonMerkle" -> kind.wire.asJson)
-  }
+  /** An error's view as JSON, through its generated codec. */
+  def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
   /** What an SP1 statement commits of an error (zk-jlvm.md section 2): its kind, its op, its cause's family and kind. */
   def committed(e: JlvmError): zkModel.ZkJlvmError =
@@ -242,11 +224,19 @@ object JlvmVectors {
       nulls.wrap(surface("""{"jlvm": 1, "expr": {"arr": [{"var": "a..b"}, {"arr": "$"}]}}""")),
       "a program too large by its size, 140,000 shared nulls, is Limit" -> nulls.wrap(surface("""{"jlvm": 1, "expr": {"arr": "$"}}""")),
       "a program of shared parts reads as itself" ->
-      BuiltValues.of(surface("""{"op": "+", "args": []}""")).copies(3).wrap(surface("""{"jlvm": 1, "expr": {"arr": "$"}}"""))
+      BuiltValues.of(surface("""{"op": "+", "args": []}""")).copies(3).wrap(surface("""{"jlvm": 1, "expr": {"arr": "$"}}""")),
+      "a spread of an operation that does not spread is Malformed SpreadUnsupported" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"spread": "!", "arg": {"var": "a"}}}""")),
+      "a spread given an argument list is Malformed SpreadArgumentList" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"spread": "+", "arg": {"arr": []}}}""")),
+      "a null var default reads as none: the canonical form drops null" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"var": "a", "default": null}}""")),
+      "a var default 254 arrays deep is Limit SurfaceDepth: the surface quotes it a level deeper than the canonical form" ->
+      BuiltValues.of(surface("1")).wrap(surface("""["$"]"""), 254).wrap(surface("""{"jlvm": 1, "expr": {"var": "a", "default": "$"}}"""))
     )
   }
 
-  /** Each decoding row: its form, and the program it reads as (its canonical CBOR) or the error kind it is refused with. */
+  /** Each decoding row: its form, and the program it reads as (its canonical CBOR) or the whole error it is refused with. */
   def decodings: List[Json] =
     decodingForms.map {
       case (name, b) =>
@@ -254,7 +244,7 @@ object JlvmVectors {
         val outcome = Parser
           .fromCanonical(form)
           .fold(
-            e => Json.obj("error" -> e.kind.wire.asJson),
+            e => Json.obj("error" -> wire(e)),
             p => Json.obj("cbor" -> Parser.encode(p).map(_.toHex).fixture.asJson)
           )
         Json.obj(
@@ -298,7 +288,7 @@ object JlvmVectors {
 
 object JlvmVectorGen extends IOApp {
   def run(args: List[String]): IO[ExitCode] =
-    (Jlvm.load[IO], JlvmVectors.inputs).flatMapN { (jlvm, in) =>
+    (Jlvm.reference[IO], JlvmVectors.inputs).flatMapN { (jlvm, in) =>
       IO.blocking(Files.write(JlvmVectors.path, JlvmVectors.render(jlvm, in).getBytes(UTF_8))) >>
       IO.blocking(Files.write(JlvmVectors.parseRefusalsPath, JlvmVectors.renderParseRefusals(in).getBytes(UTF_8)))
     }
@@ -318,7 +308,7 @@ object GasCase {
 object JlvmVectorsSuite extends IOSuite {
 
   type Res = (Jlvm, JlvmVectors.Inputs)
-  def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.load[IO], JlvmVectors.inputs).tupled)
+  def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], JlvmVectors.inputs).tupled)
 
   test("warning cases pin exact contents, order, deduplication, truncation and the cap") {
     case (jlvm, in) =>
@@ -345,7 +335,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3435, in.cases.size))
+        }.and(expect.same(3468, in.cases.size))
       }
   }
 
@@ -386,10 +376,30 @@ object JlvmVectorsSuite extends IOSuite {
       }
   }
 
+  test("the production evaluator, with gnark's BN254 engine, gives every row but one: gnark's own refusal of an off-curve point") {
+    case (jlvm, in) =>
+      import xyz.kd5ujc.crypto.zk.ZkError
+      val name = "metakit zk_opcode vector 289"
+      val backend = ZkError.InvalidPoint(ZkError.PointReason.Backend(ZkError.Operation.Pairing, 4, 192L))
+      Jlvm.load[IO].map { gnark =>
+        val differing = in.cases.flatMap { c =>
+          val (reference, production) = (JlvmVectors.run(jlvm, c), JlvmVectors.run(gnark, c))
+          Option.when(reference != production)(c.name -> (reference, production))
+        }.toMap
+        val expected = differing.get(name).map {
+          case (reference, _) =>
+            reference.copy(result = Left(JlvmError.Crypto(Op.Bn254Pairing, CryptoReason.Refused(CryptoCause.Zk(backend), Role.Pairing))))
+        }
+        expect
+          .same(Set(name), differing.keySet)
+          .and(expect.same(expected, differing.get(name).map(_._2)))
+      }
+  }
+
   test("committed program parse refusals name exactly the reference's excluded cases") {
     case (_, in) =>
       IO.blocking(new String(Files.readAllBytes(JlvmVectors.parseRefusalsPath), UTF_8)).map { committed =>
-        expect.same(67L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
+        expect.same(74L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
       }
   }
 

@@ -689,7 +689,7 @@ public sealed interface JlvmError
   }
 
   /** The argument, or part of one, an error is about (the schema's {@code jlvm-role}). */
-  sealed interface Role permits Role.Argument, Role.Key, Role.Keys, Role.Mode, Role.Entries, Role.Prefix, Role.From, Role.Until, Role.Root, Role.Leaf, Role.Rfc6962Leaf, Role.Head, Role.HeadRoot, Role.Index, Role.Siblings, Role.Depth, Role.Vkey, Role.PublicValues, Role.Proof, Role.PublicKey, Role.Alpha, Role.A, Role.B, Role.Point, Role.Scalar, Role.Sum, Role.Pairing, Role.Input, Role.Sibling, Role.Pair, Role.PairG1, Role.PairG2, Role.Path, Role.Segment, Role.Spread {
+  sealed interface Role permits Role.Argument, Role.Key, Role.Keys, Role.Mode, Role.Entries, Role.Prefix, Role.From, Role.Until, Role.Root, Role.Leaf, Role.Rfc6962Leaf, Role.HeadRoot, Role.Index, Role.Siblings, Role.Depth, Role.Vkey, Role.PublicValues, Role.Proof, Role.PublicKey, Role.Alpha, Role.A, Role.B, Role.Point, Role.Scalar, Role.Sum, Role.Pairing, Role.Input, Role.Sibling, Role.Pair, Role.PairG1, Role.PairG2, Role.Path, Role.Segment, Role.Spread {
     /** An argument. */
     record Argument() implements Role {}
 
@@ -722,13 +722,6 @@ public sealed interface JlvmError
 
     /** An RFC 6962 leaf. */
     record Rfc6962Leaf() implements Role {}
-
-    /**
-     * A tree head.
-     *
-     * @param head which
-     */
-    record Head(TreeHead head) implements Role {}
 
     /**
      * A tree head's root.

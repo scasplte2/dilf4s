@@ -7,8 +7,9 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, Preview}
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.jlvm.{JlvmErrorKind, JlvmVectors, Op, Site, wire}
-import xyz.kd5ujc.models.jlvm_vectors.JlvmCause
+import xyz.kd5ujc.jlvm.Site
+import xyz.kd5ujc.models.{jlvm_errors => views}
+import xyz.kd5ujc.test.fixtureAt
 
 import io.circe.syntax._
 import io.circe.{ACursor, HCursor, Json}
@@ -21,9 +22,6 @@ enum WireError {
   case InvalidUtf8(cause: Throwable)
   case SourceChoice(name: String, program: Boolean, form: Boolean)
   case Keys(required: Set[String], optional: Set[String], actual: Set[String])
-  case CauseCardinality(actual: Int)
-  case UnknownErrorKind(input: Preview)
-  case UnknownSite(input: Preview)
   case Canonical(cause: CanonicalError)
   case Decode(cause: DecodeFailure)
 }
@@ -158,18 +156,17 @@ object FuzzCase {
 /**
  * What a runner reports for one case: exactly the fields the vectors pin (docs/specs/jlvm.md section 3), and the ones
  * as normative that they leave out. `program` is the canonical CBOR of the program the text parsed to (or the form
- * decoded to), which is its identity (section 1); `outcome` is a value's canonical CBOR, or an error's kind, its `op`
- * for the kinds that carry one and a `Crypto` error's `cause`; `available` is an `OutOfGas` error's limit; `gasUsed`;
- * and `warnings`, each warning's path preview by its two normative fields (conformance.md section 8), in the order
- * recorded. The vectors pin the warning kinds and complete previews. Messages and `OutOfGas.required` are informative and never reported.
+ * decoded to), which is its identity (section 1); `outcome` is a value's canonical CBOR, or the whole typed error
+ * (jlvm-errors.cddl), as the vectors record it; `gasUsed`; and `warnings`, each warning's path preview by its two
+ * normative fields (conformance.md section 8), in the order recorded. The vectors pin the warning kinds and complete
+ * previews. Messages and `OutOfGas.required` are informative and never reported.
  */
 final case class Record(
-  name:      String,
-  program:   Option[String],
-  outcome:   Record.Outcome,
-  available: Option[Long],
-  gasUsed:   Long,
-  warnings:  Vector[(String, Long)]
+  name:     String,
+  program:  Option[String],
+  outcome:  Record.Outcome,
+  gasUsed:  Long,
+  warnings: Vector[(String, Long)]
 )
 
 object Record {
@@ -177,21 +174,40 @@ object Record {
   enum Outcome {
     case Value(cbor: ByteVector)
 
-    /** `cause` is the family, in lower camel case (`poseidonMerkle`), and that family's kind. */
-    case Error(kind: JlvmErrorKind, op: Option[Site], cause: Option[JlvmCause])
+    /** The whole error, every field of which is normative. */
+    case Error(error: views.JlvmError)
   }
 
   def outcomeJson(o: Outcome): Json = o match {
     case Outcome.Value(cbor) => Json.obj("cbor" -> cbor.toHex.asJson)
-    case Outcome.Error(kind, op, cause) =>
-      Json.fromFields(
-        List("error" -> kind.wire.asJson) ++ op.map(s => "op" -> s.wire.asJson) ++ cause.map(c => "cause" -> JlvmVectors.causeJson(c))
-      )
+    case Outcome.Error(e)    => Json.obj("error" -> errorJson(e))
+  }
+
+  /** A view the codec cannot encode is a broken projection, never an outcome. */
+  private def errorJson(e: views.JlvmError): Json =
+    views.JlvmError.codec.encode(e).flatMap(CanonicalCirce.toCirce).fixtureAt("an error's wire view")
+
+  /** An error's `op`: present exactly for the kinds that carry a site. */
+  def site(e: views.JlvmError): Option[Site] = e match {
+    case views.JlvmError.Type(op, _)       => Some(op)
+    case views.JlvmError.Arity(op, _, _)   => Some(op)
+    case views.JlvmError.Arithmetic(op, _) => Some(op)
+    case views.JlvmError.Domain(op, _)     => Some(op)
+    case views.JlvmError.Crypto(op, _, _)  => Some(op)
+    case _: views.JlvmError.Malformed      => None
+    case _: views.JlvmError.Limit          => None
+    case _: views.JlvmError.OutOfGas       => None
+  }
+
+  /** An `OutOfGas` error's limit. */
+  def available(o: Outcome): Option[Long] = o match {
+    case Outcome.Error(views.JlvmError.OutOfGas(limit)) => Some(limit)
+    case _                                              => None
   }
 
   def json(r: Record): Json =
     Json.fromFields(
-      List("name" -> r.name.asJson) ++ r.program.map("program" -> _.asJson) ++ r.available.map("available" -> _.asJson) ++ List(
+      List("name" -> r.name.asJson) ++ r.program.map("program" -> _.asJson) ++ List(
         "outcome"  -> outcomeJson(r.outcome),
         "gasUsed"  -> r.gasUsed.asJson,
         "warnings" -> r.warnings.map { case (h, l) => Json.arr(h.asJson, l.asJson) }.asJson
@@ -213,29 +229,11 @@ object Record {
       .success
       .fold {
         for {
-          _ <- exactly(c, Set("error"), Set("op", "cause"))
-          kind <- c
-            .get[String]("error")
-            .leftMap(WireError.Json(_))
-            .flatMap(s => JlvmErrorKind.fromWire(s).toRight(WireError.UnknownErrorKind(Preview.of(s))))
-          op <- c
-            .get[Option[String]]("op")
-            .leftMap(WireError.Json(_))
-            .flatMap(_.traverse {
-              case "var" => Right(Site.Var)
-              case s     => Op.fromWire(s).toRight(WireError.UnknownSite(Preview.of(s)))
-            })
-          cause <- c.get[Option[Map[String, String]]]("cause").leftMap(WireError.Json(_)).flatMap {
-            case None => Right(None)
-            case Some(m) if m.sizeIs == 1 =>
-              CanonicalCirce
-                .fromCirce(Json.fromFields(m.toVector.map { case (f, k) => f -> k.asJson }))
-                .leftMap(WireError.Canonical(_))
-                .flatMap(JlvmCause.codec.decoder.decode(_).leftMap(WireError.Decode(_)))
-                .map(Some(_))
-            case Some(m) => Left(WireError.CauseCardinality(m.size))
-          }
-        } yield Outcome.Error(kind, op, cause)
+          _     <- exactly(c, Set("error"), Set.empty)
+          json  <- c.get[Json]("error").leftMap(WireError.Json(_))
+          value <- CanonicalCirce.fromCirce(json).leftMap(WireError.Canonical(_))
+          error <- views.JlvmError.codec.decoder.decode(value).leftMap(WireError.Decode(_))
+        } yield Outcome.Error(error)
       }(v =>
         exactly(c, Set("cbor"), Set.empty) *> v.as[String].leftMap(WireError.Json(_)).flatMap { hex =>
           WireError
@@ -248,14 +246,13 @@ object Record {
     io.circe.parser.parse(line).leftMap(WireError.Json(_)).flatMap { j =>
       val c = j.hcursor
       for {
-        _           <- exactly(c, Set("name", "outcome", "gasUsed", "warnings"), Set("program", "available"))
+        _           <- exactly(c, Set("name", "outcome", "gasUsed", "warnings"), Set("program"))
         name        <- c.get[String]("name").leftMap(WireError.Json(_))
         program     <- c.get[Option[String]]("program").leftMap(WireError.Json(_))
         outcomeJson <- c.get[Json]("outcome").leftMap(WireError.Json(_))
         outcome     <- readOutcome(outcomeJson.hcursor)
-        available   <- c.get[Option[Long]]("available").leftMap(WireError.Json(_))
         gas         <- c.get[Long]("gasUsed").leftMap(WireError.Json(_))
         warnings    <- c.get[Vector[(String, Long)]]("warnings").leftMap(WireError.Json(_))
-      } yield Record(name, program, outcome, available, gas, warnings)
+      } yield Record(name, program, outcome, gas, warnings)
     }
 }

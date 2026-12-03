@@ -1,0 +1,170 @@
+{
+  "source": "Purpose-built reason conformance cases: one row for each typed reason (jlvm-errors.cddl) that no other case reaches.",
+  "cases": [
+    {
+      "name": "reason: object given other than an object is Malformed ObjectShape",
+      "program": "{\"object\":1}",
+      "data": "null"
+    },
+    {
+      "name": "reason: var given three arguments is Malformed VarArguments",
+      "program": "{\"var\":[\"a\",1,2]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: an unquoted array var default is Malformed UnquotedDefault",
+      "program": "{\"var\":[\"a\",[1]]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a plain path naming a let binding is Malformed BindingShadow",
+      "program": "{\"let\":[[[\"x\",1]],{\"var\":\"x\"}]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a let name holding a dot is Malformed BindingName",
+      "program": "{\"let\":[[[\"a.b\",1]],1]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a let binding that is not a pair is Malformed BindingShape",
+      "program": "{\"let\":[[1],1]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a let binding a name twice is Malformed DuplicateBinding",
+      "program": "{\"let\":[[[\"x\",1],[\"x\",2]],1]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a key naming no operation is Malformed UnknownOperation",
+      "program": "{\"nope\":1}",
+      "data": "null"
+    },
+    {
+      "name": "reason: cat of a third is Arithmetic NonTerminatingDecimal",
+      "program": "{\"cat\":[{\"/\":[1,3]}]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: merkle_verify with an unknown profile is Domain MerkleProfile",
+      "program": "{\"merkle_verify\":[{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"0x00\",\"0x\",\"sha1\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_verify with a mode of the wrong shape is Domain TrieModeShape",
+      "program": "{\"trie_verify\":[{\"literal\":{\"x\":1}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x01\",null,\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_verify with a zero fixed width is Domain TrieMode FixedWidth",
+      "program": "{\"trie_verify\":[{\"literal\":{\"fixed\":0}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x01\",null,\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_verify with a variable limit past the maximum is Domain TrieMode VariableWidth",
+      "program": "{\"trie_verify\":[{\"literal\":{\"variable\":70000}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x01\",null,\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: bn254_pairing with 65 pairs is Crypto PairCount",
+      "program": "{\"bn254_pairing\":[{\"var\":\"p\"}]}",
+      "data": "{\"p\":[[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2]]}"
+    },
+    {
+      "name": "reason: bn254_pairing with a pair of one is Crypto PairWidth",
+      "program": "{\"bn254_pairing\":[[[1]]]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: merkle_consistency_verify with a negative old size is Crypto TreeSize",
+      "program": "{\"merkle_consistency_verify\":[{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":-1},{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_range_verify with an entry of one element is Type Entry",
+      "program": "{\"trie_range_verify\":[{\"literal\":{\"fixed\":1}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x00\",null,[[\"0x01\"]],\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a result nested past the canonical depth is Limit Canonical",
+      "program": "{\"reduce\":[{\"var\":\"xs\"},{\"merge\":[[{\"var\":\"accumulator\"}]]},[]]}",
+      "data": "{\"xs\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"
+    },
+    {
+      "name": "reason: trie_verify with a mode that is not a map is Type, role Mode",
+      "program": "{\"trie_verify\":[1,\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x01\",null,\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_prefix_verify with entries that are not an array is Type, role Entries",
+      "program": "{\"trie_prefix_verify\":[{\"literal\":{\"fixed\":1}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x\",1,\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_prefix_verify with a prefix that is not bytes is Type, role Prefix",
+      "program": "{\"trie_prefix_verify\":[{\"literal\":{\"fixed\":1}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",1,[],\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_range_verify with a lower bound that is not bytes is Type, role From",
+      "program": "{\"trie_range_verify\":[{\"literal\":{\"fixed\":1}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",1,null,[],\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: trie_range_verify with an upper bound that is not bytes is Type, role Until",
+      "program": "{\"trie_range_verify\":[{\"literal\":{\"fixed\":1}},\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"0x00\",1,[],\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: pmt_verify with a root that is not a field element is Type, role Root",
+      "program": "{\"pmt_verify\":[true,\"0x00\",0,[],0]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: merkle_verify rfc6962 with a leaf that is not bytes is Type, role Rfc6962Leaf",
+      "program": "{\"merkle_verify\":[{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},1,\"0x\",\"rfc6962\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: groth16_verify with public values that are not bytes is Type, role PublicValues",
+      "program": "{\"groth16_verify\":[\"0x0000000000000000000000000000000000000000000000000000000000000000\",1,\"0x\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: ecvrf_verify with an alpha that is not bytes is Type, role Alpha",
+      "program": "{\"ecvrf_verify\":[\"0x0000000000000000000000000000000000000000000000000000000000000000\",1,\"0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: bn254_add with a second point that is not bytes is Type, role B",
+      "program": "{\"bn254_add\":[\"0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\",1]}",
+      "data": "null"
+    },
+    {
+      "name": "reason: a spread of a value that is not an array is Type, role Spread",
+      "program": "{\"+\":{\"var\":\"x\"}}",
+      "data": "{\"x\":1}"
+    },
+    {
+      "name": "reason: an object literal nested past the canonical depth is Limit Canonical at the object literal",
+      "program": "{\"reduce\":[{\"var\":\"xs\"},{\"object\":{\"a\":{\"var\":\"accumulator\"}}},null]}",
+      "data": "{\"xs\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"
+    },
+    {
+      "name": "reason: a var path naming an empty binding is Malformed EmptyBindingName",
+      "program": "{\"var\":\"$.x\"}",
+      "data": "null"
+    },
+    {
+      "name": "reason: an array headed by an operation's name is Malformed ArrayCall Operation",
+      "program": "[\"+\",1,2]",
+      "data": "null"
+    },
+    {
+      "name": "reason: an array headed by a removed operation's name is Malformed ArrayCall Removed",
+      "program": "[\"mpt_verify\",1]",
+      "data": "null"
+    }
+  ]
+}

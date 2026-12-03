@@ -3575,6 +3575,25 @@ func (e JlvmMalformedReasonUnsupportedOperation) Error() string {
 	return fmt.Sprintf("UnsupportedOperation (op: %v, form: %v)", e.Op, e.Form)
 }
 
+// An operation's deduplicating index found inconsistent: an implementation's own fault, unreachable from any input, so
+// no vector records one (the Rust SDK's radix index, which its lints keep fallible).
+type JlvmMalformedReasonIndexFault struct {
+	// The operation.
+	Op jlvm.JlvmOp
+}
+
+// Kind is JlvmMalformedReasonKindIndexFault.
+func (JlvmMalformedReasonIndexFault) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindIndexFault
+}
+
+func (JlvmMalformedReasonIndexFault) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonIndexFault) Error() string {
+	return fmt.Sprintf("IndexFault (op: %v)", e.Op)
+}
+
 // An array whose first element reads as a call.
 type JlvmMalformedReasonArrayCall struct {
 	// The name it starts with.
@@ -3871,6 +3890,16 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 			return core.Value{}, err
 		}
 		return inner.Record(core.Req("kind", f0), core.Req("op", f1), core.Req("form", f2))
+	case JlvmMalformedReasonIndexFault:
+		f0, err := core.EncodeLiteralText("IndexFault", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := jlvm.EncodeJlvmOp(e.Op, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("op", f1))
 	case JlvmMalformedReasonArrayCall:
 		f0, err := core.EncodeLiteralText("ArrayCall", inner)
 		if err != nil {
@@ -3907,7 +3936,7 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 
 // DecodeJlvmMalformedReason is the JlvmMalformedReason that v is, by its "kind" first.
 func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
-	i, err := core.KindOf(v, []string{"Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "ArrayCall", "RemovedOperation", "UnknownOperation"})
+	i, err := core.KindOf(v, []string{"Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"})
 	if err != nil {
 		return nil, err
 	}
@@ -4136,6 +4165,16 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		}
 		return JlvmMalformedReasonUnsupportedOperation{Op: f0, Form: f1}, nil
 	case 25:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.DecodeJlvmOp)
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonIndexFault{Op: f0}, nil
+	case 26:
 		f, err := core.RecordFields(v, "kind", "call")
 		if err != nil {
 			return nil, err
@@ -4145,7 +4184,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonArrayCall{Call: f0}, nil
-	case 26:
+	case 27:
 		f, err := core.RecordFields(v, "kind", "op")
 		if err != nil {
 			return nil, err
@@ -4246,6 +4285,9 @@ const JlvmMalformedReasonKindUnboundBinding JlvmMalformedReasonKind = "UnboundBi
 // JlvmMalformedReasonKindUnsupportedOperation is the text "UnsupportedOperation".
 const JlvmMalformedReasonKindUnsupportedOperation JlvmMalformedReasonKind = "UnsupportedOperation"
 
+// JlvmMalformedReasonKindIndexFault is the text "IndexFault".
+const JlvmMalformedReasonKindIndexFault JlvmMalformedReasonKind = "IndexFault"
+
 // JlvmMalformedReasonKindArrayCall is the text "ArrayCall".
 const JlvmMalformedReasonKindArrayCall JlvmMalformedReasonKind = "ArrayCall"
 
@@ -4258,7 +4300,7 @@ const JlvmMalformedReasonKindUnknownOperation JlvmMalformedReasonKind = "Unknown
 // Valid reports whether x is a member of JlvmMalformedReasonKind.
 func (x JlvmMalformedReasonKind) Valid() bool {
 	switch x {
-	case JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation:
+	case JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation:
 		return true
 	}
 	return false
@@ -4266,7 +4308,7 @@ func (x JlvmMalformedReasonKind) Valid() bool {
 
 // AllJlvmMalformedReasonKind is every member of JlvmMalformedReasonKind, in schema order: a fresh slice.
 func AllJlvmMalformedReasonKind() []JlvmMalformedReasonKind {
-	return []JlvmMalformedReasonKind{JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation}
+	return []JlvmMalformedReasonKind{JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation}
 }
 
 // EncodeJlvmMalformedReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -4675,24 +4717,6 @@ func (JlvmRoleRfc6962Leaf) isJlvmRole() {}
 // Error is the kind and its fields.
 func (JlvmRoleRfc6962Leaf) Error() string {
 	return "Rfc6962Leaf"
-}
-
-// A Merkle tree head.
-type JlvmRoleHead struct {
-	// Which head.
-	Head JlvmTreeHead
-}
-
-// Kind is JlvmRoleKindHead.
-func (JlvmRoleHead) Kind() JlvmRoleKind {
-	return JlvmRoleKindHead
-}
-
-func (JlvmRoleHead) isJlvmRole() {}
-
-// Error is the kind and its fields.
-func (e JlvmRoleHead) Error() string {
-	return fmt.Sprintf("Head (head: %v)", e.Head)
 }
 
 // A Merkle tree head's root.
@@ -5132,16 +5156,6 @@ func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
 			return core.Value{}, err
 		}
 		return inner.Record(core.Req("kind", f0))
-	case JlvmRoleHead:
-		f0, err := core.EncodeLiteralText("Head", inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		f1, err := EncodeJlvmTreeHead(e.Head, inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		return inner.Record(core.Req("kind", f0), core.Req("head", f1))
 	case JlvmRoleHeadRoot:
 		f0, err := core.EncodeLiteralText("HeadRoot", inner)
 		if err != nil {
@@ -5310,7 +5324,7 @@ func EncodeJlvmRole(x JlvmRole, at core.Encoding) (core.Value, error) {
 
 // DecodeJlvmRole is the JlvmRole that v is, by its "kind" first.
 func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
-	i, err := core.KindOf(v, []string{"Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "Head", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"})
+	i, err := core.KindOf(v, []string{"Argument", "Key", "Keys", "Mode", "Entries", "Prefix", "From", "Until", "Root", "Leaf", "Rfc6962Leaf", "HeadRoot", "Index", "Siblings", "Depth", "Vkey", "PublicValues", "Proof", "PublicKey", "Alpha", "A", "B", "Point", "Scalar", "Sum", "Pairing", "Input", "Sibling", "Pair", "PairG1", "PairG2", "Path", "Segment", "Spread"})
 	if err != nil {
 		return nil, err
 	}
@@ -5379,88 +5393,78 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 		if err != nil {
 			return nil, err
 		}
-		return JlvmRoleHead{Head: f0}, nil
-	case 12:
-		f, err := core.RecordFields(v, "kind", "head")
-		if err != nil {
-			return nil, err
-		}
-		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
-		if err != nil {
-			return nil, err
-		}
 		return JlvmRoleHeadRoot{Head: f0}, nil
-	case 13:
+	case 12:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleIndex{}, nil
-	case 14:
+	case 13:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleSiblings{}, nil
-	case 15:
+	case 14:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleDepth{}, nil
-	case 16:
+	case 15:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleVkey{}, nil
-	case 17:
+	case 16:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRolePublicValues{}, nil
-	case 18:
+	case 17:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleProof{}, nil
-	case 19:
+	case 18:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRolePublicKey{}, nil
-	case 20:
+	case 19:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleAlpha{}, nil
-	case 21:
+	case 20:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleA{}, nil
-	case 22:
+	case 21:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleB{}, nil
-	case 23:
+	case 22:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRolePoint{}, nil
-	case 24:
+	case 23:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleScalar{}, nil
-	case 25:
+	case 24:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRoleSum{}, nil
-	case 26:
+	case 25:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRolePairing{}, nil
-	case 27:
+	case 26:
 		f, err := core.RecordFields(v, "kind", "index")
 		if err != nil {
 			return nil, err
@@ -5470,7 +5474,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 			return nil, err
 		}
 		return JlvmRoleInput{Index: f0}, nil
-	case 28:
+	case 27:
 		f, err := core.RecordFields(v, "kind", "index")
 		if err != nil {
 			return nil, err
@@ -5480,7 +5484,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 			return nil, err
 		}
 		return JlvmRoleSibling{Index: f0}, nil
-	case 29:
+	case 28:
 		f, err := core.RecordFields(v, "kind", "index")
 		if err != nil {
 			return nil, err
@@ -5490,7 +5494,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 			return nil, err
 		}
 		return JlvmRolePair{Index: f0}, nil
-	case 30:
+	case 29:
 		f, err := core.RecordFields(v, "kind", "index")
 		if err != nil {
 			return nil, err
@@ -5500,7 +5504,7 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 			return nil, err
 		}
 		return JlvmRolePairG1{Index: f0}, nil
-	case 31:
+	case 30:
 		f, err := core.RecordFields(v, "kind", "index")
 		if err != nil {
 			return nil, err
@@ -5510,12 +5514,12 @@ func DecodeJlvmRole(v core.Value) (JlvmRole, error) {
 			return nil, err
 		}
 		return JlvmRolePairG2{Index: f0}, nil
-	case 32:
+	case 31:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmRolePath{}, nil
-	case 33:
+	case 32:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
@@ -5563,9 +5567,6 @@ const JlvmRoleKindLeaf JlvmRoleKind = "Leaf"
 
 // JlvmRoleKindRfc6962Leaf is the text "Rfc6962Leaf".
 const JlvmRoleKindRfc6962Leaf JlvmRoleKind = "Rfc6962Leaf"
-
-// JlvmRoleKindHead is the text "Head".
-const JlvmRoleKindHead JlvmRoleKind = "Head"
 
 // JlvmRoleKindHeadRoot is the text "HeadRoot".
 const JlvmRoleKindHeadRoot JlvmRoleKind = "HeadRoot"
@@ -5639,7 +5640,7 @@ const JlvmRoleKindSpread JlvmRoleKind = "Spread"
 // Valid reports whether x is a member of JlvmRoleKind.
 func (x JlvmRoleKind) Valid() bool {
 	switch x {
-	case JlvmRoleKindArgument, JlvmRoleKindKey, JlvmRoleKindKeys, JlvmRoleKindMode, JlvmRoleKindEntries, JlvmRoleKindPrefix, JlvmRoleKindFrom, JlvmRoleKindUntil, JlvmRoleKindRoot, JlvmRoleKindLeaf, JlvmRoleKindRfc6962Leaf, JlvmRoleKindHead, JlvmRoleKindHeadRoot, JlvmRoleKindIndex, JlvmRoleKindSiblings, JlvmRoleKindDepth, JlvmRoleKindVkey, JlvmRoleKindPublicValues, JlvmRoleKindProof, JlvmRoleKindPublicKey, JlvmRoleKindAlpha, JlvmRoleKindA, JlvmRoleKindB, JlvmRoleKindPoint, JlvmRoleKindScalar, JlvmRoleKindSum, JlvmRoleKindPairing, JlvmRoleKindInput, JlvmRoleKindSibling, JlvmRoleKindPair, JlvmRoleKindPairG1, JlvmRoleKindPairG2, JlvmRoleKindPath, JlvmRoleKindSegment, JlvmRoleKindSpread:
+	case JlvmRoleKindArgument, JlvmRoleKindKey, JlvmRoleKindKeys, JlvmRoleKindMode, JlvmRoleKindEntries, JlvmRoleKindPrefix, JlvmRoleKindFrom, JlvmRoleKindUntil, JlvmRoleKindRoot, JlvmRoleKindLeaf, JlvmRoleKindRfc6962Leaf, JlvmRoleKindHeadRoot, JlvmRoleKindIndex, JlvmRoleKindSiblings, JlvmRoleKindDepth, JlvmRoleKindVkey, JlvmRoleKindPublicValues, JlvmRoleKindProof, JlvmRoleKindPublicKey, JlvmRoleKindAlpha, JlvmRoleKindA, JlvmRoleKindB, JlvmRoleKindPoint, JlvmRoleKindScalar, JlvmRoleKindSum, JlvmRoleKindPairing, JlvmRoleKindInput, JlvmRoleKindSibling, JlvmRoleKindPair, JlvmRoleKindPairG1, JlvmRoleKindPairG2, JlvmRoleKindPath, JlvmRoleKindSegment, JlvmRoleKindSpread:
 		return true
 	}
 	return false
@@ -5647,7 +5648,7 @@ func (x JlvmRoleKind) Valid() bool {
 
 // AllJlvmRoleKind is every member of JlvmRoleKind, in schema order: a fresh slice.
 func AllJlvmRoleKind() []JlvmRoleKind {
-	return []JlvmRoleKind{JlvmRoleKindArgument, JlvmRoleKindKey, JlvmRoleKindKeys, JlvmRoleKindMode, JlvmRoleKindEntries, JlvmRoleKindPrefix, JlvmRoleKindFrom, JlvmRoleKindUntil, JlvmRoleKindRoot, JlvmRoleKindLeaf, JlvmRoleKindRfc6962Leaf, JlvmRoleKindHead, JlvmRoleKindHeadRoot, JlvmRoleKindIndex, JlvmRoleKindSiblings, JlvmRoleKindDepth, JlvmRoleKindVkey, JlvmRoleKindPublicValues, JlvmRoleKindProof, JlvmRoleKindPublicKey, JlvmRoleKindAlpha, JlvmRoleKindA, JlvmRoleKindB, JlvmRoleKindPoint, JlvmRoleKindScalar, JlvmRoleKindSum, JlvmRoleKindPairing, JlvmRoleKindInput, JlvmRoleKindSibling, JlvmRoleKindPair, JlvmRoleKindPairG1, JlvmRoleKindPairG2, JlvmRoleKindPath, JlvmRoleKindSegment, JlvmRoleKindSpread}
+	return []JlvmRoleKind{JlvmRoleKindArgument, JlvmRoleKindKey, JlvmRoleKindKeys, JlvmRoleKindMode, JlvmRoleKindEntries, JlvmRoleKindPrefix, JlvmRoleKindFrom, JlvmRoleKindUntil, JlvmRoleKindRoot, JlvmRoleKindLeaf, JlvmRoleKindRfc6962Leaf, JlvmRoleKindHeadRoot, JlvmRoleKindIndex, JlvmRoleKindSiblings, JlvmRoleKindDepth, JlvmRoleKindVkey, JlvmRoleKindPublicValues, JlvmRoleKindProof, JlvmRoleKindPublicKey, JlvmRoleKindAlpha, JlvmRoleKindA, JlvmRoleKindB, JlvmRoleKindPoint, JlvmRoleKindScalar, JlvmRoleKindSum, JlvmRoleKindPairing, JlvmRoleKindInput, JlvmRoleKindSibling, JlvmRoleKindPair, JlvmRoleKindPairG1, JlvmRoleKindPairG2, JlvmRoleKindPath, JlvmRoleKindSegment, JlvmRoleKindSpread}
 }
 
 // EncodeJlvmRoleKind is the canonical value of x; a value that is not a member is a TypeMismatch.

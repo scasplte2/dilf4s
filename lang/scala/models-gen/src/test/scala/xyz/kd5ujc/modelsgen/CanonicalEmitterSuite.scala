@@ -40,7 +40,7 @@ object CanonicalEmitterSuite extends FunSuite {
   }
 
   test("native error ownership is limited to the exact registered families") {
-    import CanonicalEmitter.{NativeErrorFamily, ViewProjection}
+    import CanonicalEmitter.NativeErrorFamily
     val rules = Vector(
       QName("codec-errors", "canonical-error"),
       QName("jlvm-errors", "jlvm-error"),
@@ -128,32 +128,6 @@ object CanonicalEmitterSuite extends FunSuite {
         )
       )
       .and(
-        expect.same(
-          Vector(
-            ViewProjection.Written,
-            ViewProjection.Pending,
-            ViewProjection.Pending,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written,
-            ViewProjection.Written
-          ),
-          NativeErrorFamily.values.toVector.map(_.projection)
-        )
-      )
-      .and(
         expect(
           written.exists(
             _.contains(
@@ -162,17 +136,6 @@ object CanonicalEmitterSuite extends FunSuite {
             )
           ),
           written.map(identity).fixtureAt("a native family's view, its projection written")
-        )
-      )
-      .and(
-        expect(
-          view.exists(
-            _.contains(
-              " * The wire view of the reference's native `xyz.kd5ujc.crypto.keys.KeyError`, which does not project onto it yet (some\n" +
-              " * of its nested types do; conformance.md section 6).\n"
-            )
-          ),
-          view.map(identity).fixtureAt("a native family's view, its projection pending")
         )
       )
       .and(expect(view.exists(_.contains("  lazy val codec: Codec[KeyError] = Codec(")), "a native family's view has its codec (G4)"))

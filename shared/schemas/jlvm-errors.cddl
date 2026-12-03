@@ -193,6 +193,11 @@ jlvm-malformed-reason = {
   "op": jlvm.jlvm-op,
   ; The dispatcher.
   "form": jlvm-operation-form //
+  ; An operation's deduplicating index found inconsistent: an implementation's own fault, unreachable from any input, so
+  ; no vector records one (the Rust SDK's radix index, which its lints keep fallible).
+  "kind": "IndexFault",
+  ; The operation.
+  "op": jlvm.jlvm-op //
   ; An array whose first element reads as a call.
   "kind": "ArrayCall",
   ; The name it starts with.
@@ -212,7 +217,7 @@ jlvm-malformed-reason-kind =
   "VarPathShape" / "VarArguments" / "UnquotedDefault" / "VarPath" / "UnspellablePath" / "NullDefault" /
   "SpreadUnsupported" / "SpreadArgumentList" / "SpreadKind" / "BindingShadow" / "ObjectKey" / "FormArguments" /
   "BindingName" / "BindingShape" / "BindingsShape" / "DuplicateBinding" / "UnboundBinding" / "UnsupportedOperation" /
-  "ArrayCall" / "RemovedOperation" / "UnknownOperation"
+  "IndexFault" / "ArrayCall" / "RemovedOperation" / "UnknownOperation"
 
 ; Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
 jlvm-path-refusal = {
@@ -317,10 +322,6 @@ jlvm-role = {
   "kind": "Leaf" //
   ; An RFC 6962 leaf.
   "kind": "Rfc6962Leaf" //
-  ; A Merkle tree head.
-  "kind": "Head",
-  ; Which head.
-  "head": jlvm-tree-head //
   ; A Merkle tree head's root.
   "kind": "HeadRoot",
   ; Which head.
@@ -383,9 +384,9 @@ jlvm-role = {
 
 jlvm-role-kind =
   "Argument" / "Key" / "Keys" / "Mode" / "Entries" / "Prefix" / "From" / "Until" / "Root" / "Leaf" / "Rfc6962Leaf" /
-  "Head" / "HeadRoot" / "Index" / "Siblings" / "Depth" / "Vkey" / "PublicValues" / "Proof" / "PublicKey" / "Alpha" /
-  "A" / "B" / "Point" / "Scalar" / "Sum" / "Pairing" / "Input" / "Sibling" / "Pair" / "PairG1" / "PairG2" / "Path" /
-  "Segment" / "Spread"
+  "HeadRoot" / "Index" / "Siblings" / "Depth" / "Vkey" / "PublicValues" / "Proof" / "PublicKey" / "Alpha" / "A" / "B" /
+  "Point" / "Scalar" / "Sum" / "Pairing" / "Input" / "Sibling" / "Pair" / "PairG1" / "PairG2" / "Path" / "Segment" /
+  "Spread"
 
 ; A trusted Merkle tree head's argument: merkle_verify's head, merkle_consistency_verify's old or new head.
 jlvm-tree-head = "head" / "oldHead" / "newHead"

@@ -5,10 +5,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 
 import xyz.kd5ujc.dilf4s.error.CanonicalError;
+import xyz.kd5ujc.dilf4s.error.CryptoCause;
 import xyz.kd5ujc.dilf4s.error.DecodeFailure;
 import xyz.kd5ujc.dilf4s.error.DecodeReason;
 import xyz.kd5ujc.dilf4s.error.EncodeError;
@@ -40,11 +42,7 @@ final class ErrorWire {
   /** A vector's JSON value as plain Java: maps, lists, texts, booleans, and longs (a {@code BigInteger} past 64 bits). */
   static Object plain(Value v) {
     return switch (v) {
-      case Value.Map m -> {
-        final Map<String, Object> out = new TreeMap<>();
-        m.entries().forEach((k, x) -> out.put(k, plain(x)));
-        yield out;
-      }
+      case Value.Map m -> plainMap(m);
       case Value.Array a -> a.items().stream().map(ErrorWire::plain).toList();
       case Value.Text t -> t.value();
       case Value.Int i -> ProofErrorWire.integer(i.value());
@@ -53,6 +51,13 @@ final class ErrorWire {
       case Value.Rational r -> throw new AssertionError("a refusal holds no rational: " + r);
       case Value.Bytes b -> throw new AssertionError("a refusal holds no bytes");
     };
+  }
+
+  /** A vector's map as plain Java. */
+  static Map<String, Object> plainMap(Value.Map m) {
+    final Map<String, Object> out = new TreeMap<>();
+    m.entries().forEach((k, x) -> out.put(k, plain(x)));
+    return out;
   }
 
   /** A call's outcome as a row writes it: {@code success}, or {@code {"error": <the refusal>}}. */
@@ -415,10 +420,34 @@ final class ErrorWire {
   // ---------------------------------------------------------------------------------------------- the JLVM
 
   /**
-   * A JLVM error as {@code jlvm-errors.cddl} writes it, but for a {@code Crypto} error's cause, which the rows compare
-   * by family and kind; {@link JlvmError.TypeMismatch} has no wire form (a null argument).
+   * A JLVM error as {@code jlvm-errors.cddl} writes it, whole, as plain Java ({@link #plain}): a {@code Crypto} error's
+   * cause is its family's whole refusal; {@link JlvmError.TypeMismatch} has no wire form (a null argument).
    */
-  static Value jlvm(JlvmError e) {
+  static Map<String, Object> jlvmWhole(JlvmError e) {
+    final Map<String, Object> out = plainMap(jlvm(e));
+    final Optional<CryptoCause> cause = e instanceof JlvmError.Crypto c ? c.cause() : Optional.empty();
+    cause.ifPresent(x -> out.put("cause", cryptoCause(x)));
+    return out;
+  }
+
+  /** A {@code Crypto} error's cause as {@code jlvm-crypto-cause} writes it: the family, and its refusal whole. */
+  static Map<String, Object> cryptoCause(CryptoCause c) {
+    return switch (c) {
+      case CryptoCause.Signing x -> kind("Signing", "error", plainMap(WireViews.of(x.error())));
+      case CryptoCause.Sigma x -> kind("Sigma", "error", sigma(x.error()));
+      case CryptoCause.Zk x -> kind("Zk", "error", zk(x.error()));
+      case CryptoCause.Groth16 x -> kind("Groth16", "error", groth16(x.error()));
+      case CryptoCause.Vrf x -> kind("Vrf", "error", vrf(x.error()));
+      case CryptoCause.Hash x -> kind("Hash", "error", ProofErrorWire.hash(x.error()));
+      case CryptoCause.Merkle x -> kind("Merkle", "error", ProofErrorWire.merkle(x.error()));
+      case CryptoCause.Trie x -> kind("Trie", "error", ProofErrorWire.trie(x.error()));
+      case CryptoCause.Poseidon x -> kind("Poseidon", "error", ProofErrorWire.poseidon(x.error()));
+      case CryptoCause.PoseidonMerkle x -> kind("PoseidonMerkle", "error", ProofErrorWire.poseidonMerkle(x.error()));
+    };
+  }
+
+  /** A JLVM error as {@code jlvm-errors.cddl} writes it, but for a {@code Crypto} error's cause ({@link #jlvmWhole}). */
+  static Value.Map jlvm(JlvmError e) {
     return switch (e) {
       case JlvmError.Malformed x -> new Fields("Malformed").put("reason", jlvmMalformed(x.reason())).value();
       case JlvmError.Type x -> new Fields("Type").put("op", text(x.op().wire())).put("reason", jlvmType(x.reason())).value();
@@ -503,7 +532,6 @@ final class ErrorWire {
       case JlvmError.Role.Root x -> new Fields("Root").value();
       case JlvmError.Role.Leaf x -> new Fields("Leaf").value();
       case JlvmError.Role.Rfc6962Leaf x -> new Fields("Rfc6962Leaf").value();
-      case JlvmError.Role.Head x -> new Fields("Head").put("head", text(x.head().wire())).value();
       case JlvmError.Role.HeadRoot x -> new Fields("HeadRoot").put("head", text(x.head().wire())).value();
       case JlvmError.Role.Index x -> new Fields("Index").value();
       case JlvmError.Role.Siblings x -> new Fields("Siblings").value();

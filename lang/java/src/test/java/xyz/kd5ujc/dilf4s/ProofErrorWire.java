@@ -99,7 +99,7 @@ final class ProofErrorWire {
     };
   }
 
-  private static Map<String, Object> poseidon(PoseidonError e) {
+  static Map<String, Object> poseidon(PoseidonError e) {
     return switch (e) {
       case PoseidonError.InputCount x -> kind("InputCount", "count", x.count(), "max", x.max());
       case PoseidonError.NonCanonical x -> kind("NonCanonical", "bits", x.bits());

@@ -269,9 +269,12 @@ object ProofOps {
   private def trieRange(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
       case Vector(md, root, from, until, es, proof) =>
+        // null is unbounded, so a refused upper bound names both kinds it takes
         val upper = until match {
-          case CNull => scala.None.asRight[JlvmError]
-          case other => bytes(op, Role.Until)(other).map(b => Option(b.bits))
+          case CNull     => scala.None.asRight[JlvmError]
+          case CBytes(b) => Option(FlatBytes(b).bits).asRight[JlvmError]
+          case other =>
+            JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Bytes, ValueKind.Null), ValueKind.of(other), Role.Until)).asLeft
         }
         mode(op)(md).flatMap { m =>
           (for {

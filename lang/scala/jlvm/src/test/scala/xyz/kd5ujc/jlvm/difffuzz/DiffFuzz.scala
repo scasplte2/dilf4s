@@ -11,7 +11,7 @@ import scala.concurrent.duration._
 import xyz.kd5ujc.core.canonical.CanonicalJson
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.jlvm.{Expr, Jlvm, JlvmErrorKind, Op, Parser, Site}
-import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
+import xyz.kd5ujc.models.{jlvm_errors => views, jlvm_vectors => vectorModel}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -116,7 +116,7 @@ object Fault {
 
 /** Where a runner's record differs from the reference's: one of the record's fields, or the runner's own fault. */
 enum Field {
-  case Program, Outcome, Available, Gas, Warnings, Fault, Invariant
+  case Program, Outcome, Gas, Warnings, Fault, Invariant
 }
 
 final case class Diff(lang: String, field: Field) {
@@ -200,7 +200,6 @@ object DiffFuzz extends IOApp {
         Set(
           Option.when(a.program != b.program)(Diff(lang, Field.Program)),
           Option.when(a.outcome != b.outcome)(Diff(lang, Field.Outcome)),
-          Option.when(a.available != b.available)(Diff(lang, Field.Available)),
           Option.when(a.gasUsed != b.gasUsed)(Diff(lang, Field.Gas)),
           Option.when(a.warnings != b.warnings)(Diff(lang, Field.Warnings))
         ).flatten
@@ -293,16 +292,16 @@ object DiffFuzz extends IOApp {
   private def count(s: Stats, g: Generated, r: Either[Fault, Record]): Stats = {
     val rec = r.toOption
     val kind = rec.map(_.outcome).fold[OutcomeKind](OutcomeKind.Fault) {
-      case Record.Outcome.Value(_)       => OutcomeKind.Value
-      case Record.Outcome.Error(k, _, _) => OutcomeKind.Error(k)
+      case Record.Outcome.Value(_) => OutcomeKind.Value
+      case Record.Outcome.Error(e) => OutcomeKind.Error(e.kind)
     }
-    val site = rec.map(_.outcome).collect { case Record.Outcome.Error(_, Some(op), _) => op }
+    val site = rec.map(_.outcome).collect { case Record.Outcome.Error(e) => Record.site(e) }.flatten
     val atRoot = root(g.c).map { op =>
       op -> rec.map(_.outcome).fold(OpStats(reached = 1, otherErrors = 1)) {
-        case Record.Outcome.Value(`cborFalse`)                => OpStats(reached = 1, falses = 1)
-        case Record.Outcome.Value(_)                          => OpStats(reached = 1, values = 1)
-        case Record.Outcome.Error(_, Some(at), _) if at == op => OpStats(reached = 1, refused = 1)
-        case Record.Outcome.Error(_, _, _)                    => OpStats(reached = 1, otherErrors = 1)
+        case Record.Outcome.Value(`cborFalse`)                      => OpStats(reached = 1, falses = 1)
+        case Record.Outcome.Value(_)                                => OpStats(reached = 1, values = 1)
+        case Record.Outcome.Error(e) if Record.site(e).contains(op) => OpStats(reached = 1, refused = 1)
+        case Record.Outcome.Error(_)                                => OpStats(reached = 1, otherErrors = 1)
       }
     }
     val form = g.c.source match {
@@ -313,12 +312,12 @@ object DiffFuzz extends IOApp {
     // a cryptographic operation at the root: true, false, another value, a Crypto refusal with or without a cause
     val crypto = atRoot.map(_._1).filter(Corpus.crypto.contains).map { op =>
       op -> rec.map(_.outcome).fold[CryptoResult](CryptoResult.Fault) {
-        case Record.Outcome.Value(`cborTrue`)                       => CryptoResult.True
-        case Record.Outcome.Value(`cborFalse`)                      => CryptoResult.False
-        case Record.Outcome.Value(_)                                => CryptoResult.Value
-        case Record.Outcome.Error(JlvmErrorKind.Crypto, _, Some(_)) => CryptoResult.WithCause
-        case Record.Outcome.Error(JlvmErrorKind.Crypto, _, None)    => CryptoResult.WithoutCause
-        case Record.Outcome.Error(other, _, _)                      => CryptoResult.OtherError(other)
+        case Record.Outcome.Value(`cborTrue`)                            => CryptoResult.True
+        case Record.Outcome.Value(`cborFalse`)                           => CryptoResult.False
+        case Record.Outcome.Value(_)                                     => CryptoResult.Value
+        case Record.Outcome.Error(views.JlvmError.Crypto(_, _, Some(_))) => CryptoResult.WithCause
+        case Record.Outcome.Error(views.JlvmError.Crypto(_, _, None))    => CryptoResult.WithoutCause
+        case Record.Outcome.Error(other)                                 => CryptoResult.OtherError(other.kind)
       }
     }
     s.copy(
@@ -611,7 +610,7 @@ object DiffFuzz extends IOApp {
             _ <- say(
               s"difffuzz: seed $seed (reproduce: --seed $seed), runners: scala${o.rust.fold("")(_ => " rust")}${o.ts.fold("")(_ => " ts")}"
             )
-            jlvm <- Jlvm.load[IO]
+            jlvm <- Jlvm.reference[IO]
             stats <- runners(o, jlvm).use { rs =>
               (o.vectors, o.replay) match {
                 case (true, _)    => vectors(rs)
