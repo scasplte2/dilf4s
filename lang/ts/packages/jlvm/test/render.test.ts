@@ -6,17 +6,19 @@ import { ArrayValue, json, models, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { fromCanonical, parse, render } from "../src/index.js";
-import { expectErr, expectOk, hex, loadVectors, readRepoFile } from "./vectors.js";
+import { expectErr, expectOk, hex, loadJlvmVectors, readRepoFile } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const { vectors, excluded } = loadJlvmVectors();
 
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {
-    expect(vectors.cases).toHaveLength(3435);
+    // every case's program, the one whose outcome this SDK cannot hold (UNREPRESENTABLE) included
+    const cases = [...vectors.cases, excluded.case];
+    expect(cases).toHaveLength(3468);
     expect(vectors.aliases).toHaveLength(4);
     const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v1.tsv").trimEnd().split("\n").map(line => line.split("\t"));
-    expect(expected).toHaveLength(67);
-    const parsed = vectors.cases.map(c => ({ name: c.name, result: parse(c.program) }));
+    expect(expected).toHaveLength(74);
+    const parsed = cases.map(c => ({ name: c.name, result: parse(c.program) }));
     expect(parsed.flatMap(c => c.result.ok ? [] : [[c.name, c.result.error.kind]])).toEqual(expected);
     const accepted = parsed.flatMap(c => c.result.ok ? [{ name: c.name, program: c.result.value }] : []);
     accepted.push(...vectors.aliases.flatMap(a => [a.program, a.own].map(text => ({ name: a.alias, program: expectOk(parse(text), a.alias) }))));
@@ -29,7 +31,7 @@ describe("rendering", { timeout: 120_000 }, () => {
       expect(expectOk(render(back), "renders again")).toBe(surface);
       rendered++;
     }
-    expect(rendered).toBe(3376);
+    expect(rendered).toBe(3402);
   });
 
   it("writes single-key maps as object, quotes data headed by a call's name, and bytes as 0x text", () => {

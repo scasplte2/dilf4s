@@ -2,33 +2,44 @@
  * The conformance vectors `shared/vectors/jlvm_v1.json`, run as the reference's `JlvmVectors.run` runs them: parse the
  * program, the data and the host bindings (the first failure is the outcome, with no gas), add the bindings built with
  * shared parts, then evaluate with the case's gas limit (the file's when absent) and the latest schedule. Every case
- * must give the same value (canonical CBOR) or error (its kind, `op` and `cause`), the same gas and the same number of
- * warnings. Every case runs: none is skipped.
+ * must give the same value (canonical CBOR) or the same whole error (its wire form, `jlvm-errors.cddl`, every field
+ * of which is normative), the same gas and the same warnings in order. Every case runs, and every one is compared but
+ * the one this SDK's generated codec cannot hold (`UNREPRESENTABLE`), which is accounted for by name.
  *
  * `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
  */
-import { cbor, models, type Value } from "@kd5ujc/dilf4s-core";
+import { json, type models, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, fromCanonical, opNamed, parse, parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
-import { built, expectOk, hex, loadVectors, site } from "./vectors.js";
+import { built, errorJson, expectOk, hex, loadJlvmVectors, readRepoFile, rendered, renderedOutcome, UNREPRESENTABLE } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const { vectors, excluded } = loadJlvmVectors();
 
-const failed = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, error: e }, warnings: [] });
+/** {@link UNREPRESENTABLE}'s outcome as the file records it. */
+const EXCLUDED_OUTCOME =
+  '{"error":{"cause":{"error":{"depth":9223372036854775807,"kind":"Depth"},"kind":"PoseidonMerkle"},"kind":"Crypto","op":"pmt_verify","reason":{"kind":"Refused","role":{"kind":"Depth"}}}}';
+
+/** The refusal of encoding this SDK's error for {@link UNREPRESENTABLE}'s case: its depth is no safe integer. */
+const EXCLUDED_REFUSAL = { ok: false, error: { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "wholeNumber" } } };
+
+/** A text input's refusal: a JLVM error, never a TypeMismatch (a vector's text is text). */
+const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : e);
+
+const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
 
 /** `JlvmVectors.run`: the first parse failure (program, then data, then bindings) is the outcome, with no gas. */
-export function run(c: Case, defaultLimit: bigint): Outcome {
+export function run(c: Omit<Case, "outcome">, defaultLimit: bigint): Outcome {
   const program = parse(c.program);
-  if (!program.ok) return program.error.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : failed(program.error);
+  if (!program.ok) return failed(program.error);
   const data = parseValue(c.data);
-  if (!data.ok) return data.error.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : failed(data.error);
+  if (!data.ok) return failed(data.error);
   const env: [string, Value][] = [];
   for (const [k, v] of c.env ?? []) {
     const x = parseValue(v);
-    if (!x.ok) return x.error.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : failed(x.error);
+    if (!x.ok) return failed(x.error);
     env.push([k, x.value]);
   }
   for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
@@ -36,47 +47,20 @@ export function run(c: Case, defaultLimit: bigint): Outcome {
   return expectOk(evaluate(program.value, data.value, { env: bindings, gasLimit: Number(c.gasLimit ?? defaultLimit) }), "evaluates");
 }
 
-/** A cause family's name, as the vectors key it (`poseidonMerkle`) or the error names it (`PoseidonMerkle`), compared alike. */
-const family = (name: string): string => name.toLowerCase();
-
-/** A Crypto error's cause as the vectors record it: its family and that family's kind. */
-function cause(e: JlvmError): string {
-  if (e.kind !== "Crypto" || e.cause === undefined) return "none";
-  return `${family(e.cause.kind)}:${e.cause.error.kind}`;
-}
-
-/** A recorded cause: its one key, the family, and that family's kind. */
-function expectedCause(c: models.jlvmVectors.JlvmCause | undefined): string {
-  if (c === undefined) return "none";
-  const entries: readonly (readonly [string, unknown])[] = Object.entries(c);
-  const [only] = entries;
-  return entries.length === 1 && only !== undefined ? `${family(only[0])}:${String(only[1])}` : "malformed cause";
-}
-
-/** What a case's outcome must be, rendered for comparison: a value, or an error's kind, normative `op` and cause. */
-function expected(c: Case): string {
-  const o = c.outcome;
-  return "cbor" in o ? `value ${o.cbor}` : `error ${o.error} op ${o.op ?? "none"} cause ${expectedCause(o.cause)}`;
-}
-
-function actual(o: Outcome): string {
-  if (o.result.ok) return `value ${hex(expectOk(cbor.encode(o.result.value), "encodes"))}`;
-  const e = o.result.error;
-  return `error ${e.kind} op ${site(e)} cause ${cause(e)}`;
-}
-
 describe("jlvm_v1.json", { timeout: 600_000 }, () => {
-  it("every case gives the vector's outcome, gas and warnings", () => {
-    expect(vectors.cases).toHaveLength(3435);
+  it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
+    // with UNREPRESENTABLE's, 3468 cases and 2312 errors
+    expect(vectors.cases).toHaveLength(3467);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2311);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
     for (const c of vectors.cases) {
       if (filter !== undefined && !c.name.includes(filter)) continue;
       const o = run(c, vectors.gasLimit);
-      if (filter !== undefined) console.log(`${c.name}: ${actual(o)} gas ${o.gasUsed.toString()}`);
-      const [want, got] = [expected(c), actual(o)];
-      if (want !== got) failures.push(`outcome ${c.name}: want ${want}, got ${got} (${JSON.stringify(o.result.ok ? null : toWire(o.result.error), (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v))})`);
+      if (filter !== undefined) console.log(`${c.name}: ${renderedOutcome(o)} gas ${o.gasUsed.toString()}`);
+      const [want, got] = [rendered(c.outcome), renderedOutcome(o)];
+      if (want !== got) failures.push(`outcome ${c.name}: want ${want}, got ${got}`);
       else if (BigInt(o.gasUsed) !== c.gasUsed) failures.push(`gas ${c.name}: want ${c.gasUsed.toString()}, got ${o.gasUsed.toString()} (${got})`);
       else {
         const warnings = o.warnings.map((w) => ({ kind: w.kind, path: { head: w.path.head, length: BigInt(w.path.length), truncated: w.path.truncated } }));
@@ -92,13 +76,47 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
     expect(passed).toBe(selected);
   });
 
-  it("every canonical form is read as its row says, its refusals in the normative order (jlvm.md section 1)", () => {
-    expect(vectors.decodings.length).toBe(6);
+  it("the one case this SDK cannot hold is refused by its name and exact reason, and gives the reference's error but that depth", () => {
+    // the row's outcome, which is what the codec refuses, as the file has it
+    const outcome = excluded.row.get("outcome") ?? expect.unreachable("the row has an outcome");
+    expect(expectOk(json.renderWithin(outcome, json.MAX_RENDER_BYTES), "renders")).toBe(EXCLUDED_OUTCOME);
+    // the rest of the row, read without that outcome
+    const c = excluded.case;
+    expect(c.name).toBe(UNREPRESENTABLE.name);
+    const o = run(c, vectors.gasLimit);
+    expect(BigInt(o.gasUsed), "its gas").toBe(c.gasUsed);
+    expect(o.warnings, "its warnings").toEqual(c.warnings);
+    const e = o.result.ok ? expect.unreachable("pmt_verify refuses a 2^100 depth") : o.result.error;
+    // the reference's error, Refused with role Depth and the PoseidonMerkle Depth cause, whose depth this SDK holds as
+    // the number nearest 2^63 - 1, 2^63, which is no safe integer and which the codec refuses to encode
+    expect(toWire(e)).toStrictEqual({
+      kind: "Crypto",
+      op: "pmt_verify",
+      reason: { kind: "Refused", role: { kind: "Depth" } },
+      cause: { kind: "PoseidonMerkle", error: { kind: "Depth", depth: 2 ** 63 } },
+    });
+    expect(errorJson(e)).toStrictEqual(EXCLUDED_REFUSAL);
+  });
+
+  it("every program the parser refuses is refused with its case row's whole error", () => {
+    const refusals = readRepoFile("shared/vectors/jlvm_parse_refusals_v1.tsv").trimEnd().split("\n").map((l) => l.split("\t")[0] ?? "");
+    expect(refusals).toHaveLength(74);
+    const byName = new Map(vectors.cases.map((c) => [c.name, c] as const));
+    for (const name of refusals) {
+      const c = byName.get(name) ?? expect.unreachable(`${name} is a case`);
+      const p = parse(c.program);
+      const e = p.ok ? expect.unreachable(`${name}: its program is refused`) : jlvmError(p.error);
+      expect(`error ${JSON.stringify(errorJson(e))}`, name).toBe(rendered(c.outcome));
+    }
+  });
+
+  it("every canonical form is read as its row says, its refusals whole and in the normative order (jlvm.md section 1)", () => {
+    expect(vectors.decodings.length).toBe(10);
+    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(8);
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
-      const got = r.ok ? `cbor ${hex(expectOk(r.value.encode(), "encodes"))}` : `error ${r.error.kind}`;
-      const want = "cbor" in row.outcome ? `cbor ${row.outcome.cbor}` : `error ${row.outcome.error}`;
-      expect(got, row.name).toBe(want);
+      const got = r.ok ? `value ${hex(expectOk(r.value.encode(), "encodes"))}` : `error ${JSON.stringify(errorJson(jlvmError(r.error)))}`;
+      expect(got, row.name).toBe(rendered(row.outcome));
     }
   });
 
@@ -116,16 +134,20 @@ describe("jlvm_v1.json", { timeout: 600_000 }, () => {
     }
   });
 
-  it("every error kind of the schema has a row, and each row's op is present exactly for the kinds that carry one", () => {
-    const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [[c.name, c.outcome] as const] : []));
-    const kinds = models.jlvmErrors.JlvmErrorKind.shape;
-    const all = kinds.kind === "union" ? kinds.texts : [];
-    for (const k of all) expect(errors.some(([, e]) => e.error === k), `a row with error ${k}`).toBe(true);
-    const carries = (k: string): boolean => ["Type", "Arity", "Arithmetic", "Domain", "Crypto"].includes(k);
-    for (const [name, e] of errors) {
-      expect(e.op !== undefined, `${name}: ${e.error} with op ${String(e.op)}`).toBe(carries(e.error));
-      expect(e.cause === undefined || e.error === "Crypto", `${name}: a cause on ${e.error}`).toBe(true);
-    }
-    expect(errors.some(([, e]) => e.op === "var"), "a row with op var").toBe(true);
+  it("every error kind of the schema has a row, and a row with op var", () => {
+    const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [c.outcome.error] : []));
+    // keyed by the generated kinds, so a new kind does not compile until it is listed
+    const kinds: { readonly [K in models.jlvmErrors.JlvmErrorKind]: K } = {
+      Malformed: "Malformed",
+      Type: "Type",
+      Arity: "Arity",
+      Arithmetic: "Arithmetic",
+      Domain: "Domain",
+      Crypto: "Crypto",
+      Limit: "Limit",
+      OutOfGas: "OutOfGas",
+    };
+    expect(Object.values(kinds).filter((k) => !errors.some((e) => e.kind === k)), "kinds without a row").toEqual([]);
+    expect(errors.filter((e) => "op" in e && e.op === "var").length, "rows with op var").toBe(4);
   });
 });

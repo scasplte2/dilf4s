@@ -10,11 +10,12 @@
  * the data, then each binding in order; the first that fails is the outcome, with no gas. Then the bindings built with
  * shared parts are added, and the program is evaluated with the case's limit (2^24 when absent).
  *
- * A record holds what the vectors pin, and what is as normative: `program`, the canonical CBOR of the program read
- * (its identity, jlvm.md section 1); `outcome`, the vectors' `jlvm-outcome`; `available`, an `OutOfGas` error's
- * limit; `gasUsed`; and `warnings`, each path preview as `[head, length]`. A line that cannot be read, a recipe that
- * does not build, or an argument out of range is a {@link Fault}, typed: the runner writes its presentation to standard
- * error and exits non-zero.
+ * A record holds what the vectors pin, and what is as normative: `name`; `program`, the canonical CBOR of the program
+ * read (its identity, jlvm.md section 1), absent when it is refused; `outcome`, the vectors' `jlvm-outcome` through
+ * the generated codec: `{"cbor": hex}`, or `{"error": e}` with `e` the whole error's wire form (`jlvm-errors.cddl`);
+ * `gasUsed`; and `warnings`, each path preview as `[head, length]`. A line that cannot be read, a recipe that does not
+ * build, an argument out of range, or an outcome the generated codec cannot hold is a {@link Fault}, typed: the runner
+ * writes its presentation to standard error and exits non-zero.
  */
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
@@ -22,6 +23,7 @@ import { createInterface } from "node:readline";
 import {
   ArrayValue,
   cbor,
+  codec,
   decodeUtf8,
   describeFailure,
   describeSchemaReason,
@@ -34,14 +36,32 @@ import {
   type DecodeFailure,
   type EncodeError,
   type HashErrorOf,
+  type RenderError,
   type Result,
   type TypeMismatch,
-  type Value,
+  Value,
 } from "@kd5ujc/dilf4s-core";
-import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, siteOf, type BindingsError, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
+import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, parse, parseValue, toWire, type BindingsError, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
 
 type Outcomes = models.jlvmVectors.JlvmOutcome;
-type Cause = models.jlvmVectors.JlvmCause;
+
+/** A record line: the keys the reference's reader (`difffuzz/Wire.scala`) takes, and no other. */
+interface Line {
+  readonly name: string;
+  readonly program?: string;
+  readonly outcome: Outcomes;
+  readonly gasUsed: bigint;
+  readonly warnings: readonly Value[];
+}
+
+/** A record line's codec: the outcome through the generated `jlvm-outcome`, so an error is its whole wire form. */
+const LINE: codec.Codec<Line> = codec.record<Line>({
+  name: codec.required("name", codec.text),
+  program: codec.optional("program", codec.text),
+  outcome: codec.required("outcome", models.jlvmVectors.JlvmOutcome),
+  gasUsed: codec.required("gasUsed", codec.uint),
+  warnings: codec.required("warnings", codec.vector(codec.any, 0, null)),
+});
 
 interface Case {
   readonly name: string;
@@ -85,7 +105,10 @@ type Fault =
   | { readonly kind: "Build"; readonly name: string; readonly binding: string; readonly fault: BuildFault }
   | { readonly kind: "Bindings"; readonly name: string; readonly cause: BindingsError }
   | { readonly kind: "Evaluate"; readonly name: string; readonly cause: TypeMismatch }
-  | { readonly kind: "ResultEncoding"; readonly name: string; readonly cause: EncodeError | TypeMismatch };
+  | { readonly kind: "ResultEncoding"; readonly name: string; readonly cause: EncodeError | TypeMismatch }
+  | { readonly kind: "WarningEncoding"; readonly name: string; readonly cause: CanonicalError }
+  | { readonly kind: "RecordEncoding"; readonly name: string; readonly cause: CanonicalError }
+  | { readonly kind: "RecordRender"; readonly name: string; readonly cause: RenderError };
 
 const failure = <T, E>(error: E): Result<T, E> => ({ ok: false, error });
 const ok = <T, E>(value: T): Result<T, E> => ({ ok: true, value });
@@ -229,40 +252,6 @@ function built(b: models.jlvmVectors.BuiltValue): Result<Value, BuildFault> {
   return ok(v);
 }
 
-/** A Crypto error's cause as the vectors record it, typed by the vectors' schema: its family and that family's kind. */
-function cause(e: JlvmError): Cause | undefined {
-  if (e.kind !== "Crypto" || e.cause === undefined) return undefined;
-  const c = e.cause;
-  switch (c.kind) {
-    case "Signing":
-      return { signing: c.error.kind };
-    case "Sigma":
-      return { sigma: c.error.kind };
-    case "Zk":
-      return { zk: c.error.kind };
-    case "Groth16":
-      return { groth16: c.error.kind };
-    case "Vrf":
-      return { vrf: c.error.kind };
-    case "Hash":
-      return { hash: c.error.kind };
-    case "Merkle":
-      return { merkle: c.error.kind };
-    case "Trie":
-      return { trie: c.error.kind };
-    case "Poseidon":
-      return { poseidon: c.error.kind };
-    case "PoseidonMerkle":
-      return { poseidonMerkle: c.error.kind };
-  }
-}
-
-function errorOutcome(e: JlvmError): Outcomes {
-  const site = siteOf(e);
-  const op = site === undefined || site === NOT_A_JLVM_ERROR ? undefined : site;
-  return { error: e.kind, op, cause: cause(e) };
-}
-
 const failed = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, error: e }, warnings: [] });
 
 interface Ran {
@@ -301,6 +290,14 @@ function run(c: Case): Result<Ran, Fault> {
   return o.ok ? ok({ form: hex, outcome: o.value }) : failure({ kind: "Evaluate", name: c.name, cause: o.error });
 }
 
+/** A warning's path preview as `[head, length]`. */
+function warning(head: string, length: number): Result<Value, CanonicalError> {
+  const [h, n] = [Value.text(head), Value.int(BigInt(length))];
+  if (!h.ok) return h;
+  if (!n.ok) return n;
+  return Value.array([h.value, n.value]);
+}
+
 function record(c: Case): Result<string, Fault> {
   const r = run(c);
   if (!r.ok) return r;
@@ -311,10 +308,18 @@ function record(c: Case): Result<string, Fault> {
     const hex = bytes.ok ? toHex(bytes.value) : bytes;
     if (!hex.ok) return failure({ kind: "ResultEncoding", name: c.name, cause: hex.error });
     outcome = { cbor: hex.value };
-  } else outcome = errorOutcome(o.result.error);
-  const warnings = o.warnings.map((w) => [w.path.head, w.path.length] as const);
-  const available = !o.result.ok && o.result.error.kind === "OutOfGas" ? o.result.error.available : undefined;
-  return ok(JSON.stringify({ name: c.name, program: r.value.form, outcome, available, gasUsed: o.gasUsed, warnings }));
+  } else outcome = { error: toWire(o.result.error) };
+  const warnings: Value[] = [];
+  for (const w of o.warnings) {
+    const v = warning(w.path.head, w.path.length);
+    if (!v.ok) return failure({ kind: "WarningEncoding", name: c.name, cause: v.error });
+    warnings.push(v.value);
+  }
+  const line: Line = { name: c.name, ...(r.value.form === undefined ? {} : { program: r.value.form }), outcome, gasUsed: BigInt(o.gasUsed), warnings };
+  const encoded = LINE.encode(line);
+  if (!encoded.ok) return failure({ kind: "RecordEncoding", name: c.name, cause: encoded.error });
+  const rendered = json.renderWithin(encoded.value, json.MAX_RENDER_BYTES);
+  return rendered.ok ? rendered : failure({ kind: "RecordRender", name: c.name, cause: rendered.error });
 }
 
 // ---- presentation: standard error only, never read back
@@ -369,6 +374,12 @@ function faultText(f: Fault): string {
       return `${f.name}: ${describeSchemaReason(f.cause.reason)}`;
     case "ResultEncoding":
       return `${f.name}: a result with no encoding: ${refusalText(f.cause)}`;
+    case "WarningEncoding":
+      return `${f.name}: a warning with no encoding: ${refusalText(f.cause)}`;
+    case "RecordEncoding":
+      return `${f.name}: an outcome the generated codec cannot hold: ${refusalText(f.cause)}`;
+    case "RecordRender":
+      return `${f.name}: a record with no JSON form: ${f.cause.kind}`;
   }
 }
 

@@ -1,10 +1,12 @@
 /**
  * Every textual conformance vector in `shared/vectors/jlvm_v1.json`, called through `jlvm_evaluate` by an MCP client
- * in memory, each giving the
- * vector's value (canonical CBOR, and its surface JSON exactly when the vector records one) or error (kind, `op`,
- * cause), its gas and its warnings. A text that does not parse is a refusal, which the vectors record as that error
- * with no gas. Each error, and each refusal of a text, holds as its typed reason exactly the wire form
- * (`jlvm-errors.cddl`) of the error the jlvm package gives for the same case. Every proved call of
+ * in memory, each giving the vector's value (canonical CBOR, and its surface JSON exactly when the vector records one)
+ * or its error's record (kind, `op`, cause's family and kind, as a statement commits to it), its gas and its warnings.
+ * A text that does not parse is a refusal, which the vectors record as that error with no gas. Each error, and each
+ * refusal of a text, holds as its typed reason exactly the wire form (`jlvm-errors.cddl`) of the error the jlvm package
+ * gives for the same case, which the jlvm package's conformance test compares with the row's whole error. The one case
+ * whose row this SDK cannot hold (`UNREPRESENTABLE`) is run by name: its record is the jlvm package's, its reason
+ * omitted as NotEncodable. Every proved call of
  * `shared/vectors/zk_jlvm_v1.json` gives the file's statement, whose canonical CBOR is the proof's public values.
  *
  * The cases whose bindings are built with shared parts (`built`) are heavier than any text the server accepts: each is
@@ -17,34 +19,36 @@ import { Bindings, evaluate, parse, parseValue, toWire, type JlvmError } from "@
 import { describe, expect, it } from "vitest";
 
 import { GAS_CAP_CEILING, MAX_TEXT_BYTES, measure } from "../src/index.js";
-import { built, connected, expectOk, loadVectors, type Called } from "./support.js";
+import { built, connected, expectOk, loadJlvmVectors, loadVectors, UNREPRESENTABLE, type Called } from "./support.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+/** A case without its outcome: what is run. */
+type Input = Omit<Case, "outcome">;
+
+const { vectors, excluded } = loadJlvmVectors();
 const zk = loadVectors("zk_jlvm_v1.json", models.zkJlvmVectors.ZkJlvmVectors);
 
 const textual = vectors.cases.filter((c) => c.built === undefined);
 
 const family = (name: string): string => name.toLowerCase();
 
-function expectedCause(c: models.jlvmVectors.JlvmCause | undefined): string {
-  if (c === undefined) return "none";
-  const entries: readonly (readonly [string, unknown])[] = Object.entries(c);
-  const [only] = entries;
-  return entries.length === 1 && only !== undefined ? `${family(only[0])}:${String(only[1])}` : "malformed cause";
+/** A whole error's record, as a statement commits to it: its kind, its `op`, and a Crypto error's cause's family and kind. */
+function record(e: models.jlvmErrors.JlvmError): string {
+  const op = "op" in e ? e.op : "none";
+  const cause = e.kind === "Crypto" && e.cause !== undefined ? `${family(e.cause.kind)}:${e.cause.error.kind}` : "none";
+  return `error ${e.kind} op ${op} cause ${cause}`;
 }
 
-/** A case's outcome, rendered for comparison: the value's CBOR and JSON, or the error's kind, `op` and cause; its gas; its warnings. */
-function expected(c: Case): string {
-  const o = c.outcome;
-  const outcome = "cbor" in o ? `value ${o.cbor} json ${o.json ?? "<none>"}` : `error ${o.error} op ${o.op ?? "none"} cause ${expectedCause(o.cause)}`;
+/** A case's outcome, rendered for comparison: the value's CBOR and JSON, or the error's record; its gas; its warnings. */
+function expected(c: Input, o: models.jlvmVectors.JlvmOutcome): string {
+  const outcome = "cbor" in o ? `value ${o.cbor} json ${o.json ?? "<none>"}` : record(o.error);
   const warnings = c.warnings.map((w) => ({ kind: w.kind, path: w.path.head, pathBytes: w.path.length.toString(), truncated: w.path.truncated }));
   return `${outcome} gas ${c.gasUsed.toString()} warnings ${JSON.stringify(warnings)}`;
 }
 
 /** Whether every text of a case is within the server's measure: its UTF-8 length plus its numbers' exponents. */
-function fits(c: Case): boolean {
+function fits(c: Input): boolean {
   return [c.program, c.data, ...(c.env ?? new Map<string, string>()).values()].every((t) => measure(t, MAX_TEXT_BYTES) <= MAX_TEXT_BYTES);
 }
 
@@ -53,13 +57,13 @@ function fits(c: Case): boolean {
  * JLVM. A text past the measure is `InputTooLarge`; a limit past 2^53 is not a whole number JSON carries exactly, so it
  * is `InvalidArguments`; one past the cap is `GasLimitOutOfRange` (server.test.ts).
  */
-function expectedOf(c: Case, limit: bigint): string {
+function expectedOf(c: Input, outcome: models.jlvmVectors.JlvmOutcome, limit: bigint): string {
   const refused = (kind: string): string => `error ${kind} op none cause none gas 0 warnings []`;
   // a text past the server's measure is refused before anything is read
   if (!fits(c)) return refused("InputTooLarge");
   if (limit > BigInt(Number.MAX_SAFE_INTEGER)) return refused("InvalidArguments");
   if (limit > BigInt(GAS_CAP_CEILING)) return refused("GasLimitOutOfRange");
-  return expected(c);
+  return expected(c, outcome);
 }
 
 interface Shown {
@@ -91,7 +95,7 @@ function actual(r: Called): string {
  * The case's error, run by the jlvm package directly as the vectors run a case (the program, the data, then each
  * binding in order; the first refusal wins), or `undefined` for a value or a case the server refuses before the JLVM.
  */
-function direct(c: Case, limit: bigint): JlvmError | undefined {
+function direct(c: Input, limit: bigint): JlvmError | undefined {
   if (!fits(c) || limit > BigInt(GAS_CAP_CEILING)) return undefined;
   const program = parse(c.program);
   if (!program.ok) return program.error.kind === "TypeMismatch" ? undefined : program.error;
@@ -133,8 +137,11 @@ const argsOf = (c: { readonly program: string; readonly data: string; readonly e
 
 describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
-    expect(vectors.cases.length, "cases").toBe(3435);
-    expect(textual.length, "textual cases").toBe(3414);
+    // with UNREPRESENTABLE's, a textual case: 3468 cases, 3447 textual
+    expect(excluded.name).toBe(UNREPRESENTABLE.name);
+    expect(excluded.built, "UNREPRESENTABLE's case is textual").toBeUndefined();
+    expect(vectors.cases.length, "cases").toBe(3467);
+    expect(textual.length, "textual cases").toBe(3446);
     expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(21);
   });
 
@@ -154,7 +161,7 @@ describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
       const r = await call("jlvm_evaluate", argsOf(c, vectors.gasLimit));
       const got = actual(r);
       const limit = c.gasLimit ?? vectors.gasLimit;
-      const want = expectedOf(c, limit);
+      const want = expectedOf(c, c.outcome, limit);
       if (got !== want) failures.push(`${c.name}: want ${want.slice(0, 300)}, got ${got.slice(0, 300)}`);
       const e = direct(c, limit);
       const wantReason = e === undefined ? undefined : wireJson(e);
@@ -167,11 +174,10 @@ describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
     expect(failures).toEqual([]);
     // every textual case the vectors record as an error, but those the server refuses before the JLVM reads them: two
     // past its measure, four past its highest gas cap
-    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2265);
-    expect(reasoned, "the cases whose result holds a typed reason").toBe(2258);
-    // the depth asked for, saturated to 2^63 - 1, is past what TypeScript's model of PoseidonMerkle's Depth holds (a
-    // safe integer): its record and message are shown, and the reason is omitted, said to be NotEncodable
-    expect(omitted).toEqual(["dilf4s pmt_verify: depth binding: a 2^100 depth"]);
+    // and UNREPRESENTABLE's, an error, below: 2298 textual error cases, 2291 with a reason
+    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2297);
+    expect(reasoned, "the cases whose result holds a typed reason").toBe(2291);
+    expect(omitted, "the cases whose reason is omitted").toEqual([]);
     expect(unreasoned).toEqual([
       "dilf4s JSON exponent budget: a program past it is refused",
       "dilf4s JSON exponent budget: a binding past it is refused",
@@ -180,6 +186,19 @@ describe("jlvm_v1.json through jlvm_evaluate", { timeout: 600_000 }, () => {
       "dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53",
       "dilf4s gas limit: a binding that is not JSON is Malformed, even at 2^53",
     ].sort((a, b) => textual.findIndex((c) => c.name === a) - textual.findIndex((c) => c.name === b)));
+  });
+
+  it("UNREPRESENTABLE's case gives the jlvm package's record, gas and warnings, its reason omitted as NotEncodable", async () => {
+    // the depth asked for, saturated to 2^63 - 1, is past what TypeScript's model of PoseidonMerkle's Depth holds (a
+    // safe integer): its record and message are shown, and the reason is omitted, said to be NotEncodable
+    const { call, close } = await connected({ gasCap: GAS_CAP_CEILING });
+    const r = await call("jlvm_evaluate", argsOf(excluded, vectors.gasLimit));
+    await close();
+    const e = direct(excluded, excluded.gasLimit ?? vectors.gasLimit) ?? expect.unreachable("pmt_verify refuses a 2^100 depth");
+    expect(record(toWire(e))).toBe("error Crypto op pmt_verify cause poseidonmerkle:Depth");
+    expect(actual(r)).toBe(expectedOf(excluded, { error: toWire(e) }, excluded.gasLimit ?? vectors.gasLimit));
+    expect(wireJson(e)).toStrictEqual({ omitted: { reason: "NotEncodable" } });
+    expect(reasonOf(r)).toStrictEqual({ omitted: { reason: "NotEncodable" } });
   });
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {

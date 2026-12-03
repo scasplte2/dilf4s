@@ -4,19 +4,19 @@
  * operation taking a map or an array is run again with each of the operation's arguments rebuilt by the machine (a map
  * merged with itself, an array and each array or map in it rebuilt by `map` and `merge`), so its heads, modes, entries,
  * keys, pairs and proofs are containers built at run time (a merged map holds the tree its updates built, never the
- * one it was decoded with). The outcome (the value, or the error's kind, op and cause)
- * must be the vector's; the gas differs, since rebuilding costs.
+ * one it was decoded with). The outcome (the value, or the whole error) must be the vector's; the gas differs, since
+ * rebuilding costs.
  */
-import { cbor, models } from "@kd5ujc/dilf4s-core";
+import { cbor, type models } from "@kd5ujc/dilf4s-core";
 import { poseidon } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, type Outcome } from "../src/index.js";
-import { built, expectErr, expectOk, hex, loadVectors, site } from "./vectors.js";
+import { Bindings, evaluate, MAX_GAS_LIMIT, messageOf, parse, parseValue, siteOf, toWire, type Outcome } from "../src/index.js";
+import { built, expectErr, expectOk, loadJlvmVectors, rendered, renderedOutcome, UNREPRESENTABLE } from "./vectors.js";
 
 type Case = models.jlvmVectors.JlvmCase;
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const { vectors, excluded } = loadJlvmVectors();
 
 /** The operations whose arguments are, or hold, maps and arrays. */
 const CONTAINERS = ["merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify", "bls_aggregate_verify", "bn254_pairing", "pmt_verify", "poseidon", "ecvrf_verify", "sigma_verify"] as const;
@@ -44,22 +44,14 @@ function rewrite(x: Json): Json {
   return out;
 }
 
-const cause = (e: { kind: string; cause?: { kind: string; error: { kind: string } } }): string => (e.cause === undefined ? "none" : `${e.cause.kind.toLowerCase()}:${e.cause.error.kind}`);
+const outcome = renderedOutcome;
 
-function outcome(o: Outcome): string {
-  if (o.result.ok) return `value ${hex(expectOk(cbor.encode(o.result.value), "encodes"))}`;
-  const e = o.result.error;
-  return `error ${e.kind} op ${site(e)} cause ${cause(e)}`;
-}
+const expected = (c: Case): string => rendered(c.outcome);
 
-function expected(c: Case): string {
-  const o = c.outcome;
-  if ("cbor" in o) return `value ${o.cbor}`;
-  const [only] = Object.entries(o.cause ?? {});
-  return `error ${o.error} op ${o.op ?? "none"} cause ${only === undefined ? "none" : `${only[0].toLowerCase()}:${String(only[1])}`}`;
-}
+/** An outcome as this SDK holds it: a value's CBOR, or the error's wire form, for a case whose row it cannot hold. */
+const held = (o: Outcome): unknown => (o.result.ok ? expectOk(cbor.encode(o.result.value), "encodes") : toWire(o.result.error));
 
-function run(c: Case, program: string): Outcome {
+function run(c: Omit<Case, "outcome">, program: string): Outcome {
   const p = expectOk(parse(program), `${c.name}: program`);
   const d = expectOk(parseValue(c.data), `${c.name}: data`);
   const env: [string, models.jlvmVectors.BuiltValue | string][] = [...(c.env ?? []), ...(c.built ?? [])];
@@ -69,24 +61,24 @@ function run(c: Case, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3435);
-    const excluded = { refusal: 0, scope: 0, longNumber: 0 };
+    expect(vectors.cases).toHaveLength(3467);
+    const skipped = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
     for (const c of vectors.cases) {
       const o = c.outcome;
       // a case decided by its gas limit, or a limit the rebuilding can reach first, says nothing here
-      if ("error" in o && (o.error === "OutOfGas" || o.error === "Limit" || o.error === "Malformed")) {
-        excluded.refusal++;
+      if ("error" in o && (o.error.kind === "OutOfGas" || o.error.kind === "Limit" || o.error.kind === "Malformed")) {
+        skipped.refusal++;
         continue;
       }
       if (c.gasLimit !== undefined || !CONTAINERS.some((op) => c.program.includes(`"${op}"`))) {
-        excluded.scope++;
+        skipped.scope++;
         continue;
       }
       // JSON.parse reads numbers as doubles: a program with a long integer is not round-tripped here
       if (/\d{16,}/.test(c.program)) {
-        excluded.longNumber++;
+        skipped.longNumber++;
         continue;
       }
       const original = run(c, c.program);
@@ -96,8 +88,17 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(excluded).toEqual({ refusal: 237, scope: 2761, longNumber: 36 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(401);
+    expect(skipped).toEqual({ refusal: 250, scope: 2765, longNumber: 49 });
+    expect(checked, "cases rerun on machine-built arguments").toBe(403);
+  });
+
+  it("give UNREPRESENTABLE's case the outcome it gives as decoded, whole", () => {
+    const c = excluded.case;
+    expect(c.name).toBe(UNREPRESENTABLE.name);
+    expect(CONTAINERS.some((op) => c.program.includes(`"${op}"`)) && c.gasLimit === undefined && !/\d{16,}/.test(c.program), "in scope").toBe(true);
+    const original = run(c, c.program);
+    expect(original.result.ok, "refused").toBe(false);
+    expect(held(run(c, JSON.stringify(rewrite(JSON.parse(c.program) as Json))))).toStrictEqual(held(original));
   });
 });
 
@@ -169,10 +170,10 @@ describe("cheap checks first (conformance.md, decoding order)", () => {
     const head = { object: { root: { unhex: `0x${"00".repeat(32)}` }, size: 1 } };
     const p = expectOk(parse(JSON.stringify({ merkle_verify: [head, "a", 1, "rfc6962"] })), "program");
     const o = expectOk(evaluate(p, expectOk(parseValue("null"), "data"), { gasLimit: MAX_GAS_LIMIT }), "evaluates");
-    expect(outcome(o)).toBe("error Type op merkle_verify cause none");
     // the native payload: the leaf's kind in its role, never the proof's Merkle Encoding
     const e = expectErr(o.result, "a text rfc6962 leaf");
     expect(e).toStrictEqual({ kind: "Type", op: "merkle_verify", reason: { kind: "Expected", expected: ["bytes"], actual: "text", role: { kind: "Rfc6962Leaf" } } });
+    expect(toWire(e)).toStrictEqual(e);
     expect(messageOf(e)).toBe("an rfc6962 leaf: expected bytes, got a string");
   });
 });

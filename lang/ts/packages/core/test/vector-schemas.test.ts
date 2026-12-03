@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { describeFailure, err, json, models, Preview, type CanonicalError, type DecodeFailure, type Result, type Value } from "../src/index.js";
+import { ArrayValue, describeFailure, err, json, models, Preview, type CanonicalError, type DecodeFailure, type Result, type Value } from "../src/index.js";
 import type { Codec } from "../src/codec.js";
-import { expectOk, readVectors, vectorFiles } from "./vectors.js";
+import { expectOk, readVectors, splitJlvmVectors, vectorFiles } from "./vectors.js";
 
 /** Why a vector file did not round-trip: its decoding's failure, or its re-encoding's refusal, each typed. */
 type RoundTripError = { readonly kind: "Decode"; readonly failure: DecodeFailure } | { readonly kind: "Encode"; readonly cause: CanonicalError };
@@ -17,11 +17,25 @@ function roundTrip<T>(codec: Codec<T>): (value: Value) => Result<Value, RoundTri
   };
 }
 
+/**
+ * jlvm_v1.json without its one case this SDK cannot hold (`UNREPRESENTABLE`, refused exactly by name and reason when
+ * split), re-encoded, with that case's row put back where it was: every other byte of the file must round-trip.
+ */
+function roundTripJlvm(value: Value): Result<Value, RoundTripError> {
+  const { vectors, excluded } = splitJlvmVectors(value);
+  const again = roundTrip(models.jlvmVectors.JlvmVectors)(expectOk(models.jlvmVectors.JlvmVectors.encode(vectors), "the representable file"));
+  if (!again.ok || again.value.kind !== "map") return again;
+  const cases = again.value.get("cases");
+  if (cases?.kind !== "array") return again;
+  const items = [...cases.items.slice(0, excluded.index), excluded.row, ...cases.items.slice(excluded.index)];
+  return { ok: true, value: expectOk(again.value.set("cases", expectOk(ArrayValue.of(items), "the cases")), "the file") };
+}
+
 /** Every vector file and the generated type of its schema (shared/schemas/<name>-vectors.cddl). */
 const schemas: Readonly<Record<string, (value: Value) => Result<Value, RoundTripError>>> = {
   "canonical_encoding_v1.json": roundTrip(models.canonicalVectors.CanonicalVectors),
   "diagnostics_v1.json": roundTrip(models.diagnosticVectors.DiagnosticVectors),
-  "jlvm_v1.json": roundTrip(models.jlvmVectors.JlvmVectors),
+  "jlvm_v1.json": roundTripJlvm,
   "kes_v1.json": roundTrip(models.kesVectors.KesVectors),
   "merkle_v1.json": roundTrip(models.merkleVectors.MerkleVectors),
   "poseidon_v1.json": roundTrip(models.poseidonVectors.PoseidonVectors),

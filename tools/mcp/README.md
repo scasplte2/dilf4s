@@ -34,10 +34,11 @@ Runs a program on data, with host bindings (read as `{"var": "$name"}`) and a ga
 
 gives:
 
-- the outcome, as the conformance vectors record it: `{"value": {"cbor": "14", "json": "20", "weight": 1}}`, or
-  `{"error": {"error": "Type", "op": "abs", "reason": {"kind": "Type", "op": "abs", "reason": {…}}, "message": "…"}}`,
-  with a `Crypto` error's `cause` as `{family: kind}`. The `reason` is the error's wire form
-  (`shared/schemas/jlvm-errors.cddl`, `jlvm-error`): its typed reason, and a `Crypto` error's whole normative cause.
+- the outcome: `{"value": {"cbor": "14", "json": "20", "weight": 1}}`, or
+  `{"error": {"error": "Type", "op": "abs", "reason": {"kind": "Type", "op": "abs", "reason": {…}}, "message": "…"}}`:
+  the error's kind, `op` and a `Crypto` error's `cause` as `{family: kind}`, as a statement commits them
+  (`docs/specs/zk-jlvm.md` section 2), and its `reason`, the error's whole wire form as the conformance vectors record
+  it (`shared/schemas/jlvm-errors.cddl`, `jlvm-error`): its typed reason, and a `Crypto` error's whole cause.
   The `message` is presentation only. A reason whose wire form does not encode, or renders past the output bound, is
   left out and said to be: `"omitted": {"reason": "NotEncodable"}` or `"TooLarge"`.
   A value with no surface JSON (it holds `0x`-hex text, or a non-terminating rational) says so in `omitted`, and so

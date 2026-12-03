@@ -77,10 +77,16 @@ export const KINDS = Object.freeze({
   bytesOrText: kinds("bytes", "text"),
   textOrArray: kinds("text", "array"),
   textOrInt: kinds("text", "int"),
+  bytesOrNull: kinds("bytes", "null"),
 });
 
-/** Why a program is not one of this language version: the wire's reasons, a decoder's failure kept whole. */
-export type MalformedReason = Exclude<models.jlvmErrors.JlvmMalformedReason, { readonly kind: "Decode" }> | { readonly kind: "Decode"; readonly cause: DecodeFailure };
+/**
+ * Why a program is not one of this language version: the wire's reasons, a decoder's failure kept whole. `IndexFault`
+ * is another SDK's own fault (a fallible deduplicating index); this SDK's index cannot fail, so it never gives one.
+ */
+export type MalformedReason =
+  | Exclude<models.jlvmErrors.JlvmMalformedReason, { readonly kind: "Decode" | "IndexFault" }>
+  | { readonly kind: "Decode"; readonly cause: DecodeFailure };
 
 /** Why an operand has the wrong kind (generated). */
 export type TypeReason = models.jlvmErrors.JlvmTypeReason;
@@ -399,8 +405,6 @@ function roleMessage(r: Role): string {
       return `pair[${r.index.toString()}].g1`;
     case "PairG2":
       return `pair[${r.index.toString()}].g2`;
-    case "Head":
-      return r.head;
     case "HeadRoot":
       return `${r.head}.root`;
     case "Argument":

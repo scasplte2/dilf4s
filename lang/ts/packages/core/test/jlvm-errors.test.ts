@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { codec, DomainTag, fromHex, models, taggedHash } from "../src/index.js";
-import { expectOk, hexOf, loadVectors } from "./vectors.js";
+import { expectOk, hexOf, loadJlvmVectors } from "./vectors.js";
 
 type JlvmErrorKind = models.jlvmErrors.JlvmErrorKind;
 
@@ -26,26 +26,30 @@ const hasSite: Sited = {
 
 /**
  * The coverage gate (conformance.md section 6) for the JLVM's errors. This SDK has no JLVM evaluator, so it checks the
- * schema's side: every kind has a row of jlvm_v1.json, and each row's `op` is present exactly for the kinds that carry
- * one, with a row for the `var` site.
+ * schema's side: every kind has a row of jlvm_v1.json, each row's error whole, and its `op` is present exactly for the
+ * kinds that carry one, with rows for the `var` site. The one row this SDK cannot hold (`UNREPRESENTABLE`, a Crypto
+ * error with a cause) is accounted for by name in the loader.
  */
 describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
-  const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
-  const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [{ name: c.name, error: c.outcome }] : []));
+  const { vectors } = loadJlvmVectors();
+  const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [{ name: c.name, error: c.outcome.error }] : []));
 
   it("every kind the schema names has a row", () => {
-    const pinned = new Set<string>(errors.map((e) => e.error.error));
+    expect(vectors.cases).toHaveLength(3467);
+    expect(errors).toHaveLength(2311);
+    const pinned = new Set<string>(errors.map((e) => e.error.kind));
     expect(Object.keys(hasSite).filter((k) => !pinned.has(k))).toEqual([]);
   });
 
   it("a row's op is present exactly for the kinds that carry one", () => {
-    expect(errors.filter((e) => hasSite[e.error.error] !== (e.error.op !== undefined)).map((e) => e.name)).toEqual([]);
-    expect(errors.filter((e) => e.error.op === "var").length).toBeGreaterThan(0);
+    expect(errors.filter((e) => hasSite[e.error.kind] !== "op" in e.error).map((e) => e.name)).toEqual([]);
+    expect(errors.filter((e) => "op" in e.error && e.error.op === "var").length, "rows with op var").toBe(4);
   });
 
   it("a row's cause is present only for Crypto, and some Crypto rows record one", () => {
-    expect(errors.filter((e) => e.error.cause !== undefined && e.error.error !== "Crypto").map((e) => e.name)).toEqual([]);
-    expect(errors.filter((e) => e.error.cause !== undefined).length).toBeGreaterThan(0);
+    const caused = errors.filter((e) => "cause" in e.error && e.error.cause !== undefined);
+    expect(caused.filter((e) => e.error.kind !== "Crypto").map((e) => e.name)).toEqual([]);
+    expect(caused.length, "rows with a cause").toBe(105);
   });
 
   /**

@@ -624,7 +624,9 @@ const trieRangeVerify: CryptoHandler = (args) => {
   if (!root.ok) return root;
   const lo = query(op, { kind: "From" }, fromV);
   if (!lo.ok) return lo;
-  const hi = untilV.kind === "null" ? good(null) : query(op, { kind: "Until" }, untilV);
+  // until takes null too (unbounded), so a refusal names both
+  const hi: Out<Uint8Array | null> =
+    untilV.kind === "null" ? good(null) : untilV.kind === "bytes" ? good(bytesView(untilV)) : bad(expectedKind(op, KINDS.bytesOrNull, untilV, { kind: "Until" }));
   if (!hi.ok) return hi;
   const claimed = entries(op, m.value, es);
   if (!claimed.ok) return claimed;

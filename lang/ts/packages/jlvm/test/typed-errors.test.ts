@@ -11,7 +11,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { Bindings, evaluate, MAX_GAS_LIMIT, MAX_RESULT_WEIGHT, messageOf, parse, parseValue, PROGRAM_TAG, toWire, type JlvmError, type JlvmWireError } from "../src/index.js";
-import { built, expectErr, expectOk, hex, loadVectors } from "./vectors.js";
+import { built, expectErr, expectOk, hex, loadJlvmVectors } from "./vectors.js";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 const FILES = readdirSync(SRC)
@@ -127,11 +127,11 @@ describe("the JLVM's errors are typed", () => {
 
 const NO_DATA: Value = expectOk(parseValue("{}"), "data");
 
-const VECTORS = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const { vectors: VECTORS, excluded: EXCLUDED } = loadJlvmVectors();
 
-/** The error the shared vector `name` fails with, run as the conformance suite runs it. */
+/** The error the shared vector `name` fails with, run as the conformance suite runs it (any case, its outcome aside). */
 function vector(name: string): JlvmError {
-  const c = VECTORS.cases.find((x) => x.name === name);
+  const c = [...VECTORS.cases, EXCLUDED.case].find((x) => x.name === name);
   if (c === undefined) return expect.unreachable(`no vector ${name}`);
   const env: [string, Value][] = [...(c.built ?? new Map<string, models.jlvmVectors.BuiltValue>())].map(([k, b]) => [k, built(b)]);
   const bindings = expectOk(Bindings.of(env), "the host bindings");

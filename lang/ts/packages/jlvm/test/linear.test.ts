@@ -2,16 +2,16 @@
  * Evaluation work is linear in the gas charged, counted, never timed: the machine's steps against the gas of every
  * conformance case and of loops that grow, and an update's work on core's persistent map against the map's size.
  */
-import { ArrayValue, MapValue, models, Value, type Value as V } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, MapValue, type models, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { treeStats, unsharedNodes } from "@kd5ujc/dilf4s-core/internal";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, DEFAULT_GAS_LIMIT, evaluate, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1 } from "../src/index.js";
+import { Bindings, DEFAULT_GAS_LIMIT, evaluate, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
-import { built, expectOk, loadVectors } from "./vectors.js";
+import { built, errorJson, expectOk, loadJlvmVectors, rendered } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v1.json", models.jlvmVectors.JlvmVectors);
+const { vectors, excluded } = loadJlvmVectors();
 
 const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
 
@@ -33,38 +33,47 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
   it("on every conformance case that runs", () => {
     let checked = 0;
     let refused = 0;
-    const refusal = (c: models.jlvmVectors.JlvmCase, kind: string): void => {
-      expect(c.outcome, `${c.name}: the excluded case must expect this refusal`).toEqual({ error: kind });
+    // a case refused before evaluation is not measured, and must expect that refusal, whole
+    const refusal = (c: models.jlvmVectors.JlvmCase | Omit<models.jlvmVectors.JlvmCase, "outcome">, e: JlvmError | { readonly kind: "TypeMismatch" }): void => {
+      const error = e.kind === "TypeMismatch" ? expect.unreachable(`${c.name}: a vector's text is text`) : e;
+      const want = "outcome" in c ? rendered(c.outcome) : expect.unreachable(`${c.name}: evaluated`);
+      expect(`error ${JSON.stringify(errorJson(error))}`, `${c.name}: the excluded case must expect this refusal`).toBe(want);
       expect(c.gasUsed, `${c.name}: refused before evaluation`).toBe(0n);
       expect(c.warnings, `${c.name}: refused before warnings`).toEqual([]);
       refused++;
     };
     let worst = 0;
-    for (const c of vectors.cases) {
+    // every case, UNREPRESENTABLE's too: only its outcome is out of this SDK's reach, and it is evaluated
+    for (const c of [...vectors.cases, excluded.case]) {
       const p = parse(c.program);
       const d = parseValue(c.data);
-      if (!p.ok) { refusal(c, p.error.kind); continue; }
-      if (!d.ok) { refusal(c, d.error.kind); continue; }
+      if (!p.ok) { refusal(c, p.error); continue; }
+      if (!d.ok) { refusal(c, d.error); continue; }
       const env: [string, V][] = [];
       const bindings = [...(c.env ?? [])].map(([k, v]) => [k, parseValue(v)] as const);
       const bad = bindings.find(([, v]) => !v.ok)?.[1];
-      if (bad !== undefined && !bad.ok) { refusal(c, bad.error.kind); continue; }
+      if (bad !== undefined && !bad.ok) { refusal(c, bad.error); continue; }
       for (const [k, v] of bindings) env.push([k, expectOk(v, "a binding")]);
       for (const [k, b] of c.built ?? []) env.push([k, built(b)]);
       const limit = Number(c.gasLimit ?? vectors.gasLimit);
       // Text inputs are read before the limit; the limit is checked before compilation.
-      if (limit < 0 || limit > MAX_GAS_LIMIT) { refusal(c, "Limit"); continue; }
+      const bound = expectOk(Bindings.of(env), "env");
+      if (limit < 0 || limit > MAX_GAS_LIMIT) {
+        const o = expectOk(evaluate(p.value, d.value, { env: bound, gasLimit: limit }), "evaluates");
+        refusal(c, o.result.ok ? expect.unreachable(`${c.name}: its limit is refused`) : o.result.error);
+        continue;
+      }
       const root = compile(p.value);
-      if (!root.ok) { refusal(c, root.error.kind); continue; }
-      const r = run(SCHEDULE_V1, root.value, d.value, expectOk(Bindings.of(env), "env"), limit);
+      if (!root.ok) { refusal(c, root.error); continue; }
+      const r = run(SCHEDULE_V1, root.value, d.value, bound, limit);
       expect(r.used, `${c.name}: the vector's gas`).toBe(Number(c.gasUsed));
       expect(r.steps, `${c.name}: ${r.steps.toString()} steps for ${r.used.toString()} gas`).toBeLessThanOrEqual(STEPS_PER_GAS * r.used + 2);
       worst = Math.max(worst, r.steps / Math.max(r.used, 1));
       checked++;
     }
-    expect(checked, "evaluated cases").toBe(3224);
-    expect(refused, "cases refused before evaluation").toBe(211);
-    expect(checked + refused).toBe(vectors.cases.length);
+    expect(checked, "evaluated cases").toBe(3246);
+    expect(refused, "cases refused before evaluation").toBe(222);
+    expect(checked + refused).toBe(vectors.cases.length + 1);
     expect(worst).toBeLessThan(1);
   });
 

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
-import { ArrayValue, cbor, type codec, describeFailure, fromHex, json, MapValue, type models, type Result, type Value } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, cbor, type codec, type DecodeFailure, describeFailure, fromHex, json, MapValue, models, Preview, type Result, type Value } from "@kd5ujc/dilf4s-core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect } from "vitest";
@@ -22,6 +23,61 @@ export function loadVectors<T>(file: string, c: codec.Codec<T>): T {
   const decoded = c.decode(value);
   if (!decoded.ok) throw new Error(`${file} does not fit its schema: ${describeFailure(decoded.error)}`);
   return decoded.value;
+}
+
+const key = (k: string): DecodeFailure["path"][number] => ({ kind: "Key", key: Preview.of(k) });
+
+/**
+ * The one `jlvm_v1.json` case this SDK's generated codec cannot hold, by name, and the exact refusal decoding its row
+ * (`jlvm-case`) gives: `pmt_verify` with a 2^100 depth, whose PoseidonMerkle `Depth` records the depth clamped to
+ * 2^63 - 1, past the safe integers a generated signed field holds here. Once the schema records that depth by its sign
+ * and bit length, the row decodes and {@link loadJlvmVectors} fails until this exclusion goes.
+ */
+export const UNREPRESENTABLE = {
+  name: "dilf4s pmt_verify: depth binding: a 2^100 depth",
+  failure: {
+    path: [key("outcome"), key("error"), key("cause"), key("error"), key("depth")],
+    reason: { kind: "IntegerRange", bits: 63, lower: { kind: "Exact", value: -(2n ** 53n - 1n) }, upper: { kind: "Exact", value: 2n ** 53n - 1n } },
+  } satisfies DecodeFailure,
+} as const;
+
+/** `jlvm_v1.json` decoded without {@link UNREPRESENTABLE}'s case, and that case read without its outcome. */
+export interface JlvmVectorFile {
+  readonly vectors: models.jlvmVectors.JlvmVectors;
+  readonly excluded: Omit<models.jlvmVectors.JlvmCase, "outcome">;
+}
+
+const nameOf = (c: Value): string | undefined => {
+  const v = c.kind === "map" ? c.get("name") : undefined;
+  return v?.kind === "text" ? v.value : undefined;
+};
+
+/**
+ * `jlvm_v1.json`, every case decoded alone: exactly one is refused, {@link UNREPRESENTABLE}'s, with exactly its refusal,
+ * and the file without it decodes whole. Anything else fails the test.
+ */
+export function loadJlvmVectors(): JlvmVectorFile {
+  const file = expectOk(json.parse(readFileSync(`${repoDir}shared/vectors/jlvm_v1.json`, "utf8")), "jlvm_v1.json is canonical JSON");
+  const cases = file.kind === "map" ? file.get("cases") : undefined;
+  if (file.kind !== "map" || cases?.kind !== "array") throw new Error("jlvm_v1.json has no case array");
+  const refused = cases.items.flatMap((c) => {
+    const decoded = models.jlvmVectors.JlvmCase.decode(c);
+    return decoded.ok ? [] : [{ name: nameOf(c), failure: decoded.error, row: c }];
+  });
+  const [only] = refused;
+  if (refused.length !== 1 || only?.name !== UNREPRESENTABLE.name || only.row.kind !== "map") {
+    throw new Error(`jlvm_v1.json: want exactly ${UNREPRESENTABLE.name} refused, got ${JSON.stringify(refused.map((r) => [r.name, describeFailure(r.failure)]))}`);
+  }
+  if (!isDeepStrictEqual(only.failure, UNREPRESENTABLE.failure)) {
+    throw new Error(`${UNREPRESENTABLE.name}: want ${describeFailure(UNREPRESENTABLE.failure)}, got ${describeFailure(only.failure)}`);
+  }
+  const kept = expectOk(ArrayValue.of(cases.items.filter((c) => c !== only.row)), "the representable cases");
+  const vectors = expectOk(models.jlvmVectors.JlvmVectors.decode(expectOk(file.set("cases", kept), "the file without it")), "jlvm_v1.json without it");
+  // the row read with a placeholder outcome, which is then dropped: everything but the outcome is the file's
+  const placeholder = expectOk(models.jlvmVectors.JlvmOutcome.encode({ cbor: "f6" }), "a placeholder outcome");
+  const { outcome: read, ...rest } = expectOk(models.jlvmVectors.JlvmCase.decode(expectOk(only.row.set("outcome", placeholder), "the row")), "the row but its outcome");
+  if (!("cbor" in read) || read.cbor !== "f6") throw new Error(`${UNREPRESENTABLE.name}: the placeholder outcome did not read back`);
+  return { vectors, excluded: rest };
 }
 
 const valueOf = (hex: string): Value => expectOk(cbor.decode(expectOk(fromHex(hex), "hex")), "canonical CBOR");
