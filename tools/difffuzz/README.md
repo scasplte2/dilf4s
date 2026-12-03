@@ -21,8 +21,7 @@ Each runner turns a case into one record. A record holds what the vectors pin (`
 | Field | What it is |
 |---|---|
 | `program` | The canonical CBOR of the program the text parsed to, or the form decoded to: its identity (jlvm.md section 1). It is absent when parsing failed. |
-| `outcome` | `jlvm-vectors.cddl`'s `jlvm-outcome`: a value's canonical CBOR, or an error's kind, its `op` for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto`, and a `Crypto` error's `cause` (`{family: kind}`). |
-| `available` | An `OutOfGas` error's `available`, which is the limit (section 3). The vectors leave it out. |
+| `outcome` | `jlvm-vectors.cddl`'s `jlvm-outcome`: a value's canonical CBOR, or the whole error as `jlvm-errors.cddl` types it: its kind, its `op` for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto`, its typed reason, a `Crypto` error's `cause` whole, and an `OutOfGas` error's `available`, which is the limit (section 3). |
 | `gasUsed` | The gas used. Out of gas, this is the whole limit. |
 | `warnings` | Each `AmbiguousPath` warning's preview, `[head, length]`, in the order recorded. The vectors pin the warning kinds and complete preview contents, including the truncation flag derived from these fields. |
 
@@ -40,7 +39,7 @@ the whole limit.
 
 | Language | Runner | How it is run |
 |---|---|---|
-| Scala | `lang/scala/jlvm/src/test/scala/xyz/kd5ujc/jlvm/difffuzz/Runner.scala` (`Evaluate.record`) | in the driver's process; `Runner` is the same function as a main reading a file or standard input |
+| Scala | `lang/scala/jlvm/src/test/scala/xyz/kd5ujc/jlvm/difffuzz/Runner.scala` (`Evaluate.record`) | in the driver's process, with the pure BN254 engine the vectors use (`Jlvm.reference`; gnark's own `Backend` refusal is in no record, `conformance.md` section 6); `Runner` is the same function as a main reading a file or standard input |
 | Rust | `lang/rust/difffuzz` (`dilf4s-difffuzz`), on `dilf4s-jlvm` and `dilf4s-core` only | a child process, release build |
 | TypeScript | `lang/ts/packages/jlvm/difffuzz/runner.ts`, on the built packages (not part of the published package) | `node --experimental-strip-types`, two child processes |
 
@@ -53,7 +52,7 @@ no transport parser reads the program before the JLVM's own parser does:
  "env": [["<hex name>", "<hex text>"], ...], "built": [["<hex name>", <built-value>], ...], "gasLimit": 123}
 ```
 
-A case with `form` is read by `decode` instead of the surface parser. The runner records the refusal's kind, or the
+A case with `form` is read by `decode` instead of the surface parser. The runner records the refusal whole, or the
 program decoded and its evaluation. The bindings are applied in order, as in `JlvmVectors.run`. The program is read
 first, then the data, then each binding. The first that fails is the outcome, with no gas.
 
@@ -123,7 +122,7 @@ Planted bugs show what this finds. Each was found within a few thousand cases, a
 |---|---|---|
 | TypeScript `trim` charging 2 per unit of weight instead of 1 | `ts:gas` | `{"trim": ""}` |
 | TypeScript `upper` refusing as `lower` | `ts:outcome` | `{"upper": null}` |
-| The same `trim` bug, at a limit one gas past Scala's cost | `ts:available ts:outcome` | `{"==": [{"var": ""}, {"trim": "a"}]}`, limit 289 |
+| The same `trim` bug, at a limit one gas past Scala's cost | `ts:outcome` (`ts:available ts:outcome` when `available` was a field of its own) | `{"==": [{"var": ""}, {"trim": "a"}]}`, limit 289 |
 | Rust `trim` keeping U+3000 | `rust:outcome` | `{"trim": "\u3000"}` |
 
 ## Options

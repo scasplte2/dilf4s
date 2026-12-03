@@ -68,7 +68,9 @@ Some names read like operations but are not, and are parse errors whose message 
 
 **Rendering** (`Parser.render`) writes a program's surface text, emitting `{"object": ...}` for each single-key map
 expression. It is exact: parsing the rendered text gives the same program. A literal holding `0x`-hex text, or a
-non-terminating rational, has no surface form and is an error.
+non-terminating rational, has no surface form and is an error. The value is rendered first and then searched for hex
+text, so a value with both is refused for its rendering (`Malformed` `Render`), and only a value that renders is
+refused for its hex text (`HexTextSurface`).
 
 **Canonical form and identity.**
 - A program is the tagged syntax tree of `shared/schemas/jlvm.cddl`, not its JSON text.
@@ -251,9 +253,20 @@ wherever a vector records it, and never free text:
   program's size, depth, canonical depth or weight or encoding, or a gas limit that is negative or over the maximum
   (`GasRange`, by its bit length).
 
-Three reasons are the evaluator's own faults, never an input's, and no vector holds them: `MissingSubexpression` and
-`UnsupportedOperation` (`Malformed`), which a parsed program never reaches, and `Unavailable` (`Crypto`), a
-cryptographic operation the evaluator has no implementation of.
+Every reason, role, construct, path refusal, call name and argument count a program's text or canonical form can
+reach has a row of `jlvm_v1.json`. The other reasons no input reaches, and no row holds them:
+- the evaluator's own faults: `NotJson`, `MissingSubexpression` and `UnsupportedOperation` (`Malformed`), which a
+  parsed program never reaches, `Unavailable` (`Crypto`), a cryptographic operation the evaluator has no
+  implementation of, and `IndexFault` (`Malformed`), an operation's deduplicating index found inconsistent (the Rust
+  SDK's, whose lints keep that index fallible);
+- rendering a program's surface (`Render`, `HexTextSurface`), which no evaluation does;
+- programs built through an SDK's API, which neither the surface nor the canonical form reads as: a `var` path with no
+  text form (`UnspellablePath`), a null default (`NullDefault`; the canonical form drops null, so a null default reads
+  as none), an object key that is not text (`ObjectKey`), a program deeper than the depth bound (`ProgramDepth`; the
+  canonical depth bound is reached first) and one whose encoding is past the encoding bound (`ProgramEncoding`);
+- a text result that is not well-formed text (`ResultText`), which operations building text only from well-formed
+  text never make;
+- a negative gas limit (`NegativeGas`), which a binding's caller can write and a vector's unsigned limit cannot.
 
 **Which refusal comes first.** An operation checks its evaluated arguments in a fixed order, and where more than one
 check fails, the first is reported. The order is per operation, and part of the language; in particular (these
@@ -293,8 +306,10 @@ key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path
 then the claims' weight, then the proof. A well-formed proof that
 proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
 the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
-"InvalidPoint", …}}`), present exactly when the reason is `Refused`. An SP1 statement commits less: the error's kind,
-its `op` and the cause's family and kind (`zk-jlvm.md` §2).
+"InvalidPoint", …}}`), present exactly when the reason is `Refused`. A BN254 cause is the pure engines' refusal, as in
+`zk_v1.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
+§6), which no row holds. An SP1 statement commits less: the error's kind, its `op` and the cause's family and kind
+(`zk-jlvm.md` §2), the same for both engines.
 
 **Operation names.** The operations of language version 1 are a closed list, `jlvm-op` in `shared/schemas/jlvm.cddl`:
 each is a rule of its own wire name (`op-not = "!"`), so every language types it, and a canonical program naming
