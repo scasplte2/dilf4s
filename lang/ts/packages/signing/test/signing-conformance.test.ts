@@ -196,8 +196,8 @@ describe("signing_v1.json", { timeout: 60_000 }, () => {
         bip32Rows.push({ name, result: ed25519Bip32.verifyBytes(k, m, s) });
       }
       if (r.ok) {
-        if (!a.verifyingKey(k).ok) failures.push(`${name}: a malformed key verified as ${String(r.value)}`);
-        outcomes.push({ name, result: r.value ? "valid" : "invalid" });
+        if (a.verifyingKey(k).ok) outcomes.push({ name, result: r.value ? "valid" : "invalid" });
+        else failures.push(`${name}: a malformed key verified as ${String(r.value)}`);
       } else if (r.error.kind === "TypeMismatch") {
         failures.push(`${name}: ${describeSchemaReason(r.error.reason)}`);
       } else {
