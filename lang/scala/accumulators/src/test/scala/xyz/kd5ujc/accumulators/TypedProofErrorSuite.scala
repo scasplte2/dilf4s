@@ -204,7 +204,7 @@ object TypedProofErrorSuite extends FunSuite {
     rejected.foldLeft(expect.same(4, rejected.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
   }
 
-  test("no proof or store family projects onto its whole view yet: its rows hold its kind and normative fields") {
+  test("no proof or store family projects onto its whole view yet, as the generated views say") {
     // the generated views say so (ViewProjection.Pending); each probe flips when its family's projection is written
     val absent = List(
       typeCheckErrors(

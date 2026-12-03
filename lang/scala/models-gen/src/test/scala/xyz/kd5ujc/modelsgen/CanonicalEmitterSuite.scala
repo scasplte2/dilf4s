@@ -162,8 +162,8 @@ object CanonicalEmitterSuite extends FunSuite {
         expect(
           view.exists(
             _.contains(
-              " * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which does not project onto it yet: its\n" +
-              " * reasons do, and its vector rows hold its kind and normative fields (conformance.md section 6).\n"
+              " * The wire view of the reference's native `xyz.kd5ujc.storage.StoreError`, which does not project onto it yet (some\n" +
+              " * of its nested types do; conformance.md section 6).\n"
             )
           ),
           view.map(identity).fixtureAt("a native family's view, its projection pending")

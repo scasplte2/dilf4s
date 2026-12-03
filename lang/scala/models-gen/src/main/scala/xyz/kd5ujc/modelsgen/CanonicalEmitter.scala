@@ -261,8 +261,8 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
             case ViewProjection.Pending =>
               Vector(
                 "",
-                s"The wire view of the reference's native `${f.native}`, which does not project onto it yet: its",
-                "reasons do, and its vector rows hold its kind and normative fields (conformance.md section 6)."
+                s"The wire view of the reference's native `${f.native}`, which does not project onto it yet (some",
+                "of its nested types do; conformance.md section 6)."
               )
           }
         )
