@@ -105,7 +105,7 @@ object KeyDerivationSuite extends SimpleIOSuite {
         )
         .and(
           expect.same(
-            Left(KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnknownWord)),
+            Left(KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnknownWord(11))),
             Bip39.toEntropy(List.fill(11)("abandon").mkString(" ") + " abou", words)
           )
         )

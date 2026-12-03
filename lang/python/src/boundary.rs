@@ -73,9 +73,17 @@ pub(crate) enum Module {
     Jlvm,
     JlvmCryptoCause,
     ProofTypes,
+    CryptoSubject,
+    CryptoEncodingReason,
+    CryptoKeyReason,
+    Ecrecover,
+    EcrecoverKeyFault,
+    MnemonicReason,
+    WordListReason,
+    DerivationReason,
 }
 
-const MODULES: usize = 25;
+const MODULES: usize = 33;
 
 impl Module {
     const fn name(self) -> &'static str {
@@ -105,6 +113,14 @@ impl Module {
             Self::Jlvm => "dilf4s.errors.jlvm",
             Self::JlvmCryptoCause => "dilf4s.errors.jlvm_crypto_cause",
             Self::ProofTypes => "dilf4s._proof_types",
+            Self::CryptoSubject => "dilf4s.errors.crypto_subject",
+            Self::CryptoEncodingReason => "dilf4s.errors.crypto_encoding_reason",
+            Self::CryptoKeyReason => "dilf4s.errors.crypto_key_reason",
+            Self::Ecrecover => "dilf4s.errors.ecrecover",
+            Self::EcrecoverKeyFault => "dilf4s.errors.ecrecover_key_fault",
+            Self::MnemonicReason => "dilf4s.errors.mnemonic_reason",
+            Self::WordListReason => "dilf4s.errors.word_list_reason",
+            Self::DerivationReason => "dilf4s.errors.derivation_reason",
         }
     }
 
@@ -135,6 +151,14 @@ impl Module {
             Self::Jlvm => 22,
             Self::JlvmCryptoCause => 23,
             Self::ProofTypes => 24,
+            Self::CryptoSubject => 25,
+            Self::CryptoEncodingReason => 26,
+            Self::CryptoKeyReason => 27,
+            Self::Ecrecover => 28,
+            Self::EcrecoverKeyFault => 29,
+            Self::MnemonicReason => 30,
+            Self::WordListReason => 31,
+            Self::DerivationReason => 32,
         }
     }
 }

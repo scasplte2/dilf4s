@@ -76,6 +76,19 @@ export const BlsPopVector: c.Codec<BlsPopVector> = c.record<BlsPopVector>({
   proof: c.required("proof", c.defer(() => Hex)),
 });
 
+/**
+ * `crypto-refusal` (`shared/schemas/signing-vectors.cddl`).
+ *
+ * A refusal, as the whole typed error: every field is normative (conformance.md section 2).
+ */
+export interface CryptoRefusal {
+  readonly error: cryptoErrors.CryptoError;
+}
+
+export const CryptoRefusal: c.Codec<CryptoRefusal> = c.record<CryptoRefusal>({
+  error: c.required("error", c.defer(() => cryptoErrors.CryptoError)),
+});
+
 /** `extended-key` (`shared/schemas/signing-vectors.cddl`). */
 export interface ExtendedKey {
   readonly key: Hex;
@@ -127,9 +140,9 @@ export const KeyCheck: c.Codec<KeyCheck> = c.union<KeyCheck>("KeyCheck", [], ["b
 /**
  * `key-decoding-case` (`shared/schemas/signing-vectors.cddl`).
  *
- * How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or the kind of its typed
- * error (CryptoError, crypto-errors.cddl). A wrong length is "InvalidEncoding"; bytes of the right length that are not
- * a key are "InvalidKey".
+ * How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or its typed error (CryptoError,
+ * crypto-errors.cddl), whole. A wrong length is "InvalidEncoding"; bytes of the right length that are not a key are
+ * "InvalidKey".
  * "Ed25519-BIP32" has signing keys only (its verifying keys are Ed25519's).
  */
 export interface KeyDecodingCase {
@@ -149,9 +162,11 @@ export const KeyDecodingCase: c.Codec<KeyDecodingCase> = c.record<KeyDecodingCas
 });
 
 /** `key-decoding-result` (`shared/schemas/signing-vectors.cddl`). */
-export type KeyDecodingResult = "accepted" | cryptoErrors.CryptoErrorKind;
+export type KeyDecodingResult = CryptoRefusal | "accepted";
 
-export const KeyDecodingResult: c.Codec<KeyDecodingResult> = c.union<KeyDecodingResult>("KeyDecodingResult", [], ["accepted", "InvalidEncoding", "InvalidKey", "BackendFailure"]);
+export const KeyDecodingResult: c.Codec<KeyDecodingResult> = c.union<KeyDecodingResult>("KeyDecodingResult", [
+  c.alternative(c.defer(() => CryptoRefusal), [["error"], ["error"]], [["error"], ["error"]]),
+], ["accepted"]);
 
 /** `key-part` (`shared/schemas/signing-vectors.cddl`). */
 export type KeyPart = "signingKey" | "verifyingKey";
@@ -161,7 +176,7 @@ export const KeyPart: c.Codec<KeyPart> = c.union<KeyPart>("KeyPart", [], ["signi
 /**
  * `key-refusal` (`shared/schemas/signing-vectors.cddl`).
  *
- * A key-derivation call the reference refuses, with its KeyError kind (signing.md sections 2 and 3). "check" names it:
+ * A key-derivation call the reference refuses, with its whole KeyError (signing.md sections 2 and 3). "check" names it:
  * "bip39-entropy" (BIP-39 entropy to a mnemonic: "entropy"), "bip39-phrase" (a phrase to its entropy, English list:
  * "phrase"), "bip39-seed" (a valid "phrase", English list, and "passphrase" to the seed), "word-list" (an English
  * word list from "words"), "slip10" and "bip32" (derivation from "seed" along "path"),
@@ -179,7 +194,7 @@ export interface KeyRefusal {
   readonly verifyingKey?: Hex;
   readonly chainCode?: Hex;
   readonly path?: string;
-  readonly kind: cryptoErrors.KeyErrorKind;
+  readonly error: cryptoErrors.KeyError;
 }
 
 export const KeyRefusal: c.Codec<KeyRefusal> = c.record<KeyRefusal>({
@@ -193,7 +208,20 @@ export const KeyRefusal: c.Codec<KeyRefusal> = c.record<KeyRefusal>({
   verifyingKey: c.optional("verifyingKey", c.defer(() => Hex)),
   chainCode: c.optional("chainCode", c.defer(() => Hex)),
   path: c.optional("path", c.text),
-  kind: c.required("kind", c.defer(() => cryptoErrors.KeyErrorKind)),
+  error: c.required("error", c.defer(() => cryptoErrors.KeyError)),
+});
+
+/**
+ * `key-refusal-error` (`shared/schemas/signing-vectors.cddl`).
+ *
+ * A key-derivation refusal, as the whole typed error.
+ */
+export interface KeyRefusalError {
+  readonly error: cryptoErrors.KeyError;
+}
+
+export const KeyRefusalError: c.Codec<KeyRefusalError> = c.record<KeyRefusalError>({
+  error: c.required("error", c.defer(() => cryptoErrors.KeyError)),
 });
 
 /**
@@ -223,13 +251,15 @@ export const PathIndices: c.Codec<PathIndices> = c.record<PathIndices>({
 /**
  * `path-result` (`shared/schemas/signing-vectors.cddl`).
  *
- * A refusal names the first rule the path breaks (PathRefusal, crypto-errors.cddl).
+ * A refusal is the whole InvalidPath error (KeyError, crypto-errors.cddl): the first rule the path breaks, and the
+ * segment and its digits where the rule names them.
  */
-export type PathResult = PathIndices | cryptoErrors.PathRefusal;
+export type PathResult = PathIndices | KeyRefusalError;
 
 export const PathResult: c.Codec<PathResult> = c.union<PathResult>("PathResult", [
   c.alternative(c.defer(() => PathIndices), [["indices"], ["indices"]], [["indices"], ["indices"]]),
-], ["missingMaster", "malformed", "leadingZero", "tooManyDigits", "outOfRange", "tooDeep"]);
+  c.alternative(c.defer(() => KeyRefusalError), [["error"], ["error"]], [["error"], ["error"]]),
+], []);
 
 /** `signed-message` (`shared/schemas/signing-vectors.cddl`). */
 export interface SignedMessage {
@@ -320,7 +350,7 @@ export const Slip10Vector: c.Codec<Slip10Vector> = c.record<Slip10Vector>({
  * `verification-case` (`shared/schemas/signing-vectors.cddl`).
  *
  * A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
- * recorded as the part refused and its CryptoError kind; a decoded pair verifies ("valid") or not ("invalid").
+ * recorded as the part refused and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid").
  * "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
  * verification and "Ed25519-libsodium" under libsodium's rule.
  */
@@ -350,17 +380,17 @@ export const VerificationPart: c.Codec<VerificationPart> = c.union<VerificationP
 /** `verification-refusal` (`shared/schemas/signing-vectors.cddl`). */
 export interface VerificationRefusal {
   readonly part: VerificationPart;
-  readonly kind: cryptoErrors.CryptoErrorKind;
+  readonly error: cryptoErrors.CryptoError;
 }
 
 export const VerificationRefusal: c.Codec<VerificationRefusal> = c.record<VerificationRefusal>({
   part: c.required("part", c.defer(() => VerificationPart)),
-  kind: c.required("kind", c.defer(() => cryptoErrors.CryptoErrorKind)),
+  error: c.required("error", c.defer(() => cryptoErrors.CryptoError)),
 });
 
 /** `verification-result` (`shared/schemas/signing-vectors.cddl`). */
 export type VerificationResult = VerificationRefusal | "valid" | "invalid";
 
 export const VerificationResult: c.Codec<VerificationResult> = c.union<VerificationResult>("VerificationResult", [
-  c.alternative(c.defer(() => VerificationRefusal), [["kind", "part"], ["kind", "part"]], [["kind", "part"], ["kind", "part"]]),
+  c.alternative(c.defer(() => VerificationRefusal), [["error", "part"], ["error", "part"]], [["error", "part"], ["error", "part"]]),
 ], ["valid", "invalid"]);

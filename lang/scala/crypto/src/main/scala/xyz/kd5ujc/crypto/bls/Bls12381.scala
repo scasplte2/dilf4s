@@ -33,14 +33,15 @@ final class Bls12381 private () {
   private def secret(key: SigningKey[BlsPop]): Either[CryptoError, SecretKey] =
     call(Operation.BlsSecret) { val sk = new SecretKey(); sk.from_bendian(key.bytes.toArray); sk }
 
-  /** KeyValidate: a compressed G1 point in the subgroup, not the identity. */
+  /** KeyValidate, in its order: a compressed G1 point, not the identity, in the subgroup. */
   private def g1(bytes: ByteVector): Either[CryptoError, P1_Affine] =
     if (bytes.size != PublicKeyLength)
       CryptoError.InvalidEncoding(Subject.VerifyingKey(Scheme.Bls), EncodingReason.Length(PublicKeyLength, bytes.size)).asLeft
     else
       call(Operation.BlsG1Decode)(new P1_Affine(bytes.toArray))
         .leftMap(e => CryptoError.InvalidKey(KeyReason.Decode(Scheme.Bls, DecodeFailure.Backend(e))))
-        .flatMap(p => Either.cond(!p.is_inf() && p.in_group(), p, CryptoError.InvalidKey(KeyReason.BlsSubgroup)))
+        .flatMap(p => Either.cond(!p.is_inf(), p, CryptoError.InvalidKey(KeyReason.Decode(Scheme.Bls, DecodeFailure.Identity))))
+        .flatMap(p => Either.cond(p.in_group(), p, CryptoError.InvalidKey(KeyReason.BlsSubgroup)))
 
   /** A compressed G2 point in the subgroup (the identity decodes, but never verifies). */
   private def g2(bytes: ByteVector): Either[CryptoError, P2_Affine] =

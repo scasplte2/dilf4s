@@ -17,14 +17,17 @@ mod common;
 
 use common::{bytes, load};
 use dilf4s_core::generated::signing_vectors::{
-    KeyDecodingResult, KeyPart, PathIndices, PathResult, SigningVectors, VerificationPart, VerificationRefusal,
-    VerificationResult,
+    CryptoRefusal, KeyDecodingResult, KeyPart, KeyRefusalError, PathIndices, PathResult, SigningVectors,
+    VerificationPart, VerificationRefusal, VerificationResult,
 };
 use dilf4s_signing::keys::path;
-use dilf4s_signing::{CryptoError, CryptoErrorKind, SchemeId, bls, ecdsa, ed25519, ristretto255, schnorr};
+use dilf4s_signing::{
+    CryptoError, CryptoErrorKind, KeyError, PathRefusal, SchemeId, bls, ecdsa, ed25519, ristretto255, schnorr,
+};
 
+/// A verification refusal as the row records it: the part and the whole error.
 fn refusal(part: VerificationPart, e: &CryptoError) -> VerificationResult {
-    VerificationResult::VerificationRefusal(VerificationRefusal { part, kind: e.kind() })
+    VerificationResult::VerificationRefusal(VerificationRefusal { part, error: e.clone() })
 }
 
 /// Decodes just the verifying key of a scheme, to tell a malformed key from a malformed signature.
@@ -118,11 +121,14 @@ fn every_signing_error_kind_has_a_row() {
     let v: SigningVectors = load("signing_v1.json");
     let exempt = |k: &CryptoErrorKind| *k == CryptoErrorKind::BackendFailure;
     for kind in CryptoErrorKind::ALL {
-        let decoded = v.key_decoding.iter().any(|c| c.result == KeyDecodingResult::CryptoErrorKind(kind));
+        let decoded = v
+            .key_decoding
+            .iter()
+            .any(|c| matches!(&c.result, KeyDecodingResult::CryptoRefusal(r) if r.error.kind() == kind));
         let verified = v
             .verification
             .iter()
-            .any(|c| matches!(&c.result, VerificationResult::VerificationRefusal(r) if r.kind == kind));
+            .any(|c| matches!(&c.result, VerificationResult::VerificationRefusal(r) if r.error.kind() == kind));
         if exempt(&kind) {
             assert!(!decoded && !verified, "{kind:?} is exempt, but has a row");
         } else {
@@ -132,8 +138,8 @@ fn every_signing_error_kind_has_a_row() {
     }
 }
 
-/// Every `keyDecoding` row for a verifying key: a wrong length is `InvalidEncoding`, and well-sized bytes that are no
-/// key (an ECDSA key not tagged 02 or 03 among them) are `InvalidKey`.
+/// Every `keyDecoding` row for a verifying key, its whole error: a wrong length is `InvalidEncoding`, and well-sized
+/// bytes that are no key (an ECDSA key not tagged 02 or 03 among them) are `InvalidKey`, each with its reason.
 #[test]
 fn verifying_key_decoding() {
     let v: SigningVectors = load("signing_v1.json");
@@ -144,8 +150,10 @@ fn verifying_key_decoding() {
             let Some(id) = SchemeId::from_name(&c.scheme) else {
                 return Some(format!("unknown scheme {}", c.scheme));
             };
-            let actual = key_decodes(id, &bytes(&c.bytes))
-                .map_or_else(|e| KeyDecodingResult::CryptoErrorKind(e.kind()), |()| KeyDecodingResult::Accepted);
+            let actual = key_decodes(id, &bytes(&c.bytes)).map_or_else(
+                |error| KeyDecodingResult::CryptoRefusal(CryptoRefusal { error }),
+                |()| KeyDecodingResult::Accepted,
+            );
             (actual != c.result).then(|| format!("{} {}: expected {:?}, got {actual:?}", c.scheme, c.name, c.result))
         })
         .collect();
@@ -154,14 +162,15 @@ fn verifying_key_decoding() {
 }
 
 /// Every `paths` row: nothing trimmed, ASCII digits only, no empty segment or leading zero, at most ten digits and 255
-/// segments; accepted paths give these indices, and a refused one is `InvalidPath` with the row's refusal.
+/// segments; accepted paths give these indices, and a refused one is the row's whole `InvalidPath` (its refusal, and
+/// the segment and its digits where the refusal names them).
 #[test]
 fn path_strictness() {
     let v: SigningVectors = load("signing_v1.json");
     assert_eq!(v.paths.len(), 54, "path rows");
     for c in &v.paths {
         let actual = path::parse(&c.path).map_or_else(
-            |e| PathResult::PathRefusal(e.refusal),
+            |e| PathResult::KeyRefusalError(KeyRefusalError { error: KeyError::from(e) }),
             |is| {
                 PathResult::PathIndices(PathIndices {
                     indices: is.into_iter().map(|i| u64::from(i.serialized())).collect(),
@@ -172,12 +181,25 @@ fn path_strictness() {
     }
 }
 
-/// The coverage gate (conformance.md section 6) for `PathRefusal`: every refusal the schema lists (`TEXTS`, beside
-/// the indices) has a row. The SDK's `PathRefusal` is the schema's, so every refusal it has has a row too.
+/// The coverage gate (conformance.md section 6) for `PathRefusal`: every refusal the schema lists (`ALL`) has a row,
+/// and every refused row is an `InvalidPath`. The SDK's `PathRefusal` is the schema's, so every refusal it has has a
+/// row too.
 #[test]
 fn every_path_refusal_has_a_row() {
     let v: SigningVectors = load("signing_v1.json");
-    for refusal in PathResult::TEXTS {
-        assert!(v.paths.iter().any(|c| c.result == refusal), "no paths row pins {refusal:?}");
+    let refused: Vec<&KeyError> = v
+        .paths
+        .iter()
+        .filter_map(|c| match &c.result {
+            PathResult::KeyRefusalError(r) => Some(&r.error),
+            PathResult::PathIndices(_) => None,
+        })
+        .collect();
+    assert!(refused.iter().all(|e| matches!(e, KeyError::InvalidPath { .. })), "a paths row is not InvalidPath");
+    for refusal in PathRefusal::ALL {
+        assert!(
+            refused.iter().any(|e| matches!(e, KeyError::InvalidPath { refusal: r, .. } if *r == refusal)),
+            "no paths row pins {refusal:?}"
+        );
     }
 }

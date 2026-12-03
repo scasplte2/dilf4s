@@ -3,7 +3,6 @@
 //! The English list is embedded; other languages are supplied as a validated [`WordList`].
 
 use alloc::collections::BTreeMap;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -13,10 +12,10 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use dilf4s_core::Preview;
 
-use crate::error::KeyError;
+use crate::error::{KeyError, MnemonicReason, PassphraseReason, WordListReason};
 use crate::keys::unicode15::assigned_text;
 use crate::secret::{Secret, SecretBytes};
-use crate::util::sha256;
+use crate::util::{sha256, size};
 
 // NFKD as of Unicode 15.0 at least: for a code point 15.0 assigns, the only kind BIP-39 accepts, every later version
 // normalises alike (signing.md section 2.1)
@@ -49,28 +48,23 @@ impl fmt::Debug for WordList {
 
 impl WordList {
     /// A list from its words, which are NFKD-normalised; anything but 2048 distinct, non-empty words without a
-    /// separator in them is `InvalidWordList`. `separator` joins phrases (U+3000 for Japanese, a space otherwise) and
-    /// must be one that parsing splits on, so that every generated phrase parses back.
+    /// separator in them is `InvalidWordList`, checked in this order: the separator, the count, each word's code points,
+    /// then the normalised words together. `separator` joins phrases (U+3000 for Japanese, a space otherwise) and must
+    /// be one that parsing splits on, so that every generated phrase parses back.
     pub fn new(words: Vec<String>, separator: char) -> Result<Self, KeyError> {
         if !is_separator(separator) {
             let mut buf = [0u8; 4];
             return Err(KeyError::InvalidWordList {
-                reason: "the separator is not one phrases are split on".into(),
+                reason: WordListReason::Separator { length: None },
                 separator: Some(Preview::of(separator.encode_utf8(&mut buf))),
             });
         }
         // the count is checked before any word is normalised or indexed
         if words.len() != 2048 {
-            return Err(KeyError::InvalidWordList {
-                reason: format!("expected 2048 distinct words without separators, got {}", words.len()),
-                separator: None,
-            });
+            return Err(word_list(WordListReason::Count { actual: size(words.len()) }));
         }
-        if !words.iter().all(|w| assigned_text(w)) {
-            return Err(KeyError::InvalidWordList {
-                reason: "a word holds a code point Unicode 15.0 does not assign".into(),
-                separator: None,
-            });
+        if let Some(word) = words.iter().position(|w| !assigned_text(w)) {
+            return Err(word_list(WordListReason::UnassignedCodePoint { word: size(word) }));
         }
         let words: Vec<String> = words.into_iter().map(|w| nfkd(&w)).collect();
         let index: BTreeMap<String, u16> = words.iter().zip(0u16..).map(|(w, i)| (w.clone(), i)).collect();
@@ -78,14 +72,7 @@ impl WordList {
         if words.len() == 2048 && index.len() == 2048 && well_formed {
             Ok(Self { words, index, separator })
         } else {
-            Err(KeyError::InvalidWordList {
-                reason: format!(
-                    "expected 2048 distinct words without separators, got {} ({} distinct)",
-                    words.len(),
-                    index.len()
-                ),
-                separator: None,
-            })
+            Err(word_list(WordListReason::InvalidWords))
         }
     }
 
@@ -193,9 +180,7 @@ fn pack(bits: &[u8]) -> u16 {
 pub fn to_mnemonic(entropy: &[u8], list: &WordList) -> Result<Mnemonic, KeyError> {
     let n = entropy.len();
     if !ENTROPY_LENGTHS.contains(&n) {
-        return Err(KeyError::InvalidEntropy {
-            reason: format!("entropy must be 16..32 bytes in steps of 4, got {n}"),
-        });
+        return Err(KeyError::InvalidEntropy { actual: Some(size(n)) });
     }
     let checksum = sha256(&[entropy]);
     let mut bits = bits_of(entropy);
@@ -213,13 +198,16 @@ pub fn generate<R: rand_core::CryptoRng + rand_core::RngCore + ?Sized>(
     rng: &mut R,
 ) -> Result<Mnemonic, KeyError> {
     if !ENTROPY_LENGTHS.contains(&entropy_bytes) {
-        return Err(KeyError::InvalidEntropy {
-            reason: format!("entropy must be 16..32 bytes in steps of 4, got {entropy_bytes}"),
-        });
+        return Err(KeyError::InvalidEntropy { actual: Some(size(entropy_bytes)) });
     }
     let mut entropy = Zeroizing::new(alloc::vec![0u8; entropy_bytes]);
     rng.fill_bytes(&mut entropy);
     to_mnemonic(&entropy, list)
+}
+
+/// `InvalidWordList` for `reason`, naming no separator.
+const fn word_list(reason: WordListReason) -> KeyError {
+    KeyError::InvalidWordList { reason, separator: None }
 }
 
 /// Java's `\s` (the reference splits on it) and U+3000.
@@ -232,22 +220,20 @@ const fn is_separator(c: char) -> bool {
 /// and its entropy.
 pub fn to_entropy(phrase: &str, list: &WordList) -> Result<(Mnemonic, SecretBytes), KeyError> {
     if !assigned_text(phrase) {
-        return Err(KeyError::InvalidMnemonic {
-            reason: "the phrase holds a code point Unicode 15.0 does not assign".into(),
-        });
+        return Err(KeyError::InvalidMnemonic { reason: MnemonicReason::UnassignedCodePoint });
     }
     let normalised = Zeroizing::new(nfkd(phrase));
     let tokens: Vec<String> = normalised.split(is_separator).filter(|t| !t.is_empty()).map(String::from).collect();
     let mnemonic = Mnemonic { words: tokens, separator: list.separator };
     let count = mnemonic.words.len();
     if !WORD_COUNTS.contains(&count) {
-        return Err(KeyError::InvalidMnemonic { reason: format!("expected 12, 15, 18, 21 or 24 words, got {count}") });
+        return Err(KeyError::InvalidMnemonic { reason: MnemonicReason::WordCount { actual: size(count) } });
     }
     let mut bits = Zeroizing::new(Vec::with_capacity(count.saturating_mul(11)));
-    for w in &mnemonic.words {
+    for (at, w) in mnemonic.words.iter().enumerate() {
         let i = list
             .index_of(w)
-            .ok_or_else(|| KeyError::InvalidMnemonic { reason: "phrase contains a word not in the list".into() })?;
+            .ok_or_else(|| KeyError::InvalidMnemonic { reason: MnemonicReason::UnknownWord { word: size(at) } })?;
         for j in (0u32..11).rev() {
             bits.push(u8::from(i.checked_shr(j).unwrap_or(0) & 1 == 1));
         }
@@ -259,7 +245,7 @@ pub fn to_entropy(phrase: &str, list: &WordList) -> Result<(Mnemonic, SecretByte
         SecretBytes::from_vec(entropy_bits.chunks(8).map(|byte| u8::try_from(pack(byte)).unwrap_or(0)).collect());
     let expected = bits_of(sha256(&[entropy.expose()]).get(..1).unwrap_or_default());
     if expected.get(..cs) != Some(checksum_bits) {
-        return Err(KeyError::InvalidMnemonic { reason: "checksum mismatch".into() });
+        return Err(KeyError::InvalidMnemonic { reason: MnemonicReason::Checksum });
     }
     Ok((mnemonic, entropy))
 }
@@ -268,9 +254,7 @@ pub fn to_entropy(phrase: &str, list: &WordList) -> Result<(Mnemonic, SecretByte
 /// `InvalidPassphrase` for a passphrase holding a code point Unicode 15.0 does not assign (signing.md section 2.1).
 pub fn seed(mnemonic: &Mnemonic, passphrase: &str) -> Result<Secret<64>, KeyError> {
     if !assigned_text(passphrase) {
-        return Err(KeyError::InvalidPassphrase {
-            reason: "the passphrase holds a code point Unicode 15.0 does not assign".into(),
-        });
+        return Err(KeyError::InvalidPassphrase { reason: PassphraseReason::UnassignedCodePoint });
     }
     let mut password = Zeroizing::new(String::new());
     for (i, w) in mnemonic.words.iter().enumerate() {

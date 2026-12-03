@@ -58,15 +58,20 @@ describe("ecrecover", () => {
 
   test("malformed: the digest's size, then the signature's, then v", () => {
     const sig = sign(sk, digest);
+    const refused = (subject: "EcrecoverDigest" | "EcrecoverSignature", error: unknown): unknown => ({
+      kind: "InvalidEncoding",
+      subject: { kind: subject },
+      reason: { kind: "Recovery", error },
+    });
     const short = ecrecover(digest.subarray(1), sig.subarray(1));
-    expect(short.ok ? "ok" : short.error).toMatchObject({ kind: "InvalidEncoding", what: "ecrecover digest" });
+    expect(short.ok ? "ok" : short.error).toStrictEqual(refused("EcrecoverDigest", { kind: "DigestLength", actual: 31 }));
     const longSig = ecrecover(digest, concat(sig, Uint8Array.of(0)));
-    expect(longSig.ok ? "ok" : longSig.error).toMatchObject({ kind: "InvalidEncoding", what: "ecrecover signature" });
+    expect(longSig.ok ? "ok" : longSig.error).toStrictEqual(refused("EcrecoverSignature", { kind: "SignatureLength", actual: 66 }));
     for (const v of [2, 26, 29, 30, 255]) {
       const bad = Uint8Array.from(sig);
       bad[64] = v;
       const r = ecrecover(digest, bad);
-      expect(r.ok ? "ok" : r.error, `v = ${v.toString()}`).toMatchObject({ kind: "InvalidEncoding", what: "ecrecover signature" });
+      expect(r.ok ? "ok" : r.error, `v = ${v.toString()}`).toStrictEqual(refused("EcrecoverSignature", { kind: "InvalidRecoveryId", actual: v }));
     }
   });
 
@@ -117,7 +122,11 @@ describe("ecrecover", () => {
       }
     }
     const lying = ecrecover(new Liar(digest.subarray(1)), sig);
-    expect(lying.ok ? "ok" : lying.error, "31 bytes claiming 32").toMatchObject({ kind: "InvalidEncoding", what: "ecrecover digest" });
+    expect(lying.ok ? "ok" : lying.error, "31 bytes claiming 32").toStrictEqual({
+      kind: "InvalidEncoding",
+      subject: { kind: "EcrecoverDigest" },
+      reason: { kind: "Recovery", error: { kind: "DigestLength", actual: 31 } },
+    });
     const recovered = ecrecover(new Liar(digest), new Liar(sig));
     expect(recovered.ok && recovered.value !== undefined ? hexOf(recovered.value) : kind(recovered), "a lying length is ignored").toBe(addressOf(sk));
     const foreign = runInNewContext(`Uint8Array.of(${[...sig].join(",")})`) as Uint8Array;

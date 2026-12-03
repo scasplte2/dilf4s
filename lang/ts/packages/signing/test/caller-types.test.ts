@@ -349,7 +349,7 @@ describe("bytes are read by their internal length; another realm's and shared by
 describe("BIP-39 and derivation refuse arguments of the wrong type", () => {
   it("entropy is read by its internal length: two bytes claiming sixteen are refused, never a two-word mnemonic", () => {
     const lying = liar([1, 2], 16);
-    expect(expectErr(toMnemonic(lying), "two bytes").kind).toBe("InvalidEntropy");
+    expect(expectErr(toMnemonic(lying), "two bytes")).toStrictEqual({ kind: "InvalidEntropy", actual: 2 });
     expect(expectOk(toMnemonic(liar(new Uint8Array(16), 2)), "sixteen bytes").words.length).toBe(12);
     for (const x of [null, 5, "entropy", { length: 16 }]) expect(toMnemonic(bad(x)), label(x)).toEqual(mismatch("expected a Uint8Array or a Secret"));
     expect(toMnemonic(new Uint8Array(16), bad({ words: [] }))).toEqual(mismatch("expected a WordList"));
@@ -374,7 +374,7 @@ describe("BIP-39 and derivation refuse arguments of the wrong type", () => {
     expect(generateMnemonic(bad("16"))).toEqual(mismatch("expected a number"));
     expect(generateMnemonic(16, WordList.english, bad(5))).toEqual(mismatch("expected a function"));
     expect(generateMnemonic(16, WordList.english, () => bad(null))).toEqual(mismatch("expected random bytes"));
-    expect(expectErr(generateMnemonic(16, WordList.english, () => new Uint8Array(8)), "short randomness").kind).toBe("InvalidEntropy");
+    expect(expectErr(generateMnemonic(16, WordList.english, () => new Uint8Array(8)), "short randomness")).toStrictEqual({ kind: "InvalidEntropy", actual: 8 });
   });
 
   it("paths, indices, extended keys and chain codes of the wrong type", () => {
@@ -477,7 +477,7 @@ describe("a revoked Proxy is refused as a TypeMismatch at every array argument, 
     expect(blsPop.aggregateVerify(revoked(), sig)).toEqual(mismatch("expected an array of a [VerifyingKey, Uint8Array] pair"));
     expect(blsPop.batchVerify(bad([revoked()]))).toEqual(mismatch("expected a [VerifyingKey, Uint8Array, Signature] triple at index 0"));
     expect(slip10Ed25519.derive(seed, revoked())).toEqual(mismatch("expected an array of ChildIndex"));
-    expect(WordList.of(revoked())).toEqual({ ok: false, error: { kind: "InvalidWordList", reason: "the words are not an array" } });
+    expect(WordList.of(revoked())).toEqual(mismatch("expected an array of strings"));
     const { proxy: random, revoke } = Proxy.revocable((n: number) => new Uint8Array(n), {});
     revoke();
     expect(generateMnemonic(16, WordList.english, random)).toEqual(mismatch("expected a function"));
@@ -506,7 +506,7 @@ describe("an array or tuple a getter revokes while it is read is refused, never 
     expect(blsPop.batchVerify(bad([revokingAfterFirstRead([b.verifying, empty, sig])]))).toEqual(mismatch("expected a [VerifyingKey, Uint8Array, Signature] triple at index 0"));
     const index = expectOk(ChildIndex.hardened(0), "index");
     expect(slip10Ed25519.derive(seed, revokingAfterFirstRead([index]))).toEqual(mismatch("expected an array of ChildIndex"));
-    expect(WordList.of(revokingAfterFirstRead([...Array<string>(2048).keys()].map((i) => `w${i.toString()}`)))).toEqual({ ok: false, error: { kind: "InvalidWordList", reason: "word 0 is not a string" } });
+    expect(WordList.of(revokingAfterFirstRead([...Array<string>(2048).keys()].map((i) => `w${i.toString()}`)))).toEqual(mismatch("expected a string at index 0"));
   });
 });
 
@@ -627,10 +627,11 @@ describe("secret input with a known bound is refused past it uncopied, even in s
   it("mnemonic entropy, BIP32 and SLIP-10 seeds, and an Icarus root secret", { timeout: 60_000 }, () => {
     const big = new Uint8Array(new SharedArrayBuffer(16 << 20));
     const before = process.memoryUsage().arrayBuffers;
-    expect(expectErr(toMnemonic(big), "16 MiB of entropy").kind).toBe("InvalidEntropy");
-    expect(expectErr(bip32Secp256k1.master(big), "a 16 MiB seed").kind).toBe("InvalidDerivation");
-    expect(expectErr(slip10Ed25519.master(big), "a 16 MiB seed").kind).toBe("InvalidDerivation");
-    expect(expectErr(icarus.root(big), "a 16 MiB root").kind).toBe("InvalidDerivation");
+    const size = 16 << 20;
+    expect(expectErr(toMnemonic(big), "16 MiB of entropy")).toStrictEqual({ kind: "InvalidEntropy", actual: size });
+    expect(expectErr(bip32Secp256k1.master(big), "a 16 MiB seed")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "SeedLength", actual: size } });
+    expect(expectErr(slip10Ed25519.master(big), "a 16 MiB seed")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "SeedLength", actual: size } });
+    expect(expectErr(icarus.root(big), "a 16 MiB root")).toStrictEqual({ kind: "InvalidDerivation", reason: { kind: "RootLength", actual: size } });
     expect(process.memoryUsage().arrayBuffers - before, "nothing was copied").toBeLessThan(1 << 20);
   });
 });
@@ -639,6 +640,6 @@ describe("entropy past its bound is refused at the stage its size always was", (
   it("toMnemonic checks the word list's type before the entropy's size", { timeout: 60_000 }, () => {
     const big = new Uint8Array(new SharedArrayBuffer(16 << 20));
     expect(toMnemonic(big, bad({})), "the word list first").toEqual(mismatch("expected a WordList"));
-    expect(expectErr(toMnemonic(big), "then the entropy").kind).toBe("InvalidEntropy");
+    expect(expectErr(toMnemonic(big), "then the entropy")).toStrictEqual({ kind: "InvalidEntropy", actual: 16 << 20 });
   });
 });

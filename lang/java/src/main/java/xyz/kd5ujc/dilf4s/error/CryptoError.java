@@ -334,7 +334,8 @@ public sealed interface CryptoError
   sealed interface EncodingReason
     permits
       EncodingReason.Length,
-      EncodingReason.NonCanonicalEcdsa,
+      EncodingReason.EcdsaScalarRange,
+      EncodingReason.HighS,
       EncodingReason.RistrettoLength,
       EncodingReason.RistrettoElement,
       EncodingReason.RistrettoScalar,
@@ -359,11 +360,19 @@ public sealed interface CryptoError
       }
     }
 
-    /** An ECDSA signature whose r or s is out of range, or whose s is high. */
-    record NonCanonicalEcdsa() implements EncodingReason {
+    /** An ECDSA signature whose r or s is outside [1, n). */
+    record EcdsaScalarRange() implements EncodingReason {
       @Override
       public String message() {
-        return "r and s must be in range and s must be low (canonical)";
+        return "r and s must be in [1, n)";
+      }
+    }
+
+    /** An ECDSA signature whose s is above n/2 (only low-S is valid). */
+    record HighS() implements EncodingReason {
+      @Override
+      public String message() {
+        return "s must be low (s <= n/2)";
       }
     }
 
@@ -484,12 +493,15 @@ public sealed interface CryptoError
       }
     }
 
-    /** A verifying key that does not decode, with the decoder's refusal. */
+    /** A verifying key that does not decode, or decodes to the identity ({@link DecodeFailure.Identity}). */
     record Decode(Scheme scheme, DecodeFailure cause) implements KeyReason {
       @Override
       public String message() {
+        if (cause instanceof DecodeFailure.Identity) {
+          return scheme.keyLabel() + " verifying key is the identity";
+        }
         return switch (scheme) {
-          case RISTRETTO255 -> "ristretto255 verifying key is not a canonical non-identity element";
+          case RISTRETTO255 -> "ristretto255 verifying key is not a canonical element";
           case BLS -> "BLS public key does not decode";
           default -> scheme.keyLabel() + " verifying key is not a valid point";
         };
@@ -514,11 +526,11 @@ public sealed interface CryptoError
       }
     }
 
-    /** A BLS public key that is the identity or outside G1. */
+    /** A BLS public key outside G1's order-r subgroup (its identity is {@link Decode} with {@link DecodeFailure.Identity}). */
     record BlsSubgroup() implements KeyReason {
       @Override
       public String message() {
-        return "BLS public key is the identity or outside G1";
+        return "BLS public key is outside G1";
       }
     }
 

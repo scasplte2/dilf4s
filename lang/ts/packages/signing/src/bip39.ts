@@ -5,9 +5,9 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
-import type { KeyError } from "./errors.js";
+import type { KeyError, MnemonicReason, WordListReason } from "./errors.js";
 import { INSPECT, ownSecret, secretBytes, type Secret } from "./keys.js";
-import { expected, NOT_A_NUMBER, NOT_A_STRING } from "./internal/check.js";
+import { expected, expectedAt, NOT_A_NUMBER, NOT_A_STRING } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { assignedText } from "./unicode15.js";
 import { ENGLISH } from "./wordlists/english.js";
@@ -24,7 +24,7 @@ const SEPARATORS = /[ \t\n\v\f\r\u3000]+/;
 /** A BIP-39 refusal, or an argument of the wrong type. */
 export type Bip39Refusal = KeyError | TypeMismatch;
 
-const invalidMnemonic = (reason: string): KeyError => ({ kind: "InvalidMnemonic", reason });
+const invalidMnemonic = (reason: MnemonicReason): KeyError => ({ kind: "InvalidMnemonic", reason });
 
 /**
  * Whether text normalises here as it does under Unicode 15.0 or later (signing.md section 2.1): always for ASCII, whose
@@ -36,13 +36,15 @@ function normalisesAsUnicode15(s: string): boolean {
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 0x7f) return "\u{1E030}".normalize("NFKD") === "\u0430";
   return true;
 }
-const OLD_UNICODE = "this runtime normalises with a Unicode version older than 15.0, so only ASCII is read";
 
 const WORD_LIST = mint();
 const MNEMONIC = mint();
 let wordsOf!: (x: unknown) => WordList | undefined;
 let mnemonicWords!: (x: unknown) => readonly string[] | undefined;
-const invalidEntropy = (reason: string): KeyError => ({ kind: "InvalidEntropy", reason });
+/** Entropy of `actual` bytes, or of a requested length that is no size (`actual` absent). */
+const invalidEntropy = (actual: number): KeyError =>
+  Number.isSafeInteger(actual) && actual >= 0 ? { kind: "InvalidEntropy", actual } : { kind: "InvalidEntropy" };
+const invalidWordList = (reason: WordListReason): KeyError => ({ kind: "InvalidWordList", reason });
 
 /** A validated BIP-39 word list: exactly 2048 distinct NFKD-normalised words, and the separator phrases use. */
 export class WordList {
@@ -65,37 +67,41 @@ export class WordList {
     wordsOf = (x) => (WORD_LIST.has(x) ? (x as WordList) : undefined);
   }
 
-  /** A list from 2048 words (each NFKD-normalised here); `separator` joins phrases (U+3000 for Japanese). */
-  static of(words: readonly string[], separator = " "): Result<WordList, KeyError> {
+  /**
+   * A list from 2048 words (each NFKD-normalised here); `separator` joins phrases (U+3000 for Japanese). Checked in
+   * this order: the separator, the count, each word's code points, then the normalised words together
+   * (`InvalidWordList`). A separator that is not a string, words that are not an array, or a word that is not a string,
+   * is a `TypeMismatch`.
+   */
+  static of(words: readonly string[], separator = " "): Result<WordList, Bip39Refusal> {
     // the separator joins generated phrases, so it must be one that parsing splits on
-    // a separator is one UTF-16 unit: a longer one is refused by its length, before it is read or previewed
     // a JavaScript caller's separator that is not a string is refused by its type, unread
-    if (typeof (separator as unknown) !== "string") return err({ kind: "InvalidWordList", reason: "the separator is not a string" });
-    if (separator.length !== 1) return err({ kind: "InvalidWordList", reason: `a separator of ${separator.length.toString()} characters is not one phrases are split on` });
-    if (!SEPARATORS.test(separator)) return err({ kind: "InvalidWordList", reason: "the separator is not one phrases are split on", separator: Preview.of(separator) });
+    if (typeof (separator as unknown) !== "string") return err(NOT_A_STRING);
+    // a separator is one UTF-16 unit: a longer one is refused by its length, before it is read or previewed
+    if (separator.length !== 1) return err(invalidWordList({ kind: "Separator", length: separator.length }));
+    if (!SEPARATORS.test(separator)) return err({ kind: "InvalidWordList", reason: { kind: "Separator" }, separator: Preview.of(separator) });
     // a JavaScript caller's words that are not an array are refused by their type, in O(1) and unread
-    if (!isArrayGuarded(words)) return err({ kind: "InvalidWordList", reason: "the words are not an array" });
+    if (!isArrayGuarded(words)) return err(expected("an array of strings"));
     // the count is checked before any word is normalised, read once and written only as a number (a Proxy's array
     // could answer anything): never the caller's text
     const count: unknown = words.length;
     if (count !== 2048) {
-      return err({ kind: "InvalidWordList", reason: `expected 2048 words, got ${typeof count === "number" ? count.toString() : "no count"}` });
+      // a Proxy's length need not be a size: one that is none is no array's
+      return Number.isSafeInteger(count) && (count as number) >= 0 ? err(invalidWordList({ kind: "Count", actual: count as number })) : err(expected("an array of strings"));
     }
     // each word is read by its index, once: one that is not a string is refused by its type, never converted
     const normalised: string[] = [];
     for (let i = 0; i < 2048; i++) {
       // guarded: an earlier word's read (a Proxy's trap) may have revoked the array; REVOKED is no string
       const w: unknown = readGuarded(words, i);
-      if (typeof w !== "string") return err({ kind: "InvalidWordList", reason: `word ${i.toString()} is not a string` });
+      if (typeof w !== "string") return err(expectedAt("a string", i));
       // only code points Unicode 15.0 assigns, so every runtime normalises the word alike (signing.md section 2.1)
-      if (!assignedText(w)) return err({ kind: "InvalidWordList", reason: `word ${i.toString()} holds a code point Unicode 15.0 does not assign` });
-      if (!normalisesAsUnicode15(w)) return err({ kind: "InvalidWordList", reason: OLD_UNICODE });
+      if (!assignedText(w)) return err(invalidWordList({ kind: "UnassignedCodePoint", word: i }));
+      if (!normalisesAsUnicode15(w)) return err(invalidWordList({ kind: "RuntimeUnicode", word: i }));
       normalised.push(nfkd(w));
     }
     const valid = normalised.every((w) => w.length > 0 && wellFormed(w) && !SEPARATORS.test(w));
-    const distinct = new Set(normalised).size;
-    if (!valid || distinct !== 2048)
-      return err({ kind: "InvalidWordList", reason: `expected 2048 distinct words without separators, got ${distinct.toString()} distinct` });
+    if (!valid || new Set(normalised).size !== 2048) return err(invalidWordList({ kind: "InvalidWords" }));
     return ok(new WordList(INTERNAL, normalised, separator));
   }
 
@@ -185,13 +191,12 @@ export function toMnemonic(entropy: Uint8Array | Secret, words: WordList = WordL
   if (ent === undefined) return err(expected("a Uint8Array or a Secret"));
   const list = wordListArg(words);
   if (!list.ok) return list;
-  if (typeof ent === "number") return err(invalidEntropy(`entropy must be 16..32 bytes in steps of 4, got ${String(ent)}`));
+  if (typeof ent === "number") return err(invalidEntropy(ent));
   return mnemonicOf(ent, list.value);
 }
 
 function mnemonicOf(ent: Uint8Array, words: WordList): Result<Mnemonic, KeyError> {
-  if (!ENTROPY_SIZES.includes(ent.length))
-    return err(invalidEntropy(`entropy must be 16..32 bytes in steps of 4, got ${String(ent.length)}`));
+  if (!ENTROPY_SIZES.includes(ent.length)) return err(invalidEntropy(ent.length));
   const bits = [...bitsOf(ent), ...bitsOf(sha256(ent)).slice(0, ent.length / 4)];
   const out: string[] = [];
   for (let i = 0; i < bits.length; i += 11) {
@@ -215,11 +220,12 @@ export function generateMnemonic(
   const list = wordListArg(words);
   if (!list.ok) return list;
   if (typeof (random as unknown) !== "function" || isRevokedProxy(random)) return err(expected("a function"));
-  if (!ENTROPY_SIZES.includes(entropyBytes)) return err(invalidEntropy(`entropy must be 16..32 bytes in steps of 4, got ${String(entropyBytes)}`));
+  if (!ENTROPY_SIZES.includes(entropyBytes)) return err(invalidEntropy(entropyBytes));
   const ent = secretBytes(random(entropyBytes), entropyBytes);
   if (ent === undefined) return err(expected("random bytes"));
-  if (typeof ent === "number") return err(invalidEntropy(`the randomness is ${String(ent)} bytes, not ${String(entropyBytes)}`));
-  return ent.length === entropyBytes ? mnemonicOf(ent, list.value) : err(invalidEntropy(`the randomness is ${String(ent.length)} bytes, not ${String(entropyBytes)}`));
+  // randomness of another length than asked is entropy of that length
+  if (typeof ent === "number") return err(invalidEntropy(ent));
+  return ent.length === entropyBytes ? mnemonicOf(ent, list.value) : err(invalidEntropy(ent.length));
 }
 
 /**
@@ -236,16 +242,16 @@ export function toEntropy(phrase: string, words: WordList = WordList.english): R
 
 function entropyOf(phrase: string, words: WordList): Result<{ readonly mnemonic: Mnemonic; readonly entropy: Secret }, KeyError> {
   // only code points Unicode 15.0 assigns (a lone surrogate is none), so every runtime normalises alike (signing.md 2.1)
-  if (!assignedText(phrase)) return err(invalidMnemonic("the phrase holds a code point Unicode 15.0 does not assign"));
-  if (!normalisesAsUnicode15(phrase)) return err(invalidMnemonic(OLD_UNICODE));
+  if (!assignedText(phrase)) return err(invalidMnemonic({ kind: "UnassignedCodePoint" }));
+  if (!normalisesAsUnicode15(phrase)) return err(invalidMnemonic({ kind: "RuntimeUnicode" }));
   const tokens = nfkd(phrase)
     .split(SEPARATORS)
     .filter((t) => t.length > 0);
-  if (!WORD_COUNTS.includes(tokens.length)) return err(invalidMnemonic(`expected 12, 15, 18, 21 or 24 words, got ${String(tokens.length)}`));
+  if (!WORD_COUNTS.includes(tokens.length)) return err(invalidMnemonic({ kind: "WordCount", actual: tokens.length }));
   const bits: number[] = [];
-  for (const t of tokens) {
+  for (const [at, t] of tokens.entries()) {
     const i = words.indexOf(t);
-    if (i === undefined) return err(invalidMnemonic("phrase contains a word not in the list"));
+    if (i === undefined) return err(invalidMnemonic({ kind: "UnknownWord", word: at }));
     for (let b = 10; b >= 0; b--) bits.push((i >> b) & 1);
   }
   const checksumBits = tokens.length / 3;
@@ -253,7 +259,7 @@ function entropyOf(phrase: string, words: WordList): Result<{ readonly mnemonic:
   const entropy = new Uint8Array(entBits / 8);
   for (let i = 0; i < entropy.length; i++) entropy[i] = bits.slice(8 * i, 8 * i + 8).reduce((acc, b) => acc * 2 + b, 0);
   const expected = bitsOf(sha256(entropy)).slice(0, checksumBits);
-  if (expected.some((b, i) => b !== bits[entBits + i])) return err(invalidMnemonic("checksum mismatch"));
+  if (expected.some((b, i) => b !== bits[entBits + i])) return err(invalidMnemonic({ kind: "Checksum" }));
   return ok({ mnemonic: new Mnemonic(INTERNAL, tokens, words), entropy: ownSecret(entropy) });
 }
 
@@ -266,8 +272,8 @@ export function mnemonicToSeed(mnemonic: Mnemonic, passphrase = ""): Result<Secr
   const words = mnemonicWords(mnemonic);
   if (words === undefined) return err(expected("a Mnemonic"));
   if (typeof (passphrase as unknown) !== "string") return err(NOT_A_STRING);
-  if (!assignedText(passphrase)) return err({ kind: "InvalidPassphrase", reason: "the passphrase holds a code point Unicode 15.0 does not assign" });
-  if (!normalisesAsUnicode15(passphrase)) return err({ kind: "InvalidPassphrase", reason: OLD_UNICODE });
+  if (!assignedText(passphrase)) return err({ kind: "InvalidPassphrase", reason: "unassignedCodePoint" });
+  if (!normalisesAsUnicode15(passphrase)) return err({ kind: "InvalidPassphrase", reason: "runtimeUnicode" });
   const password = utf8ToBytes(nfkd(words.join(" ")));
   const salt = utf8ToBytes(`mnemonic${nfkd(passphrase)}`);
   return ok(ownSecret(pbkdf2(sha512, password, salt, { c: 2048, dkLen: 64 })));

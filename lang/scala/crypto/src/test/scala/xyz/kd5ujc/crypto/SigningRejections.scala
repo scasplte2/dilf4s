@@ -29,7 +29,7 @@ object SigningRejections {
 
   /**
    * The verdict of a scheme's decoders and verifier, in that order: `valid` or `invalid`, or the part whose decoding
-   * failed (`malformedKey`, `malformedSignature`) with the [[CryptoError]] kind of the refusal.
+   * failed (`malformedKey`, `malformedSignature`) with the whole [[CryptoError]] of the refusal, as its view.
    */
   private def verdict[S](vk: ByteVector, m: ByteVector, sig: ByteVector)(
     implicit C: SchemeCodec[S],
@@ -37,11 +37,11 @@ object SigningRejections {
   ): (VerificationVerdict, Json) =
     C.verifyingKey(vk)
       .fold(
-        e => MalformedKey -> Json.obj("part" -> "verifyingKey".asJson, "kind" -> e.kind.wire.asJson),
+        e => MalformedKey -> Json.obj("part" -> "verifyingKey".asJson, "error" -> WireJson.of(CryptoError.view(e))),
         k =>
           C.signature(sig)
             .fold(
-              e => MalformedSignature -> Json.obj("part" -> "signature".asJson, "kind" -> e.kind.wire.asJson),
+              e => MalformedSignature -> Json.obj("part" -> "signature".asJson, "error" -> WireJson.of(CryptoError.view(e))),
               s => if (V.verify(k, m, s)) Valid -> "valid".asJson else Invalid -> "invalid".asJson
             )
       )
@@ -312,20 +312,22 @@ object SigningRejections {
 
   // ---- key decoding: which typed error each decoder gives
 
-  /** The decoder's verdict: `"accepted"`, or the [[CryptoError]] kind. */
-  private def decoded(r: Either[CryptoError, ?]): Option[CryptoErrorKind] = r.left.toOption.map(_.kind)
-
+  /**
+   * A decoder's row: `"accepted"`, or the whole [[CryptoError]] as its view; `expected` checks the kind the case is
+   * for.
+   */
   private def keyRow(scheme: String, name: String, part: String, bytes: ByteVector, expected: Option[CryptoErrorKind])(
     decode: ByteVector => Either[CryptoError, ?]
   ): Json = {
-    val result = decoded(decode(bytes))
+    val refusal = decode(bytes).left.toOption
+    val result = refusal.map(_.kind)
     FixtureViolation.ensure(expected == result, FixtureInvariant.KeyDecode(expected, result))
     Json.obj(
       "scheme" -> scheme.asJson,
       "name"   -> name.asJson,
       "part"   -> part.asJson,
       "bytes"  -> bytes.toHex.asJson,
-      "result" -> result.fold("accepted")(_.wire).asJson
+      "result" -> refusal.fold("accepted".asJson)(e => Json.obj("error" -> WireJson.of(CryptoError.view(e))))
     )
   }
 

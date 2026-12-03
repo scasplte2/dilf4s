@@ -215,12 +215,9 @@ object TypedCryptoErrorSuite extends FunSuite {
   }
 
   test("no generated crypto family type or companion exists beside the native ones") {
-    // each family's type and its companion, probed apart: the generated module holds only their kind enums
+    // each family's type and its companion, probed apart: the generated module holds only their kind enums, but for a
+    // family without free text, whose wire view it holds (CryptoError, KeyError: see the projection suite)
     val probes = List(
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
-      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
       typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
       typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.VrfError"),
       typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KesError"),
@@ -230,13 +227,17 @@ object TypedCryptoErrorSuite extends FunSuite {
       typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.Groth16Error"),
       typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.Groth16Error")
     )
-    // the same probe forms compile for the kind enums the module does hold
+    // the same probe forms compile for the kind enums the module does hold, and for the views of the typed families
     val controls = List(
       typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind"),
-      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind")
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.ZkErrorKind"),
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.CryptoError"),
+      typeCheckErrors("type Probe = xyz.kd5ujc.models.crypto_errors.KeyError"),
+      typeCheckErrors("val probe = xyz.kd5ujc.models.crypto_errors.KeyError")
     )
     probes
-      .foldLeft(expect.same(12, probes.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
-      .and(expect.same(List(List.empty, List.empty), controls))
+      .foldLeft(expect.same(8, probes.size))((acc, errors) => acc.and(expect.same(List(ErrorKind.Typer), errors.map(_.kind))))
+      .and(expect.same(List.fill(6)(List.empty), controls))
   }
 }

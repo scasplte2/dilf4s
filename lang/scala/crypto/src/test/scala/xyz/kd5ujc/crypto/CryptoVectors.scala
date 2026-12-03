@@ -121,8 +121,10 @@ object CryptoVectors {
   def paths: List[Json] =
     pathCases.map { p =>
       Json.obj(
-        "path"   -> p.asJson,
-        "result" -> ChildIndex.path(p).fold(e => e.refusal.wire.asJson, is => Json.obj("indices" -> is.map(_.serialized).asJson))
+        "path" -> p.asJson,
+        "result" -> ChildIndex
+          .path(p)
+          .fold(e => Json.obj("error" -> WireJson.of(KeyError.view(e))), is => Json.obj("indices" -> is.map(_.serialized).asJson))
       )
     }
 
@@ -130,15 +132,17 @@ object CryptoVectors {
 
   /**
    * Key-derivation calls the reference refuses, one or more per [[KeyError]] kind but `InvalidPath` (the `paths` rows):
-   * each row's kind is the reference's, and `expected` checks it is the kind the case is for.
+   * each row's error is the reference's, whole, as its view, and `expected` checks it is of the kind the case is for.
    */
   def keyRefusals(english: WordList, bip32: Bip32Secp256k1, secp: Secp256k1, hdSeed: Secret): List[Json] = {
     def row(name: String, check: String, fields: List[(String, Json)], expected: xyz.kd5ujc.models.crypto_errors.KeyErrorKind)(
       r: Either[KeyError, ?]
     ): Json = {
-      val kind = r.left.toOption.map(_.kind)
+      val refusal = r.left.toOption
+      val kind = refusal.map(_.kind)
       FixtureViolation.ensure(kind.contains(expected), FixtureInvariant.Derivation(expected, kind))
-      Json.obj((List("name" -> name.asJson, "check" -> check.asJson) ++ fields :+ ("kind" -> expected.wire.asJson))*)
+      val error = refusal.fold(Json.Null)(e => WireJson.of(KeyError.view(e)))
+      Json.obj((List("name" -> name.asJson, "check" -> check.asJson) ++ fields :+ ("error" -> error))*)
     }
     def entropy(name: String, e: ByteVector) =
       row(name, "bip39-entropy", List("entropy" -> e.toHex.asJson), xyz.kd5ujc.models.crypto_errors.KeyErrorKind.InvalidEntropy)(

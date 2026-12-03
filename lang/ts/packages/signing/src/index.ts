@@ -11,7 +11,24 @@
  * (BIP32 and Icarus child keys, VRF and ristretto255 responses) is plain `bigint`. Verification is unaffected; sign
  * where an attacker can time you (a server, a shared host) with the Rust SDK, whose secret scalars are constant time.
  */
-export type { CryptoError, InvalidPath, KesError, KeyError, PathRefusal, SigmaError, VrfError } from "./errors.js";
+export type {
+  CryptoEncodingReason,
+  CryptoError,
+  CryptoKeyReason,
+  CryptoSubject,
+  DerivationReason,
+  EcrecoverError,
+  InvalidPath,
+  KesError,
+  KeyError,
+  MnemonicReason,
+  PassphraseReason,
+  PathRefusal,
+  SigmaError,
+  SigningScheme,
+  VrfError,
+  WordListReason,
+} from "./errors.js";
 export { Secret, Signature, SigningKey, VerifyingKey, type KeyPair, type SchemeName } from "./keys.js";
 export type { CryptoRefusal, SchemeCodec, SeedDerivation, Verifier } from "./scheme.js";
 export type { Bip39Refusal } from "./bip39.js";

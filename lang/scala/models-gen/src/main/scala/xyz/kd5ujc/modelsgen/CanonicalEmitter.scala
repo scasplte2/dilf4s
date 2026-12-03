@@ -425,6 +425,9 @@ object CanonicalEmitter {
     case Sigma extends NativeErrorFamily(QName("crypto-errors", "sigma-error"), "xyz.kd5ujc.crypto.sigma.SigmaError")
     case Signing extends NativeErrorFamily(QName("crypto-errors", "crypto-error"), "xyz.kd5ujc.crypto.signing.CryptoError")
     case Key extends NativeErrorFamily(QName("crypto-errors", "key-error"), "xyz.kd5ujc.crypto.keys.KeyError")
+    case Ecrecover extends NativeErrorFamily(QName("crypto-errors", "ecrecover-error"), "xyz.kd5ujc.crypto.signing.Ecrecover.Error")
+    case EcrecoverKeyFault
+        extends NativeErrorFamily(QName("crypto-errors", "ecrecover-key-fault"), "xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault")
     case Vrf extends NativeErrorFamily(QName("crypto-errors", "vrf-error"), "xyz.kd5ujc.crypto.vrf.VrfError")
     case Kes extends NativeErrorFamily(QName("crypto-errors", "kes-error"), "xyz.kd5ujc.crypto.kes.KesError")
     case Zk extends NativeErrorFamily(QName("crypto-errors", "zk-error"), "xyz.kd5ujc.crypto.zk.ZkError")

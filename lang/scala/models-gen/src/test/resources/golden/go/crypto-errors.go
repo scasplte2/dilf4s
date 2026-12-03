@@ -8,10 +8,465 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core"
 )
 
+// CryptoBackendOperation is `crypto-backend-operation` (shared/schemas/crypto-errors.cddl).
+//
+// A library call that can fail on input its caller checked: the reference's libsecp256k1 and blst calls, and the Rust
+// SDK's HKDF expansion (EIP-2333) and ECDSA signing.
+type CryptoBackendOperation string
+
+// CryptoBackendOperationSecp256k1SecKeyVerify is the text "secp256k1SecKeyVerify".
+const CryptoBackendOperationSecp256k1SecKeyVerify CryptoBackendOperation = "secp256k1SecKeyVerify"
+
+// CryptoBackendOperationSecp256k1PubkeyParse is the text "secp256k1PubkeyParse".
+const CryptoBackendOperationSecp256k1PubkeyParse CryptoBackendOperation = "secp256k1PubkeyParse"
+
+// CryptoBackendOperationSecp256k1Verify is the text "secp256k1Verify".
+const CryptoBackendOperationSecp256k1Verify CryptoBackendOperation = "secp256k1Verify"
+
+// CryptoBackendOperationSecp256k1PrivKeyTweakAdd is the text "secp256k1PrivKeyTweakAdd".
+const CryptoBackendOperationSecp256k1PrivKeyTweakAdd CryptoBackendOperation = "secp256k1PrivKeyTweakAdd"
+
+// CryptoBackendOperationSecp256k1PubKeyTweakAdd is the text "secp256k1PubKeyTweakAdd".
+const CryptoBackendOperationSecp256k1PubKeyTweakAdd CryptoBackendOperation = "secp256k1PubKeyTweakAdd"
+
+// CryptoBackendOperationSecp256k1SignSchnorr is the text "secp256k1SignSchnorr".
+const CryptoBackendOperationSecp256k1SignSchnorr CryptoBackendOperation = "secp256k1SignSchnorr"
+
+// CryptoBackendOperationSecp256k1VerifySchnorr is the text "secp256k1VerifySchnorr".
+const CryptoBackendOperationSecp256k1VerifySchnorr CryptoBackendOperation = "secp256k1VerifySchnorr"
+
+// CryptoBackendOperationBlsSecretKey is the text "blsSecretKey".
+const CryptoBackendOperationBlsSecretKey CryptoBackendOperation = "blsSecretKey"
+
+// CryptoBackendOperationBlsG1Decode is the text "blsG1Decode".
+const CryptoBackendOperationBlsG1Decode CryptoBackendOperation = "blsG1Decode"
+
+// CryptoBackendOperationBlsG2Decode is the text "blsG2Decode".
+const CryptoBackendOperationBlsG2Decode CryptoBackendOperation = "blsG2Decode"
+
+// CryptoBackendOperationBlsPublicKey is the text "blsPublicKey".
+const CryptoBackendOperationBlsPublicKey CryptoBackendOperation = "blsPublicKey"
+
+// CryptoBackendOperationBlsSign is the text "blsSign".
+const CryptoBackendOperationBlsSign CryptoBackendOperation = "blsSign"
+
+// CryptoBackendOperationBlsVerify is the text "blsVerify".
+const CryptoBackendOperationBlsVerify CryptoBackendOperation = "blsVerify"
+
+// CryptoBackendOperationBlsAggregate is the text "blsAggregate".
+const CryptoBackendOperationBlsAggregate CryptoBackendOperation = "blsAggregate"
+
+// CryptoBackendOperationBlsPairing is the text "blsPairing".
+const CryptoBackendOperationBlsPairing CryptoBackendOperation = "blsPairing"
+
+// CryptoBackendOperationBlsHashToCurve is the text "blsHashToCurve".
+const CryptoBackendOperationBlsHashToCurve CryptoBackendOperation = "blsHashToCurve"
+
+// CryptoBackendOperationBlsMasterKey is the text "blsMasterKey".
+const CryptoBackendOperationBlsMasterKey CryptoBackendOperation = "blsMasterKey"
+
+// CryptoBackendOperationBlsChildKey is the text "blsChildKey".
+const CryptoBackendOperationBlsChildKey CryptoBackendOperation = "blsChildKey"
+
+// CryptoBackendOperationHkdfExpand is the text "hkdfExpand".
+const CryptoBackendOperationHkdfExpand CryptoBackendOperation = "hkdfExpand"
+
+// CryptoBackendOperationEcdsaSign is the text "ecdsaSign".
+const CryptoBackendOperationEcdsaSign CryptoBackendOperation = "ecdsaSign"
+
+// Valid reports whether x is a member of CryptoBackendOperation.
+func (x CryptoBackendOperation) Valid() bool {
+	switch x {
+	case CryptoBackendOperationSecp256k1SecKeyVerify, CryptoBackendOperationSecp256k1PubkeyParse, CryptoBackendOperationSecp256k1Verify, CryptoBackendOperationSecp256k1PrivKeyTweakAdd, CryptoBackendOperationSecp256k1PubKeyTweakAdd, CryptoBackendOperationSecp256k1SignSchnorr, CryptoBackendOperationSecp256k1VerifySchnorr, CryptoBackendOperationBlsSecretKey, CryptoBackendOperationBlsG1Decode, CryptoBackendOperationBlsG2Decode, CryptoBackendOperationBlsPublicKey, CryptoBackendOperationBlsSign, CryptoBackendOperationBlsVerify, CryptoBackendOperationBlsAggregate, CryptoBackendOperationBlsPairing, CryptoBackendOperationBlsHashToCurve, CryptoBackendOperationBlsMasterKey, CryptoBackendOperationBlsChildKey, CryptoBackendOperationHkdfExpand, CryptoBackendOperationEcdsaSign:
+		return true
+	}
+	return false
+}
+
+// AllCryptoBackendOperation is every member of CryptoBackendOperation, in schema order: a fresh slice.
+func AllCryptoBackendOperation() []CryptoBackendOperation {
+	return []CryptoBackendOperation{CryptoBackendOperationSecp256k1SecKeyVerify, CryptoBackendOperationSecp256k1PubkeyParse, CryptoBackendOperationSecp256k1Verify, CryptoBackendOperationSecp256k1PrivKeyTweakAdd, CryptoBackendOperationSecp256k1PubKeyTweakAdd, CryptoBackendOperationSecp256k1SignSchnorr, CryptoBackendOperationSecp256k1VerifySchnorr, CryptoBackendOperationBlsSecretKey, CryptoBackendOperationBlsG1Decode, CryptoBackendOperationBlsG2Decode, CryptoBackendOperationBlsPublicKey, CryptoBackendOperationBlsSign, CryptoBackendOperationBlsVerify, CryptoBackendOperationBlsAggregate, CryptoBackendOperationBlsPairing, CryptoBackendOperationBlsHashToCurve, CryptoBackendOperationBlsMasterKey, CryptoBackendOperationBlsChildKey, CryptoBackendOperationHkdfExpand, CryptoBackendOperationEcdsaSign}
+}
+
+// EncodeCryptoBackendOperation is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeCryptoBackendOperation(x CryptoBackendOperation, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "CryptoBackendOperation", at)
+}
+
+// DecodeCryptoBackendOperation is the member of CryptoBackendOperation that v is.
+func DecodeCryptoBackendOperation(v core.Value) (CryptoBackendOperation, error) {
+	return core.DecodeTextChoice(v, CryptoBackendOperation.Valid)
+}
+
+// CryptoEncodingReason is `crypto-encoding-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoEncodingReasonKind).
+//
+// Why bytes are not their subject (signing.md section 1), checked in this order: the length, then the subject's rules
+// (a signature's point before its scalar).
+type CryptoEncodingReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() CryptoEncodingReasonKind
+	isCryptoEncodingReason()
+}
+
+// Not the subject's length.
+type CryptoEncodingReasonWidth struct {
+	// The subject's length in bytes.
+	Expected uint64
+
+	// The length given.
+	Actual uint64
+}
+
+// Kind is CryptoEncodingReasonKindWidth.
+func (CryptoEncodingReasonWidth) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindWidth
+}
+
+func (CryptoEncodingReasonWidth) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoEncodingReasonWidth) Error() string {
+	return fmt.Sprintf("Width (expected: %v, actual: %v)", e.Expected, e.Actual)
+}
+
+// A signature's scalar outside its range: an ECDSA `r` or `s` outside [1, n), a ristretto255 `z` not below L.
+type CryptoEncodingReasonScalarRange struct{}
+
+// Kind is CryptoEncodingReasonKindScalarRange.
+func (CryptoEncodingReasonScalarRange) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindScalarRange
+}
+
+func (CryptoEncodingReasonScalarRange) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (CryptoEncodingReasonScalarRange) Error() string {
+	return "ScalarRange"
+}
+
+// An ECDSA signature's `s` above n/2 (only low-S is valid).
+type CryptoEncodingReasonHighS struct{}
+
+// Kind is CryptoEncodingReasonKindHighS.
+func (CryptoEncodingReasonHighS) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindHighS
+}
+
+func (CryptoEncodingReasonHighS) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (CryptoEncodingReasonHighS) Error() string {
+	return "HighS"
+}
+
+// A signature's point that is no point's encoding: a BLS signature that is not a compressed G2 point, a ristretto255
+// `R` that is not a canonical encoding.
+type CryptoEncodingReasonNotAPoint struct{}
+
+// Kind is CryptoEncodingReasonKindNotAPoint.
+func (CryptoEncodingReasonNotAPoint) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindNotAPoint
+}
+
+func (CryptoEncodingReasonNotAPoint) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (CryptoEncodingReasonNotAPoint) Error() string {
+	return "NotAPoint"
+}
+
+// A ristretto255 signature's `R` that is the identity.
+type CryptoEncodingReasonIdentity struct{}
+
+// Kind is CryptoEncodingReasonKindIdentity.
+func (CryptoEncodingReasonIdentity) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindIdentity
+}
+
+func (CryptoEncodingReasonIdentity) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (CryptoEncodingReasonIdentity) Error() string {
+	return "Identity"
+}
+
+// A BLS signature outside G2's order-r subgroup.
+type CryptoEncodingReasonOutsideSubgroup struct{}
+
+// Kind is CryptoEncodingReasonKindOutsideSubgroup.
+func (CryptoEncodingReasonOutsideSubgroup) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindOutsideSubgroup
+}
+
+func (CryptoEncodingReasonOutsideSubgroup) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (CryptoEncodingReasonOutsideSubgroup) Error() string {
+	return "OutsideSubgroup"
+}
+
+// A BLS aggregate of no signatures.
+type CryptoEncodingReasonEmptyAggregate struct{}
+
+// Kind is CryptoEncodingReasonKindEmptyAggregate.
+func (CryptoEncodingReasonEmptyAggregate) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindEmptyAggregate
+}
+
+func (CryptoEncodingReasonEmptyAggregate) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (CryptoEncodingReasonEmptyAggregate) Error() string {
+	return "EmptyAggregate"
+}
+
+// A hash-to-curve domain separation tag that is not 1 to 255 bytes (the reference, which takes it as text, also
+// requires printable ASCII).
+type CryptoEncodingReasonInvalidDst struct{}
+
+// Kind is CryptoEncodingReasonKindInvalidDst.
+func (CryptoEncodingReasonInvalidDst) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindInvalidDst
+}
+
+func (CryptoEncodingReasonInvalidDst) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (CryptoEncodingReasonInvalidDst) Error() string {
+	return "InvalidDst"
+}
+
+// An ecrecover digest or signature refused.
+type CryptoEncodingReasonRecovery struct {
+	// How.
+	Err EcrecoverError
+}
+
+// Kind is CryptoEncodingReasonKindRecovery.
+func (CryptoEncodingReasonRecovery) Kind() CryptoEncodingReasonKind {
+	return CryptoEncodingReasonKindRecovery
+}
+
+func (CryptoEncodingReasonRecovery) isCryptoEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoEncodingReasonRecovery) Error() string {
+	return fmt.Sprintf("Recovery (error: %v)", e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e CryptoEncodingReasonRecovery) Unwrap() error {
+	return e.Err
+}
+
+// EncodeCryptoEncodingReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of CryptoEncodingReason held by value, is a TypeMismatch.
+func EncodeCryptoEncodingReason(x CryptoEncodingReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case CryptoEncodingReasonWidth:
+		f0, err := core.EncodeLiteralText("Width", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Expected, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("expected", f1), core.Req("actual", f2))
+	case CryptoEncodingReasonScalarRange:
+		f0, err := core.EncodeLiteralText("ScalarRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoEncodingReasonHighS:
+		f0, err := core.EncodeLiteralText("HighS", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoEncodingReasonNotAPoint:
+		f0, err := core.EncodeLiteralText("NotAPoint", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoEncodingReasonIdentity:
+		f0, err := core.EncodeLiteralText("Identity", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoEncodingReasonOutsideSubgroup:
+		f0, err := core.EncodeLiteralText("OutsideSubgroup", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoEncodingReasonEmptyAggregate:
+		f0, err := core.EncodeLiteralText("EmptyAggregate", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoEncodingReasonInvalidDst:
+		f0, err := core.EncodeLiteralText("InvalidDst", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoEncodingReasonRecovery:
+		f0, err := core.EncodeLiteralText("Recovery", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeEcrecoverError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	}
+	return core.Value{}, core.NoAlternative("CryptoEncodingReason")
+}
+
+// DecodeCryptoEncodingReason is the CryptoEncodingReason that v is, by its "kind" first.
+func DecodeCryptoEncodingReason(v core.Value) (CryptoEncodingReason, error) {
+	i, err := core.KindOf(v, []string{"Width", "ScalarRange", "HighS", "NotAPoint", "Identity", "OutsideSubgroup", "EmptyAggregate", "InvalidDst", "Recovery"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "expected", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "expected", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonWidth{Expected: f0, Actual: f1}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonScalarRange{}, nil
+	case 2:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonHighS{}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonNotAPoint{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonIdentity{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonOutsideSubgroup{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonEmptyAggregate{}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonInvalidDst{}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", DecodeEcrecoverError)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoEncodingReasonRecovery{Err: f0}, nil
+	}
+}
+
+// CryptoEncodingReasonKind is `crypto-encoding-reason-kind` (shared/schemas/crypto-errors.cddl).
+type CryptoEncodingReasonKind string
+
+// CryptoEncodingReasonKindWidth is the text "Width".
+const CryptoEncodingReasonKindWidth CryptoEncodingReasonKind = "Width"
+
+// CryptoEncodingReasonKindScalarRange is the text "ScalarRange".
+const CryptoEncodingReasonKindScalarRange CryptoEncodingReasonKind = "ScalarRange"
+
+// CryptoEncodingReasonKindHighS is the text "HighS".
+const CryptoEncodingReasonKindHighS CryptoEncodingReasonKind = "HighS"
+
+// CryptoEncodingReasonKindNotAPoint is the text "NotAPoint".
+const CryptoEncodingReasonKindNotAPoint CryptoEncodingReasonKind = "NotAPoint"
+
+// CryptoEncodingReasonKindIdentity is the text "Identity".
+const CryptoEncodingReasonKindIdentity CryptoEncodingReasonKind = "Identity"
+
+// CryptoEncodingReasonKindOutsideSubgroup is the text "OutsideSubgroup".
+const CryptoEncodingReasonKindOutsideSubgroup CryptoEncodingReasonKind = "OutsideSubgroup"
+
+// CryptoEncodingReasonKindEmptyAggregate is the text "EmptyAggregate".
+const CryptoEncodingReasonKindEmptyAggregate CryptoEncodingReasonKind = "EmptyAggregate"
+
+// CryptoEncodingReasonKindInvalidDst is the text "InvalidDst".
+const CryptoEncodingReasonKindInvalidDst CryptoEncodingReasonKind = "InvalidDst"
+
+// CryptoEncodingReasonKindRecovery is the text "Recovery".
+const CryptoEncodingReasonKindRecovery CryptoEncodingReasonKind = "Recovery"
+
+// Valid reports whether x is a member of CryptoEncodingReasonKind.
+func (x CryptoEncodingReasonKind) Valid() bool {
+	switch x {
+	case CryptoEncodingReasonKindWidth, CryptoEncodingReasonKindScalarRange, CryptoEncodingReasonKindHighS, CryptoEncodingReasonKindNotAPoint, CryptoEncodingReasonKindIdentity, CryptoEncodingReasonKindOutsideSubgroup, CryptoEncodingReasonKindEmptyAggregate, CryptoEncodingReasonKindInvalidDst, CryptoEncodingReasonKindRecovery:
+		return true
+	}
+	return false
+}
+
+// AllCryptoEncodingReasonKind is every member of CryptoEncodingReasonKind, in schema order: a fresh slice.
+func AllCryptoEncodingReasonKind() []CryptoEncodingReasonKind {
+	return []CryptoEncodingReasonKind{CryptoEncodingReasonKindWidth, CryptoEncodingReasonKindScalarRange, CryptoEncodingReasonKindHighS, CryptoEncodingReasonKindNotAPoint, CryptoEncodingReasonKindIdentity, CryptoEncodingReasonKindOutsideSubgroup, CryptoEncodingReasonKindEmptyAggregate, CryptoEncodingReasonKindInvalidDst, CryptoEncodingReasonKindRecovery}
+}
+
+// EncodeCryptoEncodingReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeCryptoEncodingReasonKind(x CryptoEncodingReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "CryptoEncodingReasonKind", at)
+}
+
+// DecodeCryptoEncodingReasonKind is the member of CryptoEncodingReasonKind that v is.
+func DecodeCryptoEncodingReasonKind(v core.Value) (CryptoEncodingReasonKind, error) {
+	return core.DecodeTextChoice(v, CryptoEncodingReasonKind.Valid)
+}
+
 // CryptoError is `crypto-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoErrorKind).
 //
-// A signing key, verifying key or signature that its scheme does not accept (signing.md section 4). BackendFailure is
-// a JVM provider's own failure: no SDK produces it.
+// A signing key, verifying key, signature or other input of a signature scheme that the scheme does not accept
+// (signing.md sections 1 and 4): a wrong length or a malformed signature is InvalidEncoding, a key of the right length
+// that is not a key InvalidKey. BackendFailure is a library's own failure on input it should accept: no input is known
+// to reach it, so no vector records one.
 type CryptoError interface {
 	error
 	// Kind is the error's kind.
@@ -19,13 +474,13 @@ type CryptoError interface {
 	isCryptoError()
 }
 
-// CryptoErrorInvalidEncoding is the kind InvalidEncoding.
+// Bytes of the wrong length, or a signature or other input its scheme's rules refuse.
 type CryptoErrorInvalidEncoding struct {
-	// What is its `what`.
-	What string
+	// What the bytes were read as.
+	Subject CryptoSubject
 
-	// Reason is its `reason`.
-	Reason string
+	// The first rule they break.
+	Reason CryptoEncodingReason
 }
 
 // Kind is CryptoErrorKindInvalidEncoding.
@@ -37,13 +492,13 @@ func (CryptoErrorInvalidEncoding) isCryptoError() {}
 
 // Error is the kind and its fields.
 func (e CryptoErrorInvalidEncoding) Error() string {
-	return fmt.Sprintf("InvalidEncoding (what: %v, reason: %v)", e.What, e.Reason)
+	return fmt.Sprintf("InvalidEncoding (subject: %v, reason: %v)", e.Subject, e.Reason)
 }
 
-// CryptoErrorInvalidKey is the kind InvalidKey.
+// A key of the right length that is not a key.
 type CryptoErrorInvalidKey struct {
-	// Reason is its `reason`.
-	Reason string
+	// The first rule it breaks.
+	Reason CryptoKeyReason
 }
 
 // Kind is CryptoErrorKindInvalidKey.
@@ -58,13 +513,11 @@ func (e CryptoErrorInvalidKey) Error() string {
 	return fmt.Sprintf("InvalidKey (reason: %v)", e.Reason)
 }
 
-// CryptoErrorBackendFailure is the kind BackendFailure.
+// A library call that failed on input it should accept (the reference's JVM providers, Rust's HKDF and ECDSA signing).
+// The implementation keeps the library's own failure as a retained cause where it has one.
 type CryptoErrorBackendFailure struct {
-	// Operation is its `operation`.
-	Operation string
-
-	// Reason is its `reason`.
-	Reason string
+	// The call.
+	Operation CryptoBackendOperation
 }
 
 // Kind is CryptoErrorKindBackendFailure.
@@ -76,7 +529,7 @@ func (CryptoErrorBackendFailure) isCryptoError() {}
 
 // Error is the kind and its fields.
 func (e CryptoErrorBackendFailure) Error() string {
-	return fmt.Sprintf("BackendFailure (operation: %v, reason: %v)", e.Operation, e.Reason)
+	return fmt.Sprintf("BackendFailure (operation: %v)", e.Operation)
 }
 
 // EncodeCryptoError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
@@ -92,21 +545,21 @@ func EncodeCryptoError(x CryptoError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.What, inner)
+		f1, err := EncodeCryptoSubject(e.Subject, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Reason, inner)
+		f2, err := EncodeCryptoEncodingReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("what", f1), core.Req("reason", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("reason", f2))
 	case CryptoErrorInvalidKey:
 		f0, err := core.EncodeLiteralText("InvalidKey", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeCryptoKeyReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -116,15 +569,11 @@ func EncodeCryptoError(x CryptoError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Operation, inner)
+		f1, err := EncodeCryptoBackendOperation(e.Operation, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Reason, inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		return inner.Record(core.Req("kind", f0), core.Req("operation", f1), core.Req("reason", f2))
+		return inner.Record(core.Req("kind", f0), core.Req("operation", f1))
 	}
 	return core.Value{}, core.NoAlternative("CryptoError")
 }
@@ -137,43 +586,39 @@ func DecodeCryptoError(v core.Value) (CryptoError, error) {
 	}
 	switch i {
 	case 0:
-		f, err := core.RecordFields(v, "kind", "what", "reason")
+		f, err := core.RecordFields(v, "kind", "subject", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "what", core.DecodeText)
+		f0, err := core.Required(f, "subject", DecodeCryptoSubject)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", core.DecodeText)
+		f1, err := core.Required(f, "reason", DecodeCryptoEncodingReason)
 		if err != nil {
 			return nil, err
 		}
-		return CryptoErrorInvalidEncoding{What: f0, Reason: f1}, nil
+		return CryptoErrorInvalidEncoding{Subject: f0, Reason: f1}, nil
 	case 1:
 		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeCryptoKeyReason)
 		if err != nil {
 			return nil, err
 		}
 		return CryptoErrorInvalidKey{Reason: f0}, nil
 	default:
-		f, err := core.RecordFields(v, "kind", "operation", "reason")
+		f, err := core.RecordFields(v, "kind", "operation")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "operation", core.DecodeText)
+		f0, err := core.Required(f, "operation", DecodeCryptoBackendOperation)
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", core.DecodeText)
-		if err != nil {
-			return nil, err
-		}
-		return CryptoErrorBackendFailure{Operation: f0, Reason: f1}, nil
+		return CryptoErrorBackendFailure{Operation: f0}, nil
 	}
 }
 
@@ -211,6 +656,1672 @@ func EncodeCryptoErrorKind(x CryptoErrorKind, at core.Encoding) (core.Value, err
 // DecodeCryptoErrorKind is the member of CryptoErrorKind that v is.
 func DecodeCryptoErrorKind(v core.Value) (CryptoErrorKind, error) {
 	return core.DecodeTextChoice(v, CryptoErrorKind.Valid)
+}
+
+// CryptoKeyReason is `crypto-key-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoKeyReasonKind).
+//
+// Why a key of the right length is not a key (signing.md section 1), checked in this order: an ECDSA key's tag, the
+// point's encoding, the identity, the subgroup.
+type CryptoKeyReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() CryptoKeyReasonKind
+	isCryptoKeyReason()
+}
+
+// A secret key's scalar outside its scheme's range: [1, n) for ECDSA and BIP-340, [1, r) for BLS, a canonical
+// non-zero scalar (in [1, L)) for ristretto255.
+type CryptoKeyReasonScalarRange struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoKeyReasonKindScalarRange.
+func (CryptoKeyReasonScalarRange) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindScalarRange
+}
+
+func (CryptoKeyReasonScalarRange) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoKeyReasonScalarRange) Error() string {
+	return fmt.Sprintf("ScalarRange (scheme: %v)", e.Scheme)
+}
+
+// An Ed25519-BIP32 `kL` that is not a multiple of 8 below 2^255.
+type CryptoKeyReasonEd25519Bip32Scalar struct{}
+
+// Kind is CryptoKeyReasonKindEd25519Bip32Scalar.
+func (CryptoKeyReasonEd25519Bip32Scalar) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindEd25519Bip32Scalar
+}
+
+func (CryptoKeyReasonEd25519Bip32Scalar) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (CryptoKeyReasonEd25519Bip32Scalar) Error() string {
+	return "Ed25519Bip32Scalar"
+}
+
+// An ECDSA verifying key whose first byte is not 02 or 03 (compressed SEC1).
+type CryptoKeyReasonNotCompressed struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoKeyReasonKindNotCompressed.
+func (CryptoKeyReasonNotCompressed) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindNotCompressed
+}
+
+func (CryptoKeyReasonNotCompressed) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoKeyReasonNotCompressed) Error() string {
+	return fmt.Sprintf("NotCompressed (scheme: %v)", e.Scheme)
+}
+
+// A verifying key that is no point's encoding: an x with no curve point (ECDSA, BIP-340), a y with no point
+// (Ed25519), a non-canonical ristretto255 encoding, or bytes that are not a compressed G1 point (BLS).
+type CryptoKeyReasonNotAPoint struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoKeyReasonKindNotAPoint.
+func (CryptoKeyReasonNotAPoint) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindNotAPoint
+}
+
+func (CryptoKeyReasonNotAPoint) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoKeyReasonNotAPoint) Error() string {
+	return fmt.Sprintf("NotAPoint (scheme: %v)", e.Scheme)
+}
+
+// A verifying key that is the identity (ristretto255, BLS).
+type CryptoKeyReasonIdentity struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoKeyReasonKindIdentity.
+func (CryptoKeyReasonIdentity) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindIdentity
+}
+
+func (CryptoKeyReasonIdentity) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoKeyReasonIdentity) Error() string {
+	return fmt.Sprintf("Identity (scheme: %v)", e.Scheme)
+}
+
+// A BLS verifying key outside G1's order-r subgroup.
+type CryptoKeyReasonOutsideSubgroup struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoKeyReasonKindOutsideSubgroup.
+func (CryptoKeyReasonOutsideSubgroup) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindOutsideSubgroup
+}
+
+func (CryptoKeyReasonOutsideSubgroup) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoKeyReasonOutsideSubgroup) Error() string {
+	return fmt.Sprintf("OutsideSubgroup (scheme: %v)", e.Scheme)
+}
+
+// An EIP-2333 seed shorter than 32 bytes.
+type CryptoKeyReasonEip2333SeedLength struct {
+	// Its length in bytes.
+	Actual uint64
+}
+
+// Kind is CryptoKeyReasonKindEip2333SeedLength.
+func (CryptoKeyReasonEip2333SeedLength) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindEip2333SeedLength
+}
+
+func (CryptoKeyReasonEip2333SeedLength) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoKeyReasonEip2333SeedLength) Error() string {
+	return fmt.Sprintf("Eip2333SeedLength (actual: %v)", e.Actual)
+}
+
+// An EIP-2333 child index that is not a 32-bit unsigned integer.
+type CryptoKeyReasonEip2333Index struct{}
+
+// Kind is CryptoKeyReasonKindEip2333Index.
+func (CryptoKeyReasonEip2333Index) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindEip2333Index
+}
+
+func (CryptoKeyReasonEip2333Index) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (CryptoKeyReasonEip2333Index) Error() string {
+	return "Eip2333Index"
+}
+
+// A BIP-340 signature whose nonce k' is zero (BIP-340's "fail if k' = 0"): other auxiliary randomness signs. No input
+// is known to reach it (probability about 2^-256); the reference's backend would report a BackendFailure.
+type CryptoKeyReasonZeroNonce struct{}
+
+// Kind is CryptoKeyReasonKindZeroNonce.
+func (CryptoKeyReasonZeroNonce) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindZeroNonce
+}
+
+func (CryptoKeyReasonZeroNonce) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (CryptoKeyReasonZeroNonce) Error() string {
+	return "ZeroNonce"
+}
+
+// An ecrecover public key refused.
+type CryptoKeyReasonRecovery struct {
+	// How.
+	Err EcrecoverError
+}
+
+// Kind is CryptoKeyReasonKindRecovery.
+func (CryptoKeyReasonRecovery) Kind() CryptoKeyReasonKind {
+	return CryptoKeyReasonKindRecovery
+}
+
+func (CryptoKeyReasonRecovery) isCryptoKeyReason() {}
+
+// Error is the kind and its fields.
+func (e CryptoKeyReasonRecovery) Error() string {
+	return fmt.Sprintf("Recovery (error: %v)", e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e CryptoKeyReasonRecovery) Unwrap() error {
+	return e.Err
+}
+
+// EncodeCryptoKeyReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of CryptoKeyReason held by value, is a TypeMismatch.
+func EncodeCryptoKeyReason(x CryptoKeyReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case CryptoKeyReasonScalarRange:
+		f0, err := core.EncodeLiteralText("ScalarRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoKeyReasonEd25519Bip32Scalar:
+		f0, err := core.EncodeLiteralText("Ed25519Bip32Scalar", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoKeyReasonNotCompressed:
+		f0, err := core.EncodeLiteralText("NotCompressed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoKeyReasonNotAPoint:
+		f0, err := core.EncodeLiteralText("NotAPoint", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoKeyReasonIdentity:
+		f0, err := core.EncodeLiteralText("Identity", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoKeyReasonOutsideSubgroup:
+		f0, err := core.EncodeLiteralText("OutsideSubgroup", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoKeyReasonEip2333SeedLength:
+		f0, err := core.EncodeLiteralText("Eip2333SeedLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case CryptoKeyReasonEip2333Index:
+		f0, err := core.EncodeLiteralText("Eip2333Index", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoKeyReasonZeroNonce:
+		f0, err := core.EncodeLiteralText("ZeroNonce", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoKeyReasonRecovery:
+		f0, err := core.EncodeLiteralText("Recovery", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeEcrecoverError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	}
+	return core.Value{}, core.NoAlternative("CryptoKeyReason")
+}
+
+// DecodeCryptoKeyReason is the CryptoKeyReason that v is, by its "kind" first.
+func DecodeCryptoKeyReason(v core.Value) (CryptoKeyReason, error) {
+	i, err := core.KindOf(v, []string{"ScalarRange", "Ed25519Bip32Scalar", "NotCompressed", "NotAPoint", "Identity", "OutsideSubgroup", "Eip2333SeedLength", "Eip2333Index", "ZeroNonce", "Recovery"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonScalarRange{Scheme: f0}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonEd25519Bip32Scalar{}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonNotCompressed{Scheme: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonNotAPoint{Scheme: f0}, nil
+	case 4:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonIdentity{Scheme: f0}, nil
+	case 5:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonOutsideSubgroup{Scheme: f0}, nil
+	case 6:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonEip2333SeedLength{Actual: f0}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonEip2333Index{}, nil
+	case 8:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonZeroNonce{}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", DecodeEcrecoverError)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoKeyReasonRecovery{Err: f0}, nil
+	}
+}
+
+// CryptoKeyReasonKind is `crypto-key-reason-kind` (shared/schemas/crypto-errors.cddl).
+type CryptoKeyReasonKind string
+
+// CryptoKeyReasonKindScalarRange is the text "ScalarRange".
+const CryptoKeyReasonKindScalarRange CryptoKeyReasonKind = "ScalarRange"
+
+// CryptoKeyReasonKindEd25519Bip32Scalar is the text "Ed25519Bip32Scalar".
+const CryptoKeyReasonKindEd25519Bip32Scalar CryptoKeyReasonKind = "Ed25519Bip32Scalar"
+
+// CryptoKeyReasonKindNotCompressed is the text "NotCompressed".
+const CryptoKeyReasonKindNotCompressed CryptoKeyReasonKind = "NotCompressed"
+
+// CryptoKeyReasonKindNotAPoint is the text "NotAPoint".
+const CryptoKeyReasonKindNotAPoint CryptoKeyReasonKind = "NotAPoint"
+
+// CryptoKeyReasonKindIdentity is the text "Identity".
+const CryptoKeyReasonKindIdentity CryptoKeyReasonKind = "Identity"
+
+// CryptoKeyReasonKindOutsideSubgroup is the text "OutsideSubgroup".
+const CryptoKeyReasonKindOutsideSubgroup CryptoKeyReasonKind = "OutsideSubgroup"
+
+// CryptoKeyReasonKindEip2333SeedLength is the text "Eip2333SeedLength".
+const CryptoKeyReasonKindEip2333SeedLength CryptoKeyReasonKind = "Eip2333SeedLength"
+
+// CryptoKeyReasonKindEip2333Index is the text "Eip2333Index".
+const CryptoKeyReasonKindEip2333Index CryptoKeyReasonKind = "Eip2333Index"
+
+// CryptoKeyReasonKindZeroNonce is the text "ZeroNonce".
+const CryptoKeyReasonKindZeroNonce CryptoKeyReasonKind = "ZeroNonce"
+
+// CryptoKeyReasonKindRecovery is the text "Recovery".
+const CryptoKeyReasonKindRecovery CryptoKeyReasonKind = "Recovery"
+
+// Valid reports whether x is a member of CryptoKeyReasonKind.
+func (x CryptoKeyReasonKind) Valid() bool {
+	switch x {
+	case CryptoKeyReasonKindScalarRange, CryptoKeyReasonKindEd25519Bip32Scalar, CryptoKeyReasonKindNotCompressed, CryptoKeyReasonKindNotAPoint, CryptoKeyReasonKindIdentity, CryptoKeyReasonKindOutsideSubgroup, CryptoKeyReasonKindEip2333SeedLength, CryptoKeyReasonKindEip2333Index, CryptoKeyReasonKindZeroNonce, CryptoKeyReasonKindRecovery:
+		return true
+	}
+	return false
+}
+
+// AllCryptoKeyReasonKind is every member of CryptoKeyReasonKind, in schema order: a fresh slice.
+func AllCryptoKeyReasonKind() []CryptoKeyReasonKind {
+	return []CryptoKeyReasonKind{CryptoKeyReasonKindScalarRange, CryptoKeyReasonKindEd25519Bip32Scalar, CryptoKeyReasonKindNotCompressed, CryptoKeyReasonKindNotAPoint, CryptoKeyReasonKindIdentity, CryptoKeyReasonKindOutsideSubgroup, CryptoKeyReasonKindEip2333SeedLength, CryptoKeyReasonKindEip2333Index, CryptoKeyReasonKindZeroNonce, CryptoKeyReasonKindRecovery}
+}
+
+// EncodeCryptoKeyReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeCryptoKeyReasonKind(x CryptoKeyReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "CryptoKeyReasonKind", at)
+}
+
+// DecodeCryptoKeyReasonKind is the member of CryptoKeyReasonKind that v is.
+func DecodeCryptoKeyReasonKind(v core.Value) (CryptoKeyReasonKind, error) {
+	return core.DecodeTextChoice(v, CryptoKeyReasonKind.Valid)
+}
+
+// CryptoSubject is `crypto-subject` (shared/schemas/crypto-errors.cddl): an error family, by kind (CryptoSubjectKind).
+//
+// What bytes a crypto refusal read: a scheme's key or signature, or another input of a scheme's operation.
+type CryptoSubject interface {
+	error
+	// Kind is the error's kind.
+	Kind() CryptoSubjectKind
+	isCryptoSubject()
+}
+
+// A scheme's signing key.
+type CryptoSubjectSigningKey struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoSubjectKindSigningKey.
+func (CryptoSubjectSigningKey) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindSigningKey
+}
+
+func (CryptoSubjectSigningKey) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (e CryptoSubjectSigningKey) Error() string {
+	return fmt.Sprintf("SigningKey (scheme: %v)", e.Scheme)
+}
+
+// A scheme's verifying key.
+type CryptoSubjectVerifyingKey struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoSubjectKindVerifyingKey.
+func (CryptoSubjectVerifyingKey) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindVerifyingKey
+}
+
+func (CryptoSubjectVerifyingKey) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (e CryptoSubjectVerifyingKey) Error() string {
+	return fmt.Sprintf("VerifyingKey (scheme: %v)", e.Scheme)
+}
+
+// A scheme's signature.
+type CryptoSubjectSignature struct {
+	// The scheme.
+	Scheme SigningScheme
+}
+
+// Kind is CryptoSubjectKindSignature.
+func (CryptoSubjectSignature) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindSignature
+}
+
+func (CryptoSubjectSignature) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (e CryptoSubjectSignature) Error() string {
+	return fmt.Sprintf("Signature (scheme: %v)", e.Scheme)
+}
+
+// A BIP-340 message (32 bytes).
+type CryptoSubjectBip340Message struct{}
+
+// Kind is CryptoSubjectKindBip340Message.
+func (CryptoSubjectBip340Message) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindBip340Message
+}
+
+func (CryptoSubjectBip340Message) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectBip340Message) Error() string {
+	return "Bip340Message"
+}
+
+// BIP-340 auxiliary randomness (32 bytes).
+type CryptoSubjectBip340AuxiliaryRandomness struct{}
+
+// Kind is CryptoSubjectKindBip340AuxiliaryRandomness.
+func (CryptoSubjectBip340AuxiliaryRandomness) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindBip340AuxiliaryRandomness
+}
+
+func (CryptoSubjectBip340AuxiliaryRandomness) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectBip340AuxiliaryRandomness) Error() string {
+	return "Bip340AuxiliaryRandomness"
+}
+
+// ristretto255-Schnorr nonce randomness (32 bytes).
+type CryptoSubjectNonceRandomness struct{}
+
+// Kind is CryptoSubjectKindNonceRandomness.
+func (CryptoSubjectNonceRandomness) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindNonceRandomness
+}
+
+func (CryptoSubjectNonceRandomness) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectNonceRandomness) Error() string {
+	return "NonceRandomness"
+}
+
+// A ristretto255-Schnorr seed (32 bytes).
+type CryptoSubjectRistrettoSeed struct{}
+
+// Kind is CryptoSubjectKindRistrettoSeed.
+func (CryptoSubjectRistrettoSeed) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindRistrettoSeed
+}
+
+func (CryptoSubjectRistrettoSeed) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectRistrettoSeed) Error() string {
+	return "RistrettoSeed"
+}
+
+// The signatures a BLS aggregate sums.
+type CryptoSubjectBlsAggregate struct{}
+
+// Kind is CryptoSubjectKindBlsAggregate.
+func (CryptoSubjectBlsAggregate) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindBlsAggregate
+}
+
+func (CryptoSubjectBlsAggregate) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectBlsAggregate) Error() string {
+	return "BlsAggregate"
+}
+
+// A hash-to-curve domain separation tag.
+type CryptoSubjectHashToCurveDst struct{}
+
+// Kind is CryptoSubjectKindHashToCurveDst.
+func (CryptoSubjectHashToCurveDst) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindHashToCurveDst
+}
+
+func (CryptoSubjectHashToCurveDst) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectHashToCurveDst) Error() string {
+	return "HashToCurveDst"
+}
+
+// An ecrecover digest.
+type CryptoSubjectEcrecoverDigest struct{}
+
+// Kind is CryptoSubjectKindEcrecoverDigest.
+func (CryptoSubjectEcrecoverDigest) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindEcrecoverDigest
+}
+
+func (CryptoSubjectEcrecoverDigest) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectEcrecoverDigest) Error() string {
+	return "EcrecoverDigest"
+}
+
+// An ecrecover signature `r || s || v`.
+type CryptoSubjectEcrecoverSignature struct{}
+
+// Kind is CryptoSubjectKindEcrecoverSignature.
+func (CryptoSubjectEcrecoverSignature) Kind() CryptoSubjectKind {
+	return CryptoSubjectKindEcrecoverSignature
+}
+
+func (CryptoSubjectEcrecoverSignature) isCryptoSubject() {}
+
+// Error is the kind and its fields.
+func (CryptoSubjectEcrecoverSignature) Error() string {
+	return "EcrecoverSignature"
+}
+
+// EncodeCryptoSubject is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of CryptoSubject held by value, is a TypeMismatch.
+func EncodeCryptoSubject(x CryptoSubject, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case CryptoSubjectSigningKey:
+		f0, err := core.EncodeLiteralText("SigningKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoSubjectVerifyingKey:
+		f0, err := core.EncodeLiteralText("VerifyingKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoSubjectSignature:
+		f0, err := core.EncodeLiteralText("Signature", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeSigningScheme(e.Scheme, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("scheme", f1))
+	case CryptoSubjectBip340Message:
+		f0, err := core.EncodeLiteralText("Bip340Message", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoSubjectBip340AuxiliaryRandomness:
+		f0, err := core.EncodeLiteralText("Bip340AuxiliaryRandomness", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoSubjectNonceRandomness:
+		f0, err := core.EncodeLiteralText("NonceRandomness", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoSubjectRistrettoSeed:
+		f0, err := core.EncodeLiteralText("RistrettoSeed", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoSubjectBlsAggregate:
+		f0, err := core.EncodeLiteralText("BlsAggregate", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoSubjectHashToCurveDst:
+		f0, err := core.EncodeLiteralText("HashToCurveDst", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoSubjectEcrecoverDigest:
+		f0, err := core.EncodeLiteralText("EcrecoverDigest", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case CryptoSubjectEcrecoverSignature:
+		f0, err := core.EncodeLiteralText("EcrecoverSignature", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("CryptoSubject")
+}
+
+// DecodeCryptoSubject is the CryptoSubject that v is, by its "kind" first.
+func DecodeCryptoSubject(v core.Value) (CryptoSubject, error) {
+	i, err := core.KindOf(v, []string{"SigningKey", "VerifyingKey", "Signature", "Bip340Message", "Bip340AuxiliaryRandomness", "NonceRandomness", "RistrettoSeed", "BlsAggregate", "HashToCurveDst", "EcrecoverDigest", "EcrecoverSignature"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoSubjectSigningKey{Scheme: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoSubjectVerifyingKey{Scheme: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "scheme")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "scheme", DecodeSigningScheme)
+		if err != nil {
+			return nil, err
+		}
+		return CryptoSubjectSignature{Scheme: f0}, nil
+	case 3:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectBip340Message{}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectBip340AuxiliaryRandomness{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectNonceRandomness{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectRistrettoSeed{}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectBlsAggregate{}, nil
+	case 8:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectHashToCurveDst{}, nil
+	case 9:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectEcrecoverDigest{}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return CryptoSubjectEcrecoverSignature{}, nil
+	}
+}
+
+// CryptoSubjectKind is `crypto-subject-kind` (shared/schemas/crypto-errors.cddl).
+type CryptoSubjectKind string
+
+// CryptoSubjectKindSigningKey is the text "SigningKey".
+const CryptoSubjectKindSigningKey CryptoSubjectKind = "SigningKey"
+
+// CryptoSubjectKindVerifyingKey is the text "VerifyingKey".
+const CryptoSubjectKindVerifyingKey CryptoSubjectKind = "VerifyingKey"
+
+// CryptoSubjectKindSignature is the text "Signature".
+const CryptoSubjectKindSignature CryptoSubjectKind = "Signature"
+
+// CryptoSubjectKindBip340Message is the text "Bip340Message".
+const CryptoSubjectKindBip340Message CryptoSubjectKind = "Bip340Message"
+
+// CryptoSubjectKindBip340AuxiliaryRandomness is the text "Bip340AuxiliaryRandomness".
+const CryptoSubjectKindBip340AuxiliaryRandomness CryptoSubjectKind = "Bip340AuxiliaryRandomness"
+
+// CryptoSubjectKindNonceRandomness is the text "NonceRandomness".
+const CryptoSubjectKindNonceRandomness CryptoSubjectKind = "NonceRandomness"
+
+// CryptoSubjectKindRistrettoSeed is the text "RistrettoSeed".
+const CryptoSubjectKindRistrettoSeed CryptoSubjectKind = "RistrettoSeed"
+
+// CryptoSubjectKindBlsAggregate is the text "BlsAggregate".
+const CryptoSubjectKindBlsAggregate CryptoSubjectKind = "BlsAggregate"
+
+// CryptoSubjectKindHashToCurveDst is the text "HashToCurveDst".
+const CryptoSubjectKindHashToCurveDst CryptoSubjectKind = "HashToCurveDst"
+
+// CryptoSubjectKindEcrecoverDigest is the text "EcrecoverDigest".
+const CryptoSubjectKindEcrecoverDigest CryptoSubjectKind = "EcrecoverDigest"
+
+// CryptoSubjectKindEcrecoverSignature is the text "EcrecoverSignature".
+const CryptoSubjectKindEcrecoverSignature CryptoSubjectKind = "EcrecoverSignature"
+
+// Valid reports whether x is a member of CryptoSubjectKind.
+func (x CryptoSubjectKind) Valid() bool {
+	switch x {
+	case CryptoSubjectKindSigningKey, CryptoSubjectKindVerifyingKey, CryptoSubjectKindSignature, CryptoSubjectKindBip340Message, CryptoSubjectKindBip340AuxiliaryRandomness, CryptoSubjectKindNonceRandomness, CryptoSubjectKindRistrettoSeed, CryptoSubjectKindBlsAggregate, CryptoSubjectKindHashToCurveDst, CryptoSubjectKindEcrecoverDigest, CryptoSubjectKindEcrecoverSignature:
+		return true
+	}
+	return false
+}
+
+// AllCryptoSubjectKind is every member of CryptoSubjectKind, in schema order: a fresh slice.
+func AllCryptoSubjectKind() []CryptoSubjectKind {
+	return []CryptoSubjectKind{CryptoSubjectKindSigningKey, CryptoSubjectKindVerifyingKey, CryptoSubjectKindSignature, CryptoSubjectKindBip340Message, CryptoSubjectKindBip340AuxiliaryRandomness, CryptoSubjectKindNonceRandomness, CryptoSubjectKindRistrettoSeed, CryptoSubjectKindBlsAggregate, CryptoSubjectKindHashToCurveDst, CryptoSubjectKindEcrecoverDigest, CryptoSubjectKindEcrecoverSignature}
+}
+
+// EncodeCryptoSubjectKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeCryptoSubjectKind(x CryptoSubjectKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "CryptoSubjectKind", at)
+}
+
+// DecodeCryptoSubjectKind is the member of CryptoSubjectKind that v is.
+func DecodeCryptoSubjectKind(v core.Value) (CryptoSubjectKind, error) {
+	return core.DecodeTextChoice(v, CryptoSubjectKind.Valid)
+}
+
+// DerivationReason is `derivation-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (DerivationReasonKind).
+//
+// Why an HD derivation is refused (signing.md sections 2.2 to 2.4 and 3), its arguments checked before any key is
+// derived: the index, the seed, root or chain code, the index's hardening, then the derivation itself.
+type DerivationReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() DerivationReasonKind
+	isDerivationReason()
+}
+
+// A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31)).
+type DerivationReasonIndexRange struct{}
+
+// Kind is DerivationReasonKindIndexRange.
+func (DerivationReasonIndexRange) Kind() DerivationReasonKind {
+	return DerivationReasonKindIndexRange
+}
+
+func (DerivationReasonIndexRange) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (DerivationReasonIndexRange) Error() string {
+	return "IndexRange"
+}
+
+// A SLIP-10 or BIP32 seed that is not 16 to 64 bytes.
+type DerivationReasonSeedLength struct {
+	// Its length in bytes.
+	Actual uint64
+}
+
+// Kind is DerivationReasonKindSeedLength.
+func (DerivationReasonSeedLength) Kind() DerivationReasonKind {
+	return DerivationReasonKindSeedLength
+}
+
+func (DerivationReasonSeedLength) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (e DerivationReasonSeedLength) Error() string {
+	return fmt.Sprintf("SeedLength (actual: %v)", e.Actual)
+}
+
+// An Icarus root that is not 96 bytes.
+type DerivationReasonRootLength struct {
+	// Its length in bytes.
+	Actual uint64
+}
+
+// Kind is DerivationReasonKindRootLength.
+func (DerivationReasonRootLength) Kind() DerivationReasonKind {
+	return DerivationReasonKindRootLength
+}
+
+func (DerivationReasonRootLength) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (e DerivationReasonRootLength) Error() string {
+	return fmt.Sprintf("RootLength (actual: %v)", e.Actual)
+}
+
+// A chain code that is not 32 bytes.
+type DerivationReasonChainCodeLength struct {
+	// Its length in bytes.
+	Actual uint64
+}
+
+// Kind is DerivationReasonKindChainCodeLength.
+func (DerivationReasonChainCodeLength) Kind() DerivationReasonKind {
+	return DerivationReasonKindChainCodeLength
+}
+
+func (DerivationReasonChainCodeLength) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (e DerivationReasonChainCodeLength) Error() string {
+	return fmt.Sprintf("ChainCodeLength (actual: %v)", e.Actual)
+}
+
+// A soft index for SLIP-10 Ed25519, which derives hardened children only.
+type DerivationReasonHardenedOnly struct{}
+
+// Kind is DerivationReasonKindHardenedOnly.
+func (DerivationReasonHardenedOnly) Kind() DerivationReasonKind {
+	return DerivationReasonKindHardenedOnly
+}
+
+func (DerivationReasonHardenedOnly) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (DerivationReasonHardenedOnly) Error() string {
+	return "HardenedOnly"
+}
+
+// A hardened index for public derivation, which needs the private key.
+type DerivationReasonPrivateKeyRequired struct{}
+
+// Kind is DerivationReasonKindPrivateKeyRequired.
+func (DerivationReasonPrivateKeyRequired) Kind() DerivationReasonKind {
+	return DerivationReasonKindPrivateKeyRequired
+}
+
+func (DerivationReasonPrivateKeyRequired) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (DerivationReasonPrivateKeyRequired) Error() string {
+	return "PrivateKeyRequired"
+}
+
+// An Icarus verifying key that is not a canonical point encoding (public derivation hashes its bytes).
+type DerivationReasonNonCanonicalPoint struct{}
+
+// Kind is DerivationReasonKindNonCanonicalPoint.
+func (DerivationReasonNonCanonicalPoint) Kind() DerivationReasonKind {
+	return DerivationReasonKindNonCanonicalPoint
+}
+
+func (DerivationReasonNonCanonicalPoint) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (DerivationReasonNonCanonicalPoint) Error() string {
+	return "NonCanonicalPoint"
+}
+
+// A BIP32 index whose `I[0:32]` is not below n: the caller moves to the next index.
+type DerivationReasonTweakRange struct{}
+
+// Kind is DerivationReasonKindTweakRange.
+func (DerivationReasonTweakRange) Kind() DerivationReasonKind {
+	return DerivationReasonKindTweakRange
+}
+
+func (DerivationReasonTweakRange) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (DerivationReasonTweakRange) Error() string {
+	return "TweakRange"
+}
+
+// A BIP32 key that is zero (a master's `I[0:32]`, a child's sum) or a public child that is the identity: the caller
+// moves to the next index.
+type DerivationReasonZeroKey struct{}
+
+// Kind is DerivationReasonKindZeroKey.
+func (DerivationReasonZeroKey) Kind() DerivationReasonKind {
+	return DerivationReasonKindZeroKey
+}
+
+func (DerivationReasonZeroKey) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (DerivationReasonZeroKey) Error() string {
+	return "ZeroKey"
+}
+
+// A derived key its scheme refuses, or a backend call that failed.
+type DerivationReasonCrypto struct {
+	// The scheme's refusal.
+	Err CryptoError
+}
+
+// Kind is DerivationReasonKindCrypto.
+func (DerivationReasonCrypto) Kind() DerivationReasonKind {
+	return DerivationReasonKindCrypto
+}
+
+func (DerivationReasonCrypto) isDerivationReason() {}
+
+// Error is the kind and its fields.
+func (e DerivationReasonCrypto) Error() string {
+	return fmt.Sprintf("Crypto (error: %v)", e.Err)
+}
+
+// Unwrap is the error this one wraps.
+func (e DerivationReasonCrypto) Unwrap() error {
+	return e.Err
+}
+
+// EncodeDerivationReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of DerivationReason held by value, is a TypeMismatch.
+func EncodeDerivationReason(x DerivationReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case DerivationReasonIndexRange:
+		f0, err := core.EncodeLiteralText("IndexRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case DerivationReasonSeedLength:
+		f0, err := core.EncodeLiteralText("SeedLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case DerivationReasonRootLength:
+		f0, err := core.EncodeLiteralText("RootLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case DerivationReasonChainCodeLength:
+		f0, err := core.EncodeLiteralText("ChainCodeLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case DerivationReasonHardenedOnly:
+		f0, err := core.EncodeLiteralText("HardenedOnly", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case DerivationReasonPrivateKeyRequired:
+		f0, err := core.EncodeLiteralText("PrivateKeyRequired", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case DerivationReasonNonCanonicalPoint:
+		f0, err := core.EncodeLiteralText("NonCanonicalPoint", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case DerivationReasonTweakRange:
+		f0, err := core.EncodeLiteralText("TweakRange", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case DerivationReasonZeroKey:
+		f0, err := core.EncodeLiteralText("ZeroKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case DerivationReasonCrypto:
+		f0, err := core.EncodeLiteralText("Crypto", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeCryptoError(e.Err, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("error", f1))
+	}
+	return core.Value{}, core.NoAlternative("DerivationReason")
+}
+
+// DecodeDerivationReason is the DerivationReason that v is, by its "kind" first.
+func DecodeDerivationReason(v core.Value) (DerivationReason, error) {
+	i, err := core.KindOf(v, []string{"IndexRange", "SeedLength", "RootLength", "ChainCodeLength", "HardenedOnly", "PrivateKeyRequired", "NonCanonicalPoint", "TweakRange", "ZeroKey", "Crypto"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return DerivationReasonIndexRange{}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DerivationReasonSeedLength{Actual: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DerivationReasonRootLength{Actual: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return DerivationReasonChainCodeLength{Actual: f0}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return DerivationReasonHardenedOnly{}, nil
+	case 5:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return DerivationReasonPrivateKeyRequired{}, nil
+	case 6:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return DerivationReasonNonCanonicalPoint{}, nil
+	case 7:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return DerivationReasonTweakRange{}, nil
+	case 8:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return DerivationReasonZeroKey{}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "error")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "error", DecodeCryptoError)
+		if err != nil {
+			return nil, err
+		}
+		return DerivationReasonCrypto{Err: f0}, nil
+	}
+}
+
+// DerivationReasonKind is `derivation-reason-kind` (shared/schemas/crypto-errors.cddl).
+type DerivationReasonKind string
+
+// DerivationReasonKindIndexRange is the text "IndexRange".
+const DerivationReasonKindIndexRange DerivationReasonKind = "IndexRange"
+
+// DerivationReasonKindSeedLength is the text "SeedLength".
+const DerivationReasonKindSeedLength DerivationReasonKind = "SeedLength"
+
+// DerivationReasonKindRootLength is the text "RootLength".
+const DerivationReasonKindRootLength DerivationReasonKind = "RootLength"
+
+// DerivationReasonKindChainCodeLength is the text "ChainCodeLength".
+const DerivationReasonKindChainCodeLength DerivationReasonKind = "ChainCodeLength"
+
+// DerivationReasonKindHardenedOnly is the text "HardenedOnly".
+const DerivationReasonKindHardenedOnly DerivationReasonKind = "HardenedOnly"
+
+// DerivationReasonKindPrivateKeyRequired is the text "PrivateKeyRequired".
+const DerivationReasonKindPrivateKeyRequired DerivationReasonKind = "PrivateKeyRequired"
+
+// DerivationReasonKindNonCanonicalPoint is the text "NonCanonicalPoint".
+const DerivationReasonKindNonCanonicalPoint DerivationReasonKind = "NonCanonicalPoint"
+
+// DerivationReasonKindTweakRange is the text "TweakRange".
+const DerivationReasonKindTweakRange DerivationReasonKind = "TweakRange"
+
+// DerivationReasonKindZeroKey is the text "ZeroKey".
+const DerivationReasonKindZeroKey DerivationReasonKind = "ZeroKey"
+
+// DerivationReasonKindCrypto is the text "Crypto".
+const DerivationReasonKindCrypto DerivationReasonKind = "Crypto"
+
+// Valid reports whether x is a member of DerivationReasonKind.
+func (x DerivationReasonKind) Valid() bool {
+	switch x {
+	case DerivationReasonKindIndexRange, DerivationReasonKindSeedLength, DerivationReasonKindRootLength, DerivationReasonKindChainCodeLength, DerivationReasonKindHardenedOnly, DerivationReasonKindPrivateKeyRequired, DerivationReasonKindNonCanonicalPoint, DerivationReasonKindTweakRange, DerivationReasonKindZeroKey, DerivationReasonKindCrypto:
+		return true
+	}
+	return false
+}
+
+// AllDerivationReasonKind is every member of DerivationReasonKind, in schema order: a fresh slice.
+func AllDerivationReasonKind() []DerivationReasonKind {
+	return []DerivationReasonKind{DerivationReasonKindIndexRange, DerivationReasonKindSeedLength, DerivationReasonKindRootLength, DerivationReasonKindChainCodeLength, DerivationReasonKindHardenedOnly, DerivationReasonKindPrivateKeyRequired, DerivationReasonKindNonCanonicalPoint, DerivationReasonKindTweakRange, DerivationReasonKindZeroKey, DerivationReasonKindCrypto}
+}
+
+// EncodeDerivationReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeDerivationReasonKind(x DerivationReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "DerivationReasonKind", at)
+}
+
+// DecodeDerivationReasonKind is the member of DerivationReasonKind that v is.
+func DecodeDerivationReasonKind(v core.Value) (DerivationReasonKind, error) {
+	return core.DecodeTextChoice(v, DerivationReasonKind.Valid)
+}
+
+// EcrecoverError is `ecrecover-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (EcrecoverErrorKind).
+//
+// Why ecrecover (jlvm.md section 6) refused its input, checked in this order: the digest's length, the signature's
+// length, its recovery ID `v`; and for a public key's address, the key's form.
+type EcrecoverError interface {
+	error
+	// Kind is the error's kind.
+	Kind() EcrecoverErrorKind
+	isEcrecoverError()
+}
+
+// A digest that is not 32 bytes.
+type EcrecoverErrorDigestLength struct {
+	// Its length in bytes.
+	Actual uint64
+}
+
+// Kind is EcrecoverErrorKindDigestLength.
+func (EcrecoverErrorDigestLength) Kind() EcrecoverErrorKind {
+	return EcrecoverErrorKindDigestLength
+}
+
+func (EcrecoverErrorDigestLength) isEcrecoverError() {}
+
+// Error is the kind and its fields.
+func (e EcrecoverErrorDigestLength) Error() string {
+	return fmt.Sprintf("DigestLength (actual: %v)", e.Actual)
+}
+
+// A signature that is not 65 bytes (`r || s || v`).
+type EcrecoverErrorSignatureLength struct {
+	// Its length in bytes.
+	Actual uint64
+}
+
+// Kind is EcrecoverErrorKindSignatureLength.
+func (EcrecoverErrorSignatureLength) Kind() EcrecoverErrorKind {
+	return EcrecoverErrorKindSignatureLength
+}
+
+func (EcrecoverErrorSignatureLength) isEcrecoverError() {}
+
+// Error is the kind and its fields.
+func (e EcrecoverErrorSignatureLength) Error() string {
+	return fmt.Sprintf("SignatureLength (actual: %v)", e.Actual)
+}
+
+// A `v` other than 27, 28, 0 and 1.
+type EcrecoverErrorInvalidRecoveryId struct {
+	// The `v` given.
+	Actual uint32
+}
+
+// Kind is EcrecoverErrorKindInvalidRecoveryId.
+func (EcrecoverErrorInvalidRecoveryId) Kind() EcrecoverErrorKind {
+	return EcrecoverErrorKindInvalidRecoveryId
+}
+
+func (EcrecoverErrorInvalidRecoveryId) isEcrecoverError() {}
+
+// Error is the kind and its fields.
+func (e EcrecoverErrorInvalidRecoveryId) Error() string {
+	return fmt.Sprintf("InvalidRecoveryId (actual: %v)", e.Actual)
+}
+
+// Bytes that are not a secp256k1 public key.
+type EcrecoverErrorInvalidPublicKey struct {
+	// Why.
+	Fault EcrecoverKeyFault
+}
+
+// Kind is EcrecoverErrorKindInvalidPublicKey.
+func (EcrecoverErrorInvalidPublicKey) Kind() EcrecoverErrorKind {
+	return EcrecoverErrorKindInvalidPublicKey
+}
+
+func (EcrecoverErrorInvalidPublicKey) isEcrecoverError() {}
+
+// Error is the kind and its fields.
+func (e EcrecoverErrorInvalidPublicKey) Error() string {
+	return fmt.Sprintf("InvalidPublicKey (fault: %v)", e.Fault)
+}
+
+// EncodeEcrecoverError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of EcrecoverError held by value, is a TypeMismatch.
+func EncodeEcrecoverError(x EcrecoverError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case EcrecoverErrorDigestLength:
+		f0, err := core.EncodeLiteralText("DigestLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case EcrecoverErrorSignatureLength:
+		f0, err := core.EncodeLiteralText("SignatureLength", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case EcrecoverErrorInvalidRecoveryId:
+		f0, err := core.EncodeLiteralText("InvalidRecoveryId", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint32In{Lo: 0, Hi: 255}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case EcrecoverErrorInvalidPublicKey:
+		f0, err := core.EncodeLiteralText("InvalidPublicKey", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeEcrecoverKeyFault(e.Fault, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("fault", f1))
+	}
+	return core.Value{}, core.NoAlternative("EcrecoverError")
+}
+
+// DecodeEcrecoverError is the EcrecoverError that v is, by its "kind" first.
+func DecodeEcrecoverError(v core.Value) (EcrecoverError, error) {
+	i, err := core.KindOf(v, []string{"DigestLength", "SignatureLength", "InvalidRecoveryId", "InvalidPublicKey"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return EcrecoverErrorDigestLength{Actual: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return EcrecoverErrorSignatureLength{Actual: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return EcrecoverErrorInvalidRecoveryId{Actual: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "fault")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "fault", DecodeEcrecoverKeyFault)
+		if err != nil {
+			return nil, err
+		}
+		return EcrecoverErrorInvalidPublicKey{Fault: f0}, nil
+	}
+}
+
+// EcrecoverErrorKind is `ecrecover-error-kind` (shared/schemas/crypto-errors.cddl).
+type EcrecoverErrorKind string
+
+// EcrecoverErrorKindDigestLength is the text "DigestLength".
+const EcrecoverErrorKindDigestLength EcrecoverErrorKind = "DigestLength"
+
+// EcrecoverErrorKindSignatureLength is the text "SignatureLength".
+const EcrecoverErrorKindSignatureLength EcrecoverErrorKind = "SignatureLength"
+
+// EcrecoverErrorKindInvalidRecoveryId is the text "InvalidRecoveryId".
+const EcrecoverErrorKindInvalidRecoveryId EcrecoverErrorKind = "InvalidRecoveryId"
+
+// EcrecoverErrorKindInvalidPublicKey is the text "InvalidPublicKey".
+const EcrecoverErrorKindInvalidPublicKey EcrecoverErrorKind = "InvalidPublicKey"
+
+// Valid reports whether x is a member of EcrecoverErrorKind.
+func (x EcrecoverErrorKind) Valid() bool {
+	switch x {
+	case EcrecoverErrorKindDigestLength, EcrecoverErrorKindSignatureLength, EcrecoverErrorKindInvalidRecoveryId, EcrecoverErrorKindInvalidPublicKey:
+		return true
+	}
+	return false
+}
+
+// AllEcrecoverErrorKind is every member of EcrecoverErrorKind, in schema order: a fresh slice.
+func AllEcrecoverErrorKind() []EcrecoverErrorKind {
+	return []EcrecoverErrorKind{EcrecoverErrorKindDigestLength, EcrecoverErrorKindSignatureLength, EcrecoverErrorKindInvalidRecoveryId, EcrecoverErrorKindInvalidPublicKey}
+}
+
+// EncodeEcrecoverErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeEcrecoverErrorKind(x EcrecoverErrorKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "EcrecoverErrorKind", at)
+}
+
+// DecodeEcrecoverErrorKind is the member of EcrecoverErrorKind that v is.
+func DecodeEcrecoverErrorKind(v core.Value) (EcrecoverErrorKind, error) {
+	return core.DecodeTextChoice(v, EcrecoverErrorKind.Valid)
+}
+
+// EcrecoverKeyFault is `ecrecover-key-fault` (shared/schemas/crypto-errors.cddl): an error family, by kind (EcrecoverKeyFaultKind).
+//
+// Why bytes are not a secp256k1 public key, checked in this order: SEC1's compressed form (`02` or `03`, then x: 33
+// bytes) or its uncompressed form (`04`, then x and y: 65 bytes), then a point of the curve.
+type EcrecoverKeyFault interface {
+	error
+	// Kind is the error's kind.
+	Kind() EcrecoverKeyFaultKind
+	isEcrecoverKeyFault()
+}
+
+// Neither 33 nor 65 bytes.
+type EcrecoverKeyFaultLength struct {
+	// The length in bytes.
+	Actual uint64
+}
+
+// Kind is EcrecoverKeyFaultKindLength.
+func (EcrecoverKeyFaultLength) Kind() EcrecoverKeyFaultKind {
+	return EcrecoverKeyFaultKindLength
+}
+
+func (EcrecoverKeyFaultLength) isEcrecoverKeyFault() {}
+
+// Error is the kind and its fields.
+func (e EcrecoverKeyFaultLength) Error() string {
+	return fmt.Sprintf("Length (actual: %v)", e.Actual)
+}
+
+// A first byte that is not the tag of the form of that length.
+type EcrecoverKeyFaultPrefix struct {
+	// The first byte.
+	Actual uint32
+
+	// The length in bytes (33 or 65).
+	Length uint64
+}
+
+// Kind is EcrecoverKeyFaultKindPrefix.
+func (EcrecoverKeyFaultPrefix) Kind() EcrecoverKeyFaultKind {
+	return EcrecoverKeyFaultKindPrefix
+}
+
+func (EcrecoverKeyFaultPrefix) isEcrecoverKeyFault() {}
+
+// Error is the kind and its fields.
+func (e EcrecoverKeyFaultPrefix) Error() string {
+	return fmt.Sprintf("Prefix (actual: %v, length: %v)", e.Actual, e.Length)
+}
+
+// A well-formed encoding of no point of the curve.
+type EcrecoverKeyFaultNotOnCurve struct{}
+
+// Kind is EcrecoverKeyFaultKindNotOnCurve.
+func (EcrecoverKeyFaultNotOnCurve) Kind() EcrecoverKeyFaultKind {
+	return EcrecoverKeyFaultKindNotOnCurve
+}
+
+func (EcrecoverKeyFaultNotOnCurve) isEcrecoverKeyFault() {}
+
+// Error is the kind and its fields.
+func (EcrecoverKeyFaultNotOnCurve) Error() string {
+	return "NotOnCurve"
+}
+
+// EncodeEcrecoverKeyFault is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of EcrecoverKeyFault held by value, is a TypeMismatch.
+func EncodeEcrecoverKeyFault(x EcrecoverKeyFault, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case EcrecoverKeyFaultLength:
+		f0, err := core.EncodeLiteralText("Length", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case EcrecoverKeyFaultPrefix:
+		f0, err := core.EncodeLiteralText("Prefix", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint32In{Lo: 0, Hi: 255}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f2, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Length, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1), core.Req("length", f2))
+	case EcrecoverKeyFaultNotOnCurve:
+		f0, err := core.EncodeLiteralText("NotOnCurve", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("EcrecoverKeyFault")
+}
+
+// DecodeEcrecoverKeyFault is the EcrecoverKeyFault that v is, by its "kind" first.
+func DecodeEcrecoverKeyFault(v core.Value) (EcrecoverKeyFault, error) {
+	i, err := core.KindOf(v, []string{"Length", "Prefix", "NotOnCurve"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return EcrecoverKeyFaultLength{Actual: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "actual", "length")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint32In{Lo: 0, Hi: 255}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		f1, err := core.Required(f, "length", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return EcrecoverKeyFaultPrefix{Actual: f0, Length: f1}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return EcrecoverKeyFaultNotOnCurve{}, nil
+	}
+}
+
+// EcrecoverKeyFaultKind is `ecrecover-key-fault-kind` (shared/schemas/crypto-errors.cddl).
+type EcrecoverKeyFaultKind string
+
+// EcrecoverKeyFaultKindLength is the text "Length".
+const EcrecoverKeyFaultKindLength EcrecoverKeyFaultKind = "Length"
+
+// EcrecoverKeyFaultKindPrefix is the text "Prefix".
+const EcrecoverKeyFaultKindPrefix EcrecoverKeyFaultKind = "Prefix"
+
+// EcrecoverKeyFaultKindNotOnCurve is the text "NotOnCurve".
+const EcrecoverKeyFaultKindNotOnCurve EcrecoverKeyFaultKind = "NotOnCurve"
+
+// Valid reports whether x is a member of EcrecoverKeyFaultKind.
+func (x EcrecoverKeyFaultKind) Valid() bool {
+	switch x {
+	case EcrecoverKeyFaultKindLength, EcrecoverKeyFaultKindPrefix, EcrecoverKeyFaultKindNotOnCurve:
+		return true
+	}
+	return false
+}
+
+// AllEcrecoverKeyFaultKind is every member of EcrecoverKeyFaultKind, in schema order: a fresh slice.
+func AllEcrecoverKeyFaultKind() []EcrecoverKeyFaultKind {
+	return []EcrecoverKeyFaultKind{EcrecoverKeyFaultKindLength, EcrecoverKeyFaultKindPrefix, EcrecoverKeyFaultKindNotOnCurve}
+}
+
+// EncodeEcrecoverKeyFaultKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeEcrecoverKeyFaultKind(x EcrecoverKeyFaultKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "EcrecoverKeyFaultKind", at)
+}
+
+// DecodeEcrecoverKeyFaultKind is the member of EcrecoverKeyFaultKind that v is.
+func DecodeEcrecoverKeyFaultKind(v core.Value) (EcrecoverKeyFaultKind, error) {
+	return core.DecodeTextChoice(v, EcrecoverKeyFaultKind.Valid)
 }
 
 // Groth16Error is `groth16-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (Groth16ErrorKind).
@@ -673,11 +2784,7 @@ func DecodeKesErrorKind(v core.Value) (KesErrorKind, error) {
 
 // KeyError is `key-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (KeyErrorKind).
 //
-// A key derivation the reference refuses (signing.md sections 2 and 3). InvalidMnemonic, InvalidWordList and
-// InvalidPassphrase include a phrase, a word or a passphrase holding a code point Unicode 15.0 does not assign
-// (section 2.1). InvalidPath carries the first rule the path breaks. InvalidWordList carries a caller's phrase separator that parsing does not split on as `separator`, a preview
-// (a separator of more than one character is refused by its length, before it is read, and has none); the reference's
-// word lists are its own languages', so it never names one.
+// A key derivation the reference refuses (signing.md sections 2 and 3).
 type KeyError interface {
 	error
 	// Kind is the error's kind.
@@ -685,10 +2792,10 @@ type KeyError interface {
 	isKeyError()
 }
 
-// KeyErrorInvalidEntropy is the kind InvalidEntropy.
+// BIP-39 entropy that is not 16, 20, 24, 28 or 32 bytes.
 type KeyErrorInvalidEntropy struct {
-	// Reason is its `reason`.
-	Reason string
+	// Its length in bytes; absent for a requested length that is no size (negative, or in TypeScript not an integer).
+	Actual core.Optional[uint64]
 }
 
 // Kind is KeyErrorKindInvalidEntropy.
@@ -700,13 +2807,13 @@ func (KeyErrorInvalidEntropy) isKeyError() {}
 
 // Error is the kind and its fields.
 func (e KeyErrorInvalidEntropy) Error() string {
-	return fmt.Sprintf("InvalidEntropy (reason: %v)", e.Reason)
+	return fmt.Sprintf("InvalidEntropy (actual: %v)", e.Actual)
 }
 
-// KeyErrorInvalidMnemonic is the kind InvalidMnemonic.
+// A BIP-39 phrase refused.
 type KeyErrorInvalidMnemonic struct {
-	// Reason is its `reason`.
-	Reason string
+	// Why.
+	Reason MnemonicReason
 }
 
 // Kind is KeyErrorKindInvalidMnemonic.
@@ -721,12 +2828,13 @@ func (e KeyErrorInvalidMnemonic) Error() string {
 	return fmt.Sprintf("InvalidMnemonic (reason: %v)", e.Reason)
 }
 
-// KeyErrorInvalidWordList is the kind InvalidWordList.
+// A caller's BIP-39 word list refused. The reference's word lists are its own languages', so it never names one.
 type KeyErrorInvalidWordList struct {
-	// Reason is its `reason`.
-	Reason string
+	// Why.
+	Reason WordListReason
 
-	// Separator is its `separator`.
+	// A one-character phrase separator that parsing does not split on (a longer one is refused by its length, before it
+	// is read, and has none).
 	Separator core.Optional[core.Preview]
 }
 
@@ -742,10 +2850,10 @@ func (e KeyErrorInvalidWordList) Error() string {
 	return fmt.Sprintf("InvalidWordList (reason: %v, separator: %v)", e.Reason, e.Separator)
 }
 
-// KeyErrorInvalidPassphrase is the kind InvalidPassphrase.
+// A passphrase refused.
 type KeyErrorInvalidPassphrase struct {
-	// Reason is its `reason`.
-	Reason string
+	// Why.
+	Reason PassphraseReason
 }
 
 // Kind is KeyErrorKindInvalidPassphrase.
@@ -760,10 +2868,10 @@ func (e KeyErrorInvalidPassphrase) Error() string {
 	return fmt.Sprintf("InvalidPassphrase (reason: %v)", e.Reason)
 }
 
-// KeyErrorInvalidDerivation is the kind InvalidDerivation.
+// An HD derivation refused (signing.md sections 2.2 to 2.4 and 3).
 type KeyErrorInvalidDerivation struct {
-	// Reason is its `reason`.
-	Reason string
+	// Why.
+	Reason DerivationReason
 }
 
 // Kind is KeyErrorKindInvalidDerivation.
@@ -778,13 +2886,16 @@ func (e KeyErrorInvalidDerivation) Error() string {
 	return fmt.Sprintf("InvalidDerivation (reason: %v)", e.Reason)
 }
 
-// KeyErrorInvalidPath is the kind InvalidPath.
+// A derivation path refused (signing.md section 3).
 type KeyErrorInvalidPath struct {
-	// Refusal is its `refusal`.
+	// The first rule the path breaks (normative).
 	Refusal PathRefusal
 
-	// Reason is its `reason`.
-	Reason string
+	// The segment that breaks it, by position (0 is the first after `m`); absent for "missingMaster" and "tooDeep".
+	Segment core.Optional[uint64]
+
+	// The segment's number of digits, for "tooManyDigits" only.
+	Digits core.Optional[uint64]
 }
 
 // Kind is KeyErrorKindInvalidPath.
@@ -796,7 +2907,7 @@ func (KeyErrorInvalidPath) isKeyError() {}
 
 // Error is the kind and its fields.
 func (e KeyErrorInvalidPath) Error() string {
-	return fmt.Sprintf("InvalidPath (refusal: %v, reason: %v)", e.Refusal, e.Reason)
+	return fmt.Sprintf("InvalidPath (refusal: %v, segment: %v, digits: %v)", e.Refusal, e.Segment, e.Digits)
 }
 
 // EncodeKeyError is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
@@ -812,17 +2923,17 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := core.EncodeOptional(e.Actual, inner, core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
+		return inner.Record(core.Req("kind", f0), core.Opt("actual", f1))
 	case KeyErrorInvalidMnemonic:
 		f0, err := core.EncodeLiteralText("InvalidMnemonic", inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeMnemonicReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -832,7 +2943,7 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeWordListReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -846,7 +2957,7 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodePassphraseReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -856,7 +2967,7 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.EncodeText(e.Reason, inner)
+		f1, err := EncodeDerivationReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -870,11 +2981,15 @@ func EncodeKeyError(x KeyError, at core.Encoding) (core.Value, error) {
 		if err != nil {
 			return core.Value{}, err
 		}
-		f2, err := core.EncodeText(e.Reason, inner)
+		f2, err := core.EncodeOptional(e.Segment, inner, core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("refusal", f1), core.Req("reason", f2))
+		f3, err := core.EncodeOptional(e.Digits, inner, core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("refusal", f1), core.Opt("segment", f2), core.Opt("digits", f3))
 	}
 	return core.Value{}, core.NoAlternative("KeyError")
 }
@@ -887,21 +3002,21 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 	}
 	switch i {
 	case 0:
-		f, err := core.RecordFields(v, "kind", "reason")
+		f, err := core.RecordFields(v, "kind", "actual")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.OptionalField(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		return KeyErrorInvalidEntropy{Reason: f0}, nil
+		return KeyErrorInvalidEntropy{Actual: f0}, nil
 	case 1:
 		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeMnemonicReason)
 		if err != nil {
 			return nil, err
 		}
@@ -911,7 +3026,7 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeWordListReason)
 		if err != nil {
 			return nil, err
 		}
@@ -925,7 +3040,7 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodePassphraseReason)
 		if err != nil {
 			return nil, err
 		}
@@ -935,13 +3050,13 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "reason", core.DecodeText)
+		f0, err := core.Required(f, "reason", DecodeDerivationReason)
 		if err != nil {
 			return nil, err
 		}
 		return KeyErrorInvalidDerivation{Reason: f0}, nil
 	default:
-		f, err := core.RecordFields(v, "kind", "refusal", "reason")
+		f, err := core.RecordFields(v, "kind", "refusal", "segment", "digits")
 		if err != nil {
 			return nil, err
 		}
@@ -949,11 +3064,15 @@ func DecodeKeyError(v core.Value) (KeyError, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := core.Required(f, "reason", core.DecodeText)
+		f1, err := core.OptionalField(f, "segment", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}
-		return KeyErrorInvalidPath{Refusal: f0, Reason: f1}, nil
+		f2, err := core.OptionalField(f, "digits", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return KeyErrorInvalidPath{Refusal: f0, Segment: f1, Digits: f2}, nil
 	}
 }
 
@@ -1000,6 +3119,277 @@ func EncodeKeyErrorKind(x KeyErrorKind, at core.Encoding) (core.Value, error) {
 // DecodeKeyErrorKind is the member of KeyErrorKind that v is.
 func DecodeKeyErrorKind(v core.Value) (KeyErrorKind, error) {
 	return core.DecodeTextChoice(v, KeyErrorKind.Valid)
+}
+
+// MnemonicReason is `mnemonic-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (MnemonicReasonKind).
+//
+// Why a BIP-39 phrase is refused (signing.md section 2.1), checked in this order: its code points, then (normalised and
+// split) its word count, each word's membership in order, and the checksum.
+type MnemonicReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() MnemonicReasonKind
+	isMnemonicReason()
+}
+
+// A code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate.
+type MnemonicReasonUnassignedCodePoint struct{}
+
+// Kind is MnemonicReasonKindUnassignedCodePoint.
+func (MnemonicReasonUnassignedCodePoint) Kind() MnemonicReasonKind {
+	return MnemonicReasonKindUnassignedCodePoint
+}
+
+func (MnemonicReasonUnassignedCodePoint) isMnemonicReason() {}
+
+// Error is the kind and its fields.
+func (MnemonicReasonUnassignedCodePoint) Error() string {
+	return "UnassignedCodePoint"
+}
+
+// Text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only: it refuses what it would
+// normalise differently).
+type MnemonicReasonRuntimeUnicode struct{}
+
+// Kind is MnemonicReasonKindRuntimeUnicode.
+func (MnemonicReasonRuntimeUnicode) Kind() MnemonicReasonKind {
+	return MnemonicReasonKindRuntimeUnicode
+}
+
+func (MnemonicReasonRuntimeUnicode) isMnemonicReason() {}
+
+// Error is the kind and its fields.
+func (MnemonicReasonRuntimeUnicode) Error() string {
+	return "RuntimeUnicode"
+}
+
+// Not 12, 15, 18, 21 or 24 words.
+type MnemonicReasonWordCount struct {
+	// The number of words.
+	Actual uint64
+}
+
+// Kind is MnemonicReasonKindWordCount.
+func (MnemonicReasonWordCount) Kind() MnemonicReasonKind {
+	return MnemonicReasonKindWordCount
+}
+
+func (MnemonicReasonWordCount) isMnemonicReason() {}
+
+// Error is the kind and its fields.
+func (e MnemonicReasonWordCount) Error() string {
+	return fmt.Sprintf("WordCount (actual: %v)", e.Actual)
+}
+
+// A word not in the list.
+type MnemonicReasonUnknownWord struct {
+	// The first such word's position, from 0.
+	Word uint64
+}
+
+// Kind is MnemonicReasonKindUnknownWord.
+func (MnemonicReasonUnknownWord) Kind() MnemonicReasonKind {
+	return MnemonicReasonKindUnknownWord
+}
+
+func (MnemonicReasonUnknownWord) isMnemonicReason() {}
+
+// Error is the kind and its fields.
+func (e MnemonicReasonUnknownWord) Error() string {
+	return fmt.Sprintf("UnknownWord (word: %v)", e.Word)
+}
+
+// A checksum that does not match the entropy.
+type MnemonicReasonChecksum struct{}
+
+// Kind is MnemonicReasonKindChecksum.
+func (MnemonicReasonChecksum) Kind() MnemonicReasonKind {
+	return MnemonicReasonKindChecksum
+}
+
+func (MnemonicReasonChecksum) isMnemonicReason() {}
+
+// Error is the kind and its fields.
+func (MnemonicReasonChecksum) Error() string {
+	return "Checksum"
+}
+
+// EncodeMnemonicReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of MnemonicReason held by value, is a TypeMismatch.
+func EncodeMnemonicReason(x MnemonicReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case MnemonicReasonUnassignedCodePoint:
+		f0, err := core.EncodeLiteralText("UnassignedCodePoint", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case MnemonicReasonRuntimeUnicode:
+		f0, err := core.EncodeLiteralText("RuntimeUnicode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case MnemonicReasonWordCount:
+		f0, err := core.EncodeLiteralText("WordCount", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case MnemonicReasonUnknownWord:
+		f0, err := core.EncodeLiteralText("UnknownWord", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Word, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("word", f1))
+	case MnemonicReasonChecksum:
+		f0, err := core.EncodeLiteralText("Checksum", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("MnemonicReason")
+}
+
+// DecodeMnemonicReason is the MnemonicReason that v is, by its "kind" first.
+func DecodeMnemonicReason(v core.Value) (MnemonicReason, error) {
+	i, err := core.KindOf(v, []string{"UnassignedCodePoint", "RuntimeUnicode", "WordCount", "UnknownWord", "Checksum"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MnemonicReasonUnassignedCodePoint{}, nil
+	case 1:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MnemonicReasonRuntimeUnicode{}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return MnemonicReasonWordCount{Actual: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "word")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return MnemonicReasonUnknownWord{Word: f0}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return MnemonicReasonChecksum{}, nil
+	}
+}
+
+// MnemonicReasonKind is `mnemonic-reason-kind` (shared/schemas/crypto-errors.cddl).
+type MnemonicReasonKind string
+
+// MnemonicReasonKindUnassignedCodePoint is the text "UnassignedCodePoint".
+const MnemonicReasonKindUnassignedCodePoint MnemonicReasonKind = "UnassignedCodePoint"
+
+// MnemonicReasonKindRuntimeUnicode is the text "RuntimeUnicode".
+const MnemonicReasonKindRuntimeUnicode MnemonicReasonKind = "RuntimeUnicode"
+
+// MnemonicReasonKindWordCount is the text "WordCount".
+const MnemonicReasonKindWordCount MnemonicReasonKind = "WordCount"
+
+// MnemonicReasonKindUnknownWord is the text "UnknownWord".
+const MnemonicReasonKindUnknownWord MnemonicReasonKind = "UnknownWord"
+
+// MnemonicReasonKindChecksum is the text "Checksum".
+const MnemonicReasonKindChecksum MnemonicReasonKind = "Checksum"
+
+// Valid reports whether x is a member of MnemonicReasonKind.
+func (x MnemonicReasonKind) Valid() bool {
+	switch x {
+	case MnemonicReasonKindUnassignedCodePoint, MnemonicReasonKindRuntimeUnicode, MnemonicReasonKindWordCount, MnemonicReasonKindUnknownWord, MnemonicReasonKindChecksum:
+		return true
+	}
+	return false
+}
+
+// AllMnemonicReasonKind is every member of MnemonicReasonKind, in schema order: a fresh slice.
+func AllMnemonicReasonKind() []MnemonicReasonKind {
+	return []MnemonicReasonKind{MnemonicReasonKindUnassignedCodePoint, MnemonicReasonKindRuntimeUnicode, MnemonicReasonKindWordCount, MnemonicReasonKindUnknownWord, MnemonicReasonKindChecksum}
+}
+
+// EncodeMnemonicReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeMnemonicReasonKind(x MnemonicReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "MnemonicReasonKind", at)
+}
+
+// DecodeMnemonicReasonKind is the member of MnemonicReasonKind that v is.
+func DecodeMnemonicReasonKind(v core.Value) (MnemonicReasonKind, error) {
+	return core.DecodeTextChoice(v, MnemonicReasonKind.Valid)
+}
+
+// PassphraseReason is `passphrase-reason` (shared/schemas/crypto-errors.cddl).
+//
+// Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
+// a lone surrogate (signing.md section 2.1); text other than ASCII on a runtime whose NFKD is older than Unicode 15.0
+// (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; only
+// TypeScript and Python can be given one).
+type PassphraseReason string
+
+// PassphraseReasonUnassignedCodePoint is the text "unassignedCodePoint".
+const PassphraseReasonUnassignedCodePoint PassphraseReason = "unassignedCodePoint"
+
+// PassphraseReasonRuntimeUnicode is the text "runtimeUnicode".
+const PassphraseReasonRuntimeUnicode PassphraseReason = "runtimeUnicode"
+
+// PassphraseReasonLoneSurrogate is the text "loneSurrogate".
+const PassphraseReasonLoneSurrogate PassphraseReason = "loneSurrogate"
+
+// Valid reports whether x is a member of PassphraseReason.
+func (x PassphraseReason) Valid() bool {
+	switch x {
+	case PassphraseReasonUnassignedCodePoint, PassphraseReasonRuntimeUnicode, PassphraseReasonLoneSurrogate:
+		return true
+	}
+	return false
+}
+
+// AllPassphraseReason is every member of PassphraseReason, in schema order: a fresh slice.
+func AllPassphraseReason() []PassphraseReason {
+	return []PassphraseReason{PassphraseReasonUnassignedCodePoint, PassphraseReasonRuntimeUnicode, PassphraseReasonLoneSurrogate}
+}
+
+// EncodePassphraseReason is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodePassphraseReason(x PassphraseReason, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "PassphraseReason", at)
+}
+
+// DecodePassphraseReason is the member of PassphraseReason that v is.
+func DecodePassphraseReason(v core.Value) (PassphraseReason, error) {
+	return core.DecodeTextChoice(v, PassphraseReason.Valid)
 }
 
 // PathRefusal is `path-refusal` (shared/schemas/crypto-errors.cddl).
@@ -1282,6 +3672,59 @@ func EncodeSigmaErrorKind(x SigmaErrorKind, at core.Encoding) (core.Value, error
 // DecodeSigmaErrorKind is the member of SigmaErrorKind that v is.
 func DecodeSigmaErrorKind(v core.Value) (SigmaErrorKind, error) {
 	return core.DecodeTextChoice(v, SigmaErrorKind.Valid)
+}
+
+// SigningScheme is `signing-scheme` (shared/schemas/crypto-errors.cddl).
+//
+// The signature schemes of signing.md section 1, by the names the specs and vectors write.
+type SigningScheme string
+
+// Ed25519 (RFC 8032), whose verifying keys and signatures Ed25519-BIP32 shares.
+const SigningSchemeEd25519 SigningScheme = "Ed25519"
+
+// Ed25519-BIP32 (Khovratovich-Law, Icarus): its own signing keys only.
+const SigningSchemeEd25519Bip32 SigningScheme = "Ed25519-BIP32"
+
+// ECDSA over P-256.
+const SigningSchemeP256Ecdsa SigningScheme = "P-256-ECDSA"
+
+// ECDSA over secp256k1.
+const SigningSchemeSecp256k1Ecdsa SigningScheme = "secp256k1-ECDSA"
+
+// BIP-340 Schnorr over 32-byte messages.
+const SigningSchemeBip340 SigningScheme = "BIP-340"
+
+// BIP-340 over dilf4s's tagged digest.
+const SigningSchemeSecp256k1TaggedSchnorr SigningScheme = "secp256k1-tagged-Schnorr"
+
+// Schnorr over ristretto255 (FROST's ciphersuite).
+const SigningSchemeRistretto255Schnorr SigningScheme = "ristretto255-Schnorr"
+
+// BLS12-381 with proofs of possession.
+const SigningSchemeBls12381Pop SigningScheme = "BLS12-381-PoP"
+
+// Valid reports whether x is a member of SigningScheme.
+func (x SigningScheme) Valid() bool {
+	switch x {
+	case SigningSchemeEd25519, SigningSchemeEd25519Bip32, SigningSchemeP256Ecdsa, SigningSchemeSecp256k1Ecdsa, SigningSchemeBip340, SigningSchemeSecp256k1TaggedSchnorr, SigningSchemeRistretto255Schnorr, SigningSchemeBls12381Pop:
+		return true
+	}
+	return false
+}
+
+// AllSigningScheme is every member of SigningScheme, in schema order: a fresh slice.
+func AllSigningScheme() []SigningScheme {
+	return []SigningScheme{SigningSchemeEd25519, SigningSchemeEd25519Bip32, SigningSchemeP256Ecdsa, SigningSchemeSecp256k1Ecdsa, SigningSchemeBip340, SigningSchemeSecp256k1TaggedSchnorr, SigningSchemeRistretto255Schnorr, SigningSchemeBls12381Pop}
+}
+
+// EncodeSigningScheme is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeSigningScheme(x SigningScheme, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "SigningScheme", at)
+}
+
+// DecodeSigningScheme is the member of SigningScheme that v is.
+func DecodeSigningScheme(v core.Value) (SigningScheme, error) {
+	return core.DecodeTextChoice(v, SigningScheme.Valid)
 }
 
 // VrfError is `vrf-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (VrfErrorKind).
@@ -1609,6 +4052,289 @@ func EncodeVrfErrorKind(x VrfErrorKind, at core.Encoding) (core.Value, error) {
 // DecodeVrfErrorKind is the member of VrfErrorKind that v is.
 func DecodeVrfErrorKind(v core.Value) (VrfErrorKind, error) {
 	return core.DecodeTextChoice(v, VrfErrorKind.Valid)
+}
+
+// WordListReason is `word-list-reason` (shared/schemas/crypto-errors.cddl): an error family, by kind (WordListReasonKind).
+//
+// Why a caller's BIP-39 word list is refused (signing.md section 2.1), checked in this order: the separator, the count,
+// each word's code points in order, then (normalised) the words together.
+type WordListReason interface {
+	error
+	// Kind is the error's kind.
+	Kind() WordListReasonKind
+	isWordListReason()
+}
+
+// A phrase separator parsing does not split on (one ASCII whitespace character or U+3000).
+type WordListReasonSeparator struct {
+	// Its length in UTF-16 code units when it is more than one character, refused by its length before it is read (only
+	// TypeScript takes a separator as text of any length).
+	Length core.Optional[uint64]
+}
+
+// Kind is WordListReasonKindSeparator.
+func (WordListReasonSeparator) Kind() WordListReasonKind {
+	return WordListReasonKindSeparator
+}
+
+func (WordListReasonSeparator) isWordListReason() {}
+
+// Error is the kind and its fields.
+func (e WordListReasonSeparator) Error() string {
+	return fmt.Sprintf("Separator (length: %v)", e.Length)
+}
+
+// Not 2048 words.
+type WordListReasonCount struct {
+	// The number of words.
+	Actual uint64
+}
+
+// Kind is WordListReasonKindCount.
+func (WordListReasonCount) Kind() WordListReasonKind {
+	return WordListReasonKindCount
+}
+
+func (WordListReasonCount) isWordListReason() {}
+
+// Error is the kind and its fields.
+func (e WordListReasonCount) Error() string {
+	return fmt.Sprintf("Count (actual: %v)", e.Actual)
+}
+
+// A word holding a code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate.
+type WordListReasonUnassignedCodePoint struct {
+	// The first such word's position, from 0.
+	Word uint64
+}
+
+// Kind is WordListReasonKindUnassignedCodePoint.
+func (WordListReasonUnassignedCodePoint) Kind() WordListReasonKind {
+	return WordListReasonKindUnassignedCodePoint
+}
+
+func (WordListReasonUnassignedCodePoint) isWordListReason() {}
+
+// Error is the kind and its fields.
+func (e WordListReasonUnassignedCodePoint) Error() string {
+	return fmt.Sprintf("UnassignedCodePoint (word: %v)", e.Word)
+}
+
+// A word of text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only).
+type WordListReasonRuntimeUnicode struct {
+	// The first such word's position, from 0.
+	Word uint64
+}
+
+// Kind is WordListReasonKindRuntimeUnicode.
+func (WordListReasonRuntimeUnicode) Kind() WordListReasonKind {
+	return WordListReasonKindRuntimeUnicode
+}
+
+func (WordListReasonRuntimeUnicode) isWordListReason() {}
+
+// Error is the kind and its fields.
+func (e WordListReasonRuntimeUnicode) Error() string {
+	return fmt.Sprintf("RuntimeUnicode (word: %v)", e.Word)
+}
+
+// Normalised words that are not 2048 distinct, non-empty words free of separators.
+type WordListReasonInvalidWords struct{}
+
+// Kind is WordListReasonKindInvalidWords.
+func (WordListReasonInvalidWords) Kind() WordListReasonKind {
+	return WordListReasonKindInvalidWords
+}
+
+func (WordListReasonInvalidWords) isWordListReason() {}
+
+// Error is the kind and its fields.
+func (WordListReasonInvalidWords) Error() string {
+	return "InvalidWords"
+}
+
+// The reference's own word list for a language whose resource is missing (the reference only).
+type WordListReasonMissingResource struct{}
+
+// Kind is WordListReasonKindMissingResource.
+func (WordListReasonMissingResource) Kind() WordListReasonKind {
+	return WordListReasonKindMissingResource
+}
+
+func (WordListReasonMissingResource) isWordListReason() {}
+
+// Error is the kind and its fields.
+func (WordListReasonMissingResource) Error() string {
+	return "MissingResource"
+}
+
+// EncodeWordListReason is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
+// type that is not a kind of WordListReason held by value, is a TypeMismatch.
+func EncodeWordListReason(x WordListReason, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	switch e := x.(type) {
+	case WordListReasonSeparator:
+		f0, err := core.EncodeLiteralText("Separator", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeOptional(e.Length, inner, core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Opt("length", f1))
+	case WordListReasonCount:
+		f0, err := core.EncodeLiteralText("Count", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Actual, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("actual", f1))
+	case WordListReasonUnassignedCodePoint:
+		f0, err := core.EncodeLiteralText("UnassignedCodePoint", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Word, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("word", f1))
+	case WordListReasonRuntimeUnicode:
+		f0, err := core.EncodeLiteralText("RuntimeUnicode", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Word, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("word", f1))
+	case WordListReasonInvalidWords:
+		f0, err := core.EncodeLiteralText("InvalidWords", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	case WordListReasonMissingResource:
+		f0, err := core.EncodeLiteralText("MissingResource", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0))
+	}
+	return core.Value{}, core.NoAlternative("WordListReason")
+}
+
+// DecodeWordListReason is the WordListReason that v is, by its "kind" first.
+func DecodeWordListReason(v core.Value) (WordListReason, error) {
+	i, err := core.KindOf(v, []string{"Separator", "Count", "UnassignedCodePoint", "RuntimeUnicode", "InvalidWords", "MissingResource"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		f, err := core.RecordFields(v, "kind", "length")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.OptionalField(f, "length", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return WordListReasonSeparator{Length: f0}, nil
+	case 1:
+		f, err := core.RecordFields(v, "kind", "actual")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "actual", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return WordListReasonCount{Actual: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "word")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return WordListReasonUnassignedCodePoint{Word: f0}, nil
+	case 3:
+		f, err := core.RecordFields(v, "kind", "word")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "word", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		if err != nil {
+			return nil, err
+		}
+		return WordListReasonRuntimeUnicode{Word: f0}, nil
+	case 4:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return WordListReasonInvalidWords{}, nil
+	default:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return WordListReasonMissingResource{}, nil
+	}
+}
+
+// WordListReasonKind is `word-list-reason-kind` (shared/schemas/crypto-errors.cddl).
+type WordListReasonKind string
+
+// WordListReasonKindSeparator is the text "Separator".
+const WordListReasonKindSeparator WordListReasonKind = "Separator"
+
+// WordListReasonKindCount is the text "Count".
+const WordListReasonKindCount WordListReasonKind = "Count"
+
+// WordListReasonKindUnassignedCodePoint is the text "UnassignedCodePoint".
+const WordListReasonKindUnassignedCodePoint WordListReasonKind = "UnassignedCodePoint"
+
+// WordListReasonKindRuntimeUnicode is the text "RuntimeUnicode".
+const WordListReasonKindRuntimeUnicode WordListReasonKind = "RuntimeUnicode"
+
+// WordListReasonKindInvalidWords is the text "InvalidWords".
+const WordListReasonKindInvalidWords WordListReasonKind = "InvalidWords"
+
+// WordListReasonKindMissingResource is the text "MissingResource".
+const WordListReasonKindMissingResource WordListReasonKind = "MissingResource"
+
+// Valid reports whether x is a member of WordListReasonKind.
+func (x WordListReasonKind) Valid() bool {
+	switch x {
+	case WordListReasonKindSeparator, WordListReasonKindCount, WordListReasonKindUnassignedCodePoint, WordListReasonKindRuntimeUnicode, WordListReasonKindInvalidWords, WordListReasonKindMissingResource:
+		return true
+	}
+	return false
+}
+
+// AllWordListReasonKind is every member of WordListReasonKind, in schema order: a fresh slice.
+func AllWordListReasonKind() []WordListReasonKind {
+	return []WordListReasonKind{WordListReasonKindSeparator, WordListReasonKindCount, WordListReasonKindUnassignedCodePoint, WordListReasonKindRuntimeUnicode, WordListReasonKindInvalidWords, WordListReasonKindMissingResource}
+}
+
+// EncodeWordListReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
+func EncodeWordListReasonKind(x WordListReasonKind, at core.Encoding) (core.Value, error) {
+	return core.EncodeTextChoice(x, x.Valid(), "WordListReasonKind", at)
+}
+
+// DecodeWordListReasonKind is the member of WordListReasonKind that v is.
+func DecodeWordListReasonKind(v core.Value) (WordListReasonKind, error) {
+	return core.DecodeTextChoice(v, WordListReasonKind.Valid)
 }
 
 // ZkError is `zk-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (ZkErrorKind).

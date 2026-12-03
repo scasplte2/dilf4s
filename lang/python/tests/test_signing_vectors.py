@@ -4,7 +4,7 @@ and refusal, key decoding, BIP-39, SLIP-10, BIP-32, Icarus and path strictness."
 from typing import Final, get_args
 
 from dilf4s import Err, Ok
-from dilf4s.errors import crypto, key
+from dilf4s.errors import crypto, key, mnemonic_reason, word_list_reason
 from dilf4s.signing import (
     SCHEMES,
     SIGNERS,
@@ -21,7 +21,7 @@ from dilf4s.signing import (
     parse_path,
     verify,
 )
-from tests.support import Json, err, failures, is_scheme, is_signer, kind_of, load, ok, untyped
+from tests.support import Json, err, failures, is_scheme, is_signer, kind_of, load, ok, untyped, wire
 
 VECTORS: Final = load("signing_v1.json")
 RANDOMISED: Final = {"BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr"}
@@ -88,7 +88,7 @@ def verdict(c: Json) -> Json:
             return "invalid"
         case Err(e):
             part = "verifyingKey" if isinstance(key_alone, Err) else "signature"
-            return {"part": part, "kind": kind_of(e)}
+            return {"part": part, "error": wire(e)}
 
 
 def test_verification_verdicts() -> None:
@@ -103,7 +103,7 @@ def test_verifying_key_decoding() -> None:
 
     def check(c: Json) -> str | None:
         r = decode_verifying_key(c["scheme"], bytes.fromhex(c["bytes"]))
-        got = "accepted" if isinstance(r, Ok) else kind_of(r.error)
+        got = "accepted" if isinstance(r, Ok) else {"error": wire(r.error)}
         return None if got == c["result"] else f"{c['scheme']} {c['name']}: expected {c['result']}, got {got}"
 
     assert failures(rows, check) == 55
@@ -114,15 +114,15 @@ def test_signing_key_decoding() -> None:
 
     def check(c: Json) -> str | None:
         r = SigningKey.from_bytes(c["scheme"], bytes.fromhex(c["bytes"]))
-        got = "accepted" if isinstance(r, Ok) else kind_of(r.error)
+        got = "accepted" if isinstance(r, Ok) else {"error": wire(r.error)}
         return None if got == c["result"] else f"{c['scheme']} {c['name']}: expected {c['result']}, got {got}"
 
     assert failures(rows, check) == 48
 
 
 def test_every_signing_error_kind_has_a_row_but_backend_failure() -> None:
-    decoded = {c["result"] for c in VECTORS["keyDecoding"]}
-    verified = {c["result"]["kind"] for c in VECTORS["verification"] if isinstance(c["result"], dict)}
+    decoded = {c["result"]["error"]["kind"] for c in VECTORS["keyDecoding"] if isinstance(c["result"], dict)}
+    verified = {c["result"]["error"]["kind"] for c in VECTORS["verification"] if isinstance(c["result"], dict)}
     for k in get_args(crypto.CryptoErrorKind):
         exempt = k == "BackendFailure"
         assert (k in decoded) != exempt, f"keyDecoding pins {k} exactly when it is not exempt"
@@ -202,16 +202,13 @@ def test_path_strictness() -> None:
 
     def check(c: Json) -> str | None:
         parsed = parse_path(c["path"])
-        got: Json
-        if isinstance(parsed, Ok):
-            got = {"indices": list(parsed.value)}
-        else:
-            got = parsed.error.refusal if isinstance(parsed.error, key.InvalidPath) else kind_of(parsed.error)
+        got: Json = {"indices": list(parsed.value)} if isinstance(parsed, Ok) else {"error": wire(parsed.error)}
         return None if got == c["result"] else f"path {c['path'][:40]!r}: expected {c['result']}, got {got}"
 
     assert failures(rows, check) == 54
-    refusals = {c["result"] for c in rows if isinstance(c["result"], str)}
-    assert refusals == set(get_args(key.PathRefusal)), "every path refusal has a row"
+    refused = [c["result"]["error"] for c in rows if "error" in c["result"]]
+    assert {e["kind"] for e in refused} == {"InvalidPath"}, "a refused path is InvalidPath"
+    assert {e["refusal"] for e in refused} == set(get_args(key.PathRefusal)), "every path refusal has a row"
 
 
 def key_call(c: Json) -> object:
@@ -253,11 +250,12 @@ def test_key_derivation_refusals() -> None:
     def check(c: Json) -> str | None:
         r = key_call(c)
         if not isinstance(r, Err):
-            return f"{c['check']} {c['name']}: accepted, expected {c['kind']}"
-        return None if kind_of(r.error) == c["kind"] else f"{c['check']} {c['name']}: got {kind_of(r.error)}"
+            return f"{c['check']} {c['name']}: accepted, expected {c['error']}"
+        got = wire(r.error)
+        return None if got == c["error"] else f"{c['check']} {c['name']}: expected {c['error']}, got {got}"
 
     assert failures(rows, check) == 23
-    pinned = {c["kind"] for c in rows}
+    pinned = {c["error"]["kind"] for c in rows}
     assert set(get_args(key.KeyErrorKind)) - pinned == {"InvalidPath"}, (
         "every key error kind, the paths rows pinning InvalidPath"
     )
@@ -276,13 +274,15 @@ def test_a_mnemonic_holding_a_surrogate_is_refused_never_repaired() -> None:
     phrase = ok(mnemonic_from_entropy(bytes(16), words), "mnemonic")
     assert ok(mnemonic_to_entropy(phrase, words), "entropy") == bytes(16)
     spoiled = phrase.replace("�", "\ud800")
-    assert kind_of(err(mnemonic_to_entropy(spoiled, words), "entropy of a spoiled phrase")) == "InvalidMnemonic"
-    assert kind_of(err(mnemonic_to_seed(spoiled, "", words), "seed of a spoiled phrase")) == "InvalidMnemonic"
-    assert kind_of(err(mnemonic_to_seed(phrase, "\ud800", words), "a spoiled passphrase")) == "InvalidPassphrase"
+    unassigned = key.InvalidMnemonic(mnemonic_reason.UnassignedCodePoint())
+    assert err(mnemonic_to_entropy(spoiled, words), "entropy of a spoiled phrase") == unassigned
+    assert err(mnemonic_to_seed(spoiled, "", words), "seed of a spoiled phrase") == unassigned
+    assert err(mnemonic_to_seed(phrase, "\ud800", words), "a spoiled passphrase") == key.InvalidPassphrase(
+        "unassignedCodePoint"
+    )
     # the phrase is checked before the passphrase's text, as in every SDK
-    assert kind_of(err(mnemonic_to_seed(spoiled, "\ud800", words), "both spoiled")) == "InvalidMnemonic"
+    assert err(mnemonic_to_seed(spoiled, "\ud800", words), "both spoiled") == unassigned
     assert kind_of(err(mnemonic_to_seed(phrase, 7, words), "a passphrase that is not a str")) == "TypeMismatch"  # type: ignore[arg-type]
-    assert (
-        kind_of(err(WordList.of(["abandon\ud800", *[f"w{i}" for i in range(2047)]], " "), "a spoiled word"))
-        == "InvalidWordList"
+    assert err(WordList.of(["abandon\ud800", *[f"w{i}" for i in range(2047)]], " "), "a spoiled word") == (
+        key.InvalidWordList(word_list_reason.UnassignedCodePoint(0), None)
     )

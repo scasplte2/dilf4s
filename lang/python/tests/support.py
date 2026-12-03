@@ -2,11 +2,12 @@
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import fields, is_dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final, Literal, TypeGuard, assert_never
 
-from dilf4s import Err, Ok, Result
+from dilf4s import Err, Ok, Preview, Result
 from dilf4s.core import Buffer, Value, build_value
 from dilf4s.signing import SCHEMES, SIGNERS, VRF_SUITES, Scheme, Signer, VrfSuite
 
@@ -50,6 +51,22 @@ def kind_of(error: object) -> str:
     kind = getattr(error, "kind", None)
     assert isinstance(kind, str), f"{error!r} has no kind"
     return kind
+
+
+def wire(error: object) -> Json:
+    """An error as a vector row holds it (conformance.md sections 2 and 6): its kind and every field under its schema
+    key (camelCase), a nested family or a preview as its own map, an absent optional field left out."""
+    if isinstance(error, Preview):
+        return {"head": error.head, "length": error.length}
+    if is_dataclass(error) and not isinstance(error, type):
+        out: dict[str, Json] = {}
+        for f in fields(error):
+            value = getattr(error, f.name)
+            if value is not None:
+                head, *rest = f.name.split("_")
+                out[head + "".join(w.capitalize() for w in rest)] = wire(value)
+        return out
+    return error
 
 
 def built(recipe: Mapping[str, Json]) -> Value:

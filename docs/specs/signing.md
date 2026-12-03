@@ -28,7 +28,12 @@ error kinds are distinct:
   backend library failed to parse it changes nothing: it is still `InvalidKey`.
 - A malformed signature is `InvalidEncoding`, under the per-scheme rules below.
 
-The `keyDecoding` vectors record the kind for each scheme.
+Each refusal also names what failed, typed (`crypto-error` in `shared/schemas/crypto-errors.cddl`): `InvalidEncoding`
+names what the bytes were read as (`subject`: a scheme's signing key, verifying key or signature, or another input) and
+the first rule they break (`reason`: `Width`, with the expected and actual lengths, or a rule below); `InvalidKey` names
+the first rule the key breaks (`reason`: `ScalarRange`, `NotCompressed`, `NotAPoint`, `Identity`, `OutsideSubgroup`,
+with the scheme). The length is checked first, then each scheme's rules in the order below. The `keyDecoding` and
+`verification` vectors record each refusal whole, and every implementation must give it exactly.
 
 ### 1.1 Ed25519
 
@@ -93,13 +98,15 @@ Signatures verify under §1.1.
 Nonces are deterministic, per RFC 6979 with HMAC-SHA-256 over the SHA-256 digest of the message.
 
 **Verifying keys** are compressed SEC1: tag `02` or `03`, then `x`, naming a point on the curve. Any other tag is
-`InvalidKey`, even where a SEC1 parser would accept it (`00`, `04`, `06` and `07` belong to other lengths, and some
-parsers take others). A 65-byte uncompressed key is a wrong length, `InvalidEncoding`.
+`InvalidKey` (`NotCompressed`), even where a SEC1 parser would accept it (`00`, `04`, `06` and `07` belong to other
+lengths, and some parsers take others); an `x` naming no point is `InvalidKey` (`NotAPoint`). A 65-byte uncompressed key
+is a wrong length, `InvalidEncoding`.
 
 **Only low-S is valid:**
 
 - The signer outputs `s ≤ n/2`, replacing `s` by `n − s` if needed.
 - Decoders and verifiers reject `s > n/2`, so each signature has a single encoding.
+- A signature's `r` and `s` must lie in `[1, n)` (`InvalidEncoding`, `ScalarRange`), checked before `s ≤ n/2` (`HighS`).
 
 ### 1.4 BIP-340 and tagged Schnorr
 
@@ -174,8 +181,9 @@ mutated rows are built from it.
 
 Verification:
 
-- Decode `PK` and `R` as canonical ristretto255 encodings, **rejecting the identity**.
-- `z` must be canonical.
+- Decode `PK` and `R` as canonical ristretto255 encodings, **rejecting the identity**. A non-canonical encoding is
+  `NotAPoint`, checked before the identity (`Identity`): `InvalidKey` for `PK`, `InvalidEncoding` for `R`.
+- `z` must be canonical (`InvalidEncoding`, `ScalarRange`), checked after `R`.
 - Accept if and only if `[z]G = R + [c]PK`.
 
 A FROST threshold signature over the group key verifies under the same rule.
@@ -186,8 +194,11 @@ This is the minimal-pubkey-size variant with the proof-of-possession ciphersuite
 `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_` (draft-irtf-cfrg-bls-signature, as in Eth2). It is byte-compatible with
 the ethereum/bls12-381-tests v0.1.2 suite and with tessellation-bls.
 
-- **Public keys.** Must pass KeyValidate: decode, lie in G1, and are **not the identity**.
-- **Signatures.** Must decode and lie in G2. The identity decodes but never verifies.
+- **Public keys.** Must pass KeyValidate: decode, lie in G1, and are **not the identity**. They are checked in
+  KeyValidate's order: bytes that are no compressed G1 point (`NotAPoint`), the identity (`Identity`), then a point
+  outside the order-r subgroup (`OutsideSubgroup`), each `InvalidKey`.
+- **Signatures.** Must decode and lie in G2. The identity decodes but never verifies. Bytes that are no compressed G2
+  point are `InvalidEncoding` `NotAPoint`, a point outside the subgroup `OutsideSubgroup`.
 - **Operations.**
   - `Sign` and `Verify`;
   - `Aggregate` (one or more signatures);
@@ -224,8 +235,13 @@ Entropy is 16, 20, 24, 28 or 32 bytes. Each mnemonic word encodes 11 bits of `en
 - **Parsing:** NFKD-normalise, split on ASCII whitespace (U+0009–000D, U+0020) and U+3000, and look each word up in the
   2048-word list.
 - **Word lists:** a caller's 2048 words are NFKD-normalised, and must be distinct, non-empty and free of separators
-  (`InvalidWordList`).
-- **Rejected:** wrong word counts, unknown words and checksum mismatches are all errors.
+  (`InvalidWordList`). A list is checked in this order: the separator its phrases are joined with (`Separator`), the
+  count (`Count`), each word's code points (`UnassignedCodePoint`, naming the first such word by position), then the
+  normalised words together (`InvalidWords`).
+- **Rejected:** wrong word counts, unknown words and checksum mismatches are all errors. A phrase is checked in this
+  order (`InvalidMnemonic`): its code points (`UnassignedCodePoint`), then, normalised and split, its word count
+  (`WordCount`), each word's membership in the list (`UnknownWord`, naming the first unknown word by position) and the
+  checksum (`Checksum`). Entropy of another length is `InvalidEntropy`, with its length in bytes.
 - **Seed:** `PBKDF2-HMAC-SHA512(NFKD(words joined by " "), "mnemonic" ‖ NFKD(passphrase), 2048, 64)`.
 
 ### 2.2 SLIP-10 (Ed25519)
@@ -242,15 +258,19 @@ Derivation follows BIP32 for private keys:
 - hardened data `00 ‖ k ‖ BE32(i)`, normal data `serP(K) ‖ BE32(i)`;
 - `k' = I[0:32] + k mod n`.
 
-An index whose `I[0:32] ≥ n`, or whose resulting key is zero, is an error. The caller moves to the next index.
+An index whose `I[0:32] ≥ n` (`InvalidDerivation`, `TweakRange`), or whose resulting key is zero (`ZeroKey`), is an
+error, checked in that order. The caller moves to the next index.
 `I[0:32] = 0` is not an error for a child: it adds nothing, so the child's key is the parent's (BIP32 skips only
 `I_L ≥ n`). For the master key, `I[0:32]` is the key itself, so 0 is an error.
 
-Public derivation (CKDpub, soft indices only): `I = HMAC-SHA512(cc, serP(K) ‖ BE32(i))`, `K' = K + [I[0:32]]G`.
+Public derivation (CKDpub, soft indices only): `I = HMAC-SHA512(cc, serP(K) ‖ BE32(i))`, `K' = K + [I[0:32]]G`. A
+`K'` that is the identity is `ZeroKey`, as a zero private key is.
 
 ### 2.4 BIP32-Ed25519 (Icarus, CIP-0003)
 
-**Root.** `PBKDF2-HMAC-SHA512(passphrase, entropy, 4096, 96)`, then clamp:
+**Root.** `PBKDF2-HMAC-SHA512(passphrase, entropy, 4096, 96)`, then clamp. The passphrase is its UTF-8 bytes: one
+holding a lone surrogate, which has none (only TypeScript and Python can be given one), is `InvalidPassphrase`
+(`loneSurrogate`).
 
 - `b[0] &= f8`;
 - `b[31] &= 1f`;
@@ -305,8 +325,9 @@ The additions are fixed-width LE byte arithmetic.
   Within a segment the checks run in the order of the table, so `m/0123456789012` is `leadingZero`. The segments are
   checked one after another, so `m/x/…` is `malformed` however deep it goes. Segment 256 is `tooDeep` before its text
   is looked at.
-- The error's message is not normative. It names the segment by its position (0 is the first after `m`) and, when the
-  segment has too many digits, how many it has. It never echoes the segment's text.
+- The error names the segment by its position (`segment`, 0 being the first after `m`; none for `missingMaster` and
+  `tooDeep`) and, when the segment has too many digits, how many it has (`digits`). Both are normative, and the `paths`
+  vectors record them. It never echoes the segment's text.
 
 ## 4. Sizes
 

@@ -18,8 +18,8 @@ use dilf4s_signing::keys::{ExtendedKey, bip32, bip39, icarus, path, slip10};
 use dilf4s_signing::sigma::{self, Proposition};
 use dilf4s_signing::vrf::{self, SuiteId};
 use dilf4s_signing::{
-    CryptoError, KesError, KeyError, SchemeId, SigmaError, VrfError, bls, ecdsa, ecrecover, ed25519, ed25519_bip32,
-    ristretto255, schnorr,
+    CryptoEncodingReason, CryptoError, CryptoSubject, KesError, KeyError, MnemonicReason, PassphraseReason, SchemeId,
+    SigmaError, VrfError, WordListReason, bls, ecdsa, ecrecover, ed25519, ed25519_bip32, ristretto255, schnorr,
 };
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -373,8 +373,8 @@ fn py_signing_key(py: Python<'_>, s: Secret) -> PyResult<Bound<'_, PyAny>> {
 /// A BIP-340 message: exactly 32 bytes, refused as the scheme's message decoding refuses it.
 fn bip340_message(m: &[u8]) -> Result<[u8; 32], CryptoError> {
     <[u8; 32]>::try_from(m).map_err(|_| CryptoError::InvalidEncoding {
-        what: "BIP-340 message".into(),
-        reason: alloc::format!("expected 32 bytes, got {}", m.len()),
+        subject: CryptoSubject::Bip340Message,
+        reason: CryptoEncodingReason::Width { expected: 32, actual: u64::try_from(m.len()).unwrap_or(u64::MAX) },
     })
 }
 
@@ -584,11 +584,10 @@ impl PyWordList {
                 Err(e) => return Err(e.refuse(py)),
             }
             if n != WORDS {
-                return Err(KeyError::InvalidWordList {
-                    reason: alloc::format!("expected {WORDS} distinct words without separators, got {n}"),
-                    separator: None,
-                }
-                .refuse(py));
+                let actual = u64::try_from(n).unwrap_or(u64::MAX);
+                return Err(
+                    KeyError::InvalidWordList { reason: WordListReason::Count { actual }, separator: None }.refuse(py)
+                );
             }
             let held = items(words, "the words")?;
             // Rust normalises every word (NFKD) and refuses fewer than 2048 distinct ones, naming how many it found.
@@ -596,13 +595,15 @@ impl PyWordList {
             // references to one large word is refused at the cost of that word, never of 2048 copies of it
             let mut normal: Vec<String> = Vec::new();
             let mut met: BTreeSet<usize> = BTreeSet::new();
-            for w in &held {
+            for (at, w) in held.iter().enumerate() {
+                // a repeated object's text was read at its first position, which comes first
                 if met.insert(w.as_ptr().addr()) {
                     // a word holding a code point Unicode 15.0 does not assign, a lone surrogate included, is refused
-                    // before it is normalised, as Rust refuses it (signing.md section 2.1)
+                    // before it is normalised, as Rust refuses it (signing.md section 2.1), naming its position
                     let unassigned = || {
+                        let word = u64::try_from(at).unwrap_or(u64::MAX);
                         KeyError::InvalidWordList {
-                            reason: "a word holds a code point Unicode 15.0 does not assign".into(),
+                            reason: WordListReason::UnassignedCodePoint { word },
                             separator: None,
                         }
                         .refuse(py)
@@ -617,13 +618,9 @@ impl PyWordList {
             // the distinct words among the distinct objects: every reference's word is one of them
             let distinct = normal.iter().collect::<BTreeSet<_>>().len();
             if distinct != WORDS {
-                return Err(KeyError::InvalidWordList {
-                    reason: alloc::format!(
-                        "expected {WORDS} distinct words without separators, got {WORDS} ({distinct} distinct)"
-                    ),
-                    separator: None,
-                }
-                .refuse(py));
+                return Err(
+                    KeyError::InvalidWordList { reason: WordListReason::InvalidWords, separator: None }.refuse(py)
+                );
             }
             drop(normal);
             let ws = held
@@ -671,7 +668,8 @@ fn mnemonic_from_entropy(entropy: &Bound<'_, PyAny>, words: Option<&Bound<'_, Py
 /// are Rust text), refused as `InvalidMnemonic`, never repaired into another phrase.
 fn phrase<'py>(obj: &Bound<'py, PyAny>) -> Result<String, Fail<'py>> {
     let py = obj.py();
-    let refused = || KeyError::InvalidMnemonic { reason: "a mnemonic with an unpaired surrogate".into() }.refuse(py);
+    // a lone surrogate is a code point Unicode 15.0 does not assign (signing.md section 2.1)
+    let refused = || KeyError::InvalidMnemonic { reason: MnemonicReason::UnassignedCodePoint }.refuse(py);
     crate::boundary::text(obj)?.map(String::from).ok_or_else(refused)
 }
 
@@ -709,10 +707,7 @@ fn mnemonic_to_seed(
             None => String::new(),
             Some(Some(t)) => String::from(t),
             Some(None) => {
-                return Err(KeyError::InvalidPassphrase {
-                    reason: "the passphrase holds a code point Unicode 15.0 does not assign".into(),
-                }
-                .refuse(py));
+                return Err(KeyError::InvalidPassphrase { reason: PassphraseReason::UnassignedCodePoint }.refuse(py));
             }
         };
         let seed = py.detach(|| bip39::seed(&m, &pass)).map_err(key_error(py))?;
@@ -771,10 +766,10 @@ impl PyExtendedKey {
             let e = bytes(entropy)?;
             let pass = match passphrase.filter(|o| !o.is_none()) {
                 None => String::new(),
-                Some(o) => String::from(
-                    crate::boundary::text(o)?
-                        .ok_or_else(|| mismatch(py, "expected a passphrase without surrogates"))?,
-                ),
+                // the passphrase is hashed as its UTF-8, which a lone surrogate has none of (signing.md section 2.4)
+                Some(o) => String::from(crate::boundary::text(o)?.ok_or_else(|| {
+                    KeyError::InvalidPassphrase { reason: PassphraseReason::LoneSurrogate }.refuse(py)
+                })?),
             };
             let root = py.detach(|| icarus::from_entropy(&e, &pass)).map_err(key_error(py))?;
             Ok(py_extended(py, Extended::Icarus(root))?)

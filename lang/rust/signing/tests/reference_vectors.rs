@@ -28,7 +28,10 @@ use common::bytes;
 use dilf4s_core::{Preview, Value, hex};
 use dilf4s_signing::keys::path::{self, ChildIndex};
 use dilf4s_signing::keys::{ExtendedKey, bip32, bip39, icarus, slip10};
-use dilf4s_signing::{KeyError, KeyErrorKind, bls, ed25519, ed25519_bip32};
+use dilf4s_signing::{
+    CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, DerivationReason, KeyError, KeyErrorKind,
+    MnemonicReason, PathError, PathRefusal, SigningScheme, WordListReason, bls, ed25519, ed25519_bip32,
+};
 
 fn docs(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../docs/test-vectors").join(path)
@@ -196,26 +199,34 @@ fn cip0003_icarus_reference() {
 
 #[test]
 fn bip32_ed25519_rejections() {
+    let derivation = |reason| KeyError::InvalidDerivation { reason };
     let root = icarus::root(&[7; 96]).unwrap();
-    assert!(
-        icarus::public_child(&root.key.verifying_key(), &root.chain_code, ChildIndex::hardened(0).unwrap()).is_err()
+    assert_eq!(
+        icarus::public_child(&root.key.verifying_key(), &root.chain_code, ChildIndex::hardened(0).unwrap()).map(|_| ()),
+        Err(derivation(DerivationReason::PrivateKeyRequired))
     );
     let mut unclamped = [0u8; 64];
     unclamped[0] = 1;
-    assert!(matches!(
-        ed25519_bip32::SigningKey::from_bytes(&unclamped),
-        Err(dilf4s_signing::CryptoError::InvalidKey { .. })
-    ));
-    assert!(matches!(
-        ed25519_bip32::SigningKey::from_bytes(&[0; 63]),
-        Err(dilf4s_signing::CryptoError::InvalidEncoding { .. })
-    ));
-    assert!(icarus::root(&[0; 95]).is_err());
+    assert_eq!(
+        ed25519_bip32::SigningKey::from_bytes(&unclamped).map(|_| ()),
+        Err(CryptoError::InvalidKey { reason: CryptoKeyReason::Ed25519Bip32Scalar })
+    );
+    assert_eq!(
+        ed25519_bip32::SigningKey::from_bytes(&[0; 63]).map(|_| ()),
+        Err(CryptoError::InvalidEncoding {
+            subject: CryptoSubject::SigningKey { scheme: SigningScheme::Ed25519Bip32 },
+            reason: CryptoEncodingReason::Width { expected: 64, actual: 63 },
+        })
+    );
+    assert_eq!(icarus::root(&[0; 95]).map(|_| ()), Err(derivation(DerivationReason::RootLength { actual: 95 })));
     // a non-canonical encoding of the parent key is refused for public derivation
     let non_canonical =
         ed25519::VerifyingKey::from_bytes(&bytes("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
             .unwrap();
-    assert!(icarus::public_child(&non_canonical, &[0; 32], ChildIndex::soft(0).unwrap()).is_err());
+    assert_eq!(
+        icarus::public_child(&non_canonical, &[0; 32], ChildIndex::soft(0).unwrap()).map(|_| ()),
+        Err(derivation(DerivationReason::NonCanonicalPoint))
+    );
 }
 
 // ------------------------------------------------------------------ BIP-39
@@ -325,11 +336,17 @@ fn bip39_every_bundled_word_list_round_trips() {
 #[test]
 fn bip39_typed_errors() {
     let words = english();
-    let kind = |phrase: &str| bip39::to_entropy(phrase, &words).map(|_| ()).unwrap_err().kind();
-    assert_eq!(kind(&["abandon"; 12].join(" ")), KeyErrorKind::InvalidMnemonic, "checksum mismatch");
-    assert_eq!(kind(&format!("{} abou", ["abandon"; 11].join(" "))), KeyErrorKind::InvalidMnemonic, "unknown word");
-    assert_eq!(kind(&["abandon"; 11].join(" ")), KeyErrorKind::InvalidMnemonic, "11 words");
-    assert_eq!(bip39::to_mnemonic(&[0; 17], &words).unwrap_err().kind(), KeyErrorKind::InvalidEntropy);
+    let refused = |phrase: &str| bip39::to_entropy(phrase, &words).map(|_| ()).unwrap_err();
+    let mnemonic = |reason| KeyError::InvalidMnemonic { reason };
+    assert_eq!(refused(&["abandon"; 12].join(" ")), mnemonic(MnemonicReason::Checksum), "checksum mismatch");
+    assert_eq!(
+        refused(&format!("{} abou", ["abandon"; 11].join(" "))),
+        mnemonic(MnemonicReason::UnknownWord { word: 11 }),
+        "unknown word"
+    );
+    assert_eq!(refused(&["abandon"; 11].join(" ")), mnemonic(MnemonicReason::WordCount { actual: 11 }), "11 words");
+    assert_eq!(refused("abandon \u{fdd0}"), mnemonic(MnemonicReason::UnassignedCodePoint), "a noncharacter");
+    assert_eq!(bip39::to_mnemonic(&[0; 17], &words).unwrap_err(), KeyError::InvalidEntropy { actual: Some(17) });
     assert!(
         bip39::to_entropy(
             "  abandon  abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon   about ",
@@ -338,24 +355,40 @@ fn bip39_typed_errors() {
         .is_ok(),
         "whitespace is normalised"
     );
+    let word_list = |reason| KeyError::InvalidWordList { reason, separator: None };
     let short: Vec<String> = (0..2047).map(|i| format!("w{i}")).collect();
-    assert_eq!(bip39::WordList::new(short, ' ').unwrap_err().kind(), KeyErrorKind::InvalidWordList);
+    assert_eq!(bip39::WordList::new(short, ' ').unwrap_err(), word_list(WordListReason::Count { actual: 2047 }));
     let mut dup: Vec<String> = (0..2048).map(|i| format!("w{i}")).collect();
     dup[1] = "w0".into();
-    assert_eq!(bip39::WordList::new(dup, ' ').unwrap_err().kind(), KeyErrorKind::InvalidWordList);
+    assert_eq!(bip39::WordList::new(dup, ' ').unwrap_err(), word_list(WordListReason::InvalidWords));
+    let mut unassigned: Vec<String> = (0..2048).map(|i| format!("w{i}")).collect();
+    unassigned[7] = "w\u{fdd0}".into();
+    unassigned[9] = "w\u{fdd1}".into();
+    assert_eq!(
+        bip39::WordList::new(unassigned, ' ').unwrap_err(),
+        word_list(WordListReason::UnassignedCodePoint { word: 7 }),
+        "the first such word"
+    );
     // a word with a separator in it would make generated phrases unparsable, and so would a separator parsing ignores
     let mut spaced: Vec<String> = (0..2048).map(|i| format!("w{i}")).collect();
     spaced[0] = "abandon abandon".into();
-    assert_eq!(bip39::WordList::new(spaced, ' ').unwrap_err().kind(), KeyErrorKind::InvalidWordList);
+    assert_eq!(bip39::WordList::new(spaced, ' ').unwrap_err(), word_list(WordListReason::InvalidWords));
     let mut ideographic: Vec<String> = (0..2048).map(|i| format!("w{i}")).collect();
     ideographic[0] = "a\u{3000}b".into();
-    assert_eq!(bip39::WordList::new(ideographic, ' ').unwrap_err().kind(), KeyErrorKind::InvalidWordList);
+    assert_eq!(bip39::WordList::new(ideographic, ' ').unwrap_err(), word_list(WordListReason::InvalidWords));
     let plain: Vec<String> = (0..2048).map(|i| format!("w{i}")).collect();
-    // the caller's separator is held as a preview (conformance.md section 8), never as reason text
+    // the caller's separator is held as a preview (conformance.md section 8), never as reason text; it is checked first
     assert_eq!(
         bip39::WordList::new(plain.clone(), ','),
         Err(KeyError::InvalidWordList {
-            reason: "the separator is not one phrases are split on".into(),
+            reason: WordListReason::Separator { length: None },
+            separator: Some(Preview::of(",")),
+        })
+    );
+    assert_eq!(
+        bip39::WordList::new(Vec::new(), ','),
+        Err(KeyError::InvalidWordList {
+            reason: WordListReason::Separator { length: None },
             separator: Some(Preview::of(",")),
         })
     );
@@ -379,10 +412,28 @@ fn paths() {
     assert_eq!(serialized("m/0h").unwrap(), vec![0x8000_0000]);
     assert_eq!(serialized("m").unwrap(), Vec::<u32>::new());
     // an empty segment is malformed (section 3), as in Scala and TypeScript
-    for bad in [" m/1/ ", "m/1/", "44'/0", "m/x", "m/2147483648", "m/-1", "m//1", "m/'", "m/1''", "M/1", "m/4294967296"]
-    {
-        assert_eq!(path::parse(bad).unwrap_err().kind(), KeyErrorKind::InvalidPath, "{bad}");
+    let at = |refusal, segment| PathError { refusal, segment: Some(segment), digits: None };
+    let master = PathError { refusal: PathRefusal::MissingMaster, segment: None, digits: None };
+    for (bad, refusal) in [
+        (" m/1/ ", master),
+        ("m/1/", at(PathRefusal::Malformed, 1)),
+        ("44'/0", master),
+        ("m/x", at(PathRefusal::Malformed, 0)),
+        ("m/2147483648", at(PathRefusal::OutOfRange, 0)),
+        ("m/-1", at(PathRefusal::Malformed, 0)),
+        ("m//1", at(PathRefusal::Malformed, 0)),
+        ("m/'", at(PathRefusal::Malformed, 0)),
+        ("m/1''", at(PathRefusal::Malformed, 0)),
+        ("M/1", master),
+        ("m/4294967296", at(PathRefusal::OutOfRange, 0)),
+        ("m/0/01", at(PathRefusal::LeadingZero, 1)),
+        ("m/1/2/12345678901", PathError { digits: Some(11), ..at(PathRefusal::TooManyDigits, 2) }),
+    ] {
+        assert_eq!(path::parse(bad), Err(refusal), "{bad}");
+        assert_eq!(KeyError::from(refusal).kind(), KeyErrorKind::InvalidPath, "{bad}");
     }
+    let deep = format!("m{}", "/0".repeat(256));
+    assert_eq!(path::parse(&deep), Err(PathError { refusal: PathRefusal::TooDeep, segment: None, digits: None }));
     assert_eq!(serialized("m/2147483647'").unwrap(), vec![u32::MAX]);
 }
 

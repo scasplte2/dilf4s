@@ -149,10 +149,11 @@ final class Bip32Secp256k1(backend: Secp256k1) {
 
   private val n = Secp256k1.Order
 
+  /** A key below `n` as a signing key: only zero is refused (`ZeroKey`, the scheme's refusal its cause). */
   private def keyOf(b: ByteVector): Either[KeyError, SigningKey[Secp256k1Ecdsa]] =
     backend.ecdsaCodec
       .signingKey(b)
-      .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.InvalidScalar(e)))
+      .leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(e)))
 
   /** A child's tweak `I_L`: an index with `I_L >= n` is skipped (BIP32, signing.md §2.3); `I_L = 0` is a valid tweak. */
   private def tweakOf(iL: ByteVector): Either[KeyError, ByteVector] =
@@ -167,7 +168,7 @@ final class Bip32Secp256k1(backend: Secp256k1) {
       )
       .flatMap { s =>
         val i = Hmac.sha512(curveKey, s.bytes)
-        keyOf(i.take(32)).map(ExtendedKey(_, i.drop(32)))
+        tweakOf(i.take(32)).flatMap(keyOf).map(ExtendedKey(_, i.drop(32)))
       }
 
   def child(parent: ExtendedKey[Secp256k1Ecdsa], index: ChildIndex): Either[KeyError, ExtendedKey[Secp256k1Ecdsa]] = {
@@ -177,11 +178,14 @@ final class Bip32Secp256k1(backend: Secp256k1) {
     childOf(parent, Hmac.sha512(parent.chainCode, data))
   }
 
-  /** CKDpriv from `I = HMAC-SHA512(...)`: `k' = I_L + k mod n`, chain code `I_R`. */
+  /**
+   * CKDpriv from `I = HMAC-SHA512(...)`: `k' = I_L + k mod n`, chain code `I_R`. With `I_L < n` and a valid parent,
+   * libsecp256k1's addition fails only on a zero sum (`ZeroKey`, its failure the cause).
+   */
   private[keys] def childOf(parent: ExtendedKey[Secp256k1Ecdsa], i: ByteVector): Either[KeyError, ExtendedKey[Secp256k1Ecdsa]] =
     for {
       tweak <- tweakOf(i.take(32))
-      sum   <- backend.tweakAdd(parent.key.bytes, tweak).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)))
+      sum   <- backend.tweakAdd(parent.key.bytes, tweak).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(e)))
       key   <- keyOf(sum)
     } yield ExtendedKey(key, i.drop(32))
 
@@ -194,14 +198,14 @@ final class Bip32Secp256k1(backend: Secp256k1) {
     if (index.hardened) KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired).asLeft
     else ExtendedKey.chainCode(chainCode).flatMap(cc => publicChildOf(key, Hmac.sha512(cc, key.bytes ++ ChildIndex.be32(index))))
 
-  /** CKDpub from `I`: `K' = K + [I_L]G`, chain code `I_R`. */
+  /** CKDpub from `I`: `K' = K + [I_L]G`, chain code `I_R`; libsecp256k1's addition fails only on the identity (`ZeroKey`). */
   private[keys] def publicChildOf(
     key: VerifyingKey[Secp256k1Ecdsa],
     i:   ByteVector
   ): Either[KeyError, (VerifyingKey[Secp256k1Ecdsa], ByteVector)] =
     for {
       tweak <- tweakOf(i.take(32))
-      child <- backend.pubTweakAdd(key.bytes, tweak).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)))
+      child <- backend.pubTweakAdd(key.bytes, tweak).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(e)))
       vk    <- backend.ecdsaCodec.verifyingKey(child).leftMap(e => KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(e)))
     } yield (vk, i.drop(32))
 

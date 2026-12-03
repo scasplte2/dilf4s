@@ -1,6 +1,8 @@
 package xyz.kd5ujc.crypto.signing
 
+import xyz.kd5ujc.core.canonical.WireProjection
 import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
+import xyz.kd5ujc.models.{crypto_errors => wire}
 
 enum CryptoError {
   case InvalidEncoding(subject: CryptoError.Subject, reason: CryptoError.EncodingReason)
@@ -87,7 +89,12 @@ object CryptoError {
 
   enum EncodingReason {
     case Length(expected: Long, actual: Long)
-    case NonCanonicalEcdsa
+
+    /** An ECDSA signature's `r` or `s` outside `[1, n)`. */
+    case EcdsaScalarRange
+
+    /** An ECDSA signature's `s` above `n/2`. */
+    case HighS
     case RistrettoLength(actual: Long)
     case RistrettoElement(cause: DecodeFailure)
     case RistrettoScalar(cause: DecodeFailure)
@@ -97,7 +104,8 @@ object CryptoError {
 
     def message: String = this match {
       case Length(expected, actual)                                      => s"expected $expected bytes, got $actual"
-      case NonCanonicalEcdsa                                             => "r and s must be in range and s must be low (canonical)"
+      case EcdsaScalarRange                                              => "r and s must be in [1, n)"
+      case HighS                                                         => "s must be low (s <= n/2)"
       case RistrettoLength(_) | RistrettoElement(_) | RistrettoScalar(_) => "expected R (non-identity element) || z (canonical scalar)"
       case BlsDecode(_)                                                  => "does not decode"
       case OutsideG2                                                     => "outside G2"
@@ -113,7 +121,10 @@ object CryptoError {
     case CompressedPoint(scheme: Scheme)
     case Decode(scheme: Scheme, cause: DecodeFailure)
     case ScalarDecode(scheme: Scheme, cause: DecodeFailure)
-    case Ed25519Bip32Scalar, BlsSubgroup
+    case Ed25519Bip32Scalar
+
+    /** A BLS verifying key outside G1's order-r subgroup (its identity is `Decode(Bls, Identity)`). */
+    case BlsSubgroup
     case Eip2333SeedLength(actual: Long)
     case Eip2333Index(actual: Long)
     case Recovery(cause: Ecrecover.Error)
@@ -122,18 +133,121 @@ object CryptoError {
       case ScalarRange(Scheme.Bls) => "BLS secret key must be a scalar in [1, r)"
       case ScalarRange(Scheme.Ristretto255) | ScalarDecode(Scheme.Ristretto255, _) =>
         "ristretto255 secret key must be a canonical non-zero scalar"
-      case ScalarRange(scheme)            => s"${scheme.keyLabel} secret key must be a scalar in [1, n)"
-      case InvalidPoint(scheme)           => s"${scheme.keyLabel} verifying key is not a valid point"
-      case CompressedPoint(scheme)        => s"${scheme.keyLabel} verifying key is not a compressed point"
-      case Decode(Scheme.Ristretto255, _) => "ristretto255 verifying key is not a canonical non-identity element"
-      case Decode(Scheme.Bls, _)          => "BLS public key does not decode"
-      case Decode(scheme, _)              => s"${scheme.keyLabel} verifying key is not a valid point"
-      case ScalarDecode(scheme, _)        => s"${scheme.keyLabel} secret key must be a scalar in [1, n)"
-      case Ed25519Bip32Scalar             => "kL must be a multiple of 8 below 2^255"
-      case BlsSubgroup                    => "BLS public key is the identity or outside G1"
-      case Eip2333SeedLength(_)           => "EIP-2333 seeds are at least 32 bytes"
-      case Eip2333Index(_)                => "EIP-2333 indices are 32-bit"
-      case Recovery(cause)                => cause.message
+      case ScalarRange(scheme)                    => s"${scheme.keyLabel} secret key must be a scalar in [1, n)"
+      case InvalidPoint(scheme)                   => s"${scheme.keyLabel} verifying key is not a valid point"
+      case CompressedPoint(scheme)                => s"${scheme.keyLabel} verifying key is not a compressed point"
+      case Decode(scheme, DecodeFailure.Identity) => s"${scheme.keyLabel} verifying key is the identity"
+      case Decode(Scheme.Ristretto255, _)         => "ristretto255 verifying key is not a canonical element"
+      case Decode(Scheme.Bls, _)                  => "BLS public key does not decode"
+      case Decode(scheme, _)                      => s"${scheme.keyLabel} verifying key is not a valid point"
+      case ScalarDecode(scheme, _)                => s"${scheme.keyLabel} secret key must be a scalar in [1, n)"
+      case Ed25519Bip32Scalar                     => "kL must be a multiple of 8 below 2^255"
+      case BlsSubgroup                            => "BLS public key is outside G1"
+      case Eip2333SeedLength(_)                   => "EIP-2333 seeds are at least 32 bytes"
+      case Eip2333Index(_)                        => "EIP-2333 indices are 32-bit"
+      case Recovery(cause)                        => cause.message
     }
   }
+
+  // ------------------------------------------------------------------ wire views (conformance.md section 6)
+
+  /** A scheme as the schema names it. */
+  given WireProjection[Scheme, wire.SigningScheme] = {
+    case Scheme.Ed25519        => wire.SigningScheme.Ed25519
+    case Scheme.Ed25519Bip32   => wire.SigningScheme.Ed25519Bip32
+    case Scheme.Secp256k1Ecdsa => wire.SigningScheme.Secp256k1Ecdsa
+    case Scheme.Bip340         => wire.SigningScheme.Bip340
+    case Scheme.TaggedSchnorr  => wire.SigningScheme.Secp256k1TaggedSchnorr
+    case Scheme.P256           => wire.SigningScheme.P256Ecdsa
+    case Scheme.Ristretto255   => wire.SigningScheme.Ristretto255Schnorr
+    case Scheme.Bls            => wire.SigningScheme.Bls12381Pop
+  }
+
+  private def scheme(s: Scheme): wire.SigningScheme = WireProjection[Scheme, wire.SigningScheme].wire(s)
+
+  /** What refused bytes were read as. */
+  given WireProjection[Subject, wire.CryptoSubject] = {
+    case Subject.SigningKey(s)             => wire.CryptoSubject.SigningKey(scheme(s))
+    case Subject.VerifyingKey(s)           => wire.CryptoSubject.VerifyingKey(scheme(s))
+    case Subject.Signature(s)              => wire.CryptoSubject.Signature(scheme(s))
+    case Subject.Bip340Message             => wire.CryptoSubject.Bip340Message
+    case Subject.Bip340AuxiliaryRandomness => wire.CryptoSubject.Bip340AuxiliaryRandomness
+    case Subject.NonceRandomness           => wire.CryptoSubject.NonceRandomness
+    case Subject.RistrettoSeed             => wire.CryptoSubject.RistrettoSeed
+    case Subject.BlsAggregate              => wire.CryptoSubject.BlsAggregate
+    case Subject.HashToCurveDst            => wire.CryptoSubject.HashToCurveDst
+    case Subject.EcrecoverDigest           => wire.CryptoSubject.EcrecoverDigest
+    case Subject.EcrecoverSignature        => wire.CryptoSubject.EcrecoverSignature
+  }
+
+  /** A backend call: the Throwable it raised stays the native error's cause. */
+  given WireProjection[Operation, wire.CryptoBackendOperation] = {
+    case Operation.SecKeyVerify    => wire.CryptoBackendOperation.Secp256k1SecKeyVerify
+    case Operation.PubkeyParse     => wire.CryptoBackendOperation.Secp256k1PubkeyParse
+    case Operation.Verify          => wire.CryptoBackendOperation.Secp256k1Verify
+    case Operation.PrivKeyTweakAdd => wire.CryptoBackendOperation.Secp256k1PrivKeyTweakAdd
+    case Operation.PubKeyTweakAdd  => wire.CryptoBackendOperation.Secp256k1PubKeyTweakAdd
+    case Operation.SignSchnorr     => wire.CryptoBackendOperation.Secp256k1SignSchnorr
+    case Operation.VerifySchnorr   => wire.CryptoBackendOperation.Secp256k1VerifySchnorr
+    case Operation.BlsSecret       => wire.CryptoBackendOperation.BlsSecretKey
+    case Operation.BlsG1Decode     => wire.CryptoBackendOperation.BlsG1Decode
+    case Operation.BlsG2Decode     => wire.CryptoBackendOperation.BlsG2Decode
+    case Operation.BlsPublicKey    => wire.CryptoBackendOperation.BlsPublicKey
+    case Operation.BlsSign         => wire.CryptoBackendOperation.BlsSign
+    case Operation.BlsVerify       => wire.CryptoBackendOperation.BlsVerify
+    case Operation.BlsAggregate    => wire.CryptoBackendOperation.BlsAggregate
+    case Operation.BlsPairing      => wire.CryptoBackendOperation.BlsPairing
+    case Operation.BlsHashToCurve  => wire.CryptoBackendOperation.BlsHashToCurve
+    case Operation.BlsMaster       => wire.CryptoBackendOperation.BlsMasterKey
+    case Operation.BlsChild        => wire.CryptoBackendOperation.BlsChildKey
+  }
+
+  /**
+   * Why bytes are not their subject, in the spec's terms: a decoder's own refusal (a Throwable, a backend failure) stays
+   * native, and a ristretto255 signature of the wrong length is a width like any other.
+   */
+  given WireProjection[EncodingReason, wire.CryptoEncodingReason] = {
+    case EncodingReason.Length(expected, actual)                 => wire.CryptoEncodingReason.Width(expected, actual)
+    case EncodingReason.EcdsaScalarRange                         => wire.CryptoEncodingReason.ScalarRange
+    case EncodingReason.HighS                                    => wire.CryptoEncodingReason.HighS
+    case EncodingReason.RistrettoLength(actual)                  => wire.CryptoEncodingReason.Width(64, actual)
+    case EncodingReason.RistrettoElement(DecodeFailure.Identity) => wire.CryptoEncodingReason.Identity
+    case EncodingReason.RistrettoElement(_)                      => wire.CryptoEncodingReason.NotAPoint
+    case EncodingReason.RistrettoScalar(_)                       => wire.CryptoEncodingReason.ScalarRange
+    case EncodingReason.BlsDecode(_)                             => wire.CryptoEncodingReason.NotAPoint
+    case EncodingReason.OutsideG2                                => wire.CryptoEncodingReason.OutsideSubgroup
+    case EncodingReason.EmptyAggregate                           => wire.CryptoEncodingReason.EmptyAggregate
+    case EncodingReason.InvalidDst                               => wire.CryptoEncodingReason.InvalidDst
+    case EncodingReason.Recovery(cause)                          => wire.CryptoEncodingReason.Recovery(Ecrecover.Error.view(cause))
+  }
+
+  /** Why a key is not a key, in the spec's terms: a decoder's own refusal stays native. */
+  given WireProjection[KeyReason, wire.CryptoKeyReason] = {
+    case KeyReason.ScalarRange(s)                    => wire.CryptoKeyReason.ScalarRange(scheme(s))
+    case KeyReason.InvalidPoint(s)                   => wire.CryptoKeyReason.NotAPoint(scheme(s))
+    case KeyReason.CompressedPoint(s)                => wire.CryptoKeyReason.NotCompressed(scheme(s))
+    case KeyReason.Decode(s, DecodeFailure.Identity) => wire.CryptoKeyReason.Identity(scheme(s))
+    case KeyReason.Decode(s, _)                      => wire.CryptoKeyReason.NotAPoint(scheme(s))
+    case KeyReason.ScalarDecode(s, _)                => wire.CryptoKeyReason.ScalarRange(scheme(s))
+    case KeyReason.Ed25519Bip32Scalar                => wire.CryptoKeyReason.Ed25519Bip32Scalar
+    case KeyReason.BlsSubgroup                       => wire.CryptoKeyReason.OutsideSubgroup(wire.SigningScheme.Bls12381Pop)
+    case KeyReason.Eip2333SeedLength(actual)         => wire.CryptoKeyReason.Eip2333SeedLength(actual)
+    case KeyReason.Eip2333Index(_)                   => wire.CryptoKeyReason.Eip2333Index
+    case KeyReason.Recovery(cause)                   => wire.CryptoKeyReason.Recovery(Ecrecover.Error.view(cause))
+  }
+
+  /** The error as the schema writes it: what a vector pins (conformance.md section 2). */
+  given WireProjection[CryptoError, wire.CryptoError] = {
+    case InvalidEncoding(subject, reason) =>
+      wire.CryptoError.InvalidEncoding(
+        WireProjection[Subject, wire.CryptoSubject].wire(subject),
+        WireProjection[EncodingReason, wire.CryptoEncodingReason].wire(reason)
+      )
+    case InvalidKey(reason) => wire.CryptoError.InvalidKey(WireProjection[KeyReason, wire.CryptoKeyReason].wire(reason))
+    case BackendFailure(operation, _) =>
+      wire.CryptoError.BackendFailure(WireProjection[Operation, wire.CryptoBackendOperation].wire(operation))
+  }
+
+  /** `e`'s wire view. */
+  def view(e: CryptoError): wire.CryptoError = WireProjection[CryptoError, wire.CryptoError].wire(e)
 }

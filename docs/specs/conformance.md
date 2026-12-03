@@ -239,8 +239,8 @@ refusal kind a spec defines must have a row. The gated families, and where their
 | Family | Error type | Rows |
 |---|---|---|
 | Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v1.json`; the `malformed` sections of `merkle_v1.json` and `trie_v1.json`; the `outcome` of `versioned_trie_v1.json`'s `versionKeys` (`InvalidVersion`, encoding the version and decoding the key alike) and its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex) |
-| signatures and their keys | `CryptoError` | `signing_v1.json`: `keyDecoding` (the kind of each key decoding) and `verification` (the part refused, `verifyingKey` or `signature`, and its kind) |
-| key derivation | `KeyError`, `PathRefusal` | `signing_v1.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation) and `paths` (`InvalidPath`, by refusal) |
+| signatures and their keys | `CryptoError` | `signing_v1.json`: `keyDecoding` (each key decoding's whole error) and `verification` (the part refused, `verifyingKey` or `signature`, and its whole error) |
+| key derivation | `KeyError`, `PathRefusal` | `signing_v1.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation, each whole error) and `paths` (the whole `InvalidPath`: its refusal, and the segment and its digits where the refusal names them) |
 | VRF | `VrfError` | `vrf_v1.json`: `rejections` (verification) and `keyDecoding` (signing keys) |
 | KES | `KesError` | `kes_v1.json`: `refusals` (parameters, generation, loading, evolution, verification) |
 | sigma | `SigmaError` | `sigma_refusals_v1.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v1.json` (whose own verdicts are Ergo's) |
@@ -258,7 +258,7 @@ Each kind of these families has a row, except the kinds below, which no input re
 | trie | `MissingNode`, `InvalidNode` | a store read that finds no node, or an invalid one |
 | Poseidon tree | `OccupiedPosition` | building a tree, not decoding or verifying a proof |
 | Poseidon tree | `Depth`, `DepthMismatch` | building a tree, or verifying at the verifier's depth (`zk.md` §4), not decoding a proof: `jlvm_v1.json`'s `pmt_verify` rows pin both (`{"poseidonMerkle": "Depth"}`, `{"poseidonMerkle": "DepthMismatch"}`) |
-| signatures | `BackendFailure` | a JVM provider's own failure; no SDK has one |
+| signatures | `BackendFailure` | a library's own failure on input it should accept (the reference's JVM providers, Rust's HKDF and ECDSA signing); no input is known to reach it |
 | VRF | `HashToCurveFailed` | no input is known that reaches it (TAI: all 256 counters fail, probability about 2^-256) |
 
 **The gate, in every language.** The reference's `RefusalCoverageSuite` (the verifier families) and
@@ -284,8 +284,9 @@ are native:
 - Scala: the kind enums are generated (`xyz.kd5ujc.models.crypto_errors.KesErrorKind`); each family is a native ADT
   in its package (`xyz.kd5ujc.crypto.kes.KesError`) whose `kind` is the generated one. Its cases hold structured
   reasons in place of the schema's text fields: closed enums for what was refused, sizes, positions and bounds, the
-  BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause.
-  The Java binding renders these reasons to its records' text fields;
+  BN254 refusal a Groth16 check met, and a foreign failure (gnark's, a point decoder's) as its cause. `CryptoError`
+  and `KeyError` (and ecrecover's `Ecrecover.Error`) project onto their generated views, which the vectors hold. The
+  Java binding mirrors the typed ones in its records and renders the rest to text fields;
 - Rust: an enum with a variant per kind, `kind()` returning the kind enum, `Display` and `core::error::Error`
   (`dilf4s_core::generated::crypto_errors`, re-exported by `dilf4s-signing` and `dilf4s-proofs`);
 - TypeScript: a union of readonly object types on `kind` (`models.cryptoErrors`, re-exported by the signing package).
@@ -320,9 +321,10 @@ beside the reference's typed one; its kinds are always written. TypeScript decod
 `IntegerRange`): its SDK builds no larger size, and a larger one from another SDK is refused. Only a vector schema holds
 a family in a wire type (§2), as a record field, an array element or a map value, never as a choice alternative (a
 choice is told apart by its keys: `{ "merkle": errors.merkle-error }`), and only a family with no free text at any
-depth. No crypto kind has a normative field, and no crypto `what` or `reason` holds caller text: the one caller
-text a crypto family names, a BIP-39 phrase separator parsing does not split on, is `InvalidWordList`'s `separator`, a
-preview.
+depth. `crypto-error` and `key-error` hold no text: their rows hold the whole error, so every field is normative
+(`subject` and `reason`; positions, sizes and bounds). No other crypto kind has a normative field, and no crypto `what`
+or `reason` holds caller text: the one caller text a crypto family names, a BIP-39 phrase separator parsing does not
+split on, is `InvalidWordList`'s `separator`, a preview.
 
 **The hash family.** `shared/schemas/hash-errors.cddl` defines `hash-error` the same way, in every language the hash
 API's one error type (Scala `xyz.kd5ujc.core.hash.HashError`, Rust `dilf4s_core::hash::HashError`, TypeScript
@@ -526,7 +528,7 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | Scala canonical `TypeMismatch` from circe (`JsonDecoderRefusal`) | `reason`, `path` | the decoder's expected type name and custom reason, previewed; the refused value by its JSON kind alone; the path's first 16 segments (member names previewed, indices as numbers) and its depth |
 | hash `InvalidDomainTag`, `UnknownAlgorithm` | `tag`, `name` | previewed: the generated field is the SDK's `Preview` (§6) |
 | hash `InvalidHex`, `InvalidLength` | `offset`, `actual` | a position and a size, never the text |
-| key `InvalidWordList` | `separator` | a phrase separator parsing does not split on, previewed; a separator of more than one character by its length alone, in `reason` |
+| key `InvalidWordList` | `separator` | a phrase separator parsing does not split on, previewed; a separator of more than one character by its length alone, in `reason` (`Separator`'s `length`) |
 | versioned trie `StateKeyError` | `key`, `namespace` | the key or namespace, previewed; none for `Empty`, for `TooLong` (refused by its length before it is read) or for `NotUtf8` |
 | JLVM `Malformed` | message | operation names, var paths and binding names, previewed |
 | JLVM warning `AmbiguousPath` | `path` | the path, previewed: long paths sharing a preview are one warning |
@@ -538,7 +540,7 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | trie and versioned-trie `RootMismatch` (wire and text-based SDKs) | `expected` | the trusted root's hex, at the digest's width: a root of any other width is refused first, as the family's malformed kind (trie `Encoding`, versioned-trie `Malformed`; §5, "Decoding order") |
 | Scala Merkle and trie `RootMismatch`, trie `MissingNode` (Scala's versioned-trie `RootMismatch` holds optional bytes, absent as `None`) | `expected`, `computed`, `hash` | bytes, not text: detached digest-width copies (a root a caller passes is checked at its width before it is held), rendered as hex by Scala's diagnostics and the Java adapter. Java's `Trie.check` takes the root as bytes of any width: one of another width is `Encoding`, naming the root, before the proof is decoded |
 | storage `NotFound` (Scala) | `keyBytes`, `prefix` | the key's length, and the hex of at most its first 16 bytes, previewed |
-| signing paths (`signing.md` §3) | message | a segment by its position and, past the digit bound, its length |
+| key `InvalidPath` (`signing.md` §3) | `segment`, `digits` | a segment by its position and, past the digit bound, its number of digits; never its text |
 
 **Foreign decoder refusals.** Scala's native canonical errors retain no foreign value. Where a foreign library's
 refusal would otherwise be kept as a typed cause, circe's `DecodingFailure` is the one exception, projected rather than

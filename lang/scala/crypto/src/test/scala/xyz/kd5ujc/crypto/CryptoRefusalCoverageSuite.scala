@@ -81,11 +81,13 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
     }
   }
 
+  /** The refusals of the `paths` rows: each is a whole `InvalidPath`. */
   private val pathRows = signingRows.map(
     _.paths
       .flatMap(_.result match {
-        case r: PathRefusal         => Some(r)
-        case _: signing.PathIndices => None
+        case signing.KeyRefusalError(e: xyz.kd5ujc.models.crypto_errors.KeyError.InvalidPath) => Some(e.refusal)
+        case signing.KeyRefusalError(_)                                                       => None
+        case _: signing.PathIndices                                                           => None
       })
       .toSet
   )
@@ -99,10 +101,10 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       Map(CryptoErrorKind.BackendFailure -> "a JVM provider's own failure"),
       signingRows.map { s =>
         (s.keyDecoding.flatMap(_.result match {
-          case k: CryptoErrorKind                 => Some(k)
+          case signing.CryptoRefusal(e)           => Some(e.kind)
           case signing.KeyDecodingResult.Accepted => None
         }) ++ s.verification.flatMap(_.result match {
-          case signing.VerificationRefusal(_, k)                                     => Some(k)
+          case signing.VerificationRefusal(_, e)                                     => Some(e.kind)
           case signing.VerificationResult.Valid | signing.VerificationResult.Invalid => None
         })).toSet
       }
@@ -113,7 +115,9 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       _.wire,
       kinds[KeyError],
       Map.empty,
-      (signingRows, pathRows).mapN((s, paths) => s.keyRefusals.map(_.kind).toSet ++ Option.when(paths.nonEmpty)(KeyErrorKind.InvalidPath))
+      (signingRows, pathRows).mapN((s, paths) =>
+        s.keyRefusals.map(_.error.kind).toSet ++ Option.when(paths.nonEmpty)(KeyErrorKind.InvalidPath)
+      )
     ),
     Family[PathRefusal]("paths", PathRefusal.values.toList, _.wire, PathRefusal.values.toList.map(_.wire), Map.empty, pathRows),
     Family[VrfErrorKind](

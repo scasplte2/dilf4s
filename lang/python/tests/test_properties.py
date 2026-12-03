@@ -28,7 +28,7 @@ from dilf4s.core import (
     json_parse,
     json_render,
 )
-from dilf4s.errors import canonical
+from dilf4s.errors import canonical, crypto_encoding_reason, word_list_reason
 from dilf4s.errors import groth16 as groth16_errors
 from dilf4s.errors import key as key_errors
 from dilf4s.errors import poseidon as poseidon_errors
@@ -483,9 +483,7 @@ def test_a_proofs_position_is_refused_against_its_depth_before_any_sibling_is_re
 
 def test_a_word_list_of_another_count_is_refused_by_rust_from_its_count_alone() -> None:
     def count_refusal(n: int) -> key_errors.InvalidWordList:
-        return key_errors.InvalidWordList(
-            reason=f"expected 2048 distinct words without separators, got {n}", separator=None
-        )
+        return key_errors.InvalidWordList(reason=word_list_reason.Count(actual=n), separator=None)
 
     assert signing.WordList.of(untyped([1] * 5)) == Err(count_refusal(5)), "the words are not read"
     assert signing.WordList.of(["x" * 10**6] * 10**6) == Err(count_refusal(10**6)), "nor copied"
@@ -616,25 +614,25 @@ def test_a_refusal_of_a_large_argument_allocates_nothing_in_proportion_to_it() -
     assert run.stdout.splitlines() == [
         "a connective has at most 255 children",
         "a proposition has at most 4096 leaves",
-        "expected 2048 distinct words without separators, got 2000000",
+        repr(word_list_reason.Count(actual=2_000_000)),
         "expected 5 public inputs, got 2000000",
         "a connective has at most 255 children",
-        "the separator is not one phrases are split on",
-        "expected 2048 distinct words without separators, got 2048 (1 distinct)",
+        repr(word_list_reason.Separator(length=None)),
+        repr(word_list_reason.InvalidWords()),
         "a digest is 32 bytes, got 1000000",
         "a G1 point must be 64 bytes, got 1000000",
         "a digest is 32 bytes, got 1000000",
         "InvalidExpansion",
-        "expected 96 bytes, got 5",
+        repr(crypto_encoding_reason.Width(expected=96, actual=5)),
         "UnexpectedEnd",
         "expected None, a bool, an int, a Fraction, a str, bytes, a list, a tuple, a dict or a Value",
         "DepthExceeded",
         "DepthExceeded",
         "<root>: expected map, got null",
-        "expected 96 bytes, got 0",
-        "expected 96 bytes, got 0",
+        repr(crypto_encoding_reason.Width(expected=96, actual=0)),
+        repr(crypto_encoding_reason.Width(expected=96, actual=0)),
         "the key's alpha is the identity",
-        "expected 32 bytes, got 12582912",
+        repr(crypto_encoding_reason.Width(expected=32, actual=12582912)),
         "a digest is 32 bytes, got 16777216",
     ]
 

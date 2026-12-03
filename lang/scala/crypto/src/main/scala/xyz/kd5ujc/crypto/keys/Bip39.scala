@@ -54,7 +54,10 @@ object WordList {
     def refused(reason: KeyError.WordListReason): KeyError = KeyError.InvalidWordList(language, reason)
     for {
       _ <- Either.cond(words.size == 2048, (), refused(KeyError.WordListReason.Count(words.size)))
-      _ <- Either.cond(words.forall(Unicode15.assignedText), (), refused(KeyError.WordListReason.UnassignedCodePoint))
+      _ <- words.indexWhere(w => !Unicode15.assignedText(w)) match {
+        case -1   => ().asRight
+        case word => refused(KeyError.WordListReason.UnassignedCodePoint(word)).asLeft
+      }
       normalised = words.map(Bip39.nfkd)
       _ <- Either.cond(
         normalised.distinct.size == 2048 && normalised.forall(w => w.nonEmpty && !w.exists(Bip39.isSeparator)),
@@ -142,7 +145,9 @@ object Bip39 {
         (),
         KeyError.InvalidMnemonic(KeyError.MnemonicReason.WordCount(tokens.size))
       )
-      indices <- tokens.traverse(w => words.indexOf(w).toRight(KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnknownWord)))
+      indices <- tokens.zipWithIndex.traverse {
+        case (w, at) => words.indexOf(w).toRight(KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnknownWord(at)))
+      }
       bits = indices.foldLeft(BitVector.empty)((acc, i) => acc ++ BitVector.fromInt(i, 11))
       checksumBits = tokens.size * 11 / 33
       entropy = bits.dropRight(checksumBits.toLong).bytes

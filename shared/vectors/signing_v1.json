@@ -671,7 +671,13 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -682,7 +688,13 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -693,7 +705,13 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -704,7 +722,18 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -715,7 +744,18 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -726,7 +766,18 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a407",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -737,7 +788,18 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a4",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -748,7 +810,18 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a4",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -759,7 +832,18 @@
       "signature" : "cc46d62d3754f41754b27b6ea2cb2c272bafa7a5a1f6062bd060f414e50caaeac2da66ad39cef4424a90236ea907b7d8057e3443dc5abfc9986967ee7213a4",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "Ed25519"
+          }
+        }
       }
     },
     {
@@ -5634,7 +5718,16 @@
       "signature" : "4a05e96304c4da94ed91d8232b1caeba1b42721d7e5240ab4b4e77ee9d11d78e8bec346a02f3f7d163aceb4384fcbd5ed7d5465bb2a4077fbedce8815fe005e4",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "HighS"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5645,7 +5738,16 @@
       "signature" : "00000000000000000000000000000000000000000000000000000000000000007413cb94fd0c082f9c5314bc7b0342a0e511b451f473970534dce2419c831f6d",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "ScalarRange"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5656,7 +5758,16 @@
       "signature" : "4a05e96304c4da94ed91d8232b1caeba1b42721d7e5240ab4b4e77ee9d11d78e0000000000000000000000000000000000000000000000000000000000000000",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "ScalarRange"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5667,7 +5778,16 @@
       "signature" : "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc6325517413cb94fd0c082f9c5314bc7b0342a0e511b451f473970534dce2419c831f6d",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "ScalarRange"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5678,7 +5798,13 @@
       "signature" : "4a05e96304c4da94ed91d8232b1caeba1b42721d7e5240ab4b4e77ee9d11d78e7413cb94fd0c082f9c5314bc7b0342a0e511b451f473970534dce2419c831f6d",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5689,7 +5815,13 @@
       "signature" : "4a05e96304c4da94ed91d8232b1caeba1b42721d7e5240ab4b4e77ee9d11d78e7413cb94fd0c082f9c5314bc7b0342a0e511b451f473970534dce2419c831f6d",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5700,7 +5832,18 @@
       "signature" : "4a05e96304c4da94ed91d8232b1caeba1b42721d7e5240ab4b4e77ee9d11d78e7413cb94fd0c082f9c5314bc7b0342a0e511b451f473970534dce2419c831f6d",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 65,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5711,7 +5854,18 @@
       "signature" : "4a05e96304c4da94ed91d8232b1caeba1b42721d7e5240ab4b4e77ee9d11d78e7413cb94fd0c082f9c5314bc7b0342a0e511b451f473970534dce2419c831f",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5738,7 +5892,16 @@
       "signature" : "5f34abcb03415a546d0e73c127ca3416cd8419ae4a3bf5c2df03218fe786eef4fe00db8f4f4af69069a86452f3ae30e99e2d4bd2d5ffb2f7877f65b8af48f41b",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "HighS"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5749,7 +5912,16 @@
       "signature" : "000000000000000000000000000000000000000000000000000000000000000001ff2470b0b5096f96579bad0c51cf151c819113d948ed443852f8d420ed4d26",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "ScalarRange"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5760,7 +5932,16 @@
       "signature" : "5f34abcb03415a546d0e73c127ca3416cd8419ae4a3bf5c2df03218fe786eef40000000000000000000000000000000000000000000000000000000000000000",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "ScalarRange"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5771,7 +5952,16 @@
       "signature" : "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd036414101ff2470b0b5096f96579bad0c51cf151c819113d948ed443852f8d420ed4d26",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "ScalarRange"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5782,7 +5972,13 @@
       "signature" : "5f34abcb03415a546d0e73c127ca3416cd8419ae4a3bf5c2df03218fe786eef401ff2470b0b5096f96579bad0c51cf151c819113d948ed443852f8d420ed4d26",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5793,7 +5989,13 @@
       "signature" : "5f34abcb03415a546d0e73c127ca3416cd8419ae4a3bf5c2df03218fe786eef401ff2470b0b5096f96579bad0c51cf151c819113d948ed443852f8d420ed4d26",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5804,7 +6006,18 @@
       "signature" : "5f34abcb03415a546d0e73c127ca3416cd8419ae4a3bf5c2df03218fe786eef401ff2470b0b5096f96579bad0c51cf151c819113d948ed443852f8d420ed4d26",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 65,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5815,7 +6028,18 @@
       "signature" : "5f34abcb03415a546d0e73c127ca3416cd8419ae4a3bf5c2df03218fe786eef401ff2470b0b5096f96579bad0c51cf151c819113d948ed443852f8d420ed4d",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
       }
     },
     {
@@ -5866,7 +6090,13 @@
       "signature" : "bc1e36a75bbd52fa15f1e721a6a36310a85c3fd9f73bb2b6d80c4d44edf7d5e8cc3c081d832efcb1b67aedd0141da9c68b608c616a6f2644b46ea0a0bcf35299",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "BIP-340"
+          }
+        }
       }
     },
     {
@@ -5877,7 +6107,18 @@
       "signature" : "bc1e36a75bbd52fa15f1e721a6a36310a85c3fd9f73bb2b6d80c4d44edf7d5e8cc3c081d832efcb1b67aedd0141da9c68b608c616a6f2644b46ea0a0bcf352",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "BIP-340"
+          }
+        }
       }
     },
     {
@@ -5944,7 +6185,13 @@
       "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bd8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f40a",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "Identity",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
       }
     },
     {
@@ -5955,7 +6202,13 @@
       "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bd8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f40a",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
       }
     },
     {
@@ -5966,7 +6219,16 @@
       "signature" : "0000000000000000000000000000000000000000000000000000000000000000d8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f40a",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "Identity"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
       }
     },
     {
@@ -5977,7 +6239,16 @@
       "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bc57e58bdc3cc71e01f161ad244c62e5793180e58f46697e2c9755ea715c7f41a",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "ScalarRange"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
       }
     },
     {
@@ -5988,7 +6259,18 @@
       "signature" : "748e4eab887b5db916991ac66139be09d4b1807bb0fb0354316e6a4d6101965bd8aa6260a9695f884979222f66cc4f4293180e58f46697e2c9755ea715c7f4",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
       }
     },
     {
@@ -6039,7 +6321,13 @@
       "signature" : "8aa7045c01536c9a17aeb42fcebb2e77c64317a930d180ac501c12587c8229fd0ba5cf392328f0fe0fd347e6013da7480457006f3ba2f8988dacad37493cb527658e5d0ca11f4cf5fc610b177df2eafda790aefa8c435726a960a0c7f56cab4b",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "Identity",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
       }
     },
     {
@@ -6050,7 +6338,13 @@
       "signature" : "8aa7045c01536c9a17aeb42fcebb2e77c64317a930d180ac501c12587c8229fd0ba5cf392328f0fe0fd347e6013da7480457006f3ba2f8988dacad37493cb527658e5d0ca11f4cf5fc610b177df2eafda790aefa8c435726a960a0c7f56cab4b",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
       }
     },
     {
@@ -6061,7 +6355,16 @@
       "signature" : "0aa7045c01536c9a17aeb42fcebb2e77c64317a930d180ac501c12587c8229fd0ba5cf392328f0fe0fd347e6013da7480457006f3ba2f8988dacad37493cb527658e5d0ca11f4cf5fc610b177df2eafda790aefa8c435726a960a0c7f56cab4b",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "kind" : "NotAPoint"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
       }
     },
     {
@@ -6072,7 +6375,13 @@
       "signature" : "8aa7045c01536c9a17aeb42fcebb2e77c64317a930d180ac501c12587c8229fd0ba5cf392328f0fe0fd347e6013da7480457006f3ba2f8988dacad37493cb527658e5d0ca11f4cf5fc610b177df2eafda790aefa8c435726a960a0c7f56cab4b",
       "result" : {
         "part" : "verifyingKey",
-        "kind" : "InvalidKey"
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
       }
     },
     {
@@ -6083,7 +6392,18 @@
       "signature" : "8aa7045c01536c9a17aeb42fcebb2e77c64317a930d180ac501c12587c8229fd0ba5cf392328f0fe0fd347e6013da7480457006f3ba2f8988dacad37493cb527658e5d0ca11f4cf5fc610b177df2eafda790aefa8c435726a960a0c7f56cab",
       "result" : {
         "part" : "signature",
-        "kind" : "InvalidEncoding"
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 95,
+            "expected" : 96,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "Signature",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
       }
     }
   ],
@@ -6100,21 +6420,60 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "Ed25519"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "Ed25519"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "Ed25519"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519",
@@ -6128,21 +6487,55 @@
       "name" : "short",
       "part" : "verifyingKey",
       "bytes" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "Ed25519"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519",
       "name" : "long",
       "part" : "verifyingKey",
       "bytes" : "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b800",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "Ed25519"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519",
       "name" : "not-a-point",
       "part" : "verifyingKey",
       "bytes" : "0200000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "Ed25519"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519-BIP32",
@@ -6156,35 +6549,88 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "c06a3f6b48d90f0517dbf244da40cc25feaebc91bee5b92e2d9301db51520f45b3469692e2bc05cf27f7e4b749581b3719a37dc3045d69da8c0d826c88b80f",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 63,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "Ed25519-BIP32"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519-BIP32",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "c06a3f6b48d90f0517dbf244da40cc25feaebc91bee5b92e2d9301db51520f45b3469692e2bc05cf27f7e4b749581b3719a37dc3045d69da8c0d826c88b80f5700",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 65,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "Ed25519-BIP32"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519-BIP32",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 64,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "Ed25519-BIP32"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519-BIP32",
       "name" : "kl-not-multiple-of-8",
       "part" : "signingKey",
       "bytes" : "c16a3f6b48d90f0517dbf244da40cc25feaebc91bee5b92e2d9301db51520f45b3469692e2bc05cf27f7e4b749581b3719a37dc3045d69da8c0d826c88b80f57",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "Ed25519Bip32Scalar"
+          }
+        }
+      }
     },
     {
       "scheme" : "Ed25519-BIP32",
       "name" : "kl-top-bit",
       "part" : "signingKey",
       "bytes" : "c06a3f6b48d90f0517dbf244da40cc25feaebc91bee5b92e2d9301db51520fc5b3469692e2bc05cf27f7e4b749581b3719a37dc3045d69da8c0d826c88b80f57",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "Ed25519Bip32Scalar"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
@@ -6198,42 +6644,105 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "zero",
       "part" : "signingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "n",
       "part" : "signingKey",
       "bytes" : "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "above-n",
       "part" : "signingKey",
       "bytes" : "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632552",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
@@ -6247,91 +6756,210 @@
       "name" : "short",
       "part" : "verifyingKey",
       "bytes" : "027a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 32,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "long",
       "part" : "verifyingKey",
       "bytes" : "027a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b200",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 34,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "off-curve",
       "part" : "verifyingKey",
       "bytes" : "020000000000000000000000000000000000000000000000000000000000000001",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "x-is-p",
       "part" : "verifyingKey",
       "bytes" : "02ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-00",
       "part" : "verifyingKey",
       "bytes" : "007a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-01",
       "part" : "verifyingKey",
       "bytes" : "017a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-04",
       "part" : "verifyingKey",
       "bytes" : "047a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-05",
       "part" : "verifyingKey",
       "bytes" : "057a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-06",
       "part" : "verifyingKey",
       "bytes" : "067a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-07",
       "part" : "verifyingKey",
       "bytes" : "077a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-82",
       "part" : "verifyingKey",
       "bytes" : "827a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "tag-ff",
       "part" : "verifyingKey",
       "bytes" : "ff7a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
       "name" : "uncompressed",
       "part" : "verifyingKey",
       "bytes" : "047a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2a8ca25580f2626fe579062ff1b99ff91c24a0da06fb32b5be20148c9249f5650",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 65,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "P-256-ECDSA",
@@ -6359,42 +6987,105 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "zero",
       "part" : "signingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "n",
       "part" : "signingKey",
       "bytes" : "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "above-n",
       "part" : "signingKey",
       "bytes" : "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364142",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
@@ -6408,91 +7099,210 @@
       "name" : "short",
       "part" : "verifyingKey",
       "bytes" : "036d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 32,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "long",
       "part" : "verifyingKey",
       "bytes" : "036d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e200",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 34,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "off-curve",
       "part" : "verifyingKey",
       "bytes" : "020000000000000000000000000000000000000000000000000000000000000005",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "x-is-p",
       "part" : "verifyingKey",
       "bytes" : "02fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-00",
       "part" : "verifyingKey",
       "bytes" : "006d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-01",
       "part" : "verifyingKey",
       "bytes" : "016d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-04",
       "part" : "verifyingKey",
       "bytes" : "046d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-05",
       "part" : "verifyingKey",
       "bytes" : "056d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-06",
       "part" : "verifyingKey",
       "bytes" : "066d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-07",
       "part" : "verifyingKey",
       "bytes" : "076d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-82",
       "part" : "verifyingKey",
       "bytes" : "826d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "tag-ff",
       "part" : "verifyingKey",
       "bytes" : "ff6d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-ECDSA",
       "name" : "uncompressed",
       "part" : "verifyingKey",
       "bytes" : "046d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2487e6222a6664e079c8edf7518defd562dbeda1e7593dfd7f0be285880a24dab",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 65,
+            "expected" : 33,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
@@ -6506,35 +7316,90 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
       "name" : "zero",
       "part" : "signingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
       "name" : "n",
       "part" : "signingKey",
       "bytes" : "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
@@ -6548,28 +7413,70 @@
       "name" : "short",
       "part" : "verifyingKey",
       "bytes" : "6d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
       "name" : "long",
       "part" : "verifyingKey",
       "bytes" : "6d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e200",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
       "name" : "off-curve",
       "part" : "verifyingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000005",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "BIP-340",
       "name" : "x-is-p",
       "part" : "verifyingKey",
       "bytes" : "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "BIP-340"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
@@ -6583,35 +7490,90 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
       "name" : "zero",
       "part" : "signingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
       "name" : "n",
       "part" : "signingKey",
       "bytes" : "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
@@ -6625,28 +7587,70 @@
       "name" : "short",
       "part" : "verifyingKey",
       "bytes" : "6d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
       "name" : "long",
       "part" : "verifyingKey",
       "bytes" : "6d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e200",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
       "name" : "off-curve",
       "part" : "verifyingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000005",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "secp256k1-tagged-Schnorr",
       "name" : "x-is-p",
       "part" : "verifyingKey",
       "bytes" : "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "secp256k1-tagged-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
@@ -6660,35 +7664,90 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "6ee2c0c33a62b1bd39f88528fb2daecbc8d54d69a31cbb32da758ac25a55a4",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "6ee2c0c33a62b1bd39f88528fb2daecbc8d54d69a31cbb32da758ac25a55a40f00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "zero",
       "part" : "signingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "l",
       "part" : "signingKey",
       "bytes" : "edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
@@ -6702,28 +7761,70 @@
       "name" : "short",
       "part" : "verifyingKey",
       "bytes" : "d64a13d307f563cb51b994c7942248e036113983b9666cd52e4ab8b92fd58a",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "long",
       "part" : "verifyingKey",
       "bytes" : "d64a13d307f563cb51b994c7942248e036113983b9666cd52e4ab8b92fd58a7b00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "identity",
       "part" : "verifyingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "Identity",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "ristretto255-Schnorr",
       "name" : "non-canonical",
       "part" : "verifyingKey",
       "bytes" : "0100000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "ristretto255-Schnorr"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
@@ -6737,35 +7838,90 @@
       "name" : "short",
       "part" : "signingKey",
       "bytes" : "23360db7e337b0a32b264e06bc11c1b474d16f55665373de1ce93cf15ddb34",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 31,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "long",
       "part" : "signingKey",
       "bytes" : "23360db7e337b0a32b264e06bc11c1b474d16f55665373de1ce93cf15ddb345600",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 33,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "empty",
       "part" : "signingKey",
       "bytes" : "",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 0,
+            "expected" : 32,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "SigningKey",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "zero",
       "part" : "signingKey",
       "bytes" : "0000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "r",
       "part" : "signingKey",
       "bytes" : "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "ScalarRange",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
@@ -6779,35 +7935,85 @@
       "name" : "short",
       "part" : "verifyingKey",
       "bytes" : "9112a0386a2340714ba0c6d2df235377a8679c3899d03e6ef04dba7a50ef49e5a1dc93105e9374e93ed301b63487e1",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 47,
+            "expected" : 48,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "long",
       "part" : "verifyingKey",
       "bytes" : "9112a0386a2340714ba0c6d2df235377a8679c3899d03e6ef04dba7a50ef49e5a1dc93105e9374e93ed301b63487e17c00",
-      "result" : "InvalidEncoding"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidEncoding",
+          "reason" : {
+            "actual" : 49,
+            "expected" : 48,
+            "kind" : "Width"
+          },
+          "subject" : {
+            "kind" : "VerifyingKey",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "identity",
       "part" : "verifyingKey",
       "bytes" : "c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "Identity",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "uncompressed-flag",
       "part" : "verifyingKey",
       "bytes" : "1112a0386a2340714ba0c6d2df235377a8679c3899d03e6ef04dba7a50ef49e5a1dc93105e9374e93ed301b63487e17c",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     },
     {
       "scheme" : "BLS12-381-PoP",
       "name" : "off-curve",
       "part" : "verifyingKey",
       "bytes" : "800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-      "result" : "InvalidKey"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
+            "scheme" : "BLS12-381-PoP"
+          }
+        }
+      }
     }
   ],
   "paths" : [
@@ -6857,127 +8063,308 @@
     },
     {
       "path" : "m/007",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/00000000000000000000001'",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/2147483648",
-      "result" : "outOfRange"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "outOfRange",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/4294967296",
-      "result" : "outOfRange"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "outOfRange",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/99999999999999999999",
-      "result" : "tooManyDigits"
+      "result" : {
+        "error" : {
+          "digits" : 20,
+          "kind" : "InvalidPath",
+          "refusal" : "tooManyDigits",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/0H",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "M/0",
-      "result" : "missingMaster"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "missingMaster"
+        }
+      }
     },
     {
       "path" : "",
-      "result" : "missingMaster"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "missingMaster"
+        }
+      }
     },
     {
       "path" : "m/",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m//1",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1/",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 1
+        }
+      }
     },
     {
       "path" : " m/1",
-      "result" : "missingMaster"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "missingMaster"
+        }
+      }
     },
     {
       "path" : "m/1 ",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/ 1",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1\n",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/+5",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/-0",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/-1",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/١",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/１",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/'",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/h",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1''",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1h'",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/0x1",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1e3",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1.0",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1_0",
-      "result" : "malformed"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "malformed",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "44'/0",
-      "result" : "missingMaster"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "missingMaster"
+        }
+      }
     },
     {
       "path" : "/m/0",
-      "result" : "missingMaster"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "missingMaster"
+        }
+      }
     },
     {
       "path" : "m\\0",
-      "result" : "missingMaster"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "missingMaster"
+        }
+      }
     },
     {
       "path" : "m/2147483647",
@@ -7006,47 +8393,116 @@
     },
     {
       "path" : "m/02147483647'",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/00",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/000'",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1/01h",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 1
+        }
+      }
     },
     {
       "path" : "m/4294967295",
-      "result" : "outOfRange"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "outOfRange",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/9999999999",
-      "result" : "outOfRange"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "outOfRange",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/10000000000",
-      "result" : "tooManyDigits"
+      "result" : {
+        "error" : {
+          "digits" : 11,
+          "kind" : "InvalidPath",
+          "refusal" : "tooManyDigits",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/0/12345678901'",
-      "result" : "tooManyDigits"
+      "result" : {
+        "error" : {
+          "digits" : 11,
+          "kind" : "InvalidPath",
+          "refusal" : "tooManyDigits",
+          "segment" : 1
+        }
+      }
     },
     {
       "path" : "m/00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001'",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012345678901",
-      "result" : "leadingZero"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "leadingZero",
+          "segment" : 0
+        }
+      }
     },
     {
       "path" : "m/1/9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
-      "result" : "tooManyDigits"
+      "result" : {
+        "error" : {
+          "digits" : 4096,
+          "kind" : "InvalidPath",
+          "refusal" : "tooManyDigits",
+          "segment" : 1
+        }
+      }
     },
     {
       "path" : "m/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0",
@@ -7574,11 +9030,21 @@
     },
     {
       "path" : "m/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0",
-      "result" : "tooDeep"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "tooDeep"
+        }
+      }
     },
     {
       "path" : "m/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/x",
-      "result" : "tooDeep"
+      "result" : {
+        "error" : {
+          "kind" : "InvalidPath",
+          "refusal" : "tooDeep"
+        }
+      }
     }
   ],
   "keyRefusals" : [
@@ -7586,87 +9052,150 @@
       "name" : "empty",
       "check" : "bip39-entropy",
       "entropy" : "",
-      "kind" : "InvalidEntropy"
+      "error" : {
+        "actual" : 0,
+        "kind" : "InvalidEntropy"
+      }
     },
     {
       "name" : "15-bytes",
       "check" : "bip39-entropy",
       "entropy" : "000102030405060708090a0b0c0d0e",
-      "kind" : "InvalidEntropy"
+      "error" : {
+        "actual" : 15,
+        "kind" : "InvalidEntropy"
+      }
     },
     {
       "name" : "17-bytes",
       "check" : "bip39-entropy",
       "entropy" : "000102030405060708090a0b0c0d0e0f10",
-      "kind" : "InvalidEntropy"
+      "error" : {
+        "actual" : 17,
+        "kind" : "InvalidEntropy"
+      }
     },
     {
       "name" : "36-bytes",
       "check" : "bip39-entropy",
       "entropy" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00010203",
-      "kind" : "InvalidEntropy"
+      "error" : {
+        "actual" : 36,
+        "kind" : "InvalidEntropy"
+      }
     },
     {
       "name" : "11-words",
       "check" : "bip39-phrase",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "actual" : 11,
+          "kind" : "WordCount"
+        }
+      }
     },
     {
       "name" : "checksum",
       "check" : "bip39-phrase",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "kind" : "Checksum"
+        }
+      }
     },
     {
       "name" : "unknown-word",
       "check" : "bip39-phrase",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon dilf4s",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "kind" : "UnknownWord",
+          "word" : 11
+        }
+      }
     },
     {
       "name" : "empty",
       "check" : "bip39-phrase",
       "phrase" : "",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "actual" : 0,
+          "kind" : "WordCount"
+        }
+      }
     },
     {
       "name" : "unassigned-code-point",
       "check" : "bip39-phrase",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about 𜳖",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "kind" : "UnassignedCodePoint"
+        }
+      }
     },
     {
       "name" : "noncharacter",
       "check" : "bip39-phrase",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about﷐",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "kind" : "UnassignedCodePoint"
+        }
+      }
     },
     {
       "name" : "leading-nul",
       "check" : "bip39-phrase",
       "phrase" : "\u0000abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "kind" : "UnknownWord",
+          "word" : 0
+        }
+      }
     },
     {
       "name" : "trailing-nul",
       "check" : "bip39-phrase",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about\u0000",
-      "kind" : "InvalidMnemonic"
+      "error" : {
+        "kind" : "InvalidMnemonic",
+        "reason" : {
+          "kind" : "UnknownWord",
+          "word" : 11
+        }
+      }
     },
     {
       "name" : "unassigned-code-point",
       "check" : "bip39-seed",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
       "passphrase" : "dilf4s𜳖",
-      "kind" : "InvalidPassphrase"
+      "error" : {
+        "kind" : "InvalidPassphrase",
+        "reason" : "unassignedCodePoint"
+      }
     },
     {
       "name" : "noncharacter",
       "check" : "bip39-seed",
       "phrase" : "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
       "passphrase" : "dilf4s﷐",
-      "kind" : "InvalidPassphrase"
+      "error" : {
+        "kind" : "InvalidPassphrase",
+        "reason" : "unassignedCodePoint"
+      }
     },
     {
       "name" : "two-words",
@@ -7675,7 +9204,13 @@
         "abandon",
         "ability"
       ],
-      "kind" : "InvalidWordList"
+      "error" : {
+        "kind" : "InvalidWordList",
+        "reason" : {
+          "actual" : 2,
+          "kind" : "Count"
+        }
+      }
     },
     {
       "name" : "unassigned-code-point",
@@ -9730,42 +11265,77 @@
         "zone",
         "zoo"
       ],
-      "kind" : "InvalidWordList"
+      "error" : {
+        "kind" : "InvalidWordList",
+        "reason" : {
+          "kind" : "UnassignedCodePoint",
+          "word" : 0
+        }
+      }
     },
     {
       "name" : "soft-index",
       "check" : "slip10",
       "seed" : "0a6d060f6242aece4b074e48e7d8166f792a9b2bb7b295fa5ac289eda7647290c3d80e7436d6e9e34e72769c06f6582192d0b57ae4a97e9e24c8972a770a57d9",
       "path" : "m/0",
-      "kind" : "InvalidDerivation"
+      "error" : {
+        "kind" : "InvalidDerivation",
+        "reason" : {
+          "kind" : "HardenedOnly"
+        }
+      }
     },
     {
       "name" : "15-byte-seed",
       "check" : "slip10",
       "seed" : "000102030405060708090a0b0c0d0e",
       "path" : "m",
-      "kind" : "InvalidDerivation"
+      "error" : {
+        "kind" : "InvalidDerivation",
+        "reason" : {
+          "actual" : 15,
+          "kind" : "SeedLength"
+        }
+      }
     },
     {
       "name" : "65-byte-seed",
       "check" : "slip10",
       "seed" : "0a6d060f6242aece4b074e48e7d8166f792a9b2bb7b295fa5ac289eda7647290c3d80e7436d6e9e34e72769c06f6582192d0b57ae4a97e9e24c8972a770a57d900",
       "path" : "m",
-      "kind" : "InvalidDerivation"
+      "error" : {
+        "kind" : "InvalidDerivation",
+        "reason" : {
+          "actual" : 65,
+          "kind" : "SeedLength"
+        }
+      }
     },
     {
       "name" : "15-byte-seed",
       "check" : "bip32",
       "seed" : "000102030405060708090a0b0c0d0e",
       "path" : "m",
-      "kind" : "InvalidDerivation"
+      "error" : {
+        "kind" : "InvalidDerivation",
+        "reason" : {
+          "actual" : 15,
+          "kind" : "SeedLength"
+        }
+      }
     },
     {
       "name" : "65-byte-seed",
       "check" : "bip32",
       "seed" : "0a6d060f6242aece4b074e48e7d8166f792a9b2bb7b295fa5ac289eda7647290c3d80e7436d6e9e34e72769c06f6582192d0b57ae4a97e9e24c8972a770a57d900",
       "path" : "m",
-      "kind" : "InvalidDerivation"
+      "error" : {
+        "kind" : "InvalidDerivation",
+        "reason" : {
+          "actual" : 65,
+          "kind" : "SeedLength"
+        }
+      }
     },
     {
       "name" : "hardened",
@@ -9773,7 +11343,12 @@
       "verifyingKey" : "03371a60bf759652c61ba2f2a381c2ad7cbde457490213a5cf1671c1625f053442",
       "chainCode" : "d9f36b43a389074c955807a5d93d0db68fd4ce1abeef9c6d57554960505f3437",
       "path" : "m/0'",
-      "kind" : "InvalidDerivation"
+      "error" : {
+        "kind" : "InvalidDerivation",
+        "reason" : {
+          "kind" : "PrivateKeyRequired"
+        }
+      }
     },
     {
       "name" : "hardened",
@@ -9781,7 +11356,12 @@
       "verifyingKey" : "4c32058b53e4df920ac3b50f0859d7d8a4f5c92e92c65d1075f1d8a9a0e07b25",
       "chainCode" : "91db495d11691045874102cbf1bb9f6c9c868ebfa5ce6d3056d976175b0064d4",
       "path" : "m/0'",
-      "kind" : "InvalidDerivation"
+      "error" : {
+        "kind" : "InvalidDerivation",
+        "reason" : {
+          "kind" : "PrivateKeyRequired"
+        }
+      }
     }
   ]
 }

@@ -1,5 +1,9 @@
 package xyz.kd5ujc.crypto
 
+import cats.syntax.either._
+
+import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
+import xyz.kd5ujc.core.canonical.{Canonical, CanonicalError, CanonicalJson}
 import xyz.kd5ujc.crypto.kes.KesError
 import xyz.kd5ujc.crypto.keys.KeyError
 import xyz.kd5ujc.crypto.signing.CryptoError
@@ -7,6 +11,7 @@ import xyz.kd5ujc.crypto.vrf.VrfError
 import xyz.kd5ujc.crypto.zk.{Groth16Error, ZkError}
 import xyz.kd5ujc.models.kes_vectors.{KesCheck, KesConstruction, KesOutcome}
 
+import io.circe.{Json, ParsingFailure}
 import scodec.bits.ByteVector
 
 final case class CryptoFixtureFailure(error: CryptoError | KeyError | VrfError | KesError | ZkError | Groth16Error)
@@ -52,6 +57,9 @@ private[crypto] enum FixtureInvariant {
     expected: Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal],
     actual:   Either[xyz.kd5ujc.crypto.sigma.SigmaError, xyz.kd5ujc.models.sigma_refusal_vectors.SigmaOutcome.Literal]
   )
+  case WireEncoding(error: CanonicalError)
+  case WireRender(error: RenderError)
+  case WireParse(error: ParsingFailure)
   case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch, ZeroScalar,
     NotTheIdentity
 }
@@ -76,4 +84,16 @@ private[crypto] object FixtureHex {
 
 private[crypto] object FixtureViolation {
   def ensure(condition: Boolean, reason: FixtureInvariant): Unit = Either.cond(condition, (), FixtureViolation(reason)).toTry.get
+}
+
+/** A typed error's wire view as a vector row holds it: its canonical JSON, whole (conformance.md section 2). */
+private[crypto] object WireJson {
+  def of[W](view: W)(using C: Canonical[W]): Json =
+    C.canonical(view)
+      .leftMap(FixtureInvariant.WireEncoding(_))
+      .flatMap(v => CanonicalJson.render(v).leftMap(FixtureInvariant.WireRender(_)))
+      .flatMap(t => io.circe.parser.parse(t).leftMap(FixtureInvariant.WireParse(_)))
+      .leftMap(FixtureViolation(_))
+      .toTry
+      .get
 }

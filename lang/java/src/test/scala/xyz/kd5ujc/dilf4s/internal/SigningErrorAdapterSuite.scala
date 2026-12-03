@@ -54,7 +54,8 @@ object SigningErrorAdapterSuite extends FunSuite {
       )
     val reasons: Vector[(EncodingReason, JCrypto.EncodingReason)] = Vector(
       EncodingReason.Length(64, 63)      -> new JCrypto.EncodingReason.Length(64, 63),
-      EncodingReason.NonCanonicalEcdsa   -> new JCrypto.EncodingReason.NonCanonicalEcdsa(),
+      EncodingReason.EcdsaScalarRange    -> new JCrypto.EncodingReason.EcdsaScalarRange(),
+      EncodingReason.HighS               -> new JCrypto.EncodingReason.HighS(),
       EncodingReason.RistrettoLength(63) -> new JCrypto.EncodingReason.RistrettoLength(63),
       EncodingReason.RistrettoElement(CryptoError.DecodeFailure.Foreign(foreign)) ->
       new JCrypto.EncodingReason.RistrettoElement(new JCrypto.DecodeFailure.Foreign(foreign)),
@@ -170,22 +171,81 @@ object SigningErrorAdapterSuite extends FunSuite {
   }
 
   test("all key cases retain Java record kinds, absent separators and path refusals") {
+    val none = java.util.OptionalInt.empty()
     val cases: Vector[(KeyError, JKey)] = Vector(
-      KeyError.InvalidEntropy(0) -> new JKey.InvalidEntropy("entropy must be 16..32 bytes in steps of 4, got 0"),
-      KeyError.InvalidMnemonic(KeyError.MnemonicReason.Checksum) -> new JKey.InvalidMnemonic("checksum mismatch"),
+      KeyError.InvalidEntropy(0)                                 -> new JKey.InvalidEntropy(0),
+      KeyError.InvalidMnemonic(KeyError.MnemonicReason.Checksum) -> new JKey.InvalidMnemonic(new JKey.MnemonicReason.Checksum()),
       KeyError.InvalidWordList(Bip39.Language.English, KeyError.WordListReason.Count(0)) ->
-      new JKey.InvalidWordList("english: expected 2048 words, got 0", Optional.empty[JPreview]()),
+      new JKey.InvalidWordList(new JKey.WordListReason.Count(0), Optional.empty[JPreview]()),
       KeyError.InvalidPassphrase(KeyError.PassphraseReason.UnassignedCodePoint) ->
-      new JKey.InvalidPassphrase("the passphrase holds a code point Unicode 15.0 does not assign"),
+      new JKey.InvalidPassphrase(JKey.PassphraseReason.UNASSIGNED_CODE_POINT),
       KeyError.InvalidDerivation(KeyError.DerivationReason.PrivateKeyRequired) -> new JKey.InvalidDerivation(
-        "hardened children need the private key"
+        new JKey.DerivationReason.PrivateKeyRequired()
       ),
       KeyError
-        .InvalidPath(KeyError.PathReason.LeadingZero(2)) -> new JKey.InvalidPath(JPath.LEADING_ZERO, "path segment 2 has a leading zero")
+        .InvalidPath(KeyError.PathReason.LeadingZero(2)) -> new JKey.InvalidPath(JPath.LEADING_ZERO, java.util.OptionalInt.of(2), none)
     )
     expect
       .same(KeyErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.keyError(c._1))))
       .and(expect.same(JKey.Kind.values.toVector.filterNot(_ == JKey.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
+  }
+
+  test("every key reason is typed in Java, a scheme's or a decoder's refusal kept as the cause") {
+    val foreign = new IllegalArgumentException("decoder detail")
+    val crypto = CryptoError.InvalidKey(KeyReason.ScalarRange(Scheme.Secp256k1Ecdsa))
+    val jCrypto = new JCrypto.InvalidKey(new JCrypto.KeyReason.ScalarRange(JCrypto.Scheme.SECP256K1_ECDSA))
+    val none = java.util.OptionalInt.empty()
+    val at = (n: Int) => java.util.OptionalInt.of(n)
+    val cases: Vector[(KeyError, JKey)] = Vector(
+      KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnassignedCodePoint) ->
+      new JKey.InvalidMnemonic(new JKey.MnemonicReason.UnassignedCodePoint()),
+      KeyError.InvalidMnemonic(KeyError.MnemonicReason.WordCount(11))  -> new JKey.InvalidMnemonic(new JKey.MnemonicReason.WordCount(11)),
+      KeyError.InvalidMnemonic(KeyError.MnemonicReason.UnknownWord(3)) -> new JKey.InvalidMnemonic(new JKey.MnemonicReason.UnknownWord(3)),
+      KeyError.InvalidWordList(Bip39.Language.English, KeyError.WordListReason.UnassignedCodePoint(7)) ->
+      new JKey.InvalidWordList(new JKey.WordListReason.UnassignedCodePoint(7), Optional.empty[JPreview]()),
+      KeyError.InvalidWordList(Bip39.Language.English, KeyError.WordListReason.InvalidWords) ->
+      new JKey.InvalidWordList(new JKey.WordListReason.InvalidWords(), Optional.empty[JPreview]()),
+      KeyError.InvalidWordList(Bip39.Language.Japanese, KeyError.WordListReason.MissingResource) ->
+      new JKey.InvalidWordList(new JKey.WordListReason.MissingResource(), Optional.empty[JPreview]()),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.IndexOutOfRange(1L << 31)) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.IndexOutOfRange(1L << 31)),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.ChainCodeLength(31)) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.ChainCodeLength(31)),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.SeedLength(15)) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.SeedLength(15)),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.RootSecretLength(95)) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.RootSecretLength(95)),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.HardenedOnly) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.HardenedOnly()),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.TweakOutOfRange) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.TweakOutOfRange()),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.NonCanonicalPoint) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.NonCanonicalPoint()),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.ZeroKey(crypto)) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.ZeroKey(jCrypto)),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.Crypto(crypto)) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.Crypto(jCrypto)),
+      KeyError.InvalidDerivation(KeyError.DerivationReason.PointDecode(foreign)) ->
+      new JKey.InvalidDerivation(new JKey.DerivationReason.PointDecode(foreign)),
+      KeyError.InvalidPath(KeyError.PathReason.MissingMaster)        -> new JKey.InvalidPath(JPath.MISSING_MASTER, none, none),
+      KeyError.InvalidPath(KeyError.PathReason.TooDeep)              -> new JKey.InvalidPath(JPath.TOO_DEEP, none, none),
+      KeyError.InvalidPath(KeyError.PathReason.Malformed(1))         -> new JKey.InvalidPath(JPath.MALFORMED, at(1), none),
+      KeyError.InvalidPath(KeyError.PathReason.TooManyDigits(2, 11)) -> new JKey.InvalidPath(JPath.TOO_MANY_DIGITS, at(2), at(11)),
+      KeyError.InvalidPath(KeyError.PathReason.OutOfRange(0))        -> new JKey.InvalidPath(JPath.OUT_OF_RANGE, at(0), none)
+    )
+    val point = Errors.keyError(KeyError.InvalidDerivation(KeyError.DerivationReason.PointDecode(foreign)))
+    expect
+      .same(cases.map(_._2), cases.map(c => Errors.keyError(c._1)))
+      .and(
+        expect(
+          point match {
+            case d: JKey.InvalidDerivation =>
+              d.reason match { case p: JKey.DerivationReason.PointDecode => p.cause eq foreign; case _ => false }
+            case _ => false
+          },
+          "the decoder's exception is the cause, kept whole"
+        )
+      )
   }
 }

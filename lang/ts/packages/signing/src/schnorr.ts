@@ -10,7 +10,7 @@ import { mint, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 
-import { invalidKey, lengthError } from "./errors.js";
+import { invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { attempt } from "./internal/attempt.js";
 import { beToBig, concat, copy } from "./internal/bytes.js";
@@ -58,7 +58,7 @@ export class Message32 {
    * what is not a `Uint8Array` is a `TypeMismatch`.
    */
   static of(bytes: Uint8Array): Result<Message32, CryptoRefusal> {
-    const b = sized("BIP-340 message", 32, bytes);
+    const b = sized({ kind: "Bip340Message" }, 32, bytes);
     return b.ok ? ok(new Message32(INTERNAL, b.value)) : b;
   }
 
@@ -87,21 +87,21 @@ function schnorrCodec<S extends SchnorrName>(name: S): SchemeCodec<S> {
   return {
     name,
     signingKey: (bytes) => {
-      const b = sized(`${name} signing key`, 32, bytes);
+      const b = sized(signingKeySubject(name), 32, bytes);
       if (!b.ok) return b;
       const d = beToBig(b.value);
-      return d >= 1n && d < N ? ok(signingKeyOf(name, b.value)) : err(invalidKey("secp256k1 secret key must be a scalar in [1, n)"));
+      return d >= 1n && d < N ? ok(signingKeyOf(name, b.value)) : err(invalidKey({ kind: "ScalarRange", scheme: name }));
     },
     // a 32-byte x-only key that lifts to a curve point (even y)
     verifyingKey: (bytes) => {
-      const b = sized(`${name} verifying key`, 32, bytes);
+      const b = sized(verifyingKeySubject(name), 32, bytes);
       if (!b.ok) return b;
       return attempt(() => secp256k1.Point.fromBytes(concat(Uint8Array.of(0x02), b.value))) !== undefined
         ? ok(verifyingKeyOf(name, b.value))
-        : err(invalidKey(`${name} verifying key is not a valid x-only point`));
+        : err(invalidKey({ kind: "NotAPoint", scheme: name }));
     },
     signature: (bytes) => {
-      const b = sized(`${name} signature`, 64, bytes);
+      const b = sized(signatureSubject(name), 64, bytes);
       return b.ok ? ok(signatureOf(name, b.value)) : b;
     },
     publicKey: checkedPublicKey(name, (sk) => schnorr.getPublicKey(sk)),
@@ -119,7 +119,7 @@ function auxOf(aux: unknown): Uint8Array | Err<CryptoRefusal> {
   const own = ownCopy(aux, 32);
   if (own === undefined) return NOT_AUX_BYTES;
   const got = typeof own === "number" ? own : own.length;
-  return typeof own !== "number" && got === 32 ? own : err(lengthError("BIP-340 auxiliary randomness", 32, got));
+  return typeof own !== "number" && got === 32 ? own : err(lengthError({ kind: "Bip340AuxiliaryRandomness" }, 32, got));
 }
 
 /** Fresh auxiliary randomness from `@noble/hashes` `randomBytes`: it has nothing of the caller's to check. */

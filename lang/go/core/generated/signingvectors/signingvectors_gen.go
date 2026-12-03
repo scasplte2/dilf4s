@@ -305,6 +305,40 @@ func DecodeBlsPopVector(v core.Value) (BlsPopVector, error) {
 	return BlsPopVector{SigningKey: f0, VerifyingKey: f1, Proof: f2}, nil
 }
 
+// CryptoRefusal is `crypto-refusal` (shared/schemas/signing-vectors.cddl).
+//
+// A refusal, as the whole typed error: every field is normative (conformance.md section 2).
+type CryptoRefusal struct {
+	// Error is the `error` entry.
+	Error cryptoerrors.CryptoError
+}
+
+// EncodeCryptoRefusal is the canonical value of x, encoded at at.
+func EncodeCryptoRefusal(x CryptoRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeCryptoError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeCryptoRefusal is the CryptoRefusal of v.
+func DecodeCryptoRefusal(v core.Value) (CryptoRefusal, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return CryptoRefusal{}, err
+	}
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
+	if err != nil {
+		return CryptoRefusal{}, err
+	}
+	return CryptoRefusal{Error: f0}, nil
+}
+
 // ExtendedKey is `extended-key` (shared/schemas/signing-vectors.cddl).
 type ExtendedKey struct {
 	// Key is the `key` entry.
@@ -545,9 +579,9 @@ func DecodeKeyCheck(v core.Value) (KeyCheck, error) {
 
 // KeyDecodingCase is `key-decoding-case` (shared/schemas/signing-vectors.cddl).
 //
-// How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or the kind of its typed
-// error (CryptoError, crypto-errors.cddl). A wrong length is "InvalidEncoding"; bytes of the right length that are not
-// a key are "InvalidKey".
+// How a scheme's decoder classifies an encoded signing or verifying key: "accepted", or its typed error (CryptoError,
+// crypto-errors.cddl), whole. A wrong length is "InvalidEncoding"; bytes of the right length that are not a key are
+// "InvalidKey".
 // "Ed25519-BIP32" has signing keys only (its verifying keys are Ed25519's).
 type KeyDecodingCase struct {
 	// Scheme is the `scheme` entry.
@@ -624,7 +658,7 @@ func DecodeKeyDecodingCase(v core.Value) (KeyDecodingCase, error) {
 	return KeyDecodingCase{Scheme: f0, Name: f1, Part: f2, Bytes: f3, Result: f4}, nil
 }
 
-// KeyDecodingResult is `key-decoding-result` (shared/schemas/signing-vectors.cddl): a choice of KeyDecodingResultAccepted and KeyDecodingResultCryptoErrorKind, each held by value (a pointer to one is no alternative).
+// KeyDecodingResult is `key-decoding-result` (shared/schemas/signing-vectors.cddl): a choice of CryptoRefusal and KeyDecodingResultAccepted, each held by value (a pointer to one is no alternative).
 type KeyDecodingResult interface {
 	isKeyDecodingResult()
 }
@@ -632,43 +666,37 @@ type KeyDecodingResult interface {
 // KeyDecodingResultAccepted is the text "accepted", an alternative of KeyDecodingResult.
 type KeyDecodingResultAccepted struct{}
 
-// KeyDecodingResultCryptoErrorKind is a cryptoerrors.CryptoErrorKind, an alternative of KeyDecodingResult.
-type KeyDecodingResultCryptoErrorKind struct {
-	// Value is the alternative.
-	Value cryptoerrors.CryptoErrorKind
-}
+func (CryptoRefusal) isKeyDecodingResult() {}
 
 func (KeyDecodingResultAccepted) isKeyDecodingResult() {}
-
-func (KeyDecodingResultCryptoErrorKind) isKeyDecodingResult() {}
 
 // EncodeKeyDecodingResult is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
 func EncodeKeyDecodingResult(x KeyDecodingResult, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
+	case CryptoRefusal:
+		return EncodeCryptoRefusal(alt, at)
 	case KeyDecodingResultAccepted:
 		return core.EncodeLiteralText("accepted", at)
-	case KeyDecodingResultCryptoErrorKind:
-		return cryptoerrors.EncodeCryptoErrorKind(alt.Value, at)
 	}
 	return core.Value{}, core.NoAlternative("KeyDecodingResult")
 }
 
 // DecodeKeyDecodingResult is the alternative of KeyDecodingResult that v is: a record by its keys, a text by itself.
 func DecodeKeyDecodingResult(v core.Value) (KeyDecodingResult, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"accepted", "InvalidEncoding", "InvalidKey", "BackendFailure"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}}, []string{"accepted"})
 	if err != nil {
 		return nil, err
 	}
 	switch i {
 	case 0:
-		return KeyDecodingResultAccepted{}, nil
-	case 1:
-		return KeyDecodingResultCryptoErrorKind{Value: cryptoerrors.CryptoErrorKindInvalidEncoding}, nil
-	case 2:
-		return KeyDecodingResultCryptoErrorKind{Value: cryptoerrors.CryptoErrorKindInvalidKey}, nil
+		rec, err := DecodeCryptoRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
 	default:
-		return KeyDecodingResultCryptoErrorKind{Value: cryptoerrors.CryptoErrorKindBackendFailure}, nil
+		return KeyDecodingResultAccepted{}, nil
 	}
 }
 
@@ -707,7 +735,7 @@ func DecodeKeyPart(v core.Value) (KeyPart, error) {
 
 // KeyRefusal is `key-refusal` (shared/schemas/signing-vectors.cddl).
 //
-// A key-derivation call the reference refuses, with its KeyError kind (signing.md sections 2 and 3). "check" names it:
+// A key-derivation call the reference refuses, with its whole KeyError (signing.md sections 2 and 3). "check" names it:
 // "bip39-entropy" (BIP-39 entropy to a mnemonic: "entropy"), "bip39-phrase" (a phrase to its entropy, English list:
 // "phrase"), "bip39-seed" (a valid "phrase", English list, and "passphrase" to the seed), "word-list" (an English
 // word list from "words"), "slip10" and "bip32" (derivation from "seed" along "path"),
@@ -744,8 +772,8 @@ type KeyRefusal struct {
 	// Path is the `path` entry.
 	Path core.Optional[string]
 
-	// Kind is the `kind` entry.
-	Kind cryptoerrors.KeyErrorKind
+	// Error is the `error` entry.
+	Error cryptoerrors.KeyError
 }
 
 // EncodeKeyRefusal is the canonical value of x, encoded at at.
@@ -794,16 +822,16 @@ func EncodeKeyRefusal(x KeyRefusal, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := cryptoerrors.EncodeKeyErrorKind(x.Kind, inner)
+	f10, err := cryptoerrors.EncodeKeyError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("name", f0), core.Req("check", f1), core.Opt("entropy", f2), core.Opt("phrase", f3), core.Opt("passphrase", f4), core.Opt("words", f5), core.Opt("seed", f6), core.Opt("verifyingKey", f7), core.Opt("chainCode", f8), core.Opt("path", f9), core.Req("kind", f10))
+	return inner.Record(core.Req("name", f0), core.Req("check", f1), core.Opt("entropy", f2), core.Opt("phrase", f3), core.Opt("passphrase", f4), core.Opt("words", f5), core.Opt("seed", f6), core.Opt("verifyingKey", f7), core.Opt("chainCode", f8), core.Opt("path", f9), core.Req("error", f10))
 }
 
 // DecodeKeyRefusal is the KeyRefusal of v.
 func DecodeKeyRefusal(v core.Value) (KeyRefusal, error) {
-	f, err := core.RecordFields(v, "name", "check", "entropy", "phrase", "passphrase", "words", "seed", "verifyingKey", "chainCode", "path", "kind")
+	f, err := core.RecordFields(v, "name", "check", "entropy", "phrase", "passphrase", "words", "seed", "verifyingKey", "chainCode", "path", "error")
 	if err != nil {
 		return KeyRefusal{}, err
 	}
@@ -847,11 +875,45 @@ func DecodeKeyRefusal(v core.Value) (KeyRefusal, error) {
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	f10, err := core.Required(f, "kind", cryptoerrors.DecodeKeyErrorKind)
+	f10, err := core.Required(f, "error", cryptoerrors.DecodeKeyError)
 	if err != nil {
 		return KeyRefusal{}, err
 	}
-	return KeyRefusal{Name: f0, Check: f1, Entropy: f2, Phrase: f3, Passphrase: f4, Words: f5, Seed: f6, VerifyingKey: f7, ChainCode: f8, Path: f9, Kind: f10}, nil
+	return KeyRefusal{Name: f0, Check: f1, Entropy: f2, Phrase: f3, Passphrase: f4, Words: f5, Seed: f6, VerifyingKey: f7, ChainCode: f8, Path: f9, Error: f10}, nil
+}
+
+// KeyRefusalError is `key-refusal-error` (shared/schemas/signing-vectors.cddl).
+//
+// A key-derivation refusal, as the whole typed error.
+type KeyRefusalError struct {
+	// Error is the `error` entry.
+	Error cryptoerrors.KeyError
+}
+
+// EncodeKeyRefusalError is the canonical value of x, encoded at at.
+func EncodeKeyRefusalError(x KeyRefusalError, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := cryptoerrors.EncodeKeyError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeKeyRefusalError is the KeyRefusalError of v.
+func DecodeKeyRefusalError(v core.Value) (KeyRefusalError, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return KeyRefusalError{}, err
+	}
+	f0, err := core.Required(f, "error", cryptoerrors.DecodeKeyError)
+	if err != nil {
+		return KeyRefusalError{}, err
+	}
+	return KeyRefusalError{Error: f0}, nil
 }
 
 // PathCase is `path-case` (shared/schemas/signing-vectors.cddl).
@@ -931,22 +993,17 @@ func DecodePathIndices(v core.Value) (PathIndices, error) {
 	return PathIndices{Indices: f0}, nil
 }
 
-// PathResult is `path-result` (shared/schemas/signing-vectors.cddl): a choice of PathIndices and PathResultPathRefusal, each held by value (a pointer to one is no alternative).
+// PathResult is `path-result` (shared/schemas/signing-vectors.cddl): a choice of PathIndices and KeyRefusalError, each held by value (a pointer to one is no alternative).
 //
-// A refusal names the first rule the path breaks (PathRefusal, crypto-errors.cddl).
+// A refusal is the whole InvalidPath error (KeyError, crypto-errors.cddl): the first rule the path breaks, and the
+// segment and its digits where the rule names them.
 type PathResult interface {
 	isPathResult()
 }
 
-// PathResultPathRefusal is a cryptoerrors.PathRefusal, an alternative of PathResult.
-type PathResultPathRefusal struct {
-	// Value is the alternative.
-	Value cryptoerrors.PathRefusal
-}
-
 func (PathIndices) isPathResult() {}
 
-func (PathResultPathRefusal) isPathResult() {}
+func (KeyRefusalError) isPathResult() {}
 
 // EncodePathResult is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
 // a TypeMismatch.
@@ -954,15 +1011,15 @@ func EncodePathResult(x PathResult, at core.Encoding) (core.Value, error) {
 	switch alt := x.(type) {
 	case PathIndices:
 		return EncodePathIndices(alt, at)
-	case PathResultPathRefusal:
-		return cryptoerrors.EncodePathRefusal(alt.Value, at)
+	case KeyRefusalError:
+		return EncodeKeyRefusalError(alt, at)
 	}
 	return core.Value{}, core.NoAlternative("PathResult")
 }
 
 // DecodePathResult is the alternative of PathResult that v is: a record by its keys, a text by itself.
 func DecodePathResult(v core.Value) (PathResult, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"indices"}, Allowed: []string{"indices"}}}, []string{"missingMaster", "malformed", "leadingZero", "tooManyDigits", "outOfRange", "tooDeep"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"indices"}, Allowed: []string{"indices"}}, {Required: []string{"error"}, Allowed: []string{"error"}}}, []string{})
 	if err != nil {
 		return nil, err
 	}
@@ -973,18 +1030,12 @@ func DecodePathResult(v core.Value) (PathResult, error) {
 			return nil, err
 		}
 		return rec, nil
-	case 1:
-		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalMissingMaster}, nil
-	case 2:
-		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalMalformed}, nil
-	case 3:
-		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalLeadingZero}, nil
-	case 4:
-		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalTooManyDigits}, nil
-	case 5:
-		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalOutOfRange}, nil
 	default:
-		return PathResultPathRefusal{Value: cryptoerrors.PathRefusalTooDeep}, nil
+		rec, err := DecodeKeyRefusalError(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
 	}
 }
 
@@ -1363,7 +1414,7 @@ func DecodeSlip10Vector(v core.Value) (Slip10Vector, error) {
 // VerificationCase is `verification-case` (shared/schemas/signing-vectors.cddl).
 //
 // A verdict to reproduce. The verifying key is decoded first, then the signature: a malformed one is a typed error,
-// recorded as the part refused and its CryptoError kind; a decoded pair verifies ("valid") or not ("invalid").
+// recorded as the part refused and its whole CryptoError; a decoded pair verifies ("valid") or not ("invalid").
 // "scheme" is a scheme of the signing list; "Ed25519" verifies under ZIP-215, "Ed25519-strict" under strict
 // verification and "Ed25519-libsodium" under libsodium's rule.
 type VerificationCase struct {
@@ -1490,8 +1541,8 @@ type VerificationRefusal struct {
 	// Part is the `part` entry.
 	Part VerificationPart
 
-	// Kind is the `kind` entry.
-	Kind cryptoerrors.CryptoErrorKind
+	// Error is the `error` entry.
+	Error cryptoerrors.CryptoError
 }
 
 // EncodeVerificationRefusal is the canonical value of x, encoded at at.
@@ -1504,16 +1555,16 @@ func EncodeVerificationRefusal(x VerificationRefusal, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := cryptoerrors.EncodeCryptoErrorKind(x.Kind, inner)
+	f1, err := cryptoerrors.EncodeCryptoError(x.Error, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("part", f0), core.Req("kind", f1))
+	return inner.Record(core.Req("part", f0), core.Req("error", f1))
 }
 
 // DecodeVerificationRefusal is the VerificationRefusal of v.
 func DecodeVerificationRefusal(v core.Value) (VerificationRefusal, error) {
-	f, err := core.RecordFields(v, "part", "kind")
+	f, err := core.RecordFields(v, "part", "error")
 	if err != nil {
 		return VerificationRefusal{}, err
 	}
@@ -1521,11 +1572,11 @@ func DecodeVerificationRefusal(v core.Value) (VerificationRefusal, error) {
 	if err != nil {
 		return VerificationRefusal{}, err
 	}
-	f1, err := core.Required(f, "kind", cryptoerrors.DecodeCryptoErrorKind)
+	f1, err := core.Required(f, "error", cryptoerrors.DecodeCryptoError)
 	if err != nil {
 		return VerificationRefusal{}, err
 	}
-	return VerificationRefusal{Part: f0, Kind: f1}, nil
+	return VerificationRefusal{Part: f0, Error: f1}, nil
 }
 
 // VerificationResult is `verification-result` (shared/schemas/signing-vectors.cddl): a choice of VerificationRefusal, VerificationResultValid and VerificationResultInvalid, each held by value (a pointer to one is no alternative).
@@ -1561,7 +1612,7 @@ func EncodeVerificationResult(x VerificationResult, at core.Encoding) (core.Valu
 
 // DecodeVerificationResult is the alternative of VerificationResult that v is: a record by its keys, a text by itself.
 func DecodeVerificationResult(v core.Value) (VerificationResult, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"kind", "part"}, Allowed: []string{"kind", "part"}}}, []string{"valid", "invalid"})
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error", "part"}, Allowed: []string{"error", "part"}}}, []string{"valid", "invalid"})
 	if err != nil {
 		return nil, err
 	}

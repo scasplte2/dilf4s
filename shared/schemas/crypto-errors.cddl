@@ -5,9 +5,10 @@
 ; trait, Rust an enum with `kind()`, TypeScript a union on `kind`) and the kinds as a closed type, which the vector
 ; schemas name, so a kind added here is a new case in every language. Each family has the generated codec every model
 ; has: a map of its "kind" and that kind's fields, which a vector schema may hold once the family holds no free text
-; (conformance.md sections 2 and 6). Its fields are text the implementation writes, naming caller input only by size or
-; position, sizes, and previews of caller text (the rule `preview` of hash-errors.cddl: each SDK's own Preview,
-; conformance.md section 8).
+; (conformance.md sections 2 and 6). Its fields are typed reasons (closed choices and nested families), sizes and
+; positions, previews of caller text (the rule `preview` of hash-errors.cddl: each SDK's own Preview, conformance.md
+; section 8), and, in a family whose reasons are not yet typed, text the implementation writes, naming caller input
+; only by size or position.
 
 ; Sizes and periods are `uint .le 9223372036854775807`: the reference holds them as a 64-bit signed integer that is
 ; never negative. TypeScript holds an error's integers as `number`s, the type of its own sizes and periods, and decodes
@@ -15,35 +16,353 @@
 
 crypto-error-kind = "InvalidEncoding" / "InvalidKey" / "BackendFailure"
 
-; A signing key, verifying key or signature that its scheme does not accept (signing.md section 4). BackendFailure is
-; a JVM provider's own failure: no SDK produces it.
+; A signing key, verifying key, signature or other input of a signature scheme that the scheme does not accept
+; (signing.md sections 1 and 4): a wrong length or a malformed signature is InvalidEncoding, a key of the right length
+; that is not a key InvalidKey. BackendFailure is a library's own failure on input it should accept: no input is known
+; to reach it, so no vector records one.
 crypto-error = {
-  "kind": "InvalidEncoding", "what": text, "reason": text //
-  "kind": "InvalidKey", "reason": text //
-  "kind": "BackendFailure", "operation": text, "reason": text
+  ; Bytes of the wrong length, or a signature or other input its scheme's rules refuse.
+  "kind": "InvalidEncoding",
+  ; What the bytes were read as.
+  "subject": crypto-subject,
+  ; The first rule they break.
+  "reason": crypto-encoding-reason //
+  ; A key of the right length that is not a key.
+  "kind": "InvalidKey",
+  ; The first rule it breaks.
+  "reason": crypto-key-reason //
+  ; A library call that failed on input it should accept (the reference's JVM providers, Rust's HKDF and ECDSA signing).
+  ; The implementation keeps the library's own failure as a retained cause where it has one.
+  "kind": "BackendFailure",
+  ; The call.
+  "operation": crypto-backend-operation
 }
+
+; The signature schemes of signing.md section 1, by the names the specs and vectors write.
+signing-scheme =
+  scheme-ed25519 / scheme-ed25519-bip32 / scheme-p256-ecdsa / scheme-secp256k1-ecdsa / scheme-bip340 /
+  scheme-secp256k1-tagged-schnorr / scheme-ristretto255-schnorr / scheme-bls12-381-pop
+; Ed25519 (RFC 8032), whose verifying keys and signatures Ed25519-BIP32 shares.
+scheme-ed25519 = "Ed25519"
+; Ed25519-BIP32 (Khovratovich-Law, Icarus): its own signing keys only.
+scheme-ed25519-bip32 = "Ed25519-BIP32"
+; ECDSA over P-256.
+scheme-p256-ecdsa = "P-256-ECDSA"
+; ECDSA over secp256k1.
+scheme-secp256k1-ecdsa = "secp256k1-ECDSA"
+; BIP-340 Schnorr over 32-byte messages.
+scheme-bip340 = "BIP-340"
+; BIP-340 over dilf4s's tagged digest.
+scheme-secp256k1-tagged-schnorr = "secp256k1-tagged-Schnorr"
+; Schnorr over ristretto255 (FROST's ciphersuite).
+scheme-ristretto255-schnorr = "ristretto255-Schnorr"
+; BLS12-381 with proofs of possession.
+scheme-bls12-381-pop = "BLS12-381-PoP"
+
+; What bytes a crypto refusal read: a scheme's key or signature, or another input of a scheme's operation.
+crypto-subject = {
+  ; A scheme's signing key.
+  "kind": "SigningKey",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; A scheme's verifying key.
+  "kind": "VerifyingKey",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; A scheme's signature.
+  "kind": "Signature",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; A BIP-340 message (32 bytes).
+  "kind": "Bip340Message" //
+  ; BIP-340 auxiliary randomness (32 bytes).
+  "kind": "Bip340AuxiliaryRandomness" //
+  ; ristretto255-Schnorr nonce randomness (32 bytes).
+  "kind": "NonceRandomness" //
+  ; A ristretto255-Schnorr seed (32 bytes).
+  "kind": "RistrettoSeed" //
+  ; The signatures a BLS aggregate sums.
+  "kind": "BlsAggregate" //
+  ; A hash-to-curve domain separation tag.
+  "kind": "HashToCurveDst" //
+  ; An ecrecover digest.
+  "kind": "EcrecoverDigest" //
+  ; An ecrecover signature `r || s || v`.
+  "kind": "EcrecoverSignature"
+}
+
+crypto-subject-kind =
+  "SigningKey" / "VerifyingKey" / "Signature" / "Bip340Message" / "Bip340AuxiliaryRandomness" / "NonceRandomness" /
+  "RistrettoSeed" / "BlsAggregate" / "HashToCurveDst" / "EcrecoverDigest" / "EcrecoverSignature"
+
+; Why bytes are not their subject (signing.md section 1), checked in this order: the length, then the subject's rules
+; (a signature's point before its scalar).
+crypto-encoding-reason = {
+  ; Not the subject's length.
+  "kind": "Width",
+  ; The subject's length in bytes.
+  "expected": uint .le 9223372036854775807,
+  ; The length given.
+  "actual": uint .le 9223372036854775807 //
+  ; A signature's scalar outside its range: an ECDSA `r` or `s` outside [1, n), a ristretto255 `z` not below L.
+  "kind": "ScalarRange" //
+  ; An ECDSA signature's `s` above n/2 (only low-S is valid).
+  "kind": "HighS" //
+  ; A signature's point that is no point's encoding: a BLS signature that is not a compressed G2 point, a ristretto255
+  ; `R` that is not a canonical encoding.
+  "kind": "NotAPoint" //
+  ; A ristretto255 signature's `R` that is the identity.
+  "kind": "Identity" //
+  ; A BLS signature outside G2's order-r subgroup.
+  "kind": "OutsideSubgroup" //
+  ; A BLS aggregate of no signatures.
+  "kind": "EmptyAggregate" //
+  ; A hash-to-curve domain separation tag that is not 1 to 255 bytes (the reference, which takes it as text, also
+  ; requires printable ASCII).
+  "kind": "InvalidDst" //
+  ; An ecrecover digest or signature refused.
+  "kind": "Recovery",
+  ; How.
+  "error": ecrecover-error
+}
+
+crypto-encoding-reason-kind =
+  "Width" / "ScalarRange" / "HighS" / "NotAPoint" / "Identity" / "OutsideSubgroup" / "EmptyAggregate" / "InvalidDst" /
+  "Recovery"
+
+; Why a key of the right length is not a key (signing.md section 1), checked in this order: an ECDSA key's tag, the
+; point's encoding, the identity, the subgroup.
+crypto-key-reason = {
+  ; A secret key's scalar outside its scheme's range: [1, n) for ECDSA and BIP-340, [1, r) for BLS, a canonical
+  ; non-zero scalar (in [1, L)) for ristretto255.
+  "kind": "ScalarRange",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; An Ed25519-BIP32 `kL` that is not a multiple of 8 below 2^255.
+  "kind": "Ed25519Bip32Scalar" //
+  ; An ECDSA verifying key whose first byte is not 02 or 03 (compressed SEC1).
+  "kind": "NotCompressed",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; A verifying key that is no point's encoding: an x with no curve point (ECDSA, BIP-340), a y with no point
+  ; (Ed25519), a non-canonical ristretto255 encoding, or bytes that are not a compressed G1 point (BLS).
+  "kind": "NotAPoint",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; A verifying key that is the identity (ristretto255, BLS).
+  "kind": "Identity",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; A BLS verifying key outside G1's order-r subgroup.
+  "kind": "OutsideSubgroup",
+  ; The scheme.
+  "scheme": signing-scheme //
+  ; An EIP-2333 seed shorter than 32 bytes.
+  "kind": "Eip2333SeedLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; An EIP-2333 child index that is not a 32-bit unsigned integer.
+  "kind": "Eip2333Index" //
+  ; A BIP-340 signature whose nonce k' is zero (BIP-340's "fail if k' = 0"): other auxiliary randomness signs. No input
+  ; is known to reach it (probability about 2^-256); the reference's backend would report a BackendFailure.
+  "kind": "ZeroNonce" //
+  ; An ecrecover public key refused.
+  "kind": "Recovery",
+  ; How.
+  "error": ecrecover-error
+}
+
+crypto-key-reason-kind =
+  "ScalarRange" / "Ed25519Bip32Scalar" / "NotCompressed" / "NotAPoint" / "Identity" / "OutsideSubgroup" /
+  "Eip2333SeedLength" / "Eip2333Index" / "ZeroNonce" / "Recovery"
+
+; A library call that can fail on input its caller checked: the reference's libsecp256k1 and blst calls, and the Rust
+; SDK's HKDF expansion (EIP-2333) and ECDSA signing.
+crypto-backend-operation =
+  "secp256k1SecKeyVerify" / "secp256k1PubkeyParse" / "secp256k1Verify" / "secp256k1PrivKeyTweakAdd" /
+  "secp256k1PubKeyTweakAdd" / "secp256k1SignSchnorr" / "secp256k1VerifySchnorr" / "blsSecretKey" / "blsG1Decode" /
+  "blsG2Decode" / "blsPublicKey" / "blsSign" / "blsVerify" / "blsAggregate" / "blsPairing" / "blsHashToCurve" /
+  "blsMasterKey" / "blsChildKey" / "hkdfExpand" / "ecdsaSign"
+
+; Why ecrecover (jlvm.md section 6) refused its input, checked in this order: the digest's length, the signature's
+; length, its recovery ID `v`; and for a public key's address, the key's form.
+ecrecover-error = {
+  ; A digest that is not 32 bytes.
+  "kind": "DigestLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; A signature that is not 65 bytes (`r || s || v`).
+  "kind": "SignatureLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; A `v` other than 27, 28, 0 and 1.
+  "kind": "InvalidRecoveryId",
+  ; The `v` given.
+  "actual": uint .le 255 //
+  ; Bytes that are not a secp256k1 public key.
+  "kind": "InvalidPublicKey",
+  ; Why.
+  "fault": ecrecover-key-fault
+}
+
+ecrecover-error-kind = "DigestLength" / "SignatureLength" / "InvalidRecoveryId" / "InvalidPublicKey"
+
+; Why bytes are not a secp256k1 public key, checked in this order: SEC1's compressed form (`02` or `03`, then x: 33
+; bytes) or its uncompressed form (`04`, then x and y: 65 bytes), then a point of the curve.
+ecrecover-key-fault = {
+  ; Neither 33 nor 65 bytes.
+  "kind": "Length",
+  ; The length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; A first byte that is not the tag of the form of that length.
+  "kind": "Prefix",
+  ; The first byte.
+  "actual": uint .le 255,
+  ; The length in bytes (33 or 65).
+  "length": uint .le 9223372036854775807 //
+  ; A well-formed encoding of no point of the curve.
+  "kind": "NotOnCurve"
+}
+
+ecrecover-key-fault-kind = "Length" / "Prefix" / "NotOnCurve"
 
 key-error-kind =
   "InvalidEntropy" / "InvalidMnemonic" / "InvalidWordList" / "InvalidPassphrase" / "InvalidDerivation" / "InvalidPath"
 
-; A key derivation the reference refuses (signing.md sections 2 and 3). InvalidMnemonic, InvalidWordList and
-; InvalidPassphrase include a phrase, a word or a passphrase holding a code point Unicode 15.0 does not assign
-; (section 2.1). InvalidPath carries the first rule the path breaks. InvalidWordList carries a caller's phrase separator that parsing does not split on as `separator`, a preview
-; (a separator of more than one character is refused by its length, before it is read, and has none); the reference's
-; word lists are its own languages', so it never names one.
+; A key derivation the reference refuses (signing.md sections 2 and 3).
 key-error = {
-  "kind": "InvalidEntropy", "reason": text //
-  "kind": "InvalidMnemonic", "reason": text //
-  "kind": "InvalidWordList", "reason": text, ? "separator": hash.preview //
-  "kind": "InvalidPassphrase", "reason": text //
-  "kind": "InvalidDerivation", "reason": text //
-  "kind": "InvalidPath", "refusal": path-refusal, "reason": text
+  ; BIP-39 entropy that is not 16, 20, 24, 28 or 32 bytes.
+  "kind": "InvalidEntropy",
+  ; Its length in bytes; absent for a requested length that is no size (negative, or in TypeScript not an integer).
+  ? "actual": uint .le 9223372036854775807 //
+  ; A BIP-39 phrase refused.
+  "kind": "InvalidMnemonic",
+  ; Why.
+  "reason": mnemonic-reason //
+  ; A caller's BIP-39 word list refused. The reference's word lists are its own languages', so it never names one.
+  "kind": "InvalidWordList",
+  ; Why.
+  "reason": word-list-reason,
+  ; A one-character phrase separator that parsing does not split on (a longer one is refused by its length, before it
+  ; is read, and has none).
+  ? "separator": hash.preview //
+  ; A passphrase refused.
+  "kind": "InvalidPassphrase",
+  ; Why.
+  "reason": passphrase-reason //
+  ; An HD derivation refused (signing.md sections 2.2 to 2.4 and 3).
+  "kind": "InvalidDerivation",
+  ; Why.
+  "reason": derivation-reason //
+  ; A derivation path refused (signing.md section 3).
+  "kind": "InvalidPath",
+  ; The first rule the path breaks (normative).
+  "refusal": path-refusal,
+  ; The segment that breaks it, by position (0 is the first after `m`); absent for "missingMaster" and "tooDeep".
+  ? "segment": uint .le 9223372036854775807,
+  ; The segment's number of digits, for "tooManyDigits" only.
+  ? "digits": uint .le 9223372036854775807
 }
 
 ; Why a derivation path is refused (signing.md section 3), its segments checked in order: "missingMaster" (it is not
 ; `m` and does not start with `m/`), "malformed" (a segment is not ASCII digits and an optional `'` or `h`),
 ; "leadingZero", "tooManyDigits" (more than 10), "outOfRange" (2^31 or more), "tooDeep" (a 256th segment).
 path-refusal = "missingMaster" / "malformed" / "leadingZero" / "tooManyDigits" / "outOfRange" / "tooDeep"
+
+; Why a BIP-39 phrase is refused (signing.md section 2.1), checked in this order: its code points, then (normalised and
+; split) its word count, each word's membership in order, and the checksum.
+mnemonic-reason = {
+  ; A code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate.
+  "kind": "UnassignedCodePoint" //
+  ; Text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only: it refuses what it would
+  ; normalise differently).
+  "kind": "RuntimeUnicode" //
+  ; Not 12, 15, 18, 21 or 24 words.
+  "kind": "WordCount",
+  ; The number of words.
+  "actual": uint .le 9223372036854775807 //
+  ; A word not in the list.
+  "kind": "UnknownWord",
+  ; The first such word's position, from 0.
+  "word": uint .le 9223372036854775807 //
+  ; A checksum that does not match the entropy.
+  "kind": "Checksum"
+}
+
+mnemonic-reason-kind = "UnassignedCodePoint" / "RuntimeUnicode" / "WordCount" / "UnknownWord" / "Checksum"
+
+; Why a caller's BIP-39 word list is refused (signing.md section 2.1), checked in this order: the separator, the count,
+; each word's code points in order, then (normalised) the words together.
+word-list-reason = {
+  ; A phrase separator parsing does not split on (one ASCII whitespace character or U+3000).
+  "kind": "Separator",
+  ; Its length in UTF-16 code units when it is more than one character, refused by its length before it is read (only
+  ; TypeScript takes a separator as text of any length).
+  ? "length": uint .le 9223372036854775807 //
+  ; Not 2048 words.
+  "kind": "Count",
+  ; The number of words.
+  "actual": uint .le 9223372036854775807 //
+  ; A word holding a code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate.
+  "kind": "UnassignedCodePoint",
+  ; The first such word's position, from 0.
+  "word": uint .le 9223372036854775807 //
+  ; A word of text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only).
+  "kind": "RuntimeUnicode",
+  ; The first such word's position, from 0.
+  "word": uint .le 9223372036854775807 //
+  ; Normalised words that are not 2048 distinct, non-empty words free of separators.
+  "kind": "InvalidWords" //
+  ; The reference's own word list for a language whose resource is missing (the reference only).
+  "kind": "MissingResource"
+}
+
+word-list-reason-kind =
+  "Separator" / "Count" / "UnassignedCodePoint" / "RuntimeUnicode" / "InvalidWords" / "MissingResource"
+
+; Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
+; a lone surrogate (signing.md section 2.1); text other than ASCII on a runtime whose NFKD is older than Unicode 15.0
+; (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; only
+; TypeScript and Python can be given one).
+passphrase-reason = "unassignedCodePoint" / "runtimeUnicode" / "loneSurrogate"
+
+; Why an HD derivation is refused (signing.md sections 2.2 to 2.4 and 3), its arguments checked before any key is
+; derived: the index, the seed, root or chain code, the index's hardening, then the derivation itself.
+derivation-reason = {
+  ; A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31)).
+  "kind": "IndexRange" //
+  ; A SLIP-10 or BIP32 seed that is not 16 to 64 bytes.
+  "kind": "SeedLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; An Icarus root that is not 96 bytes.
+  "kind": "RootLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; A chain code that is not 32 bytes.
+  "kind": "ChainCodeLength",
+  ; Its length in bytes.
+  "actual": uint .le 9223372036854775807 //
+  ; A soft index for SLIP-10 Ed25519, which derives hardened children only.
+  "kind": "HardenedOnly" //
+  ; A hardened index for public derivation, which needs the private key.
+  "kind": "PrivateKeyRequired" //
+  ; An Icarus verifying key that is not a canonical point encoding (public derivation hashes its bytes).
+  "kind": "NonCanonicalPoint" //
+  ; A BIP32 index whose `I[0:32]` is not below n: the caller moves to the next index.
+  "kind": "TweakRange" //
+  ; A BIP32 key that is zero (a master's `I[0:32]`, a child's sum) or a public child that is the identity: the caller
+  ; moves to the next index.
+  "kind": "ZeroKey" //
+  ; A derived key its scheme refuses, or a backend call that failed.
+  "kind": "Crypto",
+  ; The scheme's refusal.
+  "error": crypto-error
+}
+
+derivation-reason-kind =
+  "IndexRange" / "SeedLength" / "RootLength" / "ChainCodeLength" / "HardenedOnly" / "PrivateKeyRequired" /
+  "NonCanonicalPoint" / "TweakRange" / "ZeroKey" / "Crypto"
 
 vrf-error-kind =
   "Malformed" / "InvalidPublicKey" / "SmallOrderPublicKey" / "InvalidGamma" / "NonCanonicalScalar" /

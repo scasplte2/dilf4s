@@ -3,6 +3,300 @@ package xyz.kd5ujc.models.crypto_errors
 
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Codec}
 
+/**
+ * A library call that can fail on input its caller checked: the reference's libsecp256k1 and blst calls, and the Rust
+ * SDK's HKDF expansion (EIP-2333) and ECDSA signing.
+ */
+enum CryptoBackendOperation(val wire: String) {
+  case Secp256k1SecKeyVerify extends CryptoBackendOperation("secp256k1SecKeyVerify")
+  case Secp256k1PubkeyParse extends CryptoBackendOperation("secp256k1PubkeyParse")
+  case Secp256k1Verify extends CryptoBackendOperation("secp256k1Verify")
+  case Secp256k1PrivKeyTweakAdd extends CryptoBackendOperation("secp256k1PrivKeyTweakAdd")
+  case Secp256k1PubKeyTweakAdd extends CryptoBackendOperation("secp256k1PubKeyTweakAdd")
+  case Secp256k1SignSchnorr extends CryptoBackendOperation("secp256k1SignSchnorr")
+  case Secp256k1VerifySchnorr extends CryptoBackendOperation("secp256k1VerifySchnorr")
+  case BlsSecretKey extends CryptoBackendOperation("blsSecretKey")
+  case BlsG1Decode extends CryptoBackendOperation("blsG1Decode")
+  case BlsG2Decode extends CryptoBackendOperation("blsG2Decode")
+  case BlsPublicKey extends CryptoBackendOperation("blsPublicKey")
+  case BlsSign extends CryptoBackendOperation("blsSign")
+  case BlsVerify extends CryptoBackendOperation("blsVerify")
+  case BlsAggregate extends CryptoBackendOperation("blsAggregate")
+  case BlsPairing extends CryptoBackendOperation("blsPairing")
+  case BlsHashToCurve extends CryptoBackendOperation("blsHashToCurve")
+  case BlsMasterKey extends CryptoBackendOperation("blsMasterKey")
+  case BlsChildKey extends CryptoBackendOperation("blsChildKey")
+  case HkdfExpand extends CryptoBackendOperation("hkdfExpand")
+  case EcdsaSign extends CryptoBackendOperation("ecdsaSign")
+}
+
+object CryptoBackendOperation {
+
+  private lazy val byWire = CryptoBackendOperation.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[CryptoBackendOperation] = byWire.get(wire)
+
+  lazy val codec: Codec[CryptoBackendOperation] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[CryptoBackendOperation](v, List(), List(("secp256k1SecKeyVerify", CryptoBackendOperation.Secp256k1SecKeyVerify), ("secp256k1PubkeyParse", CryptoBackendOperation.Secp256k1PubkeyParse), ("secp256k1Verify", CryptoBackendOperation.Secp256k1Verify), ("secp256k1PrivKeyTweakAdd", CryptoBackendOperation.Secp256k1PrivKeyTweakAdd), ("secp256k1PubKeyTweakAdd", CryptoBackendOperation.Secp256k1PubKeyTweakAdd), ("secp256k1SignSchnorr", CryptoBackendOperation.Secp256k1SignSchnorr), ("secp256k1VerifySchnorr", CryptoBackendOperation.Secp256k1VerifySchnorr), ("blsSecretKey", CryptoBackendOperation.BlsSecretKey), ("blsG1Decode", CryptoBackendOperation.BlsG1Decode), ("blsG2Decode", CryptoBackendOperation.BlsG2Decode), ("blsPublicKey", CryptoBackendOperation.BlsPublicKey), ("blsSign", CryptoBackendOperation.BlsSign), ("blsVerify", CryptoBackendOperation.BlsVerify), ("blsAggregate", CryptoBackendOperation.BlsAggregate), ("blsPairing", CryptoBackendOperation.BlsPairing), ("blsHashToCurve", CryptoBackendOperation.BlsHashToCurve), ("blsMasterKey", CryptoBackendOperation.BlsMasterKey), ("blsChildKey", CryptoBackendOperation.BlsChildKey), ("hkdfExpand", CryptoBackendOperation.HkdfExpand), ("ecdsaSign", CryptoBackendOperation.EcdsaSign)))
+  )
+}
+
+/**
+ * `crypto-encoding-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[CryptoEncodingReasonKind]]).
+ *
+ * Why bytes are not their subject (signing.md section 1), checked in this order: the length, then the subject's rules
+ * (a signature's point before its scalar).
+ */
+sealed trait CryptoEncodingReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: CryptoEncodingReasonKind
+}
+
+object CryptoEncodingReason {
+  /**
+   * Not the subject's length.
+   *
+   * @param expected The subject's length in bytes.
+   * @param actual The length given.
+   */
+  final case class Width(expected: Long, actual: Long) extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.Width
+  }
+
+  /** A signature's scalar outside its range: an ECDSA `r` or `s` outside [1, n), a ristretto255 `z` not below L. */
+  case object ScalarRange extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.ScalarRange
+  }
+
+  /** An ECDSA signature's `s` above n/2 (only low-S is valid). */
+  case object HighS extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.HighS
+  }
+
+  /**
+   * A signature's point that is no point's encoding: a BLS signature that is not a compressed G2 point, a ristretto255
+   * `R` that is not a canonical encoding.
+   */
+  case object NotAPoint extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.NotAPoint
+  }
+
+  /** A ristretto255 signature's `R` that is the identity. */
+  case object Identity extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.Identity
+  }
+
+  /** A BLS signature outside G2's order-r subgroup. */
+  case object OutsideSubgroup extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.OutsideSubgroup
+  }
+
+  /** A BLS aggregate of no signatures. */
+  case object EmptyAggregate extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.EmptyAggregate
+  }
+
+  /**
+   * A hash-to-curve domain separation tag that is not 1 to 255 bytes (the reference, which takes it as text, also
+   * requires printable ASCII).
+   */
+  case object InvalidDst extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.InvalidDst
+  }
+
+  /**
+   * An ecrecover digest or signature refused.
+   *
+   * @param error How.
+   */
+  final case class Recovery(error: xyz.kd5ujc.models.crypto_errors.EcrecoverError) extends CryptoEncodingReason {
+    def kind: CryptoEncodingReasonKind = CryptoEncodingReasonKind.Recovery
+  }
+
+  lazy val codec: Codec[CryptoEncodingReason] = Codec(
+    {
+      case a: CryptoEncodingReason.Width =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Width"),
+          Codec.field("expected", Codec.longIn(0L, 9223372036854775807L), a.expected),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case CryptoEncodingReason.ScalarRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ScalarRange")
+        ))
+      case CryptoEncodingReason.HighS =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HighS")
+        ))
+      case CryptoEncodingReason.NotAPoint =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotAPoint")
+        ))
+      case CryptoEncodingReason.Identity =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Identity")
+        ))
+      case CryptoEncodingReason.OutsideSubgroup =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "OutsideSubgroup")
+        ))
+      case CryptoEncodingReason.EmptyAggregate =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EmptyAggregate")
+        ))
+      case CryptoEncodingReason.InvalidDst =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidDst")
+        ))
+      case a: CryptoEncodingReason.Recovery =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Recovery"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec), a.error)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoEncodingReason](
+      "Width" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind", "expected", "actual")) { fields$ =>
+          for {
+            expected <- fields$.required("expected")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield CryptoEncodingReason.Width(expected, actual)
+        },
+      "ScalarRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.ScalarRange) },
+      "HighS" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.HighS) },
+      "NotAPoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.NotAPoint) },
+      "Identity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.Identity) },
+      "OutsideSubgroup" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.OutsideSubgroup) },
+      "EmptyAggregate" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.EmptyAggregate) },
+      "InvalidDst" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind")) { _ => scala.util.Right(CryptoEncodingReason.InvalidDst) },
+      "Recovery" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoEncodingReason](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec).decoder)
+          } yield CryptoEncodingReason.Recovery(error)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[CryptoEncodingReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[CryptoEncodingReason] = codec.decoder
+}
+
+enum CryptoEncodingReasonKind(val wire: String) {
+  case Width extends CryptoEncodingReasonKind("Width")
+  case ScalarRange extends CryptoEncodingReasonKind("ScalarRange")
+  case HighS extends CryptoEncodingReasonKind("HighS")
+  case NotAPoint extends CryptoEncodingReasonKind("NotAPoint")
+  case Identity extends CryptoEncodingReasonKind("Identity")
+  case OutsideSubgroup extends CryptoEncodingReasonKind("OutsideSubgroup")
+  case EmptyAggregate extends CryptoEncodingReasonKind("EmptyAggregate")
+  case InvalidDst extends CryptoEncodingReasonKind("InvalidDst")
+  case Recovery extends CryptoEncodingReasonKind("Recovery")
+}
+
+object CryptoEncodingReasonKind {
+
+  private lazy val byWire = CryptoEncodingReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[CryptoEncodingReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[CryptoEncodingReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[CryptoEncodingReasonKind](v, List(), List(("Width", CryptoEncodingReasonKind.Width), ("ScalarRange", CryptoEncodingReasonKind.ScalarRange), ("HighS", CryptoEncodingReasonKind.HighS), ("NotAPoint", CryptoEncodingReasonKind.NotAPoint), ("Identity", CryptoEncodingReasonKind.Identity), ("OutsideSubgroup", CryptoEncodingReasonKind.OutsideSubgroup), ("EmptyAggregate", CryptoEncodingReasonKind.EmptyAggregate), ("InvalidDst", CryptoEncodingReasonKind.InvalidDst), ("Recovery", CryptoEncodingReasonKind.Recovery)))
+  )
+}
+
+/**
+ * `crypto-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[CryptoErrorKind]]).
+ *
+ * A signing key, verifying key, signature or other input of a signature scheme that the scheme does not accept
+ * (signing.md sections 1 and 4): a wrong length or a malformed signature is InvalidEncoding, a key of the right length
+ * that is not a key InvalidKey. BackendFailure is a library's own failure on input it should accept: no input is known
+ * to reach it, so no vector records one.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.crypto.signing.CryptoError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.signing.CryptoError, CryptoError]` (conformance.md section 6).
+ */
+sealed trait CryptoError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: CryptoErrorKind
+}
+
+object CryptoError {
+  /**
+   * Bytes of the wrong length, or a signature or other input its scheme's rules refuse.
+   *
+   * @param subject What the bytes were read as.
+   * @param reason The first rule they break.
+   */
+  final case class InvalidEncoding(subject: xyz.kd5ujc.models.crypto_errors.CryptoSubject, reason: xyz.kd5ujc.models.crypto_errors.CryptoEncodingReason) extends CryptoError {
+    def kind: CryptoErrorKind = CryptoErrorKind.InvalidEncoding
+  }
+
+  /**
+   * A key of the right length that is not a key.
+   *
+   * @param reason The first rule it breaks.
+   */
+  final case class InvalidKey(reason: xyz.kd5ujc.models.crypto_errors.CryptoKeyReason) extends CryptoError {
+    def kind: CryptoErrorKind = CryptoErrorKind.InvalidKey
+  }
+
+  /**
+   * A library call that failed on input it should accept (the reference's JVM providers, Rust's HKDF and ECDSA signing).
+   * The implementation keeps the library's own failure as a retained cause where it has one.
+   *
+   * @param operation The call.
+   */
+  final case class BackendFailure(operation: xyz.kd5ujc.models.crypto_errors.CryptoBackendOperation) extends CryptoError {
+    def kind: CryptoErrorKind = CryptoErrorKind.BackendFailure
+  }
+
+  lazy val codec: Codec[CryptoError] = Codec(
+    {
+      case a: CryptoError.InvalidEncoding =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidEncoding"),
+          Codec.field("subject", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoSubject.codec), a.subject),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoEncodingReason.codec), a.reason)
+        ))
+      case a: CryptoError.InvalidKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidKey"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoKeyReason.codec), a.reason)
+        ))
+      case a: CryptoError.BackendFailure =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "BackendFailure"),
+          Codec.field("operation", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoBackendOperation.codec), a.operation)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoError](
+      "InvalidEncoding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoError](Set("kind", "subject", "reason")) { fields$ =>
+          for {
+            subject <- fields$.required("subject")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoSubject.codec).decoder)
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoEncodingReason.codec).decoder)
+          } yield CryptoError.InvalidEncoding(subject, reason)
+        },
+      "InvalidKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoKeyReason.codec).decoder)
+          } yield CryptoError.InvalidKey(reason)
+        },
+      "BackendFailure" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoError](Set("kind", "operation")) { fields$ =>
+          for {
+            operation <- fields$.required("operation")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoBackendOperation.codec).decoder)
+          } yield CryptoError.BackendFailure(operation)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[CryptoError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[CryptoError] = codec.decoder
+}
+
 enum CryptoErrorKind(val wire: String) {
   case InvalidEncoding extends CryptoErrorKind("InvalidEncoding")
   case InvalidKey extends CryptoErrorKind("InvalidKey")
@@ -19,6 +313,815 @@ object CryptoErrorKind {
   lazy val codec: Codec[CryptoErrorKind] = Codec(
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[CryptoErrorKind](v, List(), List(("InvalidEncoding", CryptoErrorKind.InvalidEncoding), ("InvalidKey", CryptoErrorKind.InvalidKey), ("BackendFailure", CryptoErrorKind.BackendFailure)))
+  )
+}
+
+/**
+ * `crypto-key-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[CryptoKeyReasonKind]]).
+ *
+ * Why a key of the right length is not a key (signing.md section 1), checked in this order: an ECDSA key's tag, the
+ * point's encoding, the identity, the subgroup.
+ */
+sealed trait CryptoKeyReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: CryptoKeyReasonKind
+}
+
+object CryptoKeyReason {
+  /**
+   * A secret key's scalar outside its scheme's range: [1, n) for ECDSA and BIP-340, [1, r) for BLS, a canonical
+   * non-zero scalar (in [1, L)) for ristretto255.
+   *
+   * @param scheme The scheme.
+   */
+  final case class ScalarRange(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.ScalarRange
+  }
+
+  /** An Ed25519-BIP32 `kL` that is not a multiple of 8 below 2^255. */
+  case object Ed25519Bip32Scalar extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.Ed25519Bip32Scalar
+  }
+
+  /**
+   * An ECDSA verifying key whose first byte is not 02 or 03 (compressed SEC1).
+   *
+   * @param scheme The scheme.
+   */
+  final case class NotCompressed(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.NotCompressed
+  }
+
+  /**
+   * A verifying key that is no point's encoding: an x with no curve point (ECDSA, BIP-340), a y with no point
+   * (Ed25519), a non-canonical ristretto255 encoding, or bytes that are not a compressed G1 point (BLS).
+   *
+   * @param scheme The scheme.
+   */
+  final case class NotAPoint(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.NotAPoint
+  }
+
+  /**
+   * A verifying key that is the identity (ristretto255, BLS).
+   *
+   * @param scheme The scheme.
+   */
+  final case class Identity(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.Identity
+  }
+
+  /**
+   * A BLS verifying key outside G1's order-r subgroup.
+   *
+   * @param scheme The scheme.
+   */
+  final case class OutsideSubgroup(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.OutsideSubgroup
+  }
+
+  /**
+   * An EIP-2333 seed shorter than 32 bytes.
+   *
+   * @param actual Its length in bytes.
+   */
+  final case class Eip2333SeedLength(actual: Long) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.Eip2333SeedLength
+  }
+
+  /** An EIP-2333 child index that is not a 32-bit unsigned integer. */
+  case object Eip2333Index extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.Eip2333Index
+  }
+
+  /**
+   * A BIP-340 signature whose nonce k' is zero (BIP-340's "fail if k' = 0"): other auxiliary randomness signs. No input
+   * is known to reach it (probability about 2^-256); the reference's backend would report a BackendFailure.
+   */
+  case object ZeroNonce extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.ZeroNonce
+  }
+
+  /**
+   * An ecrecover public key refused.
+   *
+   * @param error How.
+   */
+  final case class Recovery(error: xyz.kd5ujc.models.crypto_errors.EcrecoverError) extends CryptoKeyReason {
+    def kind: CryptoKeyReasonKind = CryptoKeyReasonKind.Recovery
+  }
+
+  lazy val codec: Codec[CryptoKeyReason] = Codec(
+    {
+      case a: CryptoKeyReason.ScalarRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ScalarRange"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case CryptoKeyReason.Ed25519Bip32Scalar =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Ed25519Bip32Scalar")
+        ))
+      case a: CryptoKeyReason.NotCompressed =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotCompressed"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case a: CryptoKeyReason.NotAPoint =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotAPoint"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case a: CryptoKeyReason.Identity =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Identity"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case a: CryptoKeyReason.OutsideSubgroup =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "OutsideSubgroup"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case a: CryptoKeyReason.Eip2333SeedLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Eip2333SeedLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case CryptoKeyReason.Eip2333Index =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Eip2333Index")
+        ))
+      case CryptoKeyReason.ZeroNonce =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ZeroNonce")
+        ))
+      case a: CryptoKeyReason.Recovery =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Recovery"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec), a.error)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoKeyReason](
+      "ScalarRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoKeyReason.ScalarRange(scheme)
+        },
+      "Ed25519Bip32Scalar" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind")) { _ => scala.util.Right(CryptoKeyReason.Ed25519Bip32Scalar) },
+      "NotCompressed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoKeyReason.NotCompressed(scheme)
+        },
+      "NotAPoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoKeyReason.NotAPoint(scheme)
+        },
+      "Identity" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoKeyReason.Identity(scheme)
+        },
+      "OutsideSubgroup" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoKeyReason.OutsideSubgroup(scheme)
+        },
+      "Eip2333SeedLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield CryptoKeyReason.Eip2333SeedLength(actual)
+        },
+      "Eip2333Index" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind")) { _ => scala.util.Right(CryptoKeyReason.Eip2333Index) },
+      "ZeroNonce" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind")) { _ => scala.util.Right(CryptoKeyReason.ZeroNonce) },
+      "Recovery" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoKeyReason](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverError.codec).decoder)
+          } yield CryptoKeyReason.Recovery(error)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[CryptoKeyReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[CryptoKeyReason] = codec.decoder
+}
+
+enum CryptoKeyReasonKind(val wire: String) {
+  case ScalarRange extends CryptoKeyReasonKind("ScalarRange")
+  case Ed25519Bip32Scalar extends CryptoKeyReasonKind("Ed25519Bip32Scalar")
+  case NotCompressed extends CryptoKeyReasonKind("NotCompressed")
+  case NotAPoint extends CryptoKeyReasonKind("NotAPoint")
+  case Identity extends CryptoKeyReasonKind("Identity")
+  case OutsideSubgroup extends CryptoKeyReasonKind("OutsideSubgroup")
+  case Eip2333SeedLength extends CryptoKeyReasonKind("Eip2333SeedLength")
+  case Eip2333Index extends CryptoKeyReasonKind("Eip2333Index")
+  case ZeroNonce extends CryptoKeyReasonKind("ZeroNonce")
+  case Recovery extends CryptoKeyReasonKind("Recovery")
+}
+
+object CryptoKeyReasonKind {
+
+  private lazy val byWire = CryptoKeyReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[CryptoKeyReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[CryptoKeyReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[CryptoKeyReasonKind](v, List(), List(("ScalarRange", CryptoKeyReasonKind.ScalarRange), ("Ed25519Bip32Scalar", CryptoKeyReasonKind.Ed25519Bip32Scalar), ("NotCompressed", CryptoKeyReasonKind.NotCompressed), ("NotAPoint", CryptoKeyReasonKind.NotAPoint), ("Identity", CryptoKeyReasonKind.Identity), ("OutsideSubgroup", CryptoKeyReasonKind.OutsideSubgroup), ("Eip2333SeedLength", CryptoKeyReasonKind.Eip2333SeedLength), ("Eip2333Index", CryptoKeyReasonKind.Eip2333Index), ("ZeroNonce", CryptoKeyReasonKind.ZeroNonce), ("Recovery", CryptoKeyReasonKind.Recovery)))
+  )
+}
+
+/**
+ * `crypto-subject` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[CryptoSubjectKind]]).
+ *
+ * What bytes a crypto refusal read: a scheme's key or signature, or another input of a scheme's operation.
+ */
+sealed trait CryptoSubject extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: CryptoSubjectKind
+}
+
+object CryptoSubject {
+  /**
+   * A scheme's signing key.
+   *
+   * @param scheme The scheme.
+   */
+  final case class SigningKey(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.SigningKey
+  }
+
+  /**
+   * A scheme's verifying key.
+   *
+   * @param scheme The scheme.
+   */
+  final case class VerifyingKey(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.VerifyingKey
+  }
+
+  /**
+   * A scheme's signature.
+   *
+   * @param scheme The scheme.
+   */
+  final case class Signature(scheme: xyz.kd5ujc.models.crypto_errors.SigningScheme) extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.Signature
+  }
+
+  /** A BIP-340 message (32 bytes). */
+  case object Bip340Message extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.Bip340Message
+  }
+
+  /** BIP-340 auxiliary randomness (32 bytes). */
+  case object Bip340AuxiliaryRandomness extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.Bip340AuxiliaryRandomness
+  }
+
+  /** ristretto255-Schnorr nonce randomness (32 bytes). */
+  case object NonceRandomness extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.NonceRandomness
+  }
+
+  /** A ristretto255-Schnorr seed (32 bytes). */
+  case object RistrettoSeed extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.RistrettoSeed
+  }
+
+  /** The signatures a BLS aggregate sums. */
+  case object BlsAggregate extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.BlsAggregate
+  }
+
+  /** A hash-to-curve domain separation tag. */
+  case object HashToCurveDst extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.HashToCurveDst
+  }
+
+  /** An ecrecover digest. */
+  case object EcrecoverDigest extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.EcrecoverDigest
+  }
+
+  /** An ecrecover signature `r || s || v`. */
+  case object EcrecoverSignature extends CryptoSubject {
+    def kind: CryptoSubjectKind = CryptoSubjectKind.EcrecoverSignature
+  }
+
+  lazy val codec: Codec[CryptoSubject] = Codec(
+    {
+      case a: CryptoSubject.SigningKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SigningKey"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case a: CryptoSubject.VerifyingKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "VerifyingKey"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case a: CryptoSubject.Signature =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Signature"),
+          Codec.field("scheme", Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec), a.scheme)
+        ))
+      case CryptoSubject.Bip340Message =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Bip340Message")
+        ))
+      case CryptoSubject.Bip340AuxiliaryRandomness =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Bip340AuxiliaryRandomness")
+        ))
+      case CryptoSubject.NonceRandomness =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NonceRandomness")
+        ))
+      case CryptoSubject.RistrettoSeed =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RistrettoSeed")
+        ))
+      case CryptoSubject.BlsAggregate =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "BlsAggregate")
+        ))
+      case CryptoSubject.HashToCurveDst =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HashToCurveDst")
+        ))
+      case CryptoSubject.EcrecoverDigest =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EcrecoverDigest")
+        ))
+      case CryptoSubject.EcrecoverSignature =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "EcrecoverSignature")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[CryptoSubject](
+      "SigningKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoSubject.SigningKey(scheme)
+        },
+      "VerifyingKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoSubject.VerifyingKey(scheme)
+        },
+      "Signature" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind", "scheme")) { fields$ =>
+          for {
+            scheme <- fields$.required("scheme")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.SigningScheme.codec).decoder)
+          } yield CryptoSubject.Signature(scheme)
+        },
+      "Bip340Message" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.Bip340Message) },
+      "Bip340AuxiliaryRandomness" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.Bip340AuxiliaryRandomness) },
+      "NonceRandomness" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.NonceRandomness) },
+      "RistrettoSeed" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.RistrettoSeed) },
+      "BlsAggregate" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.BlsAggregate) },
+      "HashToCurveDst" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.HashToCurveDst) },
+      "EcrecoverDigest" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.EcrecoverDigest) },
+      "EcrecoverSignature" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[CryptoSubject](Set("kind")) { _ => scala.util.Right(CryptoSubject.EcrecoverSignature) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[CryptoSubject] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[CryptoSubject] = codec.decoder
+}
+
+enum CryptoSubjectKind(val wire: String) {
+  case SigningKey extends CryptoSubjectKind("SigningKey")
+  case VerifyingKey extends CryptoSubjectKind("VerifyingKey")
+  case Signature extends CryptoSubjectKind("Signature")
+  case Bip340Message extends CryptoSubjectKind("Bip340Message")
+  case Bip340AuxiliaryRandomness extends CryptoSubjectKind("Bip340AuxiliaryRandomness")
+  case NonceRandomness extends CryptoSubjectKind("NonceRandomness")
+  case RistrettoSeed extends CryptoSubjectKind("RistrettoSeed")
+  case BlsAggregate extends CryptoSubjectKind("BlsAggregate")
+  case HashToCurveDst extends CryptoSubjectKind("HashToCurveDst")
+  case EcrecoverDigest extends CryptoSubjectKind("EcrecoverDigest")
+  case EcrecoverSignature extends CryptoSubjectKind("EcrecoverSignature")
+}
+
+object CryptoSubjectKind {
+
+  private lazy val byWire = CryptoSubjectKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[CryptoSubjectKind] = byWire.get(wire)
+
+  lazy val codec: Codec[CryptoSubjectKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[CryptoSubjectKind](v, List(), List(("SigningKey", CryptoSubjectKind.SigningKey), ("VerifyingKey", CryptoSubjectKind.VerifyingKey), ("Signature", CryptoSubjectKind.Signature), ("Bip340Message", CryptoSubjectKind.Bip340Message), ("Bip340AuxiliaryRandomness", CryptoSubjectKind.Bip340AuxiliaryRandomness), ("NonceRandomness", CryptoSubjectKind.NonceRandomness), ("RistrettoSeed", CryptoSubjectKind.RistrettoSeed), ("BlsAggregate", CryptoSubjectKind.BlsAggregate), ("HashToCurveDst", CryptoSubjectKind.HashToCurveDst), ("EcrecoverDigest", CryptoSubjectKind.EcrecoverDigest), ("EcrecoverSignature", CryptoSubjectKind.EcrecoverSignature)))
+  )
+}
+
+/**
+ * `derivation-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[DerivationReasonKind]]).
+ *
+ * Why an HD derivation is refused (signing.md sections 2.2 to 2.4 and 3), its arguments checked before any key is
+ * derived: the index, the seed, root or chain code, the index's hardening, then the derivation itself.
+ */
+sealed trait DerivationReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: DerivationReasonKind
+}
+
+object DerivationReason {
+  /** A child index of 2^31 or more (in TypeScript, also a number that is not an integer in [0, 2^31)). */
+  case object IndexRange extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.IndexRange
+  }
+
+  /**
+   * A SLIP-10 or BIP32 seed that is not 16 to 64 bytes.
+   *
+   * @param actual Its length in bytes.
+   */
+  final case class SeedLength(actual: Long) extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.SeedLength
+  }
+
+  /**
+   * An Icarus root that is not 96 bytes.
+   *
+   * @param actual Its length in bytes.
+   */
+  final case class RootLength(actual: Long) extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.RootLength
+  }
+
+  /**
+   * A chain code that is not 32 bytes.
+   *
+   * @param actual Its length in bytes.
+   */
+  final case class ChainCodeLength(actual: Long) extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.ChainCodeLength
+  }
+
+  /** A soft index for SLIP-10 Ed25519, which derives hardened children only. */
+  case object HardenedOnly extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.HardenedOnly
+  }
+
+  /** A hardened index for public derivation, which needs the private key. */
+  case object PrivateKeyRequired extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.PrivateKeyRequired
+  }
+
+  /** An Icarus verifying key that is not a canonical point encoding (public derivation hashes its bytes). */
+  case object NonCanonicalPoint extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.NonCanonicalPoint
+  }
+
+  /** A BIP32 index whose `I[0:32]` is not below n: the caller moves to the next index. */
+  case object TweakRange extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.TweakRange
+  }
+
+  /**
+   * A BIP32 key that is zero (a master's `I[0:32]`, a child's sum) or a public child that is the identity: the caller
+   * moves to the next index.
+   */
+  case object ZeroKey extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.ZeroKey
+  }
+
+  /**
+   * A derived key its scheme refuses, or a backend call that failed.
+   *
+   * @param error The scheme's refusal.
+   */
+  final case class Crypto(error: xyz.kd5ujc.models.crypto_errors.CryptoError) extends DerivationReason {
+    def kind: DerivationReasonKind = DerivationReasonKind.Crypto
+  }
+
+  lazy val codec: Codec[DerivationReason] = Codec(
+    {
+      case DerivationReason.IndexRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "IndexRange")
+        ))
+      case a: DerivationReason.SeedLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SeedLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: DerivationReason.RootLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RootLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: DerivationReason.ChainCodeLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ChainCodeLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case DerivationReason.HardenedOnly =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "HardenedOnly")
+        ))
+      case DerivationReason.PrivateKeyRequired =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "PrivateKeyRequired")
+        ))
+      case DerivationReason.NonCanonicalPoint =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NonCanonicalPoint")
+        ))
+      case DerivationReason.TweakRange =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "TweakRange")
+        ))
+      case DerivationReason.ZeroKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "ZeroKey")
+        ))
+      case a: DerivationReason.Crypto =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Crypto"),
+          Codec.field("error", Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec), a.error)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[DerivationReason](
+      "IndexRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind")) { _ => scala.util.Right(DerivationReason.IndexRange) },
+      "SeedLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield DerivationReason.SeedLength(actual)
+        },
+      "RootLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield DerivationReason.RootLength(actual)
+        },
+      "ChainCodeLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield DerivationReason.ChainCodeLength(actual)
+        },
+      "HardenedOnly" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind")) { _ => scala.util.Right(DerivationReason.HardenedOnly) },
+      "PrivateKeyRequired" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind")) { _ => scala.util.Right(DerivationReason.PrivateKeyRequired) },
+      "NonCanonicalPoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind")) { _ => scala.util.Right(DerivationReason.NonCanonicalPoint) },
+      "TweakRange" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind")) { _ => scala.util.Right(DerivationReason.TweakRange) },
+      "ZeroKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind")) { _ => scala.util.Right(DerivationReason.ZeroKey) },
+      "Crypto" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[DerivationReason](Set("kind", "error")) { fields$ =>
+          for {
+            error <- fields$.required("error")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.CryptoError.codec).decoder)
+          } yield DerivationReason.Crypto(error)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[DerivationReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[DerivationReason] = codec.decoder
+}
+
+enum DerivationReasonKind(val wire: String) {
+  case IndexRange extends DerivationReasonKind("IndexRange")
+  case SeedLength extends DerivationReasonKind("SeedLength")
+  case RootLength extends DerivationReasonKind("RootLength")
+  case ChainCodeLength extends DerivationReasonKind("ChainCodeLength")
+  case HardenedOnly extends DerivationReasonKind("HardenedOnly")
+  case PrivateKeyRequired extends DerivationReasonKind("PrivateKeyRequired")
+  case NonCanonicalPoint extends DerivationReasonKind("NonCanonicalPoint")
+  case TweakRange extends DerivationReasonKind("TweakRange")
+  case ZeroKey extends DerivationReasonKind("ZeroKey")
+  case Crypto extends DerivationReasonKind("Crypto")
+}
+
+object DerivationReasonKind {
+
+  private lazy val byWire = DerivationReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[DerivationReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[DerivationReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[DerivationReasonKind](v, List(), List(("IndexRange", DerivationReasonKind.IndexRange), ("SeedLength", DerivationReasonKind.SeedLength), ("RootLength", DerivationReasonKind.RootLength), ("ChainCodeLength", DerivationReasonKind.ChainCodeLength), ("HardenedOnly", DerivationReasonKind.HardenedOnly), ("PrivateKeyRequired", DerivationReasonKind.PrivateKeyRequired), ("NonCanonicalPoint", DerivationReasonKind.NonCanonicalPoint), ("TweakRange", DerivationReasonKind.TweakRange), ("ZeroKey", DerivationReasonKind.ZeroKey), ("Crypto", DerivationReasonKind.Crypto)))
+  )
+}
+
+/**
+ * `ecrecover-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[EcrecoverErrorKind]]).
+ *
+ * Why ecrecover (jlvm.md section 6) refused its input, checked in this order: the digest's length, the signature's
+ * length, its recovery ID `v`; and for a public key's address, the key's form.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.crypto.signing.Ecrecover.Error`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.signing.Ecrecover.Error, EcrecoverError]` (conformance.md section 6).
+ */
+sealed trait EcrecoverError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: EcrecoverErrorKind
+}
+
+object EcrecoverError {
+  /**
+   * A digest that is not 32 bytes.
+   *
+   * @param actual Its length in bytes.
+   */
+  final case class DigestLength(actual: Long) extends EcrecoverError {
+    def kind: EcrecoverErrorKind = EcrecoverErrorKind.DigestLength
+  }
+
+  /**
+   * A signature that is not 65 bytes (`r || s || v`).
+   *
+   * @param actual Its length in bytes.
+   */
+  final case class SignatureLength(actual: Long) extends EcrecoverError {
+    def kind: EcrecoverErrorKind = EcrecoverErrorKind.SignatureLength
+  }
+
+  /**
+   * A `v` other than 27, 28, 0 and 1.
+   *
+   * @param actual The `v` given.
+   */
+  final case class InvalidRecoveryId(actual: Int) extends EcrecoverError {
+    def kind: EcrecoverErrorKind = EcrecoverErrorKind.InvalidRecoveryId
+  }
+
+  /**
+   * Bytes that are not a secp256k1 public key.
+   *
+   * @param fault Why.
+   */
+  final case class InvalidPublicKey(fault: xyz.kd5ujc.models.crypto_errors.EcrecoverKeyFault) extends EcrecoverError {
+    def kind: EcrecoverErrorKind = EcrecoverErrorKind.InvalidPublicKey
+  }
+
+  lazy val codec: Codec[EcrecoverError] = Codec(
+    {
+      case a: EcrecoverError.DigestLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "DigestLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: EcrecoverError.SignatureLength =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "SignatureLength"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: EcrecoverError.InvalidRecoveryId =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidRecoveryId"),
+          Codec.field("actual", Codec.intIn(0, 255), a.actual)
+        ))
+      case a: EcrecoverError.InvalidPublicKey =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidPublicKey"),
+          Codec.field("fault", Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverKeyFault.codec), a.fault)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[EcrecoverError](
+      "DigestLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverError](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield EcrecoverError.DigestLength(actual)
+        },
+      "SignatureLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverError](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield EcrecoverError.SignatureLength(actual)
+        },
+      "InvalidRecoveryId" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverError](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.intIn(0, 255).decoder)
+          } yield EcrecoverError.InvalidRecoveryId(actual)
+        },
+      "InvalidPublicKey" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverError](Set("kind", "fault")) { fields$ =>
+          for {
+            fault <- fields$.required("fault")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.EcrecoverKeyFault.codec).decoder)
+          } yield EcrecoverError.InvalidPublicKey(fault)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[EcrecoverError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[EcrecoverError] = codec.decoder
+}
+
+enum EcrecoverErrorKind(val wire: String) {
+  case DigestLength extends EcrecoverErrorKind("DigestLength")
+  case SignatureLength extends EcrecoverErrorKind("SignatureLength")
+  case InvalidRecoveryId extends EcrecoverErrorKind("InvalidRecoveryId")
+  case InvalidPublicKey extends EcrecoverErrorKind("InvalidPublicKey")
+}
+
+object EcrecoverErrorKind {
+
+  private lazy val byWire = EcrecoverErrorKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[EcrecoverErrorKind] = byWire.get(wire)
+
+  lazy val codec: Codec[EcrecoverErrorKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[EcrecoverErrorKind](v, List(), List(("DigestLength", EcrecoverErrorKind.DigestLength), ("SignatureLength", EcrecoverErrorKind.SignatureLength), ("InvalidRecoveryId", EcrecoverErrorKind.InvalidRecoveryId), ("InvalidPublicKey", EcrecoverErrorKind.InvalidPublicKey)))
+  )
+}
+
+/**
+ * `ecrecover-key-fault` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[EcrecoverKeyFaultKind]]).
+ *
+ * Why bytes are not a secp256k1 public key, checked in this order: SEC1's compressed form (`02` or `03`, then x: 33
+ * bytes) or its uncompressed form (`04`, then x and y: 65 bytes), then a point of the curve.
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.signing.Ecrecover.KeyFault, EcrecoverKeyFault]` (conformance.md section 6).
+ */
+sealed trait EcrecoverKeyFault extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: EcrecoverKeyFaultKind
+}
+
+object EcrecoverKeyFault {
+  /**
+   * Neither 33 nor 65 bytes.
+   *
+   * @param actual The length in bytes.
+   */
+  final case class Length(actual: Long) extends EcrecoverKeyFault {
+    def kind: EcrecoverKeyFaultKind = EcrecoverKeyFaultKind.Length
+  }
+
+  /**
+   * A first byte that is not the tag of the form of that length.
+   *
+   * @param actual The first byte.
+   * @param length The length in bytes (33 or 65).
+   */
+  final case class Prefix(actual: Int, length: Long) extends EcrecoverKeyFault {
+    def kind: EcrecoverKeyFaultKind = EcrecoverKeyFaultKind.Prefix
+  }
+
+  /** A well-formed encoding of no point of the curve. */
+  case object NotOnCurve extends EcrecoverKeyFault {
+    def kind: EcrecoverKeyFaultKind = EcrecoverKeyFaultKind.NotOnCurve
+  }
+
+  lazy val codec: Codec[EcrecoverKeyFault] = Codec(
+    {
+      case a: EcrecoverKeyFault.Length =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Length"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: EcrecoverKeyFault.Prefix =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Prefix"),
+          Codec.field("actual", Codec.intIn(0, 255), a.actual),
+          Codec.field("length", Codec.longIn(0L, 9223372036854775807L), a.length)
+        ))
+      case EcrecoverKeyFault.NotOnCurve =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "NotOnCurve")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[EcrecoverKeyFault](
+      "Length" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverKeyFault](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield EcrecoverKeyFault.Length(actual)
+        },
+      "Prefix" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverKeyFault](Set("kind", "actual", "length")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.intIn(0, 255).decoder)
+            length <- fields$.required("length")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield EcrecoverKeyFault.Prefix(actual, length)
+        },
+      "NotOnCurve" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[EcrecoverKeyFault](Set("kind")) { _ => scala.util.Right(EcrecoverKeyFault.NotOnCurve) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[EcrecoverKeyFault] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[EcrecoverKeyFault] = codec.decoder
+}
+
+enum EcrecoverKeyFaultKind(val wire: String) {
+  case Length extends EcrecoverKeyFaultKind("Length")
+  case Prefix extends EcrecoverKeyFaultKind("Prefix")
+  case NotOnCurve extends EcrecoverKeyFaultKind("NotOnCurve")
+}
+
+object EcrecoverKeyFaultKind {
+
+  private lazy val byWire = EcrecoverKeyFaultKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[EcrecoverKeyFaultKind] = byWire.get(wire)
+
+  lazy val codec: Codec[EcrecoverKeyFaultKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[EcrecoverKeyFaultKind](v, List(), List(("Length", EcrecoverKeyFaultKind.Length), ("Prefix", EcrecoverKeyFaultKind.Prefix), ("NotOnCurve", EcrecoverKeyFaultKind.NotOnCurve)))
   )
 }
 
@@ -62,6 +1165,154 @@ object KesErrorKind {
   )
 }
 
+/**
+ * `key-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[KeyErrorKind]]).
+ *
+ * A key derivation the reference refuses (signing.md sections 2 and 3).
+ *
+ * The wire view of the reference's native `xyz.kd5ujc.crypto.keys.KeyError`, which projects onto it through a
+ * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.keys.KeyError, KeyError]` (conformance.md section 6).
+ */
+sealed trait KeyError extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: KeyErrorKind
+}
+
+object KeyError {
+  /**
+   * BIP-39 entropy that is not 16, 20, 24, 28 or 32 bytes.
+   *
+   * @param actual Its length in bytes; absent for a requested length that is no size (negative, or in TypeScript not an integer).
+   */
+  final case class InvalidEntropy(actual: Option[Long]) extends KeyError {
+    def kind: KeyErrorKind = KeyErrorKind.InvalidEntropy
+  }
+
+  /**
+   * A BIP-39 phrase refused.
+   *
+   * @param reason Why.
+   */
+  final case class InvalidMnemonic(reason: xyz.kd5ujc.models.crypto_errors.MnemonicReason) extends KeyError {
+    def kind: KeyErrorKind = KeyErrorKind.InvalidMnemonic
+  }
+
+  /**
+   * A caller's BIP-39 word list refused. The reference's word lists are its own languages', so it never names one.
+   *
+   * @param reason Why.
+   * @param separator A one-character phrase separator that parsing does not split on (a longer one is refused by its length, before it is read, and has none).
+   */
+  final case class InvalidWordList(reason: xyz.kd5ujc.models.crypto_errors.WordListReason, separator: Option[xyz.kd5ujc.core.canonical.Preview]) extends KeyError {
+    def kind: KeyErrorKind = KeyErrorKind.InvalidWordList
+  }
+
+  /**
+   * A passphrase refused.
+   *
+   * @param reason Why.
+   */
+  final case class InvalidPassphrase(reason: xyz.kd5ujc.models.crypto_errors.PassphraseReason) extends KeyError {
+    def kind: KeyErrorKind = KeyErrorKind.InvalidPassphrase
+  }
+
+  /**
+   * An HD derivation refused (signing.md sections 2.2 to 2.4 and 3).
+   *
+   * @param reason Why.
+   */
+  final case class InvalidDerivation(reason: xyz.kd5ujc.models.crypto_errors.DerivationReason) extends KeyError {
+    def kind: KeyErrorKind = KeyErrorKind.InvalidDerivation
+  }
+
+  /**
+   * A derivation path refused (signing.md section 3).
+   *
+   * @param refusal The first rule the path breaks (normative).
+   * @param segment The segment that breaks it, by position (0 is the first after `m`); absent for "missingMaster" and "tooDeep".
+   * @param digits The segment's number of digits, for "tooManyDigits" only.
+   */
+  final case class InvalidPath(refusal: xyz.kd5ujc.models.crypto_errors.PathRefusal, segment: Option[Long], digits: Option[Long]) extends KeyError {
+    def kind: KeyErrorKind = KeyErrorKind.InvalidPath
+  }
+
+  lazy val codec: Codec[KeyError] = Codec(
+    {
+      case a: KeyError.InvalidEntropy =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidEntropy"),
+          Codec.optionalField("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: KeyError.InvalidMnemonic =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidMnemonic"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.MnemonicReason.codec), a.reason)
+        ))
+      case a: KeyError.InvalidWordList =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidWordList"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.WordListReason.codec), a.reason),
+          Codec.optionalField("separator", Codec.preview, a.separator)
+        ))
+      case a: KeyError.InvalidPassphrase =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidPassphrase"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.PassphraseReason.codec), a.reason)
+        ))
+      case a: KeyError.InvalidDerivation =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidDerivation"),
+          Codec.field("reason", Codec.defer(xyz.kd5ujc.models.crypto_errors.DerivationReason.codec), a.reason)
+        ))
+      case a: KeyError.InvalidPath =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidPath"),
+          Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.crypto_errors.PathRefusal.codec), a.refusal),
+          Codec.optionalField("segment", Codec.longIn(0L, 9223372036854775807L), a.segment),
+          Codec.optionalField("digits", Codec.longIn(0L, 9223372036854775807L), a.digits)
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[KeyError](
+      "InvalidEntropy" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.optional("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield KeyError.InvalidEntropy(actual)
+        },
+      "InvalidMnemonic" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.MnemonicReason.codec).decoder)
+          } yield KeyError.InvalidMnemonic(reason)
+        },
+      "InvalidWordList" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "reason", "separator")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.WordListReason.codec).decoder)
+            separator <- fields$.optional("separator")(using Codec.preview.decoder)
+          } yield KeyError.InvalidWordList(reason, separator)
+        },
+      "InvalidPassphrase" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.PassphraseReason.codec).decoder)
+          } yield KeyError.InvalidPassphrase(reason)
+        },
+      "InvalidDerivation" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "reason")) { fields$ =>
+          for {
+            reason <- fields$.required("reason")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.DerivationReason.codec).decoder)
+          } yield KeyError.InvalidDerivation(reason)
+        },
+      "InvalidPath" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[KeyError](Set("kind", "refusal", "segment", "digits")) { fields$ =>
+          for {
+            refusal <- fields$.required("refusal")(using Codec.defer(xyz.kd5ujc.models.crypto_errors.PathRefusal.codec).decoder)
+            segment <- fields$.optional("segment")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            digits <- fields$.optional("digits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield KeyError.InvalidPath(refusal, segment, digits)
+        }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[KeyError] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[KeyError] = codec.decoder
+}
+
 enum KeyErrorKind(val wire: String) {
   case InvalidEntropy extends KeyErrorKind("InvalidEntropy")
   case InvalidMnemonic extends KeyErrorKind("InvalidMnemonic")
@@ -81,6 +1332,146 @@ object KeyErrorKind {
   lazy val codec: Codec[KeyErrorKind] = Codec(
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[KeyErrorKind](v, List(), List(("InvalidEntropy", KeyErrorKind.InvalidEntropy), ("InvalidMnemonic", KeyErrorKind.InvalidMnemonic), ("InvalidWordList", KeyErrorKind.InvalidWordList), ("InvalidPassphrase", KeyErrorKind.InvalidPassphrase), ("InvalidDerivation", KeyErrorKind.InvalidDerivation), ("InvalidPath", KeyErrorKind.InvalidPath)))
+  )
+}
+
+/**
+ * `mnemonic-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[MnemonicReasonKind]]).
+ *
+ * Why a BIP-39 phrase is refused (signing.md section 2.1), checked in this order: its code points, then (normalised and
+ * split) its word count, each word's membership in order, and the checksum.
+ */
+sealed trait MnemonicReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: MnemonicReasonKind
+}
+
+object MnemonicReason {
+  /** A code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate. */
+  case object UnassignedCodePoint extends MnemonicReason {
+    def kind: MnemonicReasonKind = MnemonicReasonKind.UnassignedCodePoint
+  }
+
+  /**
+   * Text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only: it refuses what it would
+   * normalise differently).
+   */
+  case object RuntimeUnicode extends MnemonicReason {
+    def kind: MnemonicReasonKind = MnemonicReasonKind.RuntimeUnicode
+  }
+
+  /**
+   * Not 12, 15, 18, 21 or 24 words.
+   *
+   * @param actual The number of words.
+   */
+  final case class WordCount(actual: Long) extends MnemonicReason {
+    def kind: MnemonicReasonKind = MnemonicReasonKind.WordCount
+  }
+
+  /**
+   * A word not in the list.
+   *
+   * @param word The first such word's position, from 0.
+   */
+  final case class UnknownWord(word: Long) extends MnemonicReason {
+    def kind: MnemonicReasonKind = MnemonicReasonKind.UnknownWord
+  }
+
+  /** A checksum that does not match the entropy. */
+  case object Checksum extends MnemonicReason {
+    def kind: MnemonicReasonKind = MnemonicReasonKind.Checksum
+  }
+
+  lazy val codec: Codec[MnemonicReason] = Codec(
+    {
+      case MnemonicReason.UnassignedCodePoint =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnassignedCodePoint")
+        ))
+      case MnemonicReason.RuntimeUnicode =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RuntimeUnicode")
+        ))
+      case a: MnemonicReason.WordCount =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "WordCount"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: MnemonicReason.UnknownWord =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnknownWord"),
+          Codec.field("word", Codec.longIn(0L, 9223372036854775807L), a.word)
+        ))
+      case MnemonicReason.Checksum =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Checksum")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[MnemonicReason](
+      "UnassignedCodePoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind")) { _ => scala.util.Right(MnemonicReason.UnassignedCodePoint) },
+      "RuntimeUnicode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind")) { _ => scala.util.Right(MnemonicReason.RuntimeUnicode) },
+      "WordCount" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield MnemonicReason.WordCount(actual)
+        },
+      "UnknownWord" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind", "word")) { fields$ =>
+          for {
+            word <- fields$.required("word")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield MnemonicReason.UnknownWord(word)
+        },
+      "Checksum" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[MnemonicReason](Set("kind")) { _ => scala.util.Right(MnemonicReason.Checksum) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[MnemonicReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[MnemonicReason] = codec.decoder
+}
+
+enum MnemonicReasonKind(val wire: String) {
+  case UnassignedCodePoint extends MnemonicReasonKind("UnassignedCodePoint")
+  case RuntimeUnicode extends MnemonicReasonKind("RuntimeUnicode")
+  case WordCount extends MnemonicReasonKind("WordCount")
+  case UnknownWord extends MnemonicReasonKind("UnknownWord")
+  case Checksum extends MnemonicReasonKind("Checksum")
+}
+
+object MnemonicReasonKind {
+
+  private lazy val byWire = MnemonicReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[MnemonicReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[MnemonicReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[MnemonicReasonKind](v, List(), List(("UnassignedCodePoint", MnemonicReasonKind.UnassignedCodePoint), ("RuntimeUnicode", MnemonicReasonKind.RuntimeUnicode), ("WordCount", MnemonicReasonKind.WordCount), ("UnknownWord", MnemonicReasonKind.UnknownWord), ("Checksum", MnemonicReasonKind.Checksum)))
+  )
+}
+
+/**
+ * Why a passphrase is refused: a BIP-39 passphrase holding a code point Unicode 15.0 does not assign, a noncharacter or
+ * a lone surrogate (signing.md section 2.1); text other than ASCII on a runtime whose NFKD is older than Unicode 15.0
+ * (TypeScript only); an Icarus passphrase holding a lone surrogate, which has no UTF-8 encoding (section 2.4; only
+ * TypeScript and Python can be given one).
+ */
+enum PassphraseReason(val wire: String) {
+  case UnassignedCodePoint extends PassphraseReason("unassignedCodePoint")
+  case RuntimeUnicode extends PassphraseReason("runtimeUnicode")
+  case LoneSurrogate extends PassphraseReason("loneSurrogate")
+}
+
+object PassphraseReason {
+
+  private lazy val byWire = PassphraseReason.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[PassphraseReason] = byWire.get(wire)
+
+  lazy val codec: Codec[PassphraseReason] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[PassphraseReason](v, List(), List(("unassignedCodePoint", PassphraseReason.UnassignedCodePoint), ("runtimeUnicode", PassphraseReason.RuntimeUnicode), ("loneSurrogate", PassphraseReason.LoneSurrogate)))
   )
 }
 
@@ -131,6 +1522,39 @@ object SigmaErrorKind {
   )
 }
 
+/** The signature schemes of signing.md section 1, by the names the specs and vectors write. */
+enum SigningScheme(val wire: String) {
+  /** Ed25519 (RFC 8032), whose verifying keys and signatures Ed25519-BIP32 shares. */
+  case Ed25519 extends SigningScheme("Ed25519")
+  /** Ed25519-BIP32 (Khovratovich-Law, Icarus): its own signing keys only. */
+  case Ed25519Bip32 extends SigningScheme("Ed25519-BIP32")
+  /** ECDSA over P-256. */
+  case P256Ecdsa extends SigningScheme("P-256-ECDSA")
+  /** ECDSA over secp256k1. */
+  case Secp256k1Ecdsa extends SigningScheme("secp256k1-ECDSA")
+  /** BIP-340 Schnorr over 32-byte messages. */
+  case Bip340 extends SigningScheme("BIP-340")
+  /** BIP-340 over dilf4s's tagged digest. */
+  case Secp256k1TaggedSchnorr extends SigningScheme("secp256k1-tagged-Schnorr")
+  /** Schnorr over ristretto255 (FROST's ciphersuite). */
+  case Ristretto255Schnorr extends SigningScheme("ristretto255-Schnorr")
+  /** BLS12-381 with proofs of possession. */
+  case Bls12381Pop extends SigningScheme("BLS12-381-PoP")
+}
+
+object SigningScheme {
+
+  private lazy val byWire = SigningScheme.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[SigningScheme] = byWire.get(wire)
+
+  lazy val codec: Codec[SigningScheme] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[SigningScheme](v, List(), List(("Ed25519", SigningScheme.Ed25519), ("Ed25519-BIP32", SigningScheme.Ed25519Bip32), ("P-256-ECDSA", SigningScheme.P256Ecdsa), ("secp256k1-ECDSA", SigningScheme.Secp256k1Ecdsa), ("BIP-340", SigningScheme.Bip340), ("secp256k1-tagged-Schnorr", SigningScheme.Secp256k1TaggedSchnorr), ("ristretto255-Schnorr", SigningScheme.Ristretto255Schnorr), ("BLS12-381-PoP", SigningScheme.Bls12381Pop)))
+  )
+}
+
 enum VrfErrorKind(val wire: String) {
   case Malformed extends VrfErrorKind("Malformed")
   case InvalidPublicKey extends VrfErrorKind("InvalidPublicKey")
@@ -152,6 +1576,147 @@ object VrfErrorKind {
   lazy val codec: Codec[VrfErrorKind] = Codec(
     m => Codec.text.encode(m.wire),
     (v: CanonicalValue) => Codec.selectAlternative[VrfErrorKind](v, List(), List(("Malformed", VrfErrorKind.Malformed), ("InvalidPublicKey", VrfErrorKind.InvalidPublicKey), ("SmallOrderPublicKey", VrfErrorKind.SmallOrderPublicKey), ("InvalidGamma", VrfErrorKind.InvalidGamma), ("NonCanonicalScalar", VrfErrorKind.NonCanonicalScalar), ("ChallengeMismatch", VrfErrorKind.ChallengeMismatch), ("KeyMismatch", VrfErrorKind.KeyMismatch), ("HashToCurveFailed", VrfErrorKind.HashToCurveFailed)))
+  )
+}
+
+/**
+ * `word-list-reason` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[WordListReasonKind]]).
+ *
+ * Why a caller's BIP-39 word list is refused (signing.md section 2.1), checked in this order: the separator, the count,
+ * each word's code points in order, then (normalised) the words together.
+ */
+sealed trait WordListReason extends Product with Serializable {
+
+  /** This error's kind. */
+  def kind: WordListReasonKind
+}
+
+object WordListReason {
+  /**
+   * A phrase separator parsing does not split on (one ASCII whitespace character or U+3000).
+   *
+   * @param length Its length in UTF-16 code units when it is more than one character, refused by its length before it is read (only TypeScript takes a separator as text of any length).
+   */
+  final case class Separator(length: Option[Long]) extends WordListReason {
+    def kind: WordListReasonKind = WordListReasonKind.Separator
+  }
+
+  /**
+   * Not 2048 words.
+   *
+   * @param actual The number of words.
+   */
+  final case class Count(actual: Long) extends WordListReason {
+    def kind: WordListReasonKind = WordListReasonKind.Count
+  }
+
+  /**
+   * A word holding a code point Unicode 15.0 does not assign, a noncharacter or a lone surrogate.
+   *
+   * @param word The first such word's position, from 0.
+   */
+  final case class UnassignedCodePoint(word: Long) extends WordListReason {
+    def kind: WordListReasonKind = WordListReasonKind.UnassignedCodePoint
+  }
+
+  /**
+   * A word of text other than ASCII on a runtime whose NFKD is older than Unicode 15.0 (TypeScript only).
+   *
+   * @param word The first such word's position, from 0.
+   */
+  final case class RuntimeUnicode(word: Long) extends WordListReason {
+    def kind: WordListReasonKind = WordListReasonKind.RuntimeUnicode
+  }
+
+  /** Normalised words that are not 2048 distinct, non-empty words free of separators. */
+  case object InvalidWords extends WordListReason {
+    def kind: WordListReasonKind = WordListReasonKind.InvalidWords
+  }
+
+  /** The reference's own word list for a language whose resource is missing (the reference only). */
+  case object MissingResource extends WordListReason {
+    def kind: WordListReasonKind = WordListReasonKind.MissingResource
+  }
+
+  lazy val codec: Codec[WordListReason] = Codec(
+    {
+      case a: WordListReason.Separator =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Separator"),
+          Codec.optionalField("length", Codec.longIn(0L, 9223372036854775807L), a.length)
+        ))
+      case a: WordListReason.Count =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "Count"),
+          Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual)
+        ))
+      case a: WordListReason.UnassignedCodePoint =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "UnassignedCodePoint"),
+          Codec.field("word", Codec.longIn(0L, 9223372036854775807L), a.word)
+        ))
+      case a: WordListReason.RuntimeUnicode =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "RuntimeUnicode"),
+          Codec.field("word", Codec.longIn(0L, 9223372036854775807L), a.word)
+        ))
+      case WordListReason.InvalidWords =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "InvalidWords")
+        ))
+      case WordListReason.MissingResource =>
+        Codec.record(List(
+          Codec.field("kind", Codec.text, "MissingResource")
+        ))
+    },
+    xyz.kd5ujc.core.canonical.CanonicalDecoder.family[WordListReason](
+      "Separator" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "length")) { fields$ =>
+          for {
+            length <- fields$.optional("length")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield WordListReason.Separator(length)
+        },
+      "Count" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "actual")) { fields$ =>
+          for {
+            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield WordListReason.Count(actual)
+        },
+      "UnassignedCodePoint" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "word")) { fields$ =>
+          for {
+            word <- fields$.required("word")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield WordListReason.UnassignedCodePoint(word)
+        },
+      "RuntimeUnicode" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind", "word")) { fields$ =>
+          for {
+            word <- fields$.required("word")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+          } yield WordListReason.RuntimeUnicode(word)
+        },
+      "InvalidWords" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind")) { _ => scala.util.Right(WordListReason.InvalidWords) },
+      "MissingResource" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[WordListReason](Set("kind")) { _ => scala.util.Right(WordListReason.MissingResource) }
+    )
+  )
+  given xyz.kd5ujc.core.canonical.Canonical[WordListReason] = codec.canonical
+  given xyz.kd5ujc.core.canonical.CanonicalDecoder[WordListReason] = codec.decoder
+}
+
+enum WordListReasonKind(val wire: String) {
+  case Separator extends WordListReasonKind("Separator")
+  case Count extends WordListReasonKind("Count")
+  case UnassignedCodePoint extends WordListReasonKind("UnassignedCodePoint")
+  case RuntimeUnicode extends WordListReasonKind("RuntimeUnicode")
+  case InvalidWords extends WordListReasonKind("InvalidWords")
+  case MissingResource extends WordListReasonKind("MissingResource")
+}
+
+object WordListReasonKind {
+
+  private lazy val byWire = WordListReasonKind.values.iterator.map(m => m.wire -> m).toMap
+
+  /** The member written as `wire`, if any. */
+  def fromWire(wire: String): Option[WordListReasonKind] = byWire.get(wire)
+
+  lazy val codec: Codec[WordListReasonKind] = Codec(
+    m => Codec.text.encode(m.wire),
+    (v: CanonicalValue) => Codec.selectAlternative[WordListReasonKind](v, List(), List(("Separator", WordListReasonKind.Separator), ("Count", WordListReasonKind.Count), ("UnassignedCodePoint", WordListReasonKind.UnassignedCodePoint), ("RuntimeUnicode", WordListReasonKind.RuntimeUnicode), ("InvalidWords", WordListReasonKind.InvalidWords), ("MissingResource", WordListReasonKind.MissingResource)))
   )
 }
 

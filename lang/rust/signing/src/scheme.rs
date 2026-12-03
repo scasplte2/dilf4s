@@ -116,10 +116,8 @@ impl Scheme for Bip340 {
         Self::Signature::from_bytes(bytes)
     }
     fn message(bytes: &[u8]) -> Result<&[u8; 32], CryptoError> {
-        <&[u8; 32]>::try_from(bytes).map_err(|_| CryptoError::InvalidEncoding {
-            what: "BIP-340 message".into(),
-            reason: alloc::format!("expected 32 bytes, got {}", bytes.len()),
-        })
+        <&[u8; 32]>::try_from(bytes)
+            .map_err(|_| crate::util::width(crate::error::CryptoSubject::Bip340Message, 32, bytes.len()))
     }
     fn verify(key: &Self::VerifyingKey, message: &[u8; 32], signature: &Self::Signature) -> bool {
         schnorr::bip340::verify(key, message, signature)
