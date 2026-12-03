@@ -131,7 +131,7 @@ object FamilyCodecSuite extends SimpleIOSuite {
           Left(
             DecodeFailure(
               List(Preview.of("bits")),
-              DecodeReason.IntegerRange(2, Some(IntegerBound.of(0)), Some(IntegerBound.of(Long.MaxValue)))
+              DecodeReason.IntegerRange(2, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
             )
           ),
           decode(map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(true), "bits" -> int(-3)))
@@ -208,6 +208,28 @@ object FamilyCodecSuite extends SimpleIOSuite {
           wire.ProfilePattern.codec.decoder.decode(txt("hex"))
         )
       )
+      .and(
+        expect.same(
+          Left(DecodeFailure(Nil, DecodeReason.Misuse(wire.CodecMisuse.SchemaNames))),
+          Codec.selectAlternative[Int](txt("a"), Nil, Nil)
+        )
+      )
+  }
+
+  pureTest("a wide end is wider than 128 bits on the wire too") {
+    val at128 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(128))
+    val at129 = map("kind" -> txt("Wide"), "negative" -> CanonicalValue.CBool(false), "bits" -> int(129))
+    expect
+      .same(
+        Left(
+          DecodeFailure(
+            List(Preview.of("bits")),
+            DecodeReason.IntegerRange(8, Some(IntegerBound.of(129)), Some(IntegerBound.of(Long.MaxValue)))
+          )
+        ),
+        wire.IntegerBound.codec.decoder.decode(at128)
+      )
+      .and(expect.same(Right(wire.IntegerBound.Wide(negative = false, 129L)), wire.IntegerBound.codec.decoder.decode(at129)))
   }
 
   /** A closed native type of the test's own, projected case by case: no case falls into another's projection. */

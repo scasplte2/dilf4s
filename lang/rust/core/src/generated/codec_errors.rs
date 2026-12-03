@@ -384,13 +384,13 @@ impl core::fmt::Display for CanonicalErrorKind {
 
 /// `codec-misuse` (`shared/schemas/codec-errors.cddl`).
 ///
-/// A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
-/// out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
-/// bounds, pattern, text literal, integer literal, name, enumeration or family cases, record fields or names that are not
-/// of their types; a hand-made
-/// codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
-/// integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
-/// reading a container; a codec without a decoder.
+/// A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
+/// is one in every SDK; the rest only TypeScript's and Go's callers can do, as their types do not rule out every
+/// argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+/// or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
+/// decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
+/// is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a
+/// decoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CodecMisuse {
     /// The text `schemaFunctions`.
@@ -618,7 +618,7 @@ pub enum DecodeReason {
         /// The refusal.
         cause: CanonicalError,
     },
-    /// The codec itself misused (TypeScript and Go only; never in a vector).
+    /// The codec itself misused (never in a vector).
     Misuse {
         /// How.
         misuse: CodecMisuse,
@@ -1128,7 +1128,7 @@ pub enum IntegerBound {
     Wide {
         /// Whether it is negative.
         negative: bool,
-        /// Its bit length.
+        /// Its bit length, past 128.
         bits: u64,
     },
 }
@@ -1165,7 +1165,7 @@ impl c::Model for IntegerBound {
             Self::Wide { negative: a0, bits: a1 } => c::record([
                 c::field("kind", &c::LiteralText("Wide"), &(), inner)?,
                 c::field("negative", &c::Bool, a0, inner)?,
-                c::field("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
+                c::field("bits", &c::U64In { lo: 129, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
         }
     }
@@ -1180,7 +1180,7 @@ impl c::Model for IntegerBound {
             _ => {
                 let fields = c::Fields::of(value, &["kind", "negative", "bits"])?;
                 let f0 = fields.required("negative", &c::Bool)?;
-                let f1 = fields.required("bits", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f1 = fields.required("bits", &c::U64In { lo: 129, hi: 9_223_372_036_854_775_807 })?;
                 Ok(Self::Wide { negative: f0, bits: f1 })
             },
         }

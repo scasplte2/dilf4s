@@ -35,13 +35,13 @@ object CanonicalErrorKind {
 }
 
 /**
- * A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
- * out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
- * bounds, pattern, text literal, integer literal, name, enumeration or family cases, record fields or names that are not
- * of their types; a hand-made
- * codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
- * integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
- * reading a container; a codec without a decoder.
+ * A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
+ * is one in every SDK; the rest only TypeScript's and Go's callers can do, as their types do not rule out every
+ * argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+ * or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
+ * decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
+ * is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a
+ * decoder.
  */
 enum CodecMisuse(val wire: String) {
   case SchemaFunctions extends CodecMisuse("schemaFunctions")
@@ -153,7 +153,7 @@ object IntegerBound {
    * An end wider than 128 bits.
    *
    * @param negative Whether it is negative.
-   * @param bits Its bit length.
+   * @param bits Its bit length, past 128.
    */
   final case class Wide(negative: Boolean, bits: Long) extends IntegerBound {
     def kind: IntegerBoundKind = IntegerBoundKind.Wide
@@ -170,7 +170,7 @@ object IntegerBound {
         Codec.record(List(
           Codec.field("kind", Codec.text, "Wide"),
           Codec.field("negative", Codec.bool, a.negative),
-          Codec.field("bits", Codec.longIn(0L, 9223372036854775807L), a.bits)
+          Codec.field("bits", Codec.longIn(129L, 9223372036854775807L), a.bits)
         ))
     },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[IntegerBound](
@@ -182,7 +182,7 @@ object IntegerBound {
       "Wide" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[IntegerBound](Set("kind", "negative", "bits")) { fields$ =>
           for {
             negative <- fields$.required("negative")(using Codec.bool.decoder)
-            bits <- fields$.required("bits")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bits <- fields$.required("bits")(using Codec.longIn(129L, 9223372036854775807L).decoder)
           } yield IntegerBound.Wide(negative, bits)
         }
     )

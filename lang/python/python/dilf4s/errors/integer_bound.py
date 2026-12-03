@@ -30,7 +30,7 @@ class Wide:
 
     Attributes:
         negative: Whether it is negative.
-        bits: Its bit length.
+        bits: Its bit length, past 128.
     """
 
     negative: bool

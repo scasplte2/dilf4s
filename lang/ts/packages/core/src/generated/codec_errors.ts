@@ -134,13 +134,13 @@ export const CanonicalErrorKind: c.Codec<CanonicalErrorKind> = c.union<Canonical
 /**
  * `codec-misuse` (`shared/schemas/codec-errors.cddl`).
  *
- * A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
- * out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
- * bounds, pattern, text literal, integer literal, name, enumeration or family cases, record fields or names that are not
- * of their types; a hand-made
- * codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
- * integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
- * reading a container; a codec without a decoder.
+ * A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
+ * is one in every SDK; the rest only TypeScript's and Go's callers can do, as their types do not rule out every
+ * argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+ * or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
+ * decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
+ * is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a
+ * decoder.
  */
 export type CodecMisuse = "schemaFunctions" | "schemaIntegerBounds" | "schemaSizeBounds" | "schemaPattern" | "schemaTextLiteral" | "schemaIntegerLiteral" | "schemaName" | "schemaCases" | "schemaFields" | "schemaNames" | "revokedFunction" | "notAValue" | "weightBudget" | "notAResult" | "notACodec" | "circularCodec" | "noDecoder";
 
@@ -277,7 +277,7 @@ export type DecodeReason =
       /** The refusal. */
       readonly cause: CanonicalError;
     }
-  /** The codec itself misused (TypeScript and Go only; never in a vector). */
+  /** The codec itself misused (never in a vector). */
   | {
       readonly kind: "Misuse";
       /** How. */
@@ -361,13 +361,13 @@ export type IntegerBound =
       readonly kind: "Wide";
       /** Whether it is negative. */
       readonly negative: boolean;
-      /** Its bit length. */
+      /** Its bit length, past 128. */
       readonly bits: number;
     };
 
 export const IntegerBound: c.Codec<IntegerBound> = c.family<IntegerBound>("IntegerBound", {
   Exact: c.record<Extract<IntegerBound, { readonly kind: "Exact" }>>({ kind: c.required("kind", c.literalText("Exact")), value: c.required("value", c.intRange(-340282366920938463463374607431768211456n, 340282366920938463463374607431768211455n)) }),
-  Wide: c.record<Extract<IntegerBound, { readonly kind: "Wide" }>>({ kind: c.required("kind", c.literalText("Wide")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)) }),
+  Wide: c.record<Extract<IntegerBound, { readonly kind: "Wide" }>>({ kind: c.required("kind", c.literalText("Wide")), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(129n, 9223372036854775807n)) }),
 });
 
 /** `integer-bound-kind` (`shared/schemas/codec-errors.cddl`). */

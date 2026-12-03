@@ -303,7 +303,7 @@ class Canonical:
 @final
 @dataclass(frozen=True, slots=True)
 class Misuse:
-    """The codec itself misused (TypeScript and Go only; never in a vector).
+    """The codec itself misused (never in a vector).
 
     Attributes:
         misuse: How.

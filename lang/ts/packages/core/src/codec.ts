@@ -1066,7 +1066,16 @@ type EncodeStep = { readonly codec: Codec<unknown>; readonly value: unknown; rea
 type Encoding =
   | { readonly kind: "vector"; readonly items: readonly unknown[]; readonly length: number; at: number; readonly element: Codec<unknown>; readonly depth: number; readonly out: Value[] }
   | { readonly kind: "textMap"; readonly entries: Reader<unknown>; key: string; readonly value: Codec<unknown>; readonly depth: number; readonly out: (readonly [string, Value])[] }
-  | { readonly kind: "record"; readonly fields: readonly RecordField[]; readonly of: object; readonly depth: number; at: number; readonly out: (readonly [string, Value])[] };
+  | {
+      readonly kind: "record";
+      readonly fields: readonly RecordField[];
+      readonly of: object;
+      /** A family's case: the kind the family chose, written as the record's `kind` instead of reading it again. */
+      readonly chosen: string | undefined;
+      readonly depth: number;
+      at: number;
+      readonly out: (readonly [string, Value])[];
+    };
 
 /** The encoder: one loop, an explicit stack of the containers open, and nothing recursive. */
 function encodeWith(root: Codec<unknown>, value: unknown, depth: number): Result<Value, CanonicalError> {
@@ -1094,6 +1103,8 @@ function encodeWith(root: Codec<unknown>, value: unknown, depth: number): Result
 
 /** Starts encoding `value` with `codec`: a leaf's outcome, or a container now open and its first part. */
 function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stack: Encoding[]): EncodeStep {
+  // the kind a family chose for `value`, which its case's record writes from here, never reading the value's again
+  let chosen: string | undefined;
   const followed = follow(
     codec,
     value,
@@ -1102,10 +1113,12 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       if (s.kind === "family") {
         // a family writes a map: at the limit it is refused as a record is, before any of the value is read
         if (depth >= MAX_DEPTH) return { done: depthExceeded() };
-        // the kind read once: the case's record writes it again, through its literal, which refuses any other
+        // the kind read once, and the case chosen by it: its record writes this kind, never the value's again
         const kind: unknown = typeof v === "object" && v !== null && !isRevokedProxy(v) ? readGuarded(v, "kind") : undefined;
         const fit = s.cases.find(([k]) => k === kind);
-        return fit === undefined ? { done: typeMismatch(`no alternative of ${s.name} fits`) } : { to: fit[1] };
+        if (fit === undefined) return { done: typeMismatch(`no alternative of ${s.name} fits`) };
+        chosen = fit[0];
+        return { to: fit[1] };
       }
       if (typeof v === "string" && s.texts.length > 0) return { done: oneOfText(v, s.texts) };
       const fit = typeof v === "object" && v !== null ? s.alternatives.find((a) => hasFieldsOf(v, a.required, a.allowed, s.known)) : undefined;
@@ -1139,7 +1152,7 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
     case "record": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
       if (typeof value !== "object" || value === null || isRevokedProxy(value)) return { done: typeMismatch("expected a record") };
-      return opened({ kind: "record", fields: s.fields, of: value, depth: depth + 1, at: 0, out: [] }, stack);
+      return opened({ kind: "record", fields: s.fields, of: value, chosen, depth: depth + 1, at: 0, out: [] }, stack);
     }
   }
 }
@@ -1215,8 +1228,9 @@ function nextPart(top: Encoding & { readonly kind: "vector" | "textMap" }, stack
 /** The next field of an open record with a value (an absent optional field is left out), or the record's map. */
 function nextField(top: Encoding & { readonly kind: "record" }, stack: Encoding[]): EncodeStep {
   for (let f = top.fields[top.at]; f !== undefined; f = top.fields[++top.at]) {
-    // guarded: an earlier field's read (a getter, a Proxy's trap) may have revoked the record
-    const x: unknown = readGuarded(top.of, f.prop);
+    // a family's case writes the kind the family chose, read once there; guarded: an earlier field's read (a getter,
+    // a Proxy's trap) may have revoked the record
+    const x: unknown = top.chosen !== undefined && f.prop === "kind" ? top.chosen : readGuarded(top.of, f.prop);
     if (x === REVOKED) return { done: notA("a record") };
     if (x !== undefined || !f.optional) return { codec: f.codec, value: x, depth: top.depth };
   }

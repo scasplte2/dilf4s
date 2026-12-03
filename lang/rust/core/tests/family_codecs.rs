@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
 
 use dilf4s_core::codec::{Codec, Model, Previewed, enum_case, kind_of, select, select_alternative};
-use dilf4s_core::error::{CanonicalErrorKind, ProfilePattern};
+use dilf4s_core::error::{CanonicalErrorKind, CodecMisuse, ProfilePattern};
 use dilf4s_core::error::{
     DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, PreviewRefusal, ValueKind,
 };
@@ -295,6 +295,38 @@ fn a_choice_expects_the_kinds_of_the_alternatives_it_has() {
     assert_eq!(
         select(&Value::text("a"), &[(&["a"][..], &["a"][..], 0u8)], &[]),
         Err(expected(&[ValueKind::Map], ValueKind::Text))
+    );
+}
+
+#[test]
+fn a_choice_or_family_of_no_alternatives_is_the_codecs_misuse() {
+    let misuse = failure(DecodeReason::Misuse { misuse: CodecMisuse::SchemaNames }, &[]);
+    for v in [Value::Null, Value::text("a"), value(r#"{"kind":"A"}"#)] {
+        assert_eq!(select_alternative(&v, &[], &[]), Err(misuse.clone()), "before {v:?} is read");
+        assert_eq!(select::<u8>(&v, &[], &[]), Err(misuse.clone()), "before {v:?} is read");
+        assert_eq!(kind_of(&v, &[]), Err(misuse.clone()), "before {v:?} is read");
+    }
+}
+
+#[test]
+fn a_wide_bound_is_wider_than_any_exact_one() {
+    let wide = |bits: u64| value(&format!(r#"{{"kind":"Wide","negative":false,"bits":{bits}}}"#));
+    assert_eq!(IntegerBound::from_value(&wide(129)), Ok(IntegerBound::Wide { negative: false, bits: 129 }));
+    assert_eq!(
+        IntegerBound::from_value(&wide(128)),
+        Err(failure(
+            DecodeReason::IntegerRange {
+                bits: 8,
+                lower: Some(IntegerBound::Exact { value: BigInt::from(129u8) }),
+                upper: Some(IntegerBound::Exact { value: BigInt::from(i64::MAX) }),
+            },
+            &["bits"]
+        )),
+        "an end of 128 bits is held exactly"
+    );
+    assert!(
+        matches!(IntegerBound::Wide { negative: true, bits: 128 }.to_value(), Err(CanonicalError::TypeMismatch { .. })),
+        "nor is one encoded"
     );
 }
 

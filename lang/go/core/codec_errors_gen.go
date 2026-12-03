@@ -688,13 +688,13 @@ func DecodeCanonicalErrorKind(v Value) (CanonicalErrorKind, error) {
 
 // CodecMisuse is `codec-misuse` (shared/schemas/codec-errors.cddl).
 //
-// A codec used against its own contract, which only the TypeScript and Go SDKs' callers can do (their types do not rule
-// out every argument): never an input's fault, so no vector records one. A schema's functions, integer bounds, size
-// bounds, pattern, text literal, integer literal, name, enumeration or family cases, record fields or names that are not
-// of their types; a hand-made
-// codec's function since revoked; a decoded argument that is not a canonical value; a weight budget that is not an
-// integer; a hand-made codec giving what is not a result; a codec that is not one; a codec referring to itself without
-// reading a container; a codec without a decoder.
+// A codec used against its own contract: never an input's fault, so no vector records one. A choice of no alternatives
+// is one in every SDK; the rest only TypeScript's and Go's callers can do, as their types do not rule out every
+// argument. A schema's functions, integer bounds, size bounds, pattern, text literal, integer literal, name, enumeration
+// or family cases, record fields or names that are not of their types; a hand-made codec's function since revoked; a
+// decoded argument that is not a canonical value; a weight budget that is not an integer; a hand-made codec giving what
+// is not a result; a codec that is not one; a codec referring to itself without reading a container; a codec without a
+// decoder.
 type CodecMisuse string
 
 // CodecMisuseSchemaFunctions is the text "schemaFunctions".
@@ -1113,7 +1113,7 @@ func (e DecodeReasonCanonical) Error() string {
 	return fmt.Sprintf("Canonical (cause: %v)", e.Cause)
 }
 
-// The codec itself misused (TypeScript and Go only; never in a vector).
+// The codec itself misused (never in a vector).
 type DecodeReasonMisuse struct {
 	// How.
 	Misuse CodecMisuse
@@ -1881,7 +1881,7 @@ type IntegerBoundWide struct {
 	// Whether it is negative.
 	Negative bool
 
-	// Its bit length.
+	// Its bit length, past 128.
 	Bits uint64
 }
 
@@ -1924,7 +1924,7 @@ func EncodeIntegerBound(x IntegerBound, at Encoding) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		f2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bits, inner)
+		f2, err := Uint64In{Lo: 129, Hi: 9223372036854775807}.Encode(e.Bits, inner)
 		if err != nil {
 			return Value{}, err
 		}
@@ -1959,7 +1959,7 @@ func DecodeIntegerBound(v Value) (IntegerBound, error) {
 		if err != nil {
 			return nil, err
 		}
-		f1, err := Required(f, "bits", Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f1, err := Required(f, "bits", Uint64In{Lo: 129, Hi: 9223372036854775807}.Decode)
 		if err != nil {
 			return nil, err
 		}

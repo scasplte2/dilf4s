@@ -167,9 +167,78 @@ func TestKindOfChecksTheKindFirst(t *testing.T) {
 	_, err = core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","negative":false,"bits":-1}`))
 	expectRefusal(t, "a kind's field out of range", err, []string{"bits"}, core.DecodeReasonIntegerRange{
 		Bits:  0,
-		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)}),
+		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(129)}),
 		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
 	})
+}
+
+// A wide bound is wider than 128 bits, as a narrower one is exact: 128 is refused at its bits, 129 accepted.
+func TestAWideBoundIsWiderThan128Bits(t *testing.T) {
+	_, err := core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","negative":false,"bits":128}`))
+	expectRefusal(t, "128 bits", err, []string{"bits"}, core.DecodeReasonIntegerRange{
+		Bits:  8,
+		Lower: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(129)}),
+		Upper: core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(1<<63 - 1)}),
+	})
+	got, err := core.DecodeIntegerBound(mustJSON(t, `{"kind":"Wide","negative":false,"bits":129}`))
+	if err != nil || got != core.IntegerBound(core.IntegerBoundWide{Negative: false, Bits: 129}) {
+		t.Errorf("129 bits: %#v, %v", got, err)
+	}
+	if _, err := core.EncodeIntegerBound(core.IntegerBoundWide{Bits: 128}, core.Encoding{}); !errors.As(err, new(core.CanonicalErrorTypeMismatch)) {
+		t.Errorf("128 bits encodes: %v", err)
+	}
+}
+
+// A string a caller passes (a literal, a key, an enumeration's name) is previewed by PreviewOf, so an ill-formed one is
+// held as U+FFFD counting 3, and the refusal holding it round trips through the reason's codec.
+func TestACallersStringIsPreviewedByPreviewOf(t *testing.T) {
+	ill := core.PreviewOf("\xff")
+	if ill.Head() != "\ufffd" || ill.Length() != 3 {
+		t.Fatalf("PreviewOf(\"\\xff\") is %q %d", ill.Head(), ill.Length())
+	}
+	text, _ := core.Text("a")
+	empty, _ := core.Map()
+	fields, err := core.RecordFields(empty, "\xff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, missing := core.Required(fields, "\xff", core.DecodeText)
+	cases := []struct {
+		what   string
+		err    error
+		reason core.DecodeReason
+	}{
+		{"a text literal", core.DecodeLiteralText(text, "\xff"), core.DecodeReasonTextLiteral{Expected: ill, Actual: core.PreviewOf("a")}},
+		{"a required key", missing, core.DecodeReasonMissingKey{Key: ill}},
+		{"an enumeration's name", func() error {
+			_, err := core.DecodeEnum(core.Int64(9), []int{1}, func(c int) core.Int { return core.IntOf(int64(c)) }, "\xff")
+			return err
+		}(), core.DecodeReasonUnknownEnumInteger{EnumName: ill, ActualBits: 4}},
+	}
+	for _, c := range cases {
+		expectRefusal(t, c.what, c.err, []string{}, c.reason)
+		v, err := core.EncodeDecodeReason(c.reason, core.Encoding{})
+		if err != nil {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		back, err := core.DecodeDecodeReason(v)
+		if err != nil || !reflect.DeepEqual(back, c.reason) {
+			t.Errorf("%s round trips as %#v, %v", c.what, back, err)
+		}
+	}
+}
+
+// A choice, family or enumeration of no alternatives is the codec's misuse, refused before the value is read.
+func TestAnEmptyChoiceIsAMisuse(t *testing.T) {
+	names := core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaNames}
+	for _, v := range []core.Value{core.Null(), core.Bool(true), mustJSON(t, `{"kind":"A"}`)} {
+		_, err := core.SelectAlternative(v, nil, nil)
+		expectRefusal(t, "a choice of nothing", err, []string{}, names)
+		_, err = core.KindOf(v, nil)
+		expectRefusal(t, "a family of no kinds", err, []string{}, names)
+		_, err = core.DecodeEnum(v, []int{}, func(c int) core.Int { return core.IntOf(int64(c)) }, "E")
+		expectRefusal(t, "an enumeration of no cases", err, []string{}, core.DecodeReasonMisuse{Misuse: core.CodecMisuseSchemaCases})
+	}
 }
 
 // A decoded preview is exactly one PreviewOf could have built: refused, in order, for a head past 32 code points, a

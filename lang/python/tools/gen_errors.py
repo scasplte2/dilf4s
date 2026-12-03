@@ -31,7 +31,9 @@ RULE = re.compile(r"^([a-z0-9_-]+) =(.*)$")
 FIELD = re.compile(r'^(\?\s*)?"([A-Za-z0-9]+)"\s*:\s*(.+)$')
 IMPORT = re.compile(r"^;# import ([a-z0-9-]+) as ([a-z0-9]+)$")
 INT_RANGE = re.compile(r"^-?[0-9]+\.\.-?[0-9]+$")
-ARRAY = re.compile(r"^\[\s*(\?|\+|[0-9]*\s*\*\s*[0-9]*)?\s*(.+?)\s*\]$")
+ARRAY = re.compile(
+    r"^\[\s*(?:(?P<optional>\?)|(?P<plus>\+)|(?P<least>[0-9]*)\s*(?P<star>\*)\s*(?P<most>[0-9]*))?\s*(?P<element>.+?)\s*\]$"
+)
 
 
 # not frozen: raising an exception sets its traceback
@@ -71,11 +73,10 @@ def element(expr: str) -> str | None:
     matched = ARRAY.match(expr.strip())
     if not matched:
         return None
-    # the occurrence: none (exactly one) or `?` (at most one) is bounded; `+`, `*` and `m*` are not
-    occurrence = (matched.group(1) or "").replace(" ", "")
-    if occurrence == "+" or (occurrence.endswith("*")):
+    # the occurrence: none (exactly one), `?` (at most one) and `m*n` are bounded; `+`, `*` and `m*` are not
+    if matched.group("plus") or (matched.group("star") and not matched.group("most")):
         raise UnboundedErrorArray(expr)
-    return matched.group(2)
+    return matched.group("element")
 
 
 def innermost(expr: str) -> str:
@@ -258,9 +259,18 @@ class Schemas:
         for (file, name), found in self.families.items():
             for variant in found:
                 for f in variant.fields:
-                    target = self.resolve(file, innermost(f.type))
-                    if target and target not in self.families and self.literals(*target) and target[1] != "preview":
+                    for target in self.reached(file, f.type):
                         self.aliases.setdefault(target, module_of(name))
+
+    def reached(self, file: str, expr: str, seen: frozenset[tuple[str, str]] = frozenset()) -> list[tuple[str, str]]:
+        """The choices of texts a field type names, through bounded arrays and aliases (`flag-list = [0*2 flag]`)."""
+        target = self.resolve(file, innermost(expr))
+        if target is None or target in seen or target in self.families or target[1] == "preview":
+            return []
+        if self.literals(*target):
+            return [target]
+        alternatives = choices(self.rules[target[0]][target[1]])
+        return self.reached(target[0], alternatives[0], seen | {target}) if len(alternatives) == 1 else []
 
     def resolve(self, file: str, ref: str) -> tuple[str, str] | None:
         """The (file, rule) a reference names, or None when it is not a rule."""

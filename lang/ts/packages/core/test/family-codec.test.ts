@@ -64,6 +64,18 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
     expect(shown(IntegerBound.decode(map([["kind", text("Huge")]]))), "its presentation").toBe('kind: "Huge" (UTF-8 length 4) is not an alternative');
   });
 
+  it("a wide bound is wider than 128 bits on the wire: 128 is refused at bits, 129 accepted", () => {
+    const wide = (bits: bigint): Value => map([["kind", text("Wide")], ["negative", boolValue(false)], ["bits", int(bits)]]);
+    expect(IntegerBound.decode(wide(128n))).toEqual(
+      refusal(["bits"], { kind: "IntegerRange", bits: 8, lower: { kind: "Exact", value: 129n }, upper: { kind: "Exact", value: 9223372036854775807n } }),
+    );
+    expect(IntegerBound.decode(wide(129n))).toEqual({ ok: true, value: { kind: "Wide", negative: false, bits: 129 } });
+    expect(IntegerBound.encode({ kind: "Wide", negative: false, bits: 128 })).toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "integer of 8 bits outside 129..9223372036854775807" } });
+    expect(IntegerBound.decode(map([["kind", text("Exact")], ["value", int(1n << 128n)]])), "an exact end past 128 bits").toEqual(
+      refusal(["value"], { kind: "IntegerRange", bits: 129, lower: { kind: "Exact", value: -(1n << 128n) }, upper: { kind: "Exact", value: (1n << 128n) - 1n } }),
+    );
+  });
+
   it("a nested family's refusal is placed under its key", () => {
     const nested = map([["kind", text("InvalidNumber")], ["bound", map([["kind", text("Digits")], ["digits", int(1n)]])]]);
     expect(CanonicalError.decode(nested)).toEqual(refusal(["bound"], { kind: "MissingKey", key: Preview.of("limit") }));
@@ -77,12 +89,33 @@ describe("an error family's codec is a map of its kind and that kind's fields", 
     expect(IntegerBound.encode(bad("Exact"))).toEqual(none);
     expect(IntegerBound.encode(bad({ kind: "Exact", value: 1 })), "a field of the wrong type").toEqual({ ok: false, error: { kind: "TypeMismatch", reason: "expected a bigint" } });
     let reads = 0;
-    const counted = { get kind(): string {
-      reads++;
-      return "Exact";
-    }, value: 1n };
+    const counted = {
+      get kind(): string {
+        reads++;
+        return "Exact";
+      },
+      value: 1n,
+    };
     expect(expectOk(IntegerBound.encode(bad(counted)), "encodes")).toEqual(map([["kind", text("Exact")], ["value", int(1n)]]));
-    expect(reads, "the kind read to choose the case, then written by its record").toBe(2);
+    expect(reads, "the kind read once, to choose the case, which writes it").toBe(1);
+    // a kind that changes its answer is the first answer's case, written as that kind
+    let asked = 0;
+    const fickle = {
+      get kind(): string {
+        asked++;
+        return asked === 1 ? "Exact" : "Wide";
+      },
+      value: 1n,
+      negative: false,
+      bits: 200,
+    };
+    expect(expectOk(IntegerBound.encode(bad(fickle)), "encodes")).toEqual(map([["kind", text("Exact")], ["value", int(1n)]]));
+    expect(asked, "read once").toBe(1);
+    const nested = expectOk(codec.vector(IntegerBound, 0, null).encode([bad({ ...fickle, get kind(): string {
+      asked++;
+      return "Exact";
+    } })]), "nested");
+    expect(nested, "in a container too").toEqual(expectOk(Value.array([map([["kind", text("Exact")], ["value", int(1n)]])]), "an array"));
   });
 
   it("a family at the depth limit is refused as a record is, before its value is read", () => {
@@ -242,7 +275,7 @@ describe("decode failures carry typed reasons", () => {
     expect(models.trie.TrieChildren.decode(int(3n)), "3 is a case").toEqual({ ok: true, value: "both" });
   });
 
-  it("a hand-made codec's reason is checked whole: a Canonical cause by its kind's fields, an integer bound by its width", () => {
+  it("a hand-made codec's reason is checked whole, into a copy: a Canonical cause by its kind's fields, an integer bound by its width", () => {
     const giving = (reason: unknown): Codec<string> =>
       codec.leaf<string>(
         (s) => codec.text.encode(s),
@@ -273,13 +306,69 @@ describe("decode failures carry typed reasons", () => {
     for (const cause of valid) {
       const given = giving({ kind: "Canonical", cause }).decode(text("a"));
       expect(given, JSON.stringify(cause, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v))).toEqual(refusal([], { kind: "Canonical", cause }));
-      expect(given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined, "retained as given").toBe(cause);
+      const copy = given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined;
+      expect(copy, "an equal snapshot").toEqual(cause);
+      expect(copy, "not the caller's object").not.toBe(cause);
     }
     const wide = { kind: "IntegerRange", bits: 300, lower: { kind: "Wide", negative: true, bits: 201 }, upper: { kind: "Exact", value: -(1n << 128n) } };
     expect(giving(wide).decode(text("a")), "a wide end past 128 bits, an exact one of 128").toEqual(refusal([], wide));
   });
 
-  it("a hand-made codec's Canonical reason must name one of CanonicalError's kinds, and is then passed on as given", () => {
+  it("a hand-made codec's reason is read once, into a snapshot: rendering and encoding never read the caller's object again", () => {
+    const giving = (reason: unknown): Codec<string> =>
+      codec.leaf<string>(
+        (s) => codec.text.encode(s),
+        () => ({ ok: false, error: { path: [], reason } }) as unknown as Result<string, DecodeFailure>,
+      );
+    // a cause whose kind getter revokes its own Proxy once it has answered
+    const cell: { revoke?: () => void } = {};
+    const revoking = Proxy.revocable({ kind: "UnpairedSurrogate" }, {
+      get: (t, k) => {
+        const v: unknown = Reflect.get(t, k);
+        if (k === "kind") cell.revoke?.();
+        return v;
+      },
+    });
+    cell.revoke = revoking.revoke;
+    const first = giving({ kind: "Canonical", cause: revoking.proxy }).decode(text("a"));
+    expect(first).toEqual(refusal([], { kind: "Canonical", cause: { kind: "UnpairedSurrogate" } }));
+    const snapshot = first.ok ? undefined : first.error.reason;
+    // compared by identity alone: the revoked Proxy is never handed to a matcher, which would ask it questions
+    const same = (snapshot?.kind === "Canonical" ? (snapshot.cause as unknown) : undefined) === (revoking.proxy as unknown);
+    expect(same, "a snapshot, not the caller's object").toBe(false);
+    expect(shown(first), "rendered from the snapshot").toBe("<root>: not canonical: UnpairedSurrogate");
+    if (snapshot !== undefined) expect(expectOk(DecodeReason.encode(snapshot), "encoded from the snapshot")).toEqual(map([["kind", text("Canonical")], ["cause", map([["kind", text("UnpairedSurrogate")]])]]));
+    // a cause whose kind changes its answer: the first is the snapshot's, and nothing asks again
+    let asked = 0;
+    const fickle = {
+      get kind(): string {
+        asked++;
+        return asked === 1 ? "DepthExceeded" : "UnpairedSurrogate";
+      },
+      limit: 256,
+    };
+    const second = giving({ kind: "Canonical", cause: fickle }).decode(text("a"));
+    expect(second).toEqual(refusal([], { kind: "Canonical", cause: { kind: "DepthExceeded", limit: 256 } }));
+    expect(shown(second)).toBe("<root>: not canonical: DepthExceeded");
+    const again = second.ok ? undefined : second.error.reason;
+    if (again !== undefined) expect(expectOk(DecodeReason.encode(again), "encodes")).toEqual(map([["kind", text("Canonical")], ["cause", map([["kind", text("DepthExceeded")], ["limit", int(256n)]])]]));
+    expect(asked, "the caller's kind read once").toBe(1);
+  });
+
+  it("a hand-made codec's preview must be one a codec writes: Preview.notText is none", () => {
+    const giving = (reason: unknown): Codec<string> =>
+      codec.leaf<string>(
+        (s) => codec.text.encode(s),
+        () => ({ ok: false, error: { path: [], reason } }) as unknown as Result<string, DecodeFailure>,
+      );
+    const misused = refusal([], { kind: "Misuse", misuse: "notAResult" });
+    expect(giving({ kind: "Canonical", cause: { kind: "DuplicateKey", key: Preview.notText } }).decode(text("a")), "DuplicateKey").toEqual(misused);
+    expect(giving({ kind: "MissingKey", key: Preview.notText }).decode(text("a")), "MissingKey").toEqual(misused);
+    expect(giving({ kind: "UnknownTextAlternative", actual: Preview.notText }).decode(text("a")), "UnknownTextAlternative").toEqual(misused);
+    expect(giving({ kind: "MissingKey", key: Preview.of("k") }).decode(text("a")), "a preview Preview.of built").toEqual(refusal([], { kind: "MissingKey", key: Preview.of("k") }));
+  });
+
+  it("a hand-made codec's Canonical reason must name one of CanonicalError's kinds", () => {
     const giving = (reason: unknown): Codec<string> =>
       codec.leaf<string>(
         (s) => codec.text.encode(s),
@@ -291,7 +380,7 @@ describe("decode failures carry typed reasons", () => {
     const cause = { kind: "DepthExceeded", limit: 256 };
     const given = giving({ kind: "Canonical", cause }).decode(text("a"));
     expect(given).toEqual(refusal([], { kind: "Canonical", cause }));
-    expect(given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined, "the cause as given").toBe(cause);
+    expect(given.ok ? undefined : given.error.reason.kind === "Canonical" ? given.error.reason.cause : undefined, "a copy, not the cause given").not.toBe(cause);
   });
 
   it("a hand-made codec's refusal with a string reason is a misused codec", () => {

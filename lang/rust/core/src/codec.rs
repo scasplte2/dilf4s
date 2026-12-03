@@ -13,7 +13,7 @@ use core::marker::PhantomData;
 pub use num_bigint::BigInt;
 use num_bigint::Sign;
 
-pub use crate::error::{CanonicalError, DecodeFailure, DecodeReason, ValueKind};
+pub use crate::error::{CanonicalError, CodecMisuse, DecodeFailure, DecodeReason, ValueKind};
 use crate::error::{ProfilePattern, bound, size};
 pub use crate::preview::Preview;
 pub use crate::value::Value;
@@ -762,6 +762,9 @@ pub fn select_alternative(
     records: &[(&[&str], &[&str])],
     texts: &[&str],
 ) -> Result<usize, DecodeFailure> {
+    if records.is_empty() && texts.is_empty() {
+        return Err(no_alternatives());
+    }
     match value {
         Value::Map(m) if !records.is_empty() => {
             records.iter().position(|(required, all)| fits(m, required, all)).ok_or_else(|| no_record(m))
@@ -777,12 +780,16 @@ pub fn select_alternative(
 /// refusals: a hand-written decoder that mirrors a generated one matches on its own closed tags, never on an index.
 /// A map when the choice has records, a text when it has texts: a value of any other kind (a map with no records to
 /// fit, a text with no texts to be) is `ExpectedType`, expecting the kinds the choice has; a map that fits no record
-/// is `NoMapAlternative`, and a text that is none of the texts `UnknownTextAlternative`.
+/// is `NoMapAlternative`, and a text that is none of the texts `UnknownTextAlternative`. A choice of no alternatives
+/// is the codec's misuse, refused before the value is read.
 pub fn select<T: Copy>(
     value: &Value,
     records: &[(&[&str], &[&str], T)],
     texts: &[(&str, T)],
 ) -> Result<T, DecodeFailure> {
+    if records.is_empty() && texts.is_empty() {
+        return Err(no_alternatives());
+    }
     match value {
         Value::Map(m) if !records.is_empty() => records
             .iter()
@@ -794,6 +801,11 @@ pub fn select<T: Copy>(
         }
         other => Err(wrong_kind(other, !records.is_empty(), !texts.is_empty())),
     }
+}
+
+/// The refusal of a choice, or a family, of no alternatives: a schema no generator emits, so the codec's misuse.
+const fn no_alternatives() -> DecodeFailure {
+    DecodeFailure::new(DecodeReason::Misuse { misuse: CodecMisuse::SchemaNames })
 }
 
 /// Whether a map fits a record alternative: every required key present, and no key outside the allowed ones. The
@@ -822,8 +834,11 @@ fn wrong_kind(value: &Value, records: bool, texts: bool) -> DecodeFailure {
 
 /// An error family's kind, by its index in `kinds`, checked cheapest first: a map, holding `"kind"`, a text, one of
 /// `kinds` (compared, never hashed). The kind decides which keys the rest of the map may hold, so it is read before
-/// them.
+/// them. A family of no kinds is the codec's misuse, refused before the value is read.
 pub fn kind_of(value: &Value, kinds: &[&str]) -> Result<usize, DecodeFailure> {
+    if kinds.is_empty() {
+        return Err(no_alternatives());
+    }
     let Value::Map(m) = value else { return Err(expected(ValueKind::Map, value)) };
     match m.get("kind").ok_or_else(|| missing("kind"))? {
         Value::Text(t) => kinds.iter().position(|k| k == t).ok_or_else(|| {

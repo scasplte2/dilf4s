@@ -430,7 +430,7 @@ func DecodeLiteralText(v Value, lit string) error {
 		return expected(v, ValueKindText)
 	}
 	if s != lit {
-		return Failure(DecodeReasonTextLiteral{Expected: previewOfText(lit), Actual: previewOfText(s)})
+		return Failure(DecodeReasonTextLiteral{Expected: PreviewOf(lit), Actual: previewOfText(s)})
 	}
 	return nil
 }
@@ -628,6 +628,10 @@ func DecodeEnum[T comparable](v Value, all []T, wire func(T) Int, name string) (
 	if wire == nil {
 		return none, noDecoder()
 	}
+	// a choice of no cases is the codec's misuse, refused before the value is read
+	if len(all) == 0 {
+		return none, Failure(DecodeReasonMisuse{Misuse: CodecMisuseSchemaCases})
+	}
 	i, ok := v.AsInt()
 	if !ok {
 		return none, expected(v, ValueKindInt)
@@ -637,7 +641,7 @@ func DecodeEnum[T comparable](v Value, all []T, wire func(T) Int, name string) (
 			return c, nil
 		}
 	}
-	return none, Failure(DecodeReasonUnknownEnumInteger{EnumName: previewOfText(name), ActualBits: i.bits})
+	return none, Failure(DecodeReasonUnknownEnumInteger{EnumName: PreviewOf(name), ActualBits: i.bits})
 }
 
 // Keys are a record alternative's required and allowed wire keys, which tell it apart when decoding.
@@ -653,6 +657,10 @@ type Keys struct {
 // map when it has records and text when it has texts; a map no record fits is NoMapAlternative, a text none of the texts
 // UnknownTextAlternative.
 func SelectAlternative(v Value, records []Keys, texts []string) (int, error) {
+	// a choice of no alternatives is the codec's misuse, refused before the value is read
+	if len(records) == 0 && len(texts) == 0 {
+		return 0, Failure(DecodeReasonMisuse{Misuse: CodecMisuseSchemaNames})
+	}
 	kinds := make([]ValueKind, 0, 2)
 	if len(records) > 0 {
 		kinds = append(kinds, ValueKindMap)
@@ -694,6 +702,10 @@ func SelectAlternative(v Value, records []Keys, texts []string) (int, error) {
 // "kind" present, a text, one of kinds (compared, never hashed). The kind comes before the map's other keys, which
 // the kind's own fields allow.
 func KindOf(v Value, kinds []string) (int, error) {
+	// a family of no kinds is the codec's misuse, refused before the value is read
+	if len(kinds) == 0 {
+		return 0, Failure(DecodeReasonMisuse{Misuse: CodecMisuseSchemaNames})
+	}
 	if v.Kind() != KindMap {
 		return 0, expected(v, ValueKindMap)
 	}
@@ -823,7 +835,7 @@ func decodeTextMap[T any](v Value, dec func(Value) (T, error)) (TextMap[T], erro
 	for i, k := range v.n.keys {
 		x, err := dec(v.n.vals[i])
 		if err != nil {
-			return TextMap[T]{}, at(err, k)
+			return TextMap[T]{}, at(err, previewOfText(k))
 		}
 		vals = append(vals, x)
 	}
@@ -948,11 +960,11 @@ func Required[T any](f Fields, key string, dec func(Value) (T, error)) (T, error
 	v, ok := f.m.Get(key)
 	if !ok {
 		var zero T
-		return zero, Failure(DecodeReasonMissingKey{Key: previewOfText(key)})
+		return zero, Failure(DecodeReasonMissingKey{Key: PreviewOf(key)})
 	}
 	x, err := dec(v)
 	if err != nil {
-		return x, at(err, key)
+		return x, at(err, PreviewOf(key))
 	}
 	return x, nil
 }
@@ -968,7 +980,7 @@ func OptionalField[T any](f Fields, key string, dec func(Value) (T, error)) (Opt
 	}
 	x, err := dec(v)
 	if err != nil {
-		return None[T](), at(err, key)
+		return None[T](), at(err, PreviewOf(key))
 	}
 	return Some(x), nil
 }

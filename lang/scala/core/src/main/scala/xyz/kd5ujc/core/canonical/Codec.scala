@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.canonical
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.models.codec_errors.CodecMisuse
 
 import scodec.bits.ByteVector
 
@@ -192,6 +193,8 @@ object Codec {
     def wrongKind[B](other: CanonicalValue): Either[DecodeFailure, B] =
       DecodeFailure(Nil, DecodeReason.ExpectedType(expected, ValueKind.of(other))).asLeft
     CanonicalDecoder.keysOf(value) match {
+      // a choice of nothing is the codec's own fault, refused before the value is read
+      case _ if expected.isEmpty           => DecodeFailure(Nil, DecodeReason.Misuse(CodecMisuse.SchemaNames)).asLeft
       case Some(_) if alternatives.isEmpty => wrongKind(value)
       case None =>
         value match {

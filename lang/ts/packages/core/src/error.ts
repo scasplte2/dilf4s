@@ -1,7 +1,7 @@
 import { bitLengthOf } from "./bigint.js";
 import { isArrayGuarded, isRevokedProxy, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
-import { isPreview, Preview } from "./preview.js";
+import { isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
 
 import type {
   CanonicalError,
@@ -234,65 +234,143 @@ function readBound(x: unknown): IntegerBound | undefined {
 const isObjectToRead = (x: unknown): x is object => typeof x === "object" && x !== null && !isRevokedProxy(x);
 
 /** An integer from 0 to 255. */
-const upTo255 = (x: unknown): boolean => isSize(x) && x <= 255;
+const upTo255 = (x: unknown): x is number => isSize(x) && x <= 255;
 
 /**
- * Whether `x`, an object, is of a closed family: its `kind`, read once, is one of `checks`' keys (own keys only: a
- * caller's kind is never looked up past them), and that kind's check accepts its fields.
+ * A preview a codec would write: one {@link Preview.of} built, or one decoded (brand-checked), whose head and length the
+ * preview decoder accepts (`previewRefusal`), so `Preview.notText` is none. A preview is frozen and its fields are its
+ * own, so reading them runs no caller code.
  */
-function ofFamily<K extends string>(x: unknown, checks: Readonly<Record<K, (x: object) => boolean>>): boolean {
-  if (!isObjectToRead(x)) return false;
+const isWirePreview = (x: unknown): x is Preview => isPreview(x) && x.length <= MAX_DECODED_PREVIEW_LENGTH && previewRefusal(x.head, x.length) === undefined;
+
+/**
+ * `x`, an object of a closed family, as a fresh snapshot: its `kind`, read once, is one of `readers`' keys (own keys
+ * only: a caller's kind is never looked up past them), and that kind's reader reads each of its fields once, into the
+ * snapshot, or gives `undefined` when one is not of its type. Nothing reads `x` again.
+ */
+function readFamily<K extends string, T>(x: unknown, readers: Readonly<Record<K, (x: object) => T | undefined>>): T | undefined {
+  if (!isObjectToRead(x)) return undefined;
   const kind = field(x, "kind");
-  return typeof kind === "string" && Object.hasOwn(checks, kind) && checks[kind as K](x);
+  return typeof kind === "string" && Object.hasOwn(readers, kind) ? readers[kind as K](x) : undefined;
 }
 
-/** A number bound (`number-bound`), each kind's fields read once. */
-const NUMBER_BOUND: Readonly<Record<NumberBoundKind, (x: object) => boolean>> = Object.freeze({
-  Digits: (x: object) => isSize(field(x, "digits")) && isSize(field(x, "limit")),
+/** A field that is a size, or `undefined`. */
+const sizeOf = (x: unknown): number | undefined => (isSize(x) ? x : undefined);
+
+/** A number bound (`number-bound`), each kind's fields read once into a snapshot. */
+const NUMBER_BOUND: Readonly<Record<NumberBoundKind, (x: object) => NumberBound | undefined>> = Object.freeze<Record<NumberBoundKind, (x: object) => NumberBound | undefined>>({
+  Digits: (x: object) => {
+    const digits = field(x, "digits");
+    const limit = field(x, "limit");
+    return isSize(digits) && isSize(limit) ? { kind: "Digits", digits, limit } : undefined;
+  },
   Scale: (x: object) => {
     const scale = field(x, "scale");
-    return typeof scale === "number" && Number.isSafeInteger(scale) && scale >= -2147483648 && scale <= 2147483647 && isSize(field(x, "limit"));
+    const limit = field(x, "limit");
+    const int32 = typeof scale === "number" && Number.isSafeInteger(scale) && scale >= -2147483648 && scale <= 2147483647;
+    return int32 && isSize(limit) ? { kind: "Scale", scale, limit } : undefined;
   },
-  Exponents: (x: object) => isSize(field(x, "exponents")) && isSize(field(x, "limit")),
+  Exponents: (x: object) => {
+    const exponents = field(x, "exponents");
+    const limit = field(x, "limit");
+    return isSize(exponents) && isSize(limit) ? { kind: "Exponents", exponents, limit } : undefined;
+  },
 });
 
-/** An unsupported CBOR item (`unsupported-item`), each kind's fields read once. */
-const UNSUPPORTED_ITEM: Readonly<Record<UnsupportedItemKind, (x: object) => boolean>> = Object.freeze({
-  FloatOrSimple: (x: object) => upTo255(field(x, "info")),
-  SimpleValue: (x: object) => upTo255(field(x, "value")),
-  IndefiniteLength: () => true,
-  ReservedInfo: (x: object) => upTo255(field(x, "info")),
+/** An unsupported CBOR item (`unsupported-item`), each kind's fields read once into a snapshot. */
+const UNSUPPORTED_ITEM: Readonly<Record<UnsupportedItemKind, (x: object) => UnsupportedItem | undefined>> = Object.freeze<
+  Record<UnsupportedItemKind, (x: object) => UnsupportedItem | undefined>
+>({
+  FloatOrSimple: (x: object) => {
+    const info = field(x, "info");
+    return upTo255(info) ? { kind: "FloatOrSimple", info } : undefined;
+  },
+  SimpleValue: (x: object) => {
+    const value = field(x, "value");
+    return upTo255(value) ? { kind: "SimpleValue", value } : undefined;
+  },
+  IndefiniteLength: () => ({ kind: "IndefiniteLength" }),
+  ReservedInfo: (x: object) => {
+    const info = field(x, "info");
+    return upTo255(info) ? { kind: "ReservedInfo", info } : undefined;
+  },
   Tag: (x: object) => {
     const tag = field(x, "tag");
-    return typeof tag === "bigint" && tag >= 0n && tag < 2n ** 64n;
+    return typeof tag === "bigint" && tag >= 0n && tag < 2n ** 64n ? { kind: "Tag", tag } : undefined;
   },
-  NonTextKey: () => true,
+  NonTextKey: () => ({ kind: "NonTextKey" }),
 });
 
-/** An optional field that is absent, or that `valid` accepts. */
-const absentOr = (x: unknown, valid: (v: unknown) => boolean): boolean => x === undefined || valid(x);
+/** A canonical refusal whose one field is its `limit`, a size, read once into a snapshot. */
+const withLimit =
+  (kind: "RationalTooWide" | "IntegerTooWide" | "DepthExceeded") =>
+  (x: object): CanonicalError | undefined => {
+    const limit = field(x, "limit");
+    return isSize(limit) ? { kind, limit } : undefined;
+  };
+
+/** A canonical refusal whose one field is its `offset`, a size, read once into a snapshot. */
+const withOffset =
+  (kind: "UnexpectedEnd" | "TrailingBytes" | "InvalidUtf8") =>
+  (x: object): CanonicalError | undefined => {
+    const offset = field(x, "offset");
+    return isSize(offset) ? { kind, offset } : undefined;
+  };
 
 /**
- * A canonical refusal (`canonical-error`): each kind with its fields, read once and of their types (closed choices from
- * their lists, previews by their brand, nested families checked the same way). Keyed by the generated kinds, so a kind
- * added to the schema does not compile until it is checked here.
+ * A canonical refusal (`canonical-error`): each kind with its fields, read once into a snapshot and of their types
+ * (closed choices from their lists, previews as a codec writes them, nested families read the same way). Keyed by the
+ * generated kinds, so a kind added to the schema does not compile until it is read here.
  */
-const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => boolean>> = Object.freeze({
-  UnpairedSurrogate: () => true,
-  DuplicateKey: (x: object) => isPreview(field(x, "key")),
-  RationalTooWide: (x: object) => isSize(field(x, "limit")),
-  IntegerTooWide: (x: object) => isSize(field(x, "limit")),
-  JsonSyntax: (x: object) => isSize(field(x, "offset")) && member(field(x, "reason"), JSON_SYNTAX_REASONS),
-  InvalidNumber: (x: object) =>
-    absentOr(field(x, "length"), isSize) && absentOr(field(x, "offset"), isSize) && absentOr(field(x, "bound"), (b) => ofFamily(b, NUMBER_BOUND)),
-  NotJsonRepresentable: (x: object) => member(field(x, "what"), NOT_JSON),
-  TypeMismatch: (x: object) => typeof field(x, "reason") === "string",
-  UnexpectedEnd: (x: object) => isSize(field(x, "offset")),
-  TrailingBytes: (x: object) => isSize(field(x, "offset")),
-  DepthExceeded: (x: object) => isSize(field(x, "limit")),
-  NonCanonical: (x: object) => isSize(field(x, "offset")) && member(field(x, "reason"), NON_CANONICAL_REASONS),
-  Unsupported: (x: object) => isSize(field(x, "offset")) && ofFamily(field(x, "item"), UNSUPPORTED_ITEM),
-  InvalidUtf8: (x: object) => isSize(field(x, "offset")),
+const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => CanonicalError | undefined>> = Object.freeze<
+  Record<CanonicalErrorKind, (x: object) => CanonicalError | undefined>
+>({
+  UnpairedSurrogate: () => ({ kind: "UnpairedSurrogate" }),
+  DuplicateKey: (x: object) => {
+    const key = field(x, "key");
+    return isWirePreview(key) ? { kind: "DuplicateKey", key } : undefined;
+  },
+  RationalTooWide: withLimit("RationalTooWide"),
+  IntegerTooWide: withLimit("IntegerTooWide"),
+  JsonSyntax: (x: object) => {
+    const offset = field(x, "offset");
+    const reason = field(x, "reason");
+    return isSize(offset) && member(reason, JSON_SYNTAX_REASONS) ? { kind: "JsonSyntax", offset, reason: reason as JsonSyntaxReason } : undefined;
+  },
+  InvalidNumber: (x: object) => {
+    const length = optionalOf(field(x, "length"), sizeOf);
+    const offset = optionalOf(field(x, "offset"), sizeOf);
+    const bound = optionalOf(field(x, "bound"), (b) => readFamily(b, NUMBER_BOUND));
+    if (length === null || offset === null || bound === null) return undefined;
+    return {
+      kind: "InvalidNumber",
+      ...(length === undefined ? {} : { length }),
+      ...(offset === undefined ? {} : { offset }),
+      ...(bound === undefined ? {} : { bound }),
+    };
+  },
+  NotJsonRepresentable: (x: object) => {
+    const what = field(x, "what");
+    return member(what, NOT_JSON) ? { kind: "NotJsonRepresentable", what: what as NotJson } : undefined;
+  },
+  TypeMismatch: (x: object) => {
+    const reason = field(x, "reason");
+    return typeof reason === "string" ? { kind: "TypeMismatch", reason } : undefined;
+  },
+  UnexpectedEnd: withOffset("UnexpectedEnd"),
+  TrailingBytes: withOffset("TrailingBytes"),
+  DepthExceeded: withLimit("DepthExceeded"),
+  NonCanonical: (x: object) => {
+    const offset = field(x, "offset");
+    const reason = field(x, "reason");
+    return isSize(offset) && member(reason, NON_CANONICAL_REASONS) ? { kind: "NonCanonical", offset, reason: reason as NonCanonicalReason } : undefined;
+  },
+  Unsupported: (x: object) => {
+    const offset = field(x, "offset");
+    const item = readFamily(field(x, "item"), UNSUPPORTED_ITEM);
+    return isSize(offset) && item !== undefined ? { kind: "Unsupported", offset, item } : undefined;
+  },
+  InvalidUtf8: withOffset("InvalidUtf8"),
 });
 
 /** An optional field: absent, or what `read` makes of it; `null` when it is there but not of its type. */
@@ -318,9 +396,10 @@ function readKinds(x: unknown): readonly ValueKind[] | undefined {
  * `x` as a decode reason, a fresh copy of what was read, or `undefined` when it is not one: an object (not a revoked
  * Proxy) whose `kind`, read once, is a decode-reason kind, and each of that kind's fields, read once, of its type. A
  * `Canonical` reason's cause must be a canonical refusal, one of `CanonicalError`'s kinds with that kind's fields of
- * their types (each read once to check it); it is then passed on as given, as a hand-made codec's encode refusal is. An
- * integer bound is exact within 128 bits and wide past them. Internal to this package: a hand-made codec's refusal is
- * read through it.
+ * their types, and is copied as the rest is: every field read once, into the snapshot, so rendering and encoding the
+ * reason read only the snapshot, never the caller's object again. A preview must be one a codec writes (brand-checked,
+ * and as the preview decoder accepts it), kept as the `Preview` it is; an integer bound is exact within 128 bits and
+ * wide past them. Internal to this package: a hand-made codec's refusal is read through it.
  */
 export function readReason(x: unknown): DecodeReason | undefined {
   if (typeof x !== "object" || x === null || isRevokedProxy(x)) return undefined;
@@ -349,12 +428,12 @@ export function readReason(x: unknown): DecodeReason | undefined {
     }
     case "MissingKey": {
       const key = field(x, "key");
-      return isPreview(key) ? { kind, key } : undefined;
+      return isWirePreview(key) ? { kind, key } : undefined;
     }
     case "UnknownKeys": {
       const count = field(x, "count");
       const first = field(x, "first");
-      return isSize(count) && isPreview(first) ? { kind, count, first } : undefined;
+      return isSize(count) && isWirePreview(first) ? { kind, count, first } : undefined;
     }
     case "IntegerLiteral": {
       const expected = readBound(field(x, "expected"));
@@ -364,16 +443,16 @@ export function readReason(x: unknown): DecodeReason | undefined {
     case "TextLiteral": {
       const expected = field(x, "expected");
       const actual = field(x, "actual");
-      return isPreview(expected) && isPreview(actual) ? { kind, expected, actual } : undefined;
+      return isWirePreview(expected) && isWirePreview(actual) ? { kind, expected, actual } : undefined;
     }
     case "PatternMismatch": {
       const pattern = field(x, "pattern");
       const actual = field(x, "actual");
-      return member(pattern, PATTERNS) && isPreview(actual) ? { kind, pattern: pattern as ProfilePattern, actual } : undefined;
+      return member(pattern, PATTERNS) && isWirePreview(actual) ? { kind, pattern: pattern as ProfilePattern, actual } : undefined;
     }
     case "UnknownTextAlternative": {
       const actual = field(x, "actual");
-      return isPreview(actual) ? { kind, actual } : undefined;
+      return isWirePreview(actual) ? { kind, actual } : undefined;
     }
     case "NoMapAlternative": {
       const keys = field(x, "keys");
@@ -382,7 +461,7 @@ export function readReason(x: unknown): DecodeReason | undefined {
     case "UnknownEnumInteger": {
       const enumName = field(x, "enumName");
       const actualBits = field(x, "actualBits");
-      return isPreview(enumName) && isSize(actualBits) ? { kind, enumName, actualBits } : undefined;
+      return isWirePreview(enumName) && isSize(actualBits) ? { kind, enumName, actualBits } : undefined;
     }
     case "InvalidPreview": {
       const refusal = field(x, "refusal");
@@ -393,10 +472,9 @@ export function readReason(x: unknown): DecodeReason | undefined {
       return typeof limit === "bigint" && limit >= 0n && limit < 2n ** 64n ? { kind, limit } : undefined;
     }
     case "Canonical": {
-      // a cause of one of CanonicalError's kinds with that kind's fields, each read once to check it; the cause checked
-      // is then passed on as given, as a hand-made codec's encode refusal is
-      const cause = field(x, "cause");
-      return ofFamily(cause, CANONICAL_ERROR) ? { kind, cause: cause as CanonicalError } : undefined;
+      // a cause of one of CanonicalError's kinds, its fields read once into a snapshot: the caller's is not read again
+      const cause = readFamily(field(x, "cause"), CANONICAL_ERROR);
+      return cause === undefined ? undefined : { kind, cause };
     }
     case "Misuse": {
       const misuse = field(x, "misuse");

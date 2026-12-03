@@ -124,6 +124,8 @@ def test_the_generator_types_a_bounded_array_as_a_tuple_and_refuses_an_unbounded
         ("[+ value-kind]", "[+ value-kind]"),
         ("[0*2 [* uint]]", "[* uint]"),
         ("[0*2 [+ uint]]", "[+ uint]"),
+        ("[1*\tuint]", "[1*\tuint]"),
+        ("[0*2 [1*\tuint]]", "[1*\tuint]"),
     ):
         with pytest.raises(gen.UnboundedErrorArray) as refused:
             gen.innermost(unbounded)
@@ -149,6 +151,27 @@ def test_the_generator_refuses_two_declarations_of_one_name_in_a_module(
     with pytest.raises(gen.NameClash) as refused:
         gen.outputs()
     assert refused.value == gen.NameClash("x-error", "Misuse"), "a kind's class and a text alias of one name"
+
+
+def test_the_generator_follows_aliases_and_arrays_to_a_choice_of_texts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location("gen_errors", SDK / "python" / "tools" / "gen_errors.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["gen_errors"] = gen
+    spec.loader.exec_module(gen)
+    (tmp_path / "x-errors.cddl").write_text(
+        'x-error = {\n  "kind": "A", "flags": flag-list //\n  "kind": "B"\n}\n\n'
+        'x-error-kind = "A" / "B"\n\nflag-list = [0*2 flag]\n\nflag = "on" / "off"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gen, "SCHEMAS", tmp_path)
+    monkeypatch.setattr(gen, "FILES", ("x-errors",))
+    module = next(text for path, text in gen.outputs().items() if path.name == "x.py")
+    assert 'Flag: TypeAlias = Literal["on", "off"]' in module, "the choice behind the alias and the array"
+    assert "    flags: tuple[Flag, ...]\n" in module, "the field, a tuple of the choice"
 
 
 def test_the_bindings_build_the_crates_the_rust_sdk_tests() -> None:

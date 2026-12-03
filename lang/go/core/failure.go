@@ -188,18 +188,18 @@ func quoted(p Preview) string {
 	return strconv.Quote(p.Head())
 }
 
-// at places err, a decoder's refusal, under segment, a canonical value's key, a schema's key or an index ([i]), all
-// well-formed text: a DecodeFailure gets the segment prepended. Any other error (none of this package's decoders give
-// one) is returned as it is, never flattened to its text.
-func at(err error, segment string) error {
+// at places err, a decoder's refusal, under segment, previewed (a canonical key by previewOfText, a caller's key by
+// PreviewOf): a DecodeFailure gets the segment prepended. Any other error (none of this package's decoders give one) is
+// returned as it is, never flattened to its text.
+func at(err error, segment Preview) error {
 	if f, ok := err.(DecodeFailure); ok {
-		return f.under(previewOfText(segment))
+		return f.under(segment)
 	}
 	return err
 }
 
 // atIndex is at for the array element i.
-func atIndex(err error, i int) error { return at(err, "["+strconv.Itoa(i)+"]") }
+func atIndex(err error, i int) error { return at(err, previewOfText("["+strconv.Itoa(i)+"]")) }
 
 // TooLarge is a value whose canonical encoding, commitment or JSON is longer than a limit, found without producing
 // more than the limit (docs/specs/conformance.md section 4). It carries the limit as applied (a negative limit is 0,
