@@ -403,7 +403,8 @@ each into its kind with `From`. A versioned-trie refusal names a version by its 
 Every reason these families give is typed in the schema, and every SDK gives the same one for the same input: a
 Merkle proof's broken rule (`merkle-proof-reason`), a malformed proof, digest or head (`merkle-encoding-reason`: the
 decoder's refusal as `decode-refusal`, a digest of the wrong width by its subject and the hash family's
-`InvalidLength`, or a head's size by its sign and bit length); a trie key's or mode's limit (`trie-key-reason`), a mode
+`InvalidLength`, a tree head's JLVM form that is not `{root, size}` (Rust's `TreeHead::from_value`), or a head's size by
+its sign and bit length); a trie key's or mode's limit (`trie-key-reason`), a mode
 rule a partial trie breaks (`trie-proof-reason`: per node in pre-order, a leaf's end, then for a branch its children,
 its value, then its depth, each end saturated at 2^63 - 1, `trie.md` §4), a malformed proof (`trie-encoding-reason`:
 a record's digest by its pre-order index and field, a segment's length before its padding) and the query a proof does

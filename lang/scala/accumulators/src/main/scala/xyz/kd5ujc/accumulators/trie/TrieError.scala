@@ -83,10 +83,10 @@ object TrieError {
   given WireProjection[NodeReason, wire.TrieNodeReason] = { case NodeReason.BranchChildren => wire.TrieNodeReason.BranchChildren }
 
   given WireProjection[ProofReason, wire.TrieProofReason] = {
-    case ProofReason.LeafEnd(bit, m)     => wire.TrieProofReason.LeafEnd(bit, mode(m))
+    case ProofReason.LeafEnd(bit, m)     => wire.TrieProofReason.LeafEnd(BigInt(bit), mode(m))
     case ProofReason.BranchChildren      => wire.TrieProofReason.BranchChildren
-    case ProofReason.BranchValue(bit, m) => wire.TrieProofReason.BranchValue(bit, mode(m))
-    case ProofReason.BranchDepth(bit, m) => wire.TrieProofReason.BranchDepth(bit, mode(m))
+    case ProofReason.BranchValue(bit, m) => wire.TrieProofReason.BranchValue(BigInt(bit), mode(m))
+    case ProofReason.BranchDepth(bit, m) => wire.TrieProofReason.BranchDepth(BigInt(bit), mode(m))
     case ProofReason.IncompleteListing   => wire.TrieProofReason.IncompleteListing
   }
 

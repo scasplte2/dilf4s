@@ -130,6 +130,7 @@ object MerkleDigestSubjectKind {
 enum MerkleEncodingReasonKind(val wire: String) {
   case Value extends MerkleEncodingReasonKind("Value")
   case InvalidDigest extends MerkleEncodingReasonKind("InvalidDigest")
+  case HeadShape extends MerkleEncodingReasonKind("HeadShape")
   case HeadSize extends MerkleEncodingReasonKind("HeadSize")
 }
 
@@ -142,7 +143,7 @@ object MerkleEncodingReasonKind {
 
   lazy val codec: Codec[MerkleEncodingReasonKind] = Codec(
     m => Codec.text.encode(m.wire),
-    (v: CanonicalValue) => Codec.selectAlternative[MerkleEncodingReasonKind](v, List(), List(("Value", MerkleEncodingReasonKind.Value), ("InvalidDigest", MerkleEncodingReasonKind.InvalidDigest), ("HeadSize", MerkleEncodingReasonKind.HeadSize)))
+    (v: CanonicalValue) => Codec.selectAlternative[MerkleEncodingReasonKind](v, List(), List(("Value", MerkleEncodingReasonKind.Value), ("InvalidDigest", MerkleEncodingReasonKind.InvalidDigest), ("HeadShape", MerkleEncodingReasonKind.HeadShape), ("HeadSize", MerkleEncodingReasonKind.HeadSize)))
   )
 }
 
@@ -962,7 +963,7 @@ object TrieNodeReason {
  *
  * Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
  * a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
- * 2^63 - 1.
+ * 2^63 - 1, and held exactly in every SDK (TypeScript a bigint).
  */
 sealed trait TrieProofReason extends Product with Serializable {
 
@@ -978,7 +979,7 @@ object TrieProofReason {
    * @param bit Where the leaf ends.
    * @param mode The mode.
    */
-  final case class LeafEnd(bit: Long, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
+  final case class LeafEnd(bit: BigInt, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
     def kind: TrieProofReasonKind = TrieProofReasonKind.LeafEnd
   }
 
@@ -993,7 +994,7 @@ object TrieProofReason {
    * @param bit Where the branch's segment ends.
    * @param mode The mode.
    */
-  final case class BranchValue(bit: Long, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
+  final case class BranchValue(bit: BigInt, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
     def kind: TrieProofReasonKind = TrieProofReasonKind.BranchValue
   }
 
@@ -1003,7 +1004,7 @@ object TrieProofReason {
    * @param bit Where the branch's segment ends.
    * @param mode The mode.
    */
-  final case class BranchDepth(bit: Long, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
+  final case class BranchDepth(bit: BigInt, mode: xyz.kd5ujc.models.proofs_errors.TrieKeyMode) extends TrieProofReason {
     def kind: TrieProofReasonKind = TrieProofReasonKind.BranchDepth
   }
 
@@ -1017,7 +1018,7 @@ object TrieProofReason {
       case a: TrieProofReason.LeafEnd =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "LeafEnd"),
-          Codec.field("bit", Codec.longIn(0L, 9223372036854775807L), a.bit),
+          Codec.field("bit", Codec.uint, a.bit),
           Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
         ))
       case TrieProofReason.BranchChildren =>
@@ -1027,13 +1028,13 @@ object TrieProofReason {
       case a: TrieProofReason.BranchValue =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "BranchValue"),
-          Codec.field("bit", Codec.longIn(0L, 9223372036854775807L), a.bit),
+          Codec.field("bit", Codec.uint, a.bit),
           Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
         ))
       case a: TrieProofReason.BranchDepth =>
         Codec.record(List(
           Codec.field("kind", Codec.text, "BranchDepth"),
-          Codec.field("bit", Codec.longIn(0L, 9223372036854775807L), a.bit),
+          Codec.field("bit", Codec.uint, a.bit),
           Codec.field("mode", Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec), a.mode)
         ))
       case TrieProofReason.IncompleteListing =>
@@ -1044,20 +1045,20 @@ object TrieProofReason {
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[TrieProofReason](
       "LeafEnd" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind", "bit", "mode")) { fields$ =>
           for {
-            bit <- fields$.required("bit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bit <- fields$.required("bit")(using Codec.uint.decoder)
             mode <- fields$.required("mode")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
           } yield TrieProofReason.LeafEnd(bit, mode)
         },
       "BranchChildren" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind")) { _ => scala.util.Right(TrieProofReason.BranchChildren) },
       "BranchValue" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind", "bit", "mode")) { fields$ =>
           for {
-            bit <- fields$.required("bit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bit <- fields$.required("bit")(using Codec.uint.decoder)
             mode <- fields$.required("mode")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
           } yield TrieProofReason.BranchValue(bit, mode)
         },
       "BranchDepth" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[TrieProofReason](Set("kind", "bit", "mode")) { fields$ =>
           for {
-            bit <- fields$.required("bit")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            bit <- fields$.required("bit")(using Codec.uint.decoder)
             mode <- fields$.required("mode")(using Codec.defer(xyz.kd5ujc.models.proofs_errors.TrieKeyMode.codec).decoder)
           } yield TrieProofReason.BranchDepth(bit, mode)
         },

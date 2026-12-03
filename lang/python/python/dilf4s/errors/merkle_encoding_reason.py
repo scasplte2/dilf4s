@@ -12,7 +12,7 @@ from dilf4s.errors import decode_refusal, hash, merkle_digest_subject
 
 MerkleHead: TypeAlias = Literal["head", "oldHead", "newHead"]
 
-MerkleEncodingReasonKind: TypeAlias = Literal["Value", "InvalidDigest", "HeadSize"]
+MerkleEncodingReasonKind: TypeAlias = Literal["Value", "InvalidDigest", "HeadShape", "HeadSize"]
 
 
 @final
@@ -45,6 +45,20 @@ class InvalidDigest:
 
 @final
 @dataclass(frozen=True, slots=True)
+class HeadShape:
+    """A tree head's JLVM form (the Rust SDK's `TreeHead::from_value`) that is not a map of exactly `root` (bytes) and
+    `size` (an integer).
+
+    Attributes:
+        head: Which head.
+    """
+
+    head: MerkleHead
+    kind: Literal["HeadShape"] = field(default="HeadShape", init=False)
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class HeadSize:
     """A head's size outside the tree-index range, 0 to 2^63 - 1.
 
@@ -60,4 +74,4 @@ class HeadSize:
     kind: Literal["HeadSize"] = field(default="HeadSize", init=False)
 
 
-MerkleEncodingReason: TypeAlias = Value | InvalidDigest | HeadSize
+MerkleEncodingReason: TypeAlias = Value | InvalidDigest | HeadShape | HeadSize

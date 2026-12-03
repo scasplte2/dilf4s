@@ -126,6 +126,11 @@ merkle-encoding-reason = {
   "subject": merkle-digest-subject,
   ; The hash family's refusal (InvalidLength).
   "error": hash.hash-error //
+  ; A tree head's JLVM form (the Rust SDK's `TreeHead::from_value`) that is not a map of exactly `root` (bytes) and
+  ; `size` (an integer).
+  "kind": "HeadShape",
+  ; Which head.
+  "head": merkle-head //
   ; A head's size outside the tree-index range, 0 to 2^63 - 1.
   "kind": "HeadSize",
   ; Which head.
@@ -136,7 +141,7 @@ merkle-encoding-reason = {
   "bits": uint .le 9223372036854775807
 }
 
-merkle-encoding-reason-kind = "Value" / "InvalidDigest" / "HeadSize"
+merkle-encoding-reason-kind = "Value" / "InvalidDigest" / "HeadShape" / "HeadSize"
 
 ; Why a trie operation failed. RootMismatch is a well-formed proof of another trie; NotCovered a proof that does not
 ; reach the query; the rest are malformed input, but MissingNode and InvalidNode, a store read's or an SDK's own state.
@@ -236,13 +241,13 @@ trie-node-reason = "branchChildren" / "builderState" / "replicaState"
 
 ; Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
 ; a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
-; 2^63 - 1.
+; 2^63 - 1, and held exactly in every SDK (TypeScript a bigint).
 trie-proof-reason = {
   ; A leaf ending at `bit`, which is no key length of the mode (fixed: exactly the key length; variable: a byte
   ; boundary within it).
   "kind": "LeafEnd",
   ; Where the leaf ends.
-  "bit": uint .le 9223372036854775807,
+  "bit": uint,
   ; The mode.
   "mode": trie-key-mode //
   ; A branch with fewer than two children and no value, or no child at all.
@@ -250,13 +255,13 @@ trie-proof-reason = {
   ; A branch value at `bit`, where the mode holds none (fixed mode, off a byte boundary, or past the key length).
   "kind": "BranchValue",
   ; Where the branch's segment ends.
-  "bit": uint .le 9223372036854775807,
+  "bit": uint,
   ; The mode.
   "mode": trie-key-mode //
   ; A branch at `bit`, where the mode's keys have ended: it leaves no bit for a child.
   "kind": "BranchDepth",
   ; Where the branch's segment ends.
-  "bit": uint .le 9223372036854775807,
+  "bit": uint,
   ; The mode.
   "mode": trie-key-mode //
   ; A trie's own full listing that reaches a stub: its nodes are inconsistent.

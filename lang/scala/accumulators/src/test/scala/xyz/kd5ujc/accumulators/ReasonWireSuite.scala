@@ -65,10 +65,10 @@ object ReasonWireSuite extends FunSuite {
         .StoreMode(wire.TrieKeyMode.Fixed(2L), wire.TrieKeyMode.Variable(4L))
     )
     val proofs: List[(TrieError.ProofReason, wire.TrieProofReason)] = List(
-      TrieError.ProofReason.LeafEnd(17L, fixed2)       -> wire.TrieProofReason.LeafEnd(17L, wire.TrieKeyMode.Fixed(2L)),
+      TrieError.ProofReason.LeafEnd(17L, fixed2)       -> wire.TrieProofReason.LeafEnd(BigInt(17), wire.TrieKeyMode.Fixed(2L)),
       TrieError.ProofReason.BranchChildren             -> wire.TrieProofReason.BranchChildren,
-      TrieError.ProofReason.BranchValue(4L, variable4) -> wire.TrieProofReason.BranchValue(4L, wire.TrieKeyMode.Variable(4L)),
-      TrieError.ProofReason.BranchDepth(16L, fixed2)   -> wire.TrieProofReason.BranchDepth(16L, wire.TrieKeyMode.Fixed(2L)),
+      TrieError.ProofReason.BranchValue(4L, variable4) -> wire.TrieProofReason.BranchValue(BigInt(4), wire.TrieKeyMode.Variable(4L)),
+      TrieError.ProofReason.BranchDepth(16L, fixed2)   -> wire.TrieProofReason.BranchDepth(BigInt(16), wire.TrieKeyMode.Fixed(2L)),
       TrieError.ProofReason.IncompleteListing          -> wire.TrieProofReason.IncompleteListing
     )
     val subjects: List[(TrieError.DigestSubject, wire.TrieDigestSubject)] = List(

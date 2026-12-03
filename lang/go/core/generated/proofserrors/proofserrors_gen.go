@@ -322,6 +322,25 @@ func (e MerkleEncodingReasonInvalidDigest) Unwrap() error {
 	return e.Err
 }
 
+// A tree head's JLVM form (the Rust SDK's `TreeHead::from_value`) that is not a map of exactly `root` (bytes) and
+// `size` (an integer).
+type MerkleEncodingReasonHeadShape struct {
+	// Which head.
+	Head MerkleHead
+}
+
+// Kind is MerkleEncodingReasonKindHeadShape.
+func (MerkleEncodingReasonHeadShape) Kind() MerkleEncodingReasonKind {
+	return MerkleEncodingReasonKindHeadShape
+}
+
+func (MerkleEncodingReasonHeadShape) isMerkleEncodingReason() {}
+
+// Error is the kind and its fields.
+func (e MerkleEncodingReasonHeadShape) Error() string {
+	return fmt.Sprintf("HeadShape (head: %v)", e.Head)
+}
+
 // A head's size outside the tree-index range, 0 to 2^63 - 1.
 type MerkleEncodingReasonHeadSize struct {
 	// Which head.
@@ -378,6 +397,16 @@ func EncodeMerkleEncodingReason(x MerkleEncodingReason, at core.Encoding) (core.
 			return core.Value{}, err
 		}
 		return inner.Record(core.Req("kind", f0), core.Req("subject", f1), core.Req("error", f2))
+	case MerkleEncodingReasonHeadShape:
+		f0, err := core.EncodeLiteralText("HeadShape", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := EncodeMerkleHead(e.Head, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("head", f1))
 	case MerkleEncodingReasonHeadSize:
 		f0, err := core.EncodeLiteralText("HeadSize", inner)
 		if err != nil {
@@ -402,7 +431,7 @@ func EncodeMerkleEncodingReason(x MerkleEncodingReason, at core.Encoding) (core.
 
 // DecodeMerkleEncodingReason is the MerkleEncodingReason that v is, by its "kind" first.
 func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
-	i, err := core.KindOf(v, []string{"Value", "InvalidDigest", "HeadSize"})
+	i, err := core.KindOf(v, []string{"Value", "InvalidDigest", "HeadShape", "HeadSize"})
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +460,16 @@ func DecodeMerkleEncodingReason(v core.Value) (MerkleEncodingReason, error) {
 			return nil, err
 		}
 		return MerkleEncodingReasonInvalidDigest{Subject: f0, Err: f1}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "head")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "head", DecodeMerkleHead)
+		if err != nil {
+			return nil, err
+		}
+		return MerkleEncodingReasonHeadShape{Head: f0}, nil
 	default:
 		f, err := core.RecordFields(v, "kind", "head", "negative", "bits")
 		if err != nil {
@@ -461,13 +500,16 @@ const MerkleEncodingReasonKindValue MerkleEncodingReasonKind = "Value"
 // MerkleEncodingReasonKindInvalidDigest is the text "InvalidDigest".
 const MerkleEncodingReasonKindInvalidDigest MerkleEncodingReasonKind = "InvalidDigest"
 
+// MerkleEncodingReasonKindHeadShape is the text "HeadShape".
+const MerkleEncodingReasonKindHeadShape MerkleEncodingReasonKind = "HeadShape"
+
 // MerkleEncodingReasonKindHeadSize is the text "HeadSize".
 const MerkleEncodingReasonKindHeadSize MerkleEncodingReasonKind = "HeadSize"
 
 // Valid reports whether x is a member of MerkleEncodingReasonKind.
 func (x MerkleEncodingReasonKind) Valid() bool {
 	switch x {
-	case MerkleEncodingReasonKindValue, MerkleEncodingReasonKindInvalidDigest, MerkleEncodingReasonKindHeadSize:
+	case MerkleEncodingReasonKindValue, MerkleEncodingReasonKindInvalidDigest, MerkleEncodingReasonKindHeadShape, MerkleEncodingReasonKindHeadSize:
 		return true
 	}
 	return false
@@ -475,7 +517,7 @@ func (x MerkleEncodingReasonKind) Valid() bool {
 
 // AllMerkleEncodingReasonKind is every member of MerkleEncodingReasonKind, in schema order: a fresh slice.
 func AllMerkleEncodingReasonKind() []MerkleEncodingReasonKind {
-	return []MerkleEncodingReasonKind{MerkleEncodingReasonKindValue, MerkleEncodingReasonKindInvalidDigest, MerkleEncodingReasonKindHeadSize}
+	return []MerkleEncodingReasonKind{MerkleEncodingReasonKindValue, MerkleEncodingReasonKindInvalidDigest, MerkleEncodingReasonKindHeadShape, MerkleEncodingReasonKindHeadSize}
 }
 
 // EncodeMerkleEncodingReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -3428,7 +3470,7 @@ func DecodeTrieNodeReason(v core.Value) (TrieNodeReason, error) {
 //
 // Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
 // a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
-// 2^63 - 1.
+// 2^63 - 1, and held exactly in every SDK (TypeScript a bigint).
 type TrieProofReason interface {
 	error
 	// Kind is the error's kind.
@@ -3543,7 +3585,7 @@ func EncodeTrieProofReason(x TrieProofReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bit, inner)
+		f1, err := core.EncodeUint(e.Bit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3563,7 +3605,7 @@ func EncodeTrieProofReason(x TrieProofReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bit, inner)
+		f1, err := core.EncodeUint(e.Bit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3577,7 +3619,7 @@ func EncodeTrieProofReason(x TrieProofReason, at core.Encoding) (core.Value, err
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.Bit, inner)
+		f1, err := core.EncodeUint(e.Bit, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
@@ -3608,7 +3650,7 @@ func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bit", core.DecodeUint)
 		if err != nil {
 			return nil, err
 		}
@@ -3627,7 +3669,7 @@ func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bit", core.DecodeUint)
 		if err != nil {
 			return nil, err
 		}
@@ -3641,7 +3683,7 @@ func DecodeTrieProofReason(v core.Value) (TrieProofReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "bit", core.Uint64In{Lo: 0, Hi: 9223372036854775807}.Decode)
+		f0, err := core.Required(f, "bit", core.DecodeUint)
 		if err != nil {
 			return nil, err
 		}

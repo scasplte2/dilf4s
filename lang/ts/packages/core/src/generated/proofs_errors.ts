@@ -68,6 +68,15 @@ export type MerkleEncodingReason =
       /** The hash family's refusal (InvalidLength). */
       readonly error: hashErrors.HashError;
     }
+  /**
+   * A tree head's JLVM form (the Rust SDK's `TreeHead::from_value`) that is not a map of exactly `root` (bytes) and
+   * `size` (an integer).
+   */
+  | {
+      readonly kind: "HeadShape";
+      /** Which head. */
+      readonly head: MerkleHead;
+    }
   /** A head's size outside the tree-index range, 0 to 2^63 - 1. */
   | {
       readonly kind: "HeadSize";
@@ -82,13 +91,14 @@ export type MerkleEncodingReason =
 export const MerkleEncodingReason: c.Codec<MerkleEncodingReason> = c.family<MerkleEncodingReason>("MerkleEncodingReason", {
   Value: c.record<Extract<MerkleEncodingReason, { readonly kind: "Value" }>>({ kind: c.required("kind", c.literalText("Value")), cause: c.required("cause", c.defer(() => codecErrors.DecodeRefusal)) }),
   InvalidDigest: c.record<Extract<MerkleEncodingReason, { readonly kind: "InvalidDigest" }>>({ kind: c.required("kind", c.literalText("InvalidDigest")), subject: c.required("subject", c.defer(() => MerkleDigestSubject)), error: c.required("error", c.defer(() => hashErrors.HashError)) }),
+  HeadShape: c.record<Extract<MerkleEncodingReason, { readonly kind: "HeadShape" }>>({ kind: c.required("kind", c.literalText("HeadShape")), head: c.required("head", c.defer(() => MerkleHead)) }),
   HeadSize: c.record<Extract<MerkleEncodingReason, { readonly kind: "HeadSize" }>>({ kind: c.required("kind", c.literalText("HeadSize")), head: c.required("head", c.defer(() => MerkleHead)), negative: c.required("negative", c.bool), bits: c.required("bits", c.safeInteger(0n, 9223372036854775807n)) }),
 });
 
 /** `merkle-encoding-reason-kind` (`shared/schemas/proofs-errors.cddl`). */
-export type MerkleEncodingReasonKind = "Value" | "InvalidDigest" | "HeadSize";
+export type MerkleEncodingReasonKind = "Value" | "InvalidDigest" | "HeadShape" | "HeadSize";
 
-export const MerkleEncodingReasonKind: c.Codec<MerkleEncodingReasonKind> = c.union<MerkleEncodingReasonKind>("MerkleEncodingReasonKind", [], ["Value", "InvalidDigest", "HeadSize"]);
+export const MerkleEncodingReasonKind: c.Codec<MerkleEncodingReasonKind> = c.union<MerkleEncodingReasonKind>("MerkleEncodingReasonKind", [], ["Value", "InvalidDigest", "HeadShape", "HeadSize"]);
 
 /**
  * `merkle-error` (`shared/schemas/proofs-errors.cddl`): an error family, by `kind` (`MerkleErrorKind`).
@@ -671,7 +681,7 @@ export const TrieNodeReason: c.Codec<TrieNodeReason> = c.union<TrieNodeReason>("
  *
  * Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
  * a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
- * 2^63 - 1.
+ * 2^63 - 1, and held exactly in every SDK (TypeScript a bigint).
  */
 export type TrieProofReason =
   /**
@@ -681,7 +691,7 @@ export type TrieProofReason =
   | {
       readonly kind: "LeafEnd";
       /** Where the leaf ends. */
-      readonly bit: number;
+      readonly bit: bigint;
       /** The mode. */
       readonly mode: TrieKeyMode;
     }
@@ -691,7 +701,7 @@ export type TrieProofReason =
   | {
       readonly kind: "BranchValue";
       /** Where the branch's segment ends. */
-      readonly bit: number;
+      readonly bit: bigint;
       /** The mode. */
       readonly mode: TrieKeyMode;
     }
@@ -699,7 +709,7 @@ export type TrieProofReason =
   | {
       readonly kind: "BranchDepth";
       /** Where the branch's segment ends. */
-      readonly bit: number;
+      readonly bit: bigint;
       /** The mode. */
       readonly mode: TrieKeyMode;
     }
@@ -707,10 +717,10 @@ export type TrieProofReason =
   | { readonly kind: "IncompleteListing" };
 
 export const TrieProofReason: c.Codec<TrieProofReason> = c.family<TrieProofReason>("TrieProofReason", {
-  LeafEnd: c.record<Extract<TrieProofReason, { readonly kind: "LeafEnd" }>>({ kind: c.required("kind", c.literalText("LeafEnd")), bit: c.required("bit", c.safeInteger(0n, 9223372036854775807n)), mode: c.required("mode", c.defer(() => TrieKeyMode)) }),
+  LeafEnd: c.record<Extract<TrieProofReason, { readonly kind: "LeafEnd" }>>({ kind: c.required("kind", c.literalText("LeafEnd")), bit: c.required("bit", c.uint), mode: c.required("mode", c.defer(() => TrieKeyMode)) }),
   BranchChildren: c.record<Extract<TrieProofReason, { readonly kind: "BranchChildren" }>>({ kind: c.required("kind", c.literalText("BranchChildren")) }),
-  BranchValue: c.record<Extract<TrieProofReason, { readonly kind: "BranchValue" }>>({ kind: c.required("kind", c.literalText("BranchValue")), bit: c.required("bit", c.safeInteger(0n, 9223372036854775807n)), mode: c.required("mode", c.defer(() => TrieKeyMode)) }),
-  BranchDepth: c.record<Extract<TrieProofReason, { readonly kind: "BranchDepth" }>>({ kind: c.required("kind", c.literalText("BranchDepth")), bit: c.required("bit", c.safeInteger(0n, 9223372036854775807n)), mode: c.required("mode", c.defer(() => TrieKeyMode)) }),
+  BranchValue: c.record<Extract<TrieProofReason, { readonly kind: "BranchValue" }>>({ kind: c.required("kind", c.literalText("BranchValue")), bit: c.required("bit", c.uint), mode: c.required("mode", c.defer(() => TrieKeyMode)) }),
+  BranchDepth: c.record<Extract<TrieProofReason, { readonly kind: "BranchDepth" }>>({ kind: c.required("kind", c.literalText("BranchDepth")), bit: c.required("bit", c.uint), mode: c.required("mode", c.defer(() => TrieKeyMode)) }),
   IncompleteListing: c.record<Extract<TrieProofReason, { readonly kind: "IncompleteListing" }>>({ kind: c.required("kind", c.literalText("IncompleteListing")) }),
 });
 

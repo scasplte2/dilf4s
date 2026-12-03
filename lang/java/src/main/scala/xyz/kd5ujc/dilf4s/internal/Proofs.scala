@@ -604,15 +604,32 @@ object Proofs {
     )
   }
 
-  private def withVersions[H, A](width: Int, root: Array[Byte], proof: CanonicalValue)(
+  /**
+   * The key width, the trusted root, then what the query names (`asked`: its versions, and a range's claims), each a
+   * caller's argument checked before the proof is decoded (conformance.md section 5, stage 1), then the proof.
+   */
+  private def withVersions[H, A](
+    width: Int,
+    root:  Array[Byte],
+    proof: CanonicalValue,
+    asked: VersionKey[Long] => Either[VersionedTrieError, Unit] = (_: VersionKey[Long]) => ().asRight[VersionedTrieError]
+  )(
     f: (VersionKey[Long], Digest[H], VersionedTrieProof[Long, H]) => Either[VersionedTrieError, A]
   )(using h: Hasher[H]): Either[VersionedTrieError, A] =
     for {
       v <- VersionKey.unsignedLong(width)
       r <- digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+      _ <- asked(v)
       p <- VersionedTrieWire.decodeProof[Long, H](proof)(using v, h)
       x <- f(v, r, p)
     } yield x
+
+  /** A version a query names, checked by the key before the proof is decoded. */
+  private def version(u: Long)(v: VersionKey[Long]): Either[VersionedTrieError, Unit] = v.keyOf(u).void
+
+  /** A claimed state root as a digest of `H`, or `Malformed` naming it. */
+  private def claimedRoot[H: Hasher](b: Array[Byte]): Either[VersionedTrieError, Digest[H]] =
+    Digest.fromBytes[H](bv(b)).leftMap(x => VersionedTrieError.Malformed(MalformedReason.Digest(x, DigestSubject.StateRoot)))
 
   def verifyState(width: Int, a: Algorithm, root: Array[Byte], proof: CanonicalValue): Result[State, JVersionedTrieError] =
     verifyStateOf(Hashes.hasher(a), width, root, proof)
@@ -636,7 +653,7 @@ object Proofs {
     given Hasher[H] = h
     given TrieHashing[H] = TrieHashing.tagged[H]
     versioned(
-      withVersions[H, State](width, root, proof)((v, r, p) =>
+      withVersions[H, State](width, root, proof, Proofs.version(version))((v, r, p) =>
         VersionedTrieVerifier.verifyHistoricalKey[Long, H](r, p, version)(using v).map(state)
       )
     )
@@ -675,7 +692,7 @@ object Proofs {
     given Hasher[H] = h
     given TrieHashing[H] = TrieHashing.tagged[H]
     versioned(
-      withVersions[H, java.util.Optional[Array[Byte]]](width, root, proof)((v, r, p) =>
+      withVersions[H, java.util.Optional[Array[Byte]]](width, root, proof, Proofs.version(version))((v, r, p) =>
         VersionedTrieVerifier
           .verifyVersion[Long, H](r, p, version)(using v)
           .map(_.fold(java.util.Optional.empty[Array[Byte]]())(d => java.util.Optional.of(d.bytes.toArray)))
@@ -706,16 +723,17 @@ object Proofs {
     given TrieHashing[H] = TrieHashing.tagged[H]
     val upper = Option.when(until.isPresent)(until.orElse(0L))
     versioned(
-      withVersions[H, java.lang.Boolean](width, root, proof)((v, r, p) =>
+      withVersions[H, java.lang.Boolean](
+        width,
+        root,
+        proof,
+        // the range's ends, then each claim's version and root, in order
+        v =>
+          Proofs.version(from)(v) >> upper.traverse_(u => Proofs.version(u)(v)) >>
+            claimed.asScala.toList.traverse_(e => Proofs.version(e.getKey.longValue)(v) >> claimedRoot[H](e.getValue).void)
+      )((v, r, p) =>
         claimed.asScala.toList
-          .traverse(e =>
-            Digest
-              .fromBytes[H](bv(e.getValue))
-              .bimap(
-                x => VersionedTrieError.Malformed(MalformedReason.Digest(x, DigestSubject.StateRoot)): VersionedTrieError,
-                e.getKey.longValue -> _
-              )
-          )
+          .traverse(e => claimedRoot[H](e.getValue).map(e.getKey.longValue -> _))
           .flatMap(cs => VersionedTrieVerifier.verifyVersions[Long, H](r, p, from, upper, cs)(using v))
           .map(java.lang.Boolean.valueOf)
       )
@@ -735,7 +753,8 @@ object Proofs {
     given Hasher[H] = h
     given TrieHashing[H] = TrieHashing.tagged[H]
     versioned(
-      withVersions[H, java.util.Optional[java.util.Map.Entry[java.lang.Long, Array[Byte]]]](width, root, proof)((v, r, p) =>
+      withVersions[H, java.util.Optional[java.util.Map.Entry[java.lang.Long, Array[Byte]]]](width, root, proof, Proofs.version(version))(
+        (v, r, p) =>
         VersionedTrieVerifier
           .verifyAsOf[Long, H](r, p, version)(using v)
           .map(_.fold(java.util.Optional.empty[java.util.Map.Entry[java.lang.Long, Array[Byte]]]()) {

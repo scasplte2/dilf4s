@@ -182,6 +182,12 @@ pub enum MerkleEncodingReason {
         /// The hash family's refusal (InvalidLength).
         error: super::hash_errors::HashError,
     },
+    /// A tree head's JLVM form (the Rust SDK's `TreeHead::from_value`) that is not a map of exactly `root` (bytes) and
+    /// `size` (an integer).
+    HeadShape {
+        /// Which head.
+        head: MerkleHead,
+    },
     /// A head's size outside the tree-index range, 0 to 2^63 - 1.
     HeadSize {
         /// Which head.
@@ -199,6 +205,7 @@ impl MerkleEncodingReason {
         match self {
             Self::Value { .. } => MerkleEncodingReasonKind::Value,
             Self::InvalidDigest { .. } => MerkleEncodingReasonKind::InvalidDigest,
+            Self::HeadShape { .. } => MerkleEncodingReasonKind::HeadShape,
             Self::HeadSize { .. } => MerkleEncodingReasonKind::HeadSize,
         }
     }
@@ -209,6 +216,7 @@ impl core::fmt::Display for MerkleEncodingReason {
         match self {
             Self::Value { cause: a0 } => write!(f, "Value (cause: {a0:?})"),
             Self::InvalidDigest { subject: a0, error: a1 } => write!(f, "InvalidDigest (subject: {a0:?}, error: {a1:?})"),
+            Self::HeadShape { head: a0 } => write!(f, "HeadShape (head: {a0:?})"),
             Self::HeadSize { head: a0, negative: a1, bits: a2 } => write!(f, "HeadSize (head: {a0:?}, negative: {a1}, bits: {a2})"),
         }
     }
@@ -229,6 +237,10 @@ impl c::Model for MerkleEncodingReason {
                 c::field("subject", &c::ModelOf::<MerkleDigestSubject>::NEW, a0, inner)?,
                 c::field("error", &c::ModelOf::<super::hash_errors::HashError>::NEW, a1, inner)?,
             ]),
+            Self::HeadShape { head: a0 } => c::record([
+                c::field("kind", &c::LiteralText("HeadShape"), &(), inner)?,
+                c::field("head", &c::ModelOf::<MerkleHead>::NEW, a0, inner)?,
+            ]),
             Self::HeadSize { head: a0, negative: a1, bits: a2 } => c::record([
                 c::field("kind", &c::LiteralText("HeadSize"), &(), inner)?,
                 c::field("head", &c::ModelOf::<MerkleHead>::NEW, a0, inner)?,
@@ -239,7 +251,7 @@ impl c::Model for MerkleEncodingReason {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["Value", "InvalidDigest", "HeadSize"])? {
+        match c::kind_of(value, &["Value", "InvalidDigest", "HeadShape", "HeadSize"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "cause"])?;
                 let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::DecodeRefusal>::NEW)?;
@@ -250,6 +262,11 @@ impl c::Model for MerkleEncodingReason {
                 let f0 = fields.required("subject", &c::ModelOf::<MerkleDigestSubject>::NEW)?;
                 let f1 = fields.required("error", &c::ModelOf::<super::hash_errors::HashError>::NEW)?;
                 Ok(Self::InvalidDigest { subject: f0, error: f1 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "head"])?;
+                let f0 = fields.required("head", &c::ModelOf::<MerkleHead>::NEW)?;
+                Ok(Self::HeadShape { head: f0 })
             },
             _ => {
                 let fields = c::Fields::of(value, &["kind", "head", "negative", "bits"])?;
@@ -275,6 +292,8 @@ pub enum MerkleEncodingReasonKind {
     Value,
     /// The text `InvalidDigest`.
     InvalidDigest,
+    /// The text `HeadShape`.
+    HeadShape,
     /// The text `HeadSize`.
     HeadSize,
 }
@@ -284,14 +303,16 @@ impl c::Model for MerkleEncodingReasonKind {
         match self {
             Self::Value => Ok(c::Value::text("Value")),
             Self::InvalidDigest => Ok(c::Value::text("InvalidDigest")),
+            Self::HeadShape => Ok(c::Value::text("HeadShape")),
             Self::HeadSize => Ok(c::Value::text("HeadSize")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Value", "InvalidDigest", "HeadSize"])? {
+        match c::select_alternative(value, &[], &["Value", "InvalidDigest", "HeadShape", "HeadSize"])? {
             0 => Ok(Self::Value),
             1 => Ok(Self::InvalidDigest),
+            2 => Ok(Self::HeadShape),
             _ => Ok(Self::HeadSize),
         }
     }
@@ -299,7 +320,7 @@ impl c::Model for MerkleEncodingReasonKind {
 
 impl MerkleEncodingReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 3] = [Self::Value, Self::InvalidDigest, Self::HeadSize];
+    pub const ALL: [Self; 4] = [Self::Value, Self::InvalidDigest, Self::HeadShape, Self::HeadSize];
 }
 
 impl core::fmt::Display for MerkleEncodingReasonKind {
@@ -307,6 +328,7 @@ impl core::fmt::Display for MerkleEncodingReasonKind {
         match self {
             Self::Value => f.write_str("Value"),
             Self::InvalidDigest => f.write_str("InvalidDigest"),
+            Self::HeadShape => f.write_str("HeadShape"),
             Self::HeadSize => f.write_str("HeadSize"),
         }
     }
@@ -2296,7 +2318,7 @@ impl core::fmt::Display for TrieNodeReason {
 ///
 /// Why a partial trie breaks the mode's structural rules (trie.md section 4 step 2). Each node is checked in pre-order;
 /// a branch's children first, then its value, then its depth. A bit position is counted from the top, saturated at
-/// 2^63 - 1.
+/// 2^63 - 1, and held exactly in every SDK (TypeScript a bigint).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrieProofReason {
     /// A leaf ending at `bit`, which is no key length of the mode (fixed: exactly the key length; variable: a byte
@@ -2360,7 +2382,7 @@ impl c::Model for TrieProofReason {
         match self {
             Self::LeafEnd { bit: a0, mode: a1 } => c::record([
                 c::field("kind", &c::LiteralText("LeafEnd"), &(), inner)?,
-                c::field("bit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bit", &c::UINT, a0, inner)?,
                 c::field("mode", &c::ModelOf::<TrieKeyMode>::NEW, a1, inner)?,
             ]),
             Self::BranchChildren => c::record([
@@ -2368,12 +2390,12 @@ impl c::Model for TrieProofReason {
             ]),
             Self::BranchValue { bit: a0, mode: a1 } => c::record([
                 c::field("kind", &c::LiteralText("BranchValue"), &(), inner)?,
-                c::field("bit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bit", &c::UINT, a0, inner)?,
                 c::field("mode", &c::ModelOf::<TrieKeyMode>::NEW, a1, inner)?,
             ]),
             Self::BranchDepth { bit: a0, mode: a1 } => c::record([
                 c::field("kind", &c::LiteralText("BranchDepth"), &(), inner)?,
-                c::field("bit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
+                c::field("bit", &c::UINT, a0, inner)?,
                 c::field("mode", &c::ModelOf::<TrieKeyMode>::NEW, a1, inner)?,
             ]),
             Self::IncompleteListing => c::record([
@@ -2386,20 +2408,20 @@ impl c::Model for TrieProofReason {
         match c::kind_of(value, &["LeafEnd", "BranchChildren", "BranchValue", "BranchDepth", "IncompleteListing"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "bit", "mode"])?;
-                let f0 = fields.required("bit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bit", &c::UINT)?;
                 let f1 = fields.required("mode", &c::ModelOf::<TrieKeyMode>::NEW)?;
                 Ok(Self::LeafEnd { bit: f0, mode: f1 })
             },
             1 => c::Fields::of(value, &["kind"]).map(|_| Self::BranchChildren),
             2 => {
                 let fields = c::Fields::of(value, &["kind", "bit", "mode"])?;
-                let f0 = fields.required("bit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bit", &c::UINT)?;
                 let f1 = fields.required("mode", &c::ModelOf::<TrieKeyMode>::NEW)?;
                 Ok(Self::BranchValue { bit: f0, mode: f1 })
             },
             3 => {
                 let fields = c::Fields::of(value, &["kind", "bit", "mode"])?;
-                let f0 = fields.required("bit", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 })?;
+                let f0 = fields.required("bit", &c::UINT)?;
                 let f1 = fields.required("mode", &c::ModelOf::<TrieKeyMode>::NEW)?;
                 Ok(Self::BranchDepth { bit: f0, mode: f1 })
             },
