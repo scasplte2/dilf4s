@@ -664,6 +664,28 @@ fn deep_proofs_do_not_recurse() {
     drop(p);
 }
 
+/// A record whose segment count the schema refuses (past `2^63 - 1`) has no canonical value: `from_records` refuses it
+/// exactly as encoding the record refuses it (the generated codec's refusal), before the segment's length or padding is
+/// read. The largest count the schema takes goes on to those checks.
+#[test]
+fn a_segment_count_past_the_schema_is_refused_as_its_encoding() {
+    let max = i64::MAX.unsigned_abs();
+    let leaf = |n: u64| TrieRecord::TrieLeaf(TrieLeaf { s: TrieSegment { n, b: vec![] }, v: vec![0; 32] });
+    let branch =
+        |n: u64| TrieRecord::TrieBranch(TrieBranch { s: TrieSegment { n, b: vec![] }, v: None, c: TrieChildren::Both });
+    assert_eq!(decode(&[leaf(max)]), Err(encoding(TrieEncodingReason::SegmentLength { bits: max, bytes: 0 })));
+    for past in [leaf(max + 1), branch(max + 1), leaf(u64::MAX)] {
+        let cause = past.to_value().expect_err("the generated codec refuses the count");
+        let refused = Err(encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Canonical { cause } }));
+        assert_eq!(decode(core::slice::from_ref(&past)), refused, "{past:?}: the count, before the length");
+    }
+    assert_eq!(
+        decode(&[branch(max), leaf(0), leaf(0)]),
+        Err(encoding(TrieEncodingReason::SegmentLength { bits: max, bytes: 0 })),
+        "a branch of the largest count goes on to its length"
+    );
+}
+
 /// Every `malformed` row: decoding refuses the mode-free rules as `Encoding` (the branch invariant among them), and
 /// verification against the root the records hash to refuses the mode's rules as `InvalidProof`. Each row's refusal
 /// is exactly the reference's (`TrieVectors.scala`), and its kind the one the row records.

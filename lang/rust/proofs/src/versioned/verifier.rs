@@ -138,30 +138,30 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         self.checked(self.history, &head.history_root, VtProofPart::History, proof.history.as_ref())
     }
 
+    /// The proof's version, if its key is `uk`, the key of the version asked (checked before the proof was bound).
     fn asked<'p>(
         &self,
         proof: &'p VersionedTrieProof<K::Version, H>,
-        u: &K::Version,
+        uk: &[u8],
     ) -> Result<&'p At<K::Version, H>, VersionedTrieError> {
         let at = proof.at.as_ref().ok_or_else(|| malformed(VtMalformedReason::MissingVersion))?;
-        let (a, b) = (self.vkey(&at.version)?, self.vkey(u)?);
-        if a == b {
+        let a = self.vkey(&at.version)?;
+        if a == uk {
             Ok(at)
         } else {
-            Err(malformed(VtMalformedReason::VersionMismatch { actual: version_hex(&a), expected: version_hex(&b) }))
+            Err(malformed(VtMalformedReason::VersionMismatch { actual: version_hex(&a), expected: version_hex(uk) }))
         }
     }
 
-    /// The state root of `u` (whose key is `vkey`) per the history trie: `Some` if committed, `None` if proven never
-    /// committed.
+    /// The state root of the version whose key is `vkey` (the caller's, checked before the proof was bound) per the
+    /// history trie: `Some` if committed, `None` if proven never committed.
     fn version_root(
         &self,
         head: &Head<K::Version, H>,
         proof: &VersionedTrieProof<K::Version, H>,
-        u: &K::Version,
         vkey: &[u8],
     ) -> Result<Option<Digest<H>>, VersionedTrieError> {
-        let at = self.asked(proof, u)?;
+        let at = self.asked(proof, vkey)?;
         let hist = self.history(head, proof)?;
         let version = || version_hex(vkey);
         match (hist.lookup(vkey), &at.state_root) {
@@ -226,7 +226,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     ) -> Result<Option<Digest<H>>, VersionedTrieError> {
         let uk = self.vkey(u)?;
         let head = self.bind(root, proof)?;
-        self.version_root(head, proof, u, &uk)
+        self.version_root(head, proof, &uk)
     }
 
     /// Rule 4: the state of a past version `u`: the history gives its state root, which the state part is checked
@@ -240,7 +240,7 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
         let uk = self.vkey(u)?;
         let head = self.bind(root, proof)?;
         let s = self
-            .version_root(head, proof, u, &uk)?
+            .version_root(head, proof, &uk)?
             .ok_or(VersionedTrieError::UnknownVersion { version: version_hex(&uk) })?;
         let p = proof
             .state
@@ -252,7 +252,8 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
 
     /// Rule 6: whether `claimed` is exactly the committed versions in `[from, until)` with their state roots, in
     /// order (no `until` is unbounded). The bounds' keys and every claimed version's key are checked, in that order,
-    /// before the proof is bound.
+    /// before the proof is bound; a claimed root is hashed only once the proof is bound and covers the range, and only
+    /// while the claims still match the listing.
     pub fn verify_versions(
         &self,
         root: &Digest<H>,
@@ -263,16 +264,17 @@ impl<K: VersionKey, H: Hasher> VersionedTrie<K, H> {
     ) -> Result<bool, VersionedTrieError> {
         let fk = self.vkey(from)?;
         let uk = until.map(|u| self.vkey(u)).transpose()?;
-        let expected = claimed
-            .iter()
-            .map(|(v, s)| Ok((self.vkey(v)?, self.bytes_hash(s.as_bytes()))))
-            .collect::<Result<Vec<_>, VersionedTrieError>>()?;
+        let keys = claimed.iter().map(|(v, _)| self.vkey(v)).collect::<Result<Vec<_>, VersionedTrieError>>()?;
         let head = self.bind(root, proof)?;
         let hist = self.history(head, proof)?;
         let listing = hist.range(&fk, uk.as_deref()).ok_or_else(|| {
             not_covered(VtProofQuery::Versions { from: version_hex(&fk), until: uk.as_deref().map(version_hex) })
         })?;
-        Ok(listing == expected)
+        Ok(listing.len() == claimed.len()
+            && listing
+                .iter()
+                .zip(keys.iter().zip(claimed))
+                .all(|((lk, lh), (ck, (_, s)))| lk == ck && *lh == self.bytes_hash(s.as_bytes())))
     }
 
     /// Rule 5: the latest committed version `p <= t` and its state root, or `None` if every committed version is

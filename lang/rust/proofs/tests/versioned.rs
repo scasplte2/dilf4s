@@ -31,7 +31,7 @@ use dilf4s_core::generated::versioned_trie_vectors::{
     VtStateKeyRefusal, VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase, VtVersionKeyOutcome,
     VtVersionNotIncreasing,
 };
-use dilf4s_core::hash::{Digest, Sha256};
+use dilf4s_core::hash::{Digest, HashAlgorithm, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_core::{Preview, hex};
 use dilf4s_proofs::trie::{TrieError, TrieProof};
@@ -946,6 +946,74 @@ fn requested_versions_are_checked_before_the_proof_is_bound() {
         refused,
         "the bounds before the claims"
     );
+}
+
+std::thread_local! {
+    /// The hashes this thread's [`Counted`] has finished.
+    static FINISHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// SHA-256 that counts the hashes it finishes, so a test can tell whether a check hashed anything.
+#[derive(Clone, Copy, Debug)]
+enum Counted {}
+
+impl Hasher for Counted {
+    const ALGORITHM: HashAlgorithm = Sha256::ALGORITHM;
+    const OUTPUT_SIZE: usize = Sha256::OUTPUT_SIZE;
+    type Output = <Sha256 as Hasher>::Output;
+    type State = <Sha256 as Hasher>::State;
+
+    fn start() -> Self::State {
+        Sha256::start()
+    }
+
+    fn absorb(state: &mut Self::State, data: &[u8]) {
+        Sha256::absorb(state, data);
+    }
+
+    fn finish(state: Self::State) -> Self::Output {
+        FINISHED.set(FINISHED.get() + 1);
+        Sha256::finish(state)
+    }
+
+    fn output_from_slice(bytes: &[u8]) -> Option<Self::Output> {
+        Sha256::output_from_slice(bytes)
+    }
+}
+
+/// A claimed range's state roots are hashed only once the proof is bound and covers the range: a proof that does not
+/// bind, or has no history, costs the same hashing whatever the claims.
+#[test]
+fn claimed_versions_are_hashed_only_once_the_proof_is_bound() {
+    let (v, _) = setup();
+    let vt = VersionedTrie::<U64Key, Counted>::new(U64Key::new(u8::try_from(v.width).unwrap()).unwrap()).unwrap();
+    let p = v.proofs.iter().find(|p| p.kind == VtKind::Versions).unwrap();
+    let proof = vt.decode_proof(&value(&p.cbor)).unwrap();
+    let root = Digest::<Counted>::from_slice(&bytes(&v.root)).unwrap();
+    let other = vt.hashing().empty();
+    let state = vt.decode_proof(&value(&v.proofs.iter().find(|p| p.kind == VtKind::State).unwrap().cbor)).unwrap();
+    let claims: Vec<(u64, Digest<Counted>)> = (1..=1000).map(|u| (u, root.clone())).collect();
+    let from = p.at.unwrap();
+    let hashed = |r: &Digest<Counted>, pr: &VersionedTrieProof<u64, Counted>, cs: &[(u64, Digest<Counted>)]| {
+        let before = FINISHED.get();
+        let verdict = vt.verify_versions(r, pr, &from, p.until.as_ref(), cs);
+        (verdict, FINISHED.get() - before)
+    };
+    let (unbound, none) = hashed(&other, &proof, &[]);
+    let unbound_root = VersionedTrieError::RootMismatch {
+        component: VtRootComponent::Root,
+        expected: Some(TrustedRoot::Digest { hex: hex::encode(other.as_bytes()) }),
+        computed: Some(v.root.clone()),
+    };
+    assert_eq!(unbound, Err(unbound_root));
+    assert_eq!(hashed(&other, &proof, &claims), (unbound, none), "an unbound proof hashes no claim");
+    let (no_history, none) = hashed(&root, &state, &[]);
+    assert_eq!(no_history, Err(malformed(VtMalformedReason::MissingProof { part: VtProofPart::History })));
+    assert_eq!(hashed(&root, &state, &claims), (no_history, none), "a proof without its history hashes no claim");
+    // bound and covering, a claim that does not match the listing's first entry stops the hashing there
+    let (covered, none) = hashed(&root, &proof, &[]);
+    assert_eq!(covered, Ok(false));
+    assert_eq!(hashed(&root, &proof, &claims).1, none, "a listing of another length hashes no claim");
 }
 
 /// A caller's version key whose encoding ignores its width.

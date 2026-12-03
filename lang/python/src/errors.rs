@@ -435,6 +435,7 @@ impl Refusal for MerkleEncodingReason {
             Self::Value { cause } => kind!(py, m, &k, cause),
             Self::InvalidDigest { subject, error } => kind!(py, m, &k, subject, error),
             Self::HeadSize { head, negative, bits } => kind!(py, m, &k, head, negative, bits),
+            Self::HeadShape { head } => kind!(py, m, &k, head),
         }
     }
 }

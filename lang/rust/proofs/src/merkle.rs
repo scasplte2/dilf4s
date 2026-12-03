@@ -12,6 +12,8 @@ use dilf4s_core::generated::limits::MERKLE_MAX_TREE_INDEX as MAX_TREE_INDEX;
 use dilf4s_core::generated::merkle::{MerkleConsistency, MerkleInclusion};
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
+use num_bigint::{BigInt, Sign};
+use num_traits::ToPrimitive;
 
 use crate::tag::{Tag, hex};
 
@@ -426,13 +428,45 @@ pub struct TreeHead<H: Hasher> {
     pub size: u64,
 }
 
+impl<H: Hasher> TreeHead<H> {
+    /// A head from its JLVM form `{"root": bytes, "size": n}`, `head` naming which of a call's heads it is. Checked in
+    /// order: its shape (a map of exactly `root`, bytes, and `size`, an integer; `HeadShape` otherwise), its root's
+    /// width (`InvalidDigest`, the root as the head's: `Root`, `OldRoot` or `NewRoot`), then its size's range
+    /// (`HeadSize`, by the size's sign and bit length).
+    pub fn from_value(value: &Value, head: MerkleHead) -> Result<Self, MerkleError> {
+        let shape = || MerkleError::from(MerkleEncodingReason::HeadShape { head });
+        let Value::Map(m) = value else { return Err(shape()) };
+        let (2, Some(Value::Bytes(root)), Some(Value::Int(size))) = (m.len(), m.get("root"), m.get("size")) else {
+            return Err(shape());
+        };
+        let root = digest_of::<H>(root, head_root(head))?;
+        let size = tree_size(head, size)?;
+        Ok(Self { root, size })
+    }
+}
+
+/// The subject a head's root is refused as: `merkle_verify`'s head's is the call's root, `merkle_consistency_verify`'s
+/// heads' the old and new roots.
+pub const fn head_root(head: MerkleHead) -> MerkleDigestSubject {
+    match head {
+        MerkleHead::Head => MerkleDigestSubject::Root,
+        MerkleHead::OldHead => MerkleDigestSubject::OldRoot,
+        MerkleHead::NewHead => MerkleDigestSubject::NewRoot,
+    }
+}
+
+/// A head's size, if it is in the tree-index range (`0..=2^63 - 1`); otherwise `Encoding` naming the head, by the size's
+/// sign and the bit length of its magnitude.
+pub fn tree_size(head: MerkleHead, size: &BigInt) -> Result<u64, MerkleError> {
+    size.to_u64().filter(|n| *n <= MAX_TREE_INDEX).ok_or_else(|| {
+        let (negative, bits) = (size.sign() == Sign::Minus, size.magnitude().bits());
+        MerkleEncodingReason::HeadSize { head, negative, bits }.into()
+    })
+}
+
 /// A head's size outside the tree-index range (`0..=2^63 - 1`): `Encoding`, naming the head, by the size's bit length.
 fn head_size(head: MerkleHead, size: u64) -> Result<(), MerkleError> {
-    if size <= MAX_TREE_INDEX {
-        return Ok(());
-    }
-    let bits = u64::from(u64::BITS.saturating_sub(size.leading_zeros()));
-    Err(MerkleEncodingReason::HeadSize { head, negative: false, bits }.into())
+    tree_size(head, &BigInt::from(size)).map(drop)
 }
 
 /// `merkle_verify [head, leaf, proof]`: the leaf (a value for the tagged profile, bytes for RFC 6962) is at the

@@ -8,6 +8,7 @@ import pytest
 
 from dilf4s import Err, Ok, Value
 from dilf4s.core import Data, cbor_decode, cbor_encode
+from dilf4s.errors import hash as hash_errors
 from dilf4s.errors import merkle as merkle_errors
 from dilf4s.errors import poseidon_merkle as pmt_errors
 from dilf4s.errors import state_key as state_key_errors
@@ -43,7 +44,7 @@ from dilf4s.proofs import (
     trie_prefix_verify,
     trie_verify,
 )
-from tests.support import Json, built, err, kind_of, load, ok
+from tests.support import Json, built, err, kind_of, load, ok, untyped
 
 VECTORS: Final = load("versioned_trie_v1.json")
 VT: Final = ok(VersionedTrie.of(ok(VersionKey.unsigned_long(VECTORS["width"]), "key"), "SHA-256"), "profile")
@@ -278,6 +279,61 @@ def test_version_keys() -> None:
         else:
             assert got == Err(refused[c["version"]]), c["version"]
             assert kind_of(got.error) == c["outcome"]["kind"], f"{c['version']}: the row's kind"
+
+
+def test_an_int_version_no_u64_holds_is_the_keys_refusal_in_its_turn() -> None:
+    """A negative version, or one past 2**64 - 1, is the version key's ValueRange (by its sign and its magnitude's bit
+    length, with the key's maximum), never a TypeMismatch, and refused after the root, before the proof is read."""
+    proof = value_of(next(p for p in VECTORS["proofs"] if p["kind"] == "versions")["cbor"])
+    not_a_proof = ok(Value.int(1), "not a proof")
+    short_root = Err(
+        vt_errors.Malformed(
+            reason=vt_malformed_reason.InvalidDigest(
+                subject="root", error=hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=31)
+            )
+        )
+    )
+    for version, negative, bits in ((-1, True, 1), (2**64, False, 65)):
+        refused = Err(
+            vt_errors.InvalidVersion(reason=version_refusal.ValueRange(negative=negative, bits=bits, maximum=2**63 - 1))
+        )
+        assert VT.vkey(version) == refused, version
+        assert VT.verify_version(ROOT, not_a_proof, version) == refused, f"{version}: before the proof"
+        assert VT.verify_historical_key(ROOT, not_a_proof, version) == refused
+        assert VT.verify_as_of(ROOT, not_a_proof, version) == refused
+        assert VT.verify_versions(ROOT, not_a_proof, version, None, []) == refused, "from"
+        assert VT.verify_versions(ROOT, not_a_proof, 1, version, []) == refused, "until"
+        assert VT.verify_versions(ROOT, not_a_proof, 1, None, [(version, ROOT)]) == refused, "a claim"
+        assert VT.verify_version(ROOT[:31], proof, version) == short_root, f"{version}: the root first"
+        assert VT.verify_versions(ROOT[:31], proof, 1, None, [(version, ROOT)]) == short_root
+    assert VT.vkey(untyped("1")) == Err(TypeMismatch(reason="expected an int version: the version key is unsignedLong"))
+
+
+def test_claimed_versions_are_checked_one_by_one_their_roots_read_in_turn() -> None:
+    """Each claim in order: its version's key (a bytes version of another width by its length, never copied), then
+    its state root's width, so the first claim at fault answers, with nothing standing in for those after it."""
+    c = next(r for r in VECTORS["versionErrors"] if r["name"] == "historical: version b was never committed, width 32")
+    vt = ok(VersionedTrie.of(ok(VersionKey.bytes(32), "key")), "profile")
+    proof, good = value_of(c["proof"]), bytes.fromhex(c["at"])
+    root = vt.empty_state_root
+    short = Err(vt_errors.InvalidVersion(reason=version_refusal.EncodedWidth(expected=32, actual=31)))
+    long = Err(vt_errors.InvalidVersion(reason=version_refusal.EncodedWidth(expected=32, actual=1_000_000)))
+    state_root = Err(
+        vt_errors.Malformed(
+            reason=vt_malformed_reason.InvalidDigest(
+                subject="stateRoot", error=hash_errors.InvalidLength(algorithm="SHA-256", expected=32, actual=31)
+            )
+        )
+    )
+    big = bytes(1_000_000)
+    assert vt.verify_versions(root, proof, good, None, [(good, root), (good[:31], root)]) == short, "the second claim"
+    assert vt.verify_versions(root, proof, good, None, [(good, root[:31]), (good[:31], root)]) == state_root, (
+        "the first claim's root, before the second claim's version"
+    )
+    assert vt.verify_versions(root, proof, good, None, [(good[:31], root[:31])]) == short, "a version before its root"
+    assert vt.verify_versions(root, proof, good, None, [(good, root), (big, root), (big, root)]) == long, (
+        "a long version by its length"
+    )
 
 
 def test_requested_versions_are_checked_before_the_proof_is_bound() -> None:

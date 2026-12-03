@@ -10,6 +10,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use dilf4s_core::codec::Model as _;
 use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher};
 use dilf4s_core::{BigInt, Value};
 use dilf4s_proofs::Bits;
@@ -29,7 +30,8 @@ use pyo3::pyclass::CompareOp;
 
 use crate::boundary::{
     Answer, Fail, Held, Module, Reads, bigint, bytes, bytes_len, call, count, i64_saturating_arg, instance, is_int,
-    items, items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, tuple_of, u64_arg, usize_arg, value,
+    items, items_within, mismatch, py_bool, py_bytes, py_int, py_none, py_tuple, py_u64, tuple_of, u64_arg, usize_arg,
+    value,
 };
 use crate::core_api::as_algorithm;
 use crate::errors::Refusal;
@@ -571,43 +573,34 @@ fn consistency(
     })
 }
 
-/// Which head a Merkle call takes: `merkle_verify`'s, or `merkle_consistency_verify`'s old or new one, each with the
-/// subject its root is refused as.
-#[derive(Clone, Copy)]
-enum HeadArgument {
-    Head,
-    OldHead,
-    NewHead,
+/// An `int` argument as a `u64`, or `Err((negative, bits))`, its sign and its magnitude's bit length, when it is
+/// negative or past 2**64 - 1: read with `int`'s own methods, never a subclass's, and never converted whole, so the
+/// caller's family refuses it by its extent. What is not an `int` is a `TypeMismatch` (`expected`).
+pub(crate) fn u64_or_extent<'py>(
+    obj: &Bound<'py, PyAny>,
+    expected: &str,
+) -> Result<Result<u64, (bool, u64)>, Fail<'py>> {
+    if !is_int(obj) {
+        return Err(mismatch(obj.py(), expected));
+    }
+    if let Ok(n) = obj.extract::<u64>() {
+        return Ok(Ok(n));
+    }
+    let int_type = obj.py().get_type::<pyo3::types::PyInt>();
+    let bits: u64 = int_type.getattr("bit_length")?.call1((obj,))?.extract()?;
+    Ok(Err((negative(obj)?, bits)))
 }
 
-impl HeadArgument {
-    const fn head(self) -> MerkleHead {
-        match self {
-            Self::Head => MerkleHead::Head,
-            Self::OldHead => MerkleHead::OldHead,
-            Self::NewHead => MerkleHead::NewHead,
-        }
-    }
-
-    const fn root(self) -> MerkleDigestSubject {
-        match self {
-            Self::Head => MerkleDigestSubject::Root,
-            Self::OldHead => MerkleDigestSubject::OldRoot,
-            Self::NewHead => MerkleDigestSubject::NewRoot,
-        }
-    }
-}
-
-/// A trusted head's root and size: the root a digest of the profile's (`Encoding` otherwise, checked first, as the
-/// caller of the JLVM's `merkle_verify` parses its head), the size below 2**63 (`HeadSize` otherwise, by its bit
-/// length).
-fn head<H: Hasher>(root: &[u8], size: u64, argument: HeadArgument) -> Result<TreeHead<H>, MerkleError> {
-    let root = merkle_argument::<H>(root, argument.root())?;
+/// A trusted head's root and size: the root a digest of the profile's (`Encoding` otherwise, naming the head's root,
+/// checked first, as the caller of the JLVM's `merkle_verify` parses its head), then the size in the tree-index range,
+/// 0 to 2**63 - 1 (`HeadSize` otherwise, by its sign and its magnitude's bit length).
+fn head<H: Hasher>(root: &[u8], size: Result<u64, (bool, u64)>, head: MerkleHead) -> Result<TreeHead<H>, MerkleError> {
+    let root = merkle_argument::<H>(root, merkle::head_root(head))?;
     // the head's size right after its root, before the next argument (cheap checks first, conformance.md)
-    if i64::try_from(size).is_err() {
-        let bits = u64::from(u64::BITS.saturating_sub(size.leading_zeros()));
-        return Err(MerkleEncodingReason::HeadSize { head: argument.head(), negative: false, bits }.into());
-    }
+    let size = match size {
+        Ok(n) => merkle::tree_size(head, &BigInt::from(n))?,
+        Err((negative, bits)) => return Err(MerkleEncodingReason::HeadSize { head, negative, bits }.into()),
+    };
     Ok(TreeHead { root, size })
 }
 
@@ -625,20 +618,20 @@ fn merkle_verify(
     let py = hashing.py();
     call(py, || {
         let m = hashing_of(hashing)?;
-        let (r, s) = (bytes(root)?, u64_arg(size, "the size")?);
+        let (r, s) = (bytes(root)?, u64_or_extent(size, "expected the size: an int")?);
         let e = merkle_err(py);
         let verdict = match m.profile {
             Profile::Tagged => {
                 let (l, p) = (value(leaf)?, value(proof)?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s, HeadArgument::Head).map_err(&e)?;
+                    let h = head::<H>(&r, s, MerkleHead::Head).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Tagged::<H>::new(), &h, &l, &p))
                 })
             }
             Profile::Rfc6962 => {
                 let (l, p) = (bytes(leaf)?, value(proof)?);
                 with_hasher!(m.alg, H => {
-                    let h = head::<H>(&r, s, HeadArgument::Head).map_err(&e)?;
+                    let h = head::<H>(&r, s, MerkleHead::Head).map_err(&e)?;
                     py.detach(|| merkle::merkle_verify(&Rfc6962::<H>::new(), &h, &l, &p))
                 })
             }
@@ -661,12 +654,12 @@ fn merkle_consistency_verify(
     let py = hashing.py();
     call(py, || {
         let m = hashing_of(hashing)?;
-        let (or, os) = (bytes(old_root)?, u64_arg(old_size, "the old size")?);
-        let (nr, ns) = (bytes(new_root)?, u64_arg(new_size, "the new size")?);
+        let (or, os) = (bytes(old_root)?, u64_or_extent(old_size, "expected the old size: an int")?);
+        let (nr, ns) = (bytes(new_root)?, u64_or_extent(new_size, "expected the new size: an int")?);
         let p = value(proof)?;
         let e = merkle_err(py);
         let verdict = with_hasher!(m.alg, H => {
-            let (o, n) = (head::<H>(&or, os, HeadArgument::OldHead).map_err(&e)?, head::<H>(&nr, ns, HeadArgument::NewHead).map_err(&e)?);
+            let (o, n) = (head::<H>(&or, os, MerkleHead::OldHead).map_err(&e)?, head::<H>(&nr, ns, MerkleHead::NewHead).map_err(&e)?);
             match m.profile {
                 Profile::Tagged => merkle::merkle_consistency_verify(&Tagged::<H>::new(), &o, &n, &p),
                 Profile::Rfc6962 => merkle::merkle_consistency_verify(&Rfc6962::<H>::new(), &o, &n, &p),
@@ -674,6 +667,35 @@ fn merkle_consistency_verify(
         });
         Ok(py_bool(py, verdict.map_err(e)?))
     })
+}
+
+/// A tree head from its JLVM form `{"root": bytes, "size": n}`, as `(root, size)`; `head` names which of a call's heads
+/// it is (`head`, `oldHead` or `newHead`), as its refusals name it.
+#[pyfunction]
+#[pyo3(signature = (hashing, form, head = None))]
+fn merkle_head(
+    hashing: &Bound<'_, PyAny>,
+    form: &Bound<'_, PyAny>,
+    head: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let py = hashing.py();
+    call(py, || {
+        let m = hashing_of(hashing)?;
+        let v = value(form)?;
+        let which = head.filter(|h| !h.is_none()).map_or(Ok(MerkleHead::Head), head_name)?;
+        let (root, size) = with_hasher!(m.alg, H => {
+            let h = TreeHead::<H>::from_value(&v, which).map_err(merkle_err(py))?;
+            (h.root.as_bytes().to_vec(), h.size)
+        });
+        Ok(py_tuple(py, vec![py_bytes(py, &root), py_u64(py, size)?])?)
+    })
+}
+
+/// A head's name, parsed by the schema's own `merkle-head` codec: another text is a `TypeMismatch`.
+fn head_name<'py>(obj: &Bound<'py, PyAny>) -> Result<MerkleHead, Fail<'py>> {
+    let text = crate::boundary::name(obj)?;
+    MerkleHead::from_value(&Value::text(text.as_ref()))
+        .map_err(|_| mismatch(obj.py(), "expected head, oldHead or newHead"))
 }
 
 // ------------------------------------------------------------------------------------------------ tries
@@ -1699,6 +1721,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(merkle_verify_consistency, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_verify, m)?)?;
     m.add_function(wrap_pyfunction!(merkle_consistency_verify, m)?)?;
+    m.add_function(wrap_pyfunction!(merkle_head, m)?)?;
     m.add_function(wrap_pyfunction!(trie_root, m)?)?;
     m.add_function(wrap_pyfunction!(trie_verify, m)?)?;
     m.add_function(wrap_pyfunction!(trie_prefix_verify, m)?)?;

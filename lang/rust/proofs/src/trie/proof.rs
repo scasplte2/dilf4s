@@ -7,7 +7,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use dilf4s_core::codec::{Codec, ModelError, over_weight};
+use dilf4s_core::codec::{Codec, Model, ModelError, over_weight};
 use dilf4s_core::generated::trie::{TRIE_PROOF, TrieBranch, TrieChildren, TrieLeaf, TrieRecord, TrieSegment, TrieStub};
 use dilf4s_core::hash::{Digest, Hasher};
 use dilf4s_core::value::Value;
@@ -53,8 +53,13 @@ fn digest<H: Hasher>(index: usize, field: TrieRecordField, bytes: &[u8]) -> Resu
     })
 }
 
-/// A wire segment as bits: first `len(b) == ceil(n / 8)` (`SegmentLength`), then zero padding (`SegmentPadding`).
-fn segment(w: &TrieSegment) -> Result<Bits, TrieError> {
+/// A record's wire segment as bits: first its count within the schema's `0..2^63 - 1`, then `len(b) == ceil(n / 8)`
+/// (`SegmentLength`), then zero padding (`SegmentPadding`). A count the schema refuses gives the record no canonical
+/// value: it is refused as encoding the record refuses it, the generated codec's own refusal.
+fn segment(record: &TrieRecord, w: &TrieSegment) -> Result<Bits, TrieError> {
+    if w.n > MAX_BIT {
+        record.to_value().map_err(|e| undecodable(ModelError::Canonical(e)))?;
+    }
     let bytes = crate::index64(w.b.len());
     if bytes != w.n.div_ceil(8) {
         return Err(TrieEncodingReason::SegmentLength { bits: w.n, bytes }.into());
@@ -147,7 +152,7 @@ impl<H: Hasher> TrieProof<H> {
                 }
                 TrieRecord::TrieLeaf(TrieLeaf { s, v }) => {
                     nodes.push(Node::Leaf {
-                        segment: segment(s)?,
+                        segment: segment(record, s)?,
                         value: digest(index, TrieRecordField::LeafValue, v)?,
                     });
                 }
@@ -159,7 +164,7 @@ impl<H: Hasher> TrieProof<H> {
                     };
                     // in the record's field order, as every SDK checks it: the segment, the value's digest, then the
                     // branch invariant
-                    let segment = segment(s)?;
+                    let segment = segment(record, s)?;
                     let value = v.as_deref().map(|v| digest(index, TrieRecordField::BranchValue, v)).transpose()?;
                     if !valid_branch(value.is_some(), u8::from(want_left).saturating_add(u8::from(want_right))) {
                         return Err(TrieEncodingReason::BranchChildren.into());

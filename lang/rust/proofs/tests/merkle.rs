@@ -356,6 +356,48 @@ fn consistency_rules_each_have_their_reason() {
     );
 }
 
+/// A head's JLVM form, `{"root": bytes, "size": n}`, refused in order: its shape, its root's width (named as the head's
+/// root), then its size's range (by its sign and bit length).
+#[test]
+fn heads_decode_from_values() {
+    let head = |root: Value, size: Value| Value::map([("root".into(), root), ("size".into(), size)]).unwrap();
+    let root = vec![7u8; 32];
+    let ok = head(Value::bytes(root.clone()), Value::int(5));
+    for h in MerkleHead::ALL {
+        let parsed = TreeHead::<H>::from_value(&ok, h).unwrap();
+        assert_eq!((parsed.root.as_bytes(), parsed.size), (root.as_slice(), 5), "{h}");
+        let shape = Err(encoding(MerkleEncodingReason::HeadShape { head: h }));
+        let extra = Value::map([
+            ("root".into(), Value::bytes(vec![0; 31])),
+            ("size".into(), Value::int(-1)),
+            ("x".into(), Value::int(1)),
+        ])
+        .unwrap();
+        let missing = Value::map([("root".into(), Value::bytes(root.clone()))]).unwrap();
+        for (form, what) in [
+            (Value::int(1), "not a map"),
+            (extra, "a third key, before the root's width"),
+            (missing, "no size"),
+            (head(Value::text("r"), Value::int(5)), "a root that is not bytes"),
+            (head(Value::bytes(root.clone()), Value::text("5")), "a size that is not an integer"),
+        ] {
+            assert_eq!(TreeHead::<H>::from_value(&form, h), shape, "{h}: {what}");
+        }
+        let width = Err(digest_width(merkle::head_root(h), 31));
+        let short = head(Value::bytes(vec![0; 31]), Value::int(-1));
+        assert_eq!(TreeHead::<H>::from_value(&short, h), width, "{h}: the root before the size");
+        let size = |negative, bits| Err(encoding(MerkleEncodingReason::HeadSize { head: h, negative, bits }));
+        let sized =
+            |n: BigInt| TreeHead::<H>::from_value(&head(Value::bytes(root.clone()), Value::integer(n).unwrap()), h);
+        assert_eq!(sized(BigInt::from(-1)), size(true, 1), "{h}: -1");
+        assert_eq!(sized(BigInt::from(1u64 << 63)), size(false, 64), "{h}: 2^63");
+        assert_eq!(sized(BigInt::from(1u128 << 64)), size(false, 65), "{h}: 2^64");
+        assert_eq!(sized(BigInt::from(i64::MAX)).map(|t| t.size), Ok(i64::MAX.unsigned_abs()), "{h}: 2^63 - 1");
+    }
+    assert_eq!(merkle::head_root(MerkleHead::OldHead), MerkleDigestSubject::OldRoot);
+    assert_eq!(merkle::head_root(MerkleHead::NewHead), MerkleDigestSubject::NewRoot);
+}
+
 /// Every `malformed` row: the decoder refuses it exactly as the reference does (`MerkleVectors.scala`), with the kind
 /// the vectors record.
 #[test]

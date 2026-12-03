@@ -24,6 +24,7 @@ from dilf4s.errors import jlvm as _jlvm
 from dilf4s.errors import kes as _kes
 from dilf4s.errors import key as _key
 from dilf4s.errors import merkle as _merkle
+from dilf4s.errors import merkle_encoding_reason as _merkle_encoding
 from dilf4s.errors import poseidon as _poseidon
 from dilf4s.errors import poseidon_merkle as _pmt
 from dilf4s.errors import sigma as _sigma
@@ -433,6 +434,9 @@ def merkle_verify(
 def merkle_consistency_verify(
     hashing: MerkleHashing, old_root: _Bytes, old_size: int, new_root: _Bytes, new_size: int, proof: Value
 ) -> _Result[bool, _merkle.MerkleError | _Mismatch]: ...
+def merkle_head(
+    hashing: MerkleHashing, form: Value, head: _merkle_encoding.MerkleHead | None = None
+) -> _Result[tuple[bytes, int], _merkle.MerkleError | _Mismatch]: ...
 
 @final
 class TrieHashing:

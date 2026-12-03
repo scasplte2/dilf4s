@@ -41,6 +41,7 @@ from dilf4s.proofs import (
     merkle_check_consistency,
     merkle_check_inclusion,
     merkle_consistency_verify,
+    merkle_head,
     merkle_root,
     merkle_verify,
     merkle_verify_consistency,
@@ -209,6 +210,50 @@ def test_merkle_verify_through_a_value_leaf() -> None:
     for old, new, head in heads:
         refused = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head=head, negative=False, bits=64))
         assert merkle_consistency_verify(TAGGED, root, old, root, new, proof) == Err(refused), head
+    # a size no u64 holds is the family's refusal too, by its sign and its magnitude's bit length, after the root
+    for size, negative, bits in ((-1, True, 1), (2**64, False, 65), (-(2**70), True, 71)):
+        refused = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head="head", negative=negative, bits=bits))
+        assert merkle_verify(TAGGED, root, size, text, proof) == Err(refused), size
+        assert merkle_verify(TAGGED, root[:31], size, text, proof) == Err(merkle_digest(merkle_subject.Root(), 31))
+        old_head = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head="oldHead", negative=negative, bits=bits))
+        assert merkle_consistency_verify(TAGGED, root, size, root, size, proof) == Err(old_head), f"{size}: old head"
+        new_head = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head="newHead", negative=negative, bits=bits))
+        assert merkle_consistency_verify(TAGGED, root, 5, root, size, proof) == Err(new_head), f"{size}: new head"
+    assert merkle_verify(TAGGED, root, untyped("5"), text, proof) == Err(
+        TypeMismatch(reason="expected the size: an int")
+    )
+
+
+def test_merkle_head_reads_a_heads_jlvm_form_by_its_shape_root_and_size() -> None:
+    """A head's JLVM form, refused in order: its shape, its root's width (named as the head's root), then its size."""
+    root = bytes(range(32))
+    assert merkle_head(TAGGED, ok(Value.of({"root": root, "size": 5}), "head")) == Ok((root, 5))
+    subjects: dict[merkle_encoding.MerkleHead, merkle_subject.MerkleDigestSubject] = {
+        "head": merkle_subject.Root(),
+        "oldHead": merkle_subject.OldRoot(),
+        "newHead": merkle_subject.NewRoot(),
+    }
+    heads: tuple[merkle_encoding.MerkleHead, ...] = ("head", "oldHead", "newHead")
+    for head in heads:
+        shape = Err(merkle_errors.Encoding(reason=merkle_encoding.HeadShape(head=head)))
+        forms: list[Data] = [
+            1,
+            {"root": root},
+            {"root": root[:31], "size": -1, "x": 1},
+            {"root": "r", "size": 5},
+            {"root": root, "size": "5"},
+        ]
+        for form in forms:
+            assert merkle_head(TAGGED, ok(Value.of(form), "form"), head) == shape, (head, form)
+        short = ok(Value.of({"root": root[:31], "size": -1}), "short")
+        assert merkle_head(TAGGED, short, head) == Err(merkle_digest(subjects[head], 31)), f"{head}: the root first"
+        for size, negative, bits in ((-1, True, 1), (2**63, False, 64), (2**64, False, 65)):
+            refused = merkle_errors.Encoding(reason=merkle_encoding.HeadSize(head=head, negative=negative, bits=bits))
+            assert merkle_head(TAGGED, ok(Value.of({"root": root, "size": size}), "size"), head) == Err(refused), size
+        top = ok(Value.of({"root": root, "size": 2**63 - 1}), "top")
+        assert merkle_head(TAGGED, top, head) == Ok((root, 2**63 - 1)), head
+    other = merkle_head(TAGGED, ok(Value.of({"root": root, "size": 5}), "head"), untyped("tail"))
+    assert other == Err(TypeMismatch(reason="expected head, oldHead or newHead"))
 
 
 def test_merkle_malformed_rows() -> None:
