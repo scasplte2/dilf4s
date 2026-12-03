@@ -41,7 +41,7 @@ export type StateKeyError = models.codecErrors.StateKeyError;
  * keys' full lowercase hex. The store-only kinds (`Empty`, `VersionConflict`, `CommitRewrite`, `NotRetained`, `Store`)
  * do not arise in this SDK.
  */
-export type VersionedTrieError = models.proofsErrors.VersionedTrieError | SnapshotBudgetExceeded;
+export type VersionedTrieError = models.proofsErrors.VersionedTrieError | SnapshotBudgetExceeded | CallerKeyRefused;
 
 /** Which recomputed root a `RootMismatch` names. */
 type Component = models.proofsErrors.VtRootComponent;
@@ -378,9 +378,9 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
   }
   if (isOk !== false) return err(bad);
   // a refusal one of this module's own keys created (a caller's key delegating to it) is handed on as it is: that exact
-  // frozen object, found by its identity, so no property of it is read. An object the caller built is never handed on:
-  // its kind is read once, and a TypeMismatch's reason, into a refusal of this module's; any other refusal is the key's
-  // own (CallerKey), whose reason is neither read nor kept
+  // frozen object, found by its identity, so no property of it is read. An error the caller built is never taken for
+  // one of this module's: its kind is read once, and a TypeMismatch's reason, into a refusal of this module's; any other
+  // is the key's own (CallerKey), its error kept as the cause, as given and never read again
   const e: unknown = readGuarded(r, "error");
   // asked once: the kind's getter may revoke the error, whose reason is then REVOKED, never taken for absent
   const isError = isObject(e);
@@ -390,7 +390,9 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
   if (e === REVOKED || kind === REVOKED) return err(bad);
   const reason: unknown = isError && kind === "TypeMismatch" ? readGuarded(e, "reason") : undefined;
   if (reason === REVOKED) return err(bad);
-  return typeof reason === "string" ? err(typeMismatch(reason)) : invalidVersion({ kind: "CallerKey" });
+  if (typeof reason === "string") return err(typeMismatch(reason));
+  const refused: CallerKeyRefused = { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: e };
+  return err(refused);
 }
 
 /**
@@ -490,6 +492,16 @@ export type SnapshotResource = keyof SnapshotBudget;
  * A native `TooLarge` refusal of a snapshot reader's total of a resource (`SnapshotTotal`), carrying the exact total the
  * refused chunk would have reached; only the budget's limit crosses the wire.
  */
+/**
+ * A caller's own version key refused a version with an error this module did not make: on the wire `CallerKey`; the
+ * key's error is kept as its `cause`, exactly as the key gave it and never read (a caller's object may run code when
+ * read), so the caller can inspect what its own key said.
+ */
+export interface CallerKeyRefused extends Extract<models.proofsErrors.VersionedTrieError, { readonly kind: "InvalidVersion" }> {
+  readonly reason: Extract<VersionRefusal, { readonly kind: "CallerKey" }>;
+  readonly cause: unknown;
+}
+
 export interface SnapshotBudgetExceeded extends Extract<models.proofsErrors.VersionedTrieError, { readonly kind: "TooLarge" }> {
   readonly subject: Extract<models.proofsErrors.VtLimitSubject, { readonly kind: "SnapshotTotal" }>;
   readonly reached: bigint;

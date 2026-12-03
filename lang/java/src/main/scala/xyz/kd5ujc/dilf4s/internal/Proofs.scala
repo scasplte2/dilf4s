@@ -608,6 +608,23 @@ object Proofs {
    * The key width, the trusted root, then what the query names (`asked`: its versions, and a range's claims), each a
    * caller's argument checked before the proof is decoded (conformance.md section 5, stage 1), then the proof.
    */
+  private def withAsked[H, B, A](
+    width: Int,
+    root:  Array[Byte],
+    proof: CanonicalValue,
+    asked: VersionKey[Long] => Either[VersionedTrieError, B]
+  )(
+    f: (VersionKey[Long], Digest[H], VersionedTrieProof[Long, H], B) => Either[VersionedTrieError, A]
+  )(using h: Hasher[H]): Either[VersionedTrieError, A] =
+    for {
+      v <- VersionKey.unsignedLong(width)
+      r <- digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
+      b <- asked(v)
+      p <- VersionedTrieWire.decodeProof[Long, H](proof)(using v, h)
+      x <- f(v, r, p, b)
+    } yield x
+
+  /** [[withAsked]] of a query whose checked arguments the verifier reads again by their own values. */
   private def withVersions[H, A](
     width: Int,
     root:  Array[Byte],
@@ -616,20 +633,17 @@ object Proofs {
   )(
     f: (VersionKey[Long], Digest[H], VersionedTrieProof[Long, H]) => Either[VersionedTrieError, A]
   )(using h: Hasher[H]): Either[VersionedTrieError, A] =
-    for {
-      v <- VersionKey.unsignedLong(width)
-      r <- digestOf[H](root).leftMap(e => VersionedTrieError.Malformed(MalformedReason.Digest(e, DigestSubject.Root)): VersionedTrieError)
-      _ <- asked(v)
-      p <- VersionedTrieWire.decodeProof[Long, H](proof)(using v, h)
-      x <- f(v, r, p)
-    } yield x
+    withAsked[H, Unit, A](width, root, proof, asked)((v, r, p, _) => f(v, r, p))
 
   /** A version a query names, checked by the key before the proof is decoded. */
   private def version(u: Long)(v: VersionKey[Long]): Either[VersionedTrieError, Unit] = v.keyOf(u).void
 
-  /** A claimed state root as a digest of `H`, or `Malformed` naming it. */
+  /**
+   * A claimed state root as a digest of `H`, its width checked before it is copied (a caller's array of another width is
+   * never copied), or `Malformed` naming it.
+   */
   private def claimedRoot[H: Hasher](b: Array[Byte]): Either[VersionedTrieError, Digest[H]] =
-    Digest.fromBytes[H](bv(b)).leftMap(x => VersionedTrieError.Malformed(MalformedReason.Digest(x, DigestSubject.StateRoot)))
+    digestOf[H](b).leftMap(x => VersionedTrieError.Malformed(MalformedReason.Digest(x, DigestSubject.StateRoot)))
 
   def verifyState(width: Int, a: Algorithm, root: Array[Byte], proof: CanonicalValue): Result[State, JVersionedTrieError] =
     verifyStateOf(Hashes.hasher(a), width, root, proof)
@@ -723,20 +737,19 @@ object Proofs {
     given TrieHashing[H] = TrieHashing.tagged[H]
     val upper = Option.when(until.isPresent)(until.orElse(0L))
     versioned(
-      withVersions[H, java.lang.Boolean](
+      withAsked[H, List[(Long, Digest[H])], java.lang.Boolean](
         width,
         root,
         proof,
-        // the range's ends, then each claim's version and root, in order
+        // the range's ends, then each claim's version and root, in order: the claims as checked, each root copied only
+        // once its width is the digest's, and handed on as they are, never read again
         v =>
           Proofs.version(from)(v) >> upper.traverse_(u => Proofs.version(u)(v)) >>
-          claimed.asScala.toList.traverse_(e => Proofs.version(e.getKey.longValue)(v) >> claimedRoot[H](e.getValue).void)
-      )((v, r, p) =>
-        claimed.asScala.toList
-          .traverse(e => claimedRoot[H](e.getValue).map(e.getKey.longValue -> _))
-          .flatMap(cs => VersionedTrieVerifier.verifyVersions[Long, H](r, p, from, upper, cs)(using v))
-          .map(java.lang.Boolean.valueOf)
-      )
+          claimed.asScala.toList.traverse { e =>
+            val u = e.getKey.longValue
+            Proofs.version(u)(v) >> claimedRoot[H](e.getValue).map(u -> _)
+          }
+      )((v, r, p, cs) => VersionedTrieVerifier.verifyVersions[Long, H](r, p, from, upper, cs)(using v).map(java.lang.Boolean.valueOf))
     )
   }
 

@@ -53,13 +53,21 @@ fn digest<H: Hasher>(index: usize, field: TrieRecordField, bytes: &[u8]) -> Resu
     })
 }
 
-/// A record's wire segment as bits: first its count within the schema's `0..2^63 - 1`, then `len(b) == ceil(n / 8)`
-/// (`SegmentLength`), then zero padding (`SegmentPadding`). A count the schema refuses gives the record no canonical
-/// value: it is refused as encoding the record refuses it, the generated codec's own refusal.
-fn segment(record: &TrieRecord, w: &TrieSegment) -> Result<Bits, TrieError> {
-    if w.n > MAX_BIT {
-        record.to_value().map_err(|e| undecodable(ModelError::Canonical(e)))?;
-    }
+/// The records' schema, whole, before any record's meaning is read, as decoding a value checks it: a segment count
+/// outside the schema's `0..2^63 - 1` gives its record no canonical value, so it is refused as encoding that record
+/// refuses it, the generated codec's own refusal, whatever an earlier record holds.
+fn counts_in_schema(records: &[TrieRecord]) -> Result<(), TrieError> {
+    records.iter().try_for_each(|record| match record {
+        TrieRecord::TrieLeaf(TrieLeaf { s, .. }) | TrieRecord::TrieBranch(TrieBranch { s, .. }) if s.n > MAX_BIT => {
+            record.to_value().map(drop).map_err(|e| undecodable(ModelError::Canonical(e)))
+        }
+        _ => Ok(()),
+    })
+}
+
+/// A record's wire segment as bits, its count already within the schema ([`counts_in_schema`]): `len(b) ==
+/// ceil(n / 8)` (`SegmentLength`), then zero padding (`SegmentPadding`).
+fn segment(w: &TrieSegment) -> Result<Bits, TrieError> {
     let bytes = crate::index64(w.b.len());
     if bytes != w.n.div_ceil(8) {
         return Err(TrieEncodingReason::SegmentLength { bits: w.n, bytes }.into());
@@ -133,6 +141,7 @@ impl<H: Hasher> TrieProof<H> {
         if records_weight(records, crate::MAX_PROOF_WEIGHT).is_none() {
             return Err(undecodable(ModelError::Decode(over_weight(crate::MAX_PROOF_WEIGHT))));
         }
+        counts_in_schema(records)?;
         Self::rebuilt(records)
     }
 
@@ -152,7 +161,7 @@ impl<H: Hasher> TrieProof<H> {
                 }
                 TrieRecord::TrieLeaf(TrieLeaf { s, v }) => {
                     nodes.push(Node::Leaf {
-                        segment: segment(record, s)?,
+                        segment: segment(s)?,
                         value: digest(index, TrieRecordField::LeafValue, v)?,
                     });
                 }
@@ -164,7 +173,7 @@ impl<H: Hasher> TrieProof<H> {
                     };
                     // in the record's field order, as every SDK checks it: the segment, the value's digest, then the
                     // branch invariant
-                    let segment = segment(record, s)?;
+                    let segment = segment(s)?;
                     let value = v.as_deref().map(|v| digest(index, TrieRecordField::BranchValue, v)).transpose()?;
                     if !valid_branch(value.is_some(), u8::from(want_left).saturating_add(u8::from(want_right))) {
                         return Err(TrieEncodingReason::BranchChildren.into());

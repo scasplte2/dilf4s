@@ -684,6 +684,13 @@ fn a_segment_count_past_the_schema_is_refused_as_its_encoding() {
         Err(encoding(TrieEncodingReason::SegmentLength { bits: max, bytes: 0 })),
         "a branch of the largest count goes on to its length"
     );
+    // the records' schema whole before any record's meaning, as decoding: a later record's count past the schema
+    // answers before an earlier record's segment of the wrong length (or a trailing record)
+    let past = leaf(max + 1);
+    let cause = past.to_value().expect_err("the generated codec refuses the count");
+    let refused = Err(encoding(TrieEncodingReason::Value { cause: DecodeRefusal::Canonical { cause } }));
+    assert_eq!(decode(&[leaf(1), past.clone()]), refused, "the later count before the earlier length");
+    assert_eq!(decode(&[leaf(0), leaf(0), past]), refused, "the later count before the trailing record");
 }
 
 /// Every `malformed` row: decoding refuses the mode-free rules as `Encoding` (the branch invariant among them), and

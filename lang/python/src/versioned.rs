@@ -61,10 +61,29 @@ struct HeadN {
     history_root: Vec<u8>,
 }
 
-/// A failure at the type-erased boundary: the family's refusal, or an argument of the wrong type.
+/// The kind of version a profile's key takes: what a version of the other kind is refused against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VersionKind {
+    /// An `int`, for the unsigned-long key.
+    UnsignedLong,
+    /// Bytes, for the bytes key.
+    Bytes,
+}
+
+impl VersionKind {
+    /// The host refusal's text, rendered at the boundary only.
+    const fn expected(self) -> &'static str {
+        match self {
+            Self::UnsignedLong => "expected an int version: the version key is unsignedLong",
+            Self::Bytes => "expected a bytes version: the version key is bytes",
+        }
+    }
+}
+
+/// A failure at the type-erased boundary: the family's refusal, or a version of the other kind than the key's.
 enum VtFail {
     Vt(VersionedTrieError),
-    Mismatch(&'static str),
+    OtherKind(VersionKind),
 }
 
 impl From<VersionedTrieError> for VtFail {
@@ -91,7 +110,7 @@ type R<T> = Result<T, VtFail>;
 fn fail<'py>(py: Python<'py>) -> impl Fn(VtFail) -> Fail<'py> {
     move |e| match e {
         VtFail::Vt(v) => v.refuse(py),
-        VtFail::Mismatch(reason) => mismatch(py, reason),
+        VtFail::OtherKind(expected) => mismatch(py, expected.expected()),
     }
 }
 
@@ -116,7 +135,7 @@ impl Versions for U64Key {
     }
 
     fn other_width(&self, _: u64) -> VtFail {
-        VtFail::Mismatch("expected an int version: the version key is unsignedLong")
+        VtFail::OtherKind(VersionKind::UnsignedLong)
     }
 
     fn to_ver(v: &u64) -> Ver {
@@ -126,7 +145,7 @@ impl Versions for U64Key {
     fn from_ver(v: &Ver) -> R<u64> {
         match v {
             Ver::Int(n) => Ok(*n),
-            Ver::Bytes(_) => Err(VtFail::Mismatch("expected an int version: the version key is unsignedLong")),
+            Ver::Bytes(_) => Err(VtFail::OtherKind(VersionKind::UnsignedLong)),
         }
     }
 
@@ -137,7 +156,7 @@ impl Versions for U64Key {
 
 impl Versions for BytesKey {
     fn wide(&self, _: bool, _: u64) -> VtFail {
-        VtFail::Mismatch("expected a bytes version: the version key is bytes")
+        VtFail::OtherKind(VersionKind::Bytes)
     }
 
     fn other_width(&self, actual: u64) -> VtFail {
@@ -151,13 +170,13 @@ impl Versions for BytesKey {
     fn from_ver(v: &Ver) -> R<Vec<u8>> {
         match v {
             Ver::Bytes(b) => Ok(b.to_vec()),
-            Ver::Int(_) => Err(VtFail::Mismatch("expected a bytes version: the version key is bytes")),
+            Ver::Int(_) => Err(VtFail::OtherKind(VersionKind::Bytes)),
         }
     }
     fn kind_of(v: &Ver) -> R<()> {
         match v {
             Ver::Bytes(_) => Ok(()),
-            Ver::Int(_) => Err(VtFail::Mismatch("expected a bytes version: the version key is bytes")),
+            Ver::Int(_) => Err(VtFail::OtherKind(VersionKind::Bytes)),
         }
     }
 }

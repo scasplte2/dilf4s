@@ -397,34 +397,42 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     expect(junk.root(head)).toEqual(mismatch("expected a version key's result to be a Result of its type"));
     const short = expectOk(versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => ({ ok: true, value: new Uint8Array(3) }), decode: () => ({ ok: true, value: 1n }) }), "profile");
     expect(short.root(head), "an encoding of another width").toEqual(mismatch("expected a version key's result to be a Result of its type"));
-    // a caller's error is copied into a refusal of the module's, never handed on as it is
+    // a caller's error is never taken for one of the module's: the key's own refusal (CallerKey), the error kept as given
+    const encodeError = { kind: "Trie", error: null };
+    const decodeError = { kind: "InvalidVersion", reason: "no" };
     const refusing = expectOk(
-      versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => bad({ ok: false, error: { kind: "Trie", error: null } }), decode: () => bad({ ok: false, error: { kind: "InvalidVersion", reason: "no" } }) }),
+      versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => bad({ ok: false, error: encodeError }), decode: () => bad({ ok: false, error: decodeError }) }),
       "profile",
     );
-    // the key's own refusal, whatever it is: its reason is neither read nor kept
-    expect(refusing.root(head)).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" } } });
-    expect(refusing.decodeHead(valueOf(vectors.head.cbor))).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" } } });
+    const encoded = refusing.root(head);
+    expect(encoded).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: encodeError } });
+    expect(encoded.ok ? undefined : (encoded.error as versioned.CallerKeyRefused).cause, "the encode error, as given").toBe(encodeError);
+    const decoded = refusing.decodeHead(valueOf(vectors.head.cbor));
+    expect(decoded).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: decodeError } });
+    expect(decoded.ok ? undefined : (decoded.error as versioned.CallerKeyRefused).cause, "the decode error, as given").toBe(decodeError);
     let reasonReads = 0;
+    const unreadError = {
+      kind: "InvalidVersion",
+      get reason() {
+        reasonReads++;
+        return "no";
+      },
+    };
     const unread = expectOk(
       versioned.VersionedTrie.of<bigint>("SHA-256", {
         width: 8,
-        encode: () =>
-          bad({
-            ok: false,
-            error: {
-              kind: "InvalidVersion",
-              get reason() {
-                reasonReads++;
-                return "no";
-              },
-            },
-          }),
+        encode: () => bad({ ok: false, error: unreadError }),
         decode: (b) => versioned.VersionKey.long.decode(b),
       }),
       "profile",
     );
-    expect(unread.root(head)).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" } } });
+    const unreadResult = unread.root(head);
+    if (unreadResult.ok) throw new Error("the caller's key refused");
+    const kept = unreadResult.error as versioned.CallerKeyRefused;
+    // compared field by field: a deep comparison of the cause would run its getter
+    expect(Object.keys(kept), "kind, reason and the cause").toEqual(["kind", "reason", "cause"]);
+    expect([kept.kind, kept.reason], "CallerKey on the wire").toEqual(["InvalidVersion", { kind: "CallerKey" }]);
+    expect(kept.cause, "the key's error, as given").toBe(unreadError);
     expect(reasonReads, "the key's own reason is never read").toBe(0);
     // a key delegating to one of the package's own keys has that key's typed refusal handed on: the exact frozen object
     const inner = expectOk(versioned.VersionKey.bytes(8), "bytes key");
@@ -456,8 +464,10 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     const foreign = { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 5 } };
     const mimicking = expectOk(versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => bad({ ok: false, error: foreign }), decode: (b) => versioned.VersionKey.long.decode(b) }), "profile");
     const mimicked = mimicking.root(head);
-    expect(mimicked).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" } } });
+    expect(mimicked).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" }, cause: foreign } });
     expect(mimicked.ok ? undefined : mimicked.error, "never the caller's object").not.toBe(foreign);
+    // the key's own error is kept as the cause, that exact object
+    expect(mimicked.ok ? undefined : (mimicked.error as versioned.CallerKeyRefused).cause, "the cause, as given").toBe(foreign);
     // a well-behaved custom key gives what VersionKey.long gives
     const custom = expectOk(
       versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: (v) => versioned.VersionKey.long.encode(v), decode: (b) => versioned.VersionKey.long.decode(b) }),
