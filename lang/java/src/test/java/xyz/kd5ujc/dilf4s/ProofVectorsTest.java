@@ -307,28 +307,54 @@ public class ProofVectorsTest {
   /** The version key width of {@code refusals_v1.json}'s versioned trie: a version is a long. */
   private static final int REFUSAL_WIDTH = Long.BYTES;
 
-  /** Why the binding runs no case of a check of {@code refusals_v1.json}. */
+  /** Why the binding runs no call for a case of {@code refusals_v1.json}. */
   private enum Unbound {
-    /** It has no call for the check: the versioned trie's value check, chunk, delta and proof decoding, replica and commit. */
+    /** It has no call for the check: the versioned trie's value check, chunk and delta decoding, replica and commit. */
     NO_CALL,
+    /** It answers a Merkle proof that proves something else ({@code InvalidProof}, {@code RootMismatch}) {@code false}. */
+    ANSWERED_FALSE,
     /**
-     * It verifies a Merkle proof already decoded, and answers another root {@code false}: the check reads the caller's
-     * digests before the proof, and refuses another root as {@code RootMismatch}.
+     * It decodes a Merkle proof in a call of its own, before the verifier is given the caller's digests: the check reads
+     * them first, so a proof that is malformed or out of range comes after a digest of the wrong width.
      */
-    DECODED_PROOF
+    DECODED_FIRST
   }
+
+  /** The Merkle cases the binding cannot run, by exact name: every other case of the two checks runs. */
+  private static final Map<String, Unbound> MERKLE_GAPS = Map.of(
+    "merkle inclusion: against another root", Unbound.ANSWERED_FALSE,
+    "merkle inclusion: a path one digest short", Unbound.ANSWERED_FALSE,
+    "merkle inclusion: precedence: a path one digest short, against another root: the path first", Unbound.ANSWERED_FALSE,
+    "merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first", Unbound.DECODED_FIRST,
+    "merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first", Unbound.DECODED_FIRST,
+    "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first", Unbound.DECODED_FIRST,
+    "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first", Unbound.DECODED_FIRST
+  );
 
   private static Labels.RefusalCheck refusalCheck(Value.Map c) {
     return label(Labels.RefusalCheck.values(), str(c, "check"));
   }
 
-  private static Optional<Unbound> unbound(Labels.RefusalCheck check) {
-    return switch (check) {
-      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_PROOF, VT_REPLICA, VT_COMMIT -> Optional.of(Unbound.NO_CALL);
-      case MERKLE_INCLUSION, MERKLE_CONSISTENCY -> Optional.of(Unbound.DECODED_PROOF);
-      case VT_STATE, VT_HISTORICAL, TRIE_LOOKUP, POSEIDON_PROOF, MERKLE_VERIFY, TRIE_VERIFY, TRIE_PREFIX_VERIFY -> Optional.empty();
+  private static Optional<Unbound> unbound(Value.Map c) {
+    return switch (refusalCheck(c)) {
+      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT -> Optional.of(Unbound.NO_CALL);
+      case MERKLE_INCLUSION, MERKLE_CONSISTENCY -> Optional.ofNullable(MERKLE_GAPS.get(str(c, "name")));
+      case VT_PROOF, VT_STATE, VT_HISTORICAL, TRIE_LOOKUP, POSEIDON_PROOF, MERKLE_VERIFY, TRIE_VERIFY, TRIE_PREFIX_VERIFY -> Optional.empty();
     };
   }
+
+  /** A verdict other than {@code true}, which no row records: a case answered so fails. */
+  private enum Verdict {
+    FALSE
+  }
+
+  /** A Merkle verification's outcome: {@code true} is {@code accepted}, and a refusal the family's whole error. */
+  private static Object verdict(Result<Boolean, MerkleError> r) {
+    return r.fold(e -> Map.of("merkle", ProofErrorWire.merkle(e)), held -> held ? Labels.Accepted.ACCEPTED.wire() : Verdict.FALSE);
+  }
+
+  /** A trusted root of the default width, which no refusal case's proof decodes against before it is refused. */
+  private static final byte[] ANY_ROOT = new byte[32];
 
   /** A case's outcome as its row writes it: {@code accepted}, or the family's whole refusal under the family's name. */
   private static <T, E> Object refusal(Result<T, E> r, String family, Function<E, Map<String, Object>> wire) {
@@ -364,6 +390,16 @@ public class ProofVectorsTest {
         ProofErrorWire::trie
       );
       case POSEIDON_PROOF -> refusal(Poseidon.decode(input), "poseidonMerkle", ProofErrorWire::poseidonMerkle);
+      // the binding decodes a versioned proof before it binds it to the caller's root, of the default width here
+      case VT_PROOF -> refusal(VersionedTrie.verifyState(REFUSAL_WIDTH, SHA256, ANY_ROOT, input), "versionedTrie", ProofErrorWire::versionedTrie);
+      case MERKLE_INCLUSION -> verdict(
+        Merkle.decodeInclusion(SHA256, input)
+          .flatMap(p -> Merkle.verifyInclusion(Merkle.Profile.DILF4S, SHA256, hexAt(c, "root"), hexAt(c, "leafHash"), p))
+      );
+      case MERKLE_CONSISTENCY -> verdict(
+        Merkle.decodeConsistency(SHA256, input)
+          .flatMap(p -> Merkle.verifyConsistency(Merkle.Profile.DILF4S, SHA256, hexAt(c, "oldRoot"), hexAt(c, "root"), p))
+      );
       case MERKLE_VERIFY -> refusal(Merkle.verifyLeaf(SHA256, hexAt(c, "root"), num(c, "size"), built(get(c, "claim")), input), "merkle", ProofErrorWire::merkle);
       case TRIE_VERIFY -> refusal(
         Trie.verify(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "key"), opt(c, "claim").map(V::built), input),
@@ -374,19 +410,19 @@ public class ProofVectorsTest {
         final List<Map.Entry<byte[], Value>> entries = rows(c, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
         yield refusal(Trie.verifyPrefix(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "prefix"), entries, input), "trie", ProofErrorWire::trie);
       }
-      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_PROOF, VT_REPLICA, VT_COMMIT, MERKLE_INCLUSION, MERKLE_CONSISTENCY ->
-        throw new MisplacedLabel("the refusal cases the binding calls", check);
+      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_REPLICA, VT_COMMIT -> throw new MisplacedLabel("the refusal cases the binding calls", check);
     };
   }
 
   /**
    * {@code refusals_v1.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
-   * it has no call for, or verifies another way ({@link Unbound}), are left out, counted by check.
+   * it has no call for, and the Merkle cases it answers another way ({@link Unbound}, by exact name), are left out and
+   * counted; the Scala reference replays each of them whole ({@code RefusalVectors}).
    */
   @Test
   void refusals() throws IOException {
     final List<Value.Map> cases = rows(file("refusals_v1.json"), "cases");
-    final List<Value.Map> bound = cases.stream().filter(c -> unbound(refusalCheck(c)).isEmpty()).toList();
+    final List<Value.Map> bound = cases.stream().filter(c -> unbound(c).isEmpty()).toList();
     assertAll(Stream.concat(
       Stream.<Executable>of(
         () -> assertEquals(
@@ -411,11 +447,16 @@ public class ProofVectorsTest {
           "the cases of each check"
         ),
         () -> assertEquals(
-          Map.of(Unbound.NO_CALL, 29L, Unbound.DECODED_PROOF, 14L),
-          cases.stream().flatMap(c -> unbound(refusalCheck(c)).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
+          Map.of(Unbound.NO_CALL, 21L, Unbound.ANSWERED_FALSE, 3L, Unbound.DECODED_FIRST, 4L),
+          cases.stream().flatMap(c -> unbound(c).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
           "the cases left out, by why"
         ),
-        () -> assertEquals(37, bound.size(), "the cases the binding calls")
+        () -> assertEquals(
+          MERKLE_GAPS.keySet(),
+          cases.stream().map(c -> str(c, "name")).filter(MERKLE_GAPS::containsKey).collect(Collectors.toSet()),
+          "every Merkle case left out names a case"
+        ),
+        () -> assertEquals(52, bound.size(), "the cases the binding calls")
       ),
       bound.stream().map(c -> (Executable) () -> assertEquals(ErrorWire.row(c, "outcome"), refusalOutcome(refusalCheck(c), c), str(c, "name")))
     ));
@@ -456,6 +497,8 @@ public class ProofVectorsTest {
           () -> assertEquals(new PoseidonMerkleError.DepthMismatch(depth, depth - 1), err(Poseidon.verifyAbsence(shorter, root, depth), "a shorter path"), "absence on a shorter path"),
           () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.verifyInclusion(leaf, proof, root, 0), "depth 0"), "depth 0"),
           () -> assertEquals(new PoseidonMerkleError.Depth(false, 9), err(Poseidon.verifyAbsence(proof, root, 257), "depth 257"), "depth 257"),
+          () -> assertEquals(new PoseidonMerkleError.Depth(true, 0), err(Poseidon.verifyAbsence(proof, root, -1), "depth -1"), "depth -1"),
+          () -> assertEquals(new PoseidonMerkleError.Depth(true, 31), err(Poseidon.verifyInclusion(leaf, proof, root, Integer.MIN_VALUE), "the least depth"), "the least depth"),
           () -> assertEquals(new PoseidonMerkleError.Depth(false, 0), err(Poseidon.verifyInclusion(leaf, proof, Poseidon.MODULUS, 0), "depth 0 before the root"), "the depth before the root")
         );
         assertEquals(proof, ok(Poseidon.decode(ok(Poseidon.encode(proof), "encode")), "decode"), "its canonical form reads back");

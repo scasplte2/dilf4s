@@ -70,10 +70,13 @@ and TypeScript through the generated codec, Python as its dataclasses (`tests/te
 so its `versionKeys` rows decode the key as a head's version. Writing the rows whole exposed no divergence.
 
 The Java binding runs the rows it has calls for and counts the rest, exactly, by why it leaves them out: of
-`refusals_v1.json`'s 80 cases it runs the 37 of `vt-state`, `vt-historical`, `trie-lookup`, `poseidon-proof`,
-`merkle-verify`, `trie-verify` and `trie-prefix-verify`; it has no call for `vt-value`, `vt-chunk`, `vt-delta`,
-`vt-proof`, `vt-replica` or `vt-commit` (29 cases), and verifies a Merkle inclusion or consistency proof already
-decoded, answering another root `false` (the 14 `merkle-inclusion` and `merkle-consistency` cases). It takes a state
+`refusals_v1.json`'s 80 cases it runs 52, every case of `vt-proof` (decoded by `VersionedTrie.verifyState` before it
+binds the proof to a root), `vt-state`, `vt-historical`, `trie-lookup`, `poseidon-proof`, `merkle-verify`,
+`trie-verify` and `trie-prefix-verify`, and 7 of the 14 `merkle-inclusion` and `merkle-consistency` cases. It has no
+call for `vt-value`, `vt-chunk`, `vt-delta`, `vt-replica` or `vt-commit` (21 cases). Of the Merkle cases it leaves
+out 7, by exact name (`ProofVectorsTest.MERKLE_GAPS`): 3 it answers `false` (`InvalidProof`, `RootMismatch`), and 4
+whose proof it decodes, in a call of its own, before its verifier is given the caller's mis-sized digest. Scala's
+replay (`lang/scala/accumulators/t/RefusalVectors.scala:1189`) checks each of the 28 left out whole. It takes a state
 key as text, so of the 8 `stateKeyBytes` rows it runs the 5 that are UTF-8 and leaves out the 3 that are not (two
 `NotUtf8`, and one `TooLong`, its length checked first). It names a version by a `long` and has no replica, so of the 8 `versionErrors` rows it runs the one
 historical row at width 8 and leaves out the other 7, by name and recorded refusal.

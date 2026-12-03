@@ -117,8 +117,8 @@ describe("Poseidon", () => {
     expect(z).toHaveLength(9);
     for (let i = 0; i < 8; i++) expect(expectOk(poseidon.compress(z[i] ?? poseidon.Fr.zero, z[i] ?? poseidon.Fr.zero), "compress").equals(z[i + 1] ?? poseidon.Fr.zero)).toBe(true);
     expect(expectOk(poseidon.treeRoot(8, new Map()), "root").equals(z[8] ?? poseidon.Fr.zero)).toBe(true);
-    expect(expectErr(poseidon.zeroHashes(0), "depth 0").kind).toBe("Depth");
-    expect(expectErr(poseidon.zeroHashes(257), "depth 257").kind).toBe("Depth");
+    expect(expectErr(poseidon.zeroHashes(0), "depth 0")).toStrictEqual({ kind: "Depth", negative: false, depthBits: 0 });
+    expect(expectErr(poseidon.zeroHashes(257), "depth 257")).toStrictEqual({ kind: "Depth", negative: false, depthBits: 9 });
     expect(expectErr(poseidon.zeroHashes(-3), "depth -3")).toEqual({ kind: "Depth", negative: true, depthBits: 2 });
     // a depth is a signed 64-bit integer: one within it is Depth, by its sign and bit length, any other number a TypeMismatch
     expect(expectErr(poseidon.zeroHashes(2 ** 53), "2^53")).toEqual({ kind: "Depth", negative: false, depthBits: 54 });

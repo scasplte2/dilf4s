@@ -17,7 +17,7 @@
  * `ecrecover` signature, a `bls_aggregate_verify` key) is never copied past its width.
  */
 import { BytesValue, MapValue, digestFromBytes, models, type IntValue, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { bitLengthOf, bytesView } from "@kd5ujc/dilf4s-core/internal";
+import { bytesView } from "@kd5ujc/dilf4s-core/internal";
 import { MAX_PROOF_WEIGHT, merkle, poseidon, trie, zk } from "@kd5ujc/dilf4s-proofs";
 import { bip340, blsPop, ecrecover, ecvrfTai, ed25519, Message32, secp256k1Ecdsa, sigma, type VerifyingKey } from "@kd5ujc/dilf4s-signing";
 
@@ -102,11 +102,7 @@ function beToBig(b: Uint8Array): bigint {
   return n;
 }
 
-function integer(op: CryptoOp, role: Role, v: Value): Out<bigint> {
-  return v.kind === "int" ? good(v.value) : bad(expectedKind(op, "integer", v, role));
-}
-
-/** {@link integer}, kept as the value, whose bit length is cached. */
+/** An integer argument, kept as the value, whose bit length is cached. */
 function intValue(op: CryptoOp, role: Role, v: Value): Out<IntValue> {
   return v.kind === "int" ? good(v) : bad(expectedKind(op, "integer", v, role));
 }
@@ -287,13 +283,14 @@ const pmtVerify: CryptoHandler = (args) => {
   if (!index.ok) return index;
   const given = array(op, "siblings", siblingsV);
   if (!given.ok) return given;
-  const asked = integer(op, "depth", depthV);
+  const asked = intValue(op, "depth", depthV);
   if (!asked.ok) return asked;
-  if (asked.value < 1n || asked.value > BigInt(MAX_DEPTH)) {
-    const error = { kind: "Depth", negative: asked.value < 0n, depthBits: bitLengthOf(asked.value) } as const;
+  // decided and named by the integer's cached bit length, never measured again: the depth is charged as one element
+  if (asked.value.value < 1n || asked.value.value > BigInt(MAX_DEPTH)) {
+    const error = { kind: "Depth", negative: asked.value.value < 0n, depthBits: asked.value.bitLength } as const;
     return bad(refusal(op, { kind: "PoseidonMerkle", error }, "depth"));
   }
-  const depth = Number(asked.value);
+  const depth = Number(asked.value.value);
   if (given.value.length !== depth) return bad(refusal(op, { kind: "PoseidonMerkle", error: { kind: "DepthMismatch", expected: depth, actual: given.value.length } }, "siblings"));
   // the index is charged as one element, whatever its size: decided and refused by its cached bit length, never its
   // digits (a non-negative integer is below 2^depth exactly when its bit length is at most depth)

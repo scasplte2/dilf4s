@@ -151,6 +151,8 @@ describe("pmt_verify binds the program's depth", () => {
       ["257", false, 9],
       ["18446744073709551616", false, 65],
       ["-18446744073709551616", true, 64],
+      [(1n << 100n).toString(), false, 101],
+      [(-(1n << 100n)).toString(), true, 100],
     ] as const;
     for (const [d, negative, depthBits] of depths) {
       expect(refusal(pmt(`${lit(root)}, ${lit(leaf)}, 0, [${lit(sibling)}], ${d}`)), d).toEqual(merkleCause({ kind: "Depth", negative, depthBits }));
