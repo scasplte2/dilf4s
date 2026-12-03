@@ -545,8 +545,8 @@ are not an array (`Type`); a depth that is not an integer (`Type`); a depth outs
 `PoseidonMerkle` `DepthMismatch`); an index outside `[0, 2^depth)` (`Crypto`, cause `PoseidonMerkle` `Position`); and
 a sibling that is not a field element (`Type`, `Crypto`). The depth's range, the count and the index's range are the
 arguments' O(1) checks (`conformance.md` §5, "Decoding order", stage 1), so all three come before any sibling is read.
-A decoded `poseidon-merkle-proof` (`zk.md` §4) differs: its position is a field of the untrusted record, checked after
-its siblings (stage 3). A path of the right length that does not fold to the root is `false`.
+A decoded `poseidon-merkle-proof` (`zk.md` §4) differs: its position is a field of the untrusted record, checked in
+stage 3, after its siblings' range in stage 2. A path of the right length that does not fold to the root is `false`.
 
 The BN254 operations and `groth16_verify` run on gnark-crypto, through Besu's native build of the EIP-196/197
 precompiles. It is loaded with the other native backends (`Jlvm.load`), pinned by checksum and vendored
