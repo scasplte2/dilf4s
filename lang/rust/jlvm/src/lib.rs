@@ -62,7 +62,7 @@ pub use machine::{MAX_WARNINGS, Warning};
 pub use native::Native;
 pub use op::{Op, OpClass};
 pub use surface::{parse, parse_value};
-pub use values::{MAX_NUMBER_BITS, MAX_WEIGHT};
+pub use values::{MAX_DEDUP_ELEMENTS, MAX_NUMBER_BITS, MAX_WEIGHT};
 
 /// How to evaluate: the gas limit and the schedule.
 #[derive(Clone, Copy, Debug)]

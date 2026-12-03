@@ -15,6 +15,12 @@ export const MAX_NUMBER_BITS = models.limits.JLVM_MAX_NUMBER_BITS;
 /** The largest weight an operation may produce (jlvm.md section 2). */
 export const MAX_RESULT_WEIGHT = BigInt(models.limits.JLVM_MAX_VALUE_WEIGHT);
 
+/**
+ * The most elements `unique` reads, and `intersect` reads in each of its arrays: the bound their per-element rates are
+ * priced to cover (jlvm.md section 2).
+ */
+export const MAX_DEDUP_ELEMENTS = models.limits.JLVM_MAX_DEDUP_ELEMENTS;
+
 /** Keys and path segments count once more per block of this many UTF-16 units. */
 export const KEY_BLOCK = 32;
 
@@ -358,6 +364,14 @@ function keyOf(op: JlvmOp, value: Value): Out<RadixKey> {
   return encoded.ok
     ? good(radixKey(rank, encoded.value.length, (i) => encoded.value[i] ?? 0))
     : bad(limit({ kind: "KeyEncoding", op, max: cap, cause: encoded.error }));
+}
+
+/**
+ * `vs`, if it has at most {@link MAX_DEDUP_ELEMENTS} elements, read from its length alone: checked after the arguments'
+ * kinds and before any element is keyed (`PureOps.dedupBounded`). A longer array is a `Limit`.
+ */
+export function dedupBounded(op: JlvmOp, vs: readonly Value[]): Out<readonly Value[]> {
+  return vs.length <= MAX_DEDUP_ELEMENTS ? good(vs) : bad(limit({ kind: "DedupElements", op, max: MAX_DEDUP_ELEMENTS }));
 }
 
 /** First occurrences, in input order, with work linear in the typed keys' total length. */

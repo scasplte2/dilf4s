@@ -409,9 +409,9 @@ const fn v1(op: Op) -> OpCost {
         Op::Merge => c(210, 8, Weight).merging_maps(12, 2),
         Op::In => c(70, 1, Weight).plus(1, Elements),
         // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
-        // keys' bytes); both arrays for intersect. Provisional: the cost per element grows with the array's size
-        Op::Intersect => c(50, 450, Elements).plus(2, Weight),
-        Op::Unique => c(60, 540, Elements).plus(2, Weight),
+        // keys' bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold
+        Op::Intersect => c(50, 462, Elements).plus(2, Weight),
+        Op::Unique => c(60, 711, Elements).plus(2, Weight),
         Op::Slice => c(120, 7, Elements),
         Op::Reverse => c(55, 12, Elements),
         Op::Flatten => c(70, 7, Weight),

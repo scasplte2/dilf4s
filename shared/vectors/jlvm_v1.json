@@ -973,7 +973,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 2912,
+      "gasUsed" : 2984,
       "warnings" : [
       ]
     },
@@ -985,7 +985,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 1966,
+      "gasUsed" : 2014,
       "warnings" : [
       ]
     },
@@ -997,7 +997,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 2887,
+      "gasUsed" : 3742,
       "warnings" : [
       ]
     },
@@ -1009,7 +1009,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 1761,
+      "gasUsed" : 2274,
       "warnings" : [
       ]
     },
@@ -3336,7 +3336,7 @@
         "json" : "[1,2,3,4]",
         "cbor" : "8401020304"
       },
-      "gasUsed" : 4013,
+      "gasUsed" : 5210,
       "warnings" : [
       ]
     },
@@ -3348,7 +3348,7 @@
         "json" : "[\"a\",\"b\",\"c\"]",
         "cbor" : "83616161626163"
       },
-      "gasUsed" : 2897,
+      "gasUsed" : 3752,
       "warnings" : [
       ]
     },
@@ -3840,7 +3840,7 @@
         "json" : "[4,3,2,1]",
         "cbor" : "8404030201"
       },
-      "gasUsed" : 3756,
+      "gasUsed" : 4782,
       "warnings" : [
       ]
     },
@@ -4236,7 +4236,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 1470,
+      "gasUsed" : 1506,
       "warnings" : [
       ]
     },
@@ -4248,7 +4248,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 1470,
+      "gasUsed" : 1506,
       "warnings" : [
       ]
     },
@@ -4332,7 +4332,7 @@
         "json" : "[3,1,2]",
         "cbor" : "83030102"
       },
-      "gasUsed" : 3450,
+      "gasUsed" : 4476,
       "warnings" : [
       ]
     },
@@ -4344,7 +4344,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 2912,
+      "gasUsed" : 2984,
       "warnings" : [
       ]
     },
@@ -4356,7 +4356,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 3385,
+      "gasUsed" : 3469,
       "warnings" : [
       ]
     },
@@ -5673,7 +5673,7 @@
         "json" : "[1,2,3]",
         "cbor" : "83010203"
       },
-      "gasUsed" : 3450,
+      "gasUsed" : 4476,
       "warnings" : [
       ]
     },
@@ -8982,7 +8982,7 @@
         "json" : "{\"effects\":[{\"data\":\"0x\",\"kind\":\"call\",\"to\":\"0x0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b\",\"value\":5}],\"state\":{\"nonce\":1,\"owners\":[\"0xe6b3367318c5e11a6eed3cd0d850ec06a02e9b90\",\"0xa9f161a2badd44f3fe45b91a044a9484b72f1dc4\",\"0x6b7f55f60b4c55ea1e8ec52a07f17b3c4ca648dd\"],\"threshold\":2,\"wallet\":\"0x7777777777777777777777777777777777777777\"}}",
         "cbor" : "a2657374617465a4656e6f6e636501666f776e6572738354e6b3367318c5e11a6eed3cd0d850ec06a02e9b9054a9f161a2badd44f3fe45b91a044a9484b72f1dc4546b7f55f60b4c55ea1e8ec52a07f17b3c4ca648dd6677616c6c6574547777777777777777777777777777777777777777697468726573686f6c6402676566666563747381a462746f540b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b646461746140646b696e646463616c6c6576616c756505"
       },
-      "gasUsed" : 72084,
+      "gasUsed" : 72426,
       "warnings" : [
       ]
     },
@@ -8994,7 +8994,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 71330,
+      "gasUsed" : 71672,
       "warnings" : [
       ]
     },
@@ -9006,7 +9006,7 @@
         "json" : "{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}",
         "cbor" : "a16672656a656374783d746f6f206665772064697374696e6374206f776e657273207369676e65642074686973207472616e73616374696f6e2061742074686973206e6f6e6365"
       },
-      "gasUsed" : 70748,
+      "gasUsed" : 70919,
       "warnings" : [
       ]
     },
@@ -9314,7 +9314,7 @@
         "json" : "{\"effects\":[],\"state\":{\"epoch\":1,\"epochLength\":60,\"lastUpdate\":60,\"minDatapoints\":3,\"oracles\":[\"0x026a245bf6dc698504c89a20cfded60853152b695336c28063b61c65cbd269e6b4\",\"0x03d30199d74fb5a22d47b6e054e2f378cedacffcb89904a61d75d0dbd407143e65\",\"0x021697ffa6fd9de627c077e3d2fe541084ce13300b0bec1146f95ae57f0d0bd6a5\",\"0x031be68a5a028f2601d0e80d468c344ba331d611b96c358b6032e8b4da0547fc11\"],\"pool\":\"0x0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"rate\":100}}",
         "cbor" : "a2657374617465a764706f6f6c58200a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a647261746518646565706f636801676f7261636c6573845821026a245bf6dc698504c89a20cfded60853152b695336c28063b61c65cbd269e6b4582103d30199d74fb5a22d47b6e054e2f378cedacffcb89904a61d75d0dbd407143e655821021697ffa6fd9de627c077e3d2fe541084ce13300b0bec1146f95ae57f0d0bd6a55821031be68a5a028f2601d0e80d468c344ba331d611b96c358b6032e8b4da0547fc116a6c617374557064617465183c6b65706f63684c656e677468183c6d6d696e44617461706f696e747303676566666563747380"
       },
-      "gasUsed" : 201550,
+      "gasUsed" : 202234,
       "warnings" : [
       ]
     },
@@ -9329,7 +9329,7 @@
         "json" : "{\"reject\":\"one datapoint per oracle\"}",
         "cbor" : "a16672656a65637478186f6e652064617461706f696e7420706572206f7261636c65"
       },
-      "gasUsed" : 149976,
+      "gasUsed" : 150489,
       "warnings" : [
       ]
     },
@@ -20999,7 +20999,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 576,
+      "gasUsed" : 588,
       "warnings" : [
       ]
     },
@@ -21011,7 +21011,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 576,
+      "gasUsed" : 588,
       "warnings" : [
       ]
     },
@@ -21023,7 +21023,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 576,
+      "gasUsed" : 588,
       "warnings" : [
       ]
     },
@@ -21035,7 +21035,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 578,
+      "gasUsed" : 590,
       "warnings" : [
       ]
     },
@@ -21047,7 +21047,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 580,
+      "gasUsed" : 592,
       "warnings" : [
       ]
     },
@@ -21059,7 +21059,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 578,
+      "gasUsed" : 590,
       "warnings" : [
       ]
     },
@@ -21071,7 +21071,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1030,
+      "gasUsed" : 1054,
       "warnings" : [
       ]
     },
@@ -21083,7 +21083,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 582,
+      "gasUsed" : 594,
       "warnings" : [
       ]
     },
@@ -21095,7 +21095,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 1102,
+      "gasUsed" : 1126,
       "warnings" : [
       ]
     },
@@ -21107,7 +21107,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 1102,
+      "gasUsed" : 1126,
       "warnings" : [
       ]
     },
@@ -21119,7 +21119,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 1102,
+      "gasUsed" : 1126,
       "warnings" : [
       ]
     },
@@ -21131,7 +21131,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 1106,
+      "gasUsed" : 1130,
       "warnings" : [
       ]
     },
@@ -21143,7 +21143,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 1110,
+      "gasUsed" : 1134,
       "warnings" : [
       ]
     },
@@ -21155,7 +21155,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 1106,
+      "gasUsed" : 1130,
       "warnings" : [
       ]
     },
@@ -21167,7 +21167,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 2010,
+      "gasUsed" : 2058,
       "warnings" : [
       ]
     },
@@ -21179,7 +21179,7 @@
         "error" : "Type",
         "op" : "intersect"
       },
-      "gasUsed" : 1114,
+      "gasUsed" : 1138,
       "warnings" : [
       ]
     },
@@ -21191,7 +21191,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1628,
+      "gasUsed" : 1664,
       "warnings" : [
       ]
     },
@@ -21203,7 +21203,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1628,
+      "gasUsed" : 1664,
       "warnings" : [
       ]
     },
@@ -21215,7 +21215,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1628,
+      "gasUsed" : 1664,
       "warnings" : [
       ]
     },
@@ -21227,7 +21227,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1634,
+      "gasUsed" : 1670,
       "warnings" : [
       ]
     },
@@ -21239,7 +21239,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1640,
+      "gasUsed" : 1676,
       "warnings" : [
       ]
     },
@@ -21251,7 +21251,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1634,
+      "gasUsed" : 1670,
       "warnings" : [
       ]
     },
@@ -21263,7 +21263,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 2990,
+      "gasUsed" : 3062,
       "warnings" : [
       ]
     },
@@ -21275,7 +21275,7 @@
         "error" : "Arity",
         "op" : "intersect"
       },
-      "gasUsed" : 1646,
+      "gasUsed" : 1682,
       "warnings" : [
       ]
     },
@@ -21299,7 +21299,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 676,
+      "gasUsed" : 847,
       "warnings" : [
       ]
     },
@@ -21311,7 +21311,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 676,
+      "gasUsed" : 847,
       "warnings" : [
       ]
     },
@@ -21323,7 +21323,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 676,
+      "gasUsed" : 847,
       "warnings" : [
       ]
     },
@@ -21335,7 +21335,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 678,
+      "gasUsed" : 849,
       "warnings" : [
       ]
     },
@@ -21347,7 +21347,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 680,
+      "gasUsed" : 851,
       "warnings" : [
       ]
     },
@@ -21359,7 +21359,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 678,
+      "gasUsed" : 849,
       "warnings" : [
       ]
     },
@@ -21371,7 +21371,7 @@
         "json" : "[1,2]",
         "cbor" : "820102"
       },
-      "gasUsed" : 1220,
+      "gasUsed" : 1562,
       "warnings" : [
       ]
     },
@@ -21383,7 +21383,7 @@
         "error" : "Type",
         "op" : "unique"
       },
-      "gasUsed" : 682,
+      "gasUsed" : 853,
       "warnings" : [
       ]
     },
@@ -21395,7 +21395,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1292,
+      "gasUsed" : 1634,
       "warnings" : [
       ]
     },
@@ -21407,7 +21407,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1292,
+      "gasUsed" : 1634,
       "warnings" : [
       ]
     },
@@ -21419,7 +21419,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1292,
+      "gasUsed" : 1634,
       "warnings" : [
       ]
     },
@@ -21431,7 +21431,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1296,
+      "gasUsed" : 1638,
       "warnings" : [
       ]
     },
@@ -21443,7 +21443,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1300,
+      "gasUsed" : 1642,
       "warnings" : [
       ]
     },
@@ -21455,7 +21455,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1296,
+      "gasUsed" : 1638,
       "warnings" : [
       ]
     },
@@ -21467,7 +21467,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 2380,
+      "gasUsed" : 3064,
       "warnings" : [
       ]
     },
@@ -21479,7 +21479,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1304,
+      "gasUsed" : 1646,
       "warnings" : [
       ]
     },
@@ -21491,7 +21491,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1908,
+      "gasUsed" : 2421,
       "warnings" : [
       ]
     },
@@ -21503,7 +21503,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1908,
+      "gasUsed" : 2421,
       "warnings" : [
       ]
     },
@@ -21515,7 +21515,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1908,
+      "gasUsed" : 2421,
       "warnings" : [
       ]
     },
@@ -21527,7 +21527,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1914,
+      "gasUsed" : 2427,
       "warnings" : [
       ]
     },
@@ -21539,7 +21539,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1920,
+      "gasUsed" : 2433,
       "warnings" : [
       ]
     },
@@ -21551,7 +21551,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1914,
+      "gasUsed" : 2427,
       "warnings" : [
       ]
     },
@@ -21563,7 +21563,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 3540,
+      "gasUsed" : 4566,
       "warnings" : [
       ]
     },
@@ -21575,7 +21575,7 @@
         "error" : "Arity",
         "op" : "unique"
       },
-      "gasUsed" : 1926,
+      "gasUsed" : 2439,
       "warnings" : [
       ]
     },
@@ -41433,7 +41433,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 4294967956,
+      "gasUsed" : 4294968127,
       "warnings" : [
       ]
     },
@@ -41571,7 +41571,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 4294968384,
+      "gasUsed" : 4294968408,
       "warnings" : [
       ]
     },
@@ -41711,7 +41711,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 4294968836,
+      "gasUsed" : 4294968872,
       "warnings" : [
       ]
     },
@@ -41850,7 +41850,7 @@
       "outcome" : {
         "error" : "Limit"
       },
-      "gasUsed" : 4294968836,
+      "gasUsed" : 4294968872,
       "warnings" : [
       ]
     },
@@ -42614,6 +42614,141 @@
         "op" : "ecrecover"
       },
       "gasUsed" : 32648,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s unique: an array of 2^22 + 1 elements is Limit",
+      "program" : "{\"unique\": {\"var\": \"$xs\"}}",
+      "data" : "null",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "error" : "Limit"
+      },
+      "gasUsed" : 2990539601,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s intersect: a first array of 2^22 elements, the bound, is compared: false at its first element",
+      "program" : "{\"intersect\": [{\"var\": \"$xs\"}, {\"var\": \"b\"}]}",
+      "data" : "{\"b\":[1]}",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194304
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 1946157722,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s intersect: a first array of 2^22 + 1 elements is Limit",
+      "program" : "{\"intersect\": [{\"var\": \"$xs\"}, {\"var\": \"b\"}]}",
+      "data" : "{\"b\":[0]}",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "error" : "Limit"
+      },
+      "gasUsed" : 1946158186,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s intersect: a second array of 2^22 + 1 elements is Limit",
+      "program" : "{\"intersect\": [{\"var\": \"a\"}, {\"var\": \"$ys\"}]}",
+      "data" : "{\"a\":[0]}",
+      "built" : {
+        "ys" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "error" : "Limit"
+      },
+      "gasUsed" : 1946158186,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s intersect: a first array over the bound and a null second is false: null is the empty set",
+      "program" : "{\"intersect\": [{\"var\": \"$xs\"}, null]}",
+      "data" : "null",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 1946158120,
+      "warnings" : [
+      ]
+    },
+    {
+      "name" : "dilf4s intersect: a null first and a second over the bound is true: null is the empty set",
+      "program" : "{\"intersect\": [null, {\"var\": \"$ys\"}]}",
+      "data" : "null",
+      "built" : {
+        "ys" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 1946158120,
       "warnings" : [
       ]
     },

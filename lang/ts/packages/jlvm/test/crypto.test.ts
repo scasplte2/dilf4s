@@ -69,7 +69,7 @@ function run(c: Case, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3435);
+    expect(vectors.cases).toHaveLength(3441);
     const excluded = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];

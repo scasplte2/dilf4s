@@ -9,7 +9,7 @@ import { ArrayValue, MapValue, Preview, Value, type Value as V } from "@kd5ujc/d
 import { describe, expect, it } from "vitest";
 
 import { compared, sized } from "../src/gas.js";
-import { DEFAULT_GAS_LIMIT, evaluate, parse, parseValue, SCHEDULE_V1, type Outcome } from "../src/index.js";
+import { DEFAULT_GAS_LIMIT, evaluate, MAX_DEDUP_ELEMENTS, messageOf, parse, parseValue, SCHEDULE_V1, type JlvmError, type Outcome } from "../src/index.js";
 import { expectOk } from "./vectors.js";
 
 const S = SCHEDULE_V1;
@@ -115,6 +115,45 @@ describe("metering", { timeout: 120_000 }, () => {
     const i = evaluated(intersect, obj([["xs", same]]));
     expect(Value.equals(valueOf(i), json("true"))).toBe(true);
     expect(i.gasUsed).toBe(evaluated(intersect, obj([["xs", other]])).gasUsed);
+  });
+
+  it("an array past the dedup bound is refused from its length, before any element is keyed", () => {
+    expect(MAX_DEDUP_ELEMENTS).toBe(2 ** 22);
+    // an element whose key is refused from its weight (its encoding would pass the ceiling): keyed first, it would be
+    // KeyEncoding, so DedupElements shows that no element was keyed
+    const heavy = arr(repeat(arr(repeat(Value.null, 2 ** 20)), 2 ** 12));
+    const zero = int(0);
+    const over = arr([heavy, ...repeat(zero, MAX_DEDUP_ELEMENTS)]);
+    const one = arr([zero]);
+    // nulls, whose keys hold no bytes: an array at the bound keyed whole, as no shared vector does
+    const nothing = arr([Value.null]);
+    const atBound = arr(repeat(Value.null, MAX_DEDUP_ELEMENTS));
+    const run = (p: string, data: readonly (readonly [string, V])[]) => evalLimit(p, obj(data), 2 ** 40).result;
+    const failed = (p: string, data: readonly (readonly [string, V])[]): JlvmError => {
+      const r = run(p, data);
+      return r.ok ? expect.unreachable(`${p}: a value`) : r.error;
+    };
+    const refused = (e: JlvmError, op: "unique" | "intersect"): void => {
+      expect(e).toStrictEqual({ kind: "Limit", reason: { kind: "DedupElements", op, max: MAX_DEDUP_ELEMENTS }, message: messageOf(e) });
+    };
+    const unique = '{"unique": {"var": "a"}}';
+    const intersect = '{"intersect": [{"var": "a"}, {"var": "b"}]}';
+    refused(failed(unique, [["a", over]]), "unique");
+    refused(failed(intersect, [["a", over], ["b", one]]), "intersect");
+    refused(failed(intersect, [["a", one], ["b", over]]), "intersect");
+    refused(failed(intersect, [["a", over], ["b", over]]), "intersect");
+    // the kinds come first, and null is the empty set
+    const type = failed('{"intersect": [{"var": "a"}, "x"]}', [["a", over]]);
+    expect(type).toStrictEqual({ kind: "Type", op: "intersect", reason: { kind: "Expected", expected: "array", actual: "text", role: "argument" }, message: messageOf(type) });
+    expect(run('{"intersect": [{"var": "a"}, null]}', [["a", over]])).toEqual({ ok: true, value: json("false") });
+    expect(run('{"intersect": [null, {"var": "b"}]}', [["b", over]])).toEqual({ ok: true, value: json("true") });
+    // within the bound the heavy element is keyed, and refused
+    const keyed = failed(unique, [["a", arr([heavy])]]);
+    const ceiling = 2 ** 31 - 9;
+    expect(keyed).toStrictEqual({ kind: "Limit", reason: { kind: "KeyEncoding", op: "unique", max: ceiling, cause: { kind: "TooLarge", limit: ceiling } }, message: messageOf(keyed) });
+    // at the bound, unique's array and intersect's second are keyed whole
+    expect(run(unique, [["a", atBound]])).toEqual({ ok: true, value: nothing });
+    expect(run(intersect, [["a", nothing], ["b", atBound]])).toEqual({ ok: true, value: json("true") });
   });
 
   it("unique keeps first occurrences, and intersect is a subset test", () => {

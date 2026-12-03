@@ -162,6 +162,7 @@ one byte, text and byte strings add their length, and an integer takes at least 
 | Number size | 4096 bits | numerator and denominator | `Limit` |
 | Result weight | 2^24 | results | `Limit` |
 | Depth | 256 | values | `Limit` |
+| Elements deduplicated | 2^22 | `unique`'s array, and each of `intersect`'s | `Limit` |
 
 The number bound is far inside the data model's (33219 bits for an integer and for each part of a rational,
 `canonical-encoding.md` §1), so no operation produces a number the data model refuses: a result past 4096 bits is
@@ -174,6 +175,12 @@ The result-weight bound applies to every value an operation builds, a map it upd
 bounds: a read (`var`), and an operation that returns one of its arguments, or a part of one, as it is (`get`, `if`,
 `and`, `or`, `default`, `find`, `min`, `max`, `reduce`'s accumulator), passes a heavier value through unchanged. So
 only the input data or a host binding can carry a value heavier than 2^24 (§6).
+
+The deduplication bound counts elements, not weight: `unique`'s array, and each of `intersect`'s two arrays, holds at
+most 2^22 = 4,194,304 elements, and one more is `Limit`. Deduplicating costs more per element as the array grows (§7),
+so the rates are priced to cover an array at the bound, and a longer one is refused rather than priced. The bound is
+read from the array's length alone, after the operation's kind checks (§3) and before any element is keyed, so a
+refused array costs the size charge (§7) and nothing more.
 
 `map` holds the bound as it builds: its result weighs 1 plus its elements' weights, and it adds each body's value to a
 running (saturating) sum before keeping it. The first value that takes the result past 2^24 is `Limit`, and no later
@@ -236,7 +243,11 @@ examples are normative, though the vectors do not yet combine both failures in o
 - `+`, `-` and `*` check every operand's kind and width, left to right, before any arithmetic, and `-` then checks
   its arity: `{"+": [8e9999, "a"]}` is `Limit` (the first operand is too wide), not `Type`, and
   `{"+": [1e1233, 1e1233, "a"]}` is `Type` (the third operand is refused before the too-wide sum is formed);
-- `!`, `!!` and the equality operations take any kinds, so they check only their arity.
+- `!`, `!!` and the equality operations take any kinds, so they check only their arity;
+- `unique` checks its arity, then that its argument is an array, then the array's length (§2); `intersect` checks its
+  arity, gives `true` for a null first argument and `false` for an array and a null (§5), and otherwise checks that
+  both are arrays, first then second, before either length, first then second: `intersect` of an array past 2^22
+  elements and `"x"` is `Type`, and of that array and null is `false`.
 
 `OutOfGas` is pinned by its kind and the gas used, which is the whole limit (§7). Its `available` is that limit.
 Its `required` is informative: it is more than `available`, but an implementation may stop adding up a charge once
@@ -445,8 +456,8 @@ array argument; only the syntax spreads (§1).
 |---|---|
 | `merge` | All objects: merged left to right, the last key wins. Otherwise array arguments are concatenated and other values appended. Of no arguments, the empty object. |
 | `in [needle, haystack]` | Substring, byte substring or array membership. The search is linear-time. |
-| `intersect [a, b]` | Whether every element of `a` is in `b`. |
-| `unique` | First occurrences, in order. |
+| `intersect [a, b]` | Whether every element of `a` is in `b`. Each array holds at most 2^22 elements (§2). |
+| `unique` | First occurrences, in order. The array holds at most 2^22 elements (§2). |
 | `reverse` | Reverses the array. |
 | `flatten` | Flattens one level. |
 | `slice [a, start]`, `slice [a, start, end]` | JavaScript bounds. |
@@ -773,6 +784,9 @@ a 4096-bit rational result.
   (binary radix) set. Inserting or looking up a key of L bytes takes O(L) work whatever the other keys are, so the
   work is linear in the keys' total length, whatever the values. The size charge is therefore per element (building
   and indexing a key) plus per unit of weight (which bounds the keys' bytes), over both arrays for `intersect`.
+  The per-element rate grows with the array's size, so each array holds at most 2^22 elements (§2): the length is
+  checked after the size charge and the kind checks, before any key is built, and the rates cover an array at that
+  bound.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the reference's encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys
@@ -867,10 +881,13 @@ Schedule v2, inputs and results (provisional): `programByte` 208, `dataByte` 49,
 
 **Provisional prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight), `min`'s and
 `max`'s per-operand rate and accumulator charge, `map`'s per-element rate and `ed25519_verify_strict`'s base come from
-the hosted-runner calibration campaign of 2026-12-02, at the highest JVM process (the JVM is the higher backend for
-each), rounded up:
-- `unique`: 1,048,575 integers, 539.6 an element (the fit: 538 an element and 1.37 per unit of weight);
-- `intersect`: the same integers, 446 an element over both arrays;
+the hosted-runner calibration campaigns of 2026-12-02 (the dedup rates: its 2026-12-03 follow-up at 2^21 to 2^23
+integers), at the highest JVM process (the JVM is the higher backend for each), rounded up:
+- `unique`: 2^22 permuted integers, the bound (§2): 710.1 an element, the per-element rate at which the highest JVM
+  process's gas equals the charge, the base and the weight rate unchanged. The cost per element grows with the
+  array's size: the same figure is 368 at 65,536 integers, 550 at 1,048,575 and 621 at 2^21;
+- `intersect`: two arrays of 2^22 permuted integers, 461.9 an element over both arrays, by the same rule (288 at
+  65,536 integers each, 444 at 1,048,575 and 433 at 2^21);
 - `min` and `max`: a spread of 10,000 ones, 52.6 gas an operand for `min` and 52.2 for `max`, net of the baseline that
   reads the array (charged 48.0 an operand before, 53.0 now, on the same basis); a 4096-bit rational accumulator of
   `max` against 999 smaller 4096-bit rationals, 1,436 gas a comparison on average. That case's charge net of its
@@ -881,9 +898,9 @@ each), rounded up:
 - `ed25519_verify_strict`: a ground challenge, 20,835 gas.
 
 Frame search keeps `get`'s rates: every frame shape measured at most 0.24 times its charge. These prices are
-provisional until schedule v2 activates. Open before it activates: the dedup cost per element grows with the array's
-size (on the JVM about 300 at 65,536 integers, 540 at 1,048,575), and arrays of 2^21 to 2^23 integers are untested; a
-dedicated campaign at those sizes is to run, and the dedup rates are to be raised again if the trend continues.
+provisional until schedule v2 activates. The dedup rates cover only arrays within the bound: at 2^23 integers the
+same follow-up measured about 1,770 an element for `unique`, which is why the bound refuses such arrays instead of
+pricing them.
 
 <!-- gas-table: generated from GasSchedule.V1 by GasTableGen; do not edit -->
 
@@ -929,8 +946,8 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `count` | 45 | 2 per `Elements` |  |
 | `merge` | 210 | 8 per `Weight` | merging: 12 per level and entry, 2 per level and weight block |
 | `in` | 70 | 1 per `Weight` | plus 1 per `Elements` |
-| `intersect` | 50 | 450 per `Elements` | plus 2 per `Weight` |
-| `unique` | 60 | 540 per `Elements` | plus 2 per `Weight` |
+| `intersect` | 50 | 462 per `Elements` | plus 2 per `Weight` |
+| `unique` | 60 | 711 per `Elements` | plus 2 per `Weight` |
 | `slice` | 120 | 7 per `Elements` |  |
 | `reverse` | 55 | 12 per `Elements` |  |
 | `flatten` | 70 | 7 per `Weight` |  |

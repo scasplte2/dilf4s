@@ -67,7 +67,7 @@ function actual(o: Outcome): string {
 
 describe("jlvm_v1.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, gas and warnings", () => {
-    expect(vectors.cases).toHaveLength(3435);
+    expect(vectors.cases).toHaveLength(3441);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];

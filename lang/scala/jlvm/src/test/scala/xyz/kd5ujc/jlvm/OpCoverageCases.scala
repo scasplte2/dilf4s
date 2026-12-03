@@ -746,6 +746,60 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
+   * The deduplication bound (jlvm.md §2): `unique`'s array, and each of `intersect`'s, holds at most 2^22 elements,
+   * here built by the host (zeros); one more is `Limit`, read from the array's length after the arguments' kinds and
+   * before any element is keyed. Every row is cheap to run: a refusal keys nothing, and `intersect` keys its first array
+   * only up to its first element missing from the second, so a first array at the bound is accepted after two keys.
+   * Keying a whole array at the bound (`unique`'s, `intersect`'s second) takes seconds and gigabytes on some backends,
+   * once per driver, so each language's metering tests accept those instead (MeteringSuite, tests/metering.rs,
+   * metering.test.ts), with the order of the kind checks and the bound. The rows' gas limit covers the size charge,
+   * which every operation takes first (§7). They come last among these rows, so no earlier row moves.
+   */
+  val dedupBound: List[Case] = {
+    val bound = BuiltValues.of(int(0)).copies(Values.MaxDedupElements)
+    val over = BuiltValues.of(int(0)).copies(Values.MaxDedupElements + 1)
+    val limit = Option(1L << 40)
+    List(
+      Case("dilf4s unique: an array of 2^22 + 1 elements is Limit", """{"unique": {"var": "$xs"}}""", CNull, limit, Map("xs" -> over)),
+      Case(
+        "dilf4s intersect: a first array of 2^22 elements, the bound, is compared: false at its first element",
+        """{"intersect": [{"var": "$xs"}, {"var": "b"}]}""",
+        m("b" -> a(int(1))),
+        limit,
+        Map("xs" -> bound)
+      ),
+      Case(
+        "dilf4s intersect: a first array of 2^22 + 1 elements is Limit",
+        """{"intersect": [{"var": "$xs"}, {"var": "b"}]}""",
+        m("b" -> a(int(0))),
+        limit,
+        Map("xs" -> over)
+      ),
+      Case(
+        "dilf4s intersect: a second array of 2^22 + 1 elements is Limit",
+        """{"intersect": [{"var": "a"}, {"var": "$ys"}]}""",
+        m("a" -> a(int(0))),
+        limit,
+        Map("ys" -> over)
+      ),
+      Case(
+        "dilf4s intersect: a first array over the bound and a null second is false: null is the empty set",
+        """{"intersect": [{"var": "$xs"}, null]}""",
+        CNull,
+        limit,
+        Map("xs" -> over)
+      ),
+      Case(
+        "dilf4s intersect: a null first and a second over the bound is true: null is the empty set",
+        """{"intersect": [null, {"var": "$ys"}]}""",
+        CNull,
+        limit,
+        Map("ys" -> over)
+      )
+    )
+  }
+
+  /**
    * Error rows the sweep does not reach (jlvm.md §3): each refusal a computed `var` path gives, whose site is `var`
    * rather than an operation; a nested refusal, whose `op` is the inner operation's; and a spread that runs out of gas
    * while its elements are sized, where `OutOfGas` is pinned by its kind and the gas used (the whole limit) alone.
@@ -952,7 +1006,7 @@ object OpCoverageCases extends IOApp {
           tr
         ) ++ sigmaBounds ++
         frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
-        verdicts(sg) ++ rootVerifiers(sg)
+        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound
       )
       .flatMap(cases => IO.blocking(Files.write(path, render(cases).getBytes(UTF_8))))
       .as(ExitCode.Success)

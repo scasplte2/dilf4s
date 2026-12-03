@@ -60,6 +60,9 @@ export const CARDANO_KES_MAX_DEPTH = 7;
 /** `jlvm-max-canonical-weight` (`shared/schemas/limits.cddl`). */
 export const JLVM_MAX_CANONICAL_WEIGHT = 16777216;
 
+/** `jlvm-max-dedup-elements` (`shared/schemas/limits.cddl`). */
+export const JLVM_MAX_DEDUP_ELEMENTS = 4194304;
+
 /** `jlvm-max-exponent` (`shared/schemas/limits.cddl`). */
 export const JLVM_MAX_EXPONENT = 999;
 

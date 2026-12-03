@@ -14469,6 +14469,102 @@
       "name" : "dilf4s ecrecover: the high-s twin of a signature is refused",
       "program" : "{\"ecrecover\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
       "data" : "{\"a0\":\"0xb92ff71ebeeaca3723c02619da3acae4144ef20329a7baa7e8580aeb9d0c6197\",\"a1\":\"0xfd6034fc3bf349f6ab3297ff5162ab818d629ac827af68a6813560b5f45defc1a4714a103d897576e0e6f0e71c69f150620a08160a469823941ab8cb5a799a341c\"}"
+    },
+    {
+      "name" : "dilf4s unique: an array of 2^22 + 1 elements is Limit",
+      "program" : "{\"unique\": {\"var\": \"$xs\"}}",
+      "data" : "null",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776
+    },
+    {
+      "name" : "dilf4s intersect: a first array of 2^22 elements, the bound, is compared: false at its first element",
+      "program" : "{\"intersect\": [{\"var\": \"$xs\"}, {\"var\": \"b\"}]}",
+      "data" : "{\"b\":[1]}",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194304
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776
+    },
+    {
+      "name" : "dilf4s intersect: a first array of 2^22 + 1 elements is Limit",
+      "program" : "{\"intersect\": [{\"var\": \"$xs\"}, {\"var\": \"b\"}]}",
+      "data" : "{\"b\":[0]}",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776
+    },
+    {
+      "name" : "dilf4s intersect: a second array of 2^22 + 1 elements is Limit",
+      "program" : "{\"intersect\": [{\"var\": \"a\"}, {\"var\": \"$ys\"}]}",
+      "data" : "{\"a\":[0]}",
+      "built" : {
+        "ys" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776
+    },
+    {
+      "name" : "dilf4s intersect: a first array over the bound and a null second is false: null is the empty set",
+      "program" : "{\"intersect\": [{\"var\": \"$xs\"}, null]}",
+      "data" : "null",
+      "built" : {
+        "xs" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776
+    },
+    {
+      "name" : "dilf4s intersect: a null first and a second over the bound is true: null is the empty set",
+      "program" : "{\"intersect\": [null, {\"var\": \"$ys\"}]}",
+      "data" : "null",
+      "built" : {
+        "ys" : {
+          "leaf" : "00",
+          "steps" : [
+            {
+              "copies" : 4194305
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776
     }
   ]
 }

@@ -1104,6 +1104,13 @@ pub enum LimitReason {
         /// The bound.
         max: u64,
     },
+    /// An array past the elements `unique` reads, or `intersect` reads in each of its arrays.
+    DedupElements {
+        /// The operation.
+        op: Op,
+        /// The bound.
+        max: u64,
+    },
     /// A negative gas limit (a binding's caller can write one).
     NegativeGas,
     /// A gas limit past the largest.
@@ -1148,6 +1155,7 @@ impl fmt::Display for LimitReason {
             Self::Canonical { at, cause } => write!(f, "{at}: {cause}"),
             Self::ValueEncoding { op, cause } => write!(f, "{}: {cause}", op.wire()),
             Self::KeyBytes { op, max } => write!(f, "{}: a byte string past {max} bytes", op.wire()),
+            Self::DedupElements { op, max } => write!(f, "{}: an array has more than {max} elements", op.wire()),
             Self::NegativeGas => f.write_str("a gas limit is negative"),
             Self::GasRange { requested, .. } => {
                 write!(
@@ -1180,6 +1188,7 @@ impl LimitReason {
             | Self::ResultBits { .. }
             | Self::ValueWeight { .. }
             | Self::KeyBytes { .. }
+            | Self::DedupElements { .. }
             | Self::NegativeGas
             | Self::GasRange { .. }
             | Self::GasWidth { .. }

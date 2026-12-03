@@ -14,7 +14,8 @@ Arguments are output directory, value kind, count, order, rounds and processes p
 `descending`, `permuted` (multiplication by 104729 modulo count; count must be coprime to it), and
 `repeated` (the first 32 values repeated in order; `a2` supplies their exact first occurrences).
 Largest individual arrays within the canonical weight cap have 16777215 integers, 1864135 short texts or 16241
-prefix texts. Host data exposes the same array as `a0` and `a1`; each input array fits the value cap independently.
+prefix texts, but `unique` and `intersect` refuse an array of more than 2^22 = 4194304 elements (`jlvm.md` section 2),
+so an `int` count past that measures the refusal, and the checks fail. Host data exposes the same array as `a0` and `a1`; each input array fits the value cap independently.
 These are deliberately above the default evaluation gas budget: measurement uses the harness's maximum gas limit.
 
 Parsing and constructing input are outside the timed section. The baseline is one `a0` lookup; intersection also

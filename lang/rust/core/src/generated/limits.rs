@@ -50,6 +50,9 @@ pub const CARDANO_KES_MAX_DEPTH: u64 = 7;
 /// `jlvm-max-canonical-weight` (`shared/schemas/limits.cddl`).
 pub const JLVM_MAX_CANONICAL_WEIGHT: u64 = 16_777_216;
 
+/// `jlvm-max-dedup-elements` (`shared/schemas/limits.cddl`).
+pub const JLVM_MAX_DEDUP_ELEMENTS: u64 = 4_194_304;
+
 /// `jlvm-max-exponent` (`shared/schemas/limits.cddl`).
 pub const JLVM_MAX_EXPONENT: u64 = 999;
 
@@ -292,6 +295,9 @@ pub mod as_u32 {
     /// [`super::JLVM_MAX_CANONICAL_WEIGHT`] as a `u32`.
     pub const JLVM_MAX_CANONICAL_WEIGHT: u32 = 16_777_216;
 
+    /// [`super::JLVM_MAX_DEDUP_ELEMENTS`] as a `u32`.
+    pub const JLVM_MAX_DEDUP_ELEMENTS: u32 = 4_194_304;
+
     /// [`super::JLVM_MAX_EXPONENT`] as a `u32`.
     pub const JLVM_MAX_EXPONENT: u32 = 999;
 
@@ -414,6 +420,9 @@ pub mod as_usize {
 
     /// [`super::JLVM_MAX_CANONICAL_WEIGHT`] as a `usize`.
     pub const JLVM_MAX_CANONICAL_WEIGHT: usize = 16_777_216;
+
+    /// [`super::JLVM_MAX_DEDUP_ELEMENTS`] as a `usize`.
+    pub const JLVM_MAX_DEDUP_ELEMENTS: usize = 4_194_304;
 
     /// [`super::JLVM_MAX_EXPONENT`] as a `usize`.
     pub const JLVM_MAX_EXPONENT: usize = 999;
