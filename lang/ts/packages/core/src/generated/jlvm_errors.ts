@@ -275,12 +275,6 @@ export type JlvmCryptoReason =
       /** Its element count. */
       readonly actual: number;
     }
-  /** A tree head without its root. */
-  | {
-      readonly kind: "MissingHeadRoot";
-      /** Which head. */
-      readonly head: JlvmTreeHead;
-    }
   /** A tree head whose size is not a tree size. */
   | {
       readonly kind: "TreeSize";
@@ -301,15 +295,14 @@ export const JlvmCryptoReason: c.Codec<JlvmCryptoReason> = c.family<JlvmCryptoRe
   ByteWidth: c.record<Extract<JlvmCryptoReason, { readonly kind: "ByteWidth" }>>({ kind: c.required("kind", c.literalText("ByteWidth")), role: c.required("role", c.defer(() => JlvmRole)), expected: c.required("expected", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
   PairCount: c.record<Extract<JlvmCryptoReason, { readonly kind: "PairCount" }>>({ kind: c.required("kind", c.literalText("PairCount")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
   PairWidth: c.record<Extract<JlvmCryptoReason, { readonly kind: "PairWidth" }>>({ kind: c.required("kind", c.literalText("PairWidth")), index: c.required("index", c.safeInteger(0n, 9223372036854775807n)), actual: c.required("actual", c.safeInteger(0n, 9223372036854775807n)) }),
-  MissingHeadRoot: c.record<Extract<JlvmCryptoReason, { readonly kind: "MissingHeadRoot" }>>({ kind: c.required("kind", c.literalText("MissingHeadRoot")), head: c.required("head", c.defer(() => JlvmTreeHead)) }),
   TreeSize: c.record<Extract<JlvmCryptoReason, { readonly kind: "TreeSize" }>>({ kind: c.required("kind", c.literalText("TreeSize")), head: c.required("head", c.defer(() => JlvmTreeHead)) }),
   TreeHead: c.record<Extract<JlvmCryptoReason, { readonly kind: "TreeHead" }>>({ kind: c.required("kind", c.literalText("TreeHead")), head: c.required("head", c.defer(() => JlvmTreeHead)) }),
 });
 
 /** `jlvm-crypto-reason-kind` (`shared/schemas/jlvm-errors.cddl`). */
-export type JlvmCryptoReasonKind = "Refused" | "Unavailable" | "NoRecoveredKey" | "ByteWidth" | "PairCount" | "PairWidth" | "MissingHeadRoot" | "TreeSize" | "TreeHead";
+export type JlvmCryptoReasonKind = "Refused" | "Unavailable" | "NoRecoveredKey" | "ByteWidth" | "PairCount" | "PairWidth" | "TreeSize" | "TreeHead";
 
-export const JlvmCryptoReasonKind: c.Codec<JlvmCryptoReasonKind> = c.union<JlvmCryptoReasonKind>("JlvmCryptoReasonKind", [], ["Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "MissingHeadRoot", "TreeSize", "TreeHead"]);
+export const JlvmCryptoReasonKind: c.Codec<JlvmCryptoReasonKind> = c.union<JlvmCryptoReasonKind>("JlvmCryptoReasonKind", [], ["Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "TreeSize", "TreeHead"]);
 
 /**
  * `jlvm-domain-reason` (`shared/schemas/jlvm-errors.cddl`): an error family, by `kind` (`JlvmDomainReasonKind`).
@@ -329,11 +322,14 @@ export type JlvmDomainReason =
   | { readonly kind: "MerkleProfile" }
   /** A trie key mode that is not `{"fixed": n}` or `{"variable": max}`. */
   | { readonly kind: "TrieModeShape" }
-  /** A trie key mode the trie refuses (a fixed width or a variable limit outside its range). */
+  /**
+   * A trie key mode whose width the trie refuses: a fixed length outside 1 to TrieMaxFixedKeyBytes, or a variable limit
+   * outside 0 to TrieMaxVariableKeyBytes (trie.md section 1).
+   */
   | {
       readonly kind: "TrieMode";
-      /** The trie's refusal. */
-      readonly cause: proofsErrors.TrieError;
+      /** The trie's reason (FixedWidth or VariableWidth). */
+      readonly reason: proofsErrors.TrieKeyReason;
     }
   /** A width outside `0..max`. */
   | {
@@ -361,7 +357,7 @@ export const JlvmDomainReason: c.Codec<JlvmDomainReason> = c.family<JlvmDomainRe
   PathSegmentWidth: c.record<Extract<JlvmDomainReason, { readonly kind: "PathSegmentWidth" }>>({ kind: c.required("kind", c.literalText("PathSegmentWidth")) }),
   MerkleProfile: c.record<Extract<JlvmDomainReason, { readonly kind: "MerkleProfile" }>>({ kind: c.required("kind", c.literalText("MerkleProfile")) }),
   TrieModeShape: c.record<Extract<JlvmDomainReason, { readonly kind: "TrieModeShape" }>>({ kind: c.required("kind", c.literalText("TrieModeShape")) }),
-  TrieMode: c.record<Extract<JlvmDomainReason, { readonly kind: "TrieMode" }>>({ kind: c.required("kind", c.literalText("TrieMode")), cause: c.required("cause", c.defer(() => proofsErrors.TrieError)) }),
+  TrieMode: c.record<Extract<JlvmDomainReason, { readonly kind: "TrieMode" }>>({ kind: c.required("kind", c.literalText("TrieMode")), reason: c.required("reason", c.defer(() => proofsErrors.TrieKeyReason)) }),
   IntegerWidth: c.record<Extract<JlvmDomainReason, { readonly kind: "IntegerWidth" }>>({ kind: c.required("kind", c.literalText("IntegerWidth")), max: c.required("max", c.safeInteger(0n, 9223372036854775807n)) }),
   IntegerDoesNotFit: c.record<Extract<JlvmDomainReason, { readonly kind: "IntegerDoesNotFit" }>>({ kind: c.required("kind", c.literalText("IntegerDoesNotFit")), width: c.required("width", c.safeInteger(0n, 9223372036854775807n)) }),
   ComputedPath: c.record<Extract<JlvmDomainReason, { readonly kind: "ComputedPath" }>>({ kind: c.required("kind", c.literalText("ComputedPath")), refusal: c.required("refusal", c.defer(() => JlvmPathRefusal)) }),

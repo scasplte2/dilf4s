@@ -1370,24 +1370,6 @@ func (e JlvmCryptoReasonPairWidth) Error() string {
 	return fmt.Sprintf("PairWidth (index: %v, actual: %v)", e.Index, e.Actual)
 }
 
-// A tree head without its root.
-type JlvmCryptoReasonMissingHeadRoot struct {
-	// Which head.
-	Head JlvmTreeHead
-}
-
-// Kind is JlvmCryptoReasonKindMissingHeadRoot.
-func (JlvmCryptoReasonMissingHeadRoot) Kind() JlvmCryptoReasonKind {
-	return JlvmCryptoReasonKindMissingHeadRoot
-}
-
-func (JlvmCryptoReasonMissingHeadRoot) isJlvmCryptoReason() {}
-
-// Error is the kind and its fields.
-func (e JlvmCryptoReasonMissingHeadRoot) Error() string {
-	return fmt.Sprintf("MissingHeadRoot (head: %v)", e.Head)
-}
-
 // A tree head whose size is not a tree size.
 type JlvmCryptoReasonTreeSize struct {
 	// Which head.
@@ -1500,16 +1482,6 @@ func EncodeJlvmCryptoReason(x JlvmCryptoReason, at core.Encoding) (core.Value, e
 			return core.Value{}, err
 		}
 		return inner.Record(core.Req("kind", f0), core.Req("index", f1), core.Req("actual", f2))
-	case JlvmCryptoReasonMissingHeadRoot:
-		f0, err := core.EncodeLiteralText("MissingHeadRoot", inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		f1, err := EncodeJlvmTreeHead(e.Head, inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		return inner.Record(core.Req("kind", f0), core.Req("head", f1))
 	case JlvmCryptoReasonTreeSize:
 		f0, err := core.EncodeLiteralText("TreeSize", inner)
 		if err != nil {
@@ -1536,7 +1508,7 @@ func EncodeJlvmCryptoReason(x JlvmCryptoReason, at core.Encoding) (core.Value, e
 
 // DecodeJlvmCryptoReason is the JlvmCryptoReason that v is, by its "kind" first.
 func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
-	i, err := core.KindOf(v, []string{"Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "MissingHeadRoot", "TreeSize", "TreeHead"})
+	i, err := core.KindOf(v, []string{"Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "TreeSize", "TreeHead"})
 	if err != nil {
 		return nil, err
 	}
@@ -1616,16 +1588,6 @@ func DecodeJlvmCryptoReason(v core.Value) (JlvmCryptoReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		return JlvmCryptoReasonMissingHeadRoot{Head: f0}, nil
-	case 7:
-		f, err := core.RecordFields(v, "kind", "head")
-		if err != nil {
-			return nil, err
-		}
-		f0, err := core.Required(f, "head", DecodeJlvmTreeHead)
-		if err != nil {
-			return nil, err
-		}
 		return JlvmCryptoReasonTreeSize{Head: f0}, nil
 	default:
 		f, err := core.RecordFields(v, "kind", "head")
@@ -1661,9 +1623,6 @@ const JlvmCryptoReasonKindPairCount JlvmCryptoReasonKind = "PairCount"
 // JlvmCryptoReasonKindPairWidth is the text "PairWidth".
 const JlvmCryptoReasonKindPairWidth JlvmCryptoReasonKind = "PairWidth"
 
-// JlvmCryptoReasonKindMissingHeadRoot is the text "MissingHeadRoot".
-const JlvmCryptoReasonKindMissingHeadRoot JlvmCryptoReasonKind = "MissingHeadRoot"
-
 // JlvmCryptoReasonKindTreeSize is the text "TreeSize".
 const JlvmCryptoReasonKindTreeSize JlvmCryptoReasonKind = "TreeSize"
 
@@ -1673,7 +1632,7 @@ const JlvmCryptoReasonKindTreeHead JlvmCryptoReasonKind = "TreeHead"
 // Valid reports whether x is a member of JlvmCryptoReasonKind.
 func (x JlvmCryptoReasonKind) Valid() bool {
 	switch x {
-	case JlvmCryptoReasonKindRefused, JlvmCryptoReasonKindUnavailable, JlvmCryptoReasonKindNoRecoveredKey, JlvmCryptoReasonKindByteWidth, JlvmCryptoReasonKindPairCount, JlvmCryptoReasonKindPairWidth, JlvmCryptoReasonKindMissingHeadRoot, JlvmCryptoReasonKindTreeSize, JlvmCryptoReasonKindTreeHead:
+	case JlvmCryptoReasonKindRefused, JlvmCryptoReasonKindUnavailable, JlvmCryptoReasonKindNoRecoveredKey, JlvmCryptoReasonKindByteWidth, JlvmCryptoReasonKindPairCount, JlvmCryptoReasonKindPairWidth, JlvmCryptoReasonKindTreeSize, JlvmCryptoReasonKindTreeHead:
 		return true
 	}
 	return false
@@ -1681,7 +1640,7 @@ func (x JlvmCryptoReasonKind) Valid() bool {
 
 // AllJlvmCryptoReasonKind is every member of JlvmCryptoReasonKind, in schema order: a fresh slice.
 func AllJlvmCryptoReasonKind() []JlvmCryptoReasonKind {
-	return []JlvmCryptoReasonKind{JlvmCryptoReasonKindRefused, JlvmCryptoReasonKindUnavailable, JlvmCryptoReasonKindNoRecoveredKey, JlvmCryptoReasonKindByteWidth, JlvmCryptoReasonKindPairCount, JlvmCryptoReasonKindPairWidth, JlvmCryptoReasonKindMissingHeadRoot, JlvmCryptoReasonKindTreeSize, JlvmCryptoReasonKindTreeHead}
+	return []JlvmCryptoReasonKind{JlvmCryptoReasonKindRefused, JlvmCryptoReasonKindUnavailable, JlvmCryptoReasonKindNoRecoveredKey, JlvmCryptoReasonKindByteWidth, JlvmCryptoReasonKindPairCount, JlvmCryptoReasonKindPairWidth, JlvmCryptoReasonKindTreeSize, JlvmCryptoReasonKindTreeHead}
 }
 
 // EncodeJlvmCryptoReasonKind is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -1794,10 +1753,11 @@ func (JlvmDomainReasonTrieModeShape) Error() string {
 	return "TrieModeShape"
 }
 
-// A trie key mode the trie refuses (a fixed width or a variable limit outside its range).
+// A trie key mode whose width the trie refuses: a fixed length outside 1 to TrieMaxFixedKeyBytes, or a variable limit
+// outside 0 to TrieMaxVariableKeyBytes (trie.md section 1).
 type JlvmDomainReasonTrieMode struct {
-	// The trie's refusal.
-	Cause proofserrors.TrieError
+	// The trie's reason (FixedWidth or VariableWidth).
+	Reason proofserrors.TrieKeyReason
 }
 
 // Kind is JlvmDomainReasonKindTrieMode.
@@ -1809,7 +1769,7 @@ func (JlvmDomainReasonTrieMode) isJlvmDomainReason() {}
 
 // Error is the kind and its fields.
 func (e JlvmDomainReasonTrieMode) Error() string {
-	return fmt.Sprintf("TrieMode (cause: %v)", e.Cause)
+	return fmt.Sprintf("TrieMode (reason: %v)", e.Reason)
 }
 
 // A width outside `0..max`.
@@ -1915,11 +1875,11 @@ func EncodeJlvmDomainReason(x JlvmDomainReason, at core.Encoding) (core.Value, e
 		if err != nil {
 			return core.Value{}, err
 		}
-		f1, err := proofserrors.EncodeTrieError(e.Cause, inner)
+		f1, err := proofserrors.EncodeTrieKeyReason(e.Reason, inner)
 		if err != nil {
 			return core.Value{}, err
 		}
-		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+		return inner.Record(core.Req("kind", f0), core.Req("reason", f1))
 	case JlvmDomainReasonIntegerWidth:
 		f0, err := core.EncodeLiteralText("IntegerWidth", inner)
 		if err != nil {
@@ -1992,15 +1952,15 @@ func DecodeJlvmDomainReason(v core.Value) (JlvmDomainReason, error) {
 		}
 		return JlvmDomainReasonTrieModeShape{}, nil
 	case 6:
-		f, err := core.RecordFields(v, "kind", "cause")
+		f, err := core.RecordFields(v, "kind", "reason")
 		if err != nil {
 			return nil, err
 		}
-		f0, err := core.Required(f, "cause", proofserrors.DecodeTrieError)
+		f0, err := core.Required(f, "reason", proofserrors.DecodeTrieKeyReason)
 		if err != nil {
 			return nil, err
 		}
-		return JlvmDomainReasonTrieMode{Cause: f0}, nil
+		return JlvmDomainReasonTrieMode{Reason: f0}, nil
 	case 7:
 		f, err := core.RecordFields(v, "kind", "max")
 		if err != nil {

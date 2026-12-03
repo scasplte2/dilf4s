@@ -220,15 +220,40 @@ An evaluation ends with a value or one of the following errors. **Either way it 
 | `Domain` | The right kind but out of domain: malformed hex, an empty separator, a negative width. |
 | `Crypto` | Malformed cryptographic input. A well-formed but invalid proof is `false`, not an error. |
 | `Limit` | A bound of §2, or a gas limit over the maximum (§7). |
-| `OutOfGas(required, available)` | The gas limit was reached. |
+| `OutOfGas` | The gas limit was reached. |
 
-**What conformance compares** (`conformance.md` §1-3). An error's kind, and for `Type`, `Arity`, `Arithmetic`,
-`Domain` and `Crypto` its **`op`**: where it arose, the wire name of the operation that refused (its own name, never an
-alias), or `var` for the read of a computed path (§4.1: a path that is neither text nor an array, text that does not
-parse as a path, or a segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
-`{"+": [1, {"abs": "x"}]}` is `Type` with `op` `abs`. The vectors record the kind, the `op` and a `Crypto` error's
-`cause` (below). `Malformed` and
-`Limit` have no normative field.
+**What conformance compares** (`conformance.md` §1-3). The whole error, as `shared/schemas/jlvm-errors.cddl` types
+it and `jlvm_v1.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
+**`op`**: where it arose, the wire name of the operation that refused (its own name, never an alias), or `var` for the
+read of a computed path (§4.1: a path that is neither text nor an array, text that does not parse as a path, or a
+segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
+`{"+": [1, {"abs": "x"}]}` is `Type` with `op` `abs`. Every kind but `OutOfGas` holds a typed **reason**, normative
+wherever a vector records it, and never free text:
+
+- `Malformed`: the text's canonical refusal (`Canonical`), the canonical form's decode refusal with its first 16 path
+  steps and depth (`Decode`), a value with no JSON surface (`Render`, `HexTextSurface`), or the surface rule the program
+  breaks (a `var` path or default, a spread, a binding, an array headed by a call's name, a form's argument count, a
+  removed or unknown operation), each name the caller wrote previewed (`conformance.md` §8);
+- `Type`: the kinds expected, in the order the operation lists them, the kind given and the **role** of the value
+  (`Expected`: an argument, a key, a proof's part, a pair by its index, a computed `var` path (`Path`), a path segment
+  (`Segment`), a spread argument (`Spread`)), or two kinds an ordering, a length, a text rendering or a membership
+  test does not admit;
+- `Arity`: the counts the operation takes (`Exactly`, `Between`, `AtLeast`) and the count it was given;
+- `Arithmetic`: division by zero, an exponent past its limit, or a rational with no decimal form, by its numerator's
+  and denominator's bit lengths;
+- `Domain`: the check that failed (malformed hex, an empty separator, a negative or too-wide integer, a path segment
+  wider than 64 bits, a Merkle profile or trie mode that is none), a trie mode's width as the trie's own
+  `trie-key-reason`, or a computed path's refusal (`ComputedPath`);
+- `Crypto`: a family's refusal of an argument (`Refused`, by the argument's role, with the family's error as its
+  `cause`), or the operation's own check of a width (`ByteWidth`), a pairing's pairs, a recovered key, or a tree head's
+  shape and size;
+- `Limit`: the bound passed: a number's width, a value's weight, canonical form or encoding, the surface's depth, a
+  program's size, depth, canonical depth or weight or encoding, or a gas limit that is negative or over the maximum
+  (`GasRange`, by its bit length).
+
+Three reasons are the evaluator's own faults, never an input's, and no vector holds them: `MissingSubexpression` and
+`UnsupportedOperation` (`Malformed`), which a parsed program never reaches, and `Unavailable` (`Crypto`), a
+cryptographic operation the evaluator has no implementation of.
 
 **Which refusal comes first.** An operation checks its evaluated arguments in a fixed order, and where more than one
 check fails, the first is reported. The order is per operation, and part of the language; in particular (these
@@ -238,14 +263,16 @@ examples are normative, though the vectors do not yet combine both failures in o
   `{"+": [1e1233, 1e1233, "a"]}` is `Type` (the third operand is refused before the too-wide sum is formed);
 - `!`, `!!` and the equality operations take any kinds, so they check only their arity.
 
-`OutOfGas` is pinned by its kind and the gas used, which is the whole limit (§7). Its `available` is that limit.
-Its `required` is informative: it is more than `available`, but an implementation may stop adding up a charge once
-the sum is past what is left (a spread's per-element sizing, §7), so two conforming implementations can report
-different values.
+`OutOfGas` is pinned by its kind, its `available` and the gas used, which is the whole limit (§7). The gas the
+evaluation would have needed is informative and not in the schema: it is more than `available`, but an implementation
+may stop adding up a charge once the sum is past what is left (a spread's per-element sizing, §7), so two conforming
+implementations can report different values. An SDK's native error may keep it.
 
-The protocol kinds and sites are generated from `shared/schemas/jlvm-errors.cddl`. Scala uses native error and cause ADTs with structured refusal payloads; its diagnostic messages are rendered at presentation boundaries. The other implementations retain their generated error models. `op` is typed: an operation
-of the closed list in `jlvm.cddl` (below), or `var`. A `Crypto` error also carries, as its **`cause`**, the typed
-refusal of the cryptographic family the operation called (`jlvm-crypto-cause`): a signature scheme's `CryptoError`
+The error, its reasons and its sites are generated from `shared/schemas/jlvm-errors.cddl`. Each SDK's native error
+projects onto that view exhaustively, and messages are rendered from the typed error at presentation boundaries only.
+`op` is typed: an operation of the closed list in `jlvm.cddl` (below), or `var`. A `Crypto` error whose reason is
+`Refused` also carries, as its **`cause`**, the typed refusal of the cryptographic family the operation called
+(`jlvm-crypto-cause`): a signature scheme's `CryptoError`
 (`Signing`), a `SigmaError`, a BN254 `ZkError`, a `Groth16Error`, a `VrfError`, a `HashError` (a root or a Merkle
 head's root of the wrong length), or a proof structure's refusal (`proofs-errors.cddl`):
 
@@ -264,10 +291,10 @@ It has none for the operation's own checks of its arguments' shape (a type, a wi
 order `conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its
 key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path length and index before its siblings),
 then the claims' weight, then the proof. A well-formed proof that
-proves something else is `false`, never a cause. The cause is
-**normative**, by its family and that family's kind (the inner error's fields are informative): the vectors record it
-as `{family: kind}`, the family in lower camel case (`{"sigma": "InvalidPoint"}`, `{"poseidonMerkle": "Position"}`),
-present exactly when the error has one.
+proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
+the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
+"InvalidPoint", …}}`), present exactly when the reason is `Refused`. An SP1 statement commits less: the error's kind,
+its `op` and the cause's family and kind (`zk-jlvm.md` §2).
 
 **Operation names.** The operations of language version 1 are a closed list, `jlvm-op` in `shared/schemas/jlvm.cddl`:
 each is a rule of its own wire name (`op-not = "!"`), so every language types it, and a canonical program naming

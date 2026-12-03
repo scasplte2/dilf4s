@@ -60,7 +60,10 @@ before or after it, and no SP1 framing (the guest writes them with `commit_slice
 re-encodes the decoded statement; bytes that do not re-encode to themselves are not a statement.
 
 ```cddl
-;# import jlvm-vectors as jv
+;# import jlvm-errors as errors
+;# import crypto-errors as crypto
+;# import hash-errors as hash
+;# import proofs-errors as proofs
 ; dilf4s SP1 JLVM call statement, v1 (docs/specs/zk-jlvm.md). Normative for shape. The SP1 guest dilf4s-zk-jlvm-call
 ; commits exactly the canonical CBOR of one statement as its public values. Digests are SHA-256 tagged hashes
 ; (canonical-encoding.md section 4) of value commitments (merkle.md section 2), never raw values.
@@ -83,16 +86,51 @@ zk-jlvm-statement = {
   "outcome": zk-jlvm-outcome,
 }
 
-; A value by its digest, or an error by its kind and normative fields, as jlvm_v1.json records it (jlvm.md section 3).
-zk-jlvm-outcome = zk-jlvm-result / jv.jlvm-error
+; A value by its digest, or an error by its kind, its `op` and its cause's family and kind: what a proof commits of an
+; error (jlvm.md section 3). The vectors record the whole typed error; a statement never does, so refining a reason
+; never changes what a proof commits.
+zk-jlvm-outcome = zk-jlvm-result / zk-jlvm-error
 
 ; taggedHash_SHA-256("dilf4s/zk/jlvm/result/v1", commit(value))
 zk-jlvm-result = { "result": bytes .size 32 }
+
+; "op" is present exactly for the kinds Type, Arity, Arithmetic, Domain and Crypto: the wire name of the operation that
+; refused (jlvm.cddl), or "var" for the read of a computed path. "cause" is present exactly when a Crypto error wraps a
+; cryptographic family's refusal (jlvm.md section 3).
+zk-jlvm-error = { "error": errors.jlvm-error-kind, ? "op": errors.jlvm-site, ? "cause": zk-jlvm-cause }
+
+; The refusal a Crypto error wraps (jlvm-errors.cddl `jlvm-crypto-cause`): its family, as the one key, and that family's
+; kind.
+zk-jlvm-cause =
+  zk-jlvm-signing-cause / zk-jlvm-sigma-cause / zk-jlvm-zk-cause / zk-jlvm-groth16-cause / zk-jlvm-vrf-cause /
+  zk-jlvm-hash-cause / zk-jlvm-merkle-cause / zk-jlvm-trie-cause / zk-jlvm-poseidon-cause /
+  zk-jlvm-poseidon-merkle-cause
+
+zk-jlvm-signing-cause = { "signing": crypto.crypto-error-kind }
+
+zk-jlvm-sigma-cause = { "sigma": crypto.sigma-error-kind }
+
+zk-jlvm-zk-cause = { "zk": crypto.zk-error-kind }
+
+zk-jlvm-groth16-cause = { "groth16": crypto.groth16-error-kind }
+
+zk-jlvm-vrf-cause = { "vrf": crypto.vrf-error-kind }
+
+zk-jlvm-hash-cause = { "hash": hash.hash-error-kind }
+
+zk-jlvm-merkle-cause = { "merkle": proofs.merkle-error-kind }
+
+zk-jlvm-trie-cause = { "trie": proofs.trie-error-kind }
+
+zk-jlvm-poseidon-cause = { "poseidon": proofs.poseidon-error-kind }
+
+zk-jlvm-poseidon-merkle-cause = { "poseidonMerkle": proofs.poseidon-merkle-error-kind }
 ```
 
-`jv.jlvm-error` is the error record of `jlvm-vectors.cddl`: `{"error": kind, ? "op": site, ? "cause": {family:
-kind}}`, the error's normative fields as `jlvm.md` §3 defines them and as `jlvm_v1.json` records them. An error's
-message is informative and never committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the limit.
+`zk-jlvm-error` commits an error by its kind, its `op` and its cause's family and kind (`jlvm.md` §3). The typed
+reason the error holds (`jlvm-errors.cddl`), normative in `jlvm_v1.json`, is never committed: a statement's bytes do
+not change when a reason is refined, and a proof does not attest one. An error's message is presentation and never
+committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the limit.
 
 | Field | Value |
 |---|---|

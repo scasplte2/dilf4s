@@ -325,7 +325,7 @@ object JlvmError {
       case Canonical(at, e)     => s"${at.message}: $e"
       case ValueEncoding(op, n) => s"${op.wire}: a value's encoding is over $n bytes"
       case NegativeGas(_)       => "a gas limit is negative"
-      case GasRange(n, _)       => s"a gas limit of ${64 - java.lang.Long.numberOfLeadingZeros(n)} bits is over 2^53 - 1"
+      case GasRange(n, _)       => s"a gas limit of ${bitLength(n)} bits is over 2^53 - 1"
       case SurfaceDepth(n, max) => s"the program's JSON surface nests $n deep, deeper than $max"
       case ProgramSize(n)       => s"the program is larger than $n"
       case ProgramDepth(n)      => s"the program nests deeper than $n"
@@ -502,6 +502,9 @@ object JlvmError {
     case CryptoReason.TreeHead(head)            => views.JlvmCryptoReason.TreeHead(head)
   }
 
+  /** A non-negative number's bit length: how a caller's number is named (conformance.md section 8), never by itself. */
+  def bitLength(n: Long): Long = (64 - java.lang.Long.numberOfLeadingZeros(n)).toLong
+
   /** A caller's gas limit is named by its bit length (conformance.md section 8), never by itself. */
   given WireProjection[LimitReason, views.JlvmLimitReason] = {
     case LimitReason.NumberBits(op, max)       => views.JlvmLimitReason.NumberBits(op, max.toLong)
@@ -509,7 +512,7 @@ object JlvmError {
     case LimitReason.Canonical(at, e)          => views.JlvmLimitReason.Canonical(construct(at), canonical(e))
     case LimitReason.ValueEncoding(op, max)    => views.JlvmLimitReason.ValueEncoding(op, max)
     case LimitReason.NegativeGas(_)            => views.JlvmLimitReason.NegativeGas
-    case LimitReason.GasRange(requested, max)  => views.JlvmLimitReason.GasRange((64 - java.lang.Long.numberOfLeadingZeros(requested)).toLong, max)
+    case LimitReason.GasRange(requested, max)  => views.JlvmLimitReason.GasRange(bitLength(requested), max)
     case LimitReason.SurfaceDepth(actual, max) => views.JlvmLimitReason.SurfaceDepth(actual.toLong, max.toLong)
     case LimitReason.ProgramSize(max)          => views.JlvmLimitReason.ProgramSize(max)
     case LimitReason.ProgramDepth(max)         => views.JlvmLimitReason.ProgramDepth(max.toLong)

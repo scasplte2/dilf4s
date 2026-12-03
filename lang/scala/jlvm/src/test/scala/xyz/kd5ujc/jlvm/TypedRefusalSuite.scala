@@ -34,6 +34,7 @@ object TypedRefusalSuite extends FunSuite {
     case _: xyz.kd5ujc.crypto.zk.ZkError | _: xyz.kd5ujc.crypto.zk.Groth16Error | _: xyz.kd5ujc.crypto.vrf.VrfError              => true
     case _: xyz.kd5ujc.core.hash.HashError | _: xyz.kd5ujc.core.hash.PoseidonError                                               => true
     case _: xyz.kd5ujc.accumulators.merkle.MerkleError | _: xyz.kd5ujc.accumulators.trie.TrieError                               => true
+    case _: xyz.kd5ujc.accumulators.trie.TrieError.KeyReason                                                                     => true
     case _: xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleError                                                                 => true
     case _: Option[t] => typedField[t]
     case _: Vector[t] => typedField[t]
@@ -91,6 +92,8 @@ object TypedRefusalSuite extends FunSuite {
       .and(expect(typedPayloads[Construct], "construct contexts must be typed"))
       .and(expect(typedPayloads[OperationForm], "operation forms must be typed"))
       .and(expect(typedPayloads[CallName], "surface call names must be typed"))
+      .and(expect(typedPayloads[PathRefusal], "path refusals must be typed"))
+      .and(expect(typedPayloads[TreeHead], "tree heads must be typed"))
       .and(expect(typedPayloads[SigmaError], "sigma errors must retain typed causes"))
       .and(expect(typedPayloads[SigmaError.PropositionReason], "sigma proposition reasons must be typed"))
       .and(expect(typedPayloads[Secp256k1Group.DecodeError], "point decoding reasons must be typed"))

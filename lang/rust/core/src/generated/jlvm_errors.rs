@@ -875,11 +875,6 @@ pub enum JlvmCryptoReason {
         /// Its element count.
         actual: u64,
     },
-    /// A tree head without its root.
-    MissingHeadRoot {
-        /// Which head.
-        head: JlvmTreeHead,
-    },
     /// A tree head whose size is not a tree size.
     TreeSize {
         /// Which head.
@@ -902,7 +897,6 @@ impl JlvmCryptoReason {
             Self::ByteWidth { .. } => JlvmCryptoReasonKind::ByteWidth,
             Self::PairCount { .. } => JlvmCryptoReasonKind::PairCount,
             Self::PairWidth { .. } => JlvmCryptoReasonKind::PairWidth,
-            Self::MissingHeadRoot { .. } => JlvmCryptoReasonKind::MissingHeadRoot,
             Self::TreeSize { .. } => JlvmCryptoReasonKind::TreeSize,
             Self::TreeHead { .. } => JlvmCryptoReasonKind::TreeHead,
         }
@@ -918,7 +912,6 @@ impl core::fmt::Display for JlvmCryptoReason {
             Self::ByteWidth { role: a0, expected: a1, actual: a2 } => write!(f, "ByteWidth (role: {a0}, expected: {a1}, actual: {a2})"),
             Self::PairCount { max: a0, actual: a1 } => write!(f, "PairCount (max: {a0}, actual: {a1})"),
             Self::PairWidth { index: a0, actual: a1 } => write!(f, "PairWidth (index: {a0}, actual: {a1})"),
-            Self::MissingHeadRoot { head: a0 } => write!(f, "MissingHeadRoot (head: {a0})"),
             Self::TreeSize { head: a0 } => write!(f, "TreeSize (head: {a0})"),
             Self::TreeHead { head: a0 } => write!(f, "TreeHead (head: {a0})"),
         }
@@ -957,10 +950,6 @@ impl c::Model for JlvmCryptoReason {
                 c::field("index", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a0, inner)?,
                 c::field("actual", &c::U64In { lo: 0, hi: 9_223_372_036_854_775_807 }, a1, inner)?,
             ]),
-            Self::MissingHeadRoot { head: a0 } => c::record([
-                c::field("kind", &c::LiteralText("MissingHeadRoot"), &(), inner)?,
-                c::field("head", &c::ModelOf::<JlvmTreeHead>::NEW, a0, inner)?,
-            ]),
             Self::TreeSize { head: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TreeSize"), &(), inner)?,
                 c::field("head", &c::ModelOf::<JlvmTreeHead>::NEW, a0, inner)?,
@@ -973,7 +962,7 @@ impl c::Model for JlvmCryptoReason {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "MissingHeadRoot", "TreeSize", "TreeHead"])? {
+        match c::kind_of(value, &["Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "TreeSize", "TreeHead"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "role"])?;
                 let f0 = fields.required("role", &c::ModelOf::<JlvmRole>::NEW)?;
@@ -1001,11 +990,6 @@ impl c::Model for JlvmCryptoReason {
                 Ok(Self::PairWidth { index: f0, actual: f1 })
             },
             6 => {
-                let fields = c::Fields::of(value, &["kind", "head"])?;
-                let f0 = fields.required("head", &c::ModelOf::<JlvmTreeHead>::NEW)?;
-                Ok(Self::MissingHeadRoot { head: f0 })
-            },
-            7 => {
                 let fields = c::Fields::of(value, &["kind", "head"])?;
                 let f0 = fields.required("head", &c::ModelOf::<JlvmTreeHead>::NEW)?;
                 Ok(Self::TreeSize { head: f0 })
@@ -1040,8 +1024,6 @@ pub enum JlvmCryptoReasonKind {
     PairCount,
     /// The text `PairWidth`.
     PairWidth,
-    /// The text `MissingHeadRoot`.
-    MissingHeadRoot,
     /// The text `TreeSize`.
     TreeSize,
     /// The text `TreeHead`.
@@ -1057,22 +1039,20 @@ impl c::Model for JlvmCryptoReasonKind {
             Self::ByteWidth => Ok(c::Value::text("ByteWidth")),
             Self::PairCount => Ok(c::Value::text("PairCount")),
             Self::PairWidth => Ok(c::Value::text("PairWidth")),
-            Self::MissingHeadRoot => Ok(c::Value::text("MissingHeadRoot")),
             Self::TreeSize => Ok(c::Value::text("TreeSize")),
             Self::TreeHead => Ok(c::Value::text("TreeHead")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "MissingHeadRoot", "TreeSize", "TreeHead"])? {
+        match c::select_alternative(value, &[], &["Refused", "Unavailable", "NoRecoveredKey", "ByteWidth", "PairCount", "PairWidth", "TreeSize", "TreeHead"])? {
             0 => Ok(Self::Refused),
             1 => Ok(Self::Unavailable),
             2 => Ok(Self::NoRecoveredKey),
             3 => Ok(Self::ByteWidth),
             4 => Ok(Self::PairCount),
             5 => Ok(Self::PairWidth),
-            6 => Ok(Self::MissingHeadRoot),
-            7 => Ok(Self::TreeSize),
+            6 => Ok(Self::TreeSize),
             _ => Ok(Self::TreeHead),
         }
     }
@@ -1080,7 +1060,7 @@ impl c::Model for JlvmCryptoReasonKind {
 
 impl JlvmCryptoReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 9] = [Self::Refused, Self::Unavailable, Self::NoRecoveredKey, Self::ByteWidth, Self::PairCount, Self::PairWidth, Self::MissingHeadRoot, Self::TreeSize, Self::TreeHead];
+    pub const ALL: [Self; 8] = [Self::Refused, Self::Unavailable, Self::NoRecoveredKey, Self::ByteWidth, Self::PairCount, Self::PairWidth, Self::TreeSize, Self::TreeHead];
 }
 
 impl core::fmt::Display for JlvmCryptoReasonKind {
@@ -1092,7 +1072,6 @@ impl core::fmt::Display for JlvmCryptoReasonKind {
             Self::ByteWidth => f.write_str("ByteWidth"),
             Self::PairCount => f.write_str("PairCount"),
             Self::PairWidth => f.write_str("PairWidth"),
-            Self::MissingHeadRoot => f.write_str("MissingHeadRoot"),
             Self::TreeSize => f.write_str("TreeSize"),
             Self::TreeHead => f.write_str("TreeHead"),
         }
@@ -1116,10 +1095,11 @@ pub enum JlvmDomainReason {
     MerkleProfile,
     /// A trie key mode that is not `{"fixed": n}` or `{"variable": max}`.
     TrieModeShape,
-    /// A trie key mode the trie refuses (a fixed width or a variable limit outside its range).
+    /// A trie key mode whose width the trie refuses: a fixed length outside 1 to TrieMaxFixedKeyBytes, or a variable limit
+    /// outside 0 to TrieMaxVariableKeyBytes (trie.md section 1).
     TrieMode {
-        /// The trie's refusal.
-        cause: super::proofs_errors::TrieError,
+        /// The trie's reason (FixedWidth or VariableWidth).
+        reason: super::proofs_errors::TrieKeyReason,
     },
     /// A width outside `0..max`.
     IntegerWidth {
@@ -1165,7 +1145,7 @@ impl core::fmt::Display for JlvmDomainReason {
             Self::PathSegmentWidth => f.write_str("PathSegmentWidth"),
             Self::MerkleProfile => f.write_str("MerkleProfile"),
             Self::TrieModeShape => f.write_str("TrieModeShape"),
-            Self::TrieMode { cause: a0 } => write!(f, "TrieMode (cause: {a0})"),
+            Self::TrieMode { reason: a0 } => write!(f, "TrieMode (reason: {a0})"),
             Self::IntegerWidth { max: a0 } => write!(f, "IntegerWidth (max: {a0})"),
             Self::IntegerDoesNotFit { width: a0 } => write!(f, "IntegerDoesNotFit (width: {a0})"),
             Self::ComputedPath { refusal: a0 } => write!(f, "ComputedPath (refusal: {a0})"),
@@ -1197,9 +1177,9 @@ impl c::Model for JlvmDomainReason {
             Self::TrieModeShape => c::record([
                 c::field("kind", &c::LiteralText("TrieModeShape"), &(), inner)?,
             ]),
-            Self::TrieMode { cause: a0 } => c::record([
+            Self::TrieMode { reason: a0 } => c::record([
                 c::field("kind", &c::LiteralText("TrieMode"), &(), inner)?,
-                c::field("cause", &c::ModelOf::<super::proofs_errors::TrieError>::NEW, a0, inner)?,
+                c::field("reason", &c::ModelOf::<super::proofs_errors::TrieKeyReason>::NEW, a0, inner)?,
             ]),
             Self::IntegerWidth { max: a0 } => c::record([
                 c::field("kind", &c::LiteralText("IntegerWidth"), &(), inner)?,
@@ -1225,9 +1205,9 @@ impl c::Model for JlvmDomainReason {
             4 => c::Fields::of(value, &["kind"]).map(|_| Self::MerkleProfile),
             5 => c::Fields::of(value, &["kind"]).map(|_| Self::TrieModeShape),
             6 => {
-                let fields = c::Fields::of(value, &["kind", "cause"])?;
-                let f0 = fields.required("cause", &c::ModelOf::<super::proofs_errors::TrieError>::NEW)?;
-                Ok(Self::TrieMode { cause: f0 })
+                let fields = c::Fields::of(value, &["kind", "reason"])?;
+                let f0 = fields.required("reason", &c::ModelOf::<super::proofs_errors::TrieKeyReason>::NEW)?;
+                Ok(Self::TrieMode { reason: f0 })
             },
             7 => {
                 let fields = c::Fields::of(value, &["kind", "max"])?;
@@ -1254,9 +1234,9 @@ impl From<JlvmPathRefusal> for JlvmDomainReason {
     }
 }
 
-impl From<super::proofs_errors::TrieError> for JlvmDomainReason {
-    fn from(cause: super::proofs_errors::TrieError) -> Self {
-        Self::TrieMode { cause }
+impl From<super::proofs_errors::TrieKeyReason> for JlvmDomainReason {
+    fn from(reason: super::proofs_errors::TrieKeyReason) -> Self {
+        Self::TrieMode { reason }
     }
 }
 

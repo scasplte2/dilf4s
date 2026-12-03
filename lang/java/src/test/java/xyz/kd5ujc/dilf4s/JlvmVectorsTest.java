@@ -16,9 +16,12 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import xyz.kd5ujc.dilf4s.error.CanonicalError;
 import xyz.kd5ujc.dilf4s.error.CryptoCause;
 import xyz.kd5ujc.dilf4s.error.JlvmError;
+import xyz.kd5ujc.dilf4s.error.NotJson;
 import xyz.kd5ujc.dilf4s.error.Preview;
+import xyz.kd5ujc.dilf4s.error.RenderError;
 
 /**
  * {@code shared/vectors/jlvm_v1.json} through the Java API: every case evaluated by {@link Jlvm#evaluate} on the
@@ -69,7 +72,7 @@ public class JlvmVectorsTest {
    * One case as the reference's harness runs it: the program, the data and the bindings read in that order (a refusal
    * there is the outcome, using no gas), the built bindings built, then the evaluation at the case's gas limit.
    */
-  private static Jlvm.Outcome run(Value.Map c) {
+  static Jlvm.Outcome run(Value.Map c) {
     final Result<Jlvm.Program, JlvmError> program = Jlvm.parse(str(c, "program"));
     final Result<Value, JlvmError> data = Jlvm.parseValue(str(c, "data"));
     final Map<String, Result<Value, JlvmError>> env = opt(c, "env").map(e -> map(e).entries().entrySet().stream()
@@ -87,14 +90,17 @@ public class JlvmVectorsTest {
     });
   }
 
-  private static Optional<Labels.Site> op(JlvmError e) {
+  private static Optional<JlvmError.Site> op(JlvmError e) {
     return switch (e) {
-      case JlvmError.Type t -> Optional.of(Labels.Site.of(t.op()));
-      case JlvmError.Arity a -> Optional.of(Labels.Site.of(a.op()));
-      case JlvmError.Arithmetic a -> Optional.of(Labels.Site.of(a.op()));
-      case JlvmError.Domain d -> Optional.of(Labels.Site.of(d.op()));
-      case JlvmError.Crypto c -> Optional.of(Labels.Site.of(c.op()));
-      default -> Optional.empty();
+      case JlvmError.Type t -> Optional.of(t.op());
+      case JlvmError.Arity a -> Optional.of(a.op());
+      case JlvmError.Arithmetic a -> Optional.of(a.op());
+      case JlvmError.Domain d -> Optional.of(d.op());
+      case JlvmError.Crypto c -> Optional.of(c.op());
+      case JlvmError.Malformed m -> Optional.empty();
+      case JlvmError.Limit l -> Optional.empty();
+      case JlvmError.OutOfGas o -> Optional.empty();
+      case JlvmError.TypeMismatch t -> Optional.empty();
     };
   }
 
@@ -128,23 +134,22 @@ public class JlvmVectorsTest {
     return new Labels.Cause(family, family.kind(text(only.getValue())));
   }
 
-  /**
-   * Why the JSON surface does not show a value, as the binding's {@code Malformed} refusal says it: the binding gives
-   * the reason only as that message, so the exact message is the reason's payload here.
-   */
+  /** Why the JSON surface does not show a value: the binding's exact typed {@code Malformed} refusal. */
   private enum SurfaceOmission {
-    NON_TERMINATING_RATIONAL("Canonical(NotJsonRepresentable(non-terminating rational))"),
-    OVER_LONG_NUMBER("Canonical(NotJsonRepresentable(over-long number))"),
-    HEX_TEXT("a value with 0x-hex text has no JSON surface form");
-
-    private final String message;
-
-    SurfaceOmission(String message) {
-      this.message = message;
-    }
+    NON_TERMINATING_RATIONAL,
+    OVER_LONG_NUMBER,
+    HEX_TEXT;
 
     JlvmError refusal() {
-      return new JlvmError.Malformed(message);
+      return new JlvmError.Malformed(switch (this) {
+        case NON_TERMINATING_RATIONAL -> notJson(NotJson.NON_TERMINATING_RATIONAL);
+        case OVER_LONG_NUMBER -> notJson(NotJson.OVER_LONG_NUMBER);
+        case HEX_TEXT -> new JlvmError.MalformedReason.HexTextSurface();
+      });
+    }
+
+    private static JlvmError.MalformedReason notJson(NotJson what) {
+      return new JlvmError.MalformedReason.Render(new RenderError.Canonical(new CanonicalError.NotJsonRepresentable(what)));
     }
   }
 
@@ -202,7 +207,7 @@ public class JlvmVectorsTest {
             Optional.of(e.error().kind()),
             name + ": the refusal"
           );
-          assertEquals(opt(expected, "op").map(x -> Labels.Site.of(text(x))), op(e.error()), name + ": the refusal's op");
+          assertEquals(opt(expected, "op").map(x -> Labels.site(text(x))), op(e.error()), name + ": the refusal's op");
           assertEquals(opt(expected, "cause").map(JlvmVectorsTest::expectedCause), cause(e.error()), name + ": the refusal's cause");
         }
       }

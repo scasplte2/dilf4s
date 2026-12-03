@@ -13,7 +13,7 @@ import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.models.codec_errors.PathSegment
-import xyz.kd5ujc.models.{jlvm_vectors => vectorModel}
+import xyz.kd5ujc.models.{jlvm_vectors => vectorModel, zk_jlvm => zkModel}
 import xyz.kd5ujc.test.{fixture, fixtureAt, unexpected}
 
 import io.circe.syntax._
@@ -155,6 +155,44 @@ object JlvmVectors {
     case vectorModel.JlvmTrieCause(kind)           => Json.obj("trie" -> kind.wire.asJson)
     case vectorModel.JlvmPoseidonCause(kind)       => Json.obj("poseidon" -> kind.wire.asJson)
     case vectorModel.JlvmPoseidonMerkleCause(kind) => Json.obj("poseidonMerkle" -> kind.wire.asJson)
+  }
+
+  /** What an SP1 statement commits of an error (zk-jlvm.md section 2): its kind, its op, its cause's family and kind. */
+  def committed(e: JlvmError): zkModel.ZkJlvmError =
+    zkModel.ZkJlvmError(
+      e.kind,
+      e.site,
+      e.cause.map {
+        case CryptoCause.Signing(x)        => zkModel.ZkJlvmSigningCause(x.kind)
+        case CryptoCause.Sigma(x)          => zkModel.ZkJlvmSigmaCause(x.kind)
+        case CryptoCause.Zk(x)             => zkModel.ZkJlvmZkCause(x.kind)
+        case CryptoCause.Groth16(x)        => zkModel.ZkJlvmGroth16Cause(x.kind)
+        case CryptoCause.Vrf(x)            => zkModel.ZkJlvmVrfCause(x.kind)
+        case CryptoCause.Hash(x)           => zkModel.ZkJlvmHashCause(x.kind)
+        case CryptoCause.Merkle(x)         => zkModel.ZkJlvmMerkleCause(x.kind)
+        case CryptoCause.Trie(x)           => zkModel.ZkJlvmTrieCause(x.kind)
+        case CryptoCause.Poseidon(x)       => zkModel.ZkJlvmPoseidonCause(x.kind)
+        case CryptoCause.PoseidonMerkle(x) => zkModel.ZkJlvmPoseidonMerkleCause(x.kind)
+      }
+    )
+
+  /** A committed error as `zk_jlvm_v1.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  def committedJson(c: zkModel.ZkJlvmError): Json =
+    Json.fromFields(
+      List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))
+    )
+
+  private def committedCause(c: zkModel.ZkJlvmCause): Json = c match {
+    case zkModel.ZkJlvmSigningCause(kind)        => Json.obj("signing" -> kind.wire.asJson)
+    case zkModel.ZkJlvmSigmaCause(kind)          => Json.obj("sigma" -> kind.wire.asJson)
+    case zkModel.ZkJlvmZkCause(kind)             => Json.obj("zk" -> kind.wire.asJson)
+    case zkModel.ZkJlvmGroth16Cause(kind)        => Json.obj("groth16" -> kind.wire.asJson)
+    case zkModel.ZkJlvmVrfCause(kind)            => Json.obj("vrf" -> kind.wire.asJson)
+    case zkModel.ZkJlvmHashCause(kind)           => Json.obj("hash" -> kind.wire.asJson)
+    case zkModel.ZkJlvmMerkleCause(kind)         => Json.obj("merkle" -> kind.wire.asJson)
+    case zkModel.ZkJlvmTrieCause(kind)           => Json.obj("trie" -> kind.wire.asJson)
+    case zkModel.ZkJlvmPoseidonCause(kind)       => Json.obj("poseidon" -> kind.wire.asJson)
+    case zkModel.ZkJlvmPoseidonMerkleCause(kind) => Json.obj("poseidonMerkle" -> kind.wire.asJson)
   }
 
   /** The arguments each aliased operation's row applies it to. */

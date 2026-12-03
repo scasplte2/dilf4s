@@ -249,17 +249,14 @@ final class Labels {
     }
   }
 
-  /** A JLVM error's site: an operation, or {@code var}. */
-  sealed interface Site permits Site.Op, Site.Var {
-    record Op(xyz.kd5ujc.models.jlvm.JlvmOp op) implements Site {}
-
-    record Var() implements Site {}
-
-    static Site of(String label) {
-      return V.find(VarSite.values(), label)
-        .<Site>map(v -> new Var())
-        .orElseGet(() -> new Op(V.kind(xyz.kd5ujc.models.jlvm.JlvmOp::fromWire, label)));
-    }
+  /** A JLVM error's site as a vector writes it, read into the binding's: an operation, or {@code var}. */
+  static xyz.kd5ujc.dilf4s.error.JlvmError.Site site(String label) {
+    return V.find(VarSite.values(), label)
+      .<xyz.kd5ujc.dilf4s.error.JlvmError.Site>map(v -> new xyz.kd5ujc.dilf4s.error.JlvmError.Site.Var())
+      .orElseGet(() -> java.util.Arrays.stream(xyz.kd5ujc.dilf4s.error.JlvmError.Op.values())
+        .filter(o -> o.wire().equals(label))
+        .findFirst()
+        .orElseThrow(() -> new V.UnknownLabel("JLVM op", label)));
   }
 
   /** The family a JLVM {@code Crypto} cause names, as the vectors write it ({@code jlvm-cause}, lower camel case). */
