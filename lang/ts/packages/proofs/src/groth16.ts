@@ -15,7 +15,7 @@
  * inputs, one scalar each. **Public data only**: the arithmetic is variable time.
  */
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { digestOf, isBytes, mint } from "@kd5ujc/dilf4s-core/internal";
+import { bytesLength, digestOf, isBytes, mint } from "@kd5ujc/dilf4s-core/internal";
 import { pippenger } from "@noble/curves/abstract/curve.js";
 import { bn254 } from "@noble/curves/bn254.js";
 
@@ -327,10 +327,14 @@ function sp1Check(points: Points, program: Measured, publicValues: unknown, fram
  */
 function verifyWith(vk: VerifyingKey, programVKey: Uint8Array, publicValues: Uint8Array, proofBytes: Uint8Array): Result<undefined, Groth16Error | TypeMismatch> {
   if (!isKey(vk)) return err(NOT_A_KEY);
-  const program = exactBytes(programVKey, WORD_BYTES);
-  if (program === undefined || !isBytes(publicValues)) return err(NOT_BYTES);
-  const framed = exactBytes(proofBytes, SP1_PROOF_BYTES);
-  return framed === undefined ? err(NOT_BYTES) : sp1Check(pointsOf(vk), program, publicValues, framed);
+  // every argument's type, then both widths, from internal lengths alone: nothing is copied before they pass
+  const [k, f] = [bytesLength(programVKey), bytesLength(proofBytes)];
+  if (k === undefined || !isBytes(publicValues) || f === undefined) return err(NOT_BYTES);
+  if (k !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, k);
+  if (f !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, f);
+  const [program, framed] = [exactBytes(programVKey, WORD_BYTES), exactBytes(proofBytes, SP1_PROOF_BYTES)];
+  // the snapshots' lengths are checked again in sp1Check
+  return program === undefined || framed === undefined ? err(NOT_BYTES) : sp1Check(pointsOf(vk), program, publicValues, framed);
 }
 
 /** {@link verifyWith} under the key {@link verifyingKey} builds, for this call alone. */

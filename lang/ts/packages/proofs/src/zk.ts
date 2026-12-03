@@ -17,7 +17,7 @@ import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
-import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, pairingIsOne, word, WORD_BYTES, wrongWidth, type G1Point, type G2Point, type ZkError } from "./bn254.js";
+import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, measured, pairingIsOne, word, WORD_BYTES, wrongWidth, type G1Point, type G2Point, type ZkError } from "./bn254.js";
 import { exactCopy, expectedAt, readArray, readPair } from "./check.js";
 
 export { G1_BYTES, G2_BYTES, WORD_BYTES, type ZkError } from "./bn254.js";
@@ -25,8 +25,13 @@ export * as groth16 from "./groth16.js";
 
 const R = bn254.fields.Fr.ORDER;
 
-/** `a + b` (EIP-196 `ECADD`): both widths before either point is decoded (zk.md section 1), then `a`, then `b`. */
+/**
+ * `a + b` (EIP-196 `ECADD`): both widths, measured before either argument is copied, then each point decoded (zk.md
+ * section 1), `a` then `b`.
+ */
 export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
+  const widths = measured([[a, G1_BYTES, "g1Point"], [b, G1_BYTES, "g1Point"]]);
+  if (!widths.ok) return widths;
   const x = exact(a, G1_BYTES, "g1Point");
   if (!x.ok) return x;
   const y = exact(b, G1_BYTES, "g1Point");
@@ -39,9 +44,11 @@ export function add(a: Uint8Array, b: Uint8Array): Result<Uint8Array, ZkError | 
 
 /**
  * `k * p` (EIP-196 `ECMUL`), for any 256-bit `k`: G1 has prime order `r`, so this is `(k mod r) * p`. Both widths are
- * checked before the point is decoded (zk.md section 1).
+ * measured before either argument is copied, and checked before the point is decoded (zk.md section 1).
  */
 export function mul(p: Uint8Array, k: Uint8Array): Result<Uint8Array, ZkError | TypeMismatch> {
+  const widths = measured([[p, G1_BYTES, "g1Point"], [k, WORD_BYTES, "scalar"]]);
+  if (!widths.ok) return widths;
   const x = exact(p, G1_BYTES, "g1Point");
   if (!x.ok) return x;
   const scalar = exact(k, WORD_BYTES, "scalar");

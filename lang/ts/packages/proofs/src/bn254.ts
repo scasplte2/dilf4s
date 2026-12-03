@@ -7,6 +7,7 @@
 import { err, ok, type Err, type models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { bn254 } from "@noble/curves/bn254.js";
 
+import { bytesLength } from "@kd5ujc/dilf4s-core/internal";
 import { exactCopy, NOT_BYTES } from "./check.js";
 
 /** Why a BN254 operation refused its input (generated from `shared/schemas/crypto-errors.cddl`). */
@@ -35,6 +36,20 @@ export type ZkCoordinate = models.cryptoErrors.ZkCoordinate;
 export const wrongWidth = (encoding: ZkEncoding, expected: number, actual: number): Err<ZkError> =>
   err({ kind: "Malformed", reason: { kind: "Width", encoding, expected, actual } });
 const invalid = (reason: models.cryptoErrors.ZkPointReason): Err<ZkError> => err({ kind: "InvalidPoint", reason });
+
+/**
+ * Fixed-width arguments measured by their internal lengths alone, nothing copied: every argument's type, then each
+ * width, in argument order (zk.md section 1). An operation copies its arguments only once they all pass.
+ */
+export function measured(args: readonly (readonly [unknown, number, ZkEncoding])[]): Result<undefined, ZkError | TypeMismatch> {
+  const lengths = args.map(([x]) => bytesLength(x));
+  if (lengths.some((n) => n === undefined)) return err(NOT_BYTES);
+  for (const [i, [, width, encoding]] of args.entries()) {
+    const n = lengths[i] ?? 0;
+    if (n !== width) return wrongWidth(encoding, width, n);
+  }
+  return ok(undefined);
+}
 
 /** `x` copied, if it is a `Uint8Array` of `width` bytes: measured first, so one of another width is never copied. */
 export function exact(x: unknown, width: number, encoding: ZkEncoding): Result<Uint8Array, ZkError | TypeMismatch> {
