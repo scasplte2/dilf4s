@@ -797,6 +797,26 @@ object MeteringSuite extends IOSuite {
     )
   }
 
+  test("min and max pay 1 per unit of the accumulator's weight for each comparison after the first, not <'s rational rate") { jlvm =>
+    // a wide rational stays the accumulator (the largest for max, the smallest for min): each operand after it adds its
+    // literal, its size charge and one comparison
+    def wide(sign: Int): CanonicalValue = get(CanonicalValue.number(Ratio.of((BigInt(2).pow(4000) + 1) * sign, BigInt(3)).fixture))
+    val (largest, smallest) = (wide(1), wide(-1))
+    val data = obj("max" -> largest, "min" -> smallest)
+    def gas(op: Op, ones: Int): Long =
+      eval(jlvm, program(s"""{"${op.wire}": [{"var": "${op.wire}"}${", 1" * ones}]}"""), data).gasUsed.value
+    def step(op: Op, acc: CanonicalValue): Long = S.literal.value + S.sized(op, Vector(CInt(1))).value + S.compared(op, acc).value
+    IO(
+      expect
+        .same(largest.weight, S.compared(Op.Max, largest).value)
+        .and(expect.same(smallest.weight, S.compared(Op.Min, smallest).value))
+        .and(expect.same(S.sized(Op.Lt, Vector(largest)).value - 14L * largest.weight, S.compared(Op.Max, largest).value))
+        .and(expect.same(step(Op.Max, largest), gas(Op.Max, 3) - gas(Op.Max, 2)))
+        .and(expect.same(step(Op.Min, smallest), gas(Op.Min, 3) - gas(Op.Min, 2)))
+        .and(expect.same(S.literal.value + S.sized(Op.Max, Vector(CInt(1))).value, gas(Op.Max, 1) - gas(Op.Max, 0)))
+    )
+  }
+
   test("a spread of a million elements is sized only as far as the gas left pays for") { jlvm =>
     val p = program("""{"max": {"var": "xs"}}""")
     val n = 1000000
@@ -805,8 +825,8 @@ object MeteringSuite extends IOSuite {
     // an empty spread pays everything but the elements; each element then pays `element`, before any is sized
     val before = eval(jlvm, p, data(0)).gasUsed.value
     val counted = before + S.element.value * n
-    // each comparison after the first pays `<`'s size charge on the accumulator
-    val whole = counted + per * n + S.sized(Op.Lt, Vector(CInt(1))).value * (n - 2)
+    // each comparison after the first pays max's own rate on the accumulator
+    val whole = counted + per * n + S.compared(Op.Max, CInt(1)).value * (n - 2)
     IO(
       expect(per > 0, s"max sizes each argument: $per")
         .and(paidAt(jlvm, p, data(n), whole, CInt(1)))
@@ -912,8 +932,8 @@ object MeteringSuite extends IOSuite {
     def data(elements: Int) = obj("xs" -> arr(Vector.fill(elements)(CInt(1))))
     val before = eval(jlvm, p, data(0)).gasUsed.value
     def counted(elements: Int) = before + S.element.value * elements
-    // each comparison after the first pays `<`'s size charge on the accumulator, once every element is sized
-    val compared = S.sized(Op.Lt, Vector(CInt(1))).value * 998
+    // each comparison after the first pays max's own rate on the accumulator, once every element is sized
+    val compared = S.compared(Op.Max, CInt(1)).value * 998
     val n = 1000000
     val million = data(n)
     def sizing(d: Config.Driver, limit: Long, over: CanonicalValue): IO[(Outcome, Long)] =

@@ -158,8 +158,8 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   "*": and(and(c(40, 10, "Weight"), 7, "RationalLimbs2"), 40, "Elements"),
   "/": and(c(340, 2, "Weight"), 9, "Limbs2"),
   "%": and(and(c(340, 2, "Weight"), 9, "Limbs2"), 8, "RationalLimbs2"),
-  min: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 35, "Elements"),
-  max: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 35, "Elements"),
+  min: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 40, "Elements"),
+  max: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 40, "Elements"),
   abs: and(c(60, 0, "None"), 2, "RationalLimbs2"),
   round: c(60, 8, "Weight"),
   round_half_up: c(140, 8, "Weight"),
@@ -167,7 +167,7 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   ceil: c(60, 8, "Weight"),
   // priced at its worst case, a 4096-bit rational result
   pow: c(20000, 0, "None"),
-  map: c(40, 15, "Elements"),
+  map: c(40, 18, "Elements"),
   filter: c(40, 15, "Elements"),
   reduce: c(40, 8, "Elements"),
   all: c(40, 8, "Elements"),
@@ -178,9 +178,9 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   merge: mergingMaps(c(210, 8, "Weight"), 12, 2),
   in: and(c(70, 1, "Weight"), 1, "Elements"),
   // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the keys'
-  // bytes); both arrays for intersect. Provisional, from the dedup campaign's fit
-  intersect: and(c(50, 310, "Elements"), 2, "Weight"),
-  unique: and(c(60, 520, "Elements"), 2, "Weight"),
+  // bytes); both arrays for intersect. Provisional: the cost per element grows with the array's size
+  intersect: and(c(50, 450, "Elements"), 2, "Weight"),
+  unique: and(c(60, 540, "Elements"), 2, "Weight"),
   slice: c(120, 7, "Elements"),
   reverse: c(55, 12, "Elements"),
   flatten: c(70, 7, "Weight"),
@@ -215,7 +215,7 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   keccak256: c(150, 1, "Weight"),
   blake2b256: c(115, 1, "Weight"),
   ed25519_verify: c(20000, 1, "Weight"),
-  ed25519_verify_strict: c(20000, 1, "Weight"),
+  ed25519_verify_strict: c(21000, 1, "Weight"),
   secp256k1_verify: c(7200, 1, "Weight"),
   bip340_verify: c(9000, 1, "Weight"),
   ecrecover: c(32500, 0, "None"),
@@ -306,6 +306,15 @@ export const perUnit = (s: GasSchedule, op: JlvmOp): number => s.costs[op].perUn
 
 /** A path parsed at run time (a computed `var` path, a `missing` key) is charged at `split`'s rate per unit of its weight. */
 export const pathText = (s: GasSchedule, path: Value): number => times(perUnit(s, "split"), amount(path.weight));
+
+/**
+ * `min`'s or `max`'s charge on its accumulator before each comparison after the first (`GasSchedule.compared`): the
+ * operation's own rate on it (1 per unit of weight), without the further rates its operands pay.
+ */
+export function compared(s: GasSchedule, op: "min" | "max", accumulator: Value): number {
+  const cost = s.costs[op];
+  return times(cost.perUnit, units(cost.unit, accumulator));
+}
 
 /** Rendering numbers as decimal text (`cat`, `join`): `rendering` per unit of `(RENDER_LIMBS + floor(bits/64))^2`. */
 export function rendered(s: GasSchedule, numbers: readonly Value[]): number {

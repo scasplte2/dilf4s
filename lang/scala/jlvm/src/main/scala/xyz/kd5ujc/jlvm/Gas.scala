@@ -130,6 +130,16 @@ final case class GasSchedule(
   def pathText(path: CanonicalValue): Gas = cost(Op.Split).perUnit * path.weight
 
   /**
+   * `min`'s or `max`'s charge on its accumulator before each comparison after the first: the operation's own rate on it
+   * (1 per unit of weight), without the further rates its operands pay. Comparing the accumulator again reads it once
+   * more; `<`'s rates on it overcharged wide rationals (jlvm.md §7, "Provisional prices").
+   */
+  def compared(op: Op, accumulator: CanonicalValue): Gas = {
+    val c = cost(op)
+    c.perUnit * GasSchedule.units(c.unit, accumulator)
+  }
+
+  /**
    * Rendering numbers as decimal text (`cat`, `join`): `rendering` per unit of `(4 + ⌊bits/64⌋)^2`, for the bits of each
    * expansion ([[Values.renderedBits]]). The conversion is quadratic in the expansion, which can be far larger than the
    * number's weight (`1/2^4095` weighs 66 and renders as 4,097 characters); [[GasSchedule.RenderLimbs]] are the fixed
@@ -279,8 +289,8 @@ object GasSchedule {
       Mul         -> c(40, 10, Weight).plus(7, RationalLimbs2).plus(40, Elements),
       Div         -> c(340, 2, Weight).plus(9, Limbs2),
       Mod         -> c(340, 2, Weight).plus(9, Limbs2).plus(8, RationalLimbs2),
-      Min         -> c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
-      Max         -> c(30, 1, Weight).plus(14, RationalWeight).plus(35, Elements),
+      Min         -> c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
+      Max         -> c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
       Abs         -> c(60).plus(2, RationalLimbs2),
       Round       -> c(60, 8, Weight),
       RoundHalfUp -> c(140, 8, Weight),
@@ -288,7 +298,7 @@ object GasSchedule {
       Ceil        -> c(60, 8, Weight),
       // priced at its worst case, a 4096-bit rational result: the result's size is not known from the arguments
       Pow    -> c(20000),
-      MapOp  -> c(40, 15, Elements),
+      MapOp  -> c(40, 18, Elements),
       Filter -> c(40, 15, Elements),
       Reduce -> c(40, 8, Elements),
       All    -> c(40, 8, Elements),
@@ -299,9 +309,10 @@ object GasSchedule {
       Merge  -> c(210, 8, Weight).mergingMaps(12, 2),
       In     -> c(70, 1, Weight).plus(1, Elements),
       // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
-      // keys' bytes); both arrays for intersect. Provisional, from the dedup campaign's fit at the 4 GiB reference heap
-      Intersect -> c(50, 310, Elements).plus(2, Weight),
-      Unique    -> c(60, 520, Elements).plus(2, Weight),
+      // keys' bytes); both arrays for intersect. Provisional: the highest JVM process at 1,048,575 integers (calibration,
+      // 2026-12-02), unique 539.6 and intersect 446 an element; the cost per element grows with the array's size
+      Intersect -> c(50, 450, Elements).plus(2, Weight),
+      Unique    -> c(60, 540, Elements).plus(2, Weight),
       Slice     -> c(120, 7, Elements),
       Reverse   -> c(55, 12, Elements),
       Flatten   -> c(70, 7, Weight),
@@ -341,8 +352,9 @@ object GasSchedule {
       // the anchor: libsecp256k1 (native, JNI) on the JVM, k256 on Rust. Ed25519 (ZIP-215) is the pure-Scala
       // edwards25519 core on the JVM, its slowest node; BLS is blst (JNI) on the JVM and zkcrypto's bls12_381 on Rust
       Ed25519Verify -> c(20000, 1, Weight),
-      // ZIP-215's check plus two encodings and two cofactor multiplications: priced as ed25519_verify until calibrated
-      Ed25519VerifyStrict -> c(20000, 1, Weight),
+      // ZIP-215's check plus two encodings and two cofactor multiplications: a ground challenge measures 20,835 gas on
+      // the JVM (calibration, 2026-12-02), where ZIP-215's stays under 20,000
+      Ed25519VerifyStrict -> c(21000, 1, Weight),
       Secp256k1Verify     -> c(7200, 1, Weight),
       Bip340Verify        -> c(9000, 1, Weight),
       Ecrecover           -> c(32500),

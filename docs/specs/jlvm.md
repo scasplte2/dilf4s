@@ -742,8 +742,9 @@ a 4096-bit rational result.
   twos is `Limit` at the 4097th bit, not a 10,000-bit product.
 - **Comparisons.** `min` and `max` fold left, keeping the first of equal operands, once every operand is read as a
   number (a non-numeric operand is `Type` before any comparison). Each comparison after the first compares the
-  accumulator again, and pays `<`'s size charge on it first (`perUnit(<) × weight` plus `<`'s `RationalWeight` rate),
-  as `<` pays for an argument. The operands are paid by the size charge.
+  accumulator again, and pays the operation's own rate on it first (`perUnit(op) × weight`, 1 per unit of the
+  accumulator's weight), without the `RationalWeight` and per-operand rates an operand pays ("Provisional prices"
+  below has the measurements). The operands are paid by the size charge.
 - **Rendering numbers** (`cat`, `join`): `rendering` per unit of `(6 + ⌊b/64⌋)^2` for each number rendered, where `b`
   bounds the bits of its decimal expansion: the numerator's bits for an integer, and `bits(p) + ⌊(7 bits(q) + 2)/3⌋`
   for a rational `p/q` (the expansion of `p/(2^a 5^c)` is `p 2^(s-a) 5^(s-c)`, `s = max(a, c)`). The conversion is
@@ -808,10 +809,12 @@ nothing for the size of the encoding a result has, so three costs a validating n
 form of maximal-width rationals costs the JVM about 7 µs a byte to decode (a gcd per rational, `canonical-encoding.md`
 §1), and a 2.1 MB form that evaluates for 10 gas takes seconds; `7e-9999` costs a fraction of a millisecond to convert
 and nothing in gas; and sharing lets a result of weight under the bound (§2) encode to 165 MB for about 3,600 gas.
-Schedule v2 adds four rates, each charged before the work it pays for, from a size known before that work:
-- **Input bytes.** `inputByte` per byte of each input as given: the program's text or canonical form and the data's
-  encoding. Charged first, from the lengths alone, before any byte is decoded or parsed. Under a schedule with these
-  rates the limit is therefore checked (`Limit`, no gas used) before the inputs are read, not after as in v1.
+Schedule v2 adds five rates, each charged before the work it pays for, from a size known before that work:
+- **Input bytes.** `programByte` per byte of the program as given (its text or canonical form), and `dataByte` per
+  byte of the data's encoding as given. A program's bytes are parsed or decoded and then compiled, which costs the JVM
+  about four times as much a byte as reading data, so each has its own rate. Charged first, from the lengths alone,
+  before any byte is decoded or parsed. Under a schedule with these rates the limit is therefore checked (`Limit`, no
+  gas used) before the inputs are read, not after as in v1.
 - **Rationals.** `inputRationalLimbs2` per unit of `(GcdLimbs + ⌊n/8⌋ + ⌊d/8⌋)^2` for each non-integer rational an
   input holds, where `n` and `d` are the encoded widths in bytes of its numerator and denominator: a bignum's (tag 2
   or 3) byte-string length, or the head argument's width (0, 1, 2, 4 or 8) for a part of major type 0 or 1, as the
@@ -833,26 +836,45 @@ The input charges are a property of the bytes read: a program read once and eval
 evaluation, as a node does that reads the program with each call. They count towards the gas used like any other
 charge; over the limit they are `OutOfGas`, and nothing past the charge is read.
 
-The rates are provisional, set from the red-team's measurements of 2026-12-01 (taken on a loaded machine, so likely
-high) pending the calibration campaign: the worst measured ns per unit on each backend over that backend's ns per gas
-(about 240 gas per µs on the JVM, 120 on Rust), at the higher backend, rounded up. `inputByte` is the JVM's worst
-ordinary decoding shape, a map of short keys (1,379 ns a byte; Rust 401); `inputRationalLimbs2` a maximal rational, 59
-ms on the JVM for 1,094,116 units (Rust 26 ms); `literalExponent` 503 `7e-9999` literals in a program, 392 ms on the
-JVM (Rust 561 ms, 14 a unit); `resultByte` a 41 MB result encoded on the JVM in 1.78 s (Rust 165 MB in 5.5 s, 4 a
-byte). Schedule v1 is unchanged: its evaluations charge none of these.
+The rates are provisional until schedule v2 activates. They come from the hosted-runner calibration campaign of
+2026-12-02: each case is the node's own work on an input or result of that kind (a program parsed or decoded and
+compiled, data parsed or decoded, a result measured and encoded), timed against the anchor as Calibration describes,
+and each rate is the highest process's gas per unit at the higher backend, rounded up. The JVM is the higher backend
+for every rate, Rust 3 to 30 times lower. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte
+(a map expression decoded, 192.6); `dataByte` a map of 46,656 short keys parsed, 48.8 a byte (decoded data at most
+46.3); `inputRationalLimbs2` 64 rationals of 4096-bit parts decoded, 2.89 a unit, under a same-length byte-string
+control's 2.98; `literalExponent` 64 `7e-9999` literals in a program, 5.62 a unit; `resultByte` 1024 chains of 250
+nested arrays encoded, 43.9 a byte. That last figure is a slow state 2 of the 24 JVM processes reached on deeply
+nested results, about 3.3 times the rest; without it the rate would be about 25 (262,144 empty maps, 24.2). Open
+before schedule v2 activates: the JVM encoder's slow layout on deeply nested results is to be investigated and
+re-measured, and `resultByte` lowered to about 25 if it is fixed. Schedule v1 is unchanged: its evaluations charge
+none of these.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
-Schedule v2, inputs and results (provisional): `inputByte` 331, `inputRationalLimbs2` 13, `literalExponent` 19, `resultByte` 11.
+Schedule v2, inputs and results (provisional): `programByte` 208, `dataByte` 49, `inputRationalLimbs2` 3, `literalExponent` 6, `resultByte` 44.
 
 <!-- io-charges: end -->
 
 **The table.** Every operation's charges in schedule v1 (the charge points above say when each is taken).
 
-**Provisional prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight) are
-the dedup campaign's fit at the 4 GiB reference heap, rounded up, and the `min`/`max` comparison, frame-search and
-`map` bound charges reuse `<`'s and `get`'s rates. They are provisional, pending a calibration campaign over these
-shapes (element count apart from key bytes and weight, frame count against map size, comparison widths).
+**Provisional prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight), `min`'s and
+`max`'s per-operand rate and accumulator charge, `map`'s per-element rate and `ed25519_verify_strict`'s base come from
+the hosted-runner calibration campaign of 2026-12-02, at the highest JVM process (the JVM is the higher backend for
+each), rounded up:
+- `unique`: 1,048,575 integers, 539.6 an element (the fit: 538 an element and 1.37 per unit of weight);
+- `intersect`: the same integers, 446 an element over both arrays;
+- `min` and `max`: a spread of 10,000 ones, 52.2 gas an operand; a 4096-bit rational accumulator against 999 smaller
+  ones, 1,436 gas a comparison, which `<`'s rates on the accumulator charged 3,935 and 1 per unit of its weight
+  charges 2,115;
+- `map`: 4000 literal bodies at 1.06 times their charge under the former 15 an element, in one process (every other
+  at most 0.74); the per-element rate also pays the running weight bound;
+- `ed25519_verify_strict`: a ground challenge, 20,835 gas.
+
+Frame search keeps `get`'s rates: every frame shape measured at most 0.24 times its charge. These prices are
+provisional until schedule v2 activates. Open before it activates: the dedup cost per element grows with the array's
+size (on the JVM about 300 at 65,536 integers, 540 at 1,048,575), and arrays of 2^21 to 2^23 integers are untested; a
+dedicated campaign at those sizes is to run, and the dedup rates are to be raised again if the trend continues.
 
 <!-- gas-table: generated from GasSchedule.V1 by GasTableGen; do not edit -->
 
@@ -880,15 +902,15 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `*` | 40 | 10 per `Weight` | plus 7 per `RationalLimbs2`; plus 40 per `Elements` |
 | `/` | 340 | 2 per `Weight` | plus 9 per `Limbs2` |
 | `%` | 340 | 2 per `Weight` | plus 9 per `Limbs2`; plus 8 per `RationalLimbs2` |
-| `min` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 35 per `Elements` |
-| `max` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 35 per `Elements` |
+| `min` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 40 per `Elements` |
+| `max` | 30 | 1 per `Weight` | plus 14 per `RationalWeight`; plus 40 per `Elements` |
 | `abs` | 60 |  | plus 2 per `RationalLimbs2` |
 | `round` | 60 | 8 per `Weight` |  |
 | `round_half_up` | 140 | 8 per `Weight` |  |
 | `floor` | 60 | 8 per `Weight` |  |
 | `ceil` | 60 | 8 per `Weight` |  |
 | `pow` | 20000 |  |  |
-| `map` | 40 | 15 per `Elements` |  |
+| `map` | 40 | 18 per `Elements` |  |
 | `filter` | 40 | 15 per `Elements` |  |
 | `reduce` | 40 | 8 per `Elements` |  |
 | `all` | 40 | 8 per `Elements` |  |
@@ -898,8 +920,8 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `count` | 45 | 2 per `Elements` |  |
 | `merge` | 210 | 8 per `Weight` | merging: 12 per level and entry, 2 per level and weight block |
 | `in` | 70 | 1 per `Weight` | plus 1 per `Elements` |
-| `intersect` | 50 | 310 per `Elements` | plus 2 per `Weight` |
-| `unique` | 60 | 520 per `Elements` | plus 2 per `Weight` |
+| `intersect` | 50 | 450 per `Elements` | plus 2 per `Weight` |
+| `unique` | 60 | 540 per `Elements` | plus 2 per `Weight` |
 | `slice` | 120 | 7 per `Elements` |  |
 | `reverse` | 55 | 12 per `Elements` |  |
 | `flatten` | 70 | 7 per `Weight` |  |
@@ -934,7 +956,7 @@ Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `keccak256` | 150 | 1 per `Weight` |  |
 | `blake2b256` | 115 | 1 per `Weight` |  |
 | `ed25519_verify` | 20000 | 1 per `Weight` |  |
-| `ed25519_verify_strict` | 20000 | 1 per `Weight` |  |
+| `ed25519_verify_strict` | 21000 | 1 per `Weight` |  |
 | `secp256k1_verify` | 7200 | 1 per `Weight` |  |
 | `bip340_verify` | 9000 | 1 per `Weight` |  |
 | `ecrecover` | 32500 |  |  |

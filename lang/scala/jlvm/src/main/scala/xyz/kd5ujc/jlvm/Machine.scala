@@ -412,9 +412,9 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
     }
 
   /**
-   * `min` or `max`, left to right, keeping the first of equal operands. Each comparison after the first pays `<`'s size
-   * charge on the accumulator before it runs: the operands were paid for by the size charge, but the accumulator is
-   * compared again at every step.
+   * `min` or `max`, left to right, keeping the first of equal operands. Each comparison after the first pays
+   * [[GasSchedule.compared]] on the accumulator before it runs: the operands were paid for by the size charge, but the
+   * accumulator is compared again at every step.
    */
   private def extremum(op: Op, rest: Vector[(Ratio, CanonicalValue)], i: Int, acc: (Ratio, CanonicalValue)): Step =
     if (i >= rest.size) Done(acc._2)
@@ -424,7 +424,7 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
         val keep = if (op == Op.Min) acc._1 <= x._1 else acc._1 >= x._1
         extremum(op, rest, i + 1, if (keep) acc else x)
       }
-      if (i == 0) next() else Charge(schedule.sized(Op.Lt, Vector(acc._2)), () => next())
+      if (i == 0) next() else Charge(schedule.compared(op, acc._2), () => next())
     }
 
   // ---- lazy forms

@@ -128,6 +128,27 @@ fn each_step_pays_for_its_accumulator() {
     assert!(gas(&o) >= S.cost(Op::Mul).per_unit * accumulators, "gas {}", gas(&o));
 }
 
+#[test]
+fn min_and_max_pay_one_per_unit_of_the_accumulators_weight_for_each_comparison_after_the_first() {
+    // a wide rational stays the accumulator (the largest for max, the smallest for min): each operand after it adds its
+    // literal, its size charge and one comparison, which pays the operation's own rate on it and not `<`'s rational rate
+    let wide = |sign: i64| {
+        Value::number(&(((BigInt::from(1) << 4000) + 1) * BigInt::from(sign)), &BigInt::from(3))
+            .unwrap_or_else(|e| panic!("{e:?}"))
+    };
+    let (largest, smallest) = (wide(1), wide(-1));
+    let data = obj(vec![("max", largest.clone()), ("min", smallest.clone())]);
+    let run =
+        |op: &str, ones: usize| gas(&eval(&format!(r#"{{"{op}": [{{"var": "{op}"}}{}]}}"#, ", 1".repeat(ones)), &data));
+    let step = |op: Op, acc: &Value| S.literal.value() + S.sized(op, [&int(1)]).value() + S.compared(op, acc).value();
+    assert_eq!(S.compared(Op::Max, &largest).value(), largest.weight());
+    assert_eq!(S.compared(Op::Min, &smallest).value(), smallest.weight());
+    assert_eq!(S.compared(Op::Max, &largest).value(), S.sized(Op::Lt, [&largest]).value() - 14 * largest.weight());
+    assert_eq!(run("max", 3) - run("max", 2), step(Op::Max, &largest));
+    assert_eq!(run("min", 3) - run("min", 2), step(Op::Min, &smallest));
+    assert_eq!(run("max", 1) - run("max", 0), S.literal.value() + S.sized(Op::Max, [&int(1)]).value());
+}
+
 // ---- 3. unique and intersect
 
 #[test]
