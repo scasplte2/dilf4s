@@ -31,6 +31,12 @@ export function expectOk<T, E>(r: Result<T, E>, what: string): T {
   return r.value;
 }
 
+/** A field a case's check requires: a case without it fails the test, naming the field. */
+export function required<T>(x: T | undefined, field: string): T {
+  if (x === undefined) throw new Error(`the case has no ${field}`);
+  return x;
+}
+
 /** The integer `n`, which a test knows is within the data model's bound (`MAX_INTEGER_BITS`). */
 export const int = (n: bigint): IntValue => expectOk(Value.int(n), "an integer within MAX_INTEGER_BITS");
 

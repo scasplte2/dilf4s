@@ -1,6 +1,7 @@
 """`merkle_v1.json`, `trie_v1.json`, `poseidon_v1.json`, `zk_v1.json` and `zk_jlvm_v1.json` through the Python API."""
 
-from typing import Final, Literal, get_args
+from enum import Enum
+from typing import Final, Literal, assert_never, get_args
 
 from dilf4s import Err, Ok, Result, Value
 from dilf4s.core import Data, Preview, TypeMismatch, cbor_decode, cbor_encode, tagged_hash, value_commitment
@@ -289,13 +290,28 @@ MERKLE_MALFORMED: Final = (
 """The `malformed` rows of `merkle_v1.json`, by name, in order."""
 
 
+class MerkleProofKind(Enum):
+    """The proof a `malformed` row of `merkle_v1.json` decodes, read from its label once: an unknown label fails."""
+
+    INCLUSION = "inclusion"
+    CONSISTENCY = "consistency"
+
+
 def test_merkle_malformed_rows() -> None:
     """Every row is refused exactly as the row records it whole, the reference's refusal (`MerkleVectors.scala`)."""
     assert tuple(c["name"] for c in MERKLE["malformed"]) == MERKLE_MALFORMED, "the malformed rows, and no other"
 
     def check(c: Json) -> Mismatch | None:
         form = value_of(c["cbor"])
-        got = InclusionProof.decode(TAGGED, form) if c["kind"] == "inclusion" else ConsistencyProof.decode(TAGGED, form)
+        kind = MerkleProofKind(c["kind"])
+        got: Ok[object] | Err[object]
+        match kind:
+            case MerkleProofKind.INCLUSION:
+                got = InclusionProof.decode(TAGGED, form)
+            case MerkleProofKind.CONSISTENCY:
+                got = ConsistencyProof.decode(TAGGED, form)
+            case _:
+                assert_never(kind)
         return differs(c["name"], "refusal", Err(wire(merkle_errors.MerkleError, c["error"])), got)
 
     assert failures(MERKLE["malformed"], check) == 12

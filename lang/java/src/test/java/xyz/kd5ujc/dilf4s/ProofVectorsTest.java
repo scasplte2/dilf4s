@@ -6,10 +6,13 @@ import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -21,6 +24,7 @@ import xyz.kd5ujc.dilf4s.error.Groth16Error;
 import xyz.kd5ujc.dilf4s.error.MerkleError;
 import xyz.kd5ujc.dilf4s.error.PoseidonMerkleError;
 import xyz.kd5ujc.dilf4s.error.SigmaError;
+import xyz.kd5ujc.dilf4s.error.StateKeyError;
 import xyz.kd5ujc.dilf4s.error.TrieError;
 import xyz.kd5ujc.dilf4s.error.VersionedTrieError;
 import xyz.kd5ujc.dilf4s.error.ZkError;
@@ -205,13 +209,30 @@ public class ProofVectorsTest {
         check.execute();
       }),
       Stream.<Executable>of(() -> assertEquals(
-        List.of(33L, 25L, 8L, 5L, 9L, 3L),
-        Stream.of("stateKeys", "namespaces", "versionKeys")
+        List.of(33L, 25L, 8L, 6L, 8L, 5L, 9L, 3L),
+        Stream.of("stateKeys", "stateKeyBytes", "namespaces", "versionKeys")
           .flatMap(section -> Stream.of((long) rows(v, section).size(), rows(v, section).stream().filter(r -> !accepted(r)).count()))
           .toList(),
-        "the rows of stateKeys, namespaces and versionKeys, and how many of each are refused")),
+        "the rows of stateKeys, stateKeyBytes, namespaces and versionKeys, and how many of each are refused")),
       rows(v, "stateKeys").stream().map(k -> (Executable) () ->
         assertEquals(ErrorWire.row(k, "outcome"), ErrorWire.outcome(VersionedTrie.stateKey(str(k, "key")), "accepted", ProofErrorWire::stateKey), str(k, "key"))),
+      // the binding takes a state key as text: the rows whose bytes are not UTF-8 are left out, by their bytes and the
+      // whole outcome each records (NotUtf8, or TooLong for 257 bytes, the length checked first); every other row's
+      // bytes are its key's text, exactly
+      Stream.<Executable>of(() -> assertEquals(
+        List.of(
+          Map.entry("ff", ErrorWire.outcome(Result.err(new StateKeyError.NotUtf8()), "accepted", ProofErrorWire::stateKey)),
+          Map.entry("eda080", ErrorWire.outcome(Result.err(new StateKeyError.NotUtf8()), "accepted", ProofErrorWire::stateKey)),
+          Map.entry("ff".repeat(257), ErrorWire.outcome(Result.err(new StateKeyError.TooLong(256)), "accepted", ProofErrorWire::stateKey))
+        ),
+        rows(v, "stateKeyBytes").stream().filter(k -> !utf8(hexAt(k, "bytes"))).map(k -> Map.entry(str(k, "bytes"), ErrorWire.row(k, "outcome"))).toList(),
+        "the stateKeyBytes rows left out, and the outcome each records")),
+      rows(v, "stateKeyBytes").stream().filter(k -> utf8(hexAt(k, "bytes"))).map(k -> (Executable) () ->
+        assertEquals(
+          ErrorWire.row(k, "outcome"),
+          ErrorWire.outcome(VersionedTrie.stateKey(new String(hexAt(k, "bytes"), StandardCharsets.UTF_8)), "accepted", ProofErrorWire::stateKey),
+          str(k, "bytes")
+        )),
       rows(v, "namespaces").stream().map(n -> (Executable) () ->
         assertEquals(
           ErrorWire.row(n, "outcome"),
@@ -228,13 +249,176 @@ public class ProofVectorsTest {
         } else {
           assertEquals(ErrorWire.row(k, "outcome"), ProofErrorWire.versionedTrie(err(decoded, str(k, "key"))), str(k, "key"));
         }
+      }),
+      // the binding names a version by a long, and has no replica: of the versionErrors rows it runs the one whose key
+      // is a long's, at width 8; the rest are left out, by name and the whole refusal each records (the versions a < b
+      // < c of a width, as the reference builds them: versionAt)
+      Stream.<Executable>of(() -> assertEquals(
+        Stream.of(8, 32, 1024).flatMap(w -> Stream.concat(
+          Stream.of(
+            Map.entry("replica: version a after c, width " + w, ProofErrorWire.versionedTrie(new VersionedTrieError.VersionNotIncreasing(versionAt(3, w), versionAt(1, w))))
+          ),
+          w == Long.BYTES ? Stream.empty() : Stream.of(
+            Map.entry("historical: version b was never committed, width " + w, ProofErrorWire.versionedTrie(new VersionedTrieError.UnknownVersion(versionAt(2, w)))),
+            Map.entry(
+              "historical precedence: a version one byte short, against another root: the version first, width " + w,
+              ProofErrorWire.versionedTrie(new VersionedTrieError.InvalidVersion(new VersionedTrieError.VersionRefusal.EncodedWidth(w, w - 1)))
+            )
+          )
+        )).toList(),
+        rows(v, "versionErrors").stream().filter(r -> !versionErrorRuns(r)).map(r -> Map.entry(str(r, "name"), ErrorWire.row(r, "outcome"))).toList(),
+        "the versionErrors rows left out, and the whole refusal each records")),
+      rows(v, "versionErrors").stream().filter(ProofVectorsTest::versionErrorRuns).map(r -> (Executable) () -> {
+        final long at = new BigInteger(str(r, "at"), 16).longValueExact();
+        final VersionedTrieError refusal = err(VersionedTrie.verifyHistoricalKey((int) num(r, "width"), SHA256, hexAt(r, "root"), cbor(str(r, "proof")), at), str(r, "name"));
+        assertEquals(ErrorWire.row(r, "outcome"), ProofErrorWire.versionedTrie(refusal), str(r, "name"));
       })
     ).flatMap(s -> s));
   }
 
-  /** Whether a row's {@code outcome} is the literal {@code accepted}, as every refusal is a map. */
+  /** Whether a row's {@code outcome} is the literal {@code accepted}: a refusal is a map, and any other text fails. */
   private static boolean accepted(Value.Map row) {
-    return get(row, "outcome") instanceof Value.Text;
+    return switch (get(row, "outcome")) {
+      case Value.Text t -> label(Labels.Accepted.values(), text(t)) == Labels.Accepted.ACCEPTED;
+      default -> false;
+    };
+  }
+
+  /** The key of version {@code first} at {@code width} bytes, as the reference builds the rows' versions: {@code first}, then {@code 0x30 + i % 0x4f} at each later byte {@code i}. */
+  private static String versionAt(int first, int width) {
+    final byte[] key = new byte[width];
+    IntStream.range(0, width).forEach(i -> key[i] = (byte) (i == 0 ? first : 0x30 + i % 0x4f));
+    return hex(key);
+  }
+
+  /** Whether {@code bytes} are UTF-8: they read as text and write back unchanged. */
+  private static boolean utf8(byte[] bytes) {
+    return Arrays.equals(bytes, new String(bytes, StandardCharsets.UTF_8).getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** Whether the binding runs a versionErrors row: a historical check at width 8, whose version key is a long's. */
+  private static boolean versionErrorRuns(Value.Map r) {
+    return switch (label(Labels.VtVersionCheck.values(), str(r, "check"))) {
+      case REPLICA -> false;
+      case HISTORICAL -> num(r, "width") == Long.BYTES;
+    };
+  }
+
+  /** The version key width of {@code refusals_v1.json}'s versioned trie: a version is a long. */
+  private static final int REFUSAL_WIDTH = Long.BYTES;
+
+  /** Why the binding runs no case of a check of {@code refusals_v1.json}. */
+  private enum Unbound {
+    /** It has no call for the check: the versioned trie's value check, chunk, delta and proof decoding, replica and commit. */
+    NO_CALL,
+    /**
+     * It verifies a Merkle proof already decoded, and answers another root {@code false}: the check reads the caller's
+     * digests before the proof, and refuses another root as {@code RootMismatch}.
+     */
+    DECODED_PROOF
+  }
+
+  private static Labels.RefusalCheck refusalCheck(Value.Map c) {
+    return label(Labels.RefusalCheck.values(), str(c, "check"));
+  }
+
+  private static Optional<Unbound> unbound(Labels.RefusalCheck check) {
+    return switch (check) {
+      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_PROOF, VT_REPLICA, VT_COMMIT -> Optional.of(Unbound.NO_CALL);
+      case MERKLE_INCLUSION, MERKLE_CONSISTENCY -> Optional.of(Unbound.DECODED_PROOF);
+      case VT_STATE, VT_HISTORICAL, TRIE_LOOKUP, POSEIDON_PROOF, MERKLE_VERIFY, TRIE_VERIFY, TRIE_PREFIX_VERIFY -> Optional.empty();
+    };
+  }
+
+  /** A case's outcome as its row writes it: {@code accepted}, or the family's whole refusal under the family's name. */
+  private static <T, E> Object refusal(Result<T, E> r, String family, Function<E, Map<String, Object>> wire) {
+    return r.fold(e -> Map.of(family, wire.apply(e)), x -> Labels.Accepted.ACCEPTED.wire());
+  }
+
+  /** A trie lookup as the check answers it: a key the proof does not cover is {@code NotCovered}. */
+  private static Result<Trie.Lookup, TrieError> covered(Trie.Lookup lookup) {
+    return switch (lookup) {
+      case Trie.Lookup.NotCovered n -> Result.err(new TrieError.NotCovered(TrieError.Query.KEY));
+      case Trie.Lookup.Present p -> Result.ok(lookup);
+      case Trie.Lookup.Absent a -> Result.ok(lookup);
+    };
+  }
+
+  /** A bound case's outcome, by its check (conformance.md section 6), each argument checked in the check's order. */
+  private static Object refusalOutcome(Labels.RefusalCheck check, Value.Map c) {
+    final Value input = built(get(c, "input"));
+    return switch (check) {
+      case VT_STATE -> refusal(
+        VersionedTrie.verifyState(REFUSAL_WIDTH, SHA256, hexAt(c, "root"), input).flatMap(s -> s.lookup(str(c, "stateKey"))),
+        "versionedTrie",
+        ProofErrorWire::versionedTrie
+      );
+      case VT_HISTORICAL -> refusal(
+        VersionedTrie.verifyHistoricalKey(REFUSAL_WIDTH, SHA256, hexAt(c, "root"), input, num(c, "at")).flatMap(s -> s.lookup(str(c, "stateKey"))),
+        "versionedTrie",
+        ProofErrorWire::versionedTrie
+      );
+      case TRIE_LOOKUP -> refusal(
+        Trie.check(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), input).flatMap(p -> p.lookup(hexAt(c, "key"))).flatMap(ProofVectorsTest::covered),
+        "trie",
+        ProofErrorWire::trie
+      );
+      case POSEIDON_PROOF -> refusal(Poseidon.decode(input), "poseidonMerkle", ProofErrorWire::poseidonMerkle);
+      case MERKLE_VERIFY -> refusal(Merkle.verifyLeaf(SHA256, hexAt(c, "root"), num(c, "size"), built(get(c, "claim")), input), "merkle", ProofErrorWire::merkle);
+      case TRIE_VERIFY -> refusal(
+        Trie.verify(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "key"), opt(c, "claim").map(V::built), input),
+        "trie",
+        ProofErrorWire::trie
+      );
+      case TRIE_PREFIX_VERIFY -> {
+        final List<Map.Entry<byte[], Value>> entries = rows(c, "entries").stream().map(e -> Map.entry(hexAt(e, "key"), built(get(e, "value")))).toList();
+        yield refusal(Trie.verifyPrefix(SHA256, mode(map(get(c, "mode"))), hexAt(c, "root"), hexAt(c, "prefix"), entries, input), "trie", ProofErrorWire::trie);
+      }
+      case VT_VALUE, VT_CHUNK, VT_DELTA, VT_PROOF, VT_REPLICA, VT_COMMIT, MERKLE_INCLUSION, MERKLE_CONSISTENCY ->
+        throw new MisplacedLabel("the refusal cases the binding calls", check);
+    };
+  }
+
+  /**
+   * {@code refusals_v1.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
+   * it has no call for, or verifies another way ({@link Unbound}), are left out, counted by check.
+   */
+  @Test
+  void refusals() throws IOException {
+    final List<Value.Map> cases = rows(file("refusals_v1.json"), "cases");
+    final List<Value.Map> bound = cases.stream().filter(c -> unbound(refusalCheck(c)).isEmpty()).toList();
+    assertAll(Stream.concat(
+      Stream.<Executable>of(
+        () -> assertEquals(
+          Map.ofEntries(
+            Map.entry(Labels.RefusalCheck.VT_VALUE, 6L),
+            Map.entry(Labels.RefusalCheck.VT_CHUNK, 4L),
+            Map.entry(Labels.RefusalCheck.VT_DELTA, 7L),
+            Map.entry(Labels.RefusalCheck.VT_PROOF, 8L),
+            Map.entry(Labels.RefusalCheck.VT_STATE, 4L),
+            Map.entry(Labels.RefusalCheck.VT_HISTORICAL, 1L),
+            Map.entry(Labels.RefusalCheck.VT_REPLICA, 2L),
+            Map.entry(Labels.RefusalCheck.VT_COMMIT, 2L),
+            Map.entry(Labels.RefusalCheck.MERKLE_INCLUSION, 9L),
+            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 5L),
+            Map.entry(Labels.RefusalCheck.TRIE_LOOKUP, 8L),
+            Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 4L),
+            Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 5L),
+            Map.entry(Labels.RefusalCheck.TRIE_VERIFY, 10L),
+            Map.entry(Labels.RefusalCheck.TRIE_PREFIX_VERIFY, 5L)
+          ),
+          cases.stream().collect(Collectors.groupingBy(ProofVectorsTest::refusalCheck, Collectors.counting())),
+          "the cases of each check"
+        ),
+        () -> assertEquals(
+          Map.of(Unbound.NO_CALL, 29L, Unbound.DECODED_PROOF, 14L),
+          cases.stream().flatMap(c -> unbound(refusalCheck(c)).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
+          "the cases left out, by why"
+        ),
+        () -> assertEquals(37, bound.size(), "the cases the binding calls")
+      ),
+      bound.stream().map(c -> (Executable) () -> assertEquals(ErrorWire.row(c, "outcome"), refusalOutcome(refusalCheck(c), c), str(c, "name")))
+    ));
   }
 
   @Test

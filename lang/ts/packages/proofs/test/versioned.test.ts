@@ -4,7 +4,7 @@ import { cbor, describeSchemaReason, models, Preview, Value, type TypeMismatch }
 
 import { trie, versioned } from "../src/index.js";
 import { VERSIONED } from "../src/versioned-internal.js";
-import { argMismatch, bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf, snapshotBudget } from "./vectors.js";
+import { argMismatch, bytes, bytesValue, expectErr, expectOk, int, loadVectors, required, valueOf, hexOf, snapshotBudget } from "./vectors.js";
 
 const vectors = loadVectors("versioned_trie_v1.json", models.versionedTrieVectors.VersionedTrieVectors);
 const versionKey = expectOk(versioned.VersionKey.unsignedLong(Number(vectors.width)), "version key");
@@ -499,20 +499,24 @@ describe("refusals name a number by its size", () => {
  */
 function versionError<V>(key: versioned.VersionKey<V>, c: models.versionedTrieVectors.VtVersionErrorCase, at: (hex: string) => V): versioned.VersionedRefusal | "accepted" {
   const p = expectOk(versioned.VersionedTrie.of("SHA-256", key), "profile");
-  if (c.check === "replica") {
-    let replica = expectOk(versioned.Replica.empty(p), "Replica.empty");
-    for (const d of c.deltas ?? []) {
-      const delta = p.decodeDelta(valueOf(d));
-      if (!delta.ok) return delta.error;
-      const next = replica.applyDelta(delta.value);
-      if (!next.ok) return next.error;
-      replica = next.value;
+  switch (c.check) {
+    case "replica": {
+      let replica = expectOk(versioned.Replica.empty(p), "Replica.empty");
+      for (const d of required(c.deltas, "deltas")) {
+        const delta = p.decodeDelta(valueOf(d));
+        if (!delta.ok) return delta.error;
+        const next = replica.applyDelta(delta.value);
+        if (!next.ok) return next.error;
+        replica = next.value;
+      }
+      return "accepted";
     }
-    return "accepted";
+    case "historical": {
+      const proof = expectOk(p.decodeProof(valueOf(required(c.proof, "proof"))), "proof");
+      const s = p.verifyHistoricalKey(bytes(required(c.root, "root")), proof, at(required(c.at, "at")));
+      return s.ok ? "accepted" : s.error;
+    }
   }
-  const proof = expectOk(p.decodeProof(valueOf(c.proof ?? "")), "proof");
-  const s = p.verifyHistoricalKey(bytes(c.root ?? ""), proof, at(c.at ?? ""));
-  return s.ok ? "accepted" : s.error;
 }
 
 /** The vectors' version `first` at `width` bytes: `first`, then bytes 0x30 + i mod 79 (printable ASCII, cycling). */
@@ -563,9 +567,9 @@ describe("versioned_trie_v1.json versionErrors: a refusal names versions by thei
       const p = expectOk(versioned.VersionedTrie.of("SHA-256", expectOk(versioned.VersionKey.bytes(w), "bytes key")), "profile");
       const row = rows.find((c) => c.check === "historical" && c.width === BigInt(w) && c.outcome.kind === "UnknownVersion");
       if (row === undefined) throw new Error(`a historical row at width ${w.toString()}`);
-      const proof = expectOk(p.decodeProof(valueOf(row.proof ?? "")), "proof");
+      const proof = expectOk(p.decodeProof(valueOf(required(row.proof, "proof"))), "proof");
       const other = p.hashing.empty;
-      const at = bytes(row.at ?? "");
+      const at = bytes(required(row.at, "at"));
       const [short, long] = [new Uint8Array(w - 1), new Uint8Array(w + 1)];
       const width = (actual: number): versioned.VersionedTrieError => ({ kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: w, actual } });
       expect(expectErr(p.verifyVersion(other, proof, short), "verifyVersion"), `${w.toString()}: verifyVersion`).toEqual(width(w - 1));
