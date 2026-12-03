@@ -426,6 +426,38 @@ describe("the versioned trie refuses an argument of the wrong type as TypeMismat
     );
     expect(unread.root(head)).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" } } });
     expect(reasonReads, "the key's own reason is never read").toBe(0);
+    // a key delegating to one of the package's own keys has that key's typed refusal handed on: the exact frozen object
+    const inner = expectOk(versioned.VersionKey.bytes(8), "bytes key");
+    let given: unknown;
+    const delegating = expectOk(
+      versioned.VersionedTrie.of<Uint8Array>("SHA-256", {
+        width: 8,
+        encode: (v) => {
+          const r = inner.encode(v);
+          given = r.ok ? undefined : r.error;
+          return r;
+        },
+        decode: (b) => inner.decode(b),
+      }),
+      "profile",
+    );
+    const fiveBytes = delegating.versionKey.encode(new Uint8Array(5));
+    expect(fiveBytes, "the bytes key's refusal").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 5 } } });
+    expect(fiveBytes.ok ? undefined : fiveBytes.error, "that exact object").toBe(given);
+    expect(Object.isFrozen(given) && Object.isFrozen((given as { readonly reason: object }).reason), "frozen, reason and all").toBe(true);
+    const bytesHead = { version: new Uint8Array(9), stateRoot: new Uint8Array(32), historyRoot: new Uint8Array(32) };
+    expect(delegating.root(bytesHead), "through a verifier").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 9 } } });
+    const longDelegating = expectOk(
+      versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: (v) => versioned.VersionKey.long.encode(v), decode: (b) => versioned.VersionKey.long.decode(b) }),
+      "profile",
+    );
+    expect(longDelegating.root({ ...head, version: -1n }), "the Long key's range").toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "ValueRange", negative: true, bits: 1, maximum: LONG_MAX } } });
+    // an object of the same shape the caller built is never handed on: the key's own refusal, unread
+    const foreign = { kind: "InvalidVersion", reason: { kind: "EncodedWidth", expected: 8, actual: 5 } };
+    const mimicking = expectOk(versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: () => bad({ ok: false, error: foreign }), decode: (b) => versioned.VersionKey.long.decode(b) }), "profile");
+    const mimicked = mimicking.root(head);
+    expect(mimicked).toEqual({ ok: false, error: { kind: "InvalidVersion", reason: { kind: "CallerKey" } } });
+    expect(mimicked.ok ? undefined : mimicked.error, "never the caller's object").not.toBe(foreign);
     // a well-behaved custom key gives what VersionKey.long gives
     const custom = expectOk(
       versioned.VersionedTrie.of<bigint>("SHA-256", { width: 8, encode: (v) => versioned.VersionKey.long.encode(v), decode: (b) => versioned.VersionKey.long.decode(b) }),
@@ -1365,7 +1397,7 @@ describe("an oversized digest is a type of its own: never hashed, compared or re
 
   it("verifyVersions, verifyVersion and verifyAsOf never take a 100-byte root for the committed one", () => {
     const proof = bad({ head, top, history });
-    expect(vt.verifyVersions(topRoot, proof, 0n, null, bad([[5n, long]])), "verifyVersions: never true").toEqual({ ok: true, value: false });
+    expect(expectErr(vt.verifyVersions(topRoot, proof, 0n, null, bad([[5n, long]])), "verifyVersions: refused, never true")).toEqual(vtWidth("stateRoot", 100));
     const at = bad({ head, top, history, at: { version: 5n, stateRoot: long } });
     expect(expectErr(vt.verifyVersion(topRoot, at, 5n), "verifyVersion: never a root")).toEqual(vtWidth("stateRoot", 100));
     expect(expectErr(vt.verifyAsOf(topRoot, at, 5n), "verifyAsOf: never an answer")).toEqual({ kind: "Malformed", reason: { kind: "WrongAsOfHistory", target: "0000000000000005" } });

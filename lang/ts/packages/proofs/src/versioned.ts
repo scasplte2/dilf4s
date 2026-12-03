@@ -269,8 +269,25 @@ export interface VersionKey<V> {
 
 type VersionRefusal = models.proofsErrors.VersionRefusal;
 const invalidVersion = (reason: VersionRefusal): Result<never, VersionedTrieError> => err({ kind: "InvalidVersion", reason });
+
+/**
+ * The refusals this module's own version keys create, each frozen, by its identity: a caller's key that delegates to one
+ * of this module's and returns its refusal has that exact object handed on ({@link keyResult}). An object the caller
+ * built is never handed on, whatever it holds.
+ */
+const KEY_REFUSALS = new WeakMap<object, VersionedTrieError>();
+
+/** A refusal of one of this module's version keys: frozen, and recorded as the module's own. */
+function keyRefusal(reason: VersionRefusal): Result<never, VersionedTrieError> {
+  const error: VersionedTrieError = { kind: "InvalidVersion", reason };
+  Object.freeze(reason);
+  Object.freeze(error);
+  KEY_REFUSALS.set(error, error);
+  return err(error);
+}
+
 /** A key of `actual` bytes where the version key's are `width`. */
-const encodedWidth = (width: number, actual: number): Result<never, VersionedTrieError> => invalidVersion({ kind: "EncodedWidth", expected: width, actual });
+const encodedWidth = (width: number, actual: number): Result<never, VersionedTrieError> => keyRefusal({ kind: "EncodedWidth", expected: width, actual });
 
 /** The version keys this module made: their results need no check. */
 const OWN_KEYS = new WeakSet();
@@ -282,7 +299,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
     width,
     encode: (v: bigint): C<Uint8Array> => {
       if (typeof (v as unknown) !== "bigint") return err(NOT_A_BIGINT);
-      if (v < 0n || v > max) return invalidVersion({ kind: "ValueRange", negative: v < 0n, bits: bitsOf(v < 0n ? -v : v), maximum: max });
+      if (v < 0n || v > max) return keyRefusal({ kind: "ValueRange", negative: v < 0n, bits: bitsOf(v < 0n ? -v : v), maximum: max });
       const out = new Uint8Array(width);
       let x = v;
       for (let i = width - 1; i >= 0; i--) {
@@ -299,7 +316,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
       if (typeof b === "number" || got !== width) return encodedWidth(width, got);
       let v = 0n;
       for (const x of b) v = (v << 8n) | BigInt(x);
-      return v <= max ? ok(v) : invalidVersion({ kind: "EncodedRange", bits: bitsOf(v), maximum: max });
+      return v <= max ? ok(v) : keyRefusal({ kind: "EncodedRange", bits: bitsOf(v), maximum: max });
     },
   });
   OWN_KEYS.add(key);
@@ -360,11 +377,15 @@ function keyResult<T>(r: unknown, value: (v: unknown) => T | undefined): C<T> {
     return v === undefined ? err(bad) : ok(v);
   }
   if (isOk !== false) return err(bad);
-  // the caller's error is never handed on as it is: its kind is read once, and a TypeMismatch's reason, into a refusal of
-  // this module's; any other refusal is the key's own (CallerKey), whose reason is neither read nor kept
+  // a refusal one of this module's own keys created (a caller's key delegating to it) is handed on as it is: that exact
+  // frozen object, found by its identity, so no property of it is read. An object the caller built is never handed on:
+  // its kind is read once, and a TypeMismatch's reason, into a refusal of this module's; any other refusal is the key's
+  // own (CallerKey), whose reason is neither read nor kept
   const e: unknown = readGuarded(r, "error");
   // asked once: the kind's getter may revoke the error, whose reason is then REVOKED, never taken for absent
   const isError = isObject(e);
+  const own = isError ? KEY_REFUSALS.get(e) : undefined;
+  if (own !== undefined) return err(own);
   const kind: unknown = isError ? readGuarded(e, "kind") : undefined;
   if (e === REVOKED || kind === REVOKED) return err(bad);
   const reason: unknown = isError && kind === "TypeMismatch" ? readGuarded(e, "reason") : undefined;
@@ -1229,7 +1250,7 @@ export class VersionedTrie<V> {
     if (!uk.ok) return uk;
     // each claim's version encoded as soon as it is read, before its root or a later claim is read (their getters, or
     // the proof's, may change a version object read before), and its root copied: only these bytes are compared
-    const claims = readArray(claimed, "an array of [version, Uint8Array] claims", (e, i): C<trie.TrieEntry | null> => {
+    const claims = readArray(claimed, "an array of [version, Uint8Array] claims", (e, i): C<{ readonly key: Uint8Array; readonly root: Uint8Array }> => {
       const bad = err(expectedAt("a [version, Uint8Array] array", i));
       const pair = readPair(e);
       if (pair === undefined) return bad;
@@ -1237,15 +1258,13 @@ export class VersionedTrie<V> {
       if (version === REVOKED) return bad;
       const k = this.versionKey.encode(version as V);
       if (!k.ok) return k;
-      // hashed only if it is a digest of the profile's size: any other claim of a root matches no listing
+      // a claimed state root is a digest argument: of another width it is malformed, refused as it is read, before the
+      // proof (conformance.md section 5, stage 1), never a listing that merely does not match
       const s = digestField(readGuarded(pair, 1), this.hashing.size);
       if (s === undefined) return bad;
-      return ok(isSized(s, this.hashing.size) ? { key: k.value, valueHash: this.#bytesHash(s) } : null);
+      return isSized(s, this.hashing.size) ? ok({ key: k.value, root: s }) : invalidDigest(this.hashing, "stateRoot", s.length);
     });
     if (!claims.ok) return claims;
-    const sizedClaims = claims.value.filter((c): c is trie.TrieEntry => c !== null);
-    // a claim whose root is not a digest of the profile's size is never the listing (decided after the proof's checks)
-    const unmatched = sizedClaims.length !== claims.value.length;
     const p = proofArg<V>(proof, this);
     if (!p.ok) return p;
     const bound = this.#bind(r, p.value);
@@ -1254,7 +1273,13 @@ export class VersionedTrie<V> {
     if (!hist.ok) return hist;
     const listing = TRIE.range(hist.value, fk, uk.value);
     if (listing.kind === "notCovered") return notCovered(uk.value === undefined ? { kind: "Versions", from: versionHex(fk) } : { kind: "Versions", from: versionHex(fk), until: versionHex(uk.value) });
-    return ok(!unmatched && sameEntries(listing.entries, sizedClaims));
+    // the claimed roots are hashed only now, the proof bound and the range covered, each as it is compared
+    const entries = listing.entries;
+    const claimsOf = claims.value;
+    return ok(entries.length === claimsOf.length && entries.every((x, i) => {
+      const c = claimsOf[i];
+      return c !== undefined && bytesEqual(x.key, c.key) && bytesEqual(x.valueHash, this.#bytesHash(c.root));
+    }));
   }
 
   /**

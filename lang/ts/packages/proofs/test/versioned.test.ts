@@ -370,7 +370,12 @@ describe("snapshots and replicas", () => {
 
   it("restoring checks the roots against the trusted head", () => {
     const snapshot = { head: finalHead, entries: [] as const, history: [[finalHead.version, finalHead.stateRoot] as const] };
-    expect(expectErr(versioned.Replica.fromSnapshot(vt, finalHead, snapshot, snapshotBudget), "dropped entries")).toMatchObject({ kind: "RootMismatch", component: "state" });
+    expect(expectErr(versioned.Replica.fromSnapshot(vt, finalHead, snapshot, snapshotBudget), "dropped entries")).toStrictEqual({
+      kind: "RootMismatch",
+      component: "state",
+      expected: { kind: "Digest", hex: hexOf(finalHead.stateRoot) },
+      computed: hexOf(vt.hashing.empty),
+    });
   });
 
   it("a replica owns its roots: mutating what goes in or comes out leaves it intact", () => {
@@ -396,12 +401,43 @@ describe("snapshots and replicas", () => {
     const [d1, d2] = deltas;
     if (d1 === undefined || d2 === undefined) throw new Error("two deltas");
     const empty = expectOk(versioned.Replica.empty(vt), "Replica.empty");
-    expect(expectErr(empty.applyDelta(d2), "gap")).toMatchObject({ kind: "RootMismatch", component: "parent" });
+    const rootHex = (h: versioned.Head<bigint>): string => hexOf(expectOk(vt.root(h), "a head's root"));
+    // the replica's root and the delta's claimed parent's, each absent for none: strictly, so an absent one is no key
+    expect(expectErr(empty.applyDelta(d2), "gap"), "an empty replica, a delta with a parent").toStrictEqual({ kind: "RootMismatch", component: "parent", computed: rootHex(d2.parent ?? finalHead) });
     const one = expectOk(empty.applyDelta(d1), "first");
-    expect(expectErr(one.applyDelta(d1), "replay")).toMatchObject({ kind: "RootMismatch", component: "parent" });
+    expect(expectErr(one.applyDelta(d1), "replay"), "a replica with a head, a delta with no parent").toStrictEqual({ kind: "RootMismatch", component: "parent", expected: { kind: "Digest", hex: rootHex(d1.head) } });
+    const otherParent = { ...d1.head, stateRoot: vt.hashing.empty };
+    expect(expectErr(one.applyDelta({ ...d2, parent: otherParent }), "another parent"), "both roots").toStrictEqual({
+      kind: "RootMismatch",
+      component: "parent",
+      expected: { kind: "Digest", hex: rootHex(d1.head) },
+      computed: rootHex(otherParent),
+    });
     expect(expectErr(one.applyDelta({ ...d2, head: { ...d2.head, version: 1n } }), "not increasing")).toEqual({ kind: "VersionNotIncreasing", head: vhex(1n), next: vhex(1n) });
-    expect(expectErr(one.applyDelta({ ...d2, upserts: d2.upserts.slice(1) }), "dropped write")).toMatchObject({ kind: "RootMismatch", component: "state" });
-    expect(expectErr(one.applyDelta({ ...d2, head: { ...d2.head, historyRoot: vt.hashing.empty } }), "forged history")).toMatchObject({ kind: "RootMismatch", component: "history" });
+    // the state the replica computes without the dropped write: its entries after d1, d2's removes, the other upserts
+    const after = new Map(one.entries().map(([k, v]) => [k.value, v] as const));
+    for (const k of d2.removes) after.delete(k.value);
+    for (const [k, v] of d2.upserts.slice(1)) after.set(k.value, v);
+    const droppedRoot = expectOk(trie.trieRoot(vt.hashing, vt.stateMode, [...after].map(([k, v]) => [key(k).bytes(), expectOk(vt.valueHash(v), "value hash")] as const)), "state root");
+    expect(expectErr(one.applyDelta({ ...d2, upserts: d2.upserts.slice(1) }), "dropped write")).toStrictEqual({
+      kind: "RootMismatch",
+      component: "state",
+      expected: { kind: "Digest", hex: hexOf(d2.head.stateRoot) },
+      computed: hexOf(droppedRoot),
+    });
+    expect(expectErr(one.applyDelta({ ...d2, head: { ...d2.head, historyRoot: vt.hashing.empty } }), "forged history")).toStrictEqual({
+      kind: "RootMismatch",
+      component: "history",
+      expected: { kind: "Digest", hex: hexOf(vt.hashing.empty) },
+      computed: hexOf(d2.head.historyRoot),
+    });
+    // a claimed root of another width is named by its width, never hex-encoded
+    expect(expectErr(one.applyDelta({ ...d2, head: { ...d2.head, historyRoot: new Uint8Array(33) } }), "a 33-byte history root"), "by its width").toStrictEqual({
+      kind: "RootMismatch",
+      component: "history",
+      expected: { kind: "Width", bytes: 33 },
+      computed: hexOf(d2.head.historyRoot),
+    });
     const k = key("fiber/1");
     expect(expectErr(one.applyDelta({ ...d2, upserts: [[k, int(1n)]], removes: [k] }), "both")).toEqual(malformed({ kind: "WriteRemoveOverlap" }));
     expect(expectErr(one.applyDelta({ ...d2, upserts: [[k, int(1n)], [k, int(2n)]] }), "twice")).toEqual(malformed({ kind: "DuplicateWrite" }));
@@ -528,6 +564,14 @@ describe("versioned_trie_v1.json versionErrors: a refusal names versions by thei
       const mismatch = { kind: "RootMismatch", component: "root", expected: { kind: "Digest", hex: hexOf(other) }, computed: row.root };
       expect(expectErr(p.verifyVersions(other, proof, at, null, []), "the binding"), `${w.toString()}: verifyVersions binds`).toEqual(mismatch);
       expect(expectErr(p.verifyAsOf(other, proof, at), "the binding"), `${w.toString()}: verifyAsOf binds`).toEqual(mismatch);
+      // a claimed state root is a digest argument: of another width it is malformed, refused before the proof is bound,
+      // never a listing that does not match
+      const rootWidth = (actual: number): versioned.VersionedTrieError => ({
+        kind: "Malformed",
+        reason: { kind: "InvalidDigest", subject: "stateRoot", error: { kind: "InvalidLength", algorithm: "SHA-256", expected: 32, actual } },
+      });
+      expect(expectErr(p.verifyVersions(other, proof, at, null, [[at, new Uint8Array(31)]]), "a 31-byte claimed root"), `${w.toString()}: a short claimed root`).toEqual(rootWidth(31));
+      expect(expectErr(p.verifyVersions(other, proof, at, null, [[at, new Uint8Array(33)]]), "a 33-byte claimed root"), `${w.toString()}: a long claimed root`).toEqual(rootWidth(33));
     }
   });
 

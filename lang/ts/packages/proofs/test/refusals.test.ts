@@ -33,30 +33,31 @@ function built(b: models.refusalVectors.BuiltValue): Value {
   }, valueOf(b.leaf));
 }
 
-/** A check's refusal, whole and typed, by the family its check belongs to (a `TypeMismatch` is no family's). */
+/** A check's refusal, whole and typed, by the family its check belongs to. */
 type Refused =
-  | { readonly family: "versionedTrie"; readonly error: versioned.VersionedRefusal }
-  | { readonly family: "merkle"; readonly error: merkle.MerkleError | TypeMismatch }
-  | { readonly family: "trie"; readonly error: trie.TrieError | TypeMismatch }
-  | { readonly family: "poseidonMerkle"; readonly error: poseidon.PoseidonMerkleError | TypeMismatch };
+  | { readonly kind: "refused"; readonly family: "versionedTrie"; readonly error: versioned.VersionedTrieError }
+  | { readonly kind: "refused"; readonly family: "merkle"; readonly error: merkle.MerkleError }
+  | { readonly kind: "refused"; readonly family: "trie"; readonly error: trie.TrieError }
+  | { readonly kind: "refused"; readonly family: "poseidonMerkle"; readonly error: poseidon.PoseidonMerkleError };
 
-/** A case's result: accepted, or its first refusal. */
-type Ran = "accepted" | Refused;
+/**
+ * A case's result: accepted, its first refusal, or an argument refused as of the wrong type (a `TypeMismatch`, kept
+ * whole), which is no family's and which no row holds.
+ */
+type Ran = { readonly kind: "accepted" } | Refused | { readonly kind: "unexpected"; readonly error: TypeMismatch };
+
+const ACCEPTED: Ran = Object.freeze({ kind: "accepted" });
+const unexpected = (error: TypeMismatch): Ran => ({ kind: "unexpected", error });
 
 type Checked<E> = { readonly ok: true } | { readonly ok: false; readonly error: E };
-const vtRan = (r: Checked<versioned.VersionedRefusal>): Ran => (r.ok ? "accepted" : { family: "versionedTrie", error: r.error });
-const merkleRan = (r: Checked<merkle.MerkleError | TypeMismatch>): Ran => (r.ok ? "accepted" : { family: "merkle", error: r.error });
-const trieRan = (r: Checked<trie.TrieError | TypeMismatch>): Ran => (r.ok ? "accepted" : { family: "trie", error: r.error });
-
-/** An outcome as the vectors record it. */
-const accepted: Outcome = "accepted";
-
-/** A refusal of no family the vectors know (a `TypeMismatch`): equal to no row, so the case fails and shows it. */
-const unexpected = (e: TypeMismatch): Outcome => ({ unexpected: e.reason }) as unknown as Outcome;
+const vtRan = (r: Checked<versioned.VersionedRefusal>): Ran => (r.ok ? ACCEPTED : r.error.kind === "TypeMismatch" ? unexpected(r.error) : { kind: "refused", family: "versionedTrie", error: r.error });
+const merkleRan = (r: Checked<merkle.MerkleError | TypeMismatch>): Ran => (r.ok ? ACCEPTED : r.error.kind === "TypeMismatch" ? unexpected(r.error) : { kind: "refused", family: "merkle", error: r.error });
+const trieRan = (r: Checked<trie.TrieError | TypeMismatch>): Ran => (r.ok ? ACCEPTED : r.error.kind === "TypeMismatch" ? unexpected(r.error) : { kind: "refused", family: "trie", error: r.error });
+const poseidonRan = (r: Checked<poseidon.PoseidonMerkleError | TypeMismatch>): Ran =>
+  r.ok ? ACCEPTED : r.error.kind === "TypeMismatch" ? unexpected(r.error) : { kind: "refused", family: "poseidonMerkle", error: r.error };
 
 /** A versioned-trie refusal as the vectors record it: its kind, the kind it wraps, and its normative fields. */
-function versionedOutcome(e: versioned.VersionedRefusal): Outcome {
-  if (e.kind === "TypeMismatch") return unexpected(e);
+function versionedOutcome(e: versioned.VersionedTrieError): Outcome {
   const segment = e.kind === "Key" && (e.error.kind === "InvalidSegment" || e.error.kind === "SegmentTooLong") ? BigInt(e.error.segment) : undefined;
   const cause = e.kind === "Trie" ? { trie: e.error.kind } : e.kind === "Key" ? { stateKey: e.error.kind, segment } : undefined;
   const limit = e.kind === "TooLarge" || e.kind === "TooDeep" ? BigInt(e.limit) : undefined;
@@ -65,18 +66,32 @@ function versionedOutcome(e: versioned.VersionedRefusal): Outcome {
   return { versionedTrie: e.kind, cause, limit, depth, component };
 }
 
-/** A case's result as the vectors record it. */
-function outcomeOf(r: Ran): Outcome {
-  if (r === "accepted") return accepted;
+/** A refusal as the vectors record it: its family's kind and the normative fields. */
+function refusalOutcome(r: Refused): Outcome {
   switch (r.family) {
     case "versionedTrie":
       return versionedOutcome(r.error);
     case "merkle":
-      return r.error.kind === "TypeMismatch" ? unexpected(r.error) : { merkle: r.error.kind, limit: r.error.kind === "TooLarge" ? BigInt(r.error.limit) : undefined };
+      return { merkle: r.error.kind, limit: r.error.kind === "TooLarge" ? BigInt(r.error.limit) : undefined };
     case "trie":
-      return r.error.kind === "TypeMismatch" ? unexpected(r.error) : { trie: r.error.kind, limit: r.error.kind === "TooLarge" ? BigInt(r.error.limit) : undefined };
+      return { trie: r.error.kind, limit: r.error.kind === "TooLarge" ? BigInt(r.error.limit) : undefined };
     case "poseidonMerkle":
-      return r.error.kind === "TypeMismatch" ? unexpected(r.error) : { poseidonMerkle: r.error.kind, depth: r.error.kind === "Position" ? BigInt(r.error.depth) : undefined };
+      return { poseidonMerkle: r.error.kind, depth: r.error.kind === "Position" ? BigInt(r.error.depth) : undefined };
+  }
+}
+
+/**
+ * A case's result as the corpus records it, for the comparison alone: "accepted", or the refusal's projection. A
+ * `TypeMismatch` stays whole, which equals no outcome, so the case fails and shows it.
+ */
+function outcomeOf(r: Ran): Outcome | TypeMismatch {
+  switch (r.kind) {
+    case "accepted":
+      return "accepted";
+    case "refused":
+      return refusalOutcome(r);
+    case "unexpected":
+      return r.error;
   }
 }
 
@@ -92,7 +107,7 @@ type DigestRefusal = Extract<ReturnType<typeof digestFromBytes>, { readonly ok: 
  * A caller's digest as the SDK takes it, parsed before the proof is decoded (cheap checks first, conformance.md section
  * 5): `undefined` when it is a SHA-256 digest, else its family's malformed refusal naming it, `refused`.
  */
-function unparsed(digest: Uint8Array, refused: (e: DigestRefusal) => Refused): Refused | undefined {
+function unparsed(digest: Uint8Array, refused: (e: DigestRefusal) => Ran): Ran | undefined {
   const d = digestFromBytes("SHA-256", digest);
   return d.ok ? undefined : refused(d.error);
 }
@@ -100,11 +115,14 @@ function unparsed(digest: Uint8Array, refused: (e: DigestRefusal) => Refused): R
 type MerkleSubject = models.proofsErrors.MerkleDigestSubject;
 const merkleDigest =
   (subject: MerkleSubject) =>
-  (e: DigestRefusal): Refused => ({ family: "merkle", error: e.kind === "TypeMismatch" ? e : { kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: e } } });
-const trieRoot = (e: DigestRefusal): Refused => ({ family: "trie", error: e.kind === "TypeMismatch" ? e : { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error: e } } });
-const vtRoot = (e: DigestRefusal): Refused => ({ family: "versionedTrie", error: e.kind === "TypeMismatch" ? e : { kind: "Malformed", reason: { kind: "InvalidDigest", subject: "root", error: e } } });
+  (e: DigestRefusal): Ran =>
+    e.kind === "TypeMismatch" ? unexpected(e) : { kind: "refused", family: "merkle", error: { kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: e } } };
+const trieRoot = (e: DigestRefusal): Ran =>
+  e.kind === "TypeMismatch" ? unexpected(e) : { kind: "refused", family: "trie", error: { kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error: e } } };
+const vtRoot = (e: DigestRefusal): Ran =>
+  e.kind === "TypeMismatch" ? unexpected(e) : { kind: "refused", family: "versionedTrie", error: { kind: "Malformed", reason: { kind: "InvalidDigest", subject: "root", error: e } } };
 
-/** The case's result, by its check (conformance.md section 6): the first refusal, or "accepted". */
+/** The case's result, by its check (conformance.md section 6): its first refusal, or accepted. */
 function run(c: Case, rootOverride?: Uint8Array): Ran {
   const input = (): Value => built(c.input ?? { leaf: "" });
   const stateKey = (): versioned.StateKey => expectOk(versioned.StateKey.parse(c.stateKey ?? ""), "state key");
@@ -143,7 +161,7 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
         if (!next.ok) return vtRan(next);
         replica = next.value;
       }
-      return "accepted";
+      return ACCEPTED;
     }
     case "merkle-inclusion": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
@@ -171,7 +189,7 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
       const found = verified.value.lookup(bytes(c.key ?? ""));
       if (!found.ok) return trieRan(found);
       // the lookup's own NotCovered answer is the check's refusal (trie_verify's for a key)
-      return found.value.kind === "notCovered" ? { family: "trie", error: { kind: "NotCovered", query: "key" } } : "accepted";
+      return found.value.kind === "notCovered" ? { kind: "refused", family: "trie", error: { kind: "NotCovered", query: "key" } } : ACCEPTED;
     }
     case "vt-commit": {
       // the reference store's refusals before it writes, reproduced (this SDK has no store): what each value's depth and
@@ -184,12 +202,12 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
       }
       const head = { v: expectOk(fromHex("0000000000000001"), "vkey"), s: new Uint8Array(32), h: new Uint8Array(32) };
       const delta = expectOk(models.versionedTrie.VersionedTrieDelta.encode({ head, upserts, removes: [] }), "delta");
-      if (delta.weight > MAX_PROOF_WEIGHT) return { family: "versionedTrie", error: { kind: "TooLarge", subject: { kind: "Delta" }, limit: Number(MAX_PROOF_WEIGHT) } };
+      if (delta.weight > MAX_PROOF_WEIGHT) return { kind: "refused", family: "versionedTrie", error: { kind: "TooLarge", subject: { kind: "Delta" }, limit: Number(MAX_PROOF_WEIGHT) } };
       for (const u of upserts) {
         const checked = vt.checkValue(expectOk(versioned.StateKey.parse(u.k), "state key"), u.v);
         if (!checked.ok) return vtRan(checked);
       }
-      return "accepted";
+      return ACCEPTED;
     }
     case "merkle-verify": {
       const hashing = expectOk(merkle.TaggedMerkleHashing.of("SHA-256"), "TaggedMerkleHashing.of");
@@ -204,10 +222,8 @@ function run(c: Case, rootOverride?: Uint8Array): Ran {
       const entries: readonly trie.ClaimedEntry[] = (c.entries ?? []).map((e) => [bytes(e.key), built(e.value)] as const);
       return trieRan(trie.triePrefixVerify(expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of"), modeOf(c.mode), root(), bytes(c.prefix ?? ""), entries, input()));
     }
-    case "poseidon-proof": {
-      const p = poseidon.PoseidonMerkleProof.decode(input());
-      return p.ok ? "accepted" : { family: "poseidonMerkle", error: p.error };
-    }
+    case "poseidon-proof":
+      return poseidonRan(poseidon.PoseidonMerkleProof.decode(input()));
   }
 }
 
@@ -227,14 +243,14 @@ const width = (actual: number): models.hashErrors.HashError => ({ kind: "Invalid
 /** The largest version of an 8-byte `Long` key, 2^63 - 1. */
 const LONG_MAX = (1n << 63n) - 1n;
 /** A version key that spells 2^63: one more than a `Long` key decodes. */
-const VERSION_2_63: versioned.VersionedRefusal = { kind: "InvalidVersion", reason: { kind: "EncodedRange", bits: 64, maximum: LONG_MAX } };
+const VERSION_2_63: versioned.VersionedTrieError = { kind: "InvalidVersion", reason: { kind: "EncodedRange", bits: 64, maximum: LONG_MAX } };
 const OVER_WEIGHT: models.codecErrors.DecodeRefusal = { kind: "Decode", reason: { kind: "OverWeight", limit: MAX_PROOF_WEIGHT }, path: [], depth: 0 };
 const key = (k: string): models.codecErrors.PathSegment => ({ kind: "Key", key: Preview.of(k) });
 
-const vtRefused = (error: versioned.VersionedRefusal): Refused => ({ family: "versionedTrie", error });
-const merkleRefused = (error: merkle.MerkleError): Refused => ({ family: "merkle", error });
-const trieRefused = (error: trie.TrieError): Refused => ({ family: "trie", error });
-const poseidonRefused = (error: poseidon.PoseidonMerkleError): Refused => ({ family: "poseidonMerkle", error });
+const vtRefused = (error: versioned.VersionedTrieError): Refused => ({ kind: "refused", family: "versionedTrie", error });
+const merkleRefused = (error: merkle.MerkleError): Refused => ({ kind: "refused", family: "merkle", error });
+const trieRefused = (error: trie.TrieError): Refused => ({ kind: "refused", family: "trie", error });
+const poseidonRefused = (error: poseidon.PoseidonMerkleError): Refused => ({ kind: "refused", family: "poseidonMerkle", error });
 const merkleWidth = (subject: MerkleSubject, actual: number): Refused => merkleRefused({ kind: "Encoding", reason: { kind: "InvalidDigest", subject, error: width(actual) } });
 const trieRootWidth = (actual: number): Refused => trieRefused({ kind: "Encoding", reason: { kind: "InvalidDigest", subject: { kind: "Root" }, error: width(actual) } });
 const valueTooLarge = vtRefused({ kind: "TooLarge", subject: { kind: "StateValue", key: Preview.of("a/1") }, limit: versioned.MAX_VALUE_BYTES });
@@ -297,7 +313,7 @@ const EXPECTED: Readonly<Record<string, Refused>> = {
   "trie: key 0x02, behind a stub": trieRefused({ kind: "NotCovered", query: "key" }),
   "trie: a two-byte key in a fixed(1) trie": trieRefused({ kind: "InvalidKey", reason: { kind: "FixedLength", bytes: 1, actual: 2 } }),
   "trie: a saturated weight": trieRefused({ kind: "Encoding", reason: { kind: "Value", cause: OVER_WEIGHT } }),
-  "trie: precedence: a proof invalid for the mode, against another root: the structure first": trieRefused({ kind: "InvalidProof", reason: { kind: "LeafEnd", bit: 8, mode: { kind: "Fixed", bytes: 2 } } }),
+  "trie: precedence: a proof invalid for the mode, against another root: the structure first": trieRefused({ kind: "InvalidProof", reason: { kind: "LeafEnd", bit: 8n, mode: { kind: "Fixed", bytes: 2 } } }),
   "trie: precedence: a proof invalid for the mode, against a 31-byte root: the root first": trieRootWidth(31),
   "trie: precedence: a saturated weight, against a 33-byte root: the root first": trieRootWidth(33),
   "poseidon: position 4 of depth 2": poseidonRefused({ kind: "Position", positionBits: 3, depth: 2 }),
@@ -361,12 +377,13 @@ function decodeCause(r: Refused): DecodeRefusal | undefined {
 
 /** `r` with its decode cause's path dropped: the outer kinds and fields, and the cause's reason. */
 function withoutDecodePath(r: Ran): unknown {
-  if (r === "accepted") return r;
+  if (r.kind !== "refused") return r;
   const cause = decodeCause(r);
   if (cause === undefined) return r;
   const e = r.error;
-  if (r.family === "versionedTrie" && e.kind === "Trie") return { family: r.family, error: { kind: "Trie", error: { kind: "Encoding", reason: { kind: "Value", cause: pathless(cause) } } } };
-  return { family: r.family, error: { kind: e.kind, reason: { kind: "Value", cause: pathless(cause) } } };
+  const value = { kind: "Value", cause: pathless(cause) };
+  if (r.family === "versionedTrie" && e.kind === "Trie") return { kind: r.kind, family: r.family, error: { kind: "Trie", error: { kind: "Encoding", reason: value } } };
+  return { kind: r.kind, family: r.family, error: { kind: e.kind, reason: value } };
 }
 
 describe("refusals_v1.json", { timeout: 120_000 }, () => {
@@ -392,7 +409,7 @@ describe("refusals_v1.json", { timeout: 120_000 }, () => {
       expect(outcomeOf(got), "the vector's outcome").toEqual(c.outcome);
       if (c.outcome !== "accepted") {
         const want = EXPECTED[c.name];
-        if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(got), "the refusal, but its decode path").toEqual(withoutDecodePath(want ?? "accepted"));
+        if (DECODE_PATH_PENDING.has(c.name)) expect(withoutDecodePath(got), "the refusal, but its decode path").toEqual(withoutDecodePath(want ?? ACCEPTED));
         else expect(got, "the refusal").toEqual(want);
       }
       expect(performance.now() - start, "bounded work").toBeLessThan(20_000);

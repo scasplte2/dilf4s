@@ -219,17 +219,17 @@ describe("JLVM trie operations", () => {
 
   it("a structure the mode forbids is InvalidProof, an error", () => {
     // in fixed(2), a branch carrying a value, and a leaf ending at the wrong depth
-    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, full), "branch value")).toEqual(invalidProof({ kind: "BranchValue", bit: 8, mode: fixedMode(2) }));
+    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, full), "branch value")).toEqual(invalidProof({ kind: "BranchValue", bit: 8n, mode: fixedMode(2) }));
     const shortLeaf = records([{ s: segment(8n, [0x61]), v: v1 }]);
-    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, shortLeaf), "short leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 8, mode: fixedMode(2) }));
+    expect(expectErr(trie.trieVerify(T, fixed2, root, Uint8Array.of(0x61, 0x62), null, shortLeaf), "short leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 8n, mode: fixedMode(2) }));
     // in variable(1), a branch at the key-length bound: no bit is left for its child
-    expect(expectErr(trie.trieVerify(T, expectOk(trie.KeyMode.variable(1), "mode"), root, Uint8Array.of(0x61), null, full), "too deep")).toEqual(invalidProof({ kind: "BranchDepth", bit: 8, mode: variableMode(1) }));
+    expect(expectErr(trie.trieVerify(T, expectOk(trie.KeyMode.variable(1), "mode"), root, Uint8Array.of(0x61), null, full), "too deep")).toEqual(invalidProof({ kind: "BranchDepth", bit: 8n, mode: variableMode(1) }));
     // a leaf ending off a byte boundary in variable mode
     const oddLeaf = records([{ s: segment(7n, [0x60]), v: v1 }]);
-    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, oddLeaf), "odd leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 7, mode: variableMode(8) }));
+    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, oddLeaf), "odd leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 7n, mode: variableMode(8) }));
     // a leaf past the longest key, below a branch: its end counts the branch's segment and bit
     const deepLeaf = records([{ s: segment(8n, [0x61]), v: v1, c: "right" }, { s: segment(63n, [0, 0, 0, 0, 0, 0, 0, 0]), v: v2 }]);
-    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, deepLeaf), "deep leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 72, mode: variableMode(8) }));
+    expect(expectErr(trie.trieVerify(T, variable, root, Uint8Array.of(0x61), null, deepLeaf), "deep leaf")).toEqual(invalidProof({ kind: "LeafEnd", bit: 72n, mode: variableMode(8) }));
   });
 
   it("cheap checks first: a root of the wrong width is Encoding, before the key, the claims and the proof", () => {
@@ -341,13 +341,13 @@ const MALFORMED: Readonly<Record<string, trie.TrieError>> = {
   "short-digest": recordWidth(0, "stubHash", 31),
   "trailing-record": encoding({ kind: "TrailingRecords" }),
   "unfinished-branch": encoding({ kind: "UnfinishedBranches" }),
-  "fixed-leaf-too-short": invalidProof({ kind: "LeafEnd", bit: 8, mode: fixedMode(2) }),
-  "fixed-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16, mode: fixedMode(1) }),
-  "fixed-branch-value": invalidProof({ kind: "BranchValue", bit: 0, mode: fixedMode(1) }),
-  "fixed-branch-too-deep": invalidProof({ kind: "BranchDepth", bit: 8, mode: fixedMode(1) }),
-  "variable-leaf-unaligned": invalidProof({ kind: "LeafEnd", bit: 4, mode: variableMode(1) }),
-  "variable-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16, mode: variableMode(1) }),
-  "variable-branch-value-unaligned": invalidProof({ kind: "BranchValue", bit: 4, mode: variableMode(1) }),
+  "fixed-leaf-too-short": invalidProof({ kind: "LeafEnd", bit: 8n, mode: fixedMode(2) }),
+  "fixed-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16n, mode: fixedMode(1) }),
+  "fixed-branch-value": invalidProof({ kind: "BranchValue", bit: 0n, mode: fixedMode(1) }),
+  "fixed-branch-too-deep": invalidProof({ kind: "BranchDepth", bit: 8n, mode: fixedMode(1) }),
+  "variable-leaf-unaligned": invalidProof({ kind: "LeafEnd", bit: 4n, mode: variableMode(1) }),
+  "variable-leaf-too-long": invalidProof({ kind: "LeafEnd", bit: 16n, mode: variableMode(1) }),
+  "variable-branch-value-unaligned": invalidProof({ kind: "BranchValue", bit: 4n, mode: variableMode(1) }),
 };
 
 /**

@@ -646,8 +646,8 @@ function hashProof(hashing: TrieHashing, mode: KeyMode, top: ProofNode): Result<
       const children = (node.left === undefined ? 0 : 1) + (node.right === undefined ? 0 : 1);
       const child = node.left ?? node.right;
       if (child === undefined || !validBranch(node.value, children)) return invalidProof({ kind: "BranchChildren" });
-      if (node.value !== undefined && (!mode.allowsBranchValues || here % 8 !== 0 || here > mode.maxBits)) return invalidProof({ kind: "BranchValue", bit: here, mode: modeOf(mode) });
-      if (here + 1 > mode.maxBits) return invalidProof({ kind: "BranchDepth", bit: here, mode: modeOf(mode) });
+      if (node.value !== undefined && (!mode.allowsBranchValues || here % 8 !== 0 || here > mode.maxBits)) return invalidProof({ kind: "BranchValue", bit: BigInt(here), mode: modeOf(mode) });
+      if (here + 1 > mode.maxBits) return invalidProof({ kind: "BranchDepth", bit: BigInt(here), mode: modeOf(mode) });
       open.push({ branch: node, here, left: undefined, inRight: node.left === undefined });
       node = child;
       depth = here + 1;
@@ -656,7 +656,7 @@ function hashProof(hashing: TrieHashing, mode: KeyMode, top: ProofNode): Result<
     if (node.kind === "leaf") {
       const end = depth + node.segment.length;
       const keyLength = mode.kind === "fixed" ? end === mode.maxBits : end <= mode.maxBits && end % 8 === 0;
-      if (!keyLength) return invalidProof({ kind: "LeafEnd", bit: end, mode: modeOf(mode) });
+      if (!keyLength) return invalidProof({ kind: "LeafEnd", bit: BigInt(end), mode: modeOf(mode) });
       hash = internals.leafBits(hashing, node.segment, node.value);
     } else hash = node.hash;
     // up to the next branch whose right child is still to be hashed, combining each finished branch on the way
